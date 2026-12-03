@@ -130,6 +130,21 @@ describe('request continuity', () => {
       expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
     } finally { vi.useRealTimers(); }
   });
+  it('lets the person refresh the session list after an attempt, without changing the frozen target or payload', async () => {
+    const refresh = vi.fn();
+    const send = await mount(vi.fn().mockResolvedValue({ id: 'request-1', status: 'received', delivery: 'submitted' }), { onRefreshTargets: refresh });
+    const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)!;
+    await act(async () => button('Send to Pi').click());
+    const sent = send.mock.calls[0];
+    const select = document.querySelector<HTMLSelectElement>('.feedback-target select')!;
+    expect(select.disabled).toBe(true);
+    const reload = document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!;
+    expect(reload.disabled).toBe(false);
+    await act(async () => reload.click());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(select.value).toBe('pi'); expect(select.disabled).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1); expect(send.mock.calls[0]).toEqual(sent);
+  });
   it('captures Source selections with their exact line', () => {
     const source = '# One\r\n\r\nTwo three\r\n';
     const from = source.indexOf('three');

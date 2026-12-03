@@ -113,6 +113,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".preview-frame")'), 'HTML frame')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
+            wait(lambda: js('return !!document.querySelector(".sidebar")'), 'the sidebar the window closed comes back')
             js('const b=document.querySelector(".messages");if(b?.textContent.includes("sidelit-companion-"))b.querySelector("button[aria-label^=\\"Dismiss\\"]").click()')
             click('Refresh')
             wait(lambda: js('return __previewEvents.some(e=>e.data.type==="ready")'), 'sandbox inspection bridge')
@@ -211,7 +212,8 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             request(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
             time.sleep(.2)
-            assert js('return document.documentElement.scrollWidth<=innerWidth && document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth'), 'history and sidebar tabs must fit'
+            # Under 860px the window closes the sidebar by itself; the page must still not overflow.
+            assert js('return document.documentElement.scrollWidth<=innerWidth && (!document.querySelector(".sidebar") || document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth)'), 'history and sidebar tabs must fit'
             capture('requests-history-light-minimum.png')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')

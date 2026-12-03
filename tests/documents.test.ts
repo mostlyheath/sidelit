@@ -2,7 +2,7 @@ import readme from "../README.md?raw";
 import userGuide from "../docs/user-guide.md?raw";
 import product from "../PRODUCT.md?raw";
 import { describe, expect, it, vi } from "vitest";
-import { Documents, dirty, comparisonStale, type Transport } from "../src/documents";
+import { Documents, dirty, comparisonStale, returnedToBaseline, type Transport } from "../src/documents";
 import { sourceReason, lineEndings, frontmatter, replaceBody } from "../src/fidelity";
 import * as fidelity from "../src/fidelity";
 import { documentKind } from "../src/marks";
@@ -85,6 +85,36 @@ describe("canonical buffers", () => {
     expect(store.get("/a.md")!.pending).toBeUndefined();
     expect(store.get("/a.md")!.text).toBe("draft");
     expect(await store.save("/a.md")).toBe(true);
+  });
+  it("says the disk matches the starting version only when it does, not after Save Merged", async () => {
+    let disk = snap("A");
+    const store = new Documents({
+      read: async () => disk,
+      save: async (_p, expected, text) => expected === disk.hash
+        ? { kind: "saved", snapshot: (disk = snap(text)) } : { kind: "conflict", snapshot: disk, error: null },
+    });
+    store.open({ path: "/a.md", parent: "/", snapshot: disk });
+    store.edit("/a.md", "merged draft");
+    disk = snap("B");
+    await store.refresh("/a.md");
+    const opened = store.get("/a.md")!.disk.hash; // Compare opens on B; the draft started from A
+    const shown = store.get("/a.md")!.pending!.snapshot!;
+    expect(returnedToBaseline(opened, store.get("/a.md")!)).toBe(false);
+    // Save Merged writes against the reviewed disk version and succeeds.
+    expect(await store.save("/a.md", shown)).toBe(true);
+    const after = store.get("/a.md")!;
+    expect(after.pending).toBeUndefined();
+    expect(comparisonStale("conflict", after)).toBe(true);
+    expect(after.disk.text).toBe("merged draft");
+    expect(returnedToBaseline(opened, after)).toBe(false);
+    // When the disk really goes back to A, the notice is true.
+    store.edit("/a.md", "another draft");
+    const base = store.get("/a.md")!.disk.hash;
+    disk = snap("B2");
+    await store.refresh("/a.md");
+    disk = snap("merged draft");
+    await store.refresh("/a.md");
+    expect(returnedToBaseline(base, store.get("/a.md")!)).toBe(true);
   });
   it("leaves no half-open comparison when the disk returns to the baseline and then cannot be read", async () => {
     let failing = false;

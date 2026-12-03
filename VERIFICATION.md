@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, review fixes for the column, reading width, and bar (unreleased)
+
+- `pnpm check` and `pnpm test` pass. New: a composer test that Refresh still works after an attempt and leaves the frozen target and payload alone (`tests/feedback.test.tsx`); `returnedToBaseline` in `tests/documents.test.ts` (the "disk matches the version your draft started from" notice only when the baseline is still the one the comparison opened on, so not after Save Merged); `tests/selection-dom.test.ts` (a passage that was visible is scrolled back after the window resize and the observer fire in that order; one that was not visible, or that the person scrolled away from, is left).
+- Changed: the overlay panels let the delivery section scroll with its foot pinned, so at 720 by 480 after a batch with nine changed files the Send, New request, and Refresh controls stay in view and the file list scrolls (`85-overlay-settled`: delivery 324px of content in 109px, foot inside the panel). Finding 5 and 6 (the `76ch` cap and the MDX cap reaching nested prose) were fixed in the reading-width commit. The two smoke scripts no longer assume the sidebar exists at 720 wide and wait for it to return.
+- Not checked: the selection scroll-back in a real WKWebView (the test fakes the rects and the observer, in the order the finding describes); the smoke scripts (read, not run); Retry delivery after the session reconnects (the list refresh is tested, the reconnect needs Pi).
+
 ## Design rebuild, step 14: copy and small things (unreleased)
 
 - `pnpm check` and `pnpm test` pass. New: `tests/session-dialog.test.tsx` (one sentence outside Details, the limits inside it, one primary button in each state, Delete saved recovery data only when data is saved), `tests/changes-bar.test.ts` (the Changes label drops list, heading, quote, task, emphasis, and link syntax), `shownChoice` in `tests/mode-switch.test.ts` (Source during Compare, Edit kept for a conflict comparison being edited), and in `tests/feedback.test.tsx` (Hide has no longer accessible name and its hover text is Hide; the Save as note line shows only on hover or focus; a whole-document request is titled with the document's name).

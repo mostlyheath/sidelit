@@ -32,7 +32,7 @@ import {
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
-import { Documents, dirty, comparisonStale, type Document } from "./documents";
+import { Documents, dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
 import { saveState } from "./save-state";
 import Btn, { isOff } from "./Btn";
 import ConflictBar from "./ConflictBar";
@@ -309,7 +309,7 @@ export default function App() {
   const [messages, setMessages] = useState<Queued[]>([]);
   const messageId = useRef(0);
   const [prompt, setPrompt] = useState<Prompt>();
-  const [compare, setCompare] = useState<{ path: string; kind: "conflict" | "review"; disk: Snapshot } | null>(null);
+  const [compare, setCompare] = useState<{ path: string; kind: "conflict" | "review"; disk: Snapshot; opened?: string } | null>(null);
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
   const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
@@ -456,11 +456,12 @@ export default function App() {
   // back at the version the draft started from there is none, so the comparison closes.
   const staleCompare = !!compare && compare.path === active && !!doc && comparisonStale(compare.kind, doc);
   const comparison = compare?.path === active && !staleCompare ? compare : null;
+  const returned = staleCompare && !!compare && !!doc && compare.opened !== undefined && returnedToBaseline(compare.opened, doc);
   useEffect(() => {
     if (!staleCompare) return;
     setCompare(null);
-    say("The file on disk matches the version your draft started from.", "Your draft is unchanged.");
-  }, [staleCompare, say]);
+    if (returned) say("The file on disk matches the version your draft started from.", "Your draft is unchanged.");
+  }, [staleCompare, returned, say]);
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
   const changeSet = useMemo(() => reviewBase ? computeChanges(reviewBase.text, doc!.text, doc!.format) : undefined, [reviewBase?.text, doc?.text, doc?.format]);
@@ -1118,7 +1119,7 @@ export default function App() {
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
     onRevert: revertCurrent,
     onUndo: () => { if (reverted) { documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
-    onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase! }),
+    onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     onDone: () => { setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
   }) : undefined;
   const walkParts = walk ? walkBar({ walk, onStep: stepThroughWalk, onDone: () => setWalk(undefined) }) : undefined;
@@ -1363,7 +1364,7 @@ export default function App() {
           {doc ? <>
             {doc.pending && !serverUrl && documentKind(doc) ? (<>
               <ConflictBar kind={documentKind(doc)!} error={doc.pending.error} comparing={!!comparison} canCompare={!!doc.pending.snapshot}
-                onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
+                onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot, opened: doc.disk.hash } : null)}
                 onReload={() => void reload()} onCopy={() => void copy(true)} />
               {/* The conflict leads, but a walkthrough's Done and Find's field stay reachable beneath it. */}
               {barKind && barParts && <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />}

@@ -191,8 +191,11 @@ try:
             req(f'/session/{session}/window/rect', {'width': width, 'height': height})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-"+arguments[0]})', theme)
             time.sleep(.2)
-            assert js('return document.documentElement.scrollWidth<=innerWidth && document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth')
+            assert js('return document.documentElement.scrollWidth<=innerWidth && (!document.querySelector(".sidebar") || document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth)')
             (OUT / f'requests-{theme}.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
+        # Under 860px the window closed the sidebar; the history below lives in it, so widen again and wait for it.
+        req(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
+        wait(lambda: js('return !!document.querySelector(".sidebar .request-history")'))
         js('document.querySelector(".request-history .request-file").click()')
         wait(lambda: js('return document.querySelector(".notice-banner")?.textContent.includes("No before-version")'))
         assert 'since you last reviewed' in js('return document.querySelector(".changes-bar").textContent')

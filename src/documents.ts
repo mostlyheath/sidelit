@@ -24,6 +24,9 @@ export interface Document {
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
 // A conflict comparison shows a disk version that differs from the baseline. Without a pending
 // version there is none to show or to save against.
+// A closed conflict comparison may say the disk matches what the draft started from only when it does:
+// the baseline is still the one the comparison opened on. A successful Save Merged moves the baseline.
+export const returnedToBaseline = (opened: string, doc: Document) => !doc.pending && doc.disk.hash === opened;
 export const comparisonStale = (kind: "conflict" | "review", doc: Document) => kind === "conflict" && !doc.pending;
 function rendering(path: string, text: string, mode: Mode) {
   const reason = mode === "rendered" && formatForPath(path) === "markdown"

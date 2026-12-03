@@ -842,7 +842,11 @@ textarea {
 .review-panel .feedback-body { gap: 6px; }
 .review-panel .feedback-footer .menu-trigger { min-height: var(--control-height); }
 .review-panel .feedback-status button { margin: 4px 4px 0 0; }
-.feedback-heading, .feedback-delivery { flex-shrink: 0; }
+.feedback-heading { flex-shrink: 0; }
+/* In a short window the panel is half the window high. The body and the delivery section both scroll, so a long
+   change list or message cannot push a control out of reach, and the foot with its primary button stays in view. */
+.feedback-delivery { flex: 0 1 auto; min-height: 96px; overflow: auto; }
+.feedback-delivery > .feedback-footer { position: sticky; bottom: 0; z-index: 1; background: var(--panel-fill, var(--raised)); padding-block: 2px; }
 .feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 .feedback-body > * { flex-shrink: 0; }
 .feedback-delivery { display: flex; flex-direction: column; gap: 8px; }
@@ -881,6 +885,7 @@ textarea {
   width: auto;
   min-width: 0;
   max-height: none;
+  --panel-fill: var(--paper);
   background: var(--paper);
   border-color: var(--rule);
   box-shadow: none;

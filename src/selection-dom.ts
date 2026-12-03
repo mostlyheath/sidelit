@@ -78,7 +78,9 @@ export function markTarget(root: Element, target: Range | Element, reveal = fals
   // Whether any of the mark is inside the pane, as of the last draw. A pane that narrows reflows the text and
   // can carry the passage out of view; one that was in view then is scrolled back, and one the person scrolled away from is left.
   let seen = true;
-  const draw = () => {
+  // A redraw that only follows the window moving the text must not record that the passage left the pane: the
+  // observer below compares against what the person last saw, and window resize fires before it.
+  const draw = (record = true) => {
     overlay.replaceChildren();
     const clip = (root.closest('.rich-editor') ?? root).getBoundingClientRect();
     for (const rect of Array.from(target.getClientRects()).slice(0, 100)) {
@@ -89,12 +91,13 @@ export function markTarget(root: Element, target: Range | Element, reveal = fals
       Object.assign(part.style, { left: left + 'px', top: top + 'px', width: right - left + 'px', height: bottom - top + 'px' });
       overlay.append(part);
     }
-    seen = overlay.childElementCount > 0;
+    if (record) seen = overlay.childElementCount > 0;
   };
-  draw(); document.addEventListener('scroll', draw, true); window.addEventListener('resize', draw);
+  const redraw = () => draw(); const follow = () => draw(false);
+  draw(); document.addEventListener('scroll', redraw, true); window.addEventListener('resize', follow);
   const resize = new ResizeObserver(() => {
     const was = seen; draw();
     if (was && !seen) { element?.scrollIntoView({ block: 'center' }); draw(); }
   }); resize.observe(root);
-  return () => { overlay.remove(); resize.disconnect(); document.removeEventListener('scroll', draw, true); window.removeEventListener('resize', draw); };
+  return () => { overlay.remove(); resize.disconnect(); document.removeEventListener('scroll', redraw, true); window.removeEventListener('resize', follow); };
 }
