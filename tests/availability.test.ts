@@ -28,8 +28,8 @@ describe('a key and a native menu item pass the same check', () => {
     for (const id of ids) expect(surfaceBlocks(id, panel), id).toBe(!BY_ID.get(id)!.composing);
     expect(surfaceBlocks('stop-next', panel)).toBe(true);
     expect(surfaceBlocks('change-next', panel)).toBe(true);
-    // Saving a document does not disturb a request being written, and closing a tab goes through its own approvals.
-    for (const id of ['save', 'save-as', 'close']) expect(surfaceBlocks(id, panel), id).toBe(false);
+    // Saving moves the disk baseline under the request's unsaved-changes attachment, and Close Tab closes the document under it: both wait.
+    for (const id of ['save', 'save-as', 'close']) { expect(BY_ID.get(id)!.composing, id).toBeFalsy(); expect(surfaceBlocks(id, panel), id).toBe(true); }
     expect(surfaceBlocks('new', panel)).toBe(true);
     expect(surfaceBlocks('sidebar', panel)).toBe(false);
     expect(surfaceBlocks('inspect', panel)).toBe(false);
@@ -46,7 +46,7 @@ describe('the native menu shows what a key would do', () => {
       if (['quit', 'undo', 'redo'].includes(id)) expect(off, id).not.toContain(id);
       else expect(off.includes(id), id).toBe(surfaceBlocks(id, panel) || !!why(id, open));
     }
-    for (const id of ['save', 'save-as', 'close']) expect(off, id).not.toContain(id);
+    for (const id of ['save', 'save-as', 'close']) expect(off, id).toContain(id);
     expect(off).toContain('new');
   });
   it('greys the document items while a dialog is open', () => {
@@ -56,6 +56,13 @@ describe('the native menu shows what a key would do', () => {
 });
 
 describe('Undo and Redo', () => {
+  it('are greyed in the native menu while the window is busy, and only then', () => {
+    const choices = { theme: 'system', font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
+    const ids = ['undo', 'redo', 'quit'];
+    expect(menuState(ids, open, choices, { ...none, busy: true }).disabled).toEqual(['undo', 'redo']);
+    expect(menuState(ids, open, choices, { ...none, dialog: true }).disabled).toEqual([]);
+    expect(menuState(ids, open, choices, none).disabled).toEqual([]);
+  });
   it('never reach the document behind a dialog or Notes', () => {
     expect(historyReachable(none, false)).toBe(true);
     expect(historyReachable({ ...none, dialog: true }, false)).toBe(false);

@@ -117,5 +117,7 @@ export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surfa
   if (f.doc && !f.serverUrl && now.mode) {
     checked.push(now.mode === "source" ? "mode-source" : now.editing ? "mode-edit" : "mode-read");
   }
-  return { checked, disabled: ids.filter((id) => why(id, f) || (surface && !ALWAYS_LIVE.has(id) && surfaceBlocks(id, surface))) };
+  // Undo and Redo go to the focused field behind a dialog, but the handler ignores them while the window is busy.
+  const idle = (id: string) => surface && (id === "undo" || id === "redo" ? surface.busy : !ALWAYS_LIVE.has(id) && surfaceBlocks(id, surface));
+  return { checked, disabled: ids.filter((id) => why(id, f) || idle(id)) };
 }

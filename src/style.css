@@ -824,6 +824,7 @@ textarea {
 .preview-trust-note { margin: 0; padding: var(--space-1) var(--space-3); color: var(--muted); font-size: var(--text-label); }
 .preview-trust-note summary { cursor: pointer; }
 .preview-trust-note p { margin: var(--space-1) 0 0; }
+.preview-trust-note ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .review-location { margin: 0; color: var(--hint); line-height: 1.5; overflow-wrap: anywhere; }
 .review-list { list-style: none; padding: 0; margin: 0; }
 .review-list li { padding: 8px 0; border-bottom: 1px solid var(--rule); }
