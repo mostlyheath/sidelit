@@ -21,6 +21,9 @@ Sidelit keeps one quick-request draft in memory; hiding it and switching tabs pr
 ## Brand commitments
 Sidelit is a working name. The user requested Rex's native structure: blue-charcoal surfaces, quiet icons and soft tabs, without copying its terminal layout. The Fold icon now supplies amber and burnt-orange action accents. Minimal chrome, compact controls, subtle borders, clear focus, and maximum preview space. New installs use Dark; preserve explicit System or Light preferences. Rendered text uses IBM Plex Sans; monospace uses Inconsolata. HTML and dev servers retain their own page styles.
 
+## Plait and the shared design language
+Sidelit and [Plait](https://github.com/mostlyheath/plait) are two tools with one design language, kept in [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Decided on 2026-12-03: Plait handles documents inside a thread (read, ask, see what changed, edit source). Sidelit is the place to write and preview beside any terminal: editing the rendered page, HTML, MDX, live pages, walkthroughs, and its own Pi delivery. Stillwater Deep and Stillwater Light become the default themes; the amber themes remain as choices. `DESIGN.md` holds the decisions and the build order.
+
 ## Decisions
 The brief supplies the product and visual direction; no extra interview is needed. Rendered Markdown defaults to reading, with explicit Edit for local changes and Source when needed. Selection-adjacent Explain and Review ask Pi to answer without editing files; request Edit requires a change instruction. A compact contextual composer can be hidden and reopened; a persistent attachment highlight and Reveal selection reconnect it to the document only when the capture can be located safely. Show in Rex returns to a linked Pi session. Never choose an ambiguous agent target or label a bridge receipt as completed work. Retain appearance preferences without remounting editors.
 

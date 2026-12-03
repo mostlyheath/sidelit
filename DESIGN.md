@@ -148,6 +148,25 @@ The interface stays compact around the document. Preserve the folder tree, tabs,
 
 Source of truth: `src/style.css`, `src/App.tsx`, `src/Rich.tsx`, `src/SelectionActions.tsx`, `src/FeedbackComposer.tsx`, and the isolated stylesheet in `src/preview-html.ts`. Existing packaged captures are in `test-results/polish/rex/` (1180×790, 720×630, and minimum 720×480), with `test-results/companion-mdx.png` and `companion-mdx-light.png` for standalone MDX. These are reference artifacts, not a claim of new testing in this documentation pass.
 
+## How to read this page
+
+Sidelit and [Plait](https://github.com/mostlyheath/plait) share one design language, kept in [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). This page follows **version 1** of it. The shared rules for drawing, color roles, contrast bands, button kinds, marks, and words live there; change them there first. This page holds what is Sidelit's alone, and [Built today, to be replaced](#built-today-to-be-replaced) lists where Sidelit is not yet in step.
+
+Each part of this page is one of four things:
+
+- **Built**: in the app today. Keep it working. Every section is Built unless it says otherwise.
+- **Planned**: presentation and wording only. It names the step of the [build order](#build-order) that builds it.
+- **Needs agreement**: needs a product decision first. Do not build it, and do not show a placeholder for it.
+- **Direction**: where Sidelit is heading. Not specified enough to build.
+
+## What makes it Sidelit
+
+Three things hold in every view. A change that breaks one is the wrong change.
+
+1. **The page comes first.** Chrome is quieter than the document in every state. A notice, a bar, or a panel earns its space by being about the passage in front of the person, and gives the space back when it is not.
+2. **Nothing you wrote is replaced without you.** Saves are explicit. A draft survives every outside change and every failed operation. An agent's change is shown, never silently applied over a draft.
+3. **Say only what Sidelit knows.** Delivery is not completion. A file that changed during a request changed during it, not necessarily because of it. A line with no data is not drawn.
+
 ## Colors
 
 Dark uses blue-charcoal surfaces with amber accents and amber buttons with dark text. Light keeps the same hierarchy on cool pale surfaces, with burnt-orange buttons and white text. Unprefixed frontmatter tokens describe Dark; `light-*` entries are Light overrides. The sidebar uses chrome.
@@ -250,3 +269,177 @@ Controls use gentle corners, panes and menus use larger corners, and tabs plus t
 - Don't bypass native path approval, filesystem grants, the Markdown fidelity gate, or frontmatter preservation.
 - Don't install or restart silently, accept unsigned or version-mismatched updates, or treat Pi delivery acknowledgment as completed work.
 - Don't add decorative motion, a permanent chat timeline, remote font dependencies, or Rex's terminal layout.
+
+## Decisions
+
+Recorded so a step can be built without asking again. Changing one changes only the steps named.
+
+| # | Decision | Status | Changes |
+| --- | --- | --- | --- |
+| D1 | Where the shared design language lives | Agreed 2026-12-03: the Stillwater repository | This page's pointer |
+| D2 | Default themes | Agreed 2026-12-03: Stillwater Deep in the dark and Stillwater Light by day, as in Plait. The amber themes stay as choices, and a saved choice is kept | Step 1 |
+| D3 | Words | Agreed 2026-12-03: one `Read · Edit · Source` switch; `Explain`, `Review`, `Change`; `Notes` and `Save as note`; `Request` everywhere; `Mark reviewed`; `Open Folder…` | Step 3 |
+| D4 | Where the composer and Notes sit | Agreed 2026-12-03: a column beside the document in a wide window, not over it | Step 10 |
+| D5 | Reading width | Agreed 2026-12-03: capped by default, with full width as a setting | Step 11 |
+| D6 | Documents in Plait and in Sidelit | Agreed 2026-12-03: Plait reads, asks, and edits source inside a thread. Sidelit keeps editing the rendered page, HTML, MDX, live pages, walkthroughs, and its own Pi delivery | [Direction](#direction) |
+| D7 | Interface font | Assumed: IBM Plex Sans, with the system font as a setting | Step 2, which can leave the font alone |
+| D8 | What the warm accent means | Assumed: the primary button is neutral, and sand or amber means something is waiting for the person (unsaved, a conflict, an unsent request) | Steps 2 and 4 |
+| D9 | Text tones | Assumed: hint text is 4.5:1 or more on the paper and the chrome, with a step of 1.3 between tones, in every theme | Step 1 |
+
+## Built today, to be replaced
+
+The app draws these until the named step lands.
+
+| Part | Today | Replaced by |
+| --- | --- | --- |
+| Buttons | Four looks with no rule: text in the accent color in bars, plain text in the Requests view, bordered, and filled. No pressed style. A disabled control is dimmed with no reason given | Three kinds, step 2 |
+| Save | The same accent text whether or not there is anything to save | Quiet when saved, primary when not, step 2 |
+| Sidebar toggle | A filled accent pill while the sidebar is open | A neutral icon button with the selection fill, step 2 |
+| Chrome text | Two tones, with the accent used for status and help text | Four tones, step 2 |
+| Chrome type | Seven sizes, and 16px inherited by the composer, the selection actions, and Quick Open's switch | 11, 12, and 13.5, step 2 |
+| Local editing and request names | Toolbar `Edit` and `Done editing` beside a `Rendered / Source` switch; a request action also named `Edit`; `Feedback`, `Add to review`, `Review notes` | D3, step 3 |
+| Marks | One warm tint for text selection, changed words, Find matches, and the active tool. Selected rows and pressed segments differ from their ground by about 1.2:1; field outlines by about 1.7:1. An unsaved dot in the accent | Step 4 |
+| Request state | A toolbar label that changes its words and width | One mark and one word, step 4 |
+| Composer | Type at three sizes; `Send to Pi` can wrap alone under `Discard request`; no shadow although it floats | Step 5 |
+| Selection actions | Under the selection, over the next line | Above it when there is room, step 5 |
+| Notices above the document | Up to five strips: update, walkthrough, Changes, Find, and the frontmatter note, three of them with their own Previous and Next | One bar, step 6 |
+| Errors | The system's text in one slot, which neutral notices share | Step 7 |
+| An empty request | Opening the composer with nothing selected counts as an unsent draft | Step 8 |
+| Actions menu | Repeats the native File menu and is the only home of theme, text size, and the document tools | Native View and Tools menus, step 9 |
+| File tree and tabs | One Tab stop per row | One stop per list with arrow keys, step 9 |
+| Composer and Notes placement | Over the document, docked at the lower right | A column beside it, step 10 |
+| Reading width | No maximum | D5, step 11 |
+| Tab strip | The active tab can be scrolled out of view | Step 12 |
+| Notes list | Less than half of its panel | Step 13 |
+| Standing caveats | Help lines that are always shown | Shown when they apply, step 14 |
+
+## Build order
+
+Step 0 records the decisions. Step 1 is the change every later step stands on. The steps after it can be taken in any order unless one names another.
+
+### How the steps are worked
+
+- One step, one commit or one small pull request. A step does not restyle what another step owns.
+- Every step is done when:
+  - `pnpm check` and `pnpm test` pass, and the three `cargo` checks when Rust changed.
+  - A new state has a test where one can be written, and a new fidelity or security case always has one.
+  - Every new control has a visible focus state, an accessible name that contains its visible label, a keyboard path, and hover text when disabled.
+  - The safety invariants in `AGENTS.md` hold. Appearance changes still do not remount an editor or change a document.
+  - **The packaged app was built on a Mac and looked at**, in a wide window and at 720×480, in Stillwater Deep and Stillwater Light, with a pointer and with the keyboard. `VERIFICATION.md` says what was seen and what was not. Tests and browser captures do not replace this.
+  - `docs/user-guide.md` and this page match the app.
+- A step whose code has landed but has not been looked at on a Mac says so in its heading. It is not Built until it has been.
+
+### 0. Record the decisions
+
+Documentation only: this page's marks, [What makes it Sidelit](#what-makes-it-sidelit), the decisions, the table above, and these steps; `PRODUCT.md`; the roadmap.
+
+### 1. Tokens and themes
+
+Moves no layout.
+
+- **Roles.** Add emphasis (`--strong`), hint (`--hint`), faint (`--faint`), raised (`--raised`), and the floating shadow (`--shadow-floating`) to every theme. `--muted` moves in the amber themes to make room for hint.
+- **Themes.** Add Stillwater Deep and Stillwater Light with the values in Stillwater for apps. New installs open in Stillwater Deep; System chooses between Deep and Light. The amber themes are named Fold Dark and Fold Light. A saved choice is kept.
+- **One source.** The isolated preview stylesheet takes its colors from the theme blocks in `src/style.css` instead of holding a second copy.
+- **Tests.** `tests/palette.test.ts` runs one set of bands over every theme: hint 4.5:1 or more on paper and chrome; secondary at least 1.3 times hint and text at least 1.3 times secondary; emphasis above text; the existing 4.5:1 and 3:1 pairs. A theme other than the amber pair defines every color role itself.
+- **Done when** the bands hold for every theme, an install with a saved theme opens in that theme, and each theme has been looked at on a Mac in the rendered editor, Source, Compare, a diagram, and the MDX split.
+
+### 2. Controls and tones
+
+- Three button kinds from the shared language: primary, standard, quiet; a destructive action is quiet in the error color. Add the pressed style. Give every disabled control hover text that says why.
+- One primary per surface: `Save` when there is something to save, `Send to Pi` in the composer, `Compare` in a conflict, `Mark reviewed` in Changes, the recommended choice in a dialog. `Save` reads `Saved` and is quiet when the document is clean; a no-op save stays safe.
+- The primary button takes the emphasis fill (D8). The sidebar toggle becomes a neutral icon button.
+- Set every chrome text to its tone: titles and the selected item to emphasis, labels to secondary, paths, counts, times, and placeholders to hint. Status and help text leave the accent.
+- Type: 11, 12, and 13.5 as tokens, with nothing inheriting 16px. One input class, which the Find field uses. Corners of 6, 7, and 12.
+- The interface font becomes IBM Plex Sans with `System` as a setting (D7). Skip this part if D7 is declined; nothing later depends on it.
+- **Done when** no control is text that only looks like a label, each surface has at most one primary, and list markers still align at every text size.
+
+### 3. Words
+
+- One `Read · Edit · Source` switch replaces `Edit`, `Done editing`, and `Rendered / Source`. Reading stays the default, and a tab or mode change still returns to reading.
+- The request actions are `Explain`, `Review`, and `Change`. The toolbar action is `Request`. `Add to review` becomes `Save as note`, and the list is `Notes`. Folders open with `Open Folder…` everywhere.
+- The intent sent to Pi keeps its identifier. `tests/prompt.test.ts` still holds `src/prompt.ts` and `extensions/pi-sidelit/protocol.ts` identical.
+- **Done when** no control uses `Edit` for a request or `Review` for a saved list, and the user guide, skill, and smoke scripts use the new words.
+
+### 4. Marks
+
+- A state is a mark and a word, the same wherever it shows. A request: draft, sent and waiting, Pi finished and unread, delivery failed or uncertain. A document: unsaved, changed on disk, conflict, changed since review. The request button keeps one width.
+- Sand marks what waits for the person. The unsaved dot and the conflict leave the accent for it.
+- Text selection keeps the tint. Changed words get a dotted underline. Find matches get an outline, and the current match a fill.
+- A selected row, tab, or pressed segment gains an edge or a mark as well as its fill. Field outlines reach 3:1. A change bar that is not the current one uses secondary.
+- A request waiting on Pi shows the running mark, still under Reduce Motion. Nothing else moves.
+- **Done when** a changed word, a Find match, and a selection can be told apart with all three on screen, in every theme.
+
+### 5. Composer and selection actions
+
+- The composer uses the label sizes of step 2. Its foot holds a quiet `Discard` at the left, and `Save as note` then `Send to Pi` at the right; `Copy as prompt` moves under `More`. Help text uses the hint tone.
+- The selection actions use the label size and sit above the selection when there is room.
+- The Actions menu, the selection actions, Quick Open, and the composer while it overlays the document take the raised fill and the floating shadow.
+- **Done when** `Send to Pi` is the last control in its row at every supported width.
+
+### 6. One bar above the document
+
+- Changes, Walkthrough, and Find share one bar with one Previous and Next. A switch at its left shows which is being stepped through.
+- The update notice and the frontmatter note move to the status bar.
+- A conflict is the one thing that waits for the person, so it is the heaviest thing in the window and takes the bar's place while it lasts. `Compare` is its primary action.
+- The bar's space is kept while a document is open, so an arriving notice does not move the text.
+- **Done when** at most one bar shows above the document at 720×480, and every action the five strips had is still reachable.
+
+### 7. Messages
+
+- An error is a plain sentence and what to do next, with the system's text under `Details`. A neutral notice has its own look. When more than one waits, the bar says how many.
+- **Done when** no message shows a bare error string, and a notice that is not an error is not drawn as one.
+
+### 8. Empty requests
+
+- A request counts as unsent once it has an instruction or a real selection. Hiding an empty whole-document request drops it. Invariant 15 still holds for a request with content.
+- **Done when** opening and hiding the composer leaves the toolbar as it was, and Quit asks nothing about it.
+
+### 9. Menus and keys
+
+- Native View (theme, text size, sidebar, mode, Find, reading width) and Tools (Search in Files, Compare with Commit, Check Links) menus. The toolbar menu keeps the document tools only.
+- Search in Files takes Cmd-Shift-F, and the request action moves to another key.
+- The file tree and the tab strip are each one Tab stop with arrow keys inside. Stepping changes and stops has a second binding beside F8 and F9. Help lists the shortcuts.
+- **Done when** every toolbar action is also in a native menu with its key.
+
+### 10. A column beside the document
+
+- At 1000 wide or more, the composer and Notes open as a column at the right of the pane, never narrower than 360 and never leaving the document under 420. Below that they overlay the document, at most half the window high.
+- The sidebar closes by itself when the window is under 860 wide and keeps its toggle.
+- **Done when** the selection the request is about stays visible while the composer is open, at 1180×790.
+
+### 11. Reading width
+
+- Prose is capped at about 76 characters a line. Tables, diagrams, and code blocks may use the full width. `Full width` in the View menu removes the cap, per device.
+- **Done when** list markers and change bars align at every text size with the cap on and off.
+
+### 12. Tabs
+
+- The active tab scrolls into view when it changes. A clipped edge of the strip fades.
+
+### 13. Notes
+
+- Tighter rows, the project named once above its notes, and `Copy`, `Export`, and `Delete all` under `More`. The only connected session is preselected, as in the composer.
+
+### 14. Copy and small things
+
+- Session & Recovery says what recovery does in one sentence, with limits under `Details`, and one primary button. `Delete saved recovery data` shows only when there is some.
+- Standing help lines show when they apply.
+- The mode switch shows the source diff as selected during Compare. The Changes label shows text, not Markdown syntax. `Hide` in the composer is named `Hide`. `Trust page scripts` says what it does. The welcome screen leads with its primary button and shows no empty sidebar views. A whole-document request is titled with the document's name. The sidebar's resize handle is easier to hit.
+
+### 15. Inspect and close out
+
+- Build the packaged app and go through every part of this page in Stillwater Deep and Stillwater Light, wide and at 720×480, by pointer and by keyboard. Fix what it shows, each fix on its own.
+- Replace the README picture, mark the parts of this page Built, and empty [Built today, to be replaced](#built-today-to-be-replaced).
+
+## Needs agreement
+
+- **The original Stillwater theme's chrome.** It is raised above the paper so the document matches a terminal beside it. The shared language puts the darker ground behind the sheet, as Deep and Light do here.
+- **Theme values from one file.** Stillwater's `palette.js` does not yet hold the app roles, so the Stillwater blocks in `src/style.css` are copied by hand.
+
+## Direction
+
+Decided on 2026-12-03 (D6), not specified enough to build.
+
+- **Opened from Plait.** Plait hands a Markdown, HTML, or MDX file to Sidelit for editing the rendered page or previewing it.
+- **A Plait thread as a destination.** A request could go to a thread in Plait as well as to a Pi session. Plait has not agreed to take messages from another app.
+- **Files on another machine.** Sidelit opens files on this computer only. Reading and writing through a Plait host would change that.

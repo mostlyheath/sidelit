@@ -1,5 +1,9 @@
 # Sidelit roadmap
 
+## Design rebuild
+
+Status: decisions recorded on 2026-12-03; step 1 (tokens and themes) is next. Sidelit moves onto the design language it shares with Plait, and a review of the 0.9.1 interface becomes fifteen small steps: controls and text tones, words, marks, the composer, one bar above the document, messages, menus and keys, a column for the composer, reading width, tabs, notes, and copy. [DESIGN.md](DESIGN.md#build-order) has the decisions, what each step replaces, and when each is done.
+
 ## Batch review notes
 
 Status: implemented in v0.4.0. One local list, 20 notes, and one immutable batch delivery record. Add to review is the explicit local-save action. No task history, automatic sending, or completion tracking.
@@ -44,6 +48,8 @@ Likely approach, from reading how [Orca](https://github.com/stablyai/orca) does 
 - For everything else, add Copy as prompt.
 
 To decide first: this reverses the rule that delivery never types into a terminal.
+
+Another route, not agreed: send the request to a thread in [Plait](https://github.com/mostlyheath/plait), which already runs Claude Code and Codex with a queue and a record of what each turn changed. That would need no typing and would give a real receipt, but Plait has not agreed to take messages from another app.
 
 Requirements if it goes ahead:
 
