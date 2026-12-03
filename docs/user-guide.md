@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Development](development.md)
 
-This guide covers setup, preview controls, feedback, and document safety.
+This guide covers setup, preview controls, requests, and document safety.
 
 - [Install](#download-and-install)
 - [Connect Pi and Rex](#pi-and-rex-setup)
@@ -37,11 +37,11 @@ For maintainers, [RELEASING.md](../RELEASING.md) explains the GitHub build and r
 
 Sidelit keeps the terminal and editor as the primary development environment:
 
-- Markdown opens for reading in the Crepe rich editor, with GFM tables, tasks, images, links, code blocks, and drawn Mermaid diagrams. Choose **Edit** for rich editing or **Source** for Monaco. MDX shows source beside a live render that updates as you type; a syntax error keeps the last good render on screen. HTML shows the rendered page, with **Source** for its text.
+- Markdown opens for reading in the Crepe rich editor, with GFM tables, tasks, images, links, code blocks, and drawn Mermaid diagrams. The **Read · Edit · Source** switch in the toolbar chooses between reading, rich editing, and Monaco; it starts on **Read**, and a tab or mode change returns to it. MDX shows source beside a live render that updates as you type; a syntax error keeps the last good render on screen. HTML shows the rendered page, with **Source** for its text.
 - HTML and MDX open in a bounded preview surface. HTML is sanitized before it enters a sandboxed iframe; page scripts are off until you explicitly enable them.
 - Standalone MDX uses the official MDX compiler: JSX, expressions, locally exported components, GFM, highlighted code, and built-in Callout, Card, Badge, and Stack components. Compiled code runs only inside the isolated preview. Imports (including dynamic imports) require a development-server preview; Sidelit does not recreate your framework runtime.
 - Use Dev Server to connect to a running local URL such as http://localhost:5173. Sidelit does not start or manage that process.
-- Select text to reveal **Explain / Review / Edit** beside the passage. Inspect an element or use Feedback for a document-level request. The composer captures bounded context and sends it to a selected Pi session.
+- Select text to reveal **Explain / Review / Change** beside the passage. Inspect an element or use **Request** in the toolbar for a document-level request. **Change** asks Pi to edit the file; it is separate from the **Edit** segment of the switch, which edits the page yourself. The composer captures bounded context and sends it to a selected Pi session.
 
 Attached selections remain highlighted while you compose. **Hide** or Escape clears the highlight but retains the request in memory. The toolbar shows **Unsent draft**, even in a narrow window; click it to resume across tab changes and refresh. After delivery starts, it shows **View request** instead, including when a receipt is missing. **Discard request** explicitly removes an unsent draft. Before Send, **Use new selection** replaces the attachment without erasing your instruction. After Send, selecting text and choosing Explain, Review, or Edit starts a fresh request with an empty instruction. The earlier delivery remains in **Requests**, even if its receipt is uncertain. Expand **Attached context** to see the excerpt and technical details; **Reveal selection** returns to it. Shortened excerpts, changed documents and unsaved drafts are disclosed. Sending an earlier captured version requires an explicit choice. There is one active composer at a time. Quick requests are held in memory; **Add to review** saves one locally. Normal Quit, window close, and Install & Restart prompt for unsent requests or unsaved note edits: **Save to Notes**, **Discard**, or **Cancel**. Save to Notes waits for local storage and never sends to Pi. A failed save, full list, or changed request cancels the exit and retains the draft. Unchanged saved notes need no prompt. Force-quit or a crash can still lose a quick draft.
 
@@ -49,15 +49,15 @@ Explain and Review send explicit answer-only instructions, not an edit-permissio
 
 The core loop is Render, Inspect, Select, Instruct Agent, Refresh. File watchers continue to refresh clean buffers after Pi edits; a dirty draft remains protected by the existing conflict flow.
 
-### Collect review notes
+### Collect notes
 
-1. Select text, inspect an element, or open document feedback. Choose Explain, Review, or Edit and enter an instruction. **Add to review** saves the note without sending it.
+1. Select text, inspect an element, or open a document request. Choose Explain, Review, or Change and enter an instruction. **Save as note** saves the note without sending it.
 2. Keep reading. Open **Notes** to edit or remove notes and reveal their captured selections. **Save note** writes changes to a saved note; **Cancel changes** leaves its saved version intact. A closed document must be reopened through the normal file-opening flow before reveal.
-3. Select notes from one project (or one live-page origin when no workspace is open). Inspect **Exact payload**, choose the intended Pi session, and use **Send selected to Pi** or Cmd/Ctrl+Enter. Edit notes need a change instruction. Different projects need separate batches.
+3. Select notes from one project (or one live-page origin when no workspace is open). Inspect **Exact payload**, choose the intended Pi session, and use **Send selected to Pi** or Cmd/Ctrl+Enter. Change notes need a change instruction. Different projects need separate batches.
 
 The batch reaches Pi as one message, retaining each note's intent and context. Its ID, target and payload are saved before delivery and cannot change during retries. After a lost acknowledgment, **Check receipt** queries Pi without sending; **Retry batch** sends the same message. The list permits only one pending delivery record. **Remove attempted notes** clears that record and its notes so you can send the next batch. It does not cancel work in Pi. A disconnected destination is not silently replaced.
 
-Notes are saved through **Add to review**, **Save note**, or **Save to Notes** when quitting, not while typing in the composer. They survive app exit independently of document recovery. Restored captures need explicit acknowledgment before sending because in-memory document revisions do not prove identity across restarts. Nothing sends on startup. Notes do not grant file access or reopen files automatically.
+Notes are saved through **Save as note**, **Save note**, or **Save to Notes** when quitting, not while typing in the composer. They survive app exit independently of document recovery. Restored captures need explicit acknowledgment before sending because in-memory document revisions do not prove identity across restarts. Nothing sends on startup. Notes do not grant file access or reopen files automatically.
 
 Storage is local to Sidelit's application-support directory, under `review/notes.json`. It uses private OS permissions and atomic writes, not encryption. Limits: 20 notes, 512 KiB of saved state, and 30 KiB per batch. No document files are changed. Notes remain until removed; **Delete all saved notes** removes this storage after confirmation. If saving a note fails, the composer keeps the draft and shows the error; retry before leaving it. A force-quit during a save can lose the latest change.
 
@@ -90,7 +90,7 @@ Setup installs versioned resources in Sidelit's user application-support directo
 
 Doctor reports the invoked build, known running builds, installation versus live registration, project matches and a read-only socket health check. It never prompts an agent. Older running apps may report an unknown build: save, quit and reopen the intended bundle. JSON uses `schemaVersion: 1`; exit codes are 0 for success, 1 for setup conflicts or no healthy matching session in doctor, and 2 for invalid arguments or operational errors. Use `--` before a document named `setup`, `doctor`, or `sessions`.
 
-Select text and choose Explain, Review or Edit, choose the Pi target, and press **Send to Pi** (Cmd/Ctrl+Enter). General feedback works without a selection. If Pi never starts a request, for example because its login expired, Sidelit reports that after about 10 seconds and offers a retry of the same message. **Queued** or **Received** means submitted as a native follow-up; **Pi accepted the request** appears only after Pi emits its user-message event. It does not mean the work is finished. Retry preserves the message ID and payload so an uncertain delivery cannot inject the same instruction twice.
+Select text and choose Explain, Review or Change, choose the Pi target, and press **Send to Pi** (Cmd/Ctrl+Enter). General feedback works without a selection. If Pi never starts a request, for example because its login expired, Sidelit reports that after about 10 seconds and offers a retry of the same message. **Queued** or **Received** means submitted as a native follow-up; **Pi accepted the request** appears only after Pi emits its user-message event. It does not mean the work is finished. Retry preserves the message ID and payload so an uncertain delivery cannot inject the same instruction twice.
 
 If the document has unsaved changes, **Include my unsaved changes** sends up to 12 KiB of them with the request, so Pi can see them. It is on by default and you can turn it off. They are not on disk, so an edit from Pi can conflict with your draft; Sidelit keeps the draft and offers Compare.
 
@@ -166,12 +166,12 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - Click a file in the sidebar. Folders expand on demand. `.git`, `node_modules`, `target`, `dist`, `build`, `.next`, and `.cache` are excluded.
 - Resize the sidebar by dragging its edge, or focus the edge and press the arrow keys. The toolbar button collapses it.
 - Tabs keep their unsaved drafts. A dot marks an unsaved change.
-- **Rendered** is a reading view for Markdown (choose **Edit** to enable Crepe editing) and an isolated preview for HTML/MDX. Markdown supports CommonMark/GFM headings, lists, tasks, tables, quotes, links, images, and code. HTML/MDX previews include text selection, element inspection, local image/CSS asset resolution, and viewport controls.
+- **Read** is a reading view for Markdown (choose **Edit** to enable Crepe editing) and an isolated preview for HTML/MDX. Markdown supports CommonMark/GFM headings, lists, tasks, tables, quotes, links, images, and code. HTML/MDX previews include text selection, element inspection, local image/CSS asset resolution, and viewport controls.
 - **Source** is Monaco, with line numbers, wrapping, find/replace, and undo/redo. It loads only when Source or Compare first opens.
 - **Save** is explicit. The toolbar button reads **Save** and is the filled button only when there is something to save; when the document is clean it reads **Saved** and is quiet. Choosing Saved, or pressing Cmd/Ctrl+S, on a clean document does nothing to the file. Optional recovery writes a separate checkpoint, never an automatic save over your Markdown files.
 - **Check for Updates** is under Actions and the native Sidelit menu. An update offers **Install & Restart**; it never silently restarts an editor with a draft.
 - **Actions → Theme** offers **System**, **Stillwater Deep**, **Stillwater Light**, **Stillwater**, **Fold Dark**, and **Fold Light**. New installations open in Stillwater Deep, and System follows the OS between Stillwater Deep and Stillwater Light. The Stillwater themes match the [terminal themes of the same names](https://github.com/mostlyheath/stillwater): an indigo-slate ground, frost focus and links, and an orchid cursor. Fold Dark and Fold Light are the amber themes earlier versions called Dark and Light. A theme you already chose is kept. HTML/dev-server content retains its own styling.
-- HTML/MDX refreshes keep your reading position using a visible content anchor with a pixel fallback, including up to eight separately scrolled containers. The bounded in-memory cache also survives switching tabs or Source/Rendered. Scroll restoration yields to your input; deleted/restructured anchors fall back to coordinates. Development-server reloads use the same behavior when the bridge is enabled and the route is unchanged. View state does not persist across app restarts.
+- HTML/MDX refreshes keep your reading position using a visible content anchor with a pixel fallback, including up to eight separately scrolled containers. The bounded in-memory cache also survives switching tabs or Read/Source. Scroll restoration yields to your input; deleted/restructured anchors fall back to coordinates. Development-server reloads use the same behavior when the bridge is enabled and the route is unchanged. View state does not persist across app restarts.
 - Rendered text uses **IBM Plex Sans**. Source, inline code, code blocks, and Compare use **Inconsolata**. Both fonts are bundled locally, including IBM Plex Sans italics; no network or font installation is needed.
 - **Actions → Interface font** chooses the font for menus, buttons, and labels: **IBM Plex Sans**, the default, or **System**. It is kept on this device like the theme, takes effect at once, and does not change the document's font, its text, or the open editors.
 - Use **Actions → Text size → A− / A+** to set document text size from 12–28px. Click the size value to reset to 16px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
@@ -188,12 +188,12 @@ Do not replace an existing skill without checking it. Agents that use a separate
 | Cmd/Ctrl+Q | Quit |
 | Cmd/Ctrl+Backslash | Switch editing mode |
 | Cmd/Ctrl+Shift+I | Toggle element inspection |
-| Cmd/Ctrl+Shift+F | Open contextual or document feedback |
+| Cmd/Ctrl+Shift+F | Open a request about the selection or document |
 | Cmd/Ctrl+Shift+R | Refresh preview |
 | Cmd/Ctrl+Shift+E | Toggle file explorer |
-| Cmd/Ctrl+Enter | Send feedback (in composer) |
+| Cmd/Ctrl+Enter | Send request (in composer) |
 | Cmd/Ctrl+Shift+T | Focus Pi target selector (in composer) |
-| Escape | Dismiss inspection/selection or hide feedback, retaining the request |
+| Escape | Dismiss inspection/selection or hide the request, retaining the request |
 | Cmd/Ctrl+Plus or Equals | Increase document font size |
 | Cmd/Ctrl+Minus | Decrease document font size |
 | Cmd/Ctrl+0 | Reset document font size to 16px |
@@ -220,7 +220,7 @@ Each open file has one canonical text buffer, a disk snapshot and SHA-256 hash, 
 - Every Save re-reads disk, even before a watcher event arrives. A hash mismatch prevents overwrite. Saves use a synced temporary file in the same directory followed by replacement. No-op Save does not change the file's modification time.
 - Directory watchers survive atomic rename saves and report deletion/recreation. notify's maintained debounce helper coalesces chunked/duplicate events. A writer that pauses longer than the debounce interval can expose an intermediate version; a later event refreshes it again.
 - Own saves are recognized by content identity, not a time-based event blackout. Stale reads and save replies cannot replace newer drafts.
-- Close and Quit block new UI actions while checking live document revisions. A changed draft or an unfinished Save stops the close rather than using an old approval. App exit also checks unsent feedback and unsaved note edits. Discard consent does not delete the request if a later confirmation is canceled or the update fails; a successful Save to Notes remains saved even if exit is canceled.
+- Close and Quit block new UI actions while checking live document revisions. A changed draft or an unfinished Save stops the close rather than using an old approval. App exit also checks unsent requests and unsaved note edits. Discard consent does not delete the request if a later confirmation is canceled or the update fails; a successful Save to Notes remains saved even if exit is canceled.
 
 Optimistic checks are **not a filesystem lock**. An arbitrary writer can still race the final check and replacement. Keep version control or backups for important work.
 

@@ -25,7 +25,7 @@ async function fixture(stale = false) {
   return { store, send, onEdit, onReveal, onClose, render };
 }
 async function selectNote() { await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Select note 1"]')!.click()); }
-async function selectTarget() { await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Review target"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function selectTarget() { await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Notes target"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 describe('review list controls', () => {
   it('requires an explicit target, shows the exact payload, and sends only selected notes', async () => {
     const { send } = await fixture();
@@ -61,7 +61,7 @@ describe('review list controls', () => {
     await act(async () => button('Remove').click());
     expect(store.snapshot().record.notes.map(n => n.id)).toEqual(['two']);
     await act(async () => button('Delete all saved notes').click()); expect(store.snapshot().record.notes).toEqual([]);
-    expect(document.body.textContent).toContain('Add to review');
+    expect(document.body.textContent).toContain('Save as note');
   });
 });
 

@@ -56,7 +56,7 @@ try:
         report['markdownEditable'] = js('return document.querySelector(".ProseMirror").isContentEditable')
         assert not report['markdownEditable']
         js('const p=document.querySelector(".ProseMirror p");const r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
-        wait(lambda: js('return document.querySelector("button[aria-label=Feedback]").classList.contains("tool-active")'))
+        wait(lambda: js('return document.querySelector("button[aria-label=Request]").classList.contains("tool-active")'))
         report['textSelectionAutomaticallyOpensComposer'] = js('return !!document.querySelector(".feedback-panel")')
         assert not report['textSelectionAutomaticallyOpensComposer']
         wait(lambda: js('return !!document.querySelector(".selection-actions")'))
@@ -85,19 +85,19 @@ try:
         js('document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
         wait(lambda: js('return !document.querySelector(".selection-highlight")'))
         feedback()
-        js('document.querySelector("button[aria-label=\\"Dismiss feedback, keep draft\\"]").click()')
+        js('document.querySelector("button[aria-label=\\"Hide request, keep draft\\"]").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden && !document.querySelector(".selection-highlight")'))
         report['dismissClearsHighlightAndKeepsDraft'] = True
         report['unsentDraftVisibleAtMinimumSize'] = True
         js('const p=document.querySelector(".ProseMirror h2");const r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
-        js('[...document.querySelectorAll(".selection-actions button")].find(b=>b.textContent==="Edit").click()')
+        js('[...document.querySelectorAll(".selection-actions button")].find(b=>b.textContent==="Change").click()')
         wait(lambda: js('return document.body.innerText.includes("Use new selection")'))
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Use new selection").click()')
         assert js('return document.querySelector(".feedback-heading button[aria-pressed=true]").textContent') == 'Explain'
         report['replacementPreservesIntent'] = True
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard request").click()')
         wait(lambda: js('return !document.querySelector(".feedback-panel")'))
-        assert js('return document.querySelector(".feedback-button").textContent') == 'Feedback'
+        assert js('return document.querySelector(".feedback-button").textContent') == 'Request'
         js('const p=document.querySelector(".ProseMirror p");const r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
         document.write_text(original + '\nChanged before opening the request.\n')
         wait(lambda: js('return document.querySelector(".ProseMirror").innerText.includes("Changed before opening")'))
@@ -162,7 +162,7 @@ try:
           window.__requestsFixture=true;
         })''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
-        for index, intent in enumerate(['Explain', 'Review', 'Edit']):
+        for index, intent in enumerate(['Explain', 'Review', 'Change']):
             js('const p=document.querySelector(arguments[0]),r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))', '.ProseMirror h2' if index == 1 else '.ProseMirror p')
             wait(lambda: js('return !!document.querySelector(".selection-actions")'))
             js('[...document.querySelectorAll(".selection-actions button")].find(b=>b.textContent===arguments[0]).click()', intent)

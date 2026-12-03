@@ -142,7 +142,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             assert js('return document.querySelector("iframe").getBoundingClientRect().width') == 640
             probe('select')
             wait(lambda: js('return !!document.querySelector(".feedback-button.tool-active")'), 'text selection')
-            click('Feedback')
+            click('Request')
             assert 'Build something great.' in body()
             click('Discard request')
             click('Inspect')
@@ -188,14 +188,14 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: js('return !document.querySelector(".feedback-panel").hidden'), 'request reopens after showing changes')
             click('Hide')
-            click('Rendered')
+            click('Read')
             wait(lambda: js('return !!document.querySelector(".preview-frame")'), 'rendered page for the next selection')
             js('window.__previewEvents=[];const trust=document.querySelector(".preview-toolbar input[type=checkbox]");if(!trust.checked)trust.click()')
             wait(metrics, 'inspection bridge after returning to rendered mode')
             click('Inspect'); probe('inspect')
             wait(lambda: js('return document.querySelector(".feedback-panel textarea")?.readOnly===false'), 'new selection starts a fresh request after sending')
             assert js('return document.querySelector(".feedback-panel textarea").value') == ''
-            assert js('return document.querySelector(".feedback-heading button[aria-pressed=true]").textContent') == 'Edit'
+            assert js('return document.querySelector(".feedback-heading button[aria-pressed=true]").textContent') == 'Change'
             value('.feedback-panel textarea', 'Keep this new draft while I inspect history.')
             js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
             click('Requests', '.sidebar-views')

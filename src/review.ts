@@ -1,5 +1,5 @@
 import type { DeliveryAck } from './api';
-import { feedbackSelection, type FeedbackMessage } from './inspection';
+import { feedbackSelection, INTENT_LABEL, type FeedbackMessage } from './inspection';
 
 export const MAX_REVIEW_NOTES = 20;
 export const MAX_BATCH_BYTES = 30 * 1024;
@@ -20,11 +20,11 @@ export function reviewScope(note: FeedbackMessage) {
 }
 export function batchMessage(notes: FeedbackMessage[], id: string): FeedbackBatch {
   if (!notes.length || notes.length > MAX_REVIEW_NOTES) throw Error('Select 1–20 notes.');
-  if (new Set([id, ...notes.map(note => note.id)]).size !== notes.length + 1) throw Error('Review notes need unique IDs.');
+  if (new Set([id, ...notes.map(note => note.id)]).size !== notes.length + 1) throw Error('Notes need unique IDs.');
   const scope = reviewScope(notes[0]);
   if (!scope || notes.some(note => reviewScope(note) !== scope)) throw Error('Select notes from one project or live-page origin. Send other projects separately.');
   const message: FeedbackBatch = { id, source: 'sidelit', projectRoot: notes[0].projectRoot, notes: notes.map(note => {
-    if ((note.intent ?? 'edit') === 'edit' && !note.instruction.trim()) throw Error('Each Edit note needs a change instruction.');
+    if ((note.intent ?? 'edit') === 'edit' && !note.instruction.trim()) throw Error('Each Change note needs a change instruction.');
     if (new TextEncoder().encode(note.instruction).length > 7400) throw Error('A note instruction is too long. Shorten it before sending.');
     return { ...note, selection: feedbackSelection(note.selection), instruction: `${intentInstruction(note.intent)}\n\n${note.instruction.trim()}`.trim() };
   }) };
@@ -136,7 +136,6 @@ export class ReviewNotes {
   }
 }
 
-const INTENT_LABEL = { explain: 'Explain', review: 'Review', edit: 'Edit' } as const;
 const quoted = (text: string) => text.trim().split(/\r?\n/).map(line => `> ${line}`.trimEnd()).join('\n');
 // A readable copy of saved notes, to keep or share; it is not a delivery and changes nothing.
 export function notesMarkdown(notes: FeedbackMessage[], exportedAt = new Date()) {
@@ -150,5 +149,5 @@ export function notesMarkdown(notes: FeedbackMessage[], exportedAt = new Date())
     lines.push('', note.instruction.trim() || '_No additional instruction_');
     return lines.join('\n');
   });
-  return [`# Review notes`, '', `Exported from Sidelit on ${exportedAt.toISOString().slice(0, 10)} · ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, '', ...sections.flatMap(section => [section, ''])].join('\n');
+  return [`# Notes`, '', `Exported from Sidelit on ${exportedAt.toISOString().slice(0, 10)} · ${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`, '', ...sections.flatMap(section => [section, ''])].join('\n');
 }

@@ -2,7 +2,7 @@
 
 **Keep your agent in the terminal. Review its work visually.**
 
-Sidelit is a desktop companion for terminal-agent work. Read a plan, document, diagram, or page as it will appear—not just as source. Select what needs attention and send an **Explain**, **Review**, or **Edit** request to your existing Pi session.
+Sidelit is a desktop companion for terminal-agent work. Read a plan, document, diagram, or page as it will appear—not just as source. Select what needs attention and send an **Explain**, **Review**, or **Change** request to your existing Pi session.
 
 Keep Pi in Rex and your code in Neovim. Sidelit adds the review window, not another IDE or chat interface.
 
@@ -31,9 +31,9 @@ Select text or use **Inspect** to pick an element. Choose what you need:
 | --- | --- | --- |
 | **Explain** | Answer a question about the selection | “Why does this step need a queue?” |
 | **Review** | Report findings and suggestions | “What failure cases does this plan miss?” |
-| **Edit** | Make a specific change to the source | “Add the missing retry path.” |
+| **Change** | Make a specific change to the source | “Add the missing retry path.” |
 
-Choose the intended Pi session, then **Send to Pi**. Edit requests require a change instruction; a question or review focus is optional for Explain and Review.
+Choose the intended Pi session, then **Send to Pi**. Change requests require a change instruction; a question or review focus is optional for Explain and Review.
 
 **Hide** or Escape clears the selection highlight without discarding your request. Click **Unsent draft** in the toolbar to resume it. After delivery starts, the button becomes **View request**. When quitting, closing the window, or installing an update, unsent requests and unsaved note edits offer **Save to Notes**, **Discard**, or **Cancel**. Saving keeps the note locally; it does not send it.
 
@@ -43,12 +43,12 @@ sequenceDiagram
     participant Sidelit
     participant Pi as Pi in Rex
     You->>Sidelit: Open a file and select text or an element
-    You->>Sidelit: Choose Explain, Review, or Edit
+    You->>Sidelit: Choose Explain, Review, or Change
     Sidelit->>Pi: Send context and instruction to chosen session
     Note over Pi: Existing session, follow-up queue if busy
     alt Explain or Review
         Pi-->>You: Answer in the terminal
-    else Edit
+    else Change
         Pi->>Pi: Re-read source and make the requested edit
         Note over Sidelit: Watch file changes on disk
         Sidelit-->>You: Refresh clean preview, or keep draft and show conflict
@@ -79,11 +79,11 @@ If no session appears, run `sidelit doctor --project .` from the project directo
 ## What to know
 
 - **Your files stay yours.** Local files are the shared interface. The app uses Tauri/Rust and the OS webview, without Electron or a Node sidecar. Local previews work offline; Pi's model connection is separate.
-- **Reading and editing are separate.** Markdown opens in the rich editor, with **Edit** for local changes and **Source** for exact control. Diagrams draw in place. Math draws while reading. Raw HTML shows as plain text and comments stay hidden; all of it stays unchanged when you edit around it. MDX edits as source beside a live render.
+- **Reading and editing are separate.** Markdown opens in the rich editor, with the **Read · Edit · Source** switch: **Edit** for local changes and **Source** for exact control. Diagrams draw in place. Math draws while reading. Raw HTML shows as plain text and comments stay hidden; all of it stays unchanged when you edit around it. MDX edits as source beside a live render.
 
 When Pi edits a file, the changed passages are marked until you review them, even across a restart, and you can step through them and revert any one. When Pi finishes a request, Sidelit lists the documents that changed during it. The sidebar adds an outline and Git status, ⌘F finds text in the rich editor, and an agent can walk you through passages with `sidelit --find` and `--note`. This is separate from asking Pi to Edit.
 - **Preview scope is deliberate.** Standalone MDX imports need your development server. Server inspection requires the opt-in bridge. Static HTML/MDX runs in an isolated preview, not the privileged app view.
-- **Review at your own pace.** Send a quick request, or choose **Add to review** to save notes locally while you read. Open **Notes**, select notes from one project, check the payload, and choose a Pi session. A batch is one message; retries keep its ID and destination. Saved notes survive restart; quick requests do not.
+- **Review at your own pace.** Send a quick request, or choose **Save as note** to save notes locally while you read. Open **Notes**, select notes from one project, check the payload, and choose a Pi session. A batch is one message; retries keep its ID and destination. Saved notes survive restart; quick requests do not.
 
 ## Go deeper
 

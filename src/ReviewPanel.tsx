@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type AgentTarget } from './api';
-import { selectionSummary, type FeedbackMessage } from './inspection';
+import { selectionSummary, INTENT_LABEL, type FeedbackMessage } from './inspection';
 import { batchMessage, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
@@ -84,21 +84,21 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       await store.clear(); setSelected([]);
     }
   };
-  return <section className="review-panel" hidden={!open} aria-label="Review notes" onKeyDown={event => {
+  return <section className="review-panel" hidden={!open} aria-label="Notes" onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
   }}>
-    <div className="feedback-heading"><h2 ref={heading} tabIndex={-1}>Review notes <span>{record.notes.length}/20</span></h2><button onClick={onClose}>Hide</button></div>
+    <div className="feedback-heading"><h2 ref={heading} tabIndex={-1}>Notes <span>{record.notes.length}/20</span></h2><button onClick={onClose}>Hide</button></div>
     <div className="feedback-body">
       <p className="review-help">Saved on this computer until removed. Private OS permissions, not encryption. Nothing sends automatically.</p>
       {!ready && !error && <p role="status">Loading saved notes…</p>}
-      {ready && !record.notes.length && <p>Select text or inspect an element, then choose <strong>Add to review</strong> in the request. You can also add a note for the whole document.</p>}
+      {ready && !record.notes.length && <p>Select text or inspect an element, then choose <strong>Save as note</strong> in the request. You can also add a note for the whole document.</p>}
       <ol className="review-list">
         {record.notes.map((note, i) => {
           const status = !store.locked(note.id) ? 'Unsent' : !attempt?.ack ? 'Delivery unconfirmed' : attempt.ack.status === 'received' ? 'Received' : attempt.ack.status === 'settled' ? 'Pi finished' : 'Accepted';
           return <li key={note.id}>
           <label className="review-note-choice"><input type="checkbox" aria-label={`Select note ${i + 1}`} checked={chosen.some(item => item.id === note.id)} disabled={busy || !!attempt} onChange={e => setSelected(ids => e.target.checked ? [...ids, note.id] : ids.filter(id => id !== note.id))} />
-            <span><strong>{i + 1}. {{ explain: 'Explain', review: 'Review', edit: 'Edit' }[note.intent ?? 'edit']} · {note.document.path?.split('/').pop() ?? note.document.url}<span className="review-location"> · {status}</span></strong><span>{selectionSummary(note.selection)}</span></span>
+            <span><strong>{i + 1}. {INTENT_LABEL[note.intent ?? 'edit']} · {note.document.path?.split('/').pop() ?? note.document.url}<span className="review-location"> · {status}</span></strong><span>{selectionSummary(note.selection)}</span></span>
           </label>
           <p className="review-instruction">{note.instruction || (note.intent === 'edit' ? 'Needs a change instruction' : 'No additional instruction')}</p>
           <p className="review-location">{note.projectRoot ?? note.document.url}</p>
@@ -115,11 +115,11 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Review target" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} onChange={e => setTargetId(e.target.value)}>
+      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Notes target" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} onChange={e => setTargetId(e.target.value)}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {attempt && !target && <option value={attempt.target}>{attempt.target} · disconnected</option>}
         {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{target.label} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
-      </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh review targets">Refresh</button></div>
+      </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>
       <div className="feedback-footer">
         {attempt ? <button className="destructive" disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void clearAttempt().catch(() => {})}>Remove attempted notes</button> : <span>{chosen.length} selected</span>}
         <span className="toolbar-space" />

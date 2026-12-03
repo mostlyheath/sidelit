@@ -451,10 +451,9 @@ pub(crate) fn validate_batch(batch: &FeedbackBatch) -> Result<(), String> {
         || batch.notes.len() > 20
         || serde_json::to_vec(batch).map_or(true, |bytes| bytes.len() > 30 * 1024)
     {
-        return Err("Review batch must contain 1–20 notes and fit within 30 KiB".into());
+        return Err("A batch must contain 1–20 notes and fit within 30 KiB".into());
     }
-    let scope =
-        note_scope(&batch.notes[0]).ok_or("Review notes need a project or live-page origin")?;
+    let scope = note_scope(&batch.notes[0]).ok_or("Notes need a project or live-page origin")?;
     let mut ids = std::collections::HashSet::new();
     for note in &batch.notes {
         validate_note(note, false)?;
@@ -464,8 +463,7 @@ pub(crate) fn validate_batch(batch: &FeedbackBatch) -> Result<(), String> {
             || note.project_root != batch.project_root
         {
             return Err(
-                "Review notes must have unique IDs and belong to one project or live-page origin"
-                    .into(),
+                "Notes must have unique IDs and belong to one project or live-page origin".into(),
             );
         }
     }

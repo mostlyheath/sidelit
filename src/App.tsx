@@ -326,6 +326,8 @@ export default function App() {
   const walkRef = useRef(walk);
   walkRef.current = walk;
   const [editing, setEditing] = useState(false);
+  // Edit chosen from Source: the mode change below returns to reading unless this is set.
+  const editOnEntry = useRef(false);
   const [selection, setSelection] = useState<SelectionContext | null>(null);
   const selectionSnapshot = useRef<FeedbackMessage | null>(null);
   const [previewRefresh, setPreviewRefresh] = useState(0);
@@ -391,6 +393,8 @@ export default function App() {
   const doc = docs.find((d) => d.path === active);
   const reason = doc?.reason;
   const mode = doc?.mode;
+  const canEdit = doc?.format === "markdown" && !reason;
+  const editReason = doc?.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : reason;
   const comparison = compare?.path === active ? compare : null;
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
@@ -456,7 +460,7 @@ export default function App() {
     if (key === 'r') { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
     if (key === 'e') setSidebar(value => !value);
   };
-  useEffect(() => { setSelection(null); setInspect(false); setEditing(false); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
+  useEffect(() => { setSelection(null); setInspect(false); setEditing(editOnEntry.current); editOnEntry.current = false; setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
   useEffect(() => {
     if (!feedback) return;
     let valid = true;
@@ -782,7 +786,7 @@ export default function App() {
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals));
       if (!approvalsCurrent(documents, approvals, true)) throw new Error("The session changed during Quit. Try again.");
       await baselines.flush();
-      if (reviews.snapshot().busy) throw new Error('Review notes changed during Quit. Try again.');
+      if (reviews.snapshot().busy) throw new Error('Notes changed during Quit. Try again.');
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Error('The request changed during Quit. Try again.');
       if (updateVersion) {
         setInstallingUpdate(true);
@@ -875,7 +879,7 @@ export default function App() {
     if (modalBusy.current || quitting.current || !notes.length) return;
     modalBusy.current = true;
     try {
-      const file = await api.copy(null, notesMarkdown(notes), "Review notes.md");
+      const file = await api.copy(null, notesMarkdown(notes), "Notes.md");
       if (!file) return;
       documents.open(file);
       setActive(file.path);
@@ -1015,12 +1019,12 @@ export default function App() {
             <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title="Inspect an element (⌘⇧I)">
               <Icon type="inspect" /><span>{inspect ? "Inspecting…" : "Inspect"}</span>
             </button>
-            <button className={'toolbar-action feedback-button' + (feedback ? ' has-request' : '') + (selection || feedback ? ' tool-active' : '')} aria-label={unsentFeedback ? 'Resume unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished. View request' : feedback ? 'View request' : 'Feedback'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : feedback ? 'View request and delivery status (⌘⇧F)' : selection ? 'Feedback on selection (⌘⇧F)' : 'Document feedback (⌘⇧F)'}>
-              <Icon type="feedback" /><span>{unsentFeedback ? 'Unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished' : feedback ? 'View request' : 'Feedback'}</span>
+            <button className={'toolbar-action feedback-button' + (feedback ? ' has-request' : '') + (selection || feedback ? ' tool-active' : '')} aria-label={unsentFeedback ? 'Resume unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished. View request' : feedback ? 'View request' : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : feedback ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
+              <Icon type="feedback" /><span>{unsentFeedback ? 'Unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished' : feedback ? 'View request' : 'Request'}</span>
             </button>
           </>
         )}
-        <button className="toolbar-action" aria-label={`Review notes (${reviewState.record.notes.length})`} aria-expanded={reviewOpen} title="Saved review notes" onClick={() => { dismissFeedback(); setReviewOpen(value => !value); }}>
+        <button className="toolbar-action" aria-label={`Notes (${reviewState.record.notes.length})`} aria-expanded={reviewOpen} title="Saved notes" onClick={() => { dismissFeedback(); setReviewOpen(value => !value); }}>
           <Icon type="notes" /><span>Notes{reviewState.record.notes.length ? ` (${reviewState.record.notes.length})` : ''}{reviewState.error ? ' · error' : ''}</span>
         </button>
         <details
@@ -1104,23 +1108,35 @@ export default function App() {
           </div>
         </details>
         <div className="toolbar-space" />
-        {doc?.format === 'markdown' && mode === 'rendered' && !serverUrl && <button aria-label="Edit rendered Markdown" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? 'Done editing' : 'Edit'}</button>}
         {doc && !serverUrl && (
-          <div className="mode-switch" aria-label="Editing mode">
+          <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
             <button
-              aria-pressed={mode === "rendered"}
+              aria-pressed={mode === "rendered" && !editing}
               disabled={!!reason}
-              title={reason ?? "Rendered (⌘\\)"}
+              title={reason ?? "Read the rendered page (⌘\\)"}
               onClick={() => {
-                documents.setMode(doc.path, "rendered");
+                if (mode === "rendered") setEditing(false);
+                else documents.setMode(doc.path, "rendered");
                 setCompare(null);
               }}
             >
-              Rendered
+              Read
+            </button>
+            <button
+              aria-pressed={mode === "rendered" && editing}
+              disabled={!canEdit}
+              title={editReason ?? "Edit the rendered page"}
+              onClick={() => {
+                if (mode === "rendered") setEditing(true);
+                else { editOnEntry.current = true; documents.setMode(doc.path, "rendered"); }
+                setCompare(null);
+              }}
+            >
+              Edit
             </button>
             <button
               aria-pressed={mode === "source"}
-              title="Source editing (⌘\\)"
+              title="Edit the source (⌘\\)"
               onClick={() => {
                 documents.setMode(doc.path, "source");
                 setCompare(null);
@@ -1190,7 +1206,7 @@ export default function App() {
               ) : (
                 <div className="sidebar-empty">
                   <button onClick={() => void api.choose(true).catch(report)}>
-                    Open a folder
+                    Open Folder…
                   </button>
                 </div>
               )}
@@ -1527,7 +1543,7 @@ export default function App() {
                   Open a document
                 </button>
                 <button onClick={() => void api.choose(true).catch(report)}>
-                  Browse a folder
+                  Open Folder…
                 </button>
               </div>
               <div className="cli-hint">

@@ -2,6 +2,8 @@ import type { DocumentFormat } from "./formats";
 
 export type SelectionType = "text" | "element" | "document";
 export type FeedbackIntent = 'explain' | 'review' | 'edit';
+// What a person sees. The identifier stays `edit`: it is what Pi receives.
+export const INTENT_LABEL: Record<FeedbackIntent, string> = { explain: 'Explain', review: 'Review', edit: 'Change' };
 export interface SelectionRect { x: number; y: number; width: number; height: number }
 
 export interface SelectionContext {

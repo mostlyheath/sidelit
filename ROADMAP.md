@@ -2,11 +2,11 @@
 
 ## Design rebuild
 
-Status: decisions recorded on 2026-12-03. Steps 1 (tokens and themes) and 2 (controls and tones) have landed and have not been inspected on a Mac; step 3 (words) is next. Sidelit moves onto the design language it shares with Plait, and a review of the 0.9.1 interface becomes fifteen small steps: controls and text tones, words, marks, the composer, one bar above the document, messages, menus and keys, a column for the composer, reading width, tabs, notes, and copy. [DESIGN.md](DESIGN.md#build-order) has the decisions, what each step replaces, and when each is done.
+Status: decisions recorded on 2026-12-03. Steps 1 (tokens and themes), 2 (controls and tones), and 3 (words) have landed and have not been inspected on a Mac; step 4 (marks) is next. Sidelit moves onto the design language it shares with Plait, and a review of the 0.9.1 interface becomes fifteen small steps: controls and text tones, words, marks, the composer, one bar above the document, messages, menus and keys, a column for the composer, reading width, tabs, notes, and copy. [DESIGN.md](DESIGN.md#build-order) has the decisions, what each step replaces, and when each is done.
 
 ## Batch review notes
 
-Status: implemented in v0.4.0. One local list, 20 notes, and one immutable batch delivery record. Add to review is the explicit local-save action. No task history, automatic sending, or completion tracking.
+Status: implemented in v0.4.0. One local list, 20 notes, and one immutable batch delivery record. Save as note is the explicit local-save action. No task history, automatic sending, or completion tracking.
 
 While reading, collect several selected passages or elements with individual
 Explain, Review, or Edit instructions. Keep reading without sending each note
@@ -18,7 +18,7 @@ Acceptance criteria:
 - Add a note from text selection, element inspection, or the current document.
   Each note retains its instruction, intent, document identity and capture version.
 - Keep saved notes when hiding the composer, changing tabs, refreshing, or exiting.
-  Composer edits require Add to review, Save note, or Save to Notes on exit before
+  Composer edits require Save as note, Save note, or Save to Notes on exit before
   they are stored. Quit, window close, and update/restart offer Save to Notes /
   Discard / Cancel for unsent requests and unsaved note edits; failed saves stop exit.
 - Show a concise list with edit, remove and Reveal selection actions. Reattachment

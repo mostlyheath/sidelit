@@ -1,5 +1,12 @@
 # Verification
 
+## Design rebuild, step 3: words (unreleased)
+
+- `pnpm check` and `pnpm test` pass (289 tests). New in `tests/feedback.test.tsx`: the selection actions read Explain, Review, and Change and send the `edit` intent for Change, and the composer's intents read the same. `tests/prompt.test.ts` still holds `src/prompt.ts` and `extensions/pi-sidelit/protocol.ts` identical, and neither file changed. Tests that named `Add to review`, `Review target`, and the exported `Edit` heading now name `Save as note`, `Notes target`, and `Change`. Rust format, check, and tests pass (43, plus 3 in the update-manifest example); the Rust changes are user-facing strings only (`Notes.md` as the export name and a few error messages).
+- Looked at in headless Chromium against a mocked backend: Stillwater Deep with the `Read · Edit · Source` switch on a clean Markdown page, while editing, on an HTML page (Edit off), with the selection actions, a conflict, Notes, and Source; Stillwater Light at 720 by 480 (the switch stays on one line). The scenes in `test-results/design-review/shoot.mjs` were updated to the new labels.
+- The prompt Pi receives still says `edit files only for an Edit note` in a batch. That is protocol text, not a label, and was left alone as instructed; the person now sees `Change`.
+- Not checked: anything in packaged WKWebView. `scripts/desktop-smoke.py`, `companion-smoke.py`, `feedback-smoke.py`, `review-smoke.py`, and `updater-smoke.py` were changed to the new labels and selectors and were not run. Not checked on a Mac: the keyboard path through the switch, hover text on a disabled Edit with a pointer, Edit chosen from Source in the packaged app, and the narrow toolbar with the switch beside Save.
+
 ## Design rebuild, step 2: controls and tones (unreleased)
 
 - `pnpm check` and `pnpm test` pass (287 tests). New: `tests/controls.test.tsx` holds the Changes bar to one primary, the Find field to the shared `field` class, disabled bar buttons to hover text, and the stylesheet to the three button kinds with their opacities, three corners, three type tokens, no leftover `--action` roles, and the interface font as one variable that the document does not share. `tests/appearance.test.ts` covers the interface-font setting (two values, anything else falls back to IBM Plex Sans). `tests/palette.test.ts` no longer checks the removed action roles; it checks paper text on the emphasis and accent fills instead.

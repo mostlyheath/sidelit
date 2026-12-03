@@ -7,6 +7,7 @@ import { Requests } from '../src/requests';
 import { api } from '../src/api';
 import { elementContext, feedbackSelection, sourceSelection, textContext, type FeedbackMessage } from '../src/inspection';
 import { locateSelection } from '../src/selection-dom';
+import SelectionActions from '../src/SelectionActions';
 
 vi.mock('../src/api', () => ({ api: { feedbackStatus: vi.fn(), focusAgent: vi.fn(), requestChanges: vi.fn().mockResolvedValue(null) } }));
 let root: Root | undefined;
@@ -23,18 +24,35 @@ async function mount(send = vi.fn().mockResolvedValue({ id: 'request-1', status:
   }
   await act(async () => root!.render(<Fixture />)); return send;
 }
+describe('request words', () => {
+  it('names the request actions Explain, Review, and Change, and sends the edit intent for Change', async () => {
+    const onAction = vi.fn();
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<SelectionActions selection={{ type: 'text', text: 'x' } as any} onAction={onAction} />));
+    const labels = [...host.querySelectorAll('button')].map(b => b.textContent);
+    expect(labels).toEqual(['Explain', 'Review', 'Change']);
+    await act(async () => host.querySelectorAll('button')[2].click());
+    expect(onAction).toHaveBeenCalledWith('edit');
+  });
+  it('labels the composer intents the same way', async () => {
+    await mount();
+    expect([...document.querySelectorAll('[aria-label="Request intent"] button')].map(b => b.textContent)).toEqual(['Explain', 'Review', 'Change']);
+    expect([...document.querySelectorAll('button')].some(b => b.textContent === 'Edit')).toBe(false);
+  });
+});
 describe('request continuity', () => {
   it('keeps quick delivery independent of review storage and saves notes without sending', async () => {
     const collect = vi.fn().mockRejectedValue(Error('disk full'));
     const send = await mount(undefined, { onCollect: collect, collectionBusy: false });
-    await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Add to review')!.click());
+    await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Save as note')!.click());
     expect(collect).toHaveBeenCalledOnce(); expect(send).not.toHaveBeenCalled();
     expect(document.querySelector('textarea')!.value).toBe('Explain this carefully.');
     expect(document.body.textContent).toContain('disk full');
   });
   it('allows quick sending when review storage is unavailable', async () => {
     const send = await mount(undefined, { collectionBusy: true, onCollect: async () => {} });
-    expect([...document.querySelectorAll('button')].find(b => b.textContent === 'Add to review')!.disabled).toBe(true);
+    expect([...document.querySelectorAll('button')].find(b => b.textContent === 'Save as note')!.disabled).toBe(true);
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Send to Pi')!.click());
     expect(send).toHaveBeenCalledOnce();
   });

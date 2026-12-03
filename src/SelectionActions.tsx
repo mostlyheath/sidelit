@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { FeedbackIntent, SelectionContext } from './inspection';
+import { INTENT_LABEL, type FeedbackIntent, type SelectionContext } from './inspection';
 
 export default function SelectionActions({ selection, onAction }: { selection: SelectionContext; onAction: (intent: FeedbackIntent) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -12,6 +12,6 @@ export default function SelectionActions({ selection, onAction }: { selection: S
     place(); addEventListener('resize', place); return () => removeEventListener('resize', place);
   }, [selection]);
   return <div ref={ref} className="selection-actions" style={position} role="group" aria-label="Ask about selection" onMouseDown={event => event.preventDefault()}>
-    {(['explain', 'review', 'edit'] as const).map(intent => <button key={intent} onClick={() => onAction(intent)}>{intent[0].toUpperCase() + intent.slice(1)}</button>)}
+    {(['explain', 'review', 'edit'] as const).map(intent => <button key={intent} onClick={() => onAction(intent)}>{INTENT_LABEL[intent]}</button>)}
   </div>;
 }

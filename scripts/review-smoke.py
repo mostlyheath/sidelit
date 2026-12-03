@@ -121,8 +121,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
             assert js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), text
 
         def notes():
-            wait(lambda: js('return !!document.querySelector("button[aria-label^=\\"Review notes (\\"]")'), 'notes button')
-            js('document.querySelector("button[aria-label^=\\"Review notes (\\"]").click()')
+            wait(lambda: js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'), 'notes button')
+            js('document.querySelector("button[aria-label^=\\"Notes (\\"]").click()')
             wait(lambda: js('return !document.querySelector(".review-panel").hidden'), 'review list')
 
         def compose(intent, instruction):
@@ -134,8 +134,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
 
         def collect(intent, instruction):
             compose(intent, instruction)
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Add to review"&&!b.disabled)'), 'save enabled')
-            click('Add to review', '.feedback-panel')
+            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Save as note"&&!b.disabled)'), 'save enabled')
+            click('Save as note', '.feedback-panel')
             wait(lambda: js('return !document.querySelector(".feedback-panel")'), 'note saved')
 
         def capture(name):
@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         click('Hide', '.review-panel')
         collect('Explain', 'Explain this passage without editing files.')
         launch(second); wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Second review', 'second document')
-        collect('Edit', 'Make the paragraph more direct.')
+        collect('Change', 'Make the paragraph more direct.')
         notes(); wait(lambda: js('return document.querySelectorAll(".review-list li").length') == 2, 'two saved notes')
         click('Edit note', '.review-panel')
         wait(lambda: js('return !!document.querySelector(".feedback-panel textarea")'), 'saved note editor')
@@ -171,9 +171,9 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
-        assert js('return document.querySelector("select[aria-label=\\"Review target\\"]").value') == ''
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Review target\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
-        js('const s=document.querySelector("select[aria-label=\\"Review target\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
+        assert js('return document.querySelector("select[aria-label=\\"Notes target\\"]").value') == ''
+        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Notes target\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
+        js('const s=document.querySelector("select[aria-label=\\"Notes target\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('const s=document.querySelector("select[aria-label=Theme]");s.value="dark";s.dispatchEvent(new Event("change",{bubbles:true}))')
         size(1180, 820); capture('notes-dark.png')
         click('Send selected to Pi', '.review-panel')
@@ -279,7 +279,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         launch(first); wait(lambda: request('/status')['ready'], 'restart after discard')
         session = request('/session', {'capabilities': {}})['sessionId']
         notes(); wait(lambda: js('return document.querySelectorAll(".review-list li").length') == 1, 'saved note retained after discard')
-        assert js('return document.querySelector(".feedback-button").textContent') == 'Feedback'
+        assert js('return document.querySelector(".feedback-button").textContent') == 'Request'
         click('Delete all saved notes', '.review-panel'); click('Remove', 'dialog[open]')
         wait(lambda: not state_path.exists(), 'test notes removed')
         assert len(deliveries) == 2, 'Exit actions must never send feedback'

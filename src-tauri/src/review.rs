@@ -89,7 +89,7 @@ fn save(path: &Path, record: &Record) -> Result<()> {
     record.validate()?;
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("Review notes exceed 512 KiB; the previous notes were kept".into());
+        return Err("Notes exceed 512 KiB; the previous notes were kept".into());
     }
     let parent = path.parent().ok_or("Missing review directory")?;
     // Only an explicit empty record can replace unreadable saved notes.

@@ -133,7 +133,7 @@ describe('exported review notes', () => {
     expect(text).toContain('## 1. Review · a.md');
     expect(text).toContain('> First line\n> Second line');
     expect(text).toContain('(from an unsaved draft)');
-    expect(text).toContain('## 2. Edit · b.html');
+    expect(text).toContain('## 2. Change · b.html');
     expect(text).toContain('Element `nav.top`');
     expect(text).toContain('_No additional instruction_');
     expect(JSON.stringify(notes)).toBe(before);

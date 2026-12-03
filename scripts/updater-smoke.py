@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
         subprocess.run([str(BINARY), str(draft)], check=True, timeout=20)
         wait(lambda: 'Original draft file.' in text(), 'draft document')
         initial.unlink()
-        js('[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")==="Edit rendered Markdown").click()')
+        js('[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit").click()')
         wait(lambda: js('return document.querySelector(".ProseMirror").isContentEditable'), 'explicit rich Edit')
         js('const el=document.querySelector(".ProseMirror p");el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);document.execCommand("insertText",false,"Keep this draft through failed updates.")')
         wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'dirty draft')

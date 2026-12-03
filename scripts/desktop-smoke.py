@@ -91,7 +91,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         return js('return document.body.innerText').replace('\u00a0', ' ')
 
     def edit_rendered():
-        js('const b=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")==="Edit rendered Markdown");if(b?.getAttribute("aria-pressed")==="false")b.click()')
+        js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit");if(b?.getAttribute("aria-pressed")==="false")b.click()')
         wait(lambda: js('return document.querySelector(".ProseMirror")?.isContentEditable'), 'explicit rich editing')
 
     def screenshot(name):
@@ -204,7 +204,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Save')
     time.sleep(.4)
     assert file.read_bytes() == before and file.stat().st_mtime_ns == modified
-    click('Rendered')
+    click('Read')
     wait(lambda: js('return !!document.querySelector(".ProseMirror")'), 'rendered mode again')
     assert not js('return !!document.querySelector(".dirty-dot")')
     # A real contenteditable input transaction must update the shared buffer synchronously.
@@ -271,7 +271,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: js('return document.activeElement.value') == 'undo query', 'Source field redo')
     assert source_text() == typed, 'field history must not edit the document'
     js('document.querySelector("#history-field").remove()')
-    click('Rendered')
+    click('Read')
     wait(lambda: 'SOURCE' in body(), 'source edit in rich editor')
     click('Save')
     wait(lambda: b'SOURCE' in file.read_bytes(), 'source save')
@@ -389,7 +389,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     set_theme('dark')
     js('const select=document.querySelector("select[aria-label=Theme]");select.value="light";select.dispatchEvent(new Event("change",{bubbles:true}))')
     request(f'/session/{session}/window/rect', {'width': 900, 'height': 680})
-    click('Rendered')
+    click('Read')
     wait(lambda: js('return !!document.querySelector(".ProseMirror h1")'), 'narrow rendered editor')
     time.sleep(.3)
     screenshot('light-narrow.png')
@@ -432,7 +432,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
             edit_rendered()
             js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,arguments[0])', text)
             wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'rich draft')
-            js('const b=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")==="Edit rendered Markdown");if(b?.getAttribute("aria-pressed")==="true")b.click()')
+            js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit");if(b?.getAttribute("aria-pressed")==="true")b.click()')
         # Mermaid draws in the rich editor, and a failed block keeps the document readable.
         diagram_bytes, diagram_stamp = diagrams.read_bytes(), diagrams.stat().st_mtime_ns
         launch(diagrams)
@@ -468,7 +468,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         click('Source')
         wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'diagram source editor')
         assert source_text().replace('\r\n', '\n') == diagram_bytes.decode().replace('\r\n', '\n')
-        click('Rendered')
+        click('Read')
         wait(lambda: js('return document.querySelectorAll(".ProseMirror svg").length >= 2'), 'return to drawn diagrams')
         click('Save')
         time.sleep(.2)
@@ -592,7 +592,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"F8",bubbles:true}))')
         wait(lambda: js('return !!document.querySelector(".source-change.active")'), 'F8 steps through changes')
         screenshot('changes-source.png')
-        click('Rendered')
+        click('Read')
         wait(lambda: js('return document.querySelectorAll(".sidelit-change").length') >= 2, 'marks return with the rich editor')
         request(f'/session/{session}/window/rect', {'width': 720, 'height': 630})
         time.sleep(.3)
@@ -651,7 +651,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         assert math_doc.read_bytes() == math_bytes and math_doc.stat().st_mtime_ns == math_stamp, 'drawing math must not change the file'
         edit_rendered()
         wait(lambda: js('return !document.querySelector(".ProseMirror .katex")') and '$E=mc^2$' in body(), 'math shows as source while editing')
-        click('Done editing')
+        click('Read')
         wait(lambda: js('return document.querySelectorAll(".ProseMirror .katex").length') == 3, 'math drawn again after editing')
         assert not dirty_tab() and math_doc.read_bytes() == math_bytes
 
@@ -687,7 +687,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         js('document.querySelector(".error-banner button").click()')
         launch('--source', '--find', 'The other passage', other)
         wait(lambda: js('return !!document.querySelector(".monaco-editor")') and js(source_editor() + 'return editor.getModel().getValueInRange(editor.getSelection())') == 'The other passage', 'find selects in Source')
-        click('Rendered')
+        click('Read')
         page = folder / 'Page.html'
         page.write_text('<!doctype html><h1>Heading</h1><p style="margin-top:3000px">Deep passage</p>')
         launch('--find', 'not on this page', page)
@@ -754,7 +754,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         edit_rendered()
         time.sleep(.3)
         assert not dirty_tab(), 'find must not touch the draft while editing'
-        click('Done editing')
+        click('Read')
         js('document.querySelector(".find-bar input").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
         wait(lambda: not js('return !!document.querySelector(".find-bar,.sidelit-find,.sidelit-find-block")'), 'Escape closes Find and clears its marks')
         click('Save')
@@ -765,7 +765,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         press('f')
         time.sleep(.2)
         assert not js('return !!document.querySelector(".find-bar")'), 'Source keeps its own Find'
-        click('Rendered')
+        click('Read')
 
         # Git status marks changed documents, and opening one compares it with the last commit.
         git = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false']
@@ -799,7 +799,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         click('Discard request')
         click('Save')
         wait(lambda: 'An unsaved thought.' in untouched.read_text(), 'draft saved')
-        click('Rendered')
+        click('Read')
         click('Files')
     finally:
         js('window.__mermaidApi.publishPreview=window.__mermaidPublish;removeEventListener("message",window.__mermaidListener)')
@@ -820,7 +820,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Source')
     wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'README source')
     assert source_text() == readme_before.decode()
-    click('Rendered')
+    click('Read')
     wait(lambda: js('return document.querySelectorAll(".ProseMirror svg").length >= 1'), 'README diagram again')
     click('Save')
     time.sleep(.2)
