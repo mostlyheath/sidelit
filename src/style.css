@@ -631,6 +631,7 @@ textarea {
 .mark-large { width: 9px; height: 9px; }
 .mark-sand { --mark: var(--sand); }
 .mark-mint { --mark: var(--mint); }
+.mark-muted { --mark: var(--muted); }
 .mark-coral { --mark: var(--error); }
 .mark-frost { --mark: var(--accent); }
 .mark-hollow { background: none; border: 1.5px solid var(--mark); }
@@ -788,7 +789,7 @@ textarea {
 .preview-trust-note ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .review-location { margin: 0; color: var(--hint); line-height: 1.5; overflow-wrap: anywhere; }
 .review-list { list-style: none; padding: 0; margin: 0; }
-.review-list li { padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.review-list li { position: relative; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .review-list li:last-child { border-bottom: 0; }
 .review-project { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 2px; font-size: var(--text-label); overflow-wrap: anywhere; }
 .review-project strong { color: var(--strong); font-weight: 600; }
@@ -798,14 +799,24 @@ textarea {
 .review-note-choice strong { font-weight: 500; color: var(--strong); }
 .review-note-choice input, .review-stale input { accent-color: var(--accent); flex-shrink: 0; }
 .review-instruction { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0 24px; line-height: 1.4; }
-.review-note-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0 24px; }
-.review-note-actions button { min-height: var(--compact-height); padding: 2px 8px; }
-.review-list .feedback-notice { margin: 4px 0 0 24px; padding: 4px 8px; }
+/* A row's buttons sit in their own column beside its first lines, so they never cover the state. They show on hover and
+   on focus anywhere in the row. They keep their room, so showing them moves nothing, and they stay in the accessibility
+   tree and the Tab order while unseen. A touch screen has no hover, so they stay. */
+.review-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.review-list li > * { grid-column: 1 / -1; }
+.review-list li > :is(.review-note-choice, .review-instruction) { grid-column: 1; }
+.review-note-actions { grid-column: 2 !important; grid-row: 1 / span 2; align-self: start; display: flex; flex-direction: column; gap: 2px; opacity: 0; }
+.review-list li:is(:hover, :focus-within) .review-note-actions { opacity: 1; }
+@media (hover: none) { .review-note-actions { opacity: 1; } }
+.review-note-actions button { min-height: var(--compact-height); padding: 2px 8px; color: var(--muted); }
+.review-note-notice { display: flex; align-items: center; gap: var(--space-2); margin: 4px 0 0 24px; color: var(--muted); line-height: 1.5; }
 .review-payload pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-label)/1.5 var(--font-mono); }
 .review-stale { display: flex; align-items: flex-start; gap: 6px; }
 .review-panel .feedback-status { margin: 0; }
 .review-panel .feedback-body { gap: 6px; }
 .review-panel .feedback-footer .menu-trigger { min-height: var(--control-height); }
+/* The count in the Send button changes its words, not its width. */
+.review-panel .feedback-footer .primary { min-width: 8.5em; }
 .review-panel .feedback-status button { margin: 4px 4px 0 0; }
 .feedback-heading { flex-shrink: 0; }
 /* In a short window the panel is half the window high. The body and the delivery section both scroll, so a long
@@ -896,15 +907,19 @@ textarea {
 }
 .feedback-footer > button, .feedback-footer .menu-trigger { white-space: nowrap; flex: none; }
 .feedback-footer > .toolbar-space { flex: 1 1 0; min-width: 0; }
-.feedback-context .feedback-document {
-  flex: 1;
-  min-width: 0;
-  color: var(--hint);
-  font-family: var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.feedback-kind { color: var(--strong); font-weight: 500; }
+.feedback-context .feedback-document { color: var(--hint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-context .feedback-lines { display: flex; flex-direction: column; gap: 2px; color: var(--hint); font-family: var(--font-mono); font-size: var(--text-small); overflow-wrap: anywhere; }
+.feedback-context .feedback-lines span { color: var(--hint); }
+/* The sent request keeps the room the text box had, so sending resizes nothing. */
+.feedback-sent-instruction { margin: 0; height: 70px; overflow: auto; padding: 9px 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.feedback-sent { display: flex; flex-direction: column; gap: 6px; }
+.feedback-sent > .feedback-session { flex: none; }
+.feedback-session, .feedback-session-line { color: var(--muted); }
+.feedback-session { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-session-line { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; margin-left: -8px; }
+.feedback-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--text); }
+.feedback-state > span:last-child { color: var(--hint); }
 .feedback-target {
   display: flex;
   align-items: center;
@@ -1609,13 +1624,13 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .math-drawn { user-select: none; }
 .rich-editor .math-display { display: block; overflow-x: auto; }
 
-.sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
+.sidebar-views { display: flex; flex-wrap: nowrap; gap: 1px; padding: 0 var(--space-2) var(--space-2); }
 .sidebar-views button {
   flex: 0 0 auto;
   min-width: 0;
   min-height: var(--compact-height);
   height: var(--compact-height);
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-1);
   border-radius: var(--radius-chip);
   white-space: nowrap;
 }
@@ -1698,3 +1713,6 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .shortcut-row kbd { font-family: var(--font-mono); font-size: var(--text-small); color: var(--muted); }
 .shortcut-where { color: var(--hint); }
 .dialog-note { margin: 8px 0 0; font-size: var(--text-sm, 12px); color: var(--hint); }
+
+/* An item's note is a second, smaller line in the menu itself, drawn from its data-note so the label's text stays whole. */
+.menu-popup button[data-note]::after { content: attr(data-note); display: block; max-width: 220px; margin-top: 2px; color: var(--hint); font-size: var(--text-small); line-height: 1.4; white-space: normal; text-align: left; }

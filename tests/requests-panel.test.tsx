@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
+import type React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import RequestsPanel from '../src/RequestsPanel';
@@ -19,10 +20,10 @@ function fixture() {
     requestChanges: vi.fn(async () => ({ files: [{ path: '/repo/one.md', status: 'modified' as const }], incomplete: false })),
   };
   const store = new Requests(io), reveal = vi.fn(), open = vi.fn(), inspect = vi.fn();
-  async function render(path?: string, url?: string) {
+  async function render(path?: string, url?: string, extra: Partial<React.ComponentProps<typeof RequestsPanel>> = {}) {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     if (!root) { const host = document.createElement('div'); document.body.append(host); root = createRoot(host); }
-    await act(async () => root!.render(<RequestsPanel store={store} path={path} url={url} onReveal={reveal} onOpenChange={open} onInspect={inspect} onError={vi.fn()} />));
+    await act(async () => root!.render(<RequestsPanel store={store} path={path} url={url} onReveal={reveal} onOpenChange={open} onInspect={inspect} onError={vi.fn()} {...extra} />));
   }
   return { io, store, reveal, open, inspect, render };
 }
@@ -48,7 +49,9 @@ describe('document Requests sidebar', () => {
     const item = context('first');
     await store.send(item, target, item); await store.check(item.id);
     await render('/repo/one.md');
-    expect(document.body.textContent).toContain('This does not mean the request succeeded');
+    expect(document.querySelector('.request-history-status')!.textContent).toBe('Turn ended, not checked');
+    expect(document.querySelector('.request-history-status .mark-line')!.getAttribute('title')).toMatch(/has not checked whether the request succeeded/);
+    expect(document.body.textContent).not.toContain('Pi finished');
     expect(document.body.textContent).toContain('by Pi or anything else');
     await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Reveal selection')!.click());
     expect(reveal).toHaveBeenCalledWith(item);
@@ -67,7 +70,7 @@ describe('document Requests sidebar', () => {
     expect(document.body.textContent).toContain('Retry delivery');
     await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Check receipt')!.click());
     expect(io.sendFeedback).toHaveBeenCalledOnce();
-    expect(document.body.textContent).toContain('Pi finished its turn');
+    expect(document.body.textContent).toContain('Turn ended, not checked');
     expect(document.body.textContent).not.toContain('Retry delivery');
   });
   it('counts an entry left open as read when Pi finishes while it is open', async () => {
@@ -82,5 +85,41 @@ describe('document Requests sidebar', () => {
     await act(async () => { await store.check(item.id); });
     expect(store.snapshot()[0].ack?.status).toBe('settled');
     expect(store.snapshot()[0].seen).toBe(true);
+  });
+  it('names the intent Change, not Edit', async () => {
+    const { store, render } = fixture();
+    const item = { ...context('first'), intent: 'edit' as const };
+    await store.send(item, target, item);
+    await render('/repo/one.md');
+    expect(document.querySelector('summary strong')!.textContent).toBe('Change');
+    expect(document.body.textContent).not.toMatch(/\bEdit\b/);
+  });
+  it('shows its note while mounted when it opened with one, tells the app once, and shows none when it opens without', async () => {
+    const { render } = fixture();
+    const noted = vi.fn();
+    await render('/repo/one.md', undefined, { note: true, onNoted: noted });
+    expect(document.querySelector('.request-history-note')!.textContent).toContain('this app session');
+    expect(noted).toHaveBeenCalledOnce();
+    await render('/repo/one.md', undefined, { note: false, onNoted: noted });
+    expect(document.querySelector('.request-history-note')).not.toBeNull();
+    await act(async () => root!.unmount()); root = undefined; document.body.replaceChildren();
+    await render('/repo/one.md', undefined, { note: false, onNoted: noted });
+    expect(document.querySelector('.request-history-note')).toBeNull();
+  });
+  it('puts the session in a row\'s details, with its Rex id only when Request Details is on', async () => {
+    const { store, render } = fixture();
+    const item = context('first');
+    await store.send(item, { ...target, blockId: 'block:0123456789abcdef' }, item);
+    await render('/repo/one.md');
+    expect(document.querySelector('.request-history-detail .request-history-note')!.textContent).toBe('Original Pi');
+    await render('/repo/one.md', undefined, { details: true });
+    expect(document.querySelector('.request-history-detail .request-history-note')!.textContent).toBe('Original Pi · Rex 89abcdef');
+  });
+  it('tells two sessions with the same label apart in their details', async () => {
+    const { store, render } = fixture();
+    await store.send(context('first'), { ...target, id: 'a', blockId: 'block:aaaaaaaa11111111' }, context('first'));
+    await store.send(context('second'), { ...target, id: 'b', blockId: 'block:bbbbbbbb22222222' }, context('second'));
+    await render('/repo/one.md');
+    expect([...document.querySelectorAll('.request-history-detail .request-history-note')].map(n => n.textContent).sort()).toEqual(['Original Pi · Rex 11111111', 'Original Pi · Rex 22222222']);
   });
 });

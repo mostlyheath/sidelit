@@ -15,11 +15,11 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, se
 afterEach(async () => { store.clear(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 const note = (id: string): FeedbackMessage => ({ id, source: 'sidelit', intent: 'explain', projectRoot: '/repo', document: { path: `/repo/${id}.md`, format: 'markdown', revision: 0 }, selection: { type: 'text', text: `Quote ${id}` }, instruction: '' });
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => b.textContent === text)!;
-async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }]) {
+async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], failSend = false) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(api.agentTargets).mockResolvedValue(sessions);
   const send = vi.fn(async (_target: string, message: { id: string }) => ({ id: message.id, status: 'accepted' as const, delivery: 'consumed' as const }));
-  const store = new ReviewNotes({ loadReview: async () => emptyReview(), storeReview: async () => {}, sendReview: send, feedbackStatus: async () => { throw Error('unused'); } });
+  const store = new ReviewNotes({ loadReview: async () => emptyReview(), storeReview: async () => {}, sendReview: failSend ? async () => { throw Error('Receipt lost'); } : send, feedbackStatus: async () => { throw Error('unused'); } });
   await store.load(); await store.save(note('one')); await store.save(note('two'));
   const onEdit = vi.fn(), onReveal = vi.fn(), onClose = vi.fn(), confirm = vi.fn(async (_title: string, _detail: string) => true), onExport = vi.fn();
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -27,21 +27,24 @@ async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', proje
   await render(true);
   return { store, send, onEdit, onReveal, onClose, render, confirm, onExport };
 }
+const sendButton = () => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => /^(Send( \d+)? to Pi|Working…|Sent|Retry batch)$/.test(b.textContent!))!;
 const more = () => act(async () => button('More').click());
 const item = (text: string) => [...document.querySelectorAll<HTMLElement>('.review-panel [role="menuitem"]')].find(b => b.textContent === text)!;
 async function selectNote() { await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Select note 1"]')!.click()); }
-async function selectTarget() { await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function selectTarget() { await act(async () => { const line = document.querySelector<HTMLElement>('.feedback-session-line'); if (line) line.click(); }); await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 describe('review list controls', () => {
   it('requires an explicit target, shows the exact payload, and sends only selected notes', async () => {
     const { send } = await fixture();
     expect(document.activeElement?.tagName).toBe('H2');
-    expect(button('Send selected to Pi').disabled).toBe(true);
-    // The only connected session is already chosen, as in the composer.
-    expect(document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!.value).toBe('pi');
-    await selectNote(); expect(button('Send selected to Pi').disabled).toBe(false);
+    expect(sendButton().disabled).toBe(true);
+    // The only connected session is already chosen, as in the composer, and is one line, not a picker.
+    expect(document.querySelector('select[aria-label="Pi session for notes"]')).toBeNull();
+    expect(document.querySelector('.feedback-session-line')!.textContent).toBe('to Pi · repo');
+    expect(sendButton().textContent).toBe('Send to Pi');
+    await selectNote(); expect(sendButton().textContent).toBe('Send 1 to Pi'); expect(sendButton().disabled).toBe(false);
     expect(document.querySelector('.review-payload pre')?.textContent).toContain('Quote one');
     expect(document.querySelector('.review-payload pre')?.textContent).not.toContain('Quote two');
-    await act(async () => button('Send selected to Pi').click());
+    await act(async () => sendButton().click());
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toBe('pi');
     expect((send.mock.calls[0][1] as any).notes.map((n: FeedbackMessage) => n.id)).toEqual(['one']);
@@ -53,14 +56,14 @@ describe('review list controls', () => {
   });
   it('retains the list on Hide, reveals captures, and requires stale-context consent', async () => {
     const { send, onReveal, render } = await fixture(true);
-    await act(async () => button('Reveal selection').click()); expect(onReveal).toHaveBeenCalledWith(note('one'));
-    await selectNote(); await selectTarget(); expect(button('Send selected to Pi').disabled).toBe(true);
+    await act(async () => button('Reveal').click()); expect(onReveal).toHaveBeenCalledWith(note('one'));
+    await selectNote(); await selectTarget(); expect(sendButton().disabled).toBe(true);
     await act(async () => document.querySelector<HTMLInputElement>('.review-stale input')!.click());
-    expect(button('Send selected to Pi').disabled).toBe(false);
+    expect(sendButton().disabled).toBe(false);
     await render(false); expect(document.querySelector<HTMLElement>('.review-panel')!.hidden).toBe(true);
     await render(true); expect(document.querySelector<HTMLInputElement>('input[aria-label="Select note 1"]')!.checked).toBe(true);
     expect(send).not.toHaveBeenCalled();
-    await selectTarget(); await act(async () => button('Send selected to Pi').click()); expect(send).toHaveBeenCalledTimes(1);
+    await selectTarget(); await act(async () => sendButton().click()); expect(send).toHaveBeenCalledTimes(1);
   });
   it('supports edit and removal without changing document content', async () => {
     const { store, onEdit } = await fixture();
@@ -95,11 +98,25 @@ describe('review list without Pi', () => {
 });
 
 describe('Notes layout and sessions', () => {
-  it('names the project once above its notes', async () => {
-    await fixture();
-    expect(document.querySelectorAll('.review-project').length).toBe(1);
-    expect(document.querySelector('.review-project')!.textContent).toContain('/repo');
+  it('shows no project heading while every note is from one project, and names each project once when there are two', async () => {
+    const { store } = await fixture();
+    expect(document.querySelectorAll('.review-project').length).toBe(0);
+    await act(async () => { await store.save({ ...note('three'), projectRoot: '/other' }); });
+    expect(document.querySelectorAll('.review-project').length).toBe(2);
+    expect([...document.querySelectorAll('.review-project')].map(p => p.textContent)).toEqual(['repo/repo', 'other/other']);
     expect(document.querySelector('.review-list')!.textContent).not.toContain('/repo');
+  });
+  it('keeps each note\'s buttons in its row, in the Tab order, in a column of their own that CSS shows on hover and focus', async () => {
+    await fixture();
+    const row = document.querySelector('.review-list li')!;
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>('.review-note-actions button')];
+    expect(buttons.map(b => b.textContent)).toEqual(['Edit note', 'Reveal', 'Remove']);
+    expect(buttons.every(b => b.tabIndex >= 0 && !b.hidden)).toBe(true);
+    const css = readFileSync('src/style.css', 'utf8');
+    expect(css).toMatch(/\.review-note-actions \{[^}]*grid-column: 2[^}]*opacity: 0/);
+    expect(css).not.toMatch(/\.review-note-actions \{[^}]*position: absolute/);
+    expect(css).toMatch(/\.review-list li:is\(:hover, :focus-within\) \.review-note-actions \{[^}]*opacity: 1/);
+    expect(css).not.toMatch(/\.review-note-actions \{[^}]*display: none/);
   });
   it('keeps Copy, Export and Delete all under More, exports, and asks before deleting', async () => {
     const { store, confirm, onExport } = await fixture();
@@ -133,17 +150,17 @@ describe('Notes layout and sessions', () => {
     const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
     await act(async () => { select().value = 'a'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     await selectNote();
-    expect(button('Send selected to Pi').disabled).toBe(false);
+    expect(sendButton().disabled).toBe(false);
     // A goes away; B is the only one left. Refresh must not pick it.
     vi.mocked(api.agentTargets).mockResolvedValue([both[1]]);
     await act(async () => button('Refresh').click());
     expect(select().value).toBe('a');
     expect(select().textContent).toContain('no longer connected');
-    expect(button('Send selected to Pi').disabled).toBe(true);
-    expect(button('Send selected to Pi').title).toMatch(/no longer connected/);
+    expect(sendButton().disabled).toBe(true);
+    expect(sendButton().title).toMatch(/no longer connected/);
     expect(send).not.toHaveBeenCalled();
     await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
-    expect(button('Send selected to Pi').disabled).toBe(false);
+    expect(sendButton().disabled).toBe(false);
   });
   it('keeps the chosen session across closing and reopening Notes, even when another is the only one connected', async () => {
     const both = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
@@ -155,7 +172,7 @@ describe('Notes layout and sessions', () => {
     vi.mocked(api.agentTargets).mockResolvedValue([both[1]]);
     await render(true);
     expect(select().value).toBe('a');
-    expect(button('Send selected to Pi').disabled).toBe(true);
+    expect(sendButton().disabled).toBe(true);
     await act(async () => document.querySelector('.review-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })));
     expect(send).not.toHaveBeenCalled();
   });
@@ -163,16 +180,17 @@ describe('Notes layout and sessions', () => {
     const one = { id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
     const { send } = await fixture(false, [one]);
     await selectNote();
-    expect(button('Send selected to Pi').disabled).toBe(false);
+    expect(sendButton().disabled).toBe(false);
     let finish!: (list: typeof one[]) => void;
     vi.mocked(api.agentTargets).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await act(async () => document.querySelector<HTMLElement>('.feedback-session-line')!.click());
     await act(async () => button('Refresh').click());
-    expect(button('Send selected to Pi').disabled).toBe(true);
-    expect(button('Send selected to Pi').title).toMatch(/Looking for sessions/);
+    expect(sendButton().disabled).toBe(true);
+    expect(sendButton().title).toMatch(/Looking for sessions/);
     await act(async () => document.querySelector('.review-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })));
     expect(send).not.toHaveBeenCalled();
     await act(async () => finish([{ ...one, connected: false }]));
-    expect(button('Send selected to Pi').disabled).toBe(true);
+    expect(sendButton().disabled).toBe(true);
   });
   it('does not choose between several connected sessions, and remembers the choice', async () => {
     const two = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
@@ -181,5 +199,63 @@ describe('Notes layout and sessions', () => {
     expect(select().value).toBe('');
     await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     expect(localStorage.getItem('sidelit.target:/repo')).toBe('b');
+  });
+  it('offers Refresh, and the setup sentence, when no session is connected, and Refresh looks again', async () => {
+    const { send } = await fixture(false, []);
+    expect(document.body.textContent).toContain('No connected Pi session');
+    const before = vi.mocked(api.agentTargets).mock.calls.length;
+    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!.click());
+    expect(vi.mocked(api.agentTargets).mock.calls.length).toBe(before + 1);
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('keeps Refresh for a frozen batch whose delivery is unconfirmed, and keeps it addressed to its own session when the list changes', async () => {
+    await fixture(false, undefined, true);
+    await selectNote();
+    await act(async () => sendButton().click());
+    expect(document.querySelector('.review-panel .feedback-session')!.textContent).toBe('to Pi · repo');
+    expect(document.body.textContent).toContain('Delivery unconfirmed');
+    const reload = document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!;
+    expect(reload.disabled).toBe(false);
+    const lookups = vi.mocked(api.agentTargets).mock.calls.length;
+    vi.mocked(api.agentTargets).mockResolvedValue([{ id: 'other', label: 'Other', projectRoot: '/repo', connected: true, busy: false }]);
+    await act(async () => reload.click());
+    expect(vi.mocked(api.agentTargets).mock.calls.length).toBe(lookups + 1);
+    // The batch stays addressed to its own session, shown as gone; the other session is not substituted.
+    expect(document.querySelector('.review-panel .feedback-session')!.textContent).toBe('pi · disconnected');
+  });
+  it('shows a gone session on one truncated line with its full text in the title', async () => {
+    await fixture(false, undefined, true);
+    await selectNote();
+    await act(async () => sendButton().click());
+    vi.mocked(api.agentTargets).mockResolvedValue([]);
+    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!.click());
+    const line = document.querySelector<HTMLElement>('.review-panel .feedback-session')!;
+    expect(line.textContent).toBe('pi · disconnected'); expect(line.title).toBe('pi · disconnected');
+    expect(readFileSync('src/style.css', 'utf8')).toMatch(/\.feedback-session \{[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/);
+  });
+  it('shows the limit of notes only when the list is within five of it', async () => {
+    const { store } = await fixture();
+    expect(document.querySelector('.review-panel h2')!.textContent).toBe('Notes 2');
+    for (let i = 3; i <= 15; i++) await act(async () => { await store.save(note('n' + i)); });
+    expect(document.querySelector('.review-panel h2')!.textContent).toBe('Notes 15/20');
+  });
+  it('does not say where answers appear while a batch is unconfirmed', async () => {
+    await fixture(false, undefined, true);
+    await selectNote();
+    await act(async () => sendButton().click());
+    expect(document.body.textContent).toContain('Delivery unconfirmed');
+    expect(document.body.textContent).not.toContain('Answers appear in Pi');
+  });
+  it('draws a note\'s review notice as a quiet line, and its buttons as plain muted text, with none red', async () => {
+    await fixture(true);
+    const notice = document.querySelector('.review-note-notice')!;
+    expect(notice.textContent).toBe('Captured version needs review. ');
+    expect(document.querySelector('.review-list .feedback-notice')).toBeNull();
+    const css = readFileSync('src/style.css', 'utf8');
+    expect(css).toMatch(/\.review-note-notice \{[^}]*color: var\(--muted\)/);
+    expect(css).not.toMatch(/\.review-note-notice \{[^}]*background/);
+    const buttons = [...document.querySelectorAll('.review-note-actions button')];
+    expect(buttons.every(b => b.classList.contains('quiet') && !b.classList.contains('destructive'))).toBe(true);
+    expect(css).toMatch(/\.review-note-actions button \{[^}]*color: var\(--muted\)/);
   });
 });

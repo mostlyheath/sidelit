@@ -103,6 +103,12 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             def details_text():
                 # The system's text sits under Details, collapsed; textContent reads it without opening it.
                 return js('return [...document.querySelectorAll(".fidelity-note")].map(n=>n.textContent).join(" ")')
+            def pick_target(id):
+                # One connected session shows as a line; choosing it opens the picker.
+                wait(lambda: js('return !!document.querySelector(".feedback-session-line")||[...document.querySelectorAll(".feedback-target option")].some(o=>o.value===arguments[0])', id), 'Pi session control')
+                js('document.querySelector(".feedback-session-line")?.click()')
+                wait(lambda: js('return [...document.querySelectorAll(".feedback-target option")].some(o=>o.value===arguments[0])', id), 'Pi in the picker')
+                value('.feedback-target select', id)
             def value(selector, text):
                 js('const el=document.querySelector(arguments[0]);Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))', selector, text)
             def capture(name):
@@ -153,8 +159,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             probe('inspect')
             wait(lambda: js('return !!document.querySelector(".feedback-panel")'), 'element inspection')
             assert 'h1#headline' in body(), body()
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-target option")].some(o=>o.value===arguments[0])', target['id']), 'Pi discovered by native app')
-            value('.feedback-target select', target['id'])
+            pick_target(target['id'])
             value('.feedback-panel textarea', 'Make this heading more concise.')
             probe('scroll')
             before_agent = wait(lambda: (m if (m := metrics()) and abs(m['anchorTop']) <= 2 else None), 'position before agent edit')
@@ -162,11 +167,11 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: any(e.get('type') == 'agent_start' for e in events), 'Pi busy')
             click('Send to Pi')
             wait(lambda: js('return document.querySelector(".feedback-button").getAttribute("data-state")') != 'draft', 'attempted request is not marked unsent')
-            wait(lambda: 'Queued for Pi' in body() or 'Received' in body() or 'Pi is working' in body() or 'Pi finished' in body(), 'native delivery acknowledgment')
+            wait(lambda: 'Queued for Pi' in body() or 'Received' in body() or 'Pi is working' in body() or 'Turn ended, not checked' in body(), 'native delivery acknowledgment')
             wait(lambda: 'Build useful things.' in file.read_text(), 'real Pi edit tool', 30)
             after_agent = wait(lambda: (m if (m := metrics()) and m['text'] == 'Build useful things.' else None), 'agent edit live refresh')
             assert abs(after_agent['anchorTop'] - before_agent['anchorTop']) <= 2, after_agent
-            wait(lambda: 'Pi finished its turn' in body(), 'Pi finished after its real edit', 30)
+            wait(lambda: 'Turn ended, not checked' in body(), 'Pi finished after its real edit', 30)
             wait(lambda: 'Changed during this request' in body(), 'the documents that changed during the request are listed')
             assert js('return document.querySelector(".feedback-button").getAttribute("data-state")') in ('unread', 'none'), body()
             assert js('return [...document.querySelectorAll(".request-file")].map(b=>b.textContent).join("|")') == file.name, body()
@@ -206,7 +211,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 1, 'sent request retained in document history')
             js('document.querySelector(".request-history summary").click()')
             wait(lambda: js('return document.querySelector(".feedback-panel").hidden'), 'history leaves the draft intact but hides its composer')
-            assert 'Pi finished its turn' in js('return document.querySelector(".request-history").innerText')
+            assert 'Turn ended, not checked' in js('return document.querySelector(".request-history").innerText')
             assert js('return document.querySelector(".request-history .request-file").textContent') == file.name
             capture('requests-history-dark.png')
             request(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
@@ -232,8 +237,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'unsaved draft')
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: 'Include my unsaved changes' in body(), 'offer to attach a draft')
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-target option")].some(o=>o.value===arguments[0])', target['id']), 'Pi listed for the draft request')
-            value('.feedback-target select', target['id'])
+            pick_target(target['id'])
             value('.feedback-panel textarea', 'Tell me about my draft.')
             click('Explain')
             sent_before = len(events)
@@ -243,7 +247,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             prompt_seen = wait(draft_prompt, 'the draft reached the model', 30)
             assert 'Draft only sentence.' in prompt_seen, prompt_seen[:800]
             assert 'unsavedChanges' not in prompt_seen
-            wait(lambda: 'Pi finished its turn' in body(), 'Pi finished the draft request', 30)
+            wait(lambda: 'Turn ended, not checked' in body(), 'Pi finished the draft request', 30)
             wait(lambda: 'during this request' in body(), 'the draft request reports on what changed')
             assert 'Draft only sentence.' not in file.read_text(), 'sending a draft must not save it'
             assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")') or js('return !!document.querySelector(".conflict")')

@@ -134,8 +134,9 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
 
         def collect(intent, instruction):
             compose(intent, instruction)
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Save as note"&&!b.disabled)'), 'save enabled')
-            click('Save as note', '.feedback-panel')
+            click('More', '.feedback-panel')
+            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel [role=menuitem]")].some(b=>b.textContent==="Save as note"&&!b.getAttribute("aria-disabled"))'), 'save enabled')
+            js('[...document.querySelectorAll(".feedback-panel [role=menuitem]")].find(b=>b.textContent==="Save as note").click()')
             wait(lambda: js('return !document.querySelector(".feedback-panel")'), 'note saved')
 
         def capture(name):
@@ -168,7 +169,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Explain this passage carefully without editing files.'
         click('Save note', '.feedback-panel')
         wait(lambda: js('return !document.querySelector(".review-panel").hidden'), 'return to list')
-        click('Reveal selection', '.review-panel')
+        click('Reveal', '.review-panel')
         wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'First review', 'reveal original document')
         wait(lambda: js('return !!document.querySelector(".selection-highlight i")'), 'selection highlight')
         js('document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
@@ -176,11 +177,14 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
+        # One connected session shows as a line; choosing it opens the picker.
+        wait(lambda: js('return !!document.querySelector(".review-panel .feedback-session-line, .review-panel select")'), 'session control')
+        js('document.querySelector(".review-panel .feedback-session-line")?.click()')
         wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Pi session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
         js('const s=document.querySelector("select[aria-label=\\"Pi session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
         size(1180, 820); capture('notes-dark.png')
-        click('Send selected to Pi', '.review-panel')
+        js('[...document.querySelectorAll(".review-panel button")].find(b=>/^Send( \\d+)? to Pi$/.test(b.textContent.trim())).click()')
         wait(lambda: len(deliveries) == 1 and js('return document.querySelector(".review-panel .error")?.textContent'), 'uncertain delivery')
         assert len(received) == 1 and len(deliveries[0]['notes']) == 2
         assert deliveries[0]['notes'][0]['intent'] == 'explain' and deliveries[0]['notes'][1]['intent'] == 'edit'

@@ -53,7 +53,13 @@ describe('request states', () => {
   });
   it('never says a finished turn succeeded', () => {
     for (const kind of ['unread', 'finished'] as const) expect(MARKS[kind].word + (MARKS[kind].detail ?? '')).not.toMatch(/success(?!ed\.)|done|complete/i);
-    expect(MARKS.unread.detail).toMatch(/does not mean the request succeeded/);
+    // Nothing about a finished turn may take the success color.
+    expect(MARKS.unread.tone).toBe('muted'); expect(MARKS.finished.tone).toBe('muted');
+    expect(Object.values(MARKS).filter(spec => spec.tone === 'mint')).toEqual([]);
+    expect(MARKS.unread.word).toBe('Turn ended, not checked');
+    expect(MARKS.finished.word).toBe('Turn ended, not checked');
+    expect(MARKS.unread.detail).toMatch(/has not checked whether the request succeeded/);
+    expect(MARKS.finished.detail).toMatch(/has not checked whether the request succeeded/);
   });
 });
 

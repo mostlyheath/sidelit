@@ -5,14 +5,22 @@ import RequestChanges from './RequestChanges';
 import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
 import { Requests, requestKind } from './requests';
+import { INTENT_LABEL } from './inspection';
+import { sessionName } from './request-view';
 
-export default function RequestsPanel({ store, path, url, onReveal, onOpenChange, onInspect, onError }: {
+export default function RequestsPanel({ store, path, url, onReveal, onOpenChange, onInspect, onError, note = false, onNoted, details = false }: {
   store: Requests; path?: string; url?: string;
   onReveal: (message: FeedbackMessage) => void;
   onOpenChange: (id: string, path: string) => void;
   onInspect: () => void;
   onError: (error: unknown) => void;
+  // The note about this session shows the first time the tab opens; `onNoted` says it has.
+  note?: boolean; onNoted?: () => void;
+  // Request Details: a session's Rex id shows in its name.
+  details?: boolean;
 }) {
+  const [introduce] = useState(note);
+  useEffect(() => { if (introduce) onNoted?.(); }, [introduce, onNoted]);
   const history = useSyncExternalStore(store.subscribe, store.snapshot);
   // Entries left open count as read when Pi finishes while they are open.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -21,7 +29,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
   }, [history, opened, store]);
   const requests = history.filter(item => url ? item.context.document.url === url : path && item.context.document.path === path);
   return <section className="request-history" aria-label="Requests for current document">
-    <p className="request-history-note">Current document · this app session only. Answers stay in Pi.</p>
+    {introduce && <p className="request-history-note">Requests sent in this app session, for this document. Answers stay in Pi.</p>}
     {!requests.length && <p className="tree-empty">{path || url ? 'No requests sent for this document yet.' : 'Open a document to see its requests.'}</p>}
     <ul>{requests.map(request => {
       const { context, target, ack } = request;
@@ -32,12 +40,12 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
         if (open) { onInspect(); store.markSeen(context.id); }
       }}>
         <summary>
-          <span className="request-history-heading"><strong>{intent[0].toUpperCase() + intent.slice(1)}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
+          <span className="request-history-heading"><strong>{INTENT_LABEL[intent]}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>
           <span className="request-history-status"><Mark kind={requestKind(request)} word /></span>
         </summary>
         <div className="request-history-detail">
-          <p className="request-history-note">{target.label}</p>
+          <p className="request-history-note">{sessionName(target, history.map(item => item.target), details)}</p>
           <blockquote>{context.selection.text || 'The current document'}</blockquote>
           {context.instruction && <p className="request-history-instruction">{context.instruction}</p>}
           {context.document.unsaved && <p>Captured from an unsaved draft.</p>}
@@ -45,7 +53,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {context.selection.type !== 'document' && <button onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
           {ack?.status === 'settled'
-            ? <><p>Pi finished its turn. This does not mean the request succeeded.</p><RequestChanges id={context.id} root={context.projectRoot} report={request.report} onOpen={path => onOpenChange(context.id, path)} /></>
+            ? <RequestChanges id={context.id} root={context.projectRoot} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
             : <div className="request-history-actions">
               <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
               {!ack && <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}

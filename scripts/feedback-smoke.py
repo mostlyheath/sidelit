@@ -180,11 +180,11 @@ try:
         assert js('return new Set(__sent.map(m=>m.id)).size') == 2
         js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click();[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Pi finished")'))
+        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Turn ended, not checked")'))
         js('document.querySelector(".request-history summary").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'))
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].every(n=>n.textContent==="Pi finished")'))
+        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].every(n=>n.textContent==="Turn ended, not checked")'))
         assert js('return __sent.length') == 2, 'Checking a receipt must not send again'
         assert not js('return !!document.querySelector(".messages")'), 'Fresh selections must not use an earlier attachment'
         for theme, width, height in [('dark', 1180, 820), ('light', 720, 480)]:

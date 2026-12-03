@@ -48,6 +48,7 @@ import Dialog from "./Dialog";
 import QuickOpen from "./QuickOpen";
 import CommandPalette from "./CommandPalette";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
+import { requestHere } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { saveWhy, statusBar, toolbarItems } from "./frame";
 import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
@@ -405,8 +406,11 @@ export default function App() {
     interfaceFont(localStorage.getItem("interfaceFont")),
   );
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(localStorage.getItem(READING_WIDTH_KEY)));
-  // The Show switches change only what is drawn, and nothing yet: later steps read `shown`.
+  // The Show switches change only what is drawn; `shown` is read where each one applies.
   const [shown, setShown] = useState(readShown);
+  // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
+  const requestsNoted = useRef(false);
+  const noteRequests = useCallback(() => { requestsNoted.current = true; }, []);
   const [palette, setPalette] = useState(false);
   // Where focus was when the palette opened: it comes back there, and Undo and Redo act on it.
   const paletteFrom = useRef<Element | null>(null);
@@ -547,6 +551,8 @@ export default function App() {
   const attachedFeedback = reviewState.record.notes.find(note => note.id === reviewAttachmentId)
     ?? requestHistory.find(item => item.context.id === reviewAttachmentId)?.context
     ?? (feedbackOpen || feedback?.id === reviewAttachmentId ? feedback : null);
+  // The request's own document is the one on screen, so its name need not be said again.
+  const feedbackHere = !!feedback && requestHere(feedback.document, { path: doc?.path, serverUrl: serverUrl || undefined });
   const attachedHere = attachedFeedback && (serverUrl ? !!attachedFeedback.document.url && new URL(attachedFeedback.document.url).origin === new URL(serverUrl).origin : attachedFeedback.document.path === doc?.path);
   const attachment = useMemo(() => attachedHere && attachedFeedback ? { ...attachedFeedback.selection, pageUrl: attachedFeedback.document.url } : undefined, [attachedHere, attachedFeedback?.selection, attachedFeedback?.document.url]);
   const isFeedbackStale = (message: FeedbackMessage) => {
@@ -1266,7 +1272,8 @@ export default function App() {
                 {requestHistory.length > 0 && <button className="views-late" title="Requests" aria-pressed={sidebarView === "requests"} onClick={() => setSidebarView("requests")}>Requests</button>}
               </div>}
               {nothingOpen ? null : sidebarView === "requests" && requestHistory.length > 0 ? (
-                <RequestsPanel store={requests} path={doc?.path} url={serverUrl || undefined}
+                <RequestsPanel store={requests} path={doc?.path} url={serverUrl || undefined} details={shown["request-details"]}
+                  note={!requestsNoted.current} onNoted={noteRequests}
                   onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }} onError={report}
                   onReveal={revealFeedback} onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)} />
               ) : sidebarView === "outline" ? (
@@ -1608,6 +1615,8 @@ export default function App() {
         onChange={change => setFeedback(value => value ? { ...value, ...change } : value)}
         onReveal={() => revealFeedback(feedback)}
         savedNote={!!reviewEditingId}
+        details={shown["request-details"]}
+        here={feedbackHere}
         collectionBusy={!reviewState.ready || reviewState.busy}
         draft={feedbackDraft}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
@@ -1627,7 +1636,7 @@ export default function App() {
         requests={requests}
         onClose={dismissFeedback}
       />, panelSlot)}
-      {panelSlot && createPortal(<ReviewPanel store={reviews} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
+      {panelSlot && createPortal(<ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
         onExport={(notes) => void exportNotes(notes)}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}

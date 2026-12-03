@@ -1,0 +1,96 @@
+// What the request composer, the Requests tab, and Notes draw, decided from facts and the Show switches.
+// Pure, so each rule has a test. Nothing here sends, saves, or changes what Pi receives (invariants 10, 15, 16).
+import type { AgentTarget } from './api';
+import type { FeedbackMessage } from './inspection';
+import { requestKind, type RequestKind, type SentRequest } from './requests';
+
+/** The one phrase for a turn Pi ended. Nothing in it reads as success (invariant 16). */
+export const TURN_ENDED = 'Turn ended, not checked';
+export const TURN_ENDED_DETAIL = 'Pi’s turn ended. Sidelit has not checked whether the request succeeded.';
+
+const projectName = (root: string) => root.split('/').filter(Boolean).pop() ?? root;
+
+/** A session's name. Its Rex id shows with Request Details on, or when two sessions would otherwise read the same. */
+export function sessionName(target: AgentTarget, all: AgentTarget[], details: boolean): string {
+  const twin = all.some(other => other.id !== target.id && other.label === target.label);
+  return target.label + (target.blockId && (details || twin) ? ' · Rex ' + target.blockId.slice(-8) : '');
+}
+
+/** "to Pi · project", as the one line that stands for a lone session; it says when that session is busy. */
+export function sessionLine(target: AgentTarget, all: AgentTarget[], details: boolean): string {
+  const name = sessionName(target, all, details);
+  const project = target.projectRoot ? projectName(target.projectRoot) : '';
+  return 'to ' + name + (project && !name.includes(project) ? ' · ' + project : '') + (target.busy ? ' · busy' : '');
+}
+
+export type SessionChoice = { kind: 'line'; target: AgentTarget } | { kind: 'picker' } | { kind: 'none' };
+
+/**
+ * With one connected session and that one chosen, a line stands for it and opens the picker on request.
+ * Several sessions, a choice that is gone, or a list still loading need the picker. None connected and no
+ * choice made leaves the sentence about setup to say it.
+ */
+export function sessionChoice(targets: AgentTarget[], chosen: string, loading: boolean, asked: boolean): SessionChoice {
+  if (loading || asked) return { kind: 'picker' };
+  const connected = targets.filter(target => target.connected);
+  if (connected.length === 1 && connected[0].id === chosen) return { kind: 'line', target: connected[0] };
+  if (!connected.length && !chosen) return { kind: 'none' };
+  return { kind: 'picker' };
+}
+
+export interface ContextLine { key: string; text: string }
+
+/**
+ * The technical lines about a selection: where the text probably is in the source, when it was captured, and
+ * where the document is. They sit under Attached context, or stand in view with Request Details on.
+ */
+export function contextLines(context: FeedbackMessage, time: (iso: string) => string = iso => new Date(iso).toLocaleTimeString()): ContextLine[] {
+  const lines: ContextLine[] = [];
+  const where = context.document.path ?? context.document.url;
+  if (where) lines.push({ key: 'path', text: where });
+  if (context.selection.selector) lines.push({ key: 'selector', text: context.selection.selector });
+  if (context.selection.sourceLine) lines.push({ key: 'match', text: `Possible source line ${context.selection.sourceLine} · inferred text match` });
+  if (context.document.capturedAt) lines.push({ key: 'captured', text: 'Captured ' + time(context.document.capturedAt) });
+  return lines;
+}
+
+export interface SentLine { kind: RequestKind; text: string }
+
+/** A sent request's state as one phrase. A turn that ended says it was not checked; nothing says it worked. */
+export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' | 'seen'>): SentLine {
+  const kind = requestKind(request as SentRequest);
+  if (request.sending) return { kind, text: 'Sending…' };
+  const ack = request.ack;
+  if (kind === 'unread' || kind === 'finished') return { kind, text: TURN_ENDED };
+  if (kind === 'waiting' && ack) return { kind, text: ack.status === 'received' ? (ack.delivery === 'queued' ? 'Queued for Pi’s next turn' : 'Received, waiting for Pi to accept') : 'Pi is working on it' };
+  if (kind === 'waiting') return { kind, text: 'Waiting for Pi' };
+  return { kind, text: kind === 'failed' ? 'Delivery failed' : 'Delivery uncertain' };
+}
+
+/** The Send button for Notes: the count is in it. */
+export function notesSendLabel(count: number, state: { busy: boolean; attempted: boolean; delivered: boolean }): string {
+  if (state.busy) return 'Working…';
+  if (state.delivered) return 'Sent';
+  if (state.attempted) return 'Retry batch';
+  return count > 0 ? `Send ${count} to Pi` : 'Send to Pi';
+}
+
+/** A heading names the project only when notes come from more than one, so it is never the only way to tell them apart. */
+export const showProjectHeadings = (groups: ReadonlyArray<readonly [string, unknown]>) => groups.length > 1;
+
+/** The text of a Notes row's state. A turn that ended says it was not checked. */
+export function noteStatus(locked: boolean, ack: { status: string } | undefined): string {
+  if (!locked) return 'Unsent';
+  if (!ack) return 'Delivery unconfirmed';
+  return ack.status === 'received' ? 'Received' : ack.status === 'settled' ? TURN_ENDED : 'Accepted';
+}
+
+/** The request's document is the one on screen: the same server page, or the same open file. Nothing open is never "here". */
+export function requestHere(request: { path?: string; url?: string }, open: { path?: string; serverUrl?: string }): boolean {
+  if (open.serverUrl) return !!request.url && request.url === open.serverUrl;
+  return !!open.path && request.path === open.path;
+}
+
+/** Notes show their limit only when the list is within five of it. */
+export const NOTES_LIMIT_NEAR = 5;
+export const notesHeading = (count: number, limit: number): string => limit - count <= NOTES_LIMIT_NEAR ? `${count}/${limit}` : String(count);

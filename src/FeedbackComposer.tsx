@@ -11,14 +11,16 @@ import Menu from './Menu';
 import { targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
+import { Mark } from './marks';
+import { contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
 
 /** A whole-document request is titled with the document's name. */
 export const documentName = (context: Pick<FeedbackMessage, 'document'>) => context.document.path?.split('/').pop() ?? context.document.url ?? 'Document';
 
-// Shown beside Save as note while it is hovered or focused, and as its hover text.
+// Save as note's hover text and accessible description in the More menu; the menu also shows a short note under it.
 const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It does not send to Pi.';
 
-export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange }: {
+export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange, details = false, here = false }: {
   column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
@@ -26,13 +28,26 @@ export default function FeedbackComposer({ column = false, context, open, target
   candidate: FeedbackMessage | null; onReplace: () => void; onReveal: () => void; anchor?: SelectionRect;
   onCollect?: (includeDraft: boolean) => Promise<void>; savedNote?: boolean; collectionBusy?: boolean;
   draft?: { text: string; bytes: number }; onOpenChange?: (id: string, path: string) => void;
+  // Request Details: the technical lines about the selection stand in view.
+  details?: boolean;
+  // The request's document is the one on screen, so a passage's file name is not said again.
+  here?: boolean;
 }) {
   const history = useSyncExternalStore(requests.subscribe, requests.snapshot);
   const attempt = history.find(item => item.context.id === context.id);
   const sending = !!attempt?.sending;
   const ack = attempt?.ack;
   const [collecting, setCollecting] = useState(false);
-  const [noteHint, setNoteHint] = useState(false);
+  // The person asked for the picker while one session was shown as a line.
+  const [asked, setAsked] = useState(false);
+  // Refresh was chosen after a lookup error: it stays until that lookup ends, so the control is not pulled out from under focus.
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => { if (!loading && !targetError) setRefreshing(false); }, [loading, targetError]);
+  // The text box's and the foot section's heights when the request was sent, so the sent view keeps the room they
+  // had and sending changes nothing around it. Taken once; a retry does not take them again.
+  const [boxHeight, setBoxHeight] = useState<number>();
+  const [deliveryHeight, setDeliveryHeight] = useState<number>();
+  const delivery = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<unknown>('');
   const [acknowledgedStale, setAcknowledgedStale] = useState(false);
   const [includeDraft, setIncludeDraft] = useState(true);
@@ -40,6 +55,7 @@ export default function FeedbackComposer({ column = false, context, open, target
   const draftFits = !!draft && draft.bytes <= MAX_DRAFT_BYTES;
   const input = useRef<HTMLTextAreaElement>(null);
   const targetSelect = useRef<HTMLSelectElement>(null);
+  const sentState = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const intent = context.intent ?? 'edit';
   // The session as the last list found it. An attempt's own copy is what it was when delivery began.
@@ -49,9 +65,16 @@ export default function FeedbackComposer({ column = false, context, open, target
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement;
-    input.current?.focus();
+    (input.current ?? sentState.current)?.focus();
     return () => { if (previous?.isConnected) previous.focus?.(); };
   }, [open]);
+  // Sending replaces the text box and its buttons, so focus goes to the state instead of the page.
+  const sentOnce = !!attempt;
+  useEffect(() => {
+    if (sentOnce && open && (document.activeElement === document.body || panel.current?.contains(document.activeElement))) sentState.current?.focus({ preventScroll: true });
+  }, [sentOnce]);
+  const pickTarget = () => { if (targetSelect.current) targetSelect.current.focus(); else setAsked(true); };
+  useEffect(() => { if (asked) targetSelect.current?.focus(); }, [asked]);
   useEffect(() => { setAcknowledgedStale(false); }, [stale, context.document.revision]);
   useEffect(() => {
     if (!open || !panel.current) return;
@@ -82,6 +105,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     if (savedNote || collecting || sending || attempt?.checking || ack || unreachable || !live || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
     if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
     setError('');
+    if (input.current) { setBoxHeight(input.current.offsetHeight); setDeliveryHeight(delivery.current?.offsetHeight); }
     try {
       await requests.send(context, live, outgoing());
     } catch (error) { setError(error); }
@@ -96,6 +120,9 @@ export default function FeedbackComposer({ column = false, context, open, target
     : targetBlocked(attempt?.target.id ?? targetId, live) ? targetBlocked(attempt?.target.id ?? targetId, live)
     : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
     : undefined;
+  const choice = sessionChoice(targets, targetId, loading, asked);
+  const lines = contextLines(context);
+  const state = attempt ? sentLine(attempt) : undefined;
   const collect = async () => {
     if (!onCollect || collecting || collectionBusy || sending || attempt) return;
     setCollecting(true); setError('');
@@ -105,20 +132,21 @@ export default function FeedbackComposer({ column = false, context, open, target
   return <section ref={panel} className="feedback-panel" hidden={!open} aria-label="Sidelit request" onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); targetSelect.current?.focus(); }
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); pickTarget(); }
   }}>
-    <div className="feedback-heading"><div role="group" aria-label="Request intent">
-      {(['explain', 'review', 'edit'] as const).map(value => <button key={value} aria-pressed={intent === value} disabled={!!attempt || collecting} title={attempt ? 'The intent is fixed once delivery starts' : collecting ? 'Saving the note' : undefined} onClick={() => onChange({ intent: value })}>{INTENT_LABEL[value]}</button>)}
-    </div><button title="Hide" onClick={onClose}>Hide</button></div>
+    <div className="feedback-heading">{attempt
+      ? <span className="feedback-kind">{INTENT_LABEL[intent]}</span>
+      : <div role="group" aria-label="Request intent">
+        {(['explain', 'review', 'edit'] as const).map(value => <button key={value} aria-pressed={intent === value} disabled={collecting} title={collecting ? 'Saving the note' : undefined} onClick={() => onChange({ intent: value })}>{INTENT_LABEL[value]}</button>)}
+      </div>}<button title="Hide" onClick={onClose}>Hide</button></div>
     <div className="feedback-body"><div className="feedback-context">
       <strong>{context.selection.type === 'element' ? `${context.selection.tag ?? 'Element'}${context.selection.id ? '#' + context.selection.id : ''}` : context.selection.type === 'document' ? documentName(context) : selectionSummary(context.selection)}</strong>
-      <span className="feedback-document" title={context.document.path ?? context.document.url}>{context.selection.type === 'document' ? 'Whole document' : documentName(context)}</span>
+      {context.selection.type === 'document' && <span>Whole document</span>}
+      {context.selection.type !== 'document' && !here && <span className="feedback-document" title={context.document.path ?? context.document.url}>{documentName(context)}</span>}
+      {details && <div className="feedback-lines">{lines.map(line => <span key={line.key}>{line.text}</span>)}</div>}
       <details><summary>Attached context{context.selection.truncated ? ' · excerpt shortened' : ''}</summary>
         <p className="feedback-excerpt">{context.selection.text || 'The current document'}</p>
-        <p>{context.document.path ?? context.document.url}</p>
-        {context.selection.selector && <code>{context.selection.selector}</code>}
-        {context.selection.sourceLine && <p>Possible source line {context.selection.sourceLine} · inferred text match</p>}
-        {context.document.capturedAt && <p>Captured {new Date(context.document.capturedAt).toLocaleTimeString()}</p>}
+        {!details && lines.map(line => line.key === 'selector' ? <code key={line.key}>{line.text}</code> : <p key={line.key}>{line.text}</p>)}
         {context.selection.styles && <pre>{JSON.stringify(context.selection.styles, null, 2)}</pre>}
       </details>
       {context.selection.type !== 'document' && <button className="reveal-selection" onClick={onReveal}>Reveal selection</button>}
@@ -134,30 +162,39 @@ export default function FeedbackComposer({ column = false, context, open, target
     </div>}
     {candidate && !attempt && !collecting && <div className="feedback-notice">New selection: {selectionSummary(candidate.selection)} <button onClick={onReplace}>Use new selection</button></div>}
     {onCollect && !attempt && savedNote && <p className="feedback-status">Save note keeps these changes locally. Send it from Notes.</p>}
-    <textarea ref={input} className="field" value={context.instruction} readOnly={!!attempt || collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should Pi look for? (optional)'} aria-label="Request instruction" rows={3} />
-    </div><div className="feedback-delivery">{!savedNote && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} className="field" value={attempt?.target.id ?? targetId} disabled={loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
-      <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
-      {attempt && !targets.some(item => item.id === attempt.target.id) && <option value={attempt.target.id}>{attempt.target.label}</option>}
-      {!attempt && targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
-      {targets.map(target => <option key={target.id} value={target.id} title={target.projectRoot} disabled={!target.connected}>{target.label}{target.blockId ? ' · Rex ' + target.blockId.slice(-8) : ''}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
-    </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : attempt ? 'Look again for the session this request is addressed to. The target does not change.' : undefined} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
-    <div className="feedback-footer"><button className={!savedNote && !attempt ? 'destructive' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
-      {!savedNote && !attempt && <Menu items={[{ label: 'Copy as prompt', onSelect: () => void copyPrompt(), why: collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : undefined, title: 'Copy this request as a prompt for Claude Code, Codex, or another agent' }]} />}
-      {onCollect && !attempt && <button className={savedNote ? 'primary' : ''} disabled={sending || collecting || collectionBusy} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : savedNote ? undefined : NOTE_HINT} onMouseEnter={() => setNoteHint(true)} onMouseLeave={() => setNoteHint(false)} onFocus={() => setNoteHint(true)} onBlur={() => setNoteHint(false)} onClick={() => void collect()}>{collecting ? 'Saving…' : savedNote ? 'Save note' : 'Save as note'}</button>}
-      {!savedNote && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || sending || !!attempt?.checking || collecting || !!ack || (!attempt && stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : ack ? 'Sent' : attempt ? 'Retry delivery' : 'Send to Pi'}</button>}
-    </div>
-    {noteHint && onCollect && !attempt && !savedNote && <p className="feedback-status" role="status">{NOTE_HINT}</p>}
-    {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
-    {ack && <div className="feedback-status" role="status">{ack.status === 'settled'
-      ? 'Pi finished its turn, which does not mean the request succeeded. Answers are in Pi.'
-      : `${ack.status === 'received' ? (ack.delivery === 'queued' ? 'Queued for Pi’s next turn' : 'Received · awaiting Pi acceptance') : 'Pi is working on the request'}. Answers appear in Pi.`}
-      {ack.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} report={attempt?.report} onOpen={path => onOpenChange?.(context.id, path)} />}
-      {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(error => setError(error))}>Show in Rex</button>}
+    {attempt
+      ? <p className="feedback-sent-instruction" tabIndex={0} style={boxHeight ? { height: boxHeight } : undefined}>{context.instruction || 'No additional instruction'}</p>
+      : <textarea ref={input} className="field" value={context.instruction} readOnly={collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should Pi look for? (optional)'} aria-label="Request instruction" rows={3} />}
+    </div><div ref={delivery} className="feedback-delivery" style={attempt && deliveryHeight ? { minHeight: deliveryHeight } : undefined}>
+    {attempt && state && <div className="feedback-sent">
+      <span className="feedback-session" title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
+      <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{ack && <span>Answers appear in Pi.</span>}</div>
+      {ack?.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
-    {attempt && !ack && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
+    {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
+    {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
+      <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
+      {targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
+      {targets.map(target => <option key={target.id} value={target.id} title={target.projectRoot} disabled={!target.connected}>{sessionName(target, targets, details)}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
+    </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : undefined} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
+    {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> in Rex for setup steps.</div>}
+    {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
+    <div className="feedback-footer"><button className={!savedNote && !attempt ? 'quiet' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
+      {!savedNote && !attempt && <Menu items={[
+        { label: 'Copy as prompt', onSelect: () => void copyPrompt(), why: collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : undefined, title: 'Copy this request as a prompt for Claude Code, Codex, or another agent' },
+        ...(onCollect ? [{ label: 'Save as note', onSelect: () => void collect(), why: sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined, title: NOTE_HINT, note: 'Kept on this computer. Not sent to Pi.' }] : []),
+      ]} />}
+      {onCollect && savedNote && <button className="primary" disabled={sending || collecting || collectionBusy} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined} onClick={() => void collect()}>{collecting ? 'Saving…' : 'Save note'}</button>}
+      {attempt && !ack && <button disabled={loading} title={loading ? 'Looking for sessions' : 'Look again for the session this request is addressed to. The target does not change.'} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button>}
+      {attempt && !ack && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
+      {attempt && ack && (!!targetError || refreshing) && <button disabled={loading} onClick={() => { setRefreshing(true); onRefreshTargets(); }} aria-label="Refresh Pi sessions" title="Look again for Pi sessions">Refresh</button>}
+      {attempt && ack && target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(error => setError(error))}>Show in Rex</button>}
+      {!savedNote && !attempt && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>Send to Pi</button>}
+      {attempt && !ack && <button className="primary" disabled={unreachable || sending || attempt.checking || collecting} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : 'Retry delivery'}</button>}
+    </div>
     </div>
   </section>;
 }

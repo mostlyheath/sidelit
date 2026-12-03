@@ -7,6 +7,8 @@ export interface MenuItem {
   why?: string;
   title?: string;
   destructive?: boolean;
+  // A second, smaller line under the label, so the explanation is in the menu and nothing outside it changes.
+  note?: string;
 }
 
 // A small menu button. Enter, Space, or an arrow opens it and lands on the first item; arrows, Home, End,
@@ -58,7 +60,8 @@ export default function Menu({ label = 'More', items, className }: { label?: str
         else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) move(event);
       }}>
       {items.map(item => <button key={item.label} role="menuitem" className={item.destructive ? 'destructive' : undefined}
-        aria-disabled={item.why ? true : undefined} title={item.why ?? item.title}
+        aria-disabled={item.why ? true : undefined} title={item.why ?? item.title} aria-description={item.why ? undefined : item.title}
+        data-note={item.note}
         onClick={() => { if (item.why) return; close(true); item.onSelect(); }}>{item.label}</button>)}
     </div>}
   </span>;

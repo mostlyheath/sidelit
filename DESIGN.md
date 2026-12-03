@@ -309,7 +309,6 @@ The app draws these until the named step lands.
 | Part | Today | Replaced by |
 | --- | --- | --- |
 | The whole app, as drawn | Every step above has landed in code and none has been looked at on a Mac | Step 15, which inspects the packaged app and empties this table |
-| The request panel and Notes | A session picker and Refresh on every request; buttons on every note | Step 19 |
 | The bars above the document | Five bordered buttons in the changes bar; a title and size fields in the preview bar | Step 20 |
 
 ## Build order
@@ -499,7 +498,7 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - **Quick Open:** the switch names the search; the title above it goes.
 - Built as `src/frame.ts` (`toolbarItems` and `statusBar`, pure, tested in `tests/frame.test.ts`) read by `src/App.tsx`. The field is a button that opens the palette; it shrinks to its icon at 900px and below. The empty bar and its file name are removed, so a Changes bar or Find arriving moves the text down (known; step 20 settles it). When the footer appears from an outside event the pane gets shorter from the bottom, and the scroll position and the first visible line stay where they were; the items that come and go sit after the steady ones, and the sidebar tabs keep their own width. With its switch on, the status bar keeps its path and its line endings at every width; a CRLF note stays at every width. The Save button is held, with a reason, while a request or Notes is open, as the key and the menu are. The Actions menu and its styles are removed; its three tools are in Tools and the palette.
 
-### 19. Requests and notes — not started
+### 19. Requests and notes — code landed, not inspected on a Mac
 
 - **Where it goes:** with one connected session, a small line, “to pi · *project*”, that opens the picker. With several, the picker. `Refresh` is inside the picker.
 - `Discard` is plain text, not red. `Save as note` moves into `More`, beside `Copy as prompt`.
@@ -509,6 +508,16 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - The word is `Change` everywhere. The Requests tab stops saying “Edit”.
 - **Requests tab:** its note about this session shows the first time the tab opens. A row's target is in its details.
 - **Notes:** `Reveal` and `Remove` show on hover or focus of a note. The count is in the button: “Send 3 to Pi”. The project heading shows when notes come from more than one project. The session picker follows the rule above.
+- Built as `src/request-view.ts` (pure, tested in `tests/request-view.test.ts`: the session line or picker, the context lines, a sent request's state, the Notes button's words) read by `FeedbackComposer.tsx`, `ReviewPanel.tsx`, and `RequestsPanel.tsx`. What is sent to Pi is unchanged.
+- The line is used when one session is connected and chosen; several sessions, a choice that is gone, or a list still loading show the picker. With none connected the setup sentence stands alone. `Refresh` is in the picker. It is also beside the setup sentence when no session is connected, and stays with a sent request or a frozen Notes batch while delivery is unconfirmed, so a retry never waits on a stale list.
+- A sent request keeps the heights the text box and the foot section had when it was sent (taken once, kept through retries; the text scrolls in its box), so sending changes the panel's size by nothing; focus moves to the state line when the controls it replaces go. `Retry delivery` and `Check receipt` stay while delivery is unconfirmed; `Show in Rex` and `New request` stay after.
+- The one phrase is `Turn ended, not checked`, in the mark's word and in the composer, the Requests tab, and Notes. The longer sentence is the mark's hover text. Its mark is the muted tone, not the success color, whether filled or hollow. "Answers appear in Pi" shows once Pi has the request, not beside a failed or unconfirmed delivery. The line “Changed during this request, by Pi or anything else” stays under a finished turn.
+- A note's `Edit note`, `Reveal`, and `Remove` are plain muted text, and `Remove` is not red (red is for danger about to happen; removing a note asks nothing). They sit in a column of their own beside the row's first lines, so they never cover the state; they keep their room and show on hover or on focus anywhere in the row, and a touch screen shows them. The Send button keeps one width for any count. The Requests tab's note shows the first time the tab opens in a run of the app.
+- Request Details brings back, in place: the match, the capture time, and the path (otherwise under `Attached context`), and a session's Rex id (otherwise shown only when two sessions share a label).
+- The file name line shows only when the request's document is not the one on screen, so it never repeats the tab. The one-session line says when that session is busy. `Save as note`'s explanation is a second, smaller line under the item in the `More` menu, and its accessible description and hover text; nothing outside the menu changes while it is open.
+- Notes' heading is "Notes" and its count; the limit shows ("15/20") only within five of it. A note's "Captured version needs review" is a quiet muted line with a hollow mark, not a filled band; the acknowledgement checkbox band stays once.
+- The sidebar's four tabs (Files, Outline, Changed with a two-digit count, Requests) fit in full on one row at the default width: their padding is 4px and the gap 1px.
+- Left as it was: the footer's `Cancel changes` and `Save note` when a saved note is open, and the notices that guard a fact.
 
 ### 20. Bars — not started
 

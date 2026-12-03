@@ -1,11 +1,12 @@
 import { dirty, type Document } from "./documents";
 import type { RequestKind } from "./requests";
+import { TURN_ENDED, TURN_ENDED_DETAIL } from "./request-view";
 
 // A state is a mark and a word, the same wherever it shows. Each is defined once here.
 export type DocumentKind = "unsaved" | "disk" | "conflict" | "unavailable" | "review";
 export type MarkKind = DocumentKind | RequestKind;
 
-interface MarkSpec { word: string; tone: "sand" | "mint" | "coral" | "frost"; shape: "dot" | "hollow" | "diamond" | "running"; detail?: string }
+interface MarkSpec { word: string; tone: "sand" | "mint" | "coral" | "frost" | "muted"; shape: "dot" | "hollow" | "diamond" | "running"; detail?: string }
 export const MARKS: Record<MarkKind, MarkSpec> = {
   unsaved: { word: "Unsaved changes", tone: "sand", shape: "dot" },
   disk: { word: "Changed on disk", tone: "sand", shape: "hollow" },
@@ -14,8 +15,8 @@ export const MARKS: Record<MarkKind, MarkSpec> = {
   review: { word: "Changed since review", tone: "frost", shape: "dot" },
   draft: { word: "Unsent draft", tone: "sand", shape: "hollow" },
   waiting: { word: "Waiting for Pi", tone: "frost", shape: "running" },
-  unread: { word: "Pi finished", tone: "mint", shape: "dot", detail: "Pi finished, not yet read. That does not mean the request succeeded." },
-  finished: { word: "Pi finished", tone: "mint", shape: "hollow", detail: "Pi finished. That does not mean the request succeeded." },
+  unread: { word: TURN_ENDED, tone: "muted", shape: "dot", detail: TURN_ENDED_DETAIL + " Not yet read." },
+  finished: { word: TURN_ENDED, tone: "muted", shape: "hollow", detail: TURN_ENDED_DETAIL },
   failed: { word: "Delivery failed", tone: "coral", shape: "dot" },
   uncertain: { word: "Delivery uncertain", tone: "coral", shape: "hollow" },
 };
@@ -32,10 +33,10 @@ export function documentKind(doc: Document): DocumentKind | undefined {
   return undefined;
 }
 
-export function Mark({ kind, word = false, large = false }: { kind: MarkKind; word?: boolean; large?: boolean }) {
+export function Mark({ kind, word = false, large = false, text: said }: { kind: MarkKind; word?: boolean; large?: boolean; text?: string }) {
   const spec = MARKS[kind];
   const cls = `mark mark-${spec.shape} mark-${spec.tone}${large ? " mark-large" : ""}`;
   const text = spec.detail ?? spec.word;
-  if (word) return <span className="mark-line" data-state={kind} title={text}><span className={cls} aria-hidden="true" />{spec.word}</span>;
+  if (word) return <span className="mark-line" data-state={kind} title={text}><span className={cls} aria-hidden="true" />{said ?? spec.word}</span>;
   return <span className={cls} data-state={kind} role="img" aria-label={text} title={text} />;
 }
