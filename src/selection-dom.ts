@@ -75,6 +75,9 @@ export function markTarget(root: Element, target: Range | Element, reveal = fals
   if (reveal) element?.scrollIntoView({ block: 'center' });
   const overlay = document.createElement('div'); overlay.dataset.sidelitOverlay = '';
   overlay.className = 'selection-highlight'; document.body.append(overlay);
+  // Whether any of the mark is inside the pane, as of the last draw. A pane that narrows reflows the text and
+  // can carry the passage out of view; one that was in view then is scrolled back, and one the person scrolled away from is left.
+  let seen = true;
   const draw = () => {
     overlay.replaceChildren();
     const clip = (root.closest('.rich-editor') ?? root).getBoundingClientRect();
@@ -86,8 +89,12 @@ export function markTarget(root: Element, target: Range | Element, reveal = fals
       Object.assign(part.style, { left: left + 'px', top: top + 'px', width: right - left + 'px', height: bottom - top + 'px' });
       overlay.append(part);
     }
+    seen = overlay.childElementCount > 0;
   };
   draw(); document.addEventListener('scroll', draw, true); window.addEventListener('resize', draw);
-  const resize = new ResizeObserver(draw); resize.observe(root);
+  const resize = new ResizeObserver(() => {
+    const was = seen; draw();
+    if (was && !seen) { element?.scrollIntoView({ block: 'center' }); draw(); }
+  }); resize.observe(root);
   return () => { overlay.remove(); resize.disconnect(); document.removeEventListener('scroll', draw, true); window.removeEventListener('resize', draw); };
 }

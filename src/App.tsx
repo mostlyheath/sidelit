@@ -36,6 +36,8 @@ import ConflictBar from "./ConflictBar";
 import DocumentBar, { EmptyBar, pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
 import { EditEntry, closesComparison, readApplies } from "./mode-switch";
 import { stepIndex } from "./stepping";
+import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
+import { createPortal } from "react-dom";
 import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
@@ -277,7 +279,17 @@ export default function App() {
   useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', docs.length > 0);
   const sidebarRef = useRef<HTMLElement>(null);
   const [workspace, setWorkspace] = useState("");
-  const [sidebar, setSidebar] = useState(true);
+  // The sidebar as the person left it, and whether a narrow window closed it for them.
+  const [winWidth, setWinWidth] = useState(() => innerWidth);
+  const [sidebarState, setSidebarState] = useState(() => initialSidebar(innerWidth));
+  const sidebar = sidebarShown(sidebarState);
+  const toggleSidebar = () => setSidebarState(sidebarToggled);
+  useEffect(() => {
+    const resized = () => { setWinWidth(innerWidth); setSidebarState(state => sidebarResized(state, innerWidth)); };
+    addEventListener("resize", resized);
+    return () => removeEventListener("resize", resized);
+  }, []);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   useRoving(sidebarRef, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
   const actionsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -432,6 +444,8 @@ export default function App() {
   const activeRef = useRef(active);
   activeRef.current = active;
   const doc = docs.find((d) => d.path === active);
+  const column = (feedback && feedbackOpen) || (reviewOpen && !locked)
+    ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
   const reason = doc?.reason;
   const mode = doc?.mode;
   // A conflict comparison needs the disk version a refused save or a refresh found. When the disk is
@@ -545,7 +559,7 @@ export default function App() {
     await api.workspace(path);
     workspaceRef.current = path;
     setWorkspace(path);
-    setSidebar(true);
+    setSidebarState(sidebarOpened);
   };
   const open = useCallback(async (path: string, source = false) => {
     const file = await api.open(path);
@@ -892,7 +906,7 @@ export default function App() {
     if (action === "request") resumeFeedback();
     if (action === "inspect") { setFeedbackOpen(false); setReviewOpen(false); setInspect(value => !value); }
     if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
-    if (action === "sidebar") setSidebar(value => !value);
+    if (action === "sidebar") toggleSidebar();
     if (action === "mode-read") showRead();
     if (action === "mode-edit") showEdit();
     if (action === "mode-source") showSource();
@@ -1113,7 +1127,7 @@ export default function App() {
           title={`Toggle sidebar${hint("sidebar")}`}
           aria-label="Toggle sidebar"
           aria-expanded={sidebar}
-          onClick={() => setSidebar(!sidebar)}
+          onClick={toggleSidebar}
         >
           <Icon type="sidebar" />
         </button>
@@ -1552,13 +1566,18 @@ export default function App() {
             {doc && !serverUrl && <span className="status-encoding">{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
           </footer>}
         </main>
+        {/* Where the composer and Notes sit. A column beside the document when there is room; otherwise
+            the slot has no box and they float over it. They are always rendered here, so crossing the
+            width never remounts them. */}
+        <div ref={setPanelSlot} className={"panel-slot" + (column ? " is-column" : "")} style={column ? { width: column } : undefined} />
       </div>
       {installingUpdate && <Dialog title="Installing update" onClose={() => {}}>
         <p role="status">Downloading, checking the signature, and installing. Sidelit will restart when finished.</p>
         <p>Keep Sidelit open. The download can take up to two minutes. macOS may ask for permission to replace the app.</p>
       </Dialog>}
       {serverDialog && <DevServerDialog value={serverUrl} onOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }} onClose={() => setServerDialog(false)} />}
-      {feedback && <FeedbackComposer
+      {panelSlot && feedback && createPortal(<FeedbackComposer
+        column={!!column}
         key={feedback.id}
         context={feedback}
         open={feedbackOpen}
@@ -1587,8 +1606,8 @@ export default function App() {
         onTarget={id => { targetChosen.current = true; setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
         requests={requests}
         onClose={dismissFeedback}
-      />}
-      <ReviewPanel store={reviews} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
+      />, panelSlot)}
+      {panelSlot && createPortal(<ReviewPanel store={reviews} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
         onExport={(notes) => void exportNotes(notes)}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}
@@ -1597,7 +1616,7 @@ export default function App() {
           if (feedback) { say('Finish or discard the current request before editing a saved note.'); return; }
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
-        }} />
+        }} />, panelSlot)}
       {selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
       {quick && <QuickOpen workspace={workspace} open={open} initialContents={quick === "contents"} close={() => setQuick(false)}
         find={async (path, text) => { await open(path); pointTo(path, { text }); }} />}

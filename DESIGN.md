@@ -214,11 +214,11 @@ At 1000px and below, toolbar action labels collapse to accessible icons, and the
 
 Standalone MDX uses 32px vertical padding and `max(24px, 8%)` horizontal gutters. The preview toolbar wraps its controls; fluid frames have no outer padding, while a fixed-width preview has 18px around it.
 
-Selection actions sit above the captured text when there is room, and below it when there is not, near the top of the pane. They never cover the text. The compact request composer is a single column, capped at 420px wide. At widths of 1000px or more it uses the captured selection anchor when there is room; otherwise it docks at the lower right above the status area. Narrow windows always use the dock. Its height is bounded, with the intent/Hide header and Pi target, delivery actions, and status outside the scrolling context/instruction body. Preserve this split when attached context expands.
+Selection actions sit above the captured text when there is room, and below it when there is not, near the top of the pane. They never cover the text. The compact request composer is a single column, 420px wide (Notes 480px). At 1000px or more it opens as a column at the right of the document pane, and the document reflows beside it; the column is never under 360px and never leaves the document under 420px. When the sidebar leaves no room for both, and below 1000px, it overlays the document instead: at 1000px or more it uses the captured selection anchor when there is room, otherwise it docks at the lower right above the status area, at most half the window high. Its height is bounded, with the intent/Hide header and Pi target, delivery actions, and status outside the scrolling context/instruction body. Preserve this split when attached context expands.
 
 ## Elevation & Depth
 
-Ordinary chrome, tabs, and resting panes use tonal layering and thin borders without shadows. What floats takes the raised fill (`--raised`), the outline role, and the floating shadow (`--shadow-floating`): the Actions menu, the `More` menu, the selection actions, the composer and Notes while they overlay the document, Quick Open, and the dialogs. The dialog backdrop is `#0005`. Floating surfaces do not make every pane a floating card.
+Ordinary chrome, tabs, and resting panes use tonal layering and thin borders without shadows. What floats takes the raised fill (`--raised`), the outline role, and the floating shadow (`--shadow-floating`): the Actions menu, the `More` menu, the selection actions, the composer and Notes while they overlay the document (in the column they are a resting pane: the paper fill, a rule border, no shadow), Quick Open, and the dialogs. The dialog backdrop is `#0005`. Floating surfaces do not make every pane a floating card.
 
 **The Inset Pane Rule.** Keep work inside the softly rounded inset pane; use tonal separation for ordinary chrome and give the floating shadow only to what floats.
 
@@ -304,7 +304,6 @@ The app draws these until the named step lands.
 
 | Part | Today | Replaced by |
 | --- | --- | --- |
-| Composer and Notes placement | Over the document, docked at the lower right | A column beside it, step 10 |
 | Reading width | No maximum | D5, step 11 |
 | Standing caveats | Help lines that are always shown | Shown when they apply, step 14 |
 
@@ -406,10 +405,11 @@ Moves no layout.
 - Choices made here. The request moved to `Cmd-Shift-A`: it is free in the app, in WebKit's text editing, and among the macOS system shortcuts. Reading, Editing, and Source take `Cmd-1`, `Cmd-2`, and `Cmd-3`, and `Cmd-\` still switches between Read and Source. The second binding for stepping changes and stops is `Cmd-Ctrl` with an arrow (Down and Up for changes, Right and Left for stops), which Monaco and macOS leave alone. Help is a native Help menu with `Keyboard Shortcuts`, which opens a dialog; it has no key of its own. Reading width is not in View yet; step 11 adds it.
 - **Done when** every toolbar action is also in a native menu with its key.
 
-### 10. A column beside the document
+### 10. A column beside the document — code landed, not inspected on a Mac
 
 - At 1000 wide or more, the composer and Notes open as a column at the right of the pane, never narrower than 360 and never leaving the document under 420. Below that they overlay the document, at most half the window high.
-- The sidebar closes by itself when the window is under 860 wide and keeps its toggle.
+- The sidebar closes by itself when the window is under 860 wide and keeps its toggle. It reopens by itself only if the window's narrowing closed it, never if the person did; the person's choice is what is kept (`src/layout.ts`). Opening a folder in a narrow window leaves the sidebar shut until the person opens it.
+- Built as `src/layout.ts` (the column's width, and the sidebar's state), with the composer and Notes always rendered into one slot beside the document (`panel-slot` in `src/App.tsx`), so crossing 1000 never remounts them or loses the caret in the instruction. When the sidebar is open and the window is only a little over 1000, 360 for the column and 420 for the document do not both fit, so the request overlays the document as it does below 1000 rather than break either number. Monaco relays out through `automaticLayout`; the attachment highlight redraws on the editor's resize, and a passage that was in view and the reflow carried out of it is scrolled back.
 - **Done when** the selection the request is about stays visible while the composer is open, at 1180×790.
 
 ### 11. Reading width

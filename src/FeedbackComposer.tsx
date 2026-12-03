@@ -12,8 +12,8 @@ import { targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 
-export default function FeedbackComposer({ context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange }: {
-  context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
+export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange }: {
+  column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
   loading: boolean; targetError: unknown; onRefreshTargets: () => void; stale: boolean;
@@ -51,7 +51,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     const place = () => {
       const el = panel.current!;
       el.style.removeProperty('top'); el.style.removeProperty('bottom'); el.style.removeProperty('left');
-      if (innerWidth < 1000 || !anchor) return;
+      if (column || innerWidth < 1000 || !anchor) return;
       const h = el.offsetHeight, below = anchor.y + anchor.height + 12;
       const top = below + h < innerHeight - 38 ? below : anchor.y - h - 12;
       if (top < 110) return;
@@ -61,7 +61,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     place(); addEventListener('resize', place);
     const observer = new ResizeObserver(place); observer.observe(panel.current);
     return () => { observer.disconnect(); removeEventListener('resize', place); };
-  }, [open, anchor]);
+  }, [open, anchor, column]);
   // The same message Send to Pi would deliver, for any other agent.
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft!.text : undefined }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
   const copyPrompt = async () => {
