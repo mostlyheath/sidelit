@@ -23,7 +23,7 @@ function Diagram({ source, limited }: { source: string; limited: boolean }) {
   const failure = limited ? 'Only the first 32 diagrams are rendered.' : error;
   return <figure className="sidelit-diagram">
     <div ref={container} hidden={!!failure} />
-    {failure && <p role="status">Diagram unavailable. Use Source to edit it. {failure}</p>}
+    {failure && <div role="status">{limited ? <>Diagram unavailable. Use Source to edit it. {failure}</> : <>Diagram unavailable. Use Source to edit it. <details className="message-details"><summary>Details</summary><pre>{failure}</pre></details></>}</div>}
     <details open={failure ? true : undefined}>
       <summary>Diagram source</summary>
       <pre><code>{source}</code></pre>

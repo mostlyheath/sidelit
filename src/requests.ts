@@ -1,6 +1,7 @@
 import type { AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
+import { Problem, deliveryError } from './messages';
 
 export const MAX_REQUEST_HISTORY = 100;
 export interface SentRequest {
@@ -12,6 +13,8 @@ export interface SentRequest {
   checking: boolean;
   ack?: DeliveryAck;
   error: string;
+  // The system's text behind `error`, for the Details disclosure.
+  errorDetails?: string;
   report?: RequestReport | null;
   // Pi's finish has been looked at: the composer was open on it, or its entry was opened.
   seen?: boolean;
@@ -61,11 +64,11 @@ export class Requests {
     this.publish();
   }
   private async acknowledge(id: string, ack: DeliveryAck) {
-    if (ack.id !== id) throw Error('Pi acknowledged a different request.');
-    if (ack.status === 'failed') { this.update(id, { ack: undefined, error: NOT_STARTED }); return; }
+    if (ack.id !== id) throw new Problem('Pi acknowledged a different request.');
+    if (ack.status === 'failed') { this.update(id, { ack: undefined, error: NOT_STARTED, errorDetails: undefined }); return; }
     // Capture the first comparison when Pi settles, not when history is opened later.
     const report = ack.status === 'settled' ? await this.io.requestChanges(id).catch(() => null) : undefined;
-    this.update(id, { ack, error: '', report });
+    this.update(id, { ack, error: '', errorDetails: undefined, report });
   }
   markSeen(id: string) {
     const request = this.state.find(item => item.context.id === id);
@@ -77,17 +80,18 @@ export class Requests {
     if (!request) {
       if (this.state.length >= MAX_REQUEST_HISTORY) {
         const oldest = this.state.reduce((found, item, index) => item.ack?.status === 'settled' && !item.checking && !item.sending ? index : found, -1);
-        if (oldest < 0) throw Error('Request history is full of pending deliveries. Wait for Pi to finish before sending more.');
+        if (oldest < 0) throw new Problem('Request history is full of pending deliveries. Wait for Pi to finish before sending more.');
         this.state = this.state.filter((_, index) => index !== oldest);
       }
       request = { context: structuredClone(context), message: structuredClone(message), target: { ...target }, sentAt: Date.now(), sending: false, checking: false, error: '' };
       this.state = [request, ...this.state];
     }
     const id = request.context.id;
-    this.update(id, { sending: true, error: '' });
+    this.update(id, { sending: true, error: '', errorDetails: undefined });
     try { await this.acknowledge(id, await this.io.sendFeedback(request.target.id, request.message)); }
     catch (error) {
-      this.update(id, { error: String(error) + (String(error).includes('Invalid feedback') ? ' Run /reload in Pi, in case it has an older Sidelit extension.' : '') + ' Delivery may be uncertain. Check receipt or retry with the same message ID.' });
+      const failure = deliveryError(error, 'Delivery may be uncertain. Check receipt or retry with the same message ID.', 'send the request to Pi');
+      this.update(id, { error: failure.text, errorDetails: failure.details });
     }
     finally { this.update(id, { sending: false }); }
   }
@@ -96,7 +100,10 @@ export class Requests {
     if (!request || request.sending || request.checking || request.ack?.status === 'settled') return;
     this.update(id, { checking: true });
     try { await this.acknowledge(id, await this.io.feedbackStatus(request.target.id, id)); }
-    catch (error) { this.update(id, { error: String(error) + ' Receipt could not be checked; the request may already be in Pi.' }); }
+    catch (error) {
+      const failure = deliveryError(error, 'The receipt could not be checked; the request may already be in Pi.', 'check the receipt');
+      this.update(id, { error: failure.text, errorDetails: failure.details });
+    }
     finally { this.update(id, { checking: false }); }
   }
   poll = () => {

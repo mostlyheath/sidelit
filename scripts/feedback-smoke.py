@@ -151,7 +151,7 @@ try:
         report['sentAnyFeedback'] = False
         # Keep delivery faults in the test API object, outside the shipping bridge.
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
-        js('document.querySelector(".error-banner button")?.click()')
+        js('document.querySelector(".messages button[aria-label^=\\"Dismiss\\"]")?.click()')
         js('''import(document.querySelector('script[type=module]').src).then(m=>{
           const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');
           window.__sent=[];window.__settled=false;
@@ -186,7 +186,7 @@ try:
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
         wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].every(n=>n.textContent==="Pi finished")'))
         assert js('return __sent.length') == 2, 'Checking a receipt must not send again'
-        assert not js('return !!document.querySelector(".error-banner")'), 'Fresh selections must not use an earlier attachment'
+        assert not js('return !!document.querySelector(".messages")'), 'Fresh selections must not use an earlier attachment'
         for theme, width, height in [('dark', 1180, 820), ('light', 720, 480)]:
             req(f'/session/{session}/window/rect', {'width': width, 'height': height})
             js('const s=document.querySelector("select[aria-label=Theme]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', theme)
@@ -194,7 +194,7 @@ try:
             assert js('return document.documentElement.scrollWidth<=innerWidth && document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth')
             (OUT / f'requests-{theme}.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         js('document.querySelector(".request-history .request-file").click()')
-        wait(lambda: js('return document.querySelector(".error-banner")?.textContent.includes("No before-version")'))
+        wait(lambda: js('return document.querySelector(".notice-banner")?.textContent.includes("No before-version")'))
         assert 'since you last reviewed' in js('return document.querySelector(".changes-bar").textContent')
         feedback()
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this unsent edit while I read history.'

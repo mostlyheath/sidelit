@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { RecoveryStatus } from "./api";
 import Dialog from "./Dialog";
+import { ErrorText } from "./MessageView";
 
 export default function SessionDialog({ status, startup, restore, change, close, quit }: {
   status: RecoveryStatus;
@@ -11,11 +12,11 @@ export default function SessionDialog({ status, startup, restore, change, close,
   quit: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true); setError("");
-    try { await action(); } catch (e) { setError(String(e)); }
+    try { await action(); } catch (e) { setError(e); }
     finally { setBusy(false); }
   };
   return <Dialog title={startup ? "Restore your last session?" : "Session & Recovery"}
@@ -23,7 +24,7 @@ export default function SessionDialog({ status, startup, restore, change, close,
     {startup && <p>{status.count} open {status.count === 1 ? "tab" : "tabs"}, including {status.dirty} unsaved {status.dirty === 1 ? "draft" : "drafts"}. Saved {new Date(status.savedAt * 1000).toLocaleString()}.</p>}
     <p>Recovery is <strong>{status.enabled ? "on" : "off"}</strong>. When on, Sidelit keeps your tabs, workspace, and drafts on this computer. Original files still need an explicit Save.</p>
     <p>Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
-    {error && <p className="dialog-error" role="alert">{error}</p>}
+    {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="finish that" /></div>}
     <div className="session-actions">
       {startup && <button className="primary" disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(restore)}>Restore session</button>}
       <button disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(() => change(!status.enabled))}>

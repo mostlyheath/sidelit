@@ -68,7 +68,7 @@ describe('Mermaid preview', () => {
       expect(container.textContent).toContain('Diagram unavailable');
       expect(container.textContent).toContain('<script>bad()</script>');
       expect(container.querySelector('script')).toBeNull();
-      expect(container.querySelector('details')?.open).toBe(true);
+      expect(container.querySelector<HTMLDetailsElement>('details:not(.message-details)')?.open).toBe(true);
       expect(container.textContent).toContain('Before');
       expect(container.textContent).toContain('After');
     } finally { await act(async () => root.unmount()); container.remove(); }

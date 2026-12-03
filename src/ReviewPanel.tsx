@@ -5,6 +5,8 @@ import { batchMessage, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
+import { ErrorLine, ErrorText } from './MessageView';
+import { explainError, sentence } from './messages';
 import { chooseTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 
 export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport }: {
@@ -15,22 +17,23 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   onOpenChange?: (id: string, path: string) => void;
   onExport?: (notes: FeedbackMessage[]) => void;
 }) {
-  const { record, ready, busy, error } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { record, ready, busy, error, errorDetails } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [selected, setSelected] = useState<string[]>([]);
   const [targetId, setTargetId] = useState('');
   const [targets, setTargets] = useState<AgentTarget[]>([]);
   const [loading, setLoading] = useState(false);
-  const [targetError, setTargetError] = useState('');
+  const [targetError, setTargetError] = useState<unknown>('');
   const [refresh, setRefresh] = useState(0);
   const [acknowledged, setAcknowledged] = useState(false);
   const [copied, setCopied] = useState('');
+  const [copyError, setCopyError] = useState<unknown>('');
   const heading = useRef<HTMLHeadingElement>(null);
   const { attempt } = record;
   const chosen = useMemo(() => record.notes.filter(note => (attempt ? attempt.message.notes.map(n => n.id) : selected).includes(note.id)), [record.notes, attempt, selected]);
   const prepared = useMemo(() => {
     if (attempt) return { message: attempt.message, error: '' };
     try { return { message: batchMessage(chosen, crypto.randomUUID()), error: '' }; }
-    catch (error) { return { message: undefined, error: chosen.length ? String(error) : '' }; }
+    catch (error) { return { message: undefined, error: chosen.length ? sentence(explainError(error, 'prepare the notes')) : '' }; }
   }, [chosen, attempt]);
   // Notes sit under the project they belong to, so each row need not repeat it.
   const groups = useMemo(() => {
@@ -55,7 +58,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     let alive = true;
     setLoading(true); setTargetError(''); setTargets([]); setTargetId('');
     void api.agentTargets(project).then(list => { if (!alive) return; setTargets(list); setTargetId(chooseTarget(list, rememberedTarget(targetKey(project)))); })
-      .catch(error => { if (alive) setTargetError(String(error)); })
+      .catch(error => { if (alive) setTargetError(error); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [open, project, refresh]);
@@ -78,10 +81,11 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   };
   const copyPrompt = async () => {
     if (!prepared.message) return;
+    setCopyError('');
     try { await copyText(promptFor(prepared.message)); setCopied('Copied. Paste it into any agent. Sidelit cannot see whether it was sent.'); }
-    catch (error) { setCopied(String(error)); }
+    catch (error) { setCopied(''); setCopyError(error); }
   };
-  useEffect(() => { setCopied(''); }, [prepared.message]);
+  useEffect(() => { setCopied(''); setCopyError(''); }, [prepared.message]);
   const clearAttempt = async () => {
     if (await confirm('Remove attempted notes?', 'This removes these notes and their local delivery record. It does not cancel work already received by Pi. An uncertain delivery may already be queued.')) {
       await store.clearAttempt(); setSelected([]);
@@ -146,9 +150,9 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {attempt && <div className="feedback-status" role="status">{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? 'Pi finished its turn, which does not mean every note succeeded. Answers are in Pi.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'} Answers appear in Pi.
         {!attempt.ack && <button disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.checkStatus().catch(() => {})}>Check receipt</button>}
         {attempt.ack?.status === 'settled' && <RequestChanges id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
-        {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(String(e)))}>Show in Rex</button>}
+        {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(e))}>Show in Rex</button>}
       </div>}
-      {(error || targetError) && <p className="feedback-status error" role="alert">{error || targetError}</p>}
+      {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="reach Pi" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}
       {!loading && ready && !targets.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps. Batch delivery needs the updated Sidelit Pi extension.</p>}
       {copied && <p className="feedback-status" role="status">{copied}</p>}
     </div>

@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 7: messages (unreleased)
+
+- `pnpm check` and `pnpm test` pass. New in `tests/messages.test.tsx`: a known failure becomes a sentence and a next step with the system's text under Details; an unknown failure gets the general sentence, the system's text, and no guessed cause; a `Problem` passes through; a notice is a status with no error class or coral mark and an error is an alert; the bar counts, steps, and dismisses; a delivery failure keeps its details. Changed to state the new behavior: `tests/review.test.ts` (the store's error is a sentence with `errorDetails`) and `tests/mermaid.test.tsx` (selects the source disclosure, since Details is now another).
+- Looked at in headless Chromium (Stillwater Deep, 1180 by 790): a known failure with Details open, an unknown failure, and an error with a notice waiting (`47-message-error`, `48-message-unknown`, `49-message-many`). Not looked at: 720 by 480, the light and amber themes.
+- Not checked: anything in packaged WKWebView; the smoke scripts, updated by reading to look for `.messages`, `.notice-banner`, and the new update-error sentence; real Rust error texts beyond the ones the table names.
+
 ## Design rebuild, step 6: one bar above the document (unreleased)
 
 - `pnpm check` and `pnpm test` pass. New: `tests/document-bar.test.tsx` holds one Previous and one Next for every kind, the switch (shown only with two kinds, and changing the selection), every action of the old strips still in the bar, the choice of kind and what a newly opened kind selects, the empty bar, and the conflict bar's word and one primary for each of Conflict, Changed on disk, and File unavailable, with the system text under Details. `tests/controls.test.tsx` now reaches the three kinds through the bar.

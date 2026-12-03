@@ -8,12 +8,14 @@ import { MAX_DRAFT_BYTES } from './changes';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
+import { ErrorLine, ErrorText } from './MessageView';
+import { Problem } from './messages';
 
 export default function FeedbackComposer({ context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange }: {
   context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
-  loading: boolean; targetError: string; onRefreshTargets: () => void; stale: boolean;
+  loading: boolean; targetError: unknown; onRefreshTargets: () => void; stale: boolean;
   candidate: FeedbackMessage | null; onReplace: () => void; onReveal: () => void; anchor?: SelectionRect;
   onCollect?: (includeDraft: boolean) => Promise<void>; savedNote?: boolean; collectionBusy?: boolean;
   draft?: { text: string; bytes: number }; onOpenChange?: (id: string, path: string) => void;
@@ -23,7 +25,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
   const sending = !!attempt?.sending;
   const ack = attempt?.ack;
   const [collecting, setCollecting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>('');
   const [acknowledgedStale, setAcknowledgedStale] = useState(false);
   const [includeDraft, setIncludeDraft] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -59,19 +61,19 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
   // The same message Send to Pi would deliver, for any other agent.
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft!.text : undefined }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
   const copyPrompt = async () => {
-    if (intent === 'edit' && !context.instruction.trim()) { setError('Add a change instruction before copying.'); return; }
+    if (intent === 'edit' && !context.instruction.trim()) { setError(new Problem('Add a change instruction before copying.')); return; }
     setError('');
     try { await copyText(promptFor(outgoing())); setCopied(true); }
-    catch (error) { setError(String(error)); }
+    catch (error) { setError(error); }
   };
   useEffect(() => { setCopied(false); }, [context.instruction, context.intent, includeDraft]);
   const send = async () => {
     if (savedNote || collecting || sending || attempt?.checking || ack || !target?.connected || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
-    if (new TextEncoder().encode(context.instruction).length > 7400) { setError('The instruction is too long. Shorten it before sending.'); return; }
+    if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
     setError('');
     try {
       await requests.send(context, target, outgoing());
-    } catch (error) { setError(String(error)); }
+    } catch (error) { setError(error); }
   };
   // Why Send to Pi is off, for its hover text.
   const sendBlocked = sending ? 'Wait for delivery to finish'
@@ -85,7 +87,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
   const collect = async () => {
     if (!onCollect || collecting || collectionBusy || sending || attempt) return;
     setCollecting(true); setError('');
-    try { await onCollect(includeDraft && draftFits); } catch (error) { setError(String(error)); }
+    try { await onCollect(includeDraft && draftFits); } catch (error) { setError(error); }
     finally { setCollecting(false); }
   };
   return <section ref={panel} className="feedback-panel" hidden={!open} aria-label="Sidelit request" onKeyDown={event => {
@@ -136,10 +138,10 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
       ? 'Pi finished its turn, which does not mean the request succeeded. Answers are in Pi.'
       : `${ack.status === 'received' ? (ack.delivery === 'queued' ? 'Queued for Pi’s next turn' : 'Received · awaiting Pi acceptance') : 'Pi is working on the request'}. Answers appear in Pi.`}
       {ack.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} report={attempt?.report} onOpen={path => onOpenChange?.(context.id, path)} />}
-      {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(error => setError(String(error)))}>Show in Rex</button>}
+      {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(error => setError(error))}>Show in Rex</button>}
     </div>}
     {attempt && !ack && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
-    {(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error || attempt?.error || targetError}</div>}
+    {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> in Rex for setup steps.</div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
     </div>

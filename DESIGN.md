@@ -304,7 +304,6 @@ The app draws these until the named step lands.
 
 | Part | Today | Replaced by |
 | --- | --- | --- |
-| Errors | The system's text in one slot, which neutral notices share | Step 7 |
 | Actions menu | Repeats the native File menu and is the only home of theme, text size, and the document tools | Native View and Tools menus, step 9 |
 | File tree and tabs | One Tab stop per row | One stop per list with arrow keys, step 9 |
 | Composer and Notes placement | Over the document, docked at the lower right | A column beside it, step 10 |
@@ -386,9 +385,12 @@ Moves no layout.
 - A conflict takes the bar's place. Its word is the mark's word: `Conflict` (a save was refused and the disk still differs), `Changed on disk`, or `File unavailable`; the system's text, when there is one, is under `Details`.
 - **Done when** at most one bar shows above the document at 720×480, and every action the five strips had is still reachable.
 
-### 7. Messages
+### 7. Messages — code landed, not inspected on a Mac
 
 - An error is a plain sentence and what to do next, with the system's text under `Details`. A neutral notice has its own look. When more than one waits, the bar says how many.
+- Built as `src/messages.ts` (`explainError`, `Problem`, `notice`) and `src/MessageView.tsx`. `explainError` maps a known failure (permission, missing file, name taken, full disk, over the size limit, not UTF-8, a Pi session that is gone, and the like) to a sentence and a next step, and any other failure to "Sidelit could not …" with what it was doing, or "Something went wrong." The system's text is always under `Details`, except for a `Problem`, a sentence Sidelit wrote itself. It claims no cause it does not know.
+- Every place that showed an error string uses it: the message bar, the dialogs, the composer and Notes, the Requests list, the folder tree, the preview, and the diagram fallback. A request's or note's stored error is a sentence plus `errorDetails`.
+- Messages float above the status bar, so one arriving moves no text. An error has a coral edge and mark and is an alert; a notice (a missed find, a copy saved while the draft was kept, no before-version) has the control outline and a quiet ring, and is not. With more than one, the bar says `2 of 3`, steps with Previous and Next, and has Dismiss and Dismiss all. The newest is shown first. Up to 20 are kept.
 - **Done when** no message shows a bare error string, and a notice that is not an error is not drawn as one.
 
 ### 8. Empty requests — code landed, not inspected on a Mac

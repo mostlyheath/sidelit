@@ -65,6 +65,8 @@ import { useTabStrip } from './tab-strip';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
 import darkIcon from "../scripts/icon-dark.svg";
+import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
+import MessageBar, { ErrorText } from "./MessageView";
 
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
@@ -146,7 +148,7 @@ function Folder({
   marks: Map<string, DocumentKind>;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   useEffect(() => {
     let valid = true;
@@ -159,7 +161,7 @@ function Folder({
         }
       })
       .catch((e) => {
-        if (valid) setError(String(e));
+        if (valid) setError(e);
       });
     return () => {
       valid = false;
@@ -220,9 +222,9 @@ function Folder({
           )}
         </li>
       ))}
-      {error && (
+      {!!error && (
         <li className="tree-error" role="status">
-          Cannot read folder: {error}
+          <ErrorText error={error} doing="read that folder" />
         </li>
       )}
       {!entries.length && !error && (
@@ -286,7 +288,8 @@ export default function App() {
   }, []);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState("");
+  const [messages, setMessages] = useState<Queued[]>([]);
+  const messageId = useRef(0);
   const [prompt, setPrompt] = useState<Prompt>();
   const [compare, setCompare] = useState<{ path: string; kind: "conflict" | "review"; disk: Snapshot } | null>(null);
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
@@ -363,7 +366,7 @@ export default function App() {
   const [previewRefresh, setPreviewRefresh] = useState(0);
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [targetsLoading, setTargetsLoading] = useState(false);
-  const [targetError, setTargetError] = useState('');
+  const [targetError, setTargetError] = useState<unknown>('');
   const [targets, setTargets] = useState<AgentTarget[]>([]);
   const [targetId, setTargetId] = useState("");
   const [serverUrl, setServerUrl] = useState("");
@@ -391,7 +394,11 @@ export default function App() {
   const quitting = useRef(false);
   const modalBusy = useRef(false);
   const history = useRef<EditorHistory | null>(null);
-  const report = useCallback((e: unknown) => setError(String(e)), []);
+  const push = useCallback((message: Message) => setMessages(old => [...old.slice(-19), { ...message, id: ++messageId.current }]), []);
+  // A failure: a sentence, what to do next, and the system's text under Details.
+  const report = useCallback((e: unknown, doing?: string) => push(explainError(e, doing)), [push]);
+  // Something that happened, not something that failed.
+  const say = useCallback((text: string, next?: string) => push(notice(text, next)), [push]);
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
   const baselines = useMemo(() => new Baselines(documents, api, report), [report]);
   useEffect(() => { baselines.sync(); }, [baselines, docs]);
@@ -406,12 +413,12 @@ export default function App() {
       if (available) setUpdateNotice(`Sidelit ${available.version} is available.`);
       else setUpdateNotice(manual ? "Sidelit is up to date." : "");
     } catch (e) {
-      if (manual) setUpdateNotice(`Could not check for updates: ${String(e)}`);
+      if (manual) { setUpdateNotice(""); report(e, "check for updates"); }
     } finally {
       checkingUpdateRef.current = false;
       setCheckingUpdate(false);
     }
-  }, []);
+  }, [report]);
   useEffect(() => {
     if (!initialized) return;
     void checkUpdates();
@@ -499,7 +506,7 @@ export default function App() {
       if (!valid) return;
       setTargets(list);
       setTargetId(chooseTarget(list, rememberedTarget(targetKey(feedback.projectRoot, feedback.document.url))));
-    }).catch(error => { if (valid) setTargetError(String(error)); }).finally(() => { if (valid) setTargetsLoading(false); });
+    }).catch(error => { if (valid) setTargetError(error); }).finally(() => { if (valid) setTargetsLoading(false); });
     return () => { valid = false; };
   }, [feedback?.id, targetRefresh]);
   const attachedFeedback = reviewState.record.notes.find(note => note.id === reviewAttachmentId)
@@ -515,7 +522,7 @@ export default function App() {
   const revealFeedback = (message: FeedbackMessage) => {
     if (message.document.url) setServerUrl(message.document.url);
     else if (message.document.path && documents.get(message.document.path)) { setServerUrl(''); setActive(message.document.path); documents.setMode(message.document.path, 'rendered'); }
-    else { report('The document is closed. Reopen it to reveal the selection.'); return; }
+    else { say('The document is closed.', 'Reopen it to reveal the selection.'); return; }
     setCompare(null); setReviewAttachmentId(message.id);
     setReveal(value => value + 1); setFeedbackOpen(false); setReviewOpen(false);
   };
@@ -542,7 +549,7 @@ export default function App() {
     setJump({ nonce: ++jumps.current, path, ...target });
   }, []);
   const pickHeading = (heading: Heading) => { if (doc) pointTo(doc.path, { heading: { index: heading.index, line: heading.line } }); };
-  const jumpMissed = useCallback((missed: Jump) => { if (missed.text) setError(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, []);
+  const jumpMissed = useCallback((missed: Jump) => { if (missed.text) say(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, [say]);
   const goToChange = useCallback((index: number) => {
     setChangeNav(old => ({ index, nonce: old.nonce + 1 }));
   }, []);
@@ -578,7 +585,7 @@ export default function App() {
     const before = await api.requestBaseline(id, path);
     const opened = documents.get(path);
     setRequestScope(undefined);
-    if (!before) report('No before-version is available for this document in this request. Showing all unreviewed changes.');
+    if (!before) say('No before-version is available for this document in this request.', 'Showing all unreviewed changes.');
     if (before && opened && before.text !== opened.text) {
       if (!opened.review) documents.update(path, { review: before, reviewFrom: "disk" });
       setRequestScope({ path, before });
@@ -697,7 +704,7 @@ export default function App() {
                   const opened = documents.get(request.path);
                   const heading = opened && headingForAnchor(headings(opened.text, opened.format), request.anchor);
                   if (heading) pointTo(request.path, { heading: { index: heading.index, line: heading.line } });
-                  else report(`There is no heading for #${request.anchor} in ${name(request.path)}.`);
+                  else say(`There is no heading for #${request.anchor} in ${name(request.path)}.`);
                 }
               }
             } catch (e) {
@@ -716,7 +723,7 @@ export default function App() {
         }),
       );
       off.push(
-        await listen<string>("service-error", (event) => report(event.payload)),
+        await listen<string>("service-error", (event) => report(event.payload, "finish that")),
       );
       if (stopped) off.forEach((fn) => fn());
       else { drainRef.current = drain; drain(); }
@@ -776,7 +783,7 @@ export default function App() {
     try {
       const approval = await approveClose(documents, d.path, chooseClose);
       if (!approval) return;
-      if (!approvalsCurrent(documents, [approval])) throw new Error("The draft changed. Try closing again.");
+      if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       forgetPreviewPosition(d.path);
@@ -797,14 +804,14 @@ export default function App() {
     setSessionDialog(false);
     let exiting = false;
     try {
-      if (reviews.snapshot().busy) throw new Error('Wait for review notes to finish saving or sending before quitting.');
+      if (reviews.snapshot().busy) throw new Problem('Wait for review notes to finish saving or sending before quitting.');
       let requestApproval = await approveFeedbackClose(() => feedbackRef.current, reviews, (note, editing) => ask(
         `${editing ? 'Save note changes' : 'Save this unsent request'} before ${updateVersion ? 'restarting' : 'quitting'}?`,
         `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
         ['Discard', 'Cancel', 'Save to Notes'],
       ));
       if (!requestApproval) return;
-      if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Error('The request changed during Quit. Try again.');
+      if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
       if (requestApproval.savedNote) {
         clearFeedback();
         requestApproval = { ...requestApproval, state: feedbackRef.current };
@@ -815,12 +822,12 @@ export default function App() {
         if (!approval) return;
         approvals.push(approval);
       }
-      if (!approvalsCurrent(documents, approvals, true)) throw new Error("The session changed during Quit. Try again.");
+      if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals));
-      if (!approvalsCurrent(documents, approvals, true)) throw new Error("The session changed during Quit. Try again.");
+      if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
-      if (reviews.snapshot().busy) throw new Error('Notes changed during Quit. Try again.');
-      if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Error('The request changed during Quit. Try again.');
+      if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
+      if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
       if (updateVersion) {
         setInstallingUpdate(true);
         await api.installUpdate(updateVersion);
@@ -933,7 +940,7 @@ export default function App() {
       if (resolveConflict) {
         if (documents.get(doc.path)?.revision === doc.revision)
           await documents.refresh(doc.path, true);
-        else report("Copy saved. The original draft has newer edits and was kept.");
+        else say("Copy saved.", "The original draft has newer edits and was kept.");
       }
     } catch (e) {
       report(e);
@@ -1349,14 +1356,9 @@ export default function App() {
               ))}
             </nav>
           )}
-          {error && (
-            <div className="error-banner" role="alert">
-              <span>{error}</span>
-              <button aria-label="Dismiss error" onClick={() => setError("")}>
-                <Icon type="close" />
-              </button>
-            </div>
-          )}
+          <MessageBar messages={messages}
+            onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
+            onDismissAll={() => setMessages([])} />
           {doc ? <>
             {doc.pending && !serverUrl && documentKind(doc) ? (
               <ConflictBar kind={documentKind(doc)!} error={doc.pending.error} comparing={!!comparison} canCompare={!!doc.pending.snapshot}
@@ -1628,7 +1630,7 @@ export default function App() {
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}
         onReveal={revealFeedback} onEdit={note => {
           if (feedback && reviewEditingId === note.id) { setReviewOpen(false); setFeedbackOpen(true); return; }
-          if (feedback) { report('Finish or discard the current request before editing a saved note.'); return; }
+          if (feedback) { say('Finish or discard the current request before editing a saved note.'); return; }
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} />
@@ -1637,9 +1639,9 @@ export default function App() {
         find={async (path, text) => { await open(path); pointTo(path, { text }); }} />}
       {tool === "compare" && doc && <CompareDialog doc={doc} close={() => setTool(undefined)} compare={async (revision) => {
         const committed = await api.gitCommitted(doc.path, revision);
-        if (!committed) throw new Error(`${name(doc.path)} is not in ${revision}.`);
-        if (committed.text === documents.get(doc.path)?.text) throw new Error(`No changes since ${revision}.`);
-        if (!documents.compareWithCommit(doc.path, committed, revision)) throw new Error("This document changed. Try again.");
+        if (!committed) throw new Problem(`${name(doc.path)} is not in ${revision}.`);
+        if (committed.text === documents.get(doc.path)?.text) throw new Problem(`No changes since ${revision}.`);
+        if (!documents.compareWithCommit(doc.path, committed, revision)) throw new Problem("This document changed. Try again.");
         setCompare(null);
         goToChange(0);
       }} />}

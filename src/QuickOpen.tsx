@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { api, type ContentMatch } from "./api";
 import Dialog from "./Dialog";
+import { ErrorText } from "./MessageView";
 
 interface Result { path: string; match?: ContentMatch }
 
@@ -18,7 +19,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(!!workspace);
   const [opening, setOpening] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   const id = useId();
   const waiting = contents && !query.trim();
   useEffect(() => {
@@ -32,7 +33,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
         : api.search(workspace, query).then(found => ({ items: found.paths.map(path => ({ path })), incomplete: found.incomplete }));
       void search.then((found) => {
         if (valid) { setResults(found); setSelected(0); setError(""); }
-      }).catch((e) => { if (valid) { setError(String(e)); setResults({ items: [], incomplete: false }); } })
+      }).catch((e) => { if (valid) { setError(e); setResults({ items: [], incomplete: false }); } })
         .finally(() => { if (valid) setLoading(false); });
     }, contents ? 250 : 150);
     return () => { valid = false; clearTimeout(timer); };
@@ -47,7 +48,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
       if (result.match) await find(result.path, result.match.text);
       else await open(result.path);
       close();
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(e); }
     finally { setOpening(false); }
   };
   const count = results.items.length;
@@ -71,7 +72,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
           }
           if (e.key === "Enter" && results.items[selected]) { e.preventDefault(); void choose(results.items[selected]); }
         }} />
-      <p className="search-status" role="status">{waiting ? "Type text to find in this folder’s documents." : loading ? "Searching…" : error || (count ? `${count} ${noun}${results.incomplete ? " · Results limited; refine the search. Some files or folders were skipped." : ""}` : "No matching documents.")}</p>
+      <div className="search-status" role="status">{waiting ? "Type text to find in this folder’s documents." : loading ? "Searching…" : error ? <ErrorText error={error} doing="search" /> : (count ? `${count} ${noun}${results.incomplete ? " · Results limited; refine the search. Some files or folders were skipped." : ""}` : "No matching documents.")}</div>
       <ul id={`${id}-results`} className="quick-results" role="listbox" aria-label={contents ? "Matching lines" : "Matching files"} aria-busy={loading}>
         {results.items.map((result, index) => <li key={result.match ? `${result.path}:${result.match.line}` : result.path} role="none">
           <button id={`${id}-${index}`} role="option" aria-selected={selected === index} tabIndex={-1}

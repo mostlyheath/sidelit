@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
             wait(lambda: not js('return [...document.querySelectorAll("button")].find(b=>b.textContent==="Check for Updates…")?.disabled'), 'check ready')
             js('document.querySelector(".app-menu summary").click()')
             click('Check for Updates…')
-            expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Could not check for updates:'
+            expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Sidelit could not check for updates'
             try:
                 wait(lambda: expected in text(), 'update result')
             except AssertionError as error:

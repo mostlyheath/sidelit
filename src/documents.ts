@@ -1,6 +1,7 @@
 import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
 import { sourceReason } from "./fidelity";
 import { formatForPath, type DocumentFormat } from "./formats";
+import { Problem } from "./messages";
 export type Mode = "rendered" | "source";
 export interface Document {
   path: string;
@@ -118,7 +119,7 @@ export class Documents {
       )
         return;
       if (discard && doc.revision !== before.revision)
-        throw new Error("The draft changed during reload. Try again.");
+        throw new Problem("The draft changed during reload. Try again.");
       // Disk is back at the version the draft started from: nothing differs, so nothing is pending
       // and a refused save no longer stands. A dirty draft stays dirty.
       if (disk.hash === doc.disk.hash && !discard) {

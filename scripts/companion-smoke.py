@@ -110,7 +110,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".preview-frame")'), 'HTML frame')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
             value('select[aria-label="Theme"]', 'dark')
-            js('const b=document.querySelector(".error-banner");if(b?.textContent.includes("sidelit-companion-"))b.querySelector("button").click()')
+            js('const b=document.querySelector(".messages");if(b?.textContent.includes("sidelit-companion-"))b.querySelector("button[aria-label^=\\"Dismiss\\"]").click()')
             click('Refresh')
             wait(lambda: js('return __previewEvents.some(e=>e.data.type==="ready")'), 'sandbox inspection bridge')
             def probe(action='read'):

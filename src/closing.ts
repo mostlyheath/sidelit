@@ -1,6 +1,7 @@
 import { Documents, dirty, type Document } from "./documents";
 import { hasContent, type FeedbackMessage } from "./inspection";
 import type { ReviewNotes } from "./review";
+import { Problem } from "./messages";
 
 export interface FeedbackCloseState {
   message: FeedbackMessage | null;
@@ -33,10 +34,10 @@ export async function approveFeedbackClose(
   if (noteIsSaved(reviews, note)) return { ...approval, savedNote: note };
   const choice = await choose(note, !!before.editingId);
   if (choice !== 'Save to Notes' && choice !== 'Discard') return;
-  if (!feedbackApprovalCurrent(current(), approval, reviews)) throw Error('The request changed during confirmation. Try again.');
+  if (!feedbackApprovalCurrent(current(), approval, reviews)) throw new Problem('The request changed during confirmation. Try again.');
   if (choice === 'Discard') return approval;
   await reviews.save(note);
-  if (!feedbackApprovalCurrent(current(), approval, reviews)) throw Error('The request changed while saving. Try again.');
+  if (!feedbackApprovalCurrent(current(), approval, reviews)) throw new Problem('The request changed while saving. Try again.');
   return { ...approval, savedNote: note };
 }
 
@@ -53,14 +54,14 @@ export async function approveClose(
 ): Promise<CloseApproval | undefined> {
   const before = documents.get(path);
   if (!before) return;
-  if (before.saving) throw new Error("Wait for the save to finish.");
+  if (before.saving) throw new Problem("Wait for the save to finish.");
   let discard = false;
   if (dirty(before)) {
     const choice = await choose(before);
     if (choice === "Cancel") return;
     discard = choice === "Discard";
     if (discard && documents.get(path)?.revision !== before.revision)
-      throw new Error("The draft changed during confirmation. Try again.");
+      throw new Problem("The draft changed during confirmation. Try again.");
     if (!discard && !(await documents.save(path))) return;
   }
   const current = documents.get(path);

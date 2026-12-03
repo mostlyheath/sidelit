@@ -8,15 +8,18 @@ const config = JSON.parse(document.getElementById('sidelit-mdx')!.textContent!);
 const components = { pre: PreviewCodeBlock, ...Object.fromEntries(['Callout', 'Card', 'Badge', 'Stack'].map(name => [name,
   ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement(name === 'Badge' ? 'span' : 'div', { ...props, className: `sidelit-${name.toLowerCase()} ${props.className || ''}` }, children),
 ])) };
+// A sentence and what to do, with the system's text under Details.
+const failure = (error: string) => React.createElement('div', { role: 'alert' }, 'Preview rendering failed. Use Source to correct the document.',
+  React.createElement('details', null, React.createElement('summary', null, 'Details'), React.createElement('pre', null, error)));
 class RenderBoundary extends React.Component<React.PropsWithChildren, { error: string }> {
   state = { error: '' };
   static getDerivedStateFromError(error: unknown) { return { error: String(error) }; }
-  render() { return this.state.error ? React.createElement('pre', { role: 'alert' }, 'Preview rendering failed: ' + this.state.error) : this.props.children; }
+  render() { return this.state.error ? failure(this.state.error) : this.props.children; }
 }
 try {
   const { default: Content } = new Function(config.code)({ ...runtime, baseUrl: 'https://sidelit.invalid/' });
   createRoot(document.getElementById('sidelit-root')!).render(React.createElement(RenderBoundary, null, React.createElement(Content, { components })));
 } catch (error) {
-  document.getElementById('sidelit-root')!.textContent = 'Preview rendering failed: ' + String(error);
+  createRoot(document.getElementById('sidelit-root')!).render(failure(String(error)));
   throw error;
 }

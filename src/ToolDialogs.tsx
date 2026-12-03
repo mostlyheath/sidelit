@@ -3,6 +3,7 @@ import { api } from "./api";
 import Dialog from "./Dialog";
 import type { Document } from "./documents";
 import { documentLinks, linkProblems, localLink, type LinkProblem } from "./links";
+import { ErrorText } from "./MessageView";
 
 export function CompareDialog({ doc, compare, close }: {
   doc: Document;
@@ -14,7 +15,7 @@ export function CompareDialog({ doc, compare, close }: {
   const [revision, setRevision] = useState("HEAD~1");
   const [references, setReferences] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<unknown>("");
   useEffect(() => {
     let valid = true;
     void api.gitReferences(doc.path).then(list => { if (valid) setReferences(list); }).catch(() => {});
@@ -25,7 +26,7 @@ export function CompareDialog({ doc, compare, close }: {
     if (busy || marked || !revision.trim()) return;
     setBusy(true); setError("");
     try { await compare(revision.trim()); close(); }
-    catch (e) { setError(String(e)); }
+    catch (e) { setError(e); }
     finally { setBusy(false); }
   };
   return <Dialog title="Compare with a Commit" onClose={() => { if (!busy) close(); }} className="tool-dialog">
@@ -37,7 +38,7 @@ export function CompareDialog({ doc, compare, close }: {
           spellCheck={false} autoCapitalize="off" onChange={(event) => setRevision(event.target.value)} />
         <datalist id={`${id}-references`}>{references.map(name => <option key={name} value={name} />)}</datalist>
         <p className="search-status">Marks what changed in this document since that version, read from Git without running any Git programs. Nothing is written.</p>
-        {error && <p className="feedback-status error" role="alert">{error}</p>}
+        {!!error && <div className="feedback-status error" role="alert"><ErrorText error={error} doing="compare with that version" /></div>}
       </form>}
     <div className="dialog-actions">
       <button disabled={busy} title={busy ? "Wait for the comparison to finish" : undefined} onClick={close}>{marked ? "Close" : "Cancel"}</button>
@@ -51,21 +52,21 @@ export function LinkCheckDialog({ doc, go, close }: {
   go: (problem: LinkProblem) => void;
   close: () => void;
 }) {
-  const [state, setState] = useState<{ problems: LinkProblem[]; checked: number; error: string; loading: boolean }>({ problems: [], checked: 0, error: "", loading: true });
+  const [state, setState] = useState<{ problems: LinkProblem[]; checked: number; error: unknown; loading: boolean }>({ problems: [], checked: 0, error: "", loading: true });
   useEffect(() => {
     let valid = true;
     const links = documentLinks(doc.text, doc.format).filter(link => localLink(link.reference));
     const files = [...new Set(links.map(link => link.reference).filter(reference => !reference.trim().startsWith("#")))];
     void (files.length ? api.linkTargets(doc.path, files) : Promise.resolve([]))
       .then(targets => { if (valid) setState({ problems: linkProblems(links, doc, targets), checked: links.length, error: "", loading: false }); })
-      .catch(e => { if (valid) setState({ problems: [], checked: 0, error: String(e), loading: false }); });
+      .catch(e => { if (valid) setState({ problems: [], checked: 0, error: e, loading: false }); });
     return () => { valid = false; };
   }, [doc.path, doc.text, doc.format]);
   const { problems, checked, error, loading } = state;
   return <Dialog title="Check Links" onClose={close} className="tool-dialog quick-open">
-    <p className="search-status" role="status">{loading ? "Checking links…" : error || (checked
+    <div className="search-status" role="status">{loading ? "Checking links…" : error ? <ErrorText error={error} doing="check the links" /> : (checked
       ? problems.length ? `${problems.length} of ${checked} local ${checked === 1 ? "link needs" : "links need"} attention.` : `All ${checked} local ${checked === 1 ? "link works" : "links work"}.`
-      : "This document has no local links. Web and email links are not checked.")}</p>
+      : "This document has no local links. Web and email links are not checked.")}</div>
     {problems.length > 0 && <ul className="quick-results link-problems" aria-label="Links that need attention">
       {problems.map((problem, index) => <li key={index}>
         <button onClick={() => { go(problem); close(); }} title={problem.reference}>

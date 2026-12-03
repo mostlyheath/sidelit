@@ -3,6 +3,7 @@ import { api } from './api';
 import type { FeedbackMessage } from './inspection';
 import RequestChanges from './RequestChanges';
 import { Mark } from './marks';
+import { ErrorLine } from './MessageView';
 import { Requests, requestKind } from './requests';
 
 export default function RequestsPanel({ store, path, url, onReveal, onOpenChange, onInspect, onError }: {
@@ -42,7 +43,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {context.document.unsaved && <p>Captured from an unsaved draft.</p>}
           {request.message.document.unsavedChanges && <p>Unsaved changes were included.</p>}
           {context.selection.type !== 'document' && <button onClick={() => onReveal(context)}>Reveal selection</button>}
-          {request.error && <p className="error" role="status">{request.error}</p>}
+          {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
           {ack?.status === 'settled'
             ? <><p>Pi finished its turn. This does not mean the request succeeded.</p><RequestChanges id={context.id} root={context.projectRoot} report={request.report} onOpen={path => onOpenChange(context.id, path)} /></>
             : <div className="request-history-actions">

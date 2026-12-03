@@ -239,7 +239,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 .destructive:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--error);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -248,7 +248,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   background: var(--raised);
   border: 1px solid var(--line);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -256,7 +256,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   color: var(--text);
   background: var(--active);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -1142,23 +1142,37 @@ textarea {
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
 }
-.error-banner {
+/* Messages float above the status bar, so one arriving moves no text. An error has a coral edge and mark;
+   a notice, which is not a failure, has the control outline and a quiet ring. */
+.messages {
+  position: absolute;
+  z-index: 40;
+  left: var(--space-3);
+  bottom: calc(var(--status-height) + var(--space-2));
   display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 10px 18px;
-  background: var(--warning);
-  color: var(--error);
-  font-size: var(--text-row);
-  align-items: center;
+  align-items: flex-start;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: min(640px, calc(100% - 2 * var(--space-3)));
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-floating);
+  font-size: var(--text-label);
+  line-height: 1.5;
 }
-.error-banner span {
-  overflow-wrap: anywhere;
-}
-.error-banner button {
-  display: flex;
-  color: inherit;
-}
+.messages.error-banner { border-left: 3px solid var(--error); }
+.messages > .mark { margin-top: 6px; flex: none; }
+.message-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.message-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: none; max-width: 52%; }
+.message-count { color: var(--hint); font-variant-numeric: tabular-nums; }
+.messages button { min-height: var(--compact-height); padding: 2px 10px; }
+.message-details { margin-top: var(--space-1); }
+.message-details summary { cursor: pointer; color: var(--muted); }
+.message-details pre { margin: var(--space-1) 0 0; font-family: var(--mono, monospace); font-size: var(--text-small); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.preview-error div { max-width: 680px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
 .comparison-help {
   display: flex;
   gap: 10px;

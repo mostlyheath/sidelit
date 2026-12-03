@@ -33,7 +33,7 @@ describe('review notes', () => {
     expect(store.snapshot().record.notes[0].instruction).toBe('Make this clearer.');
     const broken = new ReviewNotes({ ...io, loadReview: async () => { throw Error('invalid saved data'); } });
     await broken.load();
-    expect(broken.snapshot()).toMatchObject({ ready: false, error: 'Error: invalid saved data' });
+    expect(broken.snapshot()).toMatchObject({ ready: false, error: expect.stringContaining('could not load the notes'), errorDetails: 'invalid saved data' });
     await expect(broken.save(note())).rejects.toThrow('loading');
     await broken.clear(); expect(broken.snapshot().ready).toBe(true);
   });
