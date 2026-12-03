@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01NctgfsVYTjhWBCrXqUKyEQ",
+  "agent_id": "a2bdebe40b1056e40",
+  "subagent_type": "general-purpose",
+  "task_description": "Sidelit leftovers SID-62 and SID-61",
+  "token_usage": {
+    "input_tokens": 146,
+    "cache_creation_tokens": 160341,
+    "cache_read_tokens": 8230856,
+    "output_tokens": 36917,
+    "api_call_count": 73
+  },
+  "started_at": "2026-12-03T20:55:56.442539814Z",
+  "completed_at": "2026-12-03T21:05:01.020682323Z"
+}
