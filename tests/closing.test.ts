@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Documents } from "../src/documents";
-import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "../src/closing";
+import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "../src/closing";
 import { ReviewNotes, emptyReview } from "../src/review";
 import { hasContent, type FeedbackMessage } from "../src/inspection";
 import { dropsWhenHidden } from "../src/requests";
@@ -188,5 +188,36 @@ describe('feedback exit approvals', () => {
     await expect(approveFeedbackClose(current, unavailable, async () => 'Save to Notes')).rejects.toThrow('finish loading');
     expect(current().message).toBe(message);
     expect(io.sendReview).not.toHaveBeenCalled();
+  });
+});
+
+describe('Close Tab and a request about the tab', () => {
+  it('asks about an unsent request on that document, with the same three outcomes', async () => {
+    const { current, reviews, io, message } = await feedbackSetup();
+    const about = feedbackAbout(current, '/repo/notes.md');
+    expect(await approveFeedbackClose(about, reviews, async () => 'Cancel')).toBeUndefined();
+    const saved = await approveFeedbackClose(about, reviews, async () => 'Save to Notes');
+    expect(saved?.savedNote).toEqual(message);
+    expect(io.storeReview).toHaveBeenCalledOnce();
+    const { current: c2, reviews: r2 } = await feedbackSetup();
+    const discarded = await approveFeedbackClose(feedbackAbout(c2, '/repo/notes.md'), r2, async () => 'Discard');
+    expect(discarded?.savedNote).toBeUndefined();
+  });
+  it('does not ask when the draft is about another document, or was already sent', async () => {
+    const { current, live, reviews } = await feedbackSetup();
+    const choose = vi.fn(async () => 'Save to Notes');
+    await approveFeedbackClose(feedbackAbout(current, '/repo/other.md'), reviews, choose);
+    live.state = { ...live.state, attempted: true };
+    const approval = await approveFeedbackClose(feedbackAbout(current, '/repo/notes.md'), reviews, choose);
+    expect(choose).not.toHaveBeenCalled();
+    expect(approval?.savedNote).toBeUndefined();
+  });
+  it('rejects the approval when the draft changes during the prompt', async () => {
+    const { current, live, reviews } = await feedbackSetup();
+    const about = feedbackAbout(current, '/repo/notes.md');
+    await expect(approveFeedbackClose(about, reviews, async () => {
+      live.state = { ...live.state, message: { ...live.state.message!, instruction: 'edited' } };
+      return 'Discard';
+    })).rejects.toThrow('changed during confirmation');
   });
 });

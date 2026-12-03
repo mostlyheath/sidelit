@@ -44,7 +44,7 @@ import { stepIndex } from "./stepping";
 import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
 import { createPortal } from "react-dom";
 import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
-import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
+import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
 import Dialog from "./Dialog";
 import QuickOpen from "./QuickOpen";
@@ -827,14 +827,27 @@ export default function App() {
     return ask(`Save changes to ${name(d.path)}?`,
       "Your unsaved changes will be lost if you discard this draft.", ["Discard", "Cancel", "Save"]);
   };
+  const chooseRequest = (leaving: string) => (note: FeedbackMessage, editing: boolean) => ask(
+    `${editing ? 'Save note changes' : 'Save this unsent request'} before ${leaving}?`,
+    `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
+    ['Discard', 'Cancel', 'Save to Notes'],
+  );
   const close = async (d: Document) => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     setLocked(true);
     try {
+      // A request drafted about this document is lost with its tab unless the person keeps it.
+      const about = feedbackAbout(() => feedbackRef.current, d.path);
+      const requestApproval = await approveFeedbackClose(about, reviews, chooseRequest('closing this tab'));
+      if (!requestApproval) return;
+      if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
       const approval = await approveClose(documents, d.path, chooseClose);
       if (!approval) return;
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
+      if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
+      // Only an unsent draft goes with its tab; a request already sent keeps its status.
+      if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       forgetPreviewPosition(d.path);
@@ -857,11 +870,7 @@ export default function App() {
     let exiting = false;
     try {
       if (reviews.snapshot().busy) throw new Problem('Wait for review notes to finish saving or sending before quitting.');
-      let requestApproval = await approveFeedbackClose(() => feedbackRef.current, reviews, (note, editing) => ask(
-        `${editing ? 'Save note changes' : 'Save this unsent request'} before ${updateVersion ? 'restarting' : 'quitting'}?`,
-        `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
-        ['Discard', 'Cancel', 'Save to Notes'],
-      ));
+      let requestApproval = await approveFeedbackClose(() => feedbackRef.current, reviews, chooseRequest(updateVersion ? 'restarting' : 'quitting'));
       if (!requestApproval) return;
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
       if (requestApproval.savedNote) {

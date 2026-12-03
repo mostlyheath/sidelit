@@ -112,9 +112,9 @@ describe('reading width without @property', () => {
     expect(mdxStyle).toContain('#sidelit-root :is(p,');
     expect(mdxStyle).toContain(':not(:is(li,blockquote,table,pre');
     // An image alone in a paragraph inside a wrapper keeps the wrapper's width, so it does not shrink to the prose measure.
-    // Known case, accepted: :only-child ignores text, so a wrapped paragraph with text beside one image is left uncapped too.
-    expect(mdxStyle).toContain(':not(:has(>img:only-child):not(#sidelit-root>*))');
-    expect(mdxStyle).toContain('Known case');
+    // A paragraph that also holds text is marked by the runtime (data-mixed) and keeps the measure.
+    expect(mdxStyle).toContain(':not(:has(>img:only-child):not([data-mixed]):not(#sidelit-root>*))');
+    expect(readFileSync('src/preview-runtime.tsx', 'utf8')).toContain("'data-mixed'");
   });
   it('has the bridge set the size the measure is built from', () => {
     const bridge = readFileSync('extensions/preview-bridge/sidelit.js', 'utf8');

@@ -13,6 +13,14 @@ export interface FeedbackCloseApproval {
   savedNote?: FeedbackMessage;
 }
 
+/** The request state as far as one document's tab is concerned: a draft about another document is not at risk. */
+export function feedbackAbout(current: () => FeedbackCloseState, path: string): () => FeedbackCloseState {
+  return () => {
+    const state = current();
+    return state.message?.document.path === path ? state : { message: null, attempted: false };
+  };
+}
+
 function noteIsSaved(reviews: ReviewNotes, note: FeedbackMessage) {
   return JSON.stringify(reviews.snapshot().record.notes.find(saved => saved.id === note.id)) === JSON.stringify(note);
 }

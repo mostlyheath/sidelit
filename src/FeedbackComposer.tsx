@@ -1,3 +1,4 @@
+import { uncoverPassage } from './uncover';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type AgentTarget } from './api';
 import { selectionSummary, INTENT_LABEL, type FeedbackMessage, type SelectionRect } from './inspection';
@@ -108,6 +109,14 @@ export default function FeedbackComposer({ column = false, context, open, target
     const observer = new ResizeObserver(place); observer.observe(panel.current);
     return () => { observer.disconnect(); removeEventListener('resize', place); };
   }, [open, anchor, column]);
+  // Floating over the document, the panel can sit on the passage it is about. Opening it scrolls that passage
+  // clear, once per request and only when it is covered.
+  const uncovered = useRef('');
+  useEffect(() => {
+    if (!open || column || !anchor || !panel.current || uncovered.current === context.id) return;
+    uncovered.current = context.id;
+    uncoverPassage(anchor, panel.current.getBoundingClientRect());
+  }, [open, column, anchor, context.id]);
   // The same message Send to Pi would deliver, for any other agent.
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft!.text : undefined }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
   const copyPrompt = async () => {

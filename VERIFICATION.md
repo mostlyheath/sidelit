@@ -1,5 +1,11 @@
 # Verification
 
+## Known defects fixed (unreleased)
+
+- Close Tab asks about an unsent request drafted about that document, with the same prompt and Save to Notes, Discard, Cancel as Quit, then rechecks the request and the tab's revision. A request already sent is not asked about and is not turned into a note. Tests in `tests/closing.test.ts`.
+- Opening the request panel as an overlay (no column) scrolls the rich editor or Source once, only as far as the passage needs to clear the panel; `tests/uncover.test.ts` holds the arithmetic. Looked at in headless Chromium at 720 by 480 and 900 by 790 (`test-results/taste-review/build/known/`). Not done: a passage in a preview frame, or one so near the end of the document that it cannot scroll further.
+- An MDX paragraph with an image and text keeps the reading width: the preview runtime marks it `data-mixed`. Known case: a paragraph written as explicit JSX `<p>` in MDX is not marked.
+
 ## Design rebuild, step 22: inspect the quieter interface (unreleased)
 
 Captured with the headless harness (real frontend, mocked Tauri backend, Chromium on Linux; Inter stands in for the system font): 30 pictures per configuration, 150 in all, in `test-results/taste-review/build/step22/` (script: `test-results/taste-review/build/step22.mjs`). Stillwater Deep at 1180x790 and 720x480, each with every Show switch off and every switch on; Stillwater Light at 1180x790 with switches off. Views: welcome; Markdown in Read, Edit, Source; unsaved; changed on disk (and its Changes bar); conflict and its comparison; Changes bar and its More menu; Find; walkthrough; request empty, with a quote, sent, settled, failed; Requests tab; Notes; HTML; MDX split; server page with Details; Quick Open; palette empty and with a query; close prompt; Help; update notice. Every 1180 off picture and every 720 picture was looked at; the switches-on and Light sets were sampled.
@@ -54,7 +60,7 @@ None of this was seen in the packaged WKWebView app; it is Chromium on Linux. Th
 - `pnpm check` and `pnpm test` pass (454 tests). Rust format, clippy with `-D warnings`, and tests pass (49, plus 3 in the update-manifest example), on headless Linux and on the macOS runner in CI.
 - New in the release workflow: the built app is started through its launcher, which returns only once the window is built and the menus are installed, and must still be running 10 seconds later. `--version` returns before any of that. This checks that the app starts and stays up, not that the window draws. The first version of this step ran the binary and watched that process; the launcher exits by design, so the step failed and nothing was published.
 - **Released without the Mac inspection.** Step 15 has not been done. Nobody has opened the packaged app, the native menus, or the new keys, and no smoke script has been run since they were rewritten for the new labels. The release notes say so.
-- Known and shipped: at 720 by 480, Changes with Find, or a walkthrough with a note, takes a second bar row; the composer covers the selection when the window is too narrow for a column; the toolbar Save button saves with a panel open; closing a clean tab with an unsent request about it does not ask; an MDX paragraph in a wrapper with text and one image is not capped.
+- Known and shipped: at 720 by 480, Changes with Find, or a walkthrough with a note, takes a second bar row; the toolbar Save button saves with a panel open.
 - In this commit: the Trust page scripts checkbox is described by the whole note, including what the bridge can ask for. Not checked with VoiceOver.
 
 ## Design rebuild, review fixes for menus, recovery, and small things (0.10.0)

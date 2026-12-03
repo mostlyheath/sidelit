@@ -1,3 +1,4 @@
+import { SCROLL_BY } from "./uncover";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { api } from "./api";
 import { MONOSPACE_FONT, isLightTheme, isStillwater, type ResolvedTheme } from "./appearance";
@@ -187,6 +188,9 @@ export default function Source({
       editor.current = code;
       if (views.has(path)) code.restoreViewState(views.get(path)!);
     }
+    // A request panel floating over the passage asks the document to scroll it clear.
+    const scrollBy = (event: Event) => { if (editor.current && "getScrollTop" in editor.current) editor.current.setScrollTop(editor.current.getScrollTop() + (event as CustomEvent<number>).detail); };
+    window.addEventListener(SCROLL_BY, scrollBy);
     const links = monaco.editor.registerLinkOpener({
       open: (resource) => {
         void api.link(path, resource.toString()).catch(console.error);
@@ -205,6 +209,7 @@ export default function Source({
         const view = editor.current.saveViewState();
         if (view) views.set(path, view);
       }
+      window.removeEventListener(SCROLL_BY, scrollBy);
       links.dispose();
       listener.dispose();
       editor.current?.dispose();
