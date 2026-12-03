@@ -1,0 +1,79 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8WXW9W2YJ2WK6S5P6V3EFW6",
+  "session_id": "59d486e4-75a7-46b0-afe6-ff66ed254d3b",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-03T03:06:33.926995407Z",
+  "branch": "design-rebuild",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "VERIFICATION.md",
+    "scripts/desktop-smoke.py",
+    "scripts/review-smoke.py",
+    "src-tauri/src/service.rs",
+    "src/App.tsx",
+    "src/Btn.tsx",
+    "src/ChangesBar.tsx",
+    "src/FindBar.tsx",
+    "src/ReviewPanel.tsx",
+    "src/WalkBar.tsx",
+    "src/mode-switch.ts",
+    "src/style.css",
+    "tests/controls.test.tsx",
+    "tests/mode-switch.test.ts",
+    "tests/review-panel.test.tsx"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "043cf0bb0554",
+  "checkpoint_transcript_start": 2235,
+  "transcript_lines_at_start": 2235,
+  "compact_transcript_start": 257,
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 32,
+      "cache_creation_tokens": 26385,
+      "cache_read_tokens": 2995272,
+      "output_tokens": 14837,
+      "api_call_count": 16
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 382,
+    "cache_creation_tokens": 854834,
+    "cache_read_tokens": 37920364,
+    "output_tokens": 260150,
+    "api_call_count": 169,
+    "subagent_tokens": {
+      "input_tokens": 372,
+      "cache_creation_tokens": 562747,
+      "cache_read_tokens": 23841439,
+      "output_tokens": 158601,
+      "api_call_count": 185
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 80,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 80,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 13
+  }
+}
