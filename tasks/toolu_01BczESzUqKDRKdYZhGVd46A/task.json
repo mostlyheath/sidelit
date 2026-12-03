@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01BczESzUqKDRKdYZhGVd46A",
+  "agent_id": "a79e6ba33c98c4f9b",
+  "task_description": "Sidelit steps 3 and 8",
+  "token_usage": {
+    "input_tokens": 114,
+    "cache_creation_tokens": 142957,
+    "cache_read_tokens": 6254194,
+    "output_tokens": 33531,
+    "api_call_count": 57
+  },
+  "started_at": "2026-12-03T02:48:07.364655174Z",
+  "completed_at": "2026-12-03T02:54:47.936131333Z"
+}
