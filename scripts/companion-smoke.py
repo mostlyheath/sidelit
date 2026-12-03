@@ -212,7 +212,9 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             request(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
             time.sleep(.2)
-            # Under 860px the window closes the sidebar by itself; the page must still not overflow.
+            # Under 860px the window closes the sidebar by itself; open it again so the Requests list is what is measured.
+            js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
+            wait(lambda: js('return !!document.querySelector(".sidebar .request-history")'), 'the sidebar with Requests at the minimum size')
             assert js('return document.documentElement.scrollWidth<=innerWidth && (!document.querySelector(".sidebar") || document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth)'), 'history and sidebar tabs must fit'
             capture('requests-history-light-minimum.png')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})

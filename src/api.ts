@@ -142,6 +142,7 @@ export const api = {
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
+  recoveryStored: () => invoke<boolean>("recovery_stored"),
   setRecovery: (enabled: boolean) => invoke<RecoveryStatus>("set_recovery", { enabled }),
   storeSession: (session: Session) => invoke<void>("save_session", { session }),
   restoreSession: () => invoke<Session | null>("restore_session"),

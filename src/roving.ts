@@ -85,7 +85,11 @@ export function useRoving(
     // hands focus on, one that is still here was left on purpose.
     const onBlur = (event: FocusEvent) => {
       const gone = event.target as HTMLElement | null;
-      queueMicrotask(() => { if (gone && items().includes(gone)) held = false; else apply(); });
+      // Focus may already have moved to another item by then (an arrow key): that item's own focus set `held`, so leave it.
+      queueMicrotask(() => {
+        if (gone && items().includes(gone)) { if (!items().includes(document.activeElement as HTMLElement)) held = false; }
+        else apply();
+      });
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;

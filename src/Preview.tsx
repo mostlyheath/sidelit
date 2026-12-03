@@ -121,13 +121,15 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   return <section className="preview-shell">
     <div className="preview-toolbar"><span title={url}>{remote ? url : format.toUpperCase() + ' preview'}</span>
       <div className="preview-actions">
-        {format === 'html' && <label title="Lets this page's own scripts run in the preview. They cannot reach the network, your files, or Sidelit. Trust ends when you switch tabs or untick this."><input type="checkbox" checked={allowScripts} onChange={event => setTrustedPath(event.target.checked ? path! : '')} />Trust page scripts{allowScripts && <span className="preview-trust"> · running, this tab only</span>}</label>}
+        {format === 'html' && <label><input type="checkbox" checked={allowScripts} aria-describedby="trust-note" onChange={event => setTrustedPath(event.target.checked ? path! : '')} />Trust page scripts{allowScripts && <span className="preview-trust"> · running, this tab only</span>}</label>}
         {remote && <label><input type="checkbox" checked={bridgeEnabled} onChange={event => setBridgeEnabled(event.target.checked)} />Enable inspection bridge</label>}
         <label>Width <input className="field" aria-label="Preview width" type="number" min={240} max={3840} placeholder="Fluid" value={width || ''} onChange={event => setWidth(Math.min(3840, Math.max(0, Number(event.target.value))))} /></label>
         <label>Height <input className="field" aria-label="Preview height" type="number" min={240} max={2160} placeholder="Auto" value={height || ''} onChange={event => setHeight(Math.min(2160, Math.max(0, Number(event.target.value))))} /></label>
         <button onClick={() => setReload(value => value + 1)}>Refresh</button>
       </div>
     </div>
+    {format === 'html' && !remote && <details className="preview-trust-note"><summary>What trusting a page allows</summary>
+      <p id="trust-note">The page's own scripts run in the preview, in a frame with no network, no file access, and no native APIs. They can still send the same messages the preview sends: a text or element selection, a shortcut key (inspect, request, search, refresh, sidebar), or a warning. Sidelit handles those as it would your own. Trust ends when you leave the tab or untick it.</p></details>}
     {remote && bridgeEnabled && !ready && <div className="fidelity-note">Waiting for the page’s inspection bridge. Include extensions/preview-bridge/sidelit.js in your development app. If the page is blank, check that the server is running and allows embedding.</div>}
     {warnings.length > 0 && <details className="preview-warnings"><summary>{warnings.length} preview warning{warnings.length === 1 ? '' : 's'}</summary>{warnings.map((warning, i) => <p key={i}>{warning}</p>)}</details>}
     {!!error && src && format === 'mdx' && <div className="fidelity-note" role="status"><MessageText message={error instanceof PublishFailure

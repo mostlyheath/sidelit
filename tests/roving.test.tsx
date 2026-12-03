@@ -1,9 +1,16 @@
 // @vitest-environment happy-dom
 import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { heirOf, stepTo, tabStep, treeStep, useRoving } from '../src/roving';
 import { useTabStrip } from '../src/tab-strip';
+
+// happy-dom keeps each observer's callback only through a WeakRef, so a garbage collection between a render and its
+// mutation records silently ends the observation (forcing gc() made this file fail every time). A browser does not
+// do that. Hold the target strongly here, so the tests below see the observer the hook is written for.
+const RealWeakRef = globalThis.WeakRef;
+beforeAll(() => { (globalThis as any).WeakRef = class { constructor(private target: unknown) {} deref() { return this.target; } }; });
+afterAll(() => { globalThis.WeakRef = RealWeakRef; });
 
 let root: Root | undefined;
 afterEach(async () => { (document.activeElement as HTMLElement | null)?.blur(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
@@ -82,8 +89,7 @@ describe('the tab strip is one Tab stop', () => {
     await press(labels[0], 'ArrowRight');
     expect(calls.at(-1)).toBe('tab:{"block":"nearest","inline":"nearest"}');
   });
-  // happy-dom's MutationObserver sometimes misses a removal (the hook itself is fine in a browser), so give it retries.
-  it('keeps exactly one stop when a tab opens or closes', { retry: 5 }, async () => {
+  it('keeps exactly one stop when a tab opens or closes', async () => {
     const host = await mount(<Tabs paths={['a', 'b']} />);
     // The stops are set when the observer reports the new rows, a moment after the render.
     const settle = () => act(async () => { await new Promise(done => setTimeout(done, 10)); });
@@ -96,6 +102,19 @@ describe('the tab strip is one Tab stop', () => {
 });
 
 describe('focus when the focused item goes away', () => {
+  it('still hands focus on after an arrow key moved it, so the old tab\'s blur cannot erase the new focus', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const host = await mount(<Tabs paths={['a', 'b', 'c']} />);
+    const labels = () => [...host.querySelectorAll<HTMLElement>('.tab > button:first-child')];
+    labels()[0].focus();
+    await press(document.activeElement!, 'ArrowRight');
+    expect(document.activeElement).toBe(labels()[1]);
+    await act(async () => { await new Promise(done => setTimeout(done, 0)); });
+    // The focused tab is removed with no blur of its own; the one after it takes focus.
+    await act(async () => root!.render(<Tabs paths={['a', 'c']} />));
+    await until(() => document.activeElement === labels()[1]);
+    expect(document.activeElement?.textContent).toBe('c');
+  });
   // The DOM wiring rides on a MutationObserver, which happy-dom delivers unreliably; the rule is tested on its own.
   it('goes to the neighbor that takes its place, or the one before when the last item went', () => {
     expect(heirOf(['a', 'b', 'c'], ['a', 'c'], 'b')).toBe('c');

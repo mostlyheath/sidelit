@@ -46,9 +46,9 @@ export const COMMANDS: Command[] = [
   c("open", "Open File…", "File", [cmd("o")]),
   c("folder", "Open Folder…", "File", [cmd("o", { shift: true })]),
   c("quick", "Quick Open…", "File", [cmd("p")]),
-  c("save", "Save", "File", [cmd("s")]),
-  c("save-as", "Save As…", "File", [cmd("s", { shift: true })]),
-  c("close", "Close Tab", "File", [cmd("w")]),
+  c("save", "Save", "File", [cmd("s")], { composing: true }),
+  c("save-as", "Save As…", "File", [cmd("s", { shift: true })], { composing: true }),
+  c("close", "Close Tab", "File", [cmd("w")], { composing: true }),
   c("session", "Session & Recovery…", "File"),
 
   c("undo", "Undo", "Edit", [cmd("z")], { composing: true }),

@@ -191,6 +191,9 @@ try:
             req(f'/session/{session}/window/rect', {'width': width, 'height': height})
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-"+arguments[0]})', theme)
             time.sleep(.2)
+            # At 720 by 480 the window closed the sidebar; open it, so the check runs over the Requests list itself.
+            js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
+            wait(lambda: js('return !!document.querySelector(".sidebar .request-history")'))
             assert js('return document.documentElement.scrollWidth<=innerWidth && (!document.querySelector(".sidebar") || document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth)')
             (OUT / f'requests-{theme}.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         # Under 860px the window closed the sidebar; the history below lives in it, so widen again and wait for it.

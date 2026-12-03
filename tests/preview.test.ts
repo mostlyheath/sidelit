@@ -111,6 +111,8 @@ describe('reading width without @property', () => {
     // The cap reaches prose inside a wrapper such as a section, and leaves a list item's own paragraph alone.
     expect(mdxStyle).toContain('#sidelit-root :is(p,');
     expect(mdxStyle).toContain(':not(:is(li,blockquote,table,pre');
+    // An image alone in a paragraph inside a wrapper keeps the wrapper's width, so it does not shrink to the prose measure.
+    expect(mdxStyle).toContain(':not(:has(>img:only-child):not(#sidelit-root>*))');
   });
   it('has the bridge set the size the measure is built from', () => {
     const bridge = readFileSync('extensions/preview-bridge/sidelit.js', 'utf8');

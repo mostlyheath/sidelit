@@ -7,12 +7,12 @@ import type { RecoveryStatus } from '../src/api';
 
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
-async function mount(status: Partial<RecoveryStatus>, startup = false) {
+async function mount(status: Partial<RecoveryStatus>, startup = false, stored = false) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   const full: RecoveryStatus = { enabled: false, available: false, savedAt: 1, count: 0, dirty: 0, ...status };
-  await act(async () => root!.render(<SessionDialog status={full} startup={startup} restore={vi.fn()} change={vi.fn()} close={vi.fn()} quit={vi.fn()} />));
+  await act(async () => root!.render(<SessionDialog status={full} stored={stored} startup={startup} restore={vi.fn()} change={vi.fn()} close={vi.fn()} quit={vi.fn()} />));
   return host;
 }
 const labels = (host: ParentNode) => [...host.querySelectorAll('button')].map(b => b.textContent);
@@ -33,6 +33,9 @@ describe('Session & Recovery', () => {
     expect(labels(await mount({ enabled: false, available: false }))).not.toContain('Delete saved recovery data');
     await act(async () => root!.unmount());
     expect(labels(await mount({ enabled: false, available: true }))).toContain('Delete saved recovery data');
+  });
+  it('offers the delete for a file on disk that cannot be read, where no session is available', async () => {
+    expect(labels(await mount({ enabled: false, available: false }, false, true))).toContain('Delete saved recovery data');
   });
   it('has one primary button: Turn on when off, Close when on, Restore at startup', async () => {
     expect(primaries(await mount({ enabled: false }))).toEqual(['Turn on recovery']);

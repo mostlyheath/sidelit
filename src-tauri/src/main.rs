@@ -193,6 +193,7 @@ fn main() {
             agents::feedback_status,
             agents::focus_agent,
             service::recovery_status,
+            service::recovery_stored,
             service::set_recovery,
             service::save_session,
             service::restore_session,

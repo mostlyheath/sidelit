@@ -181,7 +181,7 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - **View → Full Width** removes the line-length limit. By default, paragraphs, headings, lists, and quotes in the rendered page stay about 76 characters wide and centered in the pane, while tables, code blocks, and diagrams use the whole width. The choice is kept on this device like the theme, takes effect at once, and does not change the document or the open editors. It applies to the MDX preview too.
 - Use **View → Text Size** (**Increase**, **Decrease**, **Reset to 16px**) to set document text size from 12–28px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
 
-Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply: a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except Save, Save As, Close Tab, and the few that serve the panel): a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
 
 | Action | Menu | Key |
 | --- | --- | --- |
@@ -273,7 +273,7 @@ Try [samples/Diagrams.md](../samples/Diagrams.md).
 
 ### Session and crash recovery
 
-Recovery is **off by default**. Turn it on in **File → Session & Recovery…**, which says in one sentence what recovery does and keeps the limits under **Details**. **Delete saved recovery data** appears only when some is saved. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
+Recovery is **off by default**. Turn it on in **File → Session & Recovery…**, which says in one sentence what recovery does and keeps the limits under **Details**. **Delete saved recovery data** appears whenever a recovery file is on disk, even one Sidelit cannot read. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
 
 - Checkpoints start every 500 ms. Slow writes keep only the newest waiting checkpoint. Close and Quit also flush the final state. Edits after the last successful checkpoint can be lost in a crash; write failures show an error.
 - At the next launch, choose Restore session and approve folder access in the native dialog. Current disk contents are checked again. Changed or missing files do not replace recovered drafts.

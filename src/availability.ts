@@ -16,6 +16,14 @@ export function surfaceBlocks(id: string, s: Surface): boolean {
   return s.panel && !BY_ID.get(id)?.composing;
 }
 
+// Quit and the edit keys act in every state: Quit runs its own approvals, and Undo and Redo go to the focused field.
+const ALWAYS_LIVE = new Set(["quit", "undo", "redo"]);
+
+/** Undo and Redo may reach the document only when no dialog or Notes panel is in front of it, whatever is focused there. */
+export function historyReachable(s: Surface, notes: boolean): boolean {
+  return !s.dialog && !notes;
+}
+
 export interface Facts {
   doc: boolean;
   serverUrl: boolean;
@@ -101,7 +109,7 @@ export interface NativeState {
 }
 
 /** What the native menu shows: which items are off and which carry a check mark. */
-export function menuState(ids: string[], f: Facts, now: Choices): NativeState {
+export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surface): NativeState {
   const checked = [`theme-${now.theme}`, `font-${now.font}`];
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
@@ -109,5 +117,5 @@ export function menuState(ids: string[], f: Facts, now: Choices): NativeState {
   if (f.doc && !f.serverUrl && now.mode) {
     checked.push(now.mode === "source" ? "mode-source" : now.editing ? "mode-edit" : "mode-read");
   }
-  return { checked, disabled: ids.filter((id) => why(id, f)) };
+  return { checked, disabled: ids.filter((id) => why(id, f) || (surface && !ALWAYS_LIVE.has(id) && surfaceBlocks(id, surface))) };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NATIVE, BY_ID } from '../src/shortcuts';
-import { surfaceBlocks, why, type Facts } from '../src/availability';
+import { historyReachable, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
 
 const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: true, walk: true, changesShown: true, size: 16, checkingUpdate: false, target: true };
 const none = { dialog: false, panel: false, busy: false };
@@ -28,8 +28,37 @@ describe('a key and a native menu item pass the same check', () => {
     for (const id of ids) expect(surfaceBlocks(id, panel), id).toBe(!BY_ID.get(id)!.composing);
     expect(surfaceBlocks('stop-next', panel)).toBe(true);
     expect(surfaceBlocks('change-next', panel)).toBe(true);
-    expect(surfaceBlocks('save', panel)).toBe(true);
+    // Saving a document does not disturb a request being written, and closing a tab goes through its own approvals.
+    for (const id of ['save', 'save-as', 'close']) expect(surfaceBlocks(id, panel), id).toBe(false);
+    expect(surfaceBlocks('new', panel)).toBe(true);
     expect(surfaceBlocks('sidebar', panel)).toBe(false);
     expect(surfaceBlocks('inspect', panel)).toBe(false);
+  });
+});
+
+describe('the native menu shows what a key would do', () => {
+  const choices = { theme: 'system', font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
+  const ids = NATIVE.map(c => c.id);
+  it('greys exactly the items a key would ignore, except Quit, Undo, and Redo', () => {
+    const panel = { ...none, panel: true };
+    const off = menuState(ids, open, choices, panel).disabled;
+    for (const id of ids) {
+      if (['quit', 'undo', 'redo'].includes(id)) expect(off, id).not.toContain(id);
+      else expect(off.includes(id), id).toBe(surfaceBlocks(id, panel) || !!why(id, open));
+    }
+    for (const id of ['save', 'save-as', 'close']) expect(off, id).not.toContain(id);
+    expect(off).toContain('new');
+  });
+  it('greys the document items while a dialog is open', () => {
+    const off = menuState(ids, open, choices, { ...none, dialog: true }).disabled;
+    expect(off).toContain('save'); expect(off).not.toContain('quit');
+  });
+});
+
+describe('Undo and Redo', () => {
+  it('never reach the document behind a dialog or Notes', () => {
+    expect(historyReachable(none, false)).toBe(true);
+    expect(historyReachable({ ...none, dialog: true }, false)).toBe(false);
+    expect(historyReachable({ ...none, panel: true }, true)).toBe(false);
   });
 });

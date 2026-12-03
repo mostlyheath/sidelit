@@ -708,6 +708,12 @@ pub async fn recovery_status(app: AppHandle, recovery: State<'_, Recovery>) -> R
         .status())
 }
 
+/// Whether a recovery file is on disk, readable or not, so a corrupt or unsupported one can still be deleted.
+#[tauri::command]
+pub async fn recovery_stored(app: AppHandle) -> Result<bool> {
+    recovery_path(&app)?.try_exists().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn set_recovery(
     app: AppHandle,

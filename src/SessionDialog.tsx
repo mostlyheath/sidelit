@@ -3,8 +3,10 @@ import type { RecoveryStatus } from "./api";
 import Dialog from "./Dialog";
 import { ErrorText } from "./MessageView";
 
-export default function SessionDialog({ status, startup, restore, change, close, quit }: {
+export default function SessionDialog({ status, stored, startup, restore, change, close, quit }: {
   status: RecoveryStatus;
+  // A recovery file is on disk, even one that cannot be read, so it can still be deleted.
+  stored: boolean;
   startup: boolean;
   restore: () => Promise<void>;
   change: (enabled: boolean) => Promise<void>;
@@ -39,7 +41,7 @@ export default function SessionDialog({ status, startup, restore, change, close,
           <button className={primary === "turn-on" ? "primary" : status.enabled ? "destructive" : undefined} disabled={busy} title={wait} onClick={() => void run(() => change(!status.enabled))}>
             {status.enabled ? "Turn off and delete saved session" : "Turn on recovery"}
           </button>
-          {!status.enabled && status.available && <button className="destructive" disabled={busy} title={wait} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
+          {!status.enabled && (stored || status.available) && <button className="destructive" disabled={busy} title={wait} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
         </div>
         <div className="dialog-actions"><button className={primary === "close" ? "primary" : undefined} autoFocus disabled={busy} title={wait} onClick={() => { if (startup) void run(quit); else close(); }}>
           {startup ? "Quit without changes" : "Close"}

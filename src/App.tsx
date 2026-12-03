@@ -63,7 +63,7 @@ import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS, commandFor, glyphs, hint } from './shortcuts';
-import { menuState, surfaceBlocks, why as whyOff, type Facts, type Surface } from './availability';
+import { historyReachable, menuState, surfaceBlocks, why as whyOff, type Facts, type Surface } from './availability';
 import ShortcutsDialog from './ShortcutsDialog';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
@@ -391,6 +391,10 @@ export default function App() {
   const [serverUrl, setServerUrl] = useState("");
   const [serverDialog, setServerDialog] = useState(false);
   const [recovery, setRecovery] = useState<RecoveryStatus>({ enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 });
+  const [recoveryStored, setRecoveryStored] = useState(false);
+  // Asked of Rust each time the dialog opens or recovery changes, since an unreadable file shows up nowhere else.
+  const checkStored = () => { void api.recoveryStored().then(setRecoveryStored).catch(() => setRecoveryStored(false)); };
+  useEffect(() => { if (sessionDialog) checkStored(); }, [sessionDialog]);
   // The old theme key stored the resolved OS color, not an explicit preference.
   const [theme, setTheme] = useState(() =>
     themePreference(localStorage.getItem("themePreference")),
@@ -688,6 +692,7 @@ export default function App() {
     try {
       const status = await api.setRecovery(enabled);
       setRecovery(status);
+      checkStored();
       if (enabled) {
         journal.start();
         await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current));
@@ -892,7 +897,7 @@ export default function App() {
         document.addEventListener("beforeinput", fieldOnly, true);
         try { document.execCommand(action); }
         finally { document.removeEventListener("beforeinput", fieldOnly, true); }
-      } else if (!prompt && !quick && !tool && !sessionDialog && !reviewOpen) history.current?.(action);
+      } else if (historyReachable(surface, reviewOpen)) history.current?.(action);
       return;
     }
     // One check for a key and a menu item: no dialog, no lock, and no request panel for what it does not serve.
@@ -1103,7 +1108,7 @@ export default function App() {
   const shownMode = shownChoice(mode, editing, comparison?.kind);
   // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
   const nothingOpen = !workspace && !doc && !serverUrl;
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth }));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -1659,7 +1664,7 @@ export default function App() {
       }} />}
       {tool === "links" && doc && <LinkCheckDialog doc={doc} close={() => setTool(undefined)}
         go={(problem) => pointTo(doc.path, { text: doc.mode === "source" ? problem.reference : problem.label || problem.reference })} />}
-      {sessionDialog && <SessionDialog status={recovery} startup={!initialized} restore={restore}
+      {sessionDialog && <SessionDialog status={recovery} stored={recoveryStored} startup={!initialized} restore={restore}
         change={changeRecovery} close={() => setSessionDialog(false)} quit={api.quit} />}
       {prompt && (
         <PromptDialog
