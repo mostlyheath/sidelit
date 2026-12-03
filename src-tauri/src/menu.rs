@@ -89,6 +89,8 @@ pub const MENUS: &[Top] = &[
     Top {
         title: "View",
         entries: &[
+            item("palette", "Command Palette…", Some("CmdOrCtrl+K")),
+            Entry::Separator,
             check("sidebar", "Show Sidebar", Some("CmdOrCtrl+Shift+E")),
             Entry::Separator,
             check("mode-read", "Read", Some("CmdOrCtrl+1")),
@@ -133,6 +135,19 @@ pub const MENUS: &[Top] = &[
             Entry::Separator,
             check("full-width", "Full Width", None),
             item("refresh", "Refresh Preview", Some("CmdOrCtrl+Shift+R")),
+            Entry::Separator,
+            Entry::Sub(
+                "Show",
+                &[
+                    check("show-status-bar", "Status Bar", None),
+                    check("show-request-details", "Request Details", None),
+                    Entry::Separator,
+                    check("show-toolbar-open-file", "Toolbar: Open File", None),
+                    check("show-toolbar-dev-server", "Toolbar: Dev Server", None),
+                    check("show-toolbar-inspect", "Toolbar: Inspect", None),
+                    check("show-toolbar-notes", "Toolbar: Notes", None),
+                ],
+            ),
         ],
     },
     Top {

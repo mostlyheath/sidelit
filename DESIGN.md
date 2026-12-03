@@ -298,6 +298,9 @@ Recorded so a step can be built without asking again. Changing one changes only 
 | D7 | Interface font | Assumed: IBM Plex Sans, with the system font as a setting | Step 2, which can leave the font alone |
 | D8 | What the warm accent means | Assumed: the primary button is neutral, and sand or amber means something is waiting for the person (unsaved, a conflict, an unsent request) | Steps 2 and 4 |
 | D9 | Text tones | Assumed: hint text is 4.5:1 or more on the paper and the chrome, with a step of 1.3 between tones, in every theme | Step 1 |
+| D10 | How much is on screen | Agreed 2026-12-03: the eight rules under [How much to show](#how-much-to-show), and every change listed in steps 17 to 20 | Steps 16 to 22 |
+| D11 | Who the default is for | Agreed 2026-12-03: a new person in their first minute. What is hidden comes back through named switches, each off by default and remembered, not through one switch for everything | Step 17 |
+| D12 | How far the first pass goes | Agreed 2026-12-03: repeats and diagnostics go, and rare actions leave the surface. Toolbar buttons keep an icon and a word | Steps 18 to 20 |
 
 ## Built today, to be replaced
 
@@ -306,6 +309,10 @@ The app draws these until the named step lands.
 | Part | Today | Replaced by |
 | --- | --- | --- |
 | The whole app, as drawn | Every step above has landed in code and none has been looked at on a Mac | Step 15, which inspects the packaged app and empties this table |
+| The toolbar | Open File, Dev Server, Inspect, Request, Notes, Actions, the mode switch, and Saved, at one weight | Step 18 |
+| The footer | The path, “All changes saved”, and “LF · UTF-8” on a normal day | Step 18 |
+| The request panel and Notes | A session picker and Refresh on every request; buttons on every note | Step 19 |
+| The bars above the document | Five bordered buttons in the changes bar; a title and size fields in the preview bar | Step 20 |
 
 ## Build order
 
@@ -440,6 +447,87 @@ Moves no layout.
 
 - Build the packaged app and go through every part of this page in Stillwater Deep and Stillwater Light, wide and at 720×480, by pointer and by keyboard. Fix what it shows, each fix on its own.
 - Replace the README picture, mark the parts of this page Built, and empty [Built today, to be replaced](#built-today-to-be-replaced).
+
+## How much to show
+
+Agreed on 2026-12-03 (D10 to D12), after a review that listed every element in every view. The rules are shared with Plait and are written in the Stillwater repository; they are repeated here because the steps below are judged against them.
+
+1. **One main action per view.** It is the only control at full weight.
+2. **Say each fact once**, in the place the eye already goes for it.
+3. **Diagnostics appear when something is wrong or uncertain.** A normal day shows none.
+4. **A control appears when its state exists.** The changes bar is the model.
+5. **Decide by default.** Use the last answer, and show a picker only when there is a real choice.
+6. **Weight follows importance.** A filled button, color, and red are for the main action and for danger about to happen.
+7. **One name per thing.**
+8. **A new feature gets no new permanent control.** It goes into the palette and the menus first, and earns a visible place by being used every session.
+
+Nothing leaves the app in this pass except three sentences on the welcome page. What leaves the surface is reached in one of four ways:
+
+- **The palette**, on ⌘K: every action in `src/shortcuts.ts` and every switch, by name.
+- **The native menus**, which already hold nearly every action.
+- **Hover and keyboard focus**, for buttons on a row. A control shown on hover is also shown on focus.
+- **Switches**, each off by default and remembered. They are in **View → Show** and in the palette, and the Settings window lists them when it exists.
+
+| Switch | Brings back |
+| --- | --- |
+| Status Bar | The file path, the save state, and line endings, all the time |
+| Request Details | How a selection was matched to the source, when it was captured, the full path, and the session's id |
+| Toolbar: Open File | The button |
+| Toolbar: Dev Server | The button |
+| Toolbar: Inspect | The button on every page, not only where there are elements to pick |
+| Toolbar: Notes | The button with no saved notes |
+
+**Show Everything** and **Show Less** in the palette turn all of them on or off.
+
+### 16. Record the decisions
+
+Documentation only: D10 to D12, this section, the table of what is replaced, and the roadmap.
+
+### 17. Switches and the palette — code landed, not inspected on a Mac
+
+- The switches above: one bounded, remembered preference each, read in one place. Changing one does not remount an editor or touch a document (invariant 10).
+- **View → Show**, with a check mark on each switch, from the same table as every other menu item.
+- The palette: one field over a list. It lists every action in the table with its key, says why an action is off instead of hiding it, and lists the switches. Return runs, Escape closes and returns focus. It is not a second place for document search; Quick Open stays.
+- Known gap: ⌘K pressed inside an HTML or MDX preview does not reach the app, because the preview bridge passes up only a fixed list of letters (`FRAME_KEYS`). The bridge is unchanged in this step.
+- Every action that so far existed only as a toolbar button gets a row in the table, so it has a menu item and a palette entry before step 18 takes the button away.
+
+### 18. The frame — not started
+
+- **Toolbar:** the sidebar toggle, `Request`, the mode switch, and a field that opens the palette. `Open File`, `Dev Server`, and the `Actions` menu leave it. `Inspect` shows when the page has elements to pick: HTML, MDX, or a server page. `Notes` shows when there are saved notes. `Save` shows when there is something to save or a conflict to resolve, and the word “Saved” goes.
+- **Footer:** absent on a normal day. It appears for an unsaved or conflicted state, an update, the frontmatter and fidelity notices, and a CRLF file.
+- **Under the tabs:** the line that repeats the file name goes. A tab's close button shows on hover, on focus, and on the active tab.
+- **Sidebar:** the `Requests` tab appears once a request has been sent in this session. With nothing open, `Open Folder…` is on the welcome page only.
+- **Welcome page:** the mark, one plain line, the three buttons, and the terminal hint. The two slogans and the feature sentence go.
+- **Quick Open:** the switch names the search; the title above it goes.
+
+### 19. Requests and notes — not started
+
+- **Where it goes:** with one connected session, a small line, “to pi · *project*”, that opens the picker. With several, the picker. `Refresh` is inside the picker.
+- `Discard` is plain text, not red. `Save as note` moves into `More`, beside `Copy as prompt`.
+- The second line that repeats the file name goes. With Request Details off, the panel shows the quote and `Reveal selection`; the match, the time, and the path are in `Attached context`.
+- **After sending:** the request as text with its state, not the same controls greyed.
+- **A settled turn** is named by one phrase that carries the caution, such as “Turn ended, not checked”, wherever that state shows. Invariant 16 still holds: nothing may read as success.
+- The word is `Change` everywhere. The Requests tab stops saying “Edit”.
+- **Requests tab:** its note about this session shows the first time the tab opens. A row's target is in its details.
+- **Notes:** `Reveal` and `Remove` show on hover or focus of a note. The count is in the button: “Send 3 to Pi”. The project heading shows when notes come from more than one project. The session picker follows the rule above.
+
+### 20. Bars — not started
+
+- **Changes bar:** the summary, the excerpt, two plain arrows, `Revert this`, and `Mark reviewed`. `Compare` is in a `More` menu at every width.
+- **Preview bar:** no title. Width and height are in a details row with what trusting a page allows.
+- **Source:** the strip at the right edge shows only while changes are marked.
+- Help text in the two tool dialogs is one line each.
+
+### 21. Words — not started
+
+- The README is one screen in a plain voice, with a current picture after step 22.
+- The user guide keeps the tasks a person does. Reference material (every shortcut, limits, security, recovery) moves to its own pages.
+- `tests/shortcuts.test.tsx` still holds the guide's key table to the code.
+
+### 22. Inspect — not started
+
+- Capture every view with the headless harness in Stillwater Deep and Light, wide and at 720×480, with every switch off and with every switch on.
+- Look at the packaged app on a Mac, as step 15 does, and record it in `VERIFICATION.md`.
 
 ## Needs agreement
 

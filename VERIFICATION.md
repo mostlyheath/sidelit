@@ -1,5 +1,9 @@
 # Verification
 
+## Design rebuild, step 17: switches and the palette (unreleased)
+
+- Code landed, not looked at on a Mac. Not checked: the native View → Show check marks following a click; Cmd-K in a real Monaco (Source mode takes Cmd-K for the palette, so Monaco's own Cmd-K chords such as folding are not available; chosen to match Plait); Cmd-K from inside an HTML or MDX preview, which does not reach the app; focus returning to Monaco or the rich editor after Esc; an input method confirming a candidate in the palette field. The key handler in `App.tsx` is not mounted by any test, so Cmd-K taking the event before an editor is checked by reading only. What Undo and Redo act on is one function, `historyTarget` in `src/availability.ts`, used by the palette's state and by the code that runs them; it is tested against DOM elements, not in a real WKWebView, Monaco, or Crepe. The native menu cannot know where focus is, so its Undo and Redo still show as available with Notes open or in Read mode, where they do nothing; the palette says so. The palette's availability for every other item is tested equal to the native menu's. The window key handler now ignores keys during input-method composition; not tried with a real input method.
+
 ## v0.10.0 the design rebuild
 
 - Steps 1 to 14 of the build order in `DESIGN.md` ship in this version. The sections below record each step and each round of review fixes.

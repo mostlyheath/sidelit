@@ -171,7 +171,7 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - Tabs keep their unsaved drafts. A sand dot marks an unsaved change, a hollow sand ring a file that changed on disk, a sand diamond a conflict, a coral diamond a file that is unavailable, and an accent dot a document that changed since you last reviewed it. The same mark shows beside the file in the sidebar and, with its words, in the status bar. Changed words in a changed passage are underlined with dots, Find matches are outlined, and the current match is filled.
 - **Read** is a reading view for Markdown (choose **Edit** to enable Crepe editing) and an isolated preview for HTML/MDX. Markdown supports CommonMark/GFM headings, lists, tasks, tables, quotes, links, images, and code. HTML/MDX previews include text selection, element inspection, local image/CSS asset resolution, and viewport controls.
 - During **Compare** the Read, Edit, Source switch shows **Source**, since a comparison is a diff of source text. The Changes line in the bar shows the passage as plain text, without list, heading, or emphasis marks.
-- **Source** is Monaco, with line numbers, wrapping, find/replace, and undo/redo. It loads only when Source or Compare first opens.
+- **Source** is Monaco, with line numbers, wrapping, find/replace, and undo/redo. It loads only when Source or Compare first opens. In Source, Cmd/Ctrl+K opens the command palette, so the editor's own Cmd/Ctrl+K key combinations are not available.
 - **Save** is explicit. The toolbar button reads **Save** and is the filled button only when there is something to save; when the document is clean it reads **Saved** and is quiet. Choosing Saved, or pressing Cmd/Ctrl+S, on a clean document does nothing to the file. Optional recovery writes a separate checkpoint, never an automatic save over your Markdown files.
 - **Check for Updates** is in the native Sidelit menu. An update offers **Install & Restart**; it never silently restarts an editor with a draft.
 - **View → Theme** offers **System**, **Stillwater Deep**, **Stillwater Light**, **Stillwater**, **Fold Dark**, and **Fold Light**. New installations open in Stillwater Deep, and System follows the OS between Stillwater Deep and Stillwater Light. The Stillwater themes match the [terminal themes of the same names](https://github.com/mostlyheath/stillwater): an indigo-slate ground, frost focus and links, and an orchid cursor. Fold Dark and Fold Light are the amber themes earlier versions called Dark and Light. A theme you already chose is kept. HTML/dev-server content retains its own styling.
@@ -180,6 +180,23 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - **View → Interface Font** chooses the font for menus, buttons, and labels: **IBM Plex Sans**, the default, or **System**. It is kept on this device like the theme, takes effect at once, and does not change the document's font, its text, or the open editors.
 - **View → Full Width** removes the line-length limit. By default, paragraphs, headings, lists, and quotes in the rendered page stay about 76 characters wide and centered in the pane, while tables, code blocks, and diagrams use the whole width. The choice is kept on this device like the theme, takes effect at once, and does not change the document or the open editors. It applies to the MDX preview too.
 - Use **View → Text Size** (**Increase**, **Decrease**, **Reset to 16px**) to set document text size from 12–28px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
+
+### The command palette and the Show switches
+
+**View → Command Palette…** (Cmd/Ctrl+K) opens one text field over a list of every action in the menus. Each row shows the action, the menu it is in, and its key. Type words from the name or the menu, in any order, to narrow the list. Up and Down move. Return runs the highlighted row. Esc closes the palette and puts the cursor back where it was. It works in Read, Edit, and Source, and a request or Notes panel that is open stays as it was. It does not search documents; Quick Open does that.
+
+An action that does not apply is listed dimmed, with the reason under it. Choosing it does nothing.
+
+**View → Show** holds six switches, all off by default. Each is kept on this device. They change only what is drawn, never a document or an editor.
+
+- **Status Bar**
+- **Request Details**
+- **Toolbar: Open File**
+- **Toolbar: Dev Server**
+- **Toolbar: Inspect**
+- **Toolbar: Notes**
+
+For now a switch only gets its check mark; later releases use them to bring back what the quiet default hides. In the palette each switch reads "Show …" or "Hide …". **Show Everything** turns all six on. **Show Less** turns all six off.
 
 Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, though the toolbar's Save button still works): a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
 
@@ -197,6 +214,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Session & Recovery… | File | None |
 | Undo | Edit | Cmd/Ctrl+Z |
 | Redo | Edit | Cmd/Ctrl+Shift+Z |
+| Command Palette… | View | Cmd/Ctrl+K |
 | Show Sidebar | View | Cmd/Ctrl+Shift+E |
 | Read | View | Cmd/Ctrl+1 |
 | Edit | View | Cmd/Ctrl+2 |
@@ -218,6 +236,12 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | System | View → Interface Font | None |
 | Full Width | View | None |
 | Refresh Preview | View | Cmd/Ctrl+Shift+R |
+| Status Bar | View → Show | None |
+| Request Details | View → Show | None |
+| Toolbar: Open File | View → Show | None |
+| Toolbar: Dev Server | View → Show | None |
+| Toolbar: Inspect | View → Show | None |
+| Toolbar: Notes | View → Show | None |
 | Search in Files… | Tools | Cmd/Ctrl+Shift+F |
 | Compare with Commit… | Tools | None |
 | Check Links… | Tools | None |

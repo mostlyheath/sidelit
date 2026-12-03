@@ -46,6 +46,9 @@ import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalC
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
 import Dialog from "./Dialog";
 import QuickOpen from "./QuickOpen";
+import CommandPalette from "./CommandPalette";
+import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
+import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
 import SessionDialog from "./SessionDialog";
 import Rich, { disposeRich } from "./Rich";
@@ -63,7 +66,7 @@ import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS, commandFor, glyphs, hint } from './shortcuts';
-import { historyReachable, menuState, surfaceBlocks, why as whyOff, type Facts, type Surface } from './availability';
+import { blockedReason, historyTarget, menuState, surfaceBlocks, why as whyOff, type Facts, type HistoryFacts, type Surface } from './availability';
 import ShortcutsDialog from './ShortcutsDialog';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
@@ -409,6 +412,11 @@ export default function App() {
     interfaceFont(localStorage.getItem("interfaceFont")),
   );
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(localStorage.getItem(READING_WIDTH_KEY)));
+  // The Show switches change only what is drawn, and nothing yet: later steps read `shown`.
+  const [shown, setShown] = useState(readShown);
+  const [palette, setPalette] = useState(false);
+  // Where focus was when the palette opened: it comes back there, and Undo and Redo act on it.
+  const paletteFrom = useRef<Element | null>(null);
   const resolved = resolvedTheme(theme, systemDark);
   const dark = !isLightTheme(resolved);
   const changeSize = (delta: number) =>
@@ -561,9 +569,11 @@ export default function App() {
     setReveal(value => value + 1); setFeedbackOpen(false); setReviewOpen(false);
   };
   const ask = (title: string, detail: string, choices: string[]) =>
-    new Promise<string>((resolve) =>
-      setPrompt({ title, detail, choices, resolve }),
-    );
+    new Promise<string>((resolve) => {
+      // An approval prompt must not sit over the palette, and Cancel must not return to it.
+      setPalette(false);
+      setPrompt({ title, detail, choices, resolve });
+    });
   const root = async (path: string) => {
     await api.workspace(path);
     workspaceRef.current = path;
@@ -797,6 +807,7 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("interfaceFont", uiFont);
   }, [uiFont]);
+  useEffect(() => { writeShown(shown); }, [shown]);
   const save = async (d = doc) => {
     if (!d) return false;
     try {
@@ -840,6 +851,7 @@ export default function App() {
     quitting.current = true;
     setLocked(true);
     setQuick(false);
+    setPalette(false);
     setSessionDialog(false);
     let exiting = false;
     try {
@@ -884,28 +896,35 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || tool || sessionDialog || serverDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const historyFacts = (dialog: boolean): HistoryFacts => ({
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog,
+  });
   const actionRef = useRef((action: string) => {});
   actionRef.current = (action) => {
     if (action === "quit") { void quit(); return; }
     if (action === "undo" || action === "redo") {
       if (locked || !initialized) return;
       const focused = document.activeElement;
-      if (focused?.matches("input, textarea") && !focused.matches(".monaco-editor .inputarea")) {
+      const target = historyTarget(focused, historyFacts(surface.dialog));
+      if (target.kind === "field" && focused) {
         // WebKit history is document-wide; a field must not undo another editor.
         const fieldOnly = (event: Event) => { if (event.target !== focused) event.preventDefault(); };
         document.addEventListener("beforeinput", fieldOnly, true);
         try { document.execCommand(action); }
         finally { document.removeEventListener("beforeinput", fieldOnly, true); }
-      } else if (historyReachable(surface, reviewOpen)) history.current?.(action);
+      } else if (target.kind === "document") history.current?.(action);
       return;
     }
+    // The two palette-only entries are preferences like the switches: they work behind a panel.
+    if ((action === SHOW_EVERYTHING || action === SHOW_LESS) && !locked && initialized) { setShown(allShown(action === SHOW_EVERYTHING)); return; }
     // One check for a key and a menu item: no dialog, no lock, and no request panel for what it does not serve.
     if (surfaceBlocks(action, surface)) return;
     // The menu greys these out, but a key or a late event can still arrive.
     if (whyOff(action, facts)) return;
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
+    if (action === "palette") { paletteFrom.current = document.activeElement; setPalette(true); }
     if (action === "quick") setQuick("names");
     if (action === "search") setQuick("contents");
     if (action === "session") setSessionDialog(true);
@@ -939,6 +958,8 @@ export default function App() {
     if (action === "size-down") changeSize(-1);
     if (action === "size-reset") setSize(DEFAULT_FONT_SIZE);
     if (action === "full-width") setFullWidth(value => !value);
+    const name = switchOf(action);
+    if (name) setShown(old => ({ ...old, [name]: !old[name] }));
   };
   useEffect(() => {
     const quitEvent = listen("request-quit", () => void quitRef.current());
@@ -1057,6 +1078,8 @@ export default function App() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // A key that confirms or moves within an input method's candidates is not a command.
+      if (e.isComposing || e.keyCode === 229) return;
       const command = commandFor(e);
       // Undo and Redo go to the active editor, not to WebKit's undo manager.
       if (command?.id === "undo" || command?.id === "redo") {
@@ -1066,7 +1089,7 @@ export default function App() {
         return;
       }
       // An open menu takes its own Escape: it closes and gives focus back, and the panel stays.
-      if (e.key === "Escape" && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !(e.target as Element | null)?.closest?.('.menu-popup, .menu-trigger[aria-expanded="true"]')) {
+      if (e.key === "Escape" && !prompt && !quick && !palette && !tool && !sessionDialog && !serverDialog && !(e.target as Element | null)?.closest?.('.menu-popup, .menu-trigger[aria-expanded="true"]')) {
         if (reviewOpen) { e.preventDefault(); setReviewOpen(false); return; }
         if (feedbackOpen || reviewAttachmentId || inspect || selection) { e.preventDefault(); dismissFeedback(); return; }
         if (find.open && findable) { e.preventDefault(); closeFind(); return; }
@@ -1108,7 +1131,7 @@ export default function App() {
   const shownMode = shownChoice(mode, editing, comparison?.kind);
   // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
   const nothingOpen = !workspace && !doc && !serverUrl;
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth }, surface));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, shown }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -1651,6 +1674,8 @@ export default function App() {
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} />, panelSlot)}
       {selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
+      {palette && <CommandPalette entries={buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown)}
+        run={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }} close={() => setPalette(false)} />}
       {quick && <QuickOpen workspace={workspace} open={open} initialContents={quick === "contents"} close={() => setQuick(false)}
         find={async (path, text) => { await open(path); pointTo(path, { text }); }} />}
       {tool === "shortcuts" && <ShortcutsDialog close={() => setTool(undefined)} />}

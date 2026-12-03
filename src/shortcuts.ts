@@ -1,6 +1,7 @@
 // Every action that has a menu item or a key, in one table. The key handler in App.tsx, the native menu's
 // accelerators (src-tauri/src/menu.rs), the Help dialog, and docs/user-guide.md are all read from or checked
 // against it by tests/shortcuts.test.tsx, so they cannot drift.
+import { SWITCHES, switchId } from "./shown";
 import { INTERFACE_FONTS, INTERFACE_FONT_NAMES, THEMES, THEME_NAMES } from "./appearance";
 
 export interface Key {
@@ -54,6 +55,7 @@ export const COMMANDS: Command[] = [
   c("undo", "Undo", "Edit", [cmd("z")], { composing: true }),
   c("redo", "Redo", "Edit", [cmd("z", { shift: true })], { composing: true }),
 
+  c("palette", "Command Palette…", "View", [cmd("k")], { composing: true }),
   c("sidebar", "Show Sidebar", "View", [cmd("e", { shift: true })], { composing: true, frame: true }),
   c("mode-read", "Read", "View", [cmd("1")]),
   c("mode-edit", "Edit", "View", [cmd("2")]),
@@ -70,6 +72,8 @@ export const COMMANDS: Command[] = [
   ...INTERFACE_FONTS.map((name) => c(`font-${name}`, INTERFACE_FONT_NAMES[name], "View → Interface Font")),
   c("full-width", "Full Width", "View"),
   c("refresh", "Refresh Preview", "View", [cmd("r", { shift: true })], { composing: true, frame: true }),
+  // Preferences about what is drawn: they work while a request or Notes panel is open, like the sidebar.
+  ...SWITCHES.map((s) => c(switchId(s.name), s.label, "View → Show", [], { composing: true })),
 
   c("search", "Search in Files…", "Tools", [cmd("f", { shift: true })], { composing: true, frame: true }),
   c("compare", "Compare with Commit…", "Tools"),

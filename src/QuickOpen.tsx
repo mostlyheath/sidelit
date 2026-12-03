@@ -66,6 +66,8 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
         aria-activedescendant={!loading && results.items[selected] ? `${id}-${selected}` : undefined}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
+          // A key that confirms or moves within an input method's candidates is not ours.
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setSelected((n) => Math.max(0, Math.min(count - 1, n + (e.key === "ArrowDown" ? 1 : -1))));

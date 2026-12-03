@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { INTERFACE_FONTS, THEMES } from '../src/appearance';
 import { BY_ID, COMMANDS, FRAME_KEYS, HANDLED, NATIVE, accelerator, commandFor, glyphs, matches, words } from '../src/shortcuts';
-import { menuState, why, type Facts } from '../src/availability';
+import { SWITCHES, switchId } from '../src/shown';
+import { blockedReason, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
 
 const rust = readFileSync('src-tauri/src/menu.rs', 'utf8');
 // `item("id", "Label", Some("Accel"))` and `check(...)` rows of the Rust table.
@@ -24,7 +25,7 @@ describe('the native menu and the shortcut table are one list', () => {
   });
   it('checks the same items the window can mark', () => {
     const checks = native.filter(n => n.check).map(n => n.id).sort();
-    expect(checks).toEqual(['full-width', 'inspect', 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
+    expect(checks).toEqual(['full-width', 'inspect', ...SWITCHES.map(w => switchId(w.name)), 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
   });
   it('gives no two actions the same key', () => {
     const seen = new Map<string, string>();
@@ -60,6 +61,36 @@ describe('keys', () => {
     expect(commandFor(press('+', { metaKey: true, shiftKey: true }))?.id).toBe('size-up');
     expect(commandFor(press('-', { ctrlKey: true }))?.id).toBe('size-down');
     expect(commandFor(press('0', { metaKey: true }))?.id).toBe('size-reset');
+  });
+  it('resolves Command-K and Ctrl-K to the palette, held by a dialog but not by a panel', () => {
+    // Only the table lookup is tested here. App.tsx's capture-phase handler is not mounted by any test.
+    expect(commandFor(press('k', { metaKey: true }))?.id).toBe('palette');
+    expect(commandFor(press('K', { ctrlKey: true }))?.id).toBe('palette');
+    expect(commandFor(press('k', { metaKey: true, shiftKey: true }))).toBeUndefined();
+    expect(surfaceBlocks('palette', { dialog: false, panel: true, busy: false })).toBe(false);
+    expect(surfaceBlocks('palette', { dialog: true, panel: false, busy: false })).toBe(true);
+    expect(blockedReason('save', { dialog: false, panel: true, busy: false })).toMatch(/request or Notes/);
+    expect(blockedReason('save', { dialog: false, panel: false, busy: false })).toBeUndefined();
+  });
+  it('passes a reason for Undo and Redo through only when one is given (the native menu gives none)', () => {
+    expect(why('undo', facts({ historyReason: 'Close Notes first' }))).toBe('Close Notes first');
+    expect(why('redo', facts({ historyReason: 'Close Notes first' }))).toBe('Close Notes first');
+    expect(why('undo', facts())).toBeUndefined();
+  });
+  it('gives the palette the same why-and-surface availability as the native menu for every item, before the palette adds historyReason', () => {
+    const ids = NATIVE.map(c => c.id);
+    const all: Facts[] = [facts(), facts({ doc: false, target: false, findable: false }), facts({ serverUrl: true }), facts({ format: 'html' }), facts({ size: 28 }), facts({ checkingUpdate: true })];
+    const surfaces = [false, true].flatMap(dialog => [false, true].flatMap(panel => [false, true].map(busy => ({ dialog, panel, busy }))));
+    for (const f of all) for (const surface of surfaces) {
+      const native = new Set(menuState(ids, f, { theme: 'system', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }, surface).disabled);
+      for (const id of ids) {
+        // The palette's one extra: `historyReason`, which is left out here, as the native menu cannot know where focus is.
+        const palette = !!(why(id, f) || blockedReason(id, surface));
+        expect(palette, `${id} ${JSON.stringify(surface)}`).toBe(native.has(id));
+      }
+    }
+    // Quit runs its own approvals, so a panel never holds it.
+    expect(blockedReason('quit', { dialog: false, panel: true, busy: false })).toBeUndefined();
   });
   it('does not take a key an editor owns', () => {
     expect(commandFor(press('b', { metaKey: true }))).toBeUndefined();

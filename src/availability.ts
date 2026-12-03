@@ -2,6 +2,7 @@
 // native menu's disabled items all ask here, so they agree. An action that applies has no reason.
 import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
 import { BY_ID } from "./shortcuts";
+import { switchOf, type Shown } from "./shown";
 
 // What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
 export interface Surface {
@@ -18,6 +19,21 @@ export function surfaceBlocks(id: string, s: Surface): boolean {
 
 // Quit and the edit keys act in every state: Quit runs its own approvals, and Undo and Redo go to the focused field.
 const ALWAYS_LIVE = new Set(["quit", "undo", "redo"]);
+
+/** The native menu greys an item exactly when this is true. The palette uses it too, so the two cannot differ. */
+export function idle(id: string, s: Surface): boolean {
+  // Undo and Redo go to the focused field behind a dialog, but the handler ignores them while the window is busy.
+  if (id === "undo" || id === "redo") return s.busy;
+  return !ALWAYS_LIVE.has(id) && surfaceBlocks(id, s);
+}
+
+/** Why an idle action waits, in words, for the palette. Nothing when the native menu would leave it on. */
+export function blockedReason(id: string, s: Surface): string | undefined {
+  if (!idle(id, s)) return undefined;
+  if (s.busy) return "Wait until Sidelit is ready";
+  if (s.dialog) return "Close the dialog first";
+  return "Close the request or Notes first";
+}
 
 /** Undo and Redo may reach the document only when no dialog or Notes panel is in front of it, whatever is focused there. */
 export function historyReachable(s: Surface, notes: boolean): boolean {
@@ -38,6 +54,8 @@ export interface Facts {
   checkingUpdate: boolean;
   // Something to inspect, request about, or refresh: a document, a server page, or a request in hand.
   target: boolean;
+  // Why Undo and Redo would act on nothing when run (see `historyTarget`). Left out where the native menu asks.
+  historyReason?: string;
 }
 
 export const OPEN_FIRST = "Open a document first";
@@ -85,6 +103,9 @@ export function why(id: string, f: Facts): string | undefined {
       return f.size >= MAX_FONT_SIZE ? `The largest size is ${MAX_FONT_SIZE}px` : undefined;
     case "size-down":
       return f.size <= MIN_FONT_SIZE ? `The smallest size is ${MIN_FONT_SIZE}px` : undefined;
+    case "undo":
+    case "redo":
+      return f.historyReason;
     case "updates":
       return f.checkingUpdate ? "Already checking" : undefined;
     default:
@@ -101,6 +122,8 @@ export interface Choices {
   inspecting: boolean;
   // The reading-width cap is off.
   fullWidth: boolean;
+  // The Show switches that are on.
+  shown?: Shown;
 }
 
 export interface NativeState {
@@ -114,10 +137,67 @@ export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surfa
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
   if (now.fullWidth) checked.push("full-width");
+  for (const id of ids) { const name = switchOf(id); if (name && now.shown?.[name]) checked.push(id); }
   if (f.doc && !f.serverUrl && now.mode) {
     checked.push(now.mode === "source" ? "mode-source" : now.editing ? "mode-edit" : "mode-read");
   }
   // Undo and Redo go to the focused field behind a dialog, but the handler ignores them while the window is busy.
-  const idle = (id: string) => surface && (id === "undo" || id === "redo" ? surface.busy : !ALWAYS_LIVE.has(id) && surfaceBlocks(id, surface));
-  return { checked, disabled: ids.filter((id) => why(id, f) || idle(id)) };
+  return { checked, disabled: ids.filter((id) => why(id, f) || (surface && idle(id, surface))) };
+}
+
+// What Undo and Redo act on: one answer for the palette's state and for the code that runs them.
+export interface HistoryFacts {
+  doc: boolean;
+  serverUrl: boolean;
+  format?: string;
+  mode?: "rendered" | "source";
+  editing: boolean;
+  comparison?: "conflict" | "review";
+  notes: boolean;
+  dialog: boolean;
+}
+
+export type HistoryTarget = { kind: "field" } | { kind: "document" } | { kind: "none"; reason: string };
+
+const TEXT_INPUTS = new Set(["text", "search", "url", "tel", "email", "password", "number"]);
+
+const DOCUMENT_EDITORS = ".monaco-editor .inputarea, .ProseMirror, .ProseMirror *";
+
+/** Any input, textarea, or contenteditable that is not one of the document's own editors (Monaco, the rich editor).
+ * Undo and Redo stay with such an element, as before, and never reach the document. */
+function ownsHistory(el: Element | null | undefined): boolean {
+  if (!el || el.matches?.(DOCUMENT_EDITORS)) return false;
+  const tag = el.tagName?.toLowerCase();
+  if (tag === "textarea" || tag === "input") return true;
+  const editable = el.getAttribute?.("contenteditable");
+  return editable !== null && editable !== undefined && editable !== "false";
+}
+
+/** A field the browser edits itself: an enabled, writable text input or textarea, or a plain contenteditable. */
+export function isEditableField(el: Element | null | undefined): boolean {
+  if (!ownsHistory(el)) return false;
+  const tag = el!.tagName.toLowerCase();
+  if (tag === "textarea") { const t = el as HTMLTextAreaElement; return !t.readOnly && !t.disabled; }
+  if (tag === "input") { const i = el as HTMLInputElement; return TEXT_INPUTS.has((i.getAttribute("type") ?? "text").toLowerCase()) && !i.readOnly && !i.disabled; }
+  return true;
+}
+
+export function historyTarget(focused: Element | null | undefined, h: HistoryFacts): HistoryTarget {
+  if (isEditableField(focused)) return { kind: "field" };
+  // Focus in a field that cannot be edited: Undo stays there and does nothing. It never reaches the document.
+  if (ownsHistory(focused)) {
+    const locked = (focused as HTMLInputElement).readOnly || (focused as HTMLInputElement).disabled;
+    return { kind: "none", reason: locked ? "This field is read only" : "Nothing to undo here" };
+  }
+  if (!h.doc) return { kind: "none", reason: OPEN_FIRST };
+  if (!historyReachable({ dialog: h.dialog, panel: false, busy: false }, h.notes)) return { kind: "none", reason: h.notes ? "Close Notes first" : "Close the dialog first" };
+  // The disk pane of a conflict comparison is read only: Source's history callback leaves it alone.
+  if (focused?.closest?.(".monaco-diff-editor .editor.original")) return { kind: "none", reason: "The disk pane is read only" };
+  if (h.comparison === "review") return { kind: "none", reason: "A comparison is read only" };
+  if (h.comparison === "conflict") return { kind: "document" };
+  if (h.serverUrl) return { kind: "none", reason: SERVER };
+  if (h.mode === "source" || (h.mode === "rendered" && h.format === "mdx")) return { kind: "document" };
+  // Read mode's history callback returns without editing; an HTML page has no editor.
+  if (h.mode === "rendered" && h.format === "markdown") return h.editing ? { kind: "document" } : { kind: "none", reason: "Nothing to undo while reading. Use Edit or Source." };
+  return { kind: "none", reason: "This page has no editor history" };
 }
