@@ -33,7 +33,8 @@ export default function Menu({ label = 'More', items, className }: { label?: str
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => { if (!wrap.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node)) setOpen(false); };
-    const away = () => setOpen(false);
+    // A resize closes the menu; focus that was on an item returns to the button, so Tab carries on from there.
+    const away = () => { if (popup.current?.contains(document.activeElement)) trigger.current?.focus(); setOpen(false); };
     document.addEventListener('pointerdown', outside, true); addEventListener('resize', away);
     return () => { document.removeEventListener('pointerdown', outside, true); removeEventListener('resize', away); };
   }, [open]);

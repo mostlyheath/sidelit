@@ -9,6 +9,17 @@ export function placeActions(rect: Box | undefined, size: { width: number; heigh
   const above = r.y - size.height - gap, below = r.y + r.height + gap;
   if (above >= bounds.top) return { left, top: above, side: 'above' };
   if (below + size.height <= bounds.bottom) return { left, top: below, side: 'below' };
-  // A selection that fills the pane has no free edge: sit at the top of the pane, as near as possible.
-  return { left, top: Math.max(bounds.top, Math.min(above, bounds.bottom - size.height)), side: 'above' };
+  // A selection that fills the pane has no free edge. Go below the end of the selection, held inside the pane's
+  // bottom edge: that covers the last lines, not the first, which are what the person was reading from.
+  return { left, top: Math.max(bounds.top, Math.min(below, bounds.bottom - size.height)), side: 'below' };
+}
+
+/** The pane that owns a selection: the smallest one holding its centre, else `fallback`, inset so the actions never touch an edge. */
+export function paneBounds(panes: Box[], rect: Box | undefined, fallback: Bounds, inset = 4): Bounds {
+  const at = rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : undefined;
+  const owner = at && panes
+    .filter(pane => at.x >= pane.x && at.x <= pane.x + pane.width && at.y >= pane.y && at.y <= pane.y + pane.height)
+    .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+  if (!owner) return fallback;
+  return { top: owner.y + inset, bottom: owner.y + owner.height - inset, left: owner.x + inset * 3, right: owner.x + owner.width - inset * 3 };
 }

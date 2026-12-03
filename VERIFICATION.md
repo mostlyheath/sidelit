@@ -1,5 +1,10 @@
 # Verification
 
+## Design rebuild, review fixes for steps 5, 12 and 13 (unreleased)
+
+- `pnpm check` and `pnpm test` pass (379 tests). New: `tests/agent-targets.test.ts` (a session is preselected only when it is the single connected one for the same project; none for a note with no project; a choice the person made survives its session disconnecting), a ReviewPanel test that a refresh keeps a disconnected choice, shows it as unavailable, and leaves Send off with the reason, placement tests for the pane bounds and the fallback below the end of a selection, a Menu test that a resize returns focus to the button, tab-strip tests for a closing neighbour and a tab that opens later, and a Notes test that Export is in the menu and calls its handler and that Delete all asks and does nothing on refusal. `tests/preview.test.ts` changed to state the new rule: a lone session is preselected only with its project root.
+- Not checked: any of it in packaged WKWebView, the selection actions at 720 by 480 in the MDX split on a real selection, and Menu focus on resize with VoiceOver.
+
 ## Design rebuild, step 7: messages (unreleased)
 
 - `pnpm check` and `pnpm test` pass. New in `tests/messages.test.tsx`: a known failure becomes a sentence and a next step with the system's text under Details; an unknown failure gets the general sentence, the system's text, and no guessed cause; a `Problem` passes through; a notice is a status with no error class or coral mark and an error is an alert; the bar counts, steps, and dismisses; a delivery failure keeps its details. Changed to state the new behavior: `tests/review.test.ts` (the store's error is a sentence with `errorDetails`) and `tests/mermaid.test.tsx` (selects the source disclosure, since Details is now another).

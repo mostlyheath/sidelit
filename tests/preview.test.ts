@@ -91,6 +91,8 @@ describe('selection and destinations', () => {
   it('requires a choice for ambiguous targets and keeps a valid explicit choice', () => {
     const targets = [{ id: 'a', connected: true }, { id: 'b', connected: true }] as AgentTarget[];
     expect(chooseTarget(targets, '')).toBe(''); expect(chooseTarget(targets, 'b')).toBe('b');
-    expect(chooseTarget(targets, 'gone')).toBe(''); expect(chooseTarget(targets.slice(0, 1), '')).toBe('a');
+    expect(chooseTarget(targets, 'gone')).toBe(''); // A lone session is preselected only for its own project; with no project root nothing is (step 5 review).
+    const lone = [{ id: 'a', connected: true, projectRoot: '/repo' }] as AgentTarget[];
+    expect(chooseTarget(lone, '', '/repo')).toBe('a'); expect(chooseTarget(lone, '')).toBe('');
   });
 });

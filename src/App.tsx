@@ -60,7 +60,7 @@ import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectR
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
-import { chooseTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
+import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 import { useTabStrip } from './tab-strip';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
@@ -273,7 +273,7 @@ export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
   const [active, setActive] = useState("");
   const tabStrip = useRef<HTMLElement>(null);
-  useTabStrip(tabStrip, active, docs.length > 0);
+  useTabStrip(tabStrip, active, docs.length > 0, docs.map(d => d.path).join('\n'));
   const [workspace, setWorkspace] = useState("");
   const [sidebar, setSidebar] = useState(true);
   const actionsRef = useRef<HTMLDetailsElement>(null);
@@ -369,6 +369,7 @@ export default function App() {
   const [targetError, setTargetError] = useState<unknown>('');
   const [targets, setTargets] = useState<AgentTarget[]>([]);
   const [targetId, setTargetId] = useState("");
+  const targetChosen = useRef(false);
   const [serverUrl, setServerUrl] = useState("");
   const [serverDialog, setServerDialog] = useState(false);
   const [recovery, setRecovery] = useState<RecoveryStatus>({ enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 });
@@ -498,14 +499,16 @@ export default function App() {
     if (key === 'e') setSidebar(value => !value);
   };
   useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
+  // A new request starts without a choice; refreshing the list for the same request keeps the person's.
+  useEffect(() => { targetChosen.current = false; setTargetId(''); setTargets([]); }, [feedback?.id]);
   useEffect(() => {
     if (!feedback) return;
     let valid = true;
-    setTargets([]); setTargetId(''); setTargetsLoading(true); setTargetError('');
+    setTargetsLoading(true); setTargetError('');
     void api.agentTargets(feedback.projectRoot).then((list) => {
       if (!valid) return;
       setTargets(list);
-      setTargetId(chooseTarget(list, rememberedTarget(targetKey(feedback.projectRoot, feedback.document.url))));
+      setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(targetKey(feedback.projectRoot, feedback.document.url)), feedback.projectRoot));
     }).catch(error => { if (valid) setTargetError(error); }).finally(() => { if (valid) setTargetsLoading(false); });
     return () => { valid = false; };
   }, [feedback?.id, targetRefresh]);
@@ -1620,7 +1623,7 @@ export default function App() {
         loading={targetsLoading}
         targetError={targetError}
         onRefreshTargets={() => setTargetRefresh(value => value + 1)}
-        onTarget={id => { setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
+        onTarget={id => { targetChosen.current = true; setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
         requests={requests}
         onClose={dismissFeedback}
       />}

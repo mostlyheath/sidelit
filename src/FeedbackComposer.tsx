@@ -8,6 +8,7 @@ import { MAX_DRAFT_BYTES } from './changes';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
+import { targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 
@@ -81,7 +82,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     : attempt?.checking ? 'Checking the receipt'
     : collecting ? 'Saving the note'
     : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first'
-    : !target?.connected ? (target ? 'This session needs setup. Run sidelit doctor' : 'Choose a connected Pi session first')
+    : targetBlocked(targetId, target) ? targetBlocked(targetId, target)
     : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
     : undefined;
   const collect = async () => {
@@ -126,6 +127,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     </div><div className="feedback-delivery">{!savedNote && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} className="field" value={attempt?.target.id ?? targetId} disabled={loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
       <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
       {attempt && !targets.some(item => item.id === attempt.target.id) && <option value={attempt.target.id}>{attempt.target.label}</option>}
+      {!attempt && targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
       {targets.map(target => <option key={target.id} value={target.id} title={target.projectRoot} disabled={!target.connected}>{target.label}{target.blockId ? ' · Rex ' + target.blockId.slice(-8) : ''}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
     </select></label><button disabled={loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : undefined} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
     <div className="feedback-footer"><button className={!savedNote && !attempt ? 'destructive' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />

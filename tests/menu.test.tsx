@@ -50,4 +50,10 @@ describe('More menu', () => {
     await mount(); await act(async () => trigger().click());
     expect(document.querySelector<HTMLElement>('.menu-popup')!.getAttribute('role')).toBe('menu');
   });
+  it('returns focus to the button when a resize closes the menu', async () => {
+    await mount(); trigger().focus(); await act(async () => trigger().click());
+    expect(document.activeElement).toBe(items()[0]);
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect(items().length).toBe(0); expect(document.activeElement).toBe(trigger());
+  });
 });

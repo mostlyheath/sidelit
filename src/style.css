@@ -865,7 +865,7 @@ textarea {
 .review-stale { display: flex; align-items: flex-start; gap: 6px; }
 .review-panel .feedback-status { margin: 0; }
 .review-panel .feedback-body { gap: 6px; }
-.review-panel .feedback-footer > .menu-trigger { min-height: var(--control-height); }
+.review-panel .feedback-footer .menu-trigger { min-height: var(--control-height); }
 .review-panel .feedback-status button { margin: 4px 4px 0 0; }
 .feedback-heading, .feedback-delivery { flex-shrink: 0; }
 .feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }

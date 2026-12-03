@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ReviewPanel from '../src/ReviewPanel';
 import { api } from '../src/api';
@@ -20,11 +21,11 @@ async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', proje
   const send = vi.fn(async (_target: string, message: { id: string }) => ({ id: message.id, status: 'accepted' as const, delivery: 'consumed' as const }));
   const store = new ReviewNotes({ loadReview: async () => emptyReview(), storeReview: async () => {}, sendReview: send, feedbackStatus: async () => { throw Error('unused'); } });
   await store.load(); await store.save(note('one')); await store.save(note('two'));
-  const onEdit = vi.fn(), onReveal = vi.fn(), onClose = vi.fn();
+  const onEdit = vi.fn(), onReveal = vi.fn(), onClose = vi.fn(), confirm = vi.fn(async (_title: string, _detail: string) => true), onExport = vi.fn();
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  const render = (open: boolean) => act(async () => root!.render(<ReviewPanel store={store} open={open} onClose={onClose} onEdit={onEdit} onReveal={onReveal} isStale={() => stale} confirm={async () => true} />));
+  const render = (open: boolean) => act(async () => root!.render(<ReviewPanel store={store} open={open} onClose={onClose} onEdit={onEdit} onReveal={onReveal} isStale={() => stale} confirm={confirm} onExport={onExport} />));
   await render(true);
-  return { store, send, onEdit, onReveal, onClose, render };
+  return { store, send, onEdit, onReveal, onClose, render, confirm, onExport };
 }
 const more = () => act(async () => button('More').click());
 const item = (text: string) => [...document.querySelectorAll<HTMLElement>('.review-panel [role="menuitem"]')].find(b => b.textContent === text)!;
@@ -100,15 +101,49 @@ describe('Notes layout and sessions', () => {
     expect(document.querySelector('.review-project')!.textContent).toContain('/repo');
     expect(document.querySelector('.review-list')!.textContent).not.toContain('/repo');
   });
-  it('keeps Copy, Export and Delete all under More, and asks before deleting', async () => {
-    const { store } = await fixture();
+  it('keeps Copy, Export and Delete all under More, exports, and asks before deleting', async () => {
+    const { store, confirm, onExport } = await fixture();
     const panel = document.querySelector('.review-panel')!;
     expect([...panel.querySelectorAll('button')].map(b => b.textContent)).not.toContain('Delete all');
     await more();
-    expect([...panel.querySelectorAll('[role="menuitem"]')].map(b => b.textContent)).toEqual(['Copy', 'Delete all']);
+    expect([...panel.querySelectorAll('[role="menuitem"]')].map(b => b.textContent)).toEqual(['Copy', 'Export', 'Delete all']);
     expect(item('Delete all').classList.contains('destructive')).toBe(true);
+    // With nothing ticked, Export takes every note.
+    await act(async () => item('Export').click());
+    expect(onExport).toHaveBeenCalledTimes(1);
+    expect((onExport.mock.calls[0][0] as FeedbackMessage[]).map(n => n.id)).toEqual(['one', 'two']);
+    await more();
+    // A refusal deletes nothing; consent deletes.
+    confirm.mockResolvedValueOnce(false);
     await act(async () => item('Delete all').click());
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toMatch(/Delete all saved review notes/);
+    expect(store.snapshot().record.notes.length).toBe(2);
+    await more();
+    await act(async () => item('Delete all').click());
+    expect(confirm).toHaveBeenCalledTimes(2);
     expect(store.snapshot().record.notes).toEqual([]);
+  });
+  it('gives the More trigger the footer control height', () => {
+    expect(readFileSync('src/style.css', 'utf8')).toMatch(/\.review-panel \.feedback-footer \.menu-trigger\s*\{[^}]*min-height: var\(--control-height\)/);
+  });
+  it('keeps the session the person chose when it disconnects, and does not move to another', async () => {
+    const both = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
+    const { send } = await fixture(false, both);
+    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
+    await act(async () => { select().value = 'a'; select().dispatchEvent(new Event('change', { bubbles: true })); });
+    await selectNote();
+    expect(button('Send selected to Pi').disabled).toBe(false);
+    // A goes away; B is the only one left. Refresh must not pick it.
+    vi.mocked(api.agentTargets).mockResolvedValue([both[1]]);
+    await act(async () => button('Refresh').click());
+    expect(select().value).toBe('a');
+    expect(select().textContent).toContain('no longer connected');
+    expect(button('Send selected to Pi').disabled).toBe(true);
+    expect(button('Send selected to Pi').title).toMatch(/no longer connected/);
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(button('Send selected to Pi').disabled).toBe(false);
   });
   it('does not choose between several connected sessions, and remembers the choice', async () => {
     const two = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];

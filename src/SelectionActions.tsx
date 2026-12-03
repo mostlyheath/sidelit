@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { INTENT_LABEL, type FeedbackIntent, type SelectionContext } from './inspection';
-import { placeActions } from './placement';
+import { paneBounds, placeActions } from './placement';
 
 // Layout only: what the selection captured, and when, is decided before this mounts.
 export default function SelectionActions({ selection, onAction }: { selection: SelectionContext; onAction: (intent: FeedbackIntent) => void }) {
@@ -9,9 +9,12 @@ export default function SelectionActions({ selection, onAction }: { selection: S
   useLayoutEffect(() => {
     const place = () => {
       const el = ref.current;
-      // The pane starts under the tab strip; the status bar takes the last 30px.
-      const pane = document.querySelector('.tabs')?.getBoundingClientRect().bottom ?? document.querySelector('.main')?.getBoundingClientRect().top ?? 48;
-      setPosition(placeActions(selection.rect, { width: el?.offsetWidth ?? 240, height: el?.offsetHeight ?? 34 }, { top: pane + 4, bottom: innerHeight - 30, left: 12, right: innerWidth - 12 }));
+      // The pane that owns the selection, so the actions never leave it: the editor, Source, or the preview.
+      // The window is only the fallback, below the tab strip and above the status bar.
+      const top = document.querySelector('.tabs')?.getBoundingClientRect().bottom ?? document.querySelector('.main')?.getBoundingClientRect().top ?? 48;
+      const panes = [...document.querySelectorAll('.rich-editor, .source-editor, .preview-shell')].map(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+      const bounds = paneBounds(panes, selection.rect, { top: top + 4, bottom: innerHeight - 30, left: 12, right: innerWidth - 12 });
+      setPosition(placeActions(selection.rect, { width: el?.offsetWidth ?? 240, height: el?.offsetHeight ?? 34 }, bounds));
     };
     place(); addEventListener('resize', place); return () => removeEventListener('resize', place);
   }, [selection]);

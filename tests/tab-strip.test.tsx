@@ -9,7 +9,7 @@ let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 function Strip({ paths, active }: { paths: string[]; active: string }) {
   const ref = useRef<HTMLElement>(null);
-  useTabStrip(ref, active, paths.length > 0);
+  useTabStrip(ref, active, paths.length > 0, paths.join('\n'));
   return <nav ref={ref} className="tabs">{paths.map(p => <div key={p} className={'tab' + (p === active ? ' active' : '')} data-path={p} />)}</nav>;
 }
 describe('tab strip', () => {
@@ -32,6 +32,29 @@ describe('tab strip', () => {
     await act(async () => root!.render(<Strip paths={['a', 'b']} active="a" />));
     await act(async () => root!.render(<Strip paths={['a', 'b']} active="a" />));
     expect(scroll).toHaveBeenCalledTimes(1);
+  });
+  it('brings the active tab back into view when a neighbour closes', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const calls: string[] = [];
+    Element.prototype.scrollIntoView = function (this: HTMLElement) { calls.push(this.dataset.path!); };
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<Strip paths={['a', 'b', 'c']} active="c" />));
+    await act(async () => root!.render(<Strip paths={['a', 'c']} active="c" />));
+    expect(calls).toEqual(['c', 'c']);
+  });
+  it('watches a tab that opens after the strip mounted', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    Element.prototype.scrollIntoView = () => {};
+    const watched: string[] = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class { observe(el: HTMLElement) { watched.push(el.dataset.path ?? 'strip'); } disconnect() {} unobserve() {} } as any;
+    try {
+      const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+      await act(async () => root!.render(<Strip paths={['a']} active="a" />));
+      await act(async () => root!.render(<Strip paths={['a', 'b']} active="b" />));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(watched).toContain('b');
+    } finally { globalThis.ResizeObserver = original; }
   });
   it('fades a clipped edge', () => {
     const css = readFileSync('src/style.css', 'utf8');

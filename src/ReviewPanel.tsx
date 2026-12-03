@@ -7,7 +7,7 @@ import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
 import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
-import { chooseTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
+import { nextTarget, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
 
 export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport }: {
   store: ReviewNotes; open: boolean; onClose: () => void;
@@ -20,6 +20,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   const { record, ready, busy, error, errorDetails } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [selected, setSelected] = useState<string[]>([]);
   const [targetId, setTargetId] = useState('');
+  const chosenByPerson = useRef(false);
   const [targets, setTargets] = useState<AgentTarget[]>([]);
   const [loading, setLoading] = useState(false);
   const [targetError, setTargetError] = useState<unknown>('');
@@ -53,11 +54,13 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     heading.current?.focus();
     return () => { if (previous?.isConnected) previous.focus?.(); };
   }, [open]);
+  // A new list of notes starts without a choice; a refresh of the same list keeps the person's.
+  useEffect(() => { chosenByPerson.current = false; setTargetId(''); setTargets([]); }, [open, project]);
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    setLoading(true); setTargetError(''); setTargets([]); setTargetId('');
-    void api.agentTargets(project).then(list => { if (!alive) return; setTargets(list); setTargetId(chooseTarget(list, rememberedTarget(targetKey(project)))); })
+    setLoading(true); setTargetError('');
+    void api.agentTargets(project).then(list => { if (!alive) return; setTargets(list); setTargetId(current => nextTarget(current, chosenByPerson.current, list, rememberedTarget(targetKey(project)), project)); })
       .catch(error => { if (alive) setTargetError(error); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -72,7 +75,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     : busy ? 'Wait for the current step to finish'
     : attempt?.ack ? 'This batch was delivered'
     : !prepared.message ? (prepared.error || 'Select at least one note first')
-    : !target?.connected ? (target ? 'This session needs setup. Run sidelit doctor' : 'Choose a connected Pi session first')
+    : targetBlocked(attempt?.target ?? targetId, target) ? targetBlocked(attempt?.target ?? targetId, target)
     : stale && !acknowledged ? 'Tick Send the captured versions first'
     : undefined;
   const send = () => {
@@ -132,9 +135,10 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
+      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {attempt && !target && <option value={attempt.target}>{attempt.target} · disconnected</option>}
+        {!attempt && targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
         {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{target.label} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
       </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>
       <div className="feedback-footer">
