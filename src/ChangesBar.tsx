@@ -11,7 +11,8 @@ interface Props {
 /** Changes, as the body and actions of the shared bar, and the steps its Previous and Next take. */
 export function changesBar({ changes, index, source, label, unmapped, canUndo, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: Props) {
   const current = changes[index];
-  const only = changes.length < 2 ? "There is no other change to go to" : undefined;
+  // A lone change is still somewhere to go to: an HTML page opens in Source at it.
+  const only = changes.length < 1 ? "There is no change to go to" : undefined;
   const step: Step = {
     noun: "change", keys: "F8", prevWhy: only, nextWhy: only,
     onPrev: () => onGo((index - 1 + changes.length) % changes.length),

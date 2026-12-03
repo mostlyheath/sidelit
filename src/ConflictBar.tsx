@@ -20,7 +20,7 @@ export default function ConflictBar({ kind, error, comparing, canCompare, onComp
     </div>
     <div className="doc-bar-actions conflict-actions">
       <Btn className={comparing ? undefined : "primary"}
-        why={canCompare ? undefined : "The disk version could not be read, so there is nothing to compare"} onClick={onCompare}>{comparing ? "Back to draft" : "Compare"}</Btn>
+        why={canCompare || comparing ? undefined : "The disk version could not be read, so there is nothing to compare"} onClick={onCompare}>{comparing ? "Back to draft" : "Compare"}</Btn>
       <button onClick={onReload}>Reload from Disk</button>
       <button onClick={onCopy}>Save Copy</button>
     </div>

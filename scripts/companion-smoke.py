@@ -100,6 +100,9 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
                 assert js('const scope=arguments[1]?document.querySelector(arguments[1]):document.querySelector("dialog[open]")||document;const b=[...scope.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(b){b.click();return true}return false', text, scope), text
             def body():
                 return js('return document.body.innerText')
+            def details_text():
+                # The system's text sits under Details, collapsed; textContent reads it without opening it.
+                return js('return [...document.querySelectorAll(".fidelity-note")].map(n=>n.textContent).join(" ")')
             def value(selector, text):
                 js('const el=document.querySelector(arguments[0]);Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))', selector, text)
             def capture(name):
@@ -278,7 +281,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             mdx_refreshed = wait(lambda: (m if (m := metrics()) and m['scrollY'] > mdx_position['scrollY'] + 200 else None), 'MDX scroll after recompile')
             assert abs(mdx_refreshed['anchorTop'] - mdx_position['anchorTop']) <= 2, mdx_refreshed
             mdx.write_text('import Site from "./site"\n\n<Site />')
-            wait(lambda: 'Showing the last good render' in body() and 'MDX imports require a project development server' in body(), 'unsupported project import error')
+            wait(lambda: 'Showing the last good render' in body() and 'MDX imports require a project development server' in details_text(), 'unsupported project import error')
             # The shipped bridge is the only integration added to this local server.
             (folder / 'sidelit.js').write_text((ROOT / 'extensions/preview-bridge/sidelit.js').read_text())
             (folder / 'dev.html').write_text('<h1>Local dev app</h1>' + passages + '<script src="sidelit.js"></script><script>' + PROBE + '</script>')

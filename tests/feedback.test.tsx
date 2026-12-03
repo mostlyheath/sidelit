@@ -59,6 +59,16 @@ describe('composer foot', () => {
     expect(css).toMatch(/\.feedback-footer \{[^}]*flex-wrap: nowrap/);
   });
 });
+describe('sending while sessions are listed', () => {
+  it('is off, with the reason, while the list is refreshed, and Ctrl+Enter does nothing', async () => {
+    const send = await mount(undefined, { loading: true });
+    const sendButton = [...document.querySelectorAll<HTMLButtonElement>('.feedback-footer button')].find(b => b.textContent === 'Send to Pi')!;
+    expect(sendButton.disabled).toBe(true);
+    expect(sendButton.title).toMatch(/Looking for sessions/);
+    await act(async () => document.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })));
+    expect(send).not.toHaveBeenCalled();
+  });
+});
 describe('request continuity', () => {
   it('keeps quick delivery independent of review storage and saves notes without sending', async () => {
     const collect = vi.fn().mockRejectedValue(Error('disk full'));

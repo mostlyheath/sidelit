@@ -22,6 +22,9 @@ export interface Document {
   notice: string;
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
+// A conflict comparison shows a disk version that differs from the baseline. Without a pending
+// version there is none to show or to save against.
+export const comparisonStale = (kind: "conflict" | "review", doc: Document) => kind === "conflict" && !doc.pending;
 function rendering(path: string, text: string, mode: Mode) {
   const reason = mode === "rendered" && formatForPath(path) === "markdown"
     ? sourceReason(text)

@@ -145,6 +145,35 @@ describe('Notes layout and sessions', () => {
     await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     expect(button('Send selected to Pi').disabled).toBe(false);
   });
+  it('keeps the chosen session across closing and reopening Notes, even when another is the only one connected', async () => {
+    const both = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
+    const { send, render } = await fixture(false, both);
+    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
+    await act(async () => { select().value = 'a'; select().dispatchEvent(new Event('change', { bubbles: true })); });
+    await selectNote();
+    await render(false);
+    vi.mocked(api.agentTargets).mockResolvedValue([both[1]]);
+    await render(true);
+    expect(select().value).toBe('a');
+    expect(button('Send selected to Pi').disabled).toBe(true);
+    await act(async () => document.querySelector('.review-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })));
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('turns Send and Ctrl+Enter off while the session list is being refreshed', async () => {
+    const one = { id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
+    const { send } = await fixture(false, [one]);
+    await selectNote();
+    expect(button('Send selected to Pi').disabled).toBe(false);
+    let finish!: (list: typeof one[]) => void;
+    vi.mocked(api.agentTargets).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    await act(async () => button('Refresh').click());
+    expect(button('Send selected to Pi').disabled).toBe(true);
+    expect(button('Send selected to Pi').title).toMatch(/Looking for sessions/);
+    await act(async () => document.querySelector('.review-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })));
+    expect(send).not.toHaveBeenCalled();
+    await act(async () => finish([{ ...one, connected: false }]));
+    expect(button('Send selected to Pi').disabled).toBe(true);
+  });
   it('does not choose between several connected sessions, and remembers the choice', async () => {
     const two = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
     await fixture(false, two);

@@ -42,13 +42,25 @@ export const rawText = (raw: unknown): string =>
   (raw instanceof Error ? raw.message : String(raw)).replace(/^[A-Za-z]*Error: /, "").trim();
 
 /**
+ * The part of the system's text that says what went wrong. Rust prefixes an I/O failure with the path it
+ * was using ("/dir/name.md: No such file or directory (os error 2)"), and a folder called "Permission
+ * Denied" must not decide the cause, so a text that leads with a path is read after its last ": ".
+ */
+export function causeOf(text: string): string {
+  if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(text)) return text;
+  const at = text.lastIndexOf(': ');
+  return at < 0 ? text : text.slice(at + 2);
+}
+
+/**
  * `doing` finishes "Sidelit could not …" for a failure it has no sentence for, such as "save the copy".
  * The system's text is under Details for everything except a Problem, which already is a sentence.
  */
 export function explainError(raw: unknown, doing?: string): Message {
   if (raw instanceof Problem) return { tone: "error", text: raw.message, next: raw.next };
   const text = rawText(raw);
-  const known = KNOWN.find(item => item.test.test(text));
+  const cause = causeOf(text);
+  const known = KNOWN.find(item => item.test.test(cause));
   if (known) return { tone: "error", text: known.text, next: known.next, details: text };
   return {
     tone: "error",

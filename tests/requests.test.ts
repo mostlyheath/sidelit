@@ -56,6 +56,18 @@ describe('session request history', () => {
     expect(store.snapshot()[0].message.instruction).toBe('Wire instructions');
     expect(store.snapshot()[0].target.id).toBe('pi-1');
   });
+  it('refuses a session known to be disconnected before recording or freezing anything', async () => {
+    const { io, store } = fixture();
+    await expect(store.send(context(), { ...target, connected: false }, context())).rejects.toThrow(/not connected/);
+    expect(store.snapshot()).toEqual([]);
+    expect(io.sendFeedback).not.toHaveBeenCalled();
+    // A retry is held to the session as it is now, and its frozen copy is left alone.
+    io.sendFeedback.mockRejectedValueOnce(Error('Lost connection'));
+    await store.send(context(), target, context());
+    await expect(store.send(context(), { ...target, connected: false }, context())).rejects.toThrow(/not connected/);
+    expect(io.sendFeedback).toHaveBeenCalledTimes(1);
+    expect(store.snapshot()[0].target.connected).toBe(true);
+  });
   it('keeps uncertain deliveries and retries the exact same payload and target', async () => {
     const { io, store } = fixture();
     io.sendFeedback.mockRejectedValueOnce(Error('Lost connection'));

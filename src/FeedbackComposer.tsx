@@ -35,7 +35,10 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
   const targetSelect = useRef<HTMLSelectElement>(null);
   const panel = useRef<HTMLElement>(null);
   const intent = context.intent ?? 'edit';
-  const target = attempt?.target ?? targets.find(t => t.id === targetId);
+  // The session as the last list found it. An attempt's own copy is what it was when delivery began.
+  const live = targets.find(t => t.id === (attempt?.target.id ?? targetId));
+  const target = attempt?.target ?? live;
+  const unreachable = loading || !live?.connected;
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement;
@@ -69,11 +72,11 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
   };
   useEffect(() => { setCopied(false); }, [context.instruction, context.intent, includeDraft]);
   const send = async () => {
-    if (savedNote || collecting || sending || attempt?.checking || ack || !target?.connected || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
+    if (savedNote || collecting || sending || attempt?.checking || ack || unreachable || !live || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
     if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
     setError('');
     try {
-      await requests.send(context, target, outgoing());
+      await requests.send(context, live, outgoing());
     } catch (error) { setError(error); }
   };
   // Why Send to Pi is off, for its hover text.
@@ -82,7 +85,8 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     : attempt?.checking ? 'Checking the receipt'
     : collecting ? 'Saving the note'
     : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first'
-    : targetBlocked(targetId, target) ? targetBlocked(targetId, target)
+    : loading ? 'Looking for sessions'
+    : targetBlocked(attempt?.target.id ?? targetId, live) ? targetBlocked(attempt?.target.id ?? targetId, live)
     : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
     : undefined;
   const collect = async () => {
@@ -133,7 +137,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     <div className="feedback-footer"><button className={!savedNote && !attempt ? 'destructive' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
       {!savedNote && !attempt && <Menu items={[{ label: 'Copy as prompt', onSelect: () => void copyPrompt(), why: collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : undefined, title: 'Copy this request as a prompt for Claude Code, Codex, or another agent' }]} />}
       {onCollect && !attempt && <button className={savedNote ? 'primary' : ''} disabled={sending || collecting || collectionBusy} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined} onClick={() => void collect()}>{collecting ? 'Saving…' : savedNote ? 'Save note' : 'Save as note'}</button>}
-      {!savedNote && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || !target?.connected || sending || !!attempt?.checking || collecting || !!ack || (!attempt && stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : ack ? 'Sent' : attempt ? 'Retry delivery' : 'Send to Pi'}</button>}
+      {!savedNote && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || sending || !!attempt?.checking || collecting || !!ack || (!attempt && stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : ack ? 'Sent' : attempt ? 'Retry delivery' : 'Send to Pi'}</button>}
     </div>
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {ack && <div className="feedback-status" role="status">{ack.status === 'settled'

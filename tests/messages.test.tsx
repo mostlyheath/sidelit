@@ -16,6 +16,13 @@ async function mount(element: React.ReactElement) {
 const queued = (...items: Parameters<typeof explainError>[]) => items.map(([raw], id): Queued => ({ ...explainError(raw, 'do it'), id }));
 
 describe('mapping a failure to a sentence', () => {
+  it('classifies on the system\'s message, not on a path that names a cause', () => {
+    const missing = explainError('/work/Permission Denied/a.md: No such file or directory (os error 2)', 'open it');
+    expect(missing.text).toBe('That file or folder could not be found.');
+    expect(missing.details).toContain('/work/Permission Denied/a.md');
+    expect(explainError('/work/No such file/a.md: Permission denied (os error 13)').text).toMatch(/not allowed/);
+    expect(explainError('/work/read-only file system/a.md: kaboom').text).toBe('Something went wrong.');
+  });
   it('words a known failure and keeps the system text under Details', () => {
     const message = explainError('Error: failed to create "/x/a.md": Permission denied (os error 13)', 'save the copy');
     expect(message.tone).toBe('error');

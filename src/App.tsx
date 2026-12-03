@@ -29,7 +29,7 @@ import {
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
-import { Documents, dirty, type Document } from "./documents";
+import { Documents, dirty, comparisonStale, type Document } from "./documents";
 import { saveState } from "./save-state";
 import Btn, { isOff } from "./Btn";
 import ConflictBar from "./ConflictBar";
@@ -434,7 +434,15 @@ export default function App() {
   const doc = docs.find((d) => d.path === active);
   const reason = doc?.reason;
   const mode = doc?.mode;
-  const comparison = compare?.path === active ? compare : null;
+  // A conflict comparison needs the disk version a refused save or a refresh found. When the disk is
+  // back at the version the draft started from there is none, so the comparison closes.
+  const staleCompare = !!compare && compare.path === active && !!doc && comparisonStale(compare.kind, doc);
+  const comparison = compare?.path === active && !staleCompare ? compare : null;
+  useEffect(() => {
+    if (!staleCompare) return;
+    setCompare(null);
+    say("The file on disk matches the version your draft started from.", "Your draft is unchanged.");
+  }, [staleCompare, say]);
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
   const changeSet = useMemo(() => reviewBase ? computeChanges(reviewBase.text, doc!.text, doc!.format) : undefined, [reviewBase?.text, doc?.text, doc?.format]);
@@ -570,7 +578,7 @@ export default function App() {
   const stepChange = (delta: number) => {
     const count = changeSet?.changes.length;
     if (!count || !doc) return;
-    const next = stepIndex(changeNav.index, delta, count);
+    const next = stepIndex(changeNav.index, delta, count, 1);
     if (next === undefined) return;
     // An HTML page has no marks to step through, so changes are shown in its source.
     if (doc.format === "html" && doc.mode === "rendered") documents.setMode(doc.path, "source");
@@ -1007,6 +1015,7 @@ export default function App() {
   // Source has Monaco's own Find; a preview's frame handles its own keys.
   const openFind = () => {
     const picked = selection?.type === "text" && selection.text.length <= 200 && !selection.text.includes("\n") ? selection.text.trim() : "";
+    setBarSelected("find");
     setFind(old => ({ ...old, open: true, query: picked || old.query, index: 0, nonce: old.nonce + 1, focus: old.focus + 1 }));
   };
   const toggleMode = () => {
@@ -1313,11 +1322,13 @@ export default function App() {
             onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
             onDismissAll={() => setMessages([])} />
           {doc ? <>
-            {doc.pending && !serverUrl && documentKind(doc) ? (
+            {doc.pending && !serverUrl && documentKind(doc) ? (<>
               <ConflictBar kind={documentKind(doc)!} error={doc.pending.error} comparing={!!comparison} canCompare={!!doc.pending.snapshot}
                 onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
                 onReload={() => void reload()} onCopy={() => void copy(true)} />
-            ) : barKind && barParts ? (
+              {/* The conflict leads, but a walkthrough's Done and Find's field stay reachable beneath it. */}
+              {barKind && barParts && <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />}
+            </>) : barKind && barParts ? (
               <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
             ) : !serverUrl ? <EmptyBar name={name(doc.path)} /> : null}
           </> : walk && <DocumentBar active={["walk"]} selected="walk" onSelect={() => {}} step={walkParts!.step} body={walkParts!.body} actions={walkParts!.actions} />}
@@ -1328,7 +1339,7 @@ export default function App() {
                   <div className="comparison-help">
                     <span>{comparison.kind === "conflict" ? "Edit your draft or use a change arrow to take disk text. Save Merged checks the disk again before writing." : `${scope ? "The version when you sent this request" : doc.reviewFrom === "commit" ? doc.reviewLabel ?? "The last commit" : "The version you last reviewed"} and your current text. Both panes are read only.`}</span>
                     {comparison.kind === "conflict" && doc.pending?.snapshot && doc.pending.snapshot.hash !== comparison.disk.hash && <button onClick={() => setCompare({ ...comparison, disk: doc.pending!.snapshot! })}>Refresh disk pane</button>}
-                    {(!doc.pending || comparison.kind === "review") && <button onClick={() => setCompare(null)}>Back to draft</button>}
+                    {(comparison.kind === "review" || !documentKind(doc)) && <button onClick={() => setCompare(null)}>Back to draft</button>}
                   </div>
                   <div className="compare-labels">
                     <span>{comparison.kind === "review" ? (scope ? "When the request was sent" : doc.reviewFrom === "commit" ? doc.reviewLabel ?? "Last commit" : "Last reviewed version") : doc.pending?.error ? "Last available disk version" : "Reviewed disk version"} · read only</span>

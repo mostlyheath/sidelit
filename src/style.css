@@ -1510,8 +1510,12 @@ textarea {
 /* The status bar carries notes about the page and the update notice, each with its action. */
 .statusbar .status-path { flex: 0 100 auto; min-width: 0; }
 .statusbar .status-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.statusbar .status-notices { flex: 1 1 0; min-width: 40px; display: flex; align-items: center; gap: var(--space-3); overflow: hidden; }
+/* The notice's buttons are never clipped or wrapped. When they and the document's state do not fit
+   in one row the bar takes a second, rather than hiding a control that is still in the Tab order. */
+.statusbar { height: auto; min-height: var(--status-height); flex-wrap: wrap; row-gap: 0; }
+.statusbar .status-notices { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); }
 .statusbar .status-notice { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text); }
+.statusbar .status-notice button { flex: none; white-space: nowrap; }
 .statusbar .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Find matches are outlined, the current one filled. */
 .rich-editor .sidelit-find { outline: 1.5px solid var(--text); outline-offset: 0; border-radius: 2px; }

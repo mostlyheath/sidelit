@@ -54,8 +54,14 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     heading.current?.focus();
     return () => { if (previous?.isConnected) previous.focus?.(); };
   }, [open]);
-  // A new list of notes starts without a choice; a refresh of the same list keeps the person's.
-  useEffect(() => { chosenByPerson.current = false; setTargetId(''); setTargets([]); }, [open, project]);
+  // A destination the person chose stays for its project, across closing and reopening Notes and across
+  // refreshes. Only a project they have not chosen for starts without one.
+  const choices = useRef(new Map<string, string>());
+  useEffect(() => {
+    const kept = choices.current.get(project ?? '');
+    chosenByPerson.current = kept !== undefined;
+    setTargetId(kept ?? ''); setTargets([]);
+  }, [project]);
   useEffect(() => {
     if (!open) return;
     let alive = true;
@@ -75,11 +81,12 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     : busy ? 'Wait for the current step to finish'
     : attempt?.ack ? 'This batch was delivered'
     : !prepared.message ? (prepared.error || 'Select at least one note first')
+    : loading ? 'Looking for sessions'
     : targetBlocked(attempt?.target ?? targetId, target) ? targetBlocked(attempt?.target ?? targetId, target)
     : stale && !acknowledged ? 'Tick Send the captured versions first'
     : undefined;
   const send = () => {
-    if (!prepared.message || !target?.connected || busy || (stale && !acknowledged)) return;
+    if (!prepared.message || !target?.connected || loading || busy || (stale && !acknowledged)) return;
     void store.send(attempt?.target ?? targetId, prepared.message, () => acknowledged || !chosen.some(isStale)).catch(() => {});
   };
   const copyPrompt = async () => {
@@ -135,7 +142,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
+      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {attempt && !target && <option value={attempt.target}>{attempt.target} · disconnected</option>}
         {!attempt && targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
@@ -149,7 +156,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
           ...(onExport ? [{ label: 'Export', onSelect: () => onExport(chosen.length ? chosen : record.notes), why: !ready ? 'Notes are still loading' : !record.notes.length ? 'There are no notes to export' : undefined, title: chosen.length ? 'Save a Markdown copy of the selected notes as a new file' : 'Save a Markdown copy of all notes as a new file' }] : []),
           { label: 'Delete all', destructive: true, onSelect: () => void clear().catch(() => {}), why: busy ? 'Wait for the current step to finish' : ready && !record.notes.length ? 'There are no notes to delete' : undefined, title: 'Delete every saved note and its delivery record, after confirming' },
         ]} />
-        <button className="primary" disabled={!ready || busy || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged)} title={sendBlocked} onClick={send}>{busy ? 'Working…' : attempt?.ack ? 'Sent' : attempt ? 'Retry batch' : 'Send selected to Pi'}</button>
+        <button className="primary" disabled={!ready || busy || loading || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged)} title={sendBlocked} onClick={send}>{busy ? 'Working…' : attempt?.ack ? 'Sent' : attempt ? 'Retry batch' : 'Send selected to Pi'}</button>
       </div>
       {attempt && <div className="feedback-status" role="status">{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? 'Pi finished its turn, which does not mean every note succeeded. Answers are in Pi.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'} Answers appear in Pi.
         {!attempt.ack && <button disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.checkStatus().catch(() => {})}>Check receipt</button>}

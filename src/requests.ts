@@ -75,6 +75,8 @@ export class Requests {
     if (request && request.ack?.status === 'settled' && !request.seen) this.update(id, { seen: true });
   }
   async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage) {
+    // Refused before anything is recorded or frozen. A retry is checked against the session as it is now.
+    if (!target.connected) throw new Problem('That Pi session is not connected.', 'Refresh the list and choose a connected session.');
     let request = this.state.find(item => item.context.id === context.id);
     if (request?.sending || request?.checking || request?.ack) return;
     if (!request) {

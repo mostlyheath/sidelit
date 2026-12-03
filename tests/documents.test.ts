@@ -2,9 +2,10 @@ import readme from "../README.md?raw";
 import userGuide from "../docs/user-guide.md?raw";
 import product from "../PRODUCT.md?raw";
 import { describe, expect, it, vi } from "vitest";
-import { Documents, dirty, type Transport } from "../src/documents";
+import { Documents, dirty, comparisonStale, type Transport } from "../src/documents";
 import { sourceReason, lineEndings, frontmatter, replaceBody } from "../src/fidelity";
 import * as fidelity from "../src/fidelity";
+import { documentKind } from "../src/marks";
 import type { Snapshot, SaveResult } from "../src/api";
 const snap = (text: string): Snapshot => ({ text, hash: text });
 function setup(text = "# Original\r\n") {
@@ -84,6 +85,38 @@ describe("canonical buffers", () => {
     expect(store.get("/a.md")!.pending).toBeUndefined();
     expect(store.get("/a.md")!.text).toBe("draft");
     expect(await store.save("/a.md")).toBe(true);
+  });
+  it("leaves no half-open comparison when the disk returns to the baseline and then cannot be read", async () => {
+    let failing = false;
+    let disk = snap("A");
+    const store = new Documents({
+      read: async () => { if (failing) throw new Error("gone"); return disk; },
+      save: async (_p, expected, text) => expected === disk.hash
+        ? { kind: "saved", snapshot: (disk = snap(text)) } : { kind: "conflict", snapshot: disk, error: null },
+    });
+    store.open({ path: "/a.md", parent: "/", snapshot: disk });
+    store.edit("/a.md", "draft");
+    disk = snap("B");
+    await store.refresh("/a.md");
+    const shown = store.get("/a.md")!.pending!.snapshot!; // Compare opens on B
+    expect(shown.text).toBe("B");
+    disk = snap("C");
+    await store.refresh("/a.md");
+    expect(store.get("/a.md")!.pending!.snapshot!.text).toBe("C");
+    disk = snap("A");
+    await store.refresh("/a.md");
+    const back = store.get("/a.md")!;
+    expect(back.pending).toBeUndefined();
+    expect(comparisonStale("conflict", back)).toBe(true);
+    expect(comparisonStale("review", back)).toBe(false);
+    expect(back.text).toBe("draft");
+    failing = true;
+    await store.refresh("/a.md");
+    const gone = store.get("/a.md")!;
+    expect(gone.pending).toEqual({ snapshot: null, error: "Error: gone", conflict: undefined });
+    expect(comparisonStale("conflict", gone)).toBe(false);
+    expect(documentKind(gone)).toBe("unavailable");
+    expect(gone.text).toBe("draft");
   });
   it("detects disk changes before watcher delivery", async () => {
     const { store, disk } = setup();

@@ -8,6 +8,9 @@ import { buttonMark } from '../src/requests';
 describe('a shortcut does only what its button does', () => {
   it('steps nowhere when there is no other match or change, and wraps otherwise', () => {
     expect(stepIndex(0, 1, 1)).toBeUndefined();
+    expect(stepIndex(0, 1, 1, 1)).toBe(0);
+    expect(stepIndex(0, -1, 1, 1)).toBe(0);
+    expect(stepIndex(0, 1, 0, 1)).toBeUndefined();
     expect(stepIndex(0, -1, 1)).toBeUndefined();
     expect(stepIndex(0, 1, 0)).toBeUndefined();
     expect(stepIndex(0, -1, 3)).toBe(2);
