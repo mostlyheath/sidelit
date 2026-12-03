@@ -1,0 +1,72 @@
+# Menus and keys
+
+[Guide](user-guide.md) · [Overview](../README.md)
+
+Every action is in a menu. This table is checked against the code by the test suite.
+
+Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+
+| Action | Menu | Key |
+| --- | --- | --- |
+| Check for Updates… | Sidelit | None |
+| Quit Sidelit | Sidelit | Cmd/Ctrl+Q |
+| New File… | File | Cmd/Ctrl+N |
+| Open File… | File | Cmd/Ctrl+O |
+| Open Folder… | File | Cmd/Ctrl+Shift+O |
+| Quick Open… | File | Cmd/Ctrl+P |
+| Save | File | Cmd/Ctrl+S |
+| Save As… | File | Cmd/Ctrl+Shift+S |
+| Close Tab | File | Cmd/Ctrl+W |
+| Session & Recovery… | File | None |
+| Undo | Edit | Cmd/Ctrl+Z |
+| Redo | Edit | Cmd/Ctrl+Shift+Z |
+| Command Palette… | View | Cmd/Ctrl+K |
+| Show Sidebar | View | Cmd/Ctrl+Shift+E |
+| Read | View | Cmd/Ctrl+1 |
+| Edit | View | Cmd/Ctrl+2 |
+| Source | View | Cmd/Ctrl+3 |
+| Switch Between Read and Source | View | Cmd/Ctrl+Backslash |
+| Find in Document… | View | Cmd/Ctrl+F |
+| Find Next | View | Cmd/Ctrl+G |
+| Find Previous | View | Cmd/Ctrl+Shift+G |
+| System | View → Theme | None |
+| Stillwater Deep | View → Theme | None |
+| Stillwater Light | View → Theme | None |
+| Stillwater | View → Theme | None |
+| Fold Dark | View → Theme | None |
+| Fold Light | View → Theme | None |
+| Increase | View → Text Size | Cmd/Ctrl+Plus |
+| Decrease | View → Text Size | Cmd/Ctrl+Minus |
+| Reset to 16px | View → Text Size | Cmd/Ctrl+0 |
+| IBM Plex Sans | View → Interface Font | None |
+| System | View → Interface Font | None |
+| Full Width | View | None |
+| Refresh Preview | View | Cmd/Ctrl+Shift+R |
+| Status Bar | View → Show | None |
+| Request Details | View → Show | None |
+| Toolbar: Open File | View → Show | None |
+| Toolbar: Dev Server | View → Show | None |
+| Toolbar: Inspect | View → Show | None |
+| Toolbar: Notes | View → Show | None |
+| Search in Files… | Tools | Cmd/Ctrl+Shift+F |
+| Compare with Commit… | Tools | None |
+| Check Links… | Tools | None |
+| Inspect Element | Tools | Cmd/Ctrl+Shift+I |
+| Request… | Tools | Cmd/Ctrl+Shift+A |
+| Notes | Tools | None |
+| Dev Server… | Tools | None |
+| Next Change | Tools | F8 or Cmd+Ctrl+Down |
+| Previous Change | Tools | Shift+F8 or Cmd+Ctrl+Up |
+| Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Right |
+| Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Left |
+| Keyboard Shortcuts | Help | None |
+| Send the request | In a request | Cmd/Ctrl+Enter |
+| Choose the Pi session | In a request | Cmd/Ctrl+Shift+T |
+| Dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |
+| Close the focused tab (Backspace too) | On a tab | Delete |
+| Bold | In rendered text | Cmd/Ctrl+B |
+| Italic | In rendered text | Cmd/Ctrl+I |
+| Find in Source | In Source | Cmd/Ctrl+F |
+| Replace in Source | In Source | Cmd/Ctrl+Alt+F |
+
+One sidebar workspace is active at a time. Opening the first file uses its parent folder. Files outside that root become standalone tabs. Explicit Open Folder replaces only the sidebar root, not the open drafts.

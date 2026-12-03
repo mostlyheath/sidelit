@@ -1,0 +1,26 @@
+# Limits and Mermaid
+
+[Guide](user-guide.md) · [Overview](../README.md)
+
+Sizes, counts, and things Sidelit does not do.
+
+## Mermaid diagrams
+
+Fenced `mermaid` blocks draw offline with [Pele](https://github.com/obsidianmd/pele) inside the rich editor and in MDX previews, and their source stays unchanged. In the rich editor, Pele runs in the app's main window with links and images off, and its output is sanitized.
+
+- Use the block's toggle to switch between the diagram and its code. A failed diagram shows an error, and the surrounding prose stays visible.
+- Diagrams follow the theme. Links, external images, custom icons, and math renderers are not enabled.
+- Each diagram is limited to 20,000 source characters, 500 flowchart edges, and 1,000,000 SVG characters. These bounds are not a CPU time limit, so an extremely complex diagram can stall the whole window. MDX previews also render at most 32 diagrams per page.
+- Pele uses its own layout; it does not promise the same appearance as Mermaid.js.
+
+Try [samples/Diagrams.md](../samples/Diagrams.md).
+
+## Known limits
+
+- Undo/Redo use the current editor's own history, including rendered code blocks and the editable Compare pane. The native Edit menu and keyboard shortcuts use the same route. Search fields keep their own text history; read-only comparison panes cannot undo the draft. History is editor-local: rich history resets on tab/mode remount, and a disk reload clears either editor's history. Monaco retains its model history until a rich edit or disk reload resets it. There is no cross-mode undo contract or recovered undo history.
+- Files and local images are limited to 16 MiB. Large documents use Source. Quick Open is limited to 200 matches, 50,000 entries, depth 64, and a two-second traversal budget. Hard links are not deduplicated. Atomic replacement preserves basic permissions, not all extended metadata or hard-link relationships.
+- Standalone MDX supports local components and expressions, but not imports, JSX supplied by an external application, dynamic asset expressions, framework routing, or module loading. Use a development server for these. Static HTML module imports, remote assets, fetch, and nested frames are intentionally restricted; use a server for ordinary application development.
+- WebKit can redact HTML runtime error details in an opaque-origin frame. Sidelit reports that a page script failed; use the project development server for fuller debugging. MDX compilation errors retain the compiler's explanation.
+- Development-server inspection requires a small page-side bridge; Sidelit does not inject JavaScript into arbitrary remote applications. The bridge is intentionally limited to selection/element context, shortcuts and bounded scroll restoration, and does not expose native commands. Remote page scripts and dependencies remain the responsibility of the development server.
+- Markdown's existing raster-only image policy is unchanged. Static HTML/MDX support SVG as inert image data, not embedded SVG documents with privileges. Remote static-preview assets are blocked. Workspace restoration requires recovery to be enabled. Windows bridge support is not implemented (Unix sockets/permissions).
+- macOS signing/notarization, Linux packaging, screen-reader use, narrow-window layouts, and native dialog edge cases need more coverage.

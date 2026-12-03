@@ -109,8 +109,8 @@ describe('keys', () => {
     const sent = /\[((?:'[a-z]', ?)*'[a-z]')\]\.includes\(event\.key\.toLowerCase\(\)\)/.exec(bridge)!;
     expect(sent[1].replace(/['\s]/g, '').split(',').sort()).toEqual(Object.keys(FRAME_KEYS).sort());
   });
-  it('writes every keyed action into the user guide with its key, and every menu item by its label', () => {
-    const guide = readFileSync('docs/user-guide.md', 'utf8');
+  it('writes every keyed action into the shortcuts page with its key, and every menu item by its label', () => {
+    const guide = readFileSync('docs/shortcuts.md', 'utf8');
     for (const command of HANDLED.concat(COMMANDS.filter(c => !c.menu))) {
       for (const key of command.keys) expect(guide, `${command.id}: ${words(key)}`).toContain(words(key));
     }

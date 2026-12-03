@@ -9,7 +9,7 @@ import { PreviewCodeBlock } from '../src/preview-mermaid';
 import { compileStandaloneMdx } from '../src/mdx';
 import { renderMermaidBlock } from '../src/mermaid-block';
 import { mermaidOptions } from '../src/mermaid-options';
-import readme from '../README.md?raw';
+import guide from '../docs/user-guide.md?raw';
 
 async function content(source: string) {
   const code = await compileStandaloneMdx(source);
@@ -17,8 +17,8 @@ async function content(source: string) {
 }
 
 describe('Mermaid preview', () => {
-  it('renders the README review workflow within the shipped limits', () => {
-    const diagrams = [...readme.matchAll(/^```mermaid\r?\n([\s\S]*?)^```/gm)];
+  it('renders the user guide review workflow within the shipped limits', () => {
+    const diagrams = [...guide.matchAll(/^```mermaid\r?\n([\s\S]*?)^```/gm)];
     expect(diagrams).toHaveLength(1);
     const result = render(diagrams[0][1], mermaidOptions);
     expect(result.type).toBe('sequence');

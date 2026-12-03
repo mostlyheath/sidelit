@@ -529,11 +529,12 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - Built: Previous and Next are the up and down arrows (named Previous change, Next match, and so on). The Changes bar keeps `Revert this` and `Mark reviewed`, with `Compare` and `All unreviewed` under `More` at every width. A walkthrough's place and note share one line. The preview bar has a `Details` button, Refresh, and the trust and bridge ticks; Details holds the size fields, a server page's address, and what trusting a page allows. The Source strip (Monaco's overview ruler) is off until changes are marked. A conflict is a labelled region with its text a status; the footer is a labelled region.
 - Left as it was: the empty-bar rule of step 6 is gone with the bar's kept height; the conflict comparison's help line stays at the top of its view; in the MDX split at 900px and below the preview sits under the source, so it moves when a bar shortens the pane.
 
-### 21. Words — not started
+### 21. Words — landed
 
 - The README is one screen in a plain voice, with a current picture after step 22.
 - The user guide keeps the tasks a person does. Reference material (every shortcut, limits, security, recovery) moves to its own pages.
-- `tests/shortcuts.test.tsx` still holds the guide's key table to the code.
+- Done: the README is 150 words and the guide follows the tasks in the order a person meets them. Reference moved to `docs/install.md`, `requests.md`, `interface.md`, `reviewing.md`, `shortcuts.md`, `safety.md`, and `limits.md`. The README picture is unchanged until step 22.
+- `tests/menu-table.test.ts` holds the key table, now in `docs/shortcuts.md`, to the code. The README's Mermaid diagram test reads the guide, where the diagram now is.
 
 ### 22. Inspect — not started
 

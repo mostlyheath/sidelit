@@ -1,0 +1,46 @@
+# Review, find, and math in detail
+
+[Guide](user-guide.md) · [Overview](../README.md)
+
+How changed passages are marked, how to find your way around a workspace, and how math is drawn.
+
+## Reviewing changes
+
+When a file changes on disk, such as after Pi edits it, a bar below the document counts the passages changed since you last reviewed it.
+
+- In the rich editor, changed blocks get a bar in the margin, changed words are highlighted, and removed passages appear struck through. Source and MDX mark whole lines. An HTML page has no marks, so **Next** switches it to Source.
+- The up and down arrows (**Previous change** and **Next change**; ⇧F8 and F8, or ⌃⌘↑ and ⌃⌘↓ on a keyboard without function keys) step through the changes.
+- **Revert this** puts one passage back in your draft and **Undo revert** takes that back. Nothing is written until you save.
+- **More** holds **Compare**, which shows both versions side by side, and **All unreviewed** when it applies. **Mark reviewed** clears the marks; it does not change the file.
+- Your own saved edits stay marked too, until you mark them reviewed.
+- Marks are saved on this computer, so they come back when you reopen the document, even after a restart. That keeps a private copy of the version you last reviewed until you choose **Mark reviewed**. Files over 2 MiB are not saved, and saved marks expire after 90 days or once 200 documents have them. A comparison started from **Changed** is not saved.
+- **Tools → Compare with Commit…** marks what changed since any branch, tag, or commit, such as `main`, `v0.8.0`, or `HEAD~3`. It reads Git directly and never runs Git programs or writes anything. If the document already has marks, choose **Mark reviewed** first; a comparison never replaces marks you have not reviewed. Like a comparison from **Changed**, it is not saved.
+- Rewritten syntax that reads the same is not marked: `-` and `*` bullets, `_` and `*` emphasis, heading styles, table padding, fence characters, and reference links turned into inline links. So Pi changing only those shows no bar, and neither does a first rich edit's rewriting. Git and **Compare** still see the bytes. Files over about 2 MiB, MDX, and HTML compare by line.
+
+## Finding your way around
+
+The sidebar has three views, and a Requests tab once you have sent a request in this session:
+
+- **Files** is the folder tree. If the folder is in a Git repository, documents show `M` for changed or `A` for new since the last commit, and folders holding changes get a dot.
+- **Outline** lists the current document's headings. Choose one to go there.
+- **Changed** lists documents changed since the last commit. Opening one from here marks what differs from that commit. Deleted documents are not listed.
+
+Links open other documents in tabs and follow heading anchors, so `other.md#setup` and `#setup` both work, using GitHub's anchor rules.
+
+**Tools → Check Links…** lists local links in the current document that point at a missing file or a missing heading, including unsaved changes. Choose one to go to it. Web and email links are not opened or checked, and links outside the folders Sidelit may read are reported as not checked rather than looked up.
+
+**Tools → Search in Files…** (`Cmd/Ctrl+Shift+F`, or **Contents** in Quick Open) finds text inside the workspace's Markdown, HTML, and MDX files, ignoring case. Choose a result to open the document at that text. It shows up to 200 matching lines, 20 per file, skips files over 2 MiB and folders like `node_modules`, and says when results are limited.
+
+An agent or script can point you at a passage with `sidelit --find "some text" path/to/file.md`. It opens the file and marks the first match, ignoring case if there is no exact match. A match must sit within one paragraph or block. If nothing matches, Sidelit says so.
+
+Adding `--note`, or several `--find`s, starts a walkthrough: the bar below the document shows each stop's note, with the arrows (**Previous stop**, **Next stop**; ⇧F9 and F9, or ⌃⌘← and ⌃⌘→ on a keyboard without function keys), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
+
+⌘F opens Find in the rich editor. It ignores case and finds text across bold and italics. Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, and Esc closes it. Selected text fills the field. It also searches code blocks, which it outlines. Find does not see drawn math or raw HTML, and it stops counting at 1,000. Source has its own ⌘F. An HTML preview has no Find, so use Source.
+
+A failure is shown as a plain sentence and what to do next, with the system's own text under **Details**. Something that is not a failure, such as a missed `--find` or a copy saved while your draft was kept, appears as a quiet notice, not an error. Messages float above the status bar; when several wait, the bar says how many, steps through them with **Previous** and **Next**, and has **Dismiss** and **Dismiss all**.
+
+Changes, a walkthrough, and Find share one bar below the document, with one pair of up and down arrows (named Previous change, Next match, and so on, for a screen reader). Bars that arrive and go (these, a conflict, and the status bar) sit at the bottom edge of the pane, so the top of the document does not move when one appears; the pane gets shorter from the bottom, and Find and walkthroughs scroll their match clear of the bars. The preview bar of an HTML, MDX, or server page stays at the top; its **Details** button opens width and height, and for HTML what trusting a page allows. When more than one is active, a switch at the left of the bar says which one the buttons step; F8 and F9 still step Changes and the walkthrough, and ⌘G and Enter in the field still step Find, and each selects what it stepped. The arrows are off when there is no other change, stop, or match. When a file differs from your draft, a conflict bar sits above the others with **Compare** (the main action), **Reload from Disk**, and **Save Copy**; it reads Conflict, Changed on disk, or File unavailable, the same as the mark. The update notice, the frontmatter note, and the reason a page is held in Source appear in the status bar at the bottom.
+
+## Math
+
+While reading Markdown, `$E=mc^2$`, `$$x+y$$`, and paragraphs that are only `$$ … $$` are drawn as math. Edit shows the source again, and the file never changes. Money and shell variables such as `$5` and `$HOME` stay text, because an opening `$` cannot be followed by a space or digit and a closing `$` cannot be preceded by a space or followed by a letter or digit. Math is drawn from the Markdown source, so `\{`, `\\`, and `\,` work, and `\$x\$` stays text. Text like `$HOME$` still looks like math and is drawn as it. Markdown formatting inside math, such as `$a*b*c$`, is read as emphasis first, so that math stays text.

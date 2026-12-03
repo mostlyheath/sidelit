@@ -1,5 +1,10 @@
 # Verification
 
+## Design rebuild, step 21: words (unreleased)
+
+- Documentation only. The README is a one-screen summary. The guide follows tasks. Moved whole to new pages: the key table to `docs/shortcuts.md`; install, command line, and agent skill to `docs/install.md`; request, Notes, Pi, and dev-server rules to `docs/requests.md`; toolbar, tabs, and View settings to `docs/interface.md`; review, find, and math to `docs/reviewing.md`; document safety, recovery, and boundaries to `docs/safety.md`; Mermaid and known limits to `docs/limits.md`.
+- `tests/menu-table.test.ts` reads `docs/shortcuts.md`; `tests/mermaid.test.tsx` reads the guide's diagram.
+
 ## Design rebuild, step 20: bars (unreleased)
 
 - Code landed, not looked at on a Mac. Checked: `pnpm check` and `pnpm test` (555 pass); new logic is `src/bars.ts`, tested in `tests/bars.test.ts`.

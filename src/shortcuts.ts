@@ -1,5 +1,5 @@
 // Every action that has a menu item or a key, in one table. The key handler in App.tsx, the native menu's
-// accelerators (src-tauri/src/menu.rs), the Help dialog, and docs/user-guide.md are all read from or checked
+// accelerators (src-tauri/src/menu.rs), the Help dialog, and docs/shortcuts.md are all read from or checked
 // against it by tests/shortcuts.test.tsx, so they cannot drift.
 import { SWITCHES, switchId } from "./shown";
 import { INTERFACE_FONTS, INTERFACE_FONT_NAMES, THEMES, THEME_NAMES } from "./appearance";
