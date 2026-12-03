@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -36,6 +37,7 @@ import { Documents, dirty, comparisonStale, returnedToBaseline, type Document } 
 import { saveState } from "./save-state";
 import Btn from "./Btn";
 import ConflictBar from "./ConflictBar";
+import { barStack } from "./bars";
 import DocumentBar, { pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
 import { EditEntry, closesComparison, readApplies, shownChoice } from "./mode-switch";
 import { stepIndex } from "./stepping";
@@ -1176,6 +1178,36 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: doc?.notice ?? "", update: !!updateNotice,
     notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"),
   }, shown);
+  // The bars that arrive and go sit below the document, so nothing above them moves.
+  const conflictShown = !!(doc && doc.pending && !serverUrl && documentKind(doc));
+  const stack = barStack({ conflict: conflictShown, document: !!(barKind && barParts), footer: status.visible });
+  const conflictBar = conflictShown && doc ? (
+    <ConflictBar kind={documentKind(doc)!} error={doc.pending!.error} comparing={!!comparison} canCompare={!!doc.pending!.snapshot}
+      onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot, opened: doc.disk.hash } : null)}
+      onReload={() => void reload()} onCopy={() => void copy(true)} />
+  ) : null;
+  const documentBar = barKind && barParts
+    ? <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
+    : null;
+  const footerBar = status.visible ? (
+    <footer className="statusbar" role="region" aria-label="Status">
+        {status.path && <span className="status-path" title={serverUrl || doc?.path}>{serverUrl || doc?.path}</span>}
+        <span className="status-notices">
+          {updateNotice && <span className="status-notice" role="status">
+            <span className="status-text" title={updateNotice}>{updateNotice}</span>
+            {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
+            <button onClick={() => setUpdateNotice("")}>Dismiss</button>
+          </span>}
+          {statusNotes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
+        </span>
+        {status.state !== "none" && <span className="status-state" role="status">
+          {status.state === "server" ? 'Development server' : status.state === "mark" && doc
+            ? <Mark kind={documentMarks.get(doc.path)!} word large />
+            : status.state === "notice" ? doc?.notice : "All changes saved"}
+        </span>}
+        {status.encoding && doc && <span className={"status-encoding" + (doc.text.includes("\r\n") ? " is-crlf" : "")}>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
+      </footer>
+  ) : null;
   return (
     <div className="app" inert={locked || !initialized}>
       <header className="toolbar">
@@ -1371,20 +1403,6 @@ export default function App() {
               ))}
             </nav>
           )}
-          <MessageBar messages={messages}
-            onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
-            onDismissAll={() => setMessages([])} />
-          {doc ? <>
-            {doc.pending && !serverUrl && documentKind(doc) ? (<>
-              <ConflictBar kind={documentKind(doc)!} error={doc.pending.error} comparing={!!comparison} canCompare={!!doc.pending.snapshot}
-                onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot, opened: doc.disk.hash } : null)}
-                onReload={() => void reload()} onCopy={() => void copy(true)} />
-              {/* The conflict leads, but a walkthrough's Done and Find's field stay reachable beneath it. */}
-              {barKind && barParts && <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />}
-            </>) : barKind && barParts ? (
-              <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
-            ) : null}
-          </> : walk && <DocumentBar active={["walk"]} selected="walk" onSelect={() => {}} step={walkParts!.step} body={walkParts!.body} actions={walkParts!.actions} />}
           {doc ? (
             <>
               {comparison ? (
@@ -1575,23 +1593,12 @@ export default function App() {
               </div>
             </section>
           )}
-          {status.visible && <footer className="statusbar">
-            {status.path && <span className="status-path" title={serverUrl || doc?.path}>{serverUrl || doc?.path}</span>}
-            <span className="status-notices">
-              {updateNotice && <span className="status-notice" role="status">
-                <span className="status-text" title={updateNotice}>{updateNotice}</span>
-                {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
-                <button onClick={() => setUpdateNotice("")}>Dismiss</button>
-              </span>}
-              {statusNotes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
-            </span>
-            {status.state !== "none" && <span className="status-state" role="status">
-              {status.state === "server" ? 'Development server' : status.state === "mark" && doc
-                ? <Mark kind={documentMarks.get(doc.path)!} word large />
-                : status.state === "notice" ? doc?.notice : "All changes saved"}
-            </span>}
-            {status.encoding && doc && <span className={"status-encoding" + (doc.text.includes("\r\n") ? " is-crlf" : "")}>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
-          </footer>}
+          <div className="messages-anchor">
+          <MessageBar messages={messages}
+            onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
+            onDismissAll={() => setMessages([])} />
+          </div>
+          {stack.map(slot => <Fragment key={slot}>{slot === "conflict" ? conflictBar : slot === "document" ? documentBar : footerBar}</Fragment>)}
         </main>
         {/* Where the composer and Notes sit. A column beside the document when there is room; otherwise
             the slot has no box and they float over it. They are always rendered here, so crossing the

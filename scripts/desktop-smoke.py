@@ -85,11 +85,17 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
 
     def click(text):
         # A clean document has no Save button: Cmd-S is the no-op save these checks rely on.
-        found = js('const scope=document.querySelector("dialog[open]")||document;const names=arguments[0]==="Save"?["Save","Save Merged"]:[arguments[0]];const b=[...scope.querySelectorAll("button")].find(b=>names.includes(b.textContent.trim())); if(b){b.click();return true} return false', text)
+        found = js('const scope=document.querySelector("dialog[open]")||document;const names=arguments[0]==="Save"?["Save","Save Merged"]:[arguments[0]];const b=[...scope.querySelectorAll("button")].find(b=>names.includes(b.textContent.trim())||(/^(Next|Previous)$/.test(arguments[0])&&(b.getAttribute("aria-label")||"").startsWith(arguments[0]+" "))); if(b){b.click();return true} return false', text)
         if not found and text == 'Save' and not js('return !!document.querySelector("dialog[open]")'):
             js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",metaKey:true,bubbles:true,cancelable:true}))')
             found = True
         assert found, text
+
+    def click_in_more(text):
+        # Changes bar: Compare and the rarer actions are in its More menu.
+        js('document.querySelector(".changes-bar .menu-trigger").click()')
+        wait(lambda: js('return !!document.querySelector(".menu-popup")'), 'More menu')
+        js('[...document.querySelectorAll(".menu-popup [role=menuitem]")].find(b=>b.textContent.trim()===arguments[0]).click()', text)
 
     def body():
         return js('return document.body.innerText').replace('\u00a0', ' ')
@@ -590,7 +596,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         after_agent += b'\nAnother.\n'
         reviewed.write_bytes(after_agent)
         wait(lambda: '4 changes' in body(), 'a later edit adds to what needs review')
-        click('Compare')
+        click_in_more('Compare')
         wait(lambda: 'Last reviewed version' in body(), 'compare with the last reviewed version')
         click('Back to draft')
         click('Source')
@@ -953,8 +959,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: 'First draft.' in merge.read_text() and 'Last disk.' in merge.read_text(), 'merged save')
     wait(lambda: not js('return !!document.querySelector(".conflict")'), 'conflict resolved')
     merge.write_text('# Clean external update\n\nAgent revision.\n')
-    wait(lambda: 'Compare' in body() and js('return !!document.querySelector(".changes-bar")'), 'clean change review')
-    click('Compare')
+    wait(lambda: js('return !!document.querySelector(".changes-bar")'), 'clean change review')
+    click_in_more('Compare')
     wait(lambda: js('return !!document.querySelector(".monaco-diff-editor")'), 'clean comparison')
     assert js(source_editor() + 'return editor.getModifiedEditor().getRawOptions().readOnly')
     review_text = source_text()

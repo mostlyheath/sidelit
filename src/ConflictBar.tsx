@@ -12,8 +12,8 @@ export default function ConflictBar({ kind, error, comparing, canCompare, onComp
   kind: DocumentKind; error: string | null; comparing: boolean; canCompare: boolean;
   onCompare: () => void; onReload: () => void; onCopy: () => void;
 }) {
-  return <section className="doc-bar conflict" role="status" aria-label="The file differs from your draft" data-state={kind}>
-    <div className="doc-bar-body conflict-text">
+  return <section className="doc-bar conflict" aria-label="The file differs from your draft" data-state={kind}>
+    <div className="doc-bar-body conflict-text" role="status">
       <Mark kind={kind} word large />
       <p>{SENTENCE[kind]}</p>
       {error && <details className="conflict-details"><summary>Details</summary><p>{error}</p></details>}

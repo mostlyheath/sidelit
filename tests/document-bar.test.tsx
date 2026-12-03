@@ -27,7 +27,7 @@ describe('the one bar', () => {
   it('has one Previous and one Next, whichever kind it shows', async () => {
     const parts = changesBar({ changes: [change('a'), change('b')], index: 0, source: 'disk', unmapped: false, canUndo: false, onGo: noop, onRevert: noop, onUndo: noop, onCompare: noop, onDone: noop });
     const host = await mount(<DocumentBar active={['changes', 'find']} selected="changes" onSelect={noop} {...parts} />);
-    expect(labels(host).filter(l => l === 'Previous' || l === 'Next')).toEqual(['Previous', 'Next']);
+    expect([...host.querySelectorAll('button')].map(b => b.getAttribute('aria-label')).filter(l => l && /^(Previous|Next) /.test(l))).toEqual(['Previous change', 'Next change']);
     expect(host.querySelectorAll('section').length).toBe(1);
   });
   it('shows a switch only when more than one kind is active, and lets the person change it', async () => {
@@ -54,17 +54,17 @@ describe('the one bar', () => {
     const find = findBar({ query: 'x', count: 2, index: 0, focus: 0, onQuery: noop, onStep: noop, onClose: noop });
     const walk = walkBar({ walk: { index: 1, stops: [{ path: '/a.md', note: 'Look here' }, { path: '/b.md', note: '' }, { path: '/c.md', note: '' }] } as any, onStep: noop, onDone: noop });
     const all = async (parts: any, kind: BarKind) => usable(await mount(<DocumentBar active={[kind]} selected={kind} onSelect={noop} {...parts} />));
-    expect(await all(changes, 'changes')).toEqual(['Previous', 'Next', 'Revert this', 'Compare', 'All unreviewed', 'More', 'Mark reviewed']);
+    expect(await all(changes, 'changes')).toEqual(['↑', '↓', 'Revert this', 'More', 'Mark reviewed']);
     await act(async () => root?.unmount());
-    expect(await all(find, 'find')).toEqual(['Previous', 'Next', 'Close']);
+    expect(await all(find, 'find')).toEqual(['↑', '↓', 'Close']);
     await act(async () => root?.unmount());
-    expect(await all(walk, 'walk')).toEqual(['Previous', 'Next', 'Done']);
+    expect(await all(walk, 'walk')).toEqual(['↑', '↓', 'Done']);
   });
   it('goes to a lone change, and is off only when there is none', async () => {
     const onGo = vi.fn();
     const one = changesBar({ changes: [change('a')], index: 0, source: 'disk', unmapped: false, canUndo: false, onGo, onRevert: noop, onUndo: noop, onCompare: noop, onDone: noop });
     const host = await mount(<DocumentBar active={['changes']} selected="changes" onSelect={noop} {...one} />);
-    expect(usable(host).slice(0, 2)).toEqual(['Previous', 'Next']);
+    expect(usable(host).slice(0, 2)).toEqual(['↑', '↓']);
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Next change"]')!.click());
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Previous change"]')!.click());
     expect(onGo.mock.calls).toEqual([[0], [0]]);

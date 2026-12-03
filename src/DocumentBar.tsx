@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Btn from "./Btn";
 
-// One bar above the document. Changes, a walkthrough and Find share it, with one Previous and one Next
+// One bar below the document, above the footer. Changes, a walkthrough and Find share it, with one Previous and one Next
 // that step whichever the switch at the left names. It is absent when none is active.
 export type BarKind = "changes" | "walk" | "find";
 export const BAR_NAMES: Record<BarKind, string> = { changes: "Changes", walk: "Walkthrough", find: "Find" };
@@ -38,9 +38,9 @@ export default function DocumentBar({ active, selected, onSelect, step, body, ac
       {active.map(kind => <button key={kind} aria-pressed={kind === selected} onClick={() => onSelect(kind)}>{BAR_NAMES[kind]}</button>)}
     </div>}
     <div className="doc-bar-body">{body}</div>
-    <div className="doc-bar-step">
-      <Btn why={step.prevWhy} aria-label={`Previous ${step.noun}`} title={step.prevWhy ?? `Previous ${step.noun} (⇧${step.keys})`} onClick={step.onPrev}>Previous</Btn>
-      <Btn why={step.nextWhy} aria-label={`Next ${step.noun}`} title={step.nextWhy ?? `Next ${step.noun} (${step.keys})`} onClick={step.onNext}>Next</Btn>
+    <div className="doc-bar-step" role="group" aria-label={`Previous and next ${step.noun}`}>
+      <Btn why={step.prevWhy} aria-label={`Previous ${step.noun}`} title={step.prevWhy ?? `Previous ${step.noun} (⇧${step.keys})`} onClick={step.onPrev}><span aria-hidden="true">↑</span></Btn>
+      <Btn why={step.nextWhy} aria-label={`Next ${step.noun}`} title={step.nextWhy ?? `Next ${step.noun} (${step.keys})`} onClick={step.onNext}><span aria-hidden="true">↓</span></Btn>
     </div>
     {actions && <div className="doc-bar-actions">{actions}</div>}
   </section>;

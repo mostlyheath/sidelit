@@ -180,7 +180,7 @@ export default function Source({
       diff.setModel({ original: previous, modified: model });
       editor.current = diff;
     } else {
-      const code = monaco.editor.create(root.current!, { ...options, model });
+      const code = monaco.editor.create(root.current!, { ...options, model, overviewRulerLanes: 0, overviewRulerBorder: false, hideCursorInOverviewRuler: true });
       editor.current = code;
       if (views.has(path)) code.restoreViewState(views.get(path)!);
     }
@@ -231,25 +231,30 @@ export default function Source({
   useEffect(() => {
     const code = editor.current;
     if (!code || !("getValue" in code)) return;
+    // The strip at the right edge shows only while changes are marked.
+    const mark = getComputedStyle(root.current!).getPropertyValue("--muted").trim() || "#888888";
+    code.updateOptions({ overviewRulerLanes: changes?.changes.length ? 3 : 0, overviewRulerBorder: false });
     const collection = code.createDecorationsCollection((changes?.changes ?? []).map((change, index) => ({
       range: new monaco.Range(change.line, 1, Math.max(change.line, change.endLine), 1),
       options: {
+        overviewRuler: { color: mark, position: monaco.editor.OverviewRulerLane.Full },
         isWholeLine: true,
         className: change.kind === "removed" ? undefined : "source-change" + (index === changeNav?.index ? " active" : ""),
         linesDecorationsClassName: change.kind === "removed" ? "source-change-removed" : "source-change-bar" + (index === changeNav?.index ? " active" : ""),
       },
     })));
     return () => collection.clear();
-  }, [changes, changeNav?.index, path]);
+  }, [changes, changeNav?.index, path, theme]);
   useEffect(() => {
     const code = editor.current;
     const change = changes?.changes[changeNav?.index ?? 0];
-    if (code && "getValue" in code && change && changeNav?.nonce) code.revealLineInCenter(change.line);
+    if (code && "getValue" in code && change && changeNav?.nonce) { code.layout(); code.revealLineInCenter(change.line); }
   }, [changeNav?.nonce]);
   useEffect(() => {
     const code = editor.current;
     if (!code || !("getValue" in code) || !claimJump(jump, "source")) return;
     if (jump.heading) {
+      code.layout();
       code.revealLineNearTop(jump.heading.line);
       code.setPosition({ lineNumber: jump.heading.line, column: 1 });
       return;
@@ -258,6 +263,8 @@ export default function Source({
     const match = jump.text && model ? model.findMatches(jump.text.trim(), false, false, false, null, false, 1)[0] : undefined;
     if (!match) { onJumpMissed?.(jump); return; }
     code.setSelection(match.range);
+    // A bar may have just taken room below; measure before centering.
+    code.layout();
     code.revealRangeInCenter(match.range);
   }, [jump?.nonce]);
   useEffect(() => {

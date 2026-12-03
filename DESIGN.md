@@ -301,6 +301,7 @@ Recorded so a step can be built without asking again. Changing one changes only 
 | D10 | How much is on screen | Agreed 2026-12-03: the eight rules under [How much to show](#how-much-to-show), and every change listed in steps 17 to 20 | Steps 16 to 22 |
 | D11 | Who the default is for | Agreed 2026-12-03: a new person in their first minute. What is hidden comes back through named switches, each off by default and remembered, not through one switch for everything | Step 17 |
 | D12 | How far the first pass goes | Agreed 2026-12-03: repeats and diagnostics go, and rare actions leave the surface. Toolbar buttons keep an icon and a word | Steps 18 to 20 |
+| D13 | The top of the document never moves | Agreed 2026-12-03: a bar that arrives and goes (Changes, a walkthrough, Find, a changed-on-disk bar, the footer) sits at the bottom edge of the document pane, in the layout, in one fixed order with the footer last. A bar that lasts as long as its view (the preview bar) stays at the top. A person reading should not have the text jump because something happened elsewhere | Steps 6, 18, 20 |
 
 ## Built today, to be replaced
 
@@ -309,7 +310,6 @@ The app draws these until the named step lands.
 | Part | Today | Replaced by |
 | --- | --- | --- |
 | The whole app, as drawn | Every step above has landed in code and none has been looked at on a Mac | Step 15, which inspects the packaged app and empties this table |
-| The bars above the document | Five bordered buttons in the changes bar; a title and size fields in the preview bar | Step 20 |
 
 ## Build order
 
@@ -519,12 +519,15 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - The sidebar's four tabs (Files, Outline, Changed with a two-digit count, Requests) fit in full on one row at the default width: their padding is 4px and the gap 1px.
 - Left as it was: the footer's `Cancel changes` and `Save note` when a saved note is open, and the notices that guard a fact.
 
-### 20. Bars — not started
+### 20. Bars — code landed, not inspected on a Mac
 
 - **Changes bar:** the summary, the excerpt, two plain arrows, `Revert this`, and `Mark reviewed`. `Compare` is in a `More` menu at every width.
 - **Preview bar:** no title. Width and height are in a details row with what trusting a page allows.
 - **Source:** the strip at the right edge shows only while changes are marked.
 - Help text in the two tool dialogs is one line each.
+- **Where they sit (D13):** Changes, a walkthrough, Find, a conflict, and the footer are at the bottom edge of the pane, in that order with the footer last. Built as `barStack` in `src/bars.ts`, tested in `tests/bars.test.ts`. The pane gets shorter from the bottom, so scroll and the first visible line stay; a match or stop is scrolled in the shorter pane, so it is never behind a bar. The preview bar stays at the top.
+- Built: Previous and Next are the up and down arrows (named Previous change, Next match, and so on). The Changes bar keeps `Revert this` and `Mark reviewed`, with `Compare` and `All unreviewed` under `More` at every width. A walkthrough's place and note share one line. The preview bar has a `Details` button, Refresh, and the trust and bridge ticks; Details holds the size fields, a server page's address, and what trusting a page allows. The Source strip (Monaco's overview ruler) is off until changes are marked. A conflict is a labelled region with its text a status; the footer is a labelled region.
+- Left as it was: the empty-bar rule of step 6 is gone with the bar's kept height; the conflict comparison's help line stays at the top of its view; in the MDX split at 900px and below the preview sits under the source, so it moves when a bar shortens the pane.
 
 ### 21. Words — not started
 

@@ -1,5 +1,13 @@
 # Verification
 
+## Design rebuild, step 20: bars (unreleased)
+
+- Code landed, not looked at on a Mac. Checked: `pnpm check` and `pnpm test` (555 pass); new logic is `src/bars.ts`, tested in `tests/bars.test.ts`.
+- Measured in headless Chromium against the mocked backend (Inter stands in for the system font), Stillwater Deep at 1180 by 790 and 720 by 480, Light at 1180: the rich editor scrolled to 600 stayed at scroll 600 with the first paragraph at 130 (1180) and 122 (720) when Changes arrived, when Find opened, and when a conflict arrived (the conflict arrived on a dirty draft with a walkthrough up). Source: first line 135 at top 110 (1180) and 52 at 136 (720) stayed through Changes arriving; with a conflict it stayed at 1180 and moved two lines at 720 after a keystroke, which is Monaco keeping the cursor in view in a shorter pane. The pane lost its height from the bottom only. Changes, Find, and a walkthrough with a note are each one row (40px) at 720 by 480; a conflict plus a walkthrough are two rows. A Find match and a walkthrough stop were clear of the bar. The MDX preview bar and the top of the frame did not move at 1180; at 720 the split stacks, so the preview moves. Escape from Find leaves focus in the editor. Pictures are in ignored `test-results/taste-review/build/step20/`.
+- Not checked: packaged WKWebView; a screen reader on the regions and arrows; an HTML page (only MDX was looked at); the Details button by keyboard in the real app; the Source strip's look in a real theme.
+- Changed, so these are unverified: `scripts/desktop-smoke.py` and `scripts/companion-smoke.py` open the Changes bar's `More` menu to reach `Compare` and `All unreviewed`. The conflict bar's `Compare` is unchanged.
+- Known, not fixed: this removes the step 18 known gaps of a Changes or changed-on-disk bar moving the text down; `VERIFICATION.md`'s 0.10.0 second-row defect for Changes with Find is gone (one bar shows one kind at a time).
+
 ## Design rebuild, step 19: requests and notes (unreleased)
 
 - Code landed, not looked at on a Mac.

@@ -12,7 +12,7 @@ export function walkBar({ walk, onStep, onDone }: { walk: Walk; onStep: (delta: 
   };
   const body = <div className="walk-stop" role="status">
     <span className="walk-place"><strong>Stop {walk.index + 1} of {walk.stops.length}</strong> · {stop.path.split("/").pop()}</span>
-    {stop.note && <p>{stop.note}</p>}
+    {stop.note && <p title={stop.note}>{stop.note}</p>}
   </div>;
   return { body, actions: <button onClick={onDone}>Done</button>, step };
 }
