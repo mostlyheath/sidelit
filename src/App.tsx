@@ -22,18 +22,12 @@ import { headingForAnchor, headings, type Heading } from "./headings";
 import type { Jump } from "./jump";
 import {
   DEFAULT_FONT_SIZE,
-  MIN_FONT_SIZE,
-  MAX_FONT_SIZE,
   fontSize,
   savedFontSize,
   themePreference,
   interfaceFont,
-  INTERFACE_FONTS,
-  INTERFACE_FONT_NAMES,
   resolvedTheme,
   isLightTheme,
-  THEMES,
-  THEME_NAMES,
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
 import { saveState } from "./save-state";
@@ -62,6 +56,10 @@ import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
 import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 import { useTabStrip } from './tab-strip';
+import { useRoving, tabStep, treeStep } from './roving';
+import { COMMANDS, FRAME_KEYS, commandFor, glyphs, hint } from './shortcuts';
+import { menuState, why as whyOff, type Facts } from './availability';
+import ShortcutsDialog from './ShortcutsDialog';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
 import darkIcon from "../scripts/icon-dark.svg";
@@ -71,6 +69,8 @@ import MessageBar, { ErrorText } from "./MessageView";
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
 const documents = new Documents(api);
+const COMMAND_KEY: Record<string, string> = Object.fromEntries(COMMANDS.filter((c) => c.keys.length).map((c) => [c.id, glyphs(c.keys[0])]));
+const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
 const name = (path: string) => path.split("/").pop() ?? path;
 
 function Icon({
@@ -274,8 +274,11 @@ export default function App() {
   const [active, setActive] = useState("");
   const tabStrip = useRef<HTMLElement>(null);
   useTabStrip(tabStrip, active, docs.length > 0, docs.map(d => d.path).join('\n'));
+  useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', docs.length > 0);
+  const sidebarRef = useRef<HTMLElement>(null);
   const [workspace, setWorkspace] = useState("");
   const [sidebar, setSidebar] = useState(true);
+  useRoving(sidebarRef, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
   const actionsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
@@ -293,7 +296,7 @@ export default function App() {
   const [prompt, setPrompt] = useState<Prompt>();
   const [compare, setCompare] = useState<{ path: string; kind: "conflict" | "review"; disk: Snapshot } | null>(null);
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
-  const [tool, setTool] = useState<"compare" | "links">();
+  const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const initializedRef = useRef(false);
@@ -431,8 +434,6 @@ export default function App() {
   const doc = docs.find((d) => d.path === active);
   const reason = doc?.reason;
   const mode = doc?.mode;
-  const canEdit = doc?.format === "markdown" && !reason;
-  const editReason = doc?.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : reason;
   const comparison = compare?.path === active ? compare : null;
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
@@ -492,11 +493,10 @@ export default function App() {
     feedbackRef.current = { message: null, attempted: false };
     setFeedback(null); setCandidate(null); setReviewEditingId(undefined); dismissFeedback();
   };
+  // A preview frame passes up a letter, with Command and Shift; the table says which action it is.
   const previewShortcut = (key: string) => {
-    if (key === 'i') setInspect(value => !value);
-    if (key === 'f') resumeFeedback();
-    if (key === 'r') { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
-    if (key === 'e') setSidebar(value => !value);
+    const id = Object.hasOwn(FRAME_KEYS, key) ? FRAME_KEYS[key] : undefined;
+    if (id) actionRef.current(id);
   };
   useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
   // A new request starts without a choice; refreshing the list for the same request keeps the person's.
@@ -864,15 +864,41 @@ export default function App() {
       return;
     }
     if (prompt || quick || tool || sessionDialog || locked || !initialized) return;
+    // The menu greys these out, but a key or a late event can still arrive.
+    if (whyOff(action, facts)) return;
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
     if (action === "quick") setQuick("names");
+    if (action === "search") setQuick("contents");
     if (action === "session") setSessionDialog(true);
     if (action === "updates") void checkUpdates(true);
     if (action === "close" && doc) void close(doc);
     if (action === "save") void save();
     if (action === "open" || action === "folder")
       void api.choose(action === "folder").catch(report);
+    if (action === "compare") setTool("compare");
+    if (action === "links") setTool("links");
+    if (action === "shortcuts") setTool("shortcuts");
+    if (action === "server") setServerDialog(true);
+    if (action === "notes") { dismissFeedback(); setReviewOpen(value => !value); }
+    if (action === "request") resumeFeedback();
+    if (action === "inspect") { setFeedbackOpen(false); setReviewOpen(false); setInspect(value => !value); }
+    if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
+    if (action === "sidebar") setSidebar(value => !value);
+    if (action === "mode-read") showRead();
+    if (action === "mode-edit") showEdit();
+    if (action === "mode-source") showSource();
+    if (action === "mode-toggle") toggleMode();
+    if (action === "find") openFind();
+    if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
+    if (action === "change-next" || action === "change-prev") { setBarSelected("changes"); stepChange(action === "change-next" ? 1 : -1); }
+    if (action === "stop-next" || action === "stop-prev") { setBarSelected("walk"); stepThroughWalk(action === "stop-next" ? 1 : -1); }
+    // The same setters as the old Actions menu: nothing here touches an editor or a document.
+    if (action.startsWith("theme-")) setTheme(themePreference(action.slice(6)));
+    if (action.startsWith("font-")) setUiFont(interfaceFont(action.slice(5)));
+    if (action === "size-up") changeSize(1);
+    if (action === "size-down") changeSize(-1);
+    if (action === "size-reset") setSize(DEFAULT_FONT_SIZE);
   };
   useEffect(() => {
     const quitEvent = listen("request-quit", () => void quitRef.current());
@@ -962,6 +988,27 @@ export default function App() {
     }
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
+  const showEdit = () => {
+    if (!doc) return;
+    if (mode === "rendered") setEditing(true);
+    else {
+      editEntry.current.arm(doc.path);
+      documents.setMode(doc.path, "rendered");
+      // The fidelity gate can keep the file in Source; the request ends there.
+      if (documents.get(doc.path)?.mode !== "rendered") editEntry.current.disarm();
+    }
+    if (closesComparison("edit", comparison?.kind)) setCompare(null);
+  };
+  const showSource = () => {
+    if (!doc) return;
+    documents.setMode(doc.path, "source");
+    setCompare(null);
+  };
+  // Source has Monaco's own Find; a preview's frame handles its own keys.
+  const openFind = () => {
+    const picked = selection?.type === "text" && selection.text.length <= 200 && !selection.text.includes("\n") ? selection.text.trim() : "";
+    setFind(old => ({ ...old, open: true, query: picked || old.query, index: 0, nonce: old.nonce + 1, focus: old.focus + 1 }));
+  };
   const toggleMode = () => {
     if (!doc) return;
     if (mode === "source") showRead();
@@ -969,18 +1016,12 @@ export default function App() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "F9" && walk && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !feedbackOpen && !reviewOpen && !locked) {
+      const command = commandFor(e);
+      // Undo and Redo go to the active editor, not to WebKit's undo manager.
+      if (command?.id === "undo" || command?.id === "redo") {
         e.preventDefault();
         e.stopPropagation();
-        setBarSelected("walk");
-        stepThroughWalk(e.shiftKey ? -1 : 1);
-        return;
-      }
-      if (e.key === "F8" && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !feedbackOpen && !reviewOpen && !locked && changesShown) {
-        e.preventDefault();
-        e.stopPropagation();
-        setBarSelected("changes");
-        stepChange(e.shiftKey ? -1 : 1);
+        actionRef.current(command.id);
         return;
       }
       // An open menu takes its own Escape: it closes and gives focus back, and the panel stays.
@@ -989,49 +1030,14 @@ export default function App() {
         if (feedbackOpen || reviewAttachmentId || inspect || selection) { e.preventDefault(); dismissFeedback(); return; }
         if (find.open && findable) { e.preventDefault(); closeFind(); return; }
       }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && ['i', 'f', 'r', 'e'].includes(e.key.toLowerCase()) && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !locked && initialized) {
-        e.preventDefault();
-        previewShortcut(e.key.toLowerCase());
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        e.stopPropagation();
-        actionRef.current(e.shiftKey ? "redo" : "undo");
-        return;
-      }
-      if (!(e.metaKey || e.ctrlKey) || prompt || quick || tool || sessionDialog || serverDialog || feedbackOpen || reviewOpen || locked || !initialized) return;
-      const k = e.key.toLowerCase();
-      // Source has Monaco's own Find; a preview's frame handles its own keys.
-      if (k === "f" && !e.shiftKey && !e.altKey && findable) {
-        e.preventDefault();
-        e.stopPropagation();
-        const picked = selection?.type === "text" && selection.text.length <= 200 && !selection.text.includes("\n") ? selection.text.trim() : "";
-        setFind(old => ({ ...old, open: true, query: picked || old.query, index: 0, nonce: old.nonce + 1, focus: old.focus + 1 }));
-        return;
-      }
-      if (k === "g" && !e.altKey && find.open && findable) {
-        e.preventDefault();
-        setBarSelected("find");
-        stepFind(e.shiftKey ? -1 : 1);
-        return;
-      }
-      if (!e.altKey && ["+", "=", "-", "0"].includes(k)) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (k === "0") setSize(DEFAULT_FONT_SIZE);
-        else changeSize(k === "-" ? -1 : 1);
-        return;
-      }
-      if (["s", "o", "w", "q", "n", "p", "\\"].includes(k)) e.preventDefault();
-      else return;
-      if (k === "n") void newFile();
-      if (k === "p") setQuick("names");
-      if (k === "s") { if (e.shiftKey) void copy(false); else void save(); }
-      if (k === "o") void api.choose(e.shiftKey).catch(report);
-      if (k === "w" && doc) void close(doc);
-      if (k === "q") void quit();
-      if (k === "\\") toggleMode();
+      // Every other key is a row of the shortcut table; the menu item runs the same action.
+      if (!command || prompt || quick || tool || sessionDialog || serverDialog || locked || !initialized) return;
+      if ((feedbackOpen || reviewOpen) && !command.composing) return;
+      // A key that does not apply here is left to the editor (Find in Source, ⌘G in a preview).
+      if (command.soft && whyOff(command.id, facts)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      actionRef.current(command.id);
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
@@ -1054,6 +1060,14 @@ export default function App() {
   const findShown = !!(find.open && findable);
   const barActive: BarKind[] = [...(walk ? ["walk" as const] : []), ...(changesShown ? ["changes" as const] : []), ...(findShown ? ["find" as const] : [])];
   const barKind = pickKind(barActive, barSelected);
+  // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
+  const facts: Facts = {
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
+    walk: !!walk, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
+  };
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode, editing, inspecting: inspect }));
+  // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
+  useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
     const next = selectOnArrival(barBefore.current, barActive, barSelected);
     barBefore.current = barActive;
@@ -1087,14 +1101,14 @@ export default function App() {
       <header className="toolbar">
         <button
           className={'icon-button sidebar-toggle' + (sidebar ? ' is-open' : '')}
-          title="Toggle sidebar"
+          title={`Toggle sidebar${hint("sidebar")}`}
           aria-label="Toggle sidebar"
           aria-expanded={sidebar}
           onClick={() => setSidebar(!sidebar)}
         >
           <Icon type="sidebar" />
         </button>
-        <button className="toolbar-action" aria-label="Open File" onClick={() => void api.choose(false).catch(report)} title="Open File (⌘O)">
+        <button className="toolbar-action" aria-label="Open File" onClick={() => void api.choose(false).catch(report)} title={`Open File${hint("open")}`}>
           <Icon type="open" /><span>Open File</span>
         </button>
         <button className="toolbar-action" aria-label="Dev Server" onClick={() => setServerDialog(true)} title="Connect to a running local development server">
@@ -1102,10 +1116,10 @@ export default function App() {
         </button>
         {(doc || serverUrl || feedback) && (
           <>
-            <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title="Inspect an element (⌘⇧I)">
+            <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title={`Inspect an element${hint("inspect")}`}>
               <Icon type="inspect" /><span>{inspect ? "Inspecting…" : "Inspect"}</span>
             </button>
-            <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : requestBegun ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
+            <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : selection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
               <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
             </button>
           </>
@@ -1129,67 +1143,14 @@ export default function App() {
             }
           }}
         >
-          <summary title="File and appearance actions">
+          <summary title="Tools for this document">
             Actions <Icon type="chevron" />
           </summary>
-          <div id="app-actions" className="app-menu-items" role="group" aria-label="File and appearance actions">
+          <div id="app-actions" className="app-menu-items" role="group" aria-label="Document tools">
             <div className="file-actions" onClick={(event) => { if (!isOff(event.target)) actionsRef.current?.removeAttribute("open"); }}>
-              <button onClick={() => void newFile()}>New File… <kbd>⌘N</kbd></button>
-              <Btn why={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></Btn>
-              <button onClick={() => setQuick("names")}>Quick Open… <kbd>⌘P</kbd></button>
-              <button onClick={() => setQuick("contents")}>Search in Files…</button>
-              <Btn why={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</Btn>
-              <Btn why={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("links")}>Check Links…</Btn>
-              <button onClick={() => void api.choose(true).catch(report)}>Open Folder… <kbd>⇧⌘O</kbd></button>
-              <button onClick={() => setSessionDialog(true)}>Session & Recovery…</button>
-              <button disabled={checkingUpdate} title={checkingUpdate ? "Already checking" : undefined} onClick={() => void checkUpdates(true)}>Check for Updates…</button>
-            </div>
-            <div className="appearance-actions" role="group" aria-label="Appearance">
-              <label className="theme-control" title="Color theme">
-                <span>Theme</span>
-                <Icon type={theme === "system" ? "system" : dark ? "moon" : "sun"} />
-                <select
-                  className="field"
-                  aria-label="Theme"
-                  value={theme}
-                  onChange={(event) => setTheme(themePreference(event.target.value))}
-                >
-                  <option value="system">System</option>
-                  {THEMES.map((name) => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
-                </select>
-              </label>
-              <label className="theme-control" title="Font for menus, buttons, and labels. The document keeps its own font.">
-                <span>Interface font</span>
-                <select
-                  className="field"
-                  aria-label="Interface font"
-                  value={uiFont}
-                  onChange={(event) => setUiFont(interfaceFont(event.target.value))}
-                >
-                  {INTERFACE_FONTS.map((name) => <option key={name} value={name}>{INTERFACE_FONT_NAMES[name]}</option>)}
-                </select>
-              </label>
-              <div className="font-controls" role="group" aria-label="Document font size">
-                <span>Text size</span>
-                <button
-                  aria-label="Decrease font size"
-                  title={size === MIN_FONT_SIZE ? `The smallest size is ${MIN_FONT_SIZE}px` : "Decrease font size (⌘− / Ctrl+−)"}
-                  disabled={size === MIN_FONT_SIZE}
-                  onClick={() => changeSize(-1)}
-                >A−</button>
-                <button
-                  className="font-size-value"
-                  aria-label={`Font size ${size} pixels. Reset to ${DEFAULT_FONT_SIZE}`}
-                  title="Reset font size (⌘0 / Ctrl+0)"
-                  onClick={() => setSize(DEFAULT_FONT_SIZE)}
-                >{size}px</button>
-                <button
-                  aria-label="Increase font size"
-                  title={size === MAX_FONT_SIZE ? `The largest size is ${MAX_FONT_SIZE}px` : "Increase font size (⌘+ / Ctrl++)"}
-                  disabled={size === MAX_FONT_SIZE}
-                  onClick={() => changeSize(1)}
-                >A+</button>
-              </div>
+              <button onClick={() => setQuick("contents")}>Search in Files… <kbd>{COMMAND_KEY.search}</kbd></button>
+              <Btn why={whyOff("compare", facts)} onClick={() => setTool("compare")}>Compare with Commit…</Btn>
+              <Btn why={whyOff("links", facts)} onClick={() => setTool("links")}>Check Links…</Btn>
             </div>
           </div>
         </details>
@@ -1198,36 +1159,24 @@ export default function App() {
           <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
             <Btn
               aria-pressed={mode === "rendered" && !editing}
-              why={reason}
-              title="Read the rendered page (⌘\\)"
+              why={whyOff("mode-read", facts)}
+              title={`Read the rendered page${hint("mode-read")}`}
               onClick={showRead}
             >
               Read
             </Btn>
             <Btn
               aria-pressed={mode === "rendered" && editing}
-              why={canEdit ? undefined : editReason}
-              title="Edit the rendered page"
-              onClick={() => {
-                if (mode === "rendered") setEditing(true);
-                else {
-                  editEntry.current.arm(doc.path);
-                  documents.setMode(doc.path, "rendered");
-                  // The fidelity gate can keep the file in Source; the request ends there.
-                  if (documents.get(doc.path)?.mode !== "rendered") editEntry.current.disarm();
-                }
-                if (closesComparison("edit", comparison?.kind)) setCompare(null);
-              }}
+              why={whyOff("mode-edit", facts)}
+              title={`Edit the rendered page${hint("mode-edit")}`}
+              onClick={showEdit}
             >
               Edit
             </Btn>
             <button
               aria-pressed={mode === "source"}
-              title="Edit the source (⌘\\)"
-              onClick={() => {
-                documents.setMode(doc.path, "source");
-                setCompare(null);
-              }}
+              title={`Edit the source${hint("mode-source")}`}
+              onClick={showSource}
             >
               Source
             </button>
@@ -1249,6 +1198,7 @@ export default function App() {
         {sidebar && (
           <>
             <aside
+              ref={sidebarRef}
               className="sidebar"
               style={{ width }}
               aria-label="Document sidebar"
@@ -1640,6 +1590,7 @@ export default function App() {
       {selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
       {quick && <QuickOpen workspace={workspace} open={open} initialContents={quick === "contents"} close={() => setQuick(false)}
         find={async (path, text) => { await open(path); pointTo(path, { text }); }} />}
+      {tool === "shortcuts" && <ShortcutsDialog close={() => setTool(undefined)} />}
       {tool === "compare" && doc && <CompareDialog doc={doc} close={() => setTool(undefined)} compare={async (revision) => {
         const committed = await api.gitCommitted(doc.path, revision);
         if (!committed) throw new Problem(`${name(doc.path)} is not in ${revision}.`);

@@ -146,4 +146,5 @@ export const api = {
   storeSession: (session: Session) => invoke<void>("save_session", { session }),
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
+  setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
 };

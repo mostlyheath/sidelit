@@ -94,6 +94,10 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit");if(b?.getAttribute("aria-pressed")==="false")b.click()')
         wait(lambda: js('return document.querySelector(".ProseMirror")?.isContentEditable'), 'explicit rich editing')
 
+    # The theme, text size, and font are in the native View menu, which a driver cannot click; send the event a click sends.
+    def menu_action(action):
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:arguments[0]})', action)
+
     def screenshot(name):
         if os.environ.get('SIDELIT_SCREENSHOTS') == '0':
             return
@@ -101,7 +105,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         (OUT / name).write_bytes(base64.b64decode(data))
 
     def set_theme(value):
-        js('const select=document.querySelector("select[aria-label=Theme]");select.value=arguments[0];select.dispatchEvent(new Event("change",{bubbles:true}))', value)
+        menu_action('theme-' + value)
         expected = js('return matchMedia("(prefers-color-scheme: dark)").matches ? "stillwater-deep" : "stillwater-light"') if value == 'system' else value
         wait(lambda: js('return document.documentElement.dataset.theme') == expected, 'theme ' + value)
 
@@ -138,27 +142,28 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('document.querySelector(".rich-editor").style.removeProperty("width")')
     assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     def set_size(size):
-        js('document.querySelector(".font-size-value").click()')
-        wait(lambda: js('return document.querySelector(".font-size-value").textContent') == '16px', 'reset font size')
-        control = 'Increase font size' if size > 16 else 'Decrease font size'
-        js('for(let i=0;i<arguments[1];i++)document.querySelector(`button[aria-label="${arguments[0]}"]`).click()', control, abs(size - 16))
-        wait(lambda: js('return document.querySelector(".font-size-value").textContent') == f'{size}px', 'font size ' + str(size))
+        menu_action('size-reset')
+        wait(lambda: js('return localStorage.getItem("fontSize")') in (None, '16'), 'reset font size')
+        for _ in range(abs(size - 16)):
+            menu_action('size-up' if size > 16 else 'size-down')
+        wait(lambda: js('return +(localStorage.getItem("fontSize")||16)') == size, 'font size ' + str(size))
 
-    js('document.querySelector(".app-menu summary").click()')
-    assert js('return document.querySelector(".app-menu").open')
     set_size(17)
-    assert js('return document.querySelector(".app-menu").open'), 'appearance controls stay open'
     set_size(16)
     set_theme('stillwater')
     time.sleep(.3)
     screenshot('actions-stillwater.png')
     set_theme('dark')
-    js('document.querySelector(".font-size-value").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
+    # Actions holds the document tools only, and closes like any menu.
+    js('document.querySelector(".app-menu summary").click()')
+    assert js('return document.querySelector(".app-menu").open')
+    assert js('return [...document.querySelectorAll(".app-menu-items button")].map(b=>b.textContent.replace(/[⇧⌘F]+$/,"").trim())') == ['Search in Files…', 'Compare with Commit…', 'Check Links…']
+    js('document.querySelector(".app-menu-items button").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
     assert not js('return document.querySelector(".app-menu").open')
     assert js('return document.activeElement.matches(".app-menu summary")'), 'Escape returns focus'
     js('document.querySelector(".app-menu summary").click();document.querySelector(".toolbar-space").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))')
     assert not js('return document.querySelector(".app-menu").open'), 'outside pointer dismisses Actions'
-    js('document.querySelector(".app-menu summary").click();document.querySelector(".font-size-value").focus();document.querySelector(".save-button").focus()')
+    js('document.querySelector(".app-menu summary").click();document.querySelector(".app-menu-items button").focus();document.querySelector(".save-button").focus()')
     assert not js('return document.querySelector(".app-menu").open'), 'focus leaving Actions dismisses it'
     set_theme('system')
     assert js('return localStorage.getItem("themePreference")') == 'system'
@@ -179,9 +184,9 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert js('return document.querySelector(".ProseMirror")===__richEditor'), 'appearance changes must not remount Crepe'
     assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"-",metaKey:true,bubbles:true,cancelable:true}))')
-    wait(lambda: js('return document.querySelector(".font-size-value").textContent') == '19px', 'decrease shortcut')
+    wait(lambda: js('return localStorage.getItem("fontSize")') == '19', 'decrease shortcut')
     js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"0",metaKey:true,bubbles:true,cancelable:true}))')
-    wait(lambda: js('return document.querySelector(".font-size-value").textContent') == '16px', 'reset shortcut')
+    wait(lambda: js('return localStorage.getItem("fontSize")') == '16', 'reset shortcut')
     click('Source')
     wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'Monaco source')
     wait(lambda: js('return [...document.fonts].some(f=>f.family.includes("Inconsolata")&&f.status==="loaded")'), 'bundled Inconsolata')
@@ -374,7 +379,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         set_size(size)
         offsets = js('''return [...document.querySelectorAll('.milkdown-list-item-block')].map(item=>{const p=item.querySelector(':scope > .list-item > .children > .content-dom > p');const label=item.querySelector('.label');const marker=label.querySelector('svg')||label;const box=marker.getBoundingClientRect();const style=getComputedStyle(p);const firstLine=p.getBoundingClientRect().top+parseFloat(style.paddingTop)+parseFloat(style.lineHeight)/2;return Math.abs(box.top+box.height/2-firstLine)})''')
         assert len(offsets) >= 11 and max(offsets) < .75, (size, offsets)
-    assert js('return document.querySelector("button[aria-label=\\"Increase font size\\"]").disabled')
+    assert js('return localStorage.getItem("fontSize")') == '28', 'the largest size is the last'
     set_size(16)
     screenshot('lists.png')
     launch('Welcome.md', cwd=folder)
@@ -387,7 +392,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     time.sleep(.3)
     screenshot('source-stillwater.png')
     set_theme('dark')
-    js('const select=document.querySelector("select[aria-label=Theme]");select.value="light";select.dispatchEvent(new Event("change",{bubbles:true}))')
+    menu_action('theme-light')
     request(f'/session/{session}/window/rect', {'width': 900, 'height': 680})
     click('Read')
     wait(lambda: js('return !!document.querySelector(".ProseMirror h1")'), 'narrow rendered editor')
@@ -1003,9 +1008,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     launch(merge)
     wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Clean external update', 'return to clean document')
 
-    js('document.querySelector(".app-menu summary").click()')
-    click('Session & Recovery…')
-    assert not js('return document.querySelector(".app-menu").open'), 'file actions close Actions'
+    menu_action('session')
     wait(lambda: js('return !!document.querySelector(".session-dialog")'), 'recovery settings')
     click('Turn on recovery')
     wait(lambda: 'Turn off and delete saved session' in body(), 'recovery enabled')
@@ -1047,8 +1050,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes.
     assert js('return !!document.querySelector(".tab.active .mark[data-state=disk]")')
     assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
-    js('document.querySelector(".app-menu summary").click()')
-    click('Session & Recovery…')
+    menu_action('session')
     click('Turn off and delete saved session')
     wait(lambda: 'Turn on recovery' in body(), 'recovery deleted')
     click('Close')

@@ -1,0 +1,130 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { INTERFACE_FONTS, THEMES } from '../src/appearance';
+import { BY_ID, COMMANDS, FRAME_KEYS, HANDLED, NATIVE, accelerator, commandFor, glyphs, matches, words } from '../src/shortcuts';
+import { menuState, why, type Facts } from '../src/availability';
+
+const rust = readFileSync('src-tauri/src/menu.rs', 'utf8');
+// `item("id", "Label", Some("Accel"))` and `check(...)` rows of the Rust table.
+const native = [...rust.matchAll(/\b(item|check)\(\s*"([^"]+)",\s*"([^"]+)",\s*(None|Some\("([^"]+)"\))\s*,?\s*\)/g)]
+  .map(m => ({ id: m[2], label: m[3], accel: m[5]?.replace(/\\\\/g, '\\'), check: m[1] === 'check' }));
+
+describe('the native menu and the shortcut table are one list', () => {
+  it('has every menu item in the table, with the same label and the same first key', () => {
+    expect(native.length).toBeGreaterThan(40);
+    for (const item of native) {
+      const command = BY_ID.get(item.id);
+      expect(command, `${item.id} is in the table`).toBeDefined();
+      expect(command!.label).toBe(item.label);
+      expect(command!.keys[0] ? accelerator(command!.keys[0]) : undefined, item.id).toBe(item.accel);
+    }
+  });
+  it('has no table row with a menu that the Rust menu lacks', () => {
+    expect(NATIVE.map(c => c.id).sort()).toEqual(native.map(n => n.id).sort());
+  });
+  it('checks the same items the window can mark', () => {
+    const checks = native.filter(n => n.check).map(n => n.id).sort();
+    expect(checks).toEqual(['inspect', 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
+  });
+  it('gives no two actions the same key', () => {
+    const seen = new Map<string, string>();
+    for (const command of COMMANDS) for (const key of command.keys) {
+      const k = words(key) + (command.where ?? '');
+      expect(seen.get(k), `${k} is on ${command.id} and ${seen.get(k)}`).toBeUndefined();
+      seen.set(k, command.id);
+    }
+  });
+});
+
+describe('keys', () => {
+  const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
+  it('gives Search in Files Command-Shift-F and moves the request to Command-Shift-A', () => {
+    expect(commandFor(press('F', { metaKey: true, shiftKey: true }))?.id).toBe('search');
+    expect(commandFor(press('f', { ctrlKey: true, shiftKey: true }))?.id).toBe('search');
+    expect(commandFor(press('A', { metaKey: true, shiftKey: true }))?.id).toBe('request');
+    expect(commandFor(press('f', { metaKey: true }))?.id).toBe('find');
+  });
+  it('steps with F8 and F9 and with a second binding that needs Command and Control together', () => {
+    expect(commandFor(press('F8'))?.id).toBe('change-next');
+    expect(commandFor(press('F8', { shiftKey: true }))?.id).toBe('change-prev');
+    expect(commandFor(press('ArrowDown', { metaKey: true, ctrlKey: true }))?.id).toBe('change-next');
+    expect(commandFor(press('ArrowUp', { metaKey: true, ctrlKey: true }))?.id).toBe('change-prev');
+    expect(commandFor(press('ArrowRight', { metaKey: true, ctrlKey: true }))?.id).toBe('stop-next');
+    expect(commandFor(press('ArrowLeft', { metaKey: true, ctrlKey: true }))?.id).toBe('stop-prev');
+    // A bare arrow, or Command alone, is an editor's.
+    expect(commandFor(press('ArrowDown'))).toBeUndefined();
+    expect(commandFor(press('ArrowDown', { metaKey: true }))).toBeUndefined();
+  });
+  it('keeps the size keys, with or without Shift on the plus', () => {
+    expect(commandFor(press('=', { metaKey: true }))?.id).toBe('size-up');
+    expect(commandFor(press('+', { metaKey: true, shiftKey: true }))?.id).toBe('size-up');
+    expect(commandFor(press('-', { ctrlKey: true }))?.id).toBe('size-down');
+    expect(commandFor(press('0', { metaKey: true }))?.id).toBe('size-reset');
+  });
+  it('does not take a key an editor owns', () => {
+    expect(commandFor(press('b', { metaKey: true }))).toBeUndefined();
+    expect(commandFor(press('Enter', { metaKey: true }))).toBeUndefined();
+    expect(commandFor(press('f', { metaKey: true, altKey: true }))).toBeUndefined();
+  });
+  it('writes a key as the menu and the guide do', () => {
+    expect(glyphs(BY_ID.get('search')!.keys[0])).toBe('⇧⌘F');
+    expect(words(BY_ID.get('search')!.keys[0])).toBe('Cmd/Ctrl+Shift+F');
+    expect(words(BY_ID.get('stop-next')!.keys[1])).toBe('Cmd+Ctrl+Right');
+    expect(matches(BY_ID.get('mode-toggle')!.keys[0], press('\\', { metaKey: true }))).toBe(true);
+  });
+  it('lets a preview frame pass up exactly the letters the bridge sends', () => {
+    expect(Object.keys(FRAME_KEYS).sort()).toEqual(['a', 'e', 'f', 'i', 'r']);
+    const bridge = readFileSync('extensions/preview-bridge/sidelit.js', 'utf8');
+    const sent = /\[((?:'[a-z]', ?)*'[a-z]')\]\.includes\(event\.key\.toLowerCase\(\)\)/.exec(bridge)!;
+    expect(sent[1].replace(/['\s]/g, '').split(',').sort()).toEqual(Object.keys(FRAME_KEYS).sort());
+  });
+  it('writes every keyed action into the user guide with its key, and every menu item by its label', () => {
+    const guide = readFileSync('docs/user-guide.md', 'utf8');
+    for (const command of HANDLED.concat(COMMANDS.filter(c => !c.menu))) {
+      for (const key of command.keys) expect(guide, `${command.id}: ${words(key)}`).toContain(words(key));
+    }
+    for (const command of NATIVE) expect(guide, command.id).toContain(command.label);
+  });
+});
+
+const facts = (more: Partial<Facts> = {}): Facts => ({ doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: false, walk: false, changesShown: false, size: 16, checkingUpdate: false, target: true, ...more });
+describe('which menu items apply', () => {
+  it('turns off what needs a document when there is none, with the toolbar\'s own words', () => {
+    const none = facts({ doc: false, target: false, findable: false });
+    for (const id of ['save', 'save-as', 'close', 'compare', 'links', 'mode-read', 'mode-edit', 'mode-source', 'mode-toggle', 'inspect', 'request', 'refresh', 'find']) expect(why(id, none), id).toBeTruthy();
+    expect(why('compare', none)).toBe('Open a document first');
+    expect(why('search', none)).toBeUndefined();
+    expect(why('new', none)).toBeUndefined();
+  });
+  it('turns Edit off for HTML and for a page the fidelity gate holds in Source', () => {
+    expect(why('mode-edit', facts({ format: 'html' }))).toMatch(/no rendered editing/);
+    expect(why('mode-edit', facts({ reason: 'Unsupported frontmatter.' }))).toBe('Unsupported frontmatter.');
+    expect(why('mode-read', facts({ reason: 'Unsupported frontmatter.' }))).toBe('Unsupported frontmatter.');
+    expect(why('mode-edit', facts())).toBeUndefined();
+  });
+  it('turns the tools off beside a server preview, and stepping off when there is nothing to step', () => {
+    expect(why('links', facts({ serverUrl: true }))).toBe('Close the server preview first');
+    expect(why('change-next', facts())).toBeTruthy();
+    expect(why('change-next', facts({ changesShown: true }))).toBeUndefined();
+    expect(why('stop-prev', facts())).toBeTruthy();
+    expect(why('stop-prev', facts({ walk: true }))).toBeUndefined();
+    expect(why('find-next', facts())).toBeTruthy();
+    expect(why('find-next', facts({ findOpen: true }))).toBeUndefined();
+  });
+  it('stops the size items at the ends', () => {
+    expect(why('size-up', facts({ size: 28 }))).toMatch(/largest/);
+    expect(why('size-down', facts({ size: 12 }))).toMatch(/smallest/);
+    expect(why('size-down', facts())).toBeUndefined();
+  });
+  it('checks the current theme, font, sidebar, and mode, and follows a change', () => {
+    const ids = NATIVE.map(c => c.id);
+    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false };
+    expect(menuState(ids, facts(), now).checked.sort()).toEqual(['font-plex', 'mode-read', 'sidebar', 'theme-stillwater-deep']);
+    const later = menuState(ids, facts(), { ...now, theme: 'system', font: 'system', sidebar: false, mode: 'source', inspecting: true });
+    expect(later.checked.sort()).toEqual(['font-system', 'inspect', 'mode-source', 'theme-system']);
+    expect(menuState(ids, facts(), { ...now, editing: true }).checked).toContain('mode-edit');
+    // No mark on a mode when there is no document, or a server page is showing.
+    expect(menuState(ids, facts({ doc: false }), now).checked.some(id => id.startsWith('mode-'))).toBe(false);
+    expect(menuState(ids, facts({ serverUrl: true }), now).checked.some(id => id.startsWith('mode-'))).toBe(false);
+  });
+});

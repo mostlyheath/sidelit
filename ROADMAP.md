@@ -2,7 +2,7 @@
 
 ## Design rebuild
 
-Status: decisions recorded on 2026-12-03. Steps 1 (tokens and themes), 2 (controls and tones), 3 (words), 4 (marks), 8 (empty requests), 5 (the composer and selection actions), 6 (one bar above the document), 7 (messages), 12 (tabs), and 13 (Notes) have landed and have not been inspected on a Mac. Sidelit moves onto the design language it shares with Plait, and a review of the 0.9.1 interface becomes fifteen small steps: controls and text tones, words, marks, the composer, one bar above the document, messages, menus and keys, a column for the composer, reading width, tabs, notes, and copy. [DESIGN.md](DESIGN.md#build-order) has the decisions, what each step replaces, and when each is done.
+Status: decisions recorded on 2026-12-03. Steps 1 (tokens and themes), 2 (controls and tones), 3 (words), 4 (marks), 8 (empty requests), 9 (menus and keys), 5 (the composer and selection actions), 6 (one bar above the document), 7 (messages), 12 (tabs), and 13 (Notes) have landed and have not been inspected on a Mac. Sidelit moves onto the design language it shares with Plait, and a review of the 0.9.1 interface becomes fifteen small steps: controls and text tones, words, marks, the composer, one bar above the document, messages, menus and keys, a column for the composer, reading width, tabs, notes, and copy. [DESIGN.md](DESIGN.md#build-order) has the decisions, what each step replaces, and when each is done.
 
 ## Batch review notes
 

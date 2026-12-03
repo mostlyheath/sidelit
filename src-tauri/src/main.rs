@@ -197,6 +197,7 @@ fn main() {
             service::save_session,
             service::restore_session,
             service::quit,
+            menu::set_menu_state,
             updates::check_update,
             updates::install_update
         ])

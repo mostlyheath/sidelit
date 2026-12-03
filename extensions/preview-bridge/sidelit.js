@@ -251,7 +251,7 @@
   document.addEventListener('keydown', event => {
     if (!token) return;
     if (event.key === 'Escape') { inspect = false; selected = undefined; clear(); getSelection()?.removeAllRanges(); send('dismiss'); }
-    if ((event.metaKey || event.ctrlKey) && event.shiftKey && ['i', 'f', 'r', 'e'].includes(event.key.toLowerCase())) { event.preventDefault(); send('shortcut', event.key.toLowerCase()); }
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && ['i', 'a', 'r', 'e', 'f'].includes(event.key.toLowerCase())) { event.preventDefault(); send('shortcut', event.key.toLowerCase()); }
   }, true);
   addEventListener('error', event => send('error', bound(event.message === 'Script error.' ? 'A page script failed. WebKit withheld details for this isolated frame; use a development-server preview to debug it.' : event.message, 1000)));
   addEventListener('unhandledrejection', event => send('error', bound(event.reason, 1000)));

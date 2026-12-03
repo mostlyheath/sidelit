@@ -189,7 +189,7 @@ try:
         assert not js('return !!document.querySelector(".messages")'), 'Fresh selections must not use an earlier attachment'
         for theme, width, height in [('dark', 1180, 820), ('light', 720, 480)]:
             req(f'/session/{session}/window/rect', {'width': width, 'height': height})
-            js('const s=document.querySelector("select[aria-label=Theme]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', theme)
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-"+arguments[0]})', theme)
             time.sleep(.2)
             assert js('return document.documentElement.scrollWidth<=innerWidth && document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth')
             (OUT / f'requests-{theme}.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))

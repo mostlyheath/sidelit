@@ -136,8 +136,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
                 artifact = {'url': url + '/Sidelit.app.tar.gz', 'signature': signature}
                 (web / 'latest.json').write_text(json.dumps({'version': version, 'platforms': {'darwin-aarch64': artifact, 'darwin-x86_64': artifact}}))
             wait(lambda: not js('return [...document.querySelectorAll("button")].find(b=>b.textContent==="Check for Updates…")?.disabled'), 'check ready')
-            js('document.querySelector(".app-menu summary").click()')
-            click('Check for Updates…')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"updates"})')
             expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Sidelit could not check for updates'
             try:
                 wait(lambda: expected in text(), 'update result')

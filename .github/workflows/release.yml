@@ -167,7 +167,7 @@ jobs:
 
           **Included from 0.7.1: Stillwater.**
 
-          - **Stillwater theme.** Choose **Actions → Theme → Stillwater** for indigo surfaces, frost actions, and an orchid cursor, matching the terminal theme of the same name. The theme covers the shell, rendered Markdown, Source, Compare, Mermaid, and MDX. Switching themes keeps your editor and draft intact.
+          - **Stillwater theme.** Choose **View → Theme → Stillwater** for indigo surfaces, frost actions, and an orchid cursor, matching the terminal theme of the same name. The theme covers the shell, rendered Markdown, Source, Compare, Mermaid, and MDX. Switching themes keeps your editor and draft intact.
           - **Existing preferences stay unchanged.** New installations still default to Dark. System still chooses Light or Dark. HTML and development-server pages keep their own styling.
           - **More reliable desktop checks.** The New File test now waits for Close to finish. Desktop and companion tests reject an existing test app and stop their own app on success or failure.
 
@@ -231,9 +231,9 @@ jobs:
 
           Saved notes use private OS permissions, not encryption. Force-quit or a crash can still lose an unsaved quick draft. Receipt, acceptance, and a finished turn do not mean the work succeeded; answers stay in Pi. Standalone MDX imports require your development server; server inspection requires the opt-in preview bridge. Explain/Review express intent to Pi, not an edit-permission boundary. See the README for setup and security details.
 
-          **From 0.1.1 or later:** use **Actions → Check for Updates**, then **Install & Restart**.
+          **From 0.1.1 or later:** use **Sidelit → Check for Updates…**, then **Install & Restart**.
 
-          **Upgrading from 0.1.0:** install this DMG once. Save your work and quit Sidelit before replacing the app. From 0.1.1 onward, Sidelit checks for updates on startup and daily; use **Install & Restart** or **Actions → Check for Updates**. Unsaved drafts use the normal Save/Discard/Cancel prompts. Failed updates keep drafts in memory. Your Markdown files and recovery data stay separate from the app.
+          **Upgrading from 0.1.0:** install this DMG once. Save your work and quit Sidelit before replacing the app. From 0.1.1 onward, Sidelit checks for updates on startup and daily; use **Install & Restart** or **Sidelit → Check for Updates…**. Unsaved drafts use the normal Save/Discard/Cancel prompts. Failed updates keep drafts in memory. Your Markdown files and recovery data stay separate from the app.
 
           `SHA256SUMS.txt` contains the asset checksums. The `.app.tar.gz`, `.sig`, and `latest.json` files are for the updater. The “Source code” archives are not installers.
           NOTES

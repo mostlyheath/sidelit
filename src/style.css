@@ -242,7 +242,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 :is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
-  .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
+  .request-history-actions button, .empty-actions button, .sidebar-empty button,
   .preview-actions button, .server-close):not(.primary, .quiet, .destructive) {
   color: var(--text);
   background: var(--raised);
@@ -251,7 +251,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 :is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
-  .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
+  .request-history-actions button, .empty-actions button, .sidebar-empty button,
   .preview-actions button, .server-close):not(.primary, .quiet, .destructive):hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--text);
   background: var(--active);
@@ -259,7 +259,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 :is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
-  .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
+  .request-history-actions button, .empty-actions button, .sidebar-empty button,
   .preview-actions button, .server-close):not(.primary, .quiet, .destructive):is(:disabled, [aria-disabled="true"]) {
   color: var(--faint);
   background: none;
@@ -371,31 +371,6 @@ textarea {
   display: block;
   flex-shrink: 0;
 }
-.font-controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.font-controls button {
-  padding: 2px 8px;
-}
-.font-size-value {
-  min-width: 42px;
-  font-variant-numeric: tabular-nums;
-}
-.theme-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.theme-control select {
-  width: 124px;
-}
-.font-controls > span,
-.theme-control > span {
-  flex: 1;
-  color: var(--muted);
-}
 .app-menu {
   position: relative;
 }
@@ -465,13 +440,6 @@ textarea {
 .file-actions button:is(:disabled, [aria-disabled="true"]),
 .file-actions button:is(:disabled, [aria-disabled="true"]) kbd {
   color: var(--faint);
-}
-.appearance-actions {
-  display: grid;
-  gap: var(--space-2);
-  border-top: 1px solid var(--rule);
-  margin-top: var(--space-1);
-  padding: var(--space-3) var(--space-2) var(--space-1);
 }
 .toolbar-space {
   flex: 1;
@@ -1639,3 +1607,14 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   .doc-bar { padding-inline: 12px; gap: var(--space-1); }
   .doc-bar-body { flex-basis: 0; }
 }
+
+/* Keyboard shortcuts: one list, sections side by side when the window is wide. */
+.shortcuts-dialog { width: min(640px, calc(100vw - 32px)); }
+.shortcut-sections { display: grid; gap: var(--space-4); max-height: calc(100vh - 200px); overflow: auto; padding-right: var(--space-2); }
+.shortcut-sections h3 { margin: 0 0 var(--space-2); font-size: var(--text-label); font-weight: 600; color: var(--muted); }
+.shortcut-sections dl { margin: 0; display: grid; }
+.shortcut-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: 3px 0; border-bottom: 1px solid var(--rule); }
+.shortcut-row dt { color: var(--text); }
+.shortcut-row dd { margin: 0; display: flex; gap: var(--space-2); flex-shrink: 0; }
+.shortcut-row kbd { font-family: var(--font-mono); font-size: var(--text-small); color: var(--muted); }
+.shortcut-where { color: var(--hint); }

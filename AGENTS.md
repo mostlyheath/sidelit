@@ -10,6 +10,7 @@ Tauri 2 / Rust desktop app. React + TypeScript + Vite frontend. pnpm only. No El
 - `src-tauri/src/search.rs`, `recovery.rs`: bounded workspace file-name and content search and private, validated recovery checkpoints.
 - `src-tauri/src/baselines.rs`, `src/baselines.ts`: saved review baselines, so marks outlast a closed tab or restart. `src-tauri/src/requests.rs`: project documents as they stood when a request went out, in memory only.
 - `src-tauri/src/git.rs`: read-only document status and committed text through libgit2, never the `git` command, whose repository config can run programs.
+- `src-tauri/src/menu.rs`, `src/shortcuts.ts`, `availability.ts`, `roving.ts`: the native menus as data, one table of actions and keys that the key handler, Help, and the user guide share (`tests/menu-table.test.ts` holds it to the Rust menu), why an action is off, and one-Tab-stop lists for the tree and tabs.
 - `src-tauri/src/cli.rs`, `main.rs`: CLI parsing, nonblocking handoff receipts, single instance, macOS file-open events.
 - `src-tauri/src/integrations.rs`: embedded Pi/skill setup, read-only diagnostics, build identity. Preserve custom installations; never type into a terminal during setup.
 - `src/documents.ts`: canonical buffers, baseline snapshots, revisions, pending external versions.

@@ -27,7 +27,7 @@ Current releases are **ad-hoc signed, not Apple-notarized**. If macOS blocks the
 
 **Upgrading from 0.1.0:** install the new DMG once. Save your work and quit Sidelit before replacing it.
 
-From **0.1.1**, Sidelit checks for updates on startup and once a day while open. Use **Install & Restart** when an update is offered, or **Actions → Check for Updates**. Installation uses the normal Save/Discard/Cancel prompts, checks live drafts, and flushes enabled recovery before it starts. Failed updates keep drafts in memory. Nothing installs or restarts without your confirmation.
+From **0.1.1**, Sidelit checks for updates on startup and once a day while open. Use **Install & Restart** when an update is offered, or **Sidelit → Check for Updates…**. Installation uses the normal Save/Discard/Cancel prompts, checks live drafts, and flushes enabled recovery before it starts. Failed updates keep drafts in memory. Nothing installs or restarts without your confirmation.
 
 Update archives must have a valid signature from Sidelit's release key, bound to the advertised version. Checks and downloads use HTTPS. Only update requests contact GitHub; they do not send document text or paths. Offline editing still works, and failed background checks stay quiet. Your Markdown files remain separate from the app. Turn on Session & Recovery if you want to restore tabs after a restart.
 
@@ -161,48 +161,79 @@ Do not replace an existing skill without checking it. Agents that use a separate
 ## Use it
 
 - **Open File / Open Folder** use native dialogs.
-- **Actions → New File / Save As** use a native save dialog and require a new filename. New File creates an empty Markdown file. Save As opens a saved copy and keeps the original draft.
+- **Actions** in the toolbar holds the document tools: **Search in Files…**, **Compare with Commit…**, and **Check Links…**. Theme, text size, and the interface font are under **View** in the menu bar, and everything else the old Actions menu held is in **File**, **Sidelit**, or **Tools**.
+- **File → New File… / Save As…** use a native save dialog and require a new filename. New File creates an empty Markdown file. Save As opens a saved copy and keeps the original draft.
 - **Quick Open** (`Cmd/Ctrl+P`) searches supported document filenames and paths within the current workspace. Use the arrow keys and Enter to open a match. Large searches report incomplete results; narrow the query.
 - Click a file in the sidebar. Folders expand on demand. `.git`, `node_modules`, `target`, `dist`, `build`, `.next`, and `.cache` are excluded.
+- The file tree is one Tab stop. Inside it, Up and Down move between rows, Right opens a folder or steps into it, Left closes it or goes to its parent, Home and End go to the first and last row, and Enter or Space opens the row. The tab strip is one Tab stop too: Left and Right move between tabs, Home and End go to the first and last, and Enter or Space opens the tab. Close a tab with `Cmd/Ctrl+W`. Tab leaves the list; it does not step through every row.
 - Resize the sidebar by dragging its edge, or focus the edge and press the arrow keys. The toolbar button collapses it.
 - When there are more tabs than fit, the strip scrolls to the tab you switch to or open, and a clipped edge fades. Switching tabs never changes a document.
 - Tabs keep their unsaved drafts. A sand dot marks an unsaved change, a hollow sand ring a file that changed on disk, a sand diamond a conflict, a coral diamond a file that is unavailable, and an accent dot a document that changed since you last reviewed it. The same mark shows beside the file in the sidebar and, with its words, in the status bar. Changed words in a changed passage are underlined with dots, Find matches are outlined, and the current match is filled.
 - **Read** is a reading view for Markdown (choose **Edit** to enable Crepe editing) and an isolated preview for HTML/MDX. Markdown supports CommonMark/GFM headings, lists, tasks, tables, quotes, links, images, and code. HTML/MDX previews include text selection, element inspection, local image/CSS asset resolution, and viewport controls.
 - **Source** is Monaco, with line numbers, wrapping, find/replace, and undo/redo. It loads only when Source or Compare first opens.
 - **Save** is explicit. The toolbar button reads **Save** and is the filled button only when there is something to save; when the document is clean it reads **Saved** and is quiet. Choosing Saved, or pressing Cmd/Ctrl+S, on a clean document does nothing to the file. Optional recovery writes a separate checkpoint, never an automatic save over your Markdown files.
-- **Check for Updates** is under Actions and the native Sidelit menu. An update offers **Install & Restart**; it never silently restarts an editor with a draft.
-- **Actions → Theme** offers **System**, **Stillwater Deep**, **Stillwater Light**, **Stillwater**, **Fold Dark**, and **Fold Light**. New installations open in Stillwater Deep, and System follows the OS between Stillwater Deep and Stillwater Light. The Stillwater themes match the [terminal themes of the same names](https://github.com/mostlyheath/stillwater): an indigo-slate ground, frost focus and links, and an orchid cursor. Fold Dark and Fold Light are the amber themes earlier versions called Dark and Light. A theme you already chose is kept. HTML/dev-server content retains its own styling.
+- **Check for Updates** is in the native Sidelit menu. An update offers **Install & Restart**; it never silently restarts an editor with a draft.
+- **View → Theme** offers **System**, **Stillwater Deep**, **Stillwater Light**, **Stillwater**, **Fold Dark**, and **Fold Light**. New installations open in Stillwater Deep, and System follows the OS between Stillwater Deep and Stillwater Light. The Stillwater themes match the [terminal themes of the same names](https://github.com/mostlyheath/stillwater): an indigo-slate ground, frost focus and links, and an orchid cursor. Fold Dark and Fold Light are the amber themes earlier versions called Dark and Light. A theme you already chose is kept. HTML/dev-server content retains its own styling.
 - HTML/MDX refreshes keep your reading position using a visible content anchor with a pixel fallback, including up to eight separately scrolled containers. The bounded in-memory cache also survives switching tabs or Read/Source. Scroll restoration yields to your input; deleted/restructured anchors fall back to coordinates. Development-server reloads use the same behavior when the bridge is enabled and the route is unchanged. View state does not persist across app restarts.
 - Rendered text uses **IBM Plex Sans**. Source, inline code, code blocks, and Compare use **Inconsolata**. Both fonts are bundled locally, including IBM Plex Sans italics; no network or font installation is needed.
-- **Actions → Interface font** chooses the font for menus, buttons, and labels: **IBM Plex Sans**, the default, or **System**. It is kept on this device like the theme, takes effect at once, and does not change the document's font, its text, or the open editors.
-- Use **Actions → Text size → A− / A+** to set document text size from 12–28px. Click the size value to reset to 16px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
+- **View → Interface Font** chooses the font for menus, buttons, and labels: **IBM Plex Sans**, the default, or **System**. It is kept on this device like the theme, takes effect at once, and does not change the document's font, its text, or the open editors.
+- Use **View → Text Size** (**Increase**, **Decrease**, **Reset to 16px**) to set document text size from 12–28px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
 
-| Shortcut | Action |
-| --- | --- |
-| Cmd/Ctrl+N | New File |
-| Cmd/Ctrl+P | Quick Open |
-| Cmd/Ctrl+O | Open File |
-| Cmd/Ctrl+Shift+O | Open Folder |
-| Cmd/Ctrl+S | Save / Save Merged in an editable comparison |
-| Cmd/Ctrl+Shift+S | Save As |
-| Cmd/Ctrl+W | Close tab |
-| Cmd/Ctrl+Q | Quit |
-| Cmd/Ctrl+Backslash | Switch editing mode |
-| Cmd/Ctrl+Shift+I | Toggle element inspection |
-| Cmd/Ctrl+Shift+F | Open a request about the selection or document |
-| Cmd/Ctrl+Shift+R | Refresh preview |
-| Cmd/Ctrl+Shift+E | Toggle file explorer |
-| Cmd/Ctrl+Enter | Send request (in composer) |
-| Cmd/Ctrl+Shift+T | Focus Pi target selector (in composer) |
-| Escape | Dismiss inspection/selection or hide the request, retaining the request |
-| Cmd/Ctrl+Plus or Equals | Increase document font size |
-| Cmd/Ctrl+Minus | Decrease document font size |
-| Cmd/Ctrl+0 | Reset document font size to 16px |
-| Cmd/Ctrl+B / I | Bold / italic in rendered text |
-| Cmd/Ctrl+Z | Undo in the current editor |
-| Cmd/Ctrl+Shift+Z | Redo in the current editor |
-| Cmd/Ctrl+F | Find in Source |
-| Cmd+Option+F / Ctrl+H | Replace in Source |
+Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply: a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+
+| Action | Menu | Key |
+| --- | --- | --- |
+| Check for Updates… | Sidelit | None |
+| Quit Sidelit | Sidelit | Cmd/Ctrl+Q |
+| New File… | File | Cmd/Ctrl+N |
+| Open File… | File | Cmd/Ctrl+O |
+| Open Folder… | File | Cmd/Ctrl+Shift+O |
+| Quick Open… | File | Cmd/Ctrl+P |
+| Save | File | Cmd/Ctrl+S |
+| Save As… | File | Cmd/Ctrl+Shift+S |
+| Close Tab | File | Cmd/Ctrl+W |
+| Session & Recovery… | File | None |
+| Undo | Edit | Cmd/Ctrl+Z |
+| Redo | Edit | Cmd/Ctrl+Shift+Z |
+| Show Sidebar | View | Cmd/Ctrl+Shift+E |
+| Read | View | Cmd/Ctrl+1 |
+| Edit | View | Cmd/Ctrl+2 |
+| Source | View | Cmd/Ctrl+3 |
+| Switch Between Read and Source | View | Cmd/Ctrl+Backslash |
+| Find in Document… | View | Cmd/Ctrl+F |
+| Find Next | View | Cmd/Ctrl+G |
+| Find Previous | View | Cmd/Ctrl+Shift+G |
+| System | View → Theme | None |
+| Stillwater Deep | View → Theme | None |
+| Stillwater Light | View → Theme | None |
+| Stillwater | View → Theme | None |
+| Fold Dark | View → Theme | None |
+| Fold Light | View → Theme | None |
+| Increase | View → Text Size | Cmd/Ctrl+Plus |
+| Decrease | View → Text Size | Cmd/Ctrl+Minus |
+| Reset to 16px | View → Text Size | Cmd/Ctrl+0 |
+| IBM Plex Sans | View → Interface Font | None |
+| System | View → Interface Font | None |
+| Refresh Preview | View | Cmd/Ctrl+Shift+R |
+| Search in Files… | Tools | Cmd/Ctrl+Shift+F |
+| Compare with Commit… | Tools | None |
+| Check Links… | Tools | None |
+| Inspect Element | Tools | Cmd/Ctrl+Shift+I |
+| Request… | Tools | Cmd/Ctrl+Shift+A |
+| Notes | Tools | None |
+| Dev Server… | Tools | None |
+| Next Change | Tools | F8 or Cmd+Ctrl+Down |
+| Previous Change | Tools | Shift+F8 or Cmd+Ctrl+Up |
+| Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Right |
+| Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Left |
+| Keyboard Shortcuts | Help | None |
+| Send the request | In a request | Cmd/Ctrl+Enter |
+| Choose the Pi session | In a request | Cmd/Ctrl+Shift+T |
+| Dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |
+| Bold | In rendered text | Cmd/Ctrl+B |
+| Italic | In rendered text | Cmd/Ctrl+I |
+| Find in Source | In Source | Cmd/Ctrl+F |
+| Replace in Source | In Source | Cmd/Ctrl+Alt+F |
 
 One sidebar workspace is active at a time. Opening the first file uses its parent folder. Files outside that root become standalone tabs. Explicit Open Folder replaces only the sidebar root, not the open drafts.
 
@@ -238,7 +269,7 @@ Try [samples/Diagrams.md](../samples/Diagrams.md).
 
 ### Session and crash recovery
 
-Recovery is **off by default**. Turn it on in **Actions → Session & Recovery**. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
+Recovery is **off by default**. Turn it on in **File → Session & Recovery…**. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
 
 - Checkpoints start every 500 ms. Slow writes keep only the newest waiting checkpoint. Close and Quit also flush the final state. Edits after the last successful checkpoint can be lost in a crash; write failures show an error.
 - At the next launch, choose Restore session and approve folder access in the native dialog. Current disk contents are checked again. Changed or missing files do not replace recovered drafts.
@@ -277,12 +308,12 @@ Pi uses `/tmp/sidelit-pi-<uid>/` (0700 directory, 0600 socket/registration). No 
 When a file changes on disk, such as after Pi edits it, a bar above the document counts the passages changed since you last reviewed it.
 
 - In the rich editor, changed blocks get a bar in the margin, changed words are highlighted, and removed passages appear struck through. Source and MDX mark whole lines. An HTML page has no marks, so **Next** switches it to Source.
-- **Previous** and **Next** (⇧F8 and F8) step through the changes.
+- **Previous** and **Next** (⇧F8 and F8, or ⌃⌘↑ and ⌃⌘↓ on a keyboard without function keys) step through the changes.
 - **Revert this** puts one passage back in your draft and **Undo revert** takes that back. Nothing is written until you save.
 - **Compare** shows both versions side by side. **Mark reviewed** clears the marks; it does not change the file.
 - Your own saved edits stay marked too, until you mark them reviewed.
 - Marks are saved on this computer, so they come back when you reopen the document, even after a restart. That keeps a private copy of the version you last reviewed until you choose **Mark reviewed**. Files over 2 MiB are not saved, and saved marks expire after 90 days or once 200 documents have them. A comparison started from **Changed** is not saved.
-- **Actions → Compare with Commit…** marks what changed since any branch, tag, or commit, such as `main`, `v0.8.0`, or `HEAD~3`. It reads Git directly and never runs Git programs or writes anything. If the document already has marks, choose **Mark reviewed** first; a comparison never replaces marks you have not reviewed. Like a comparison from **Changed**, it is not saved.
+- **Tools → Compare with Commit…** (also under **Actions**) marks what changed since any branch, tag, or commit, such as `main`, `v0.8.0`, or `HEAD~3`. It reads Git directly and never runs Git programs or writes anything. If the document already has marks, choose **Mark reviewed** first; a comparison never replaces marks you have not reviewed. Like a comparison from **Changed**, it is not saved.
 - Rewritten syntax that reads the same is not marked: `-` and `*` bullets, `_` and `*` emphasis, heading styles, table padding, fence characters, and reference links turned into inline links. So Pi changing only those shows no bar, and neither does a first rich edit's rewriting. Git and **Compare** still see the bytes. Files over about 2 MiB, MDX, and HTML compare by line.
 
 ## Finding your way around
@@ -295,13 +326,13 @@ The sidebar has three views:
 
 Links open other documents in tabs and follow heading anchors, so `other.md#setup` and `#setup` both work, using GitHub's anchor rules.
 
-**Actions → Check Links…** lists local links in the current document that point at a missing file or a missing heading, including unsaved changes. Choose one to go to it. Web and email links are not opened or checked, and links outside the folders Sidelit may read are reported as not checked rather than looked up.
+**Tools → Check Links…** (also under **Actions**) lists local links in the current document that point at a missing file or a missing heading, including unsaved changes. Choose one to go to it. Web and email links are not opened or checked, and links outside the folders Sidelit may read are reported as not checked rather than looked up.
 
-**Actions → Search in Files…** (or **Contents** in Quick Open) finds text inside the workspace's Markdown, HTML, and MDX files, ignoring case. Choose a result to open the document at that text. It shows up to 200 matching lines, 20 per file, skips files over 2 MiB and folders like `node_modules`, and says when results are limited.
+**Tools → Search in Files…** (`Cmd/Ctrl+Shift+F`, also under **Actions**, or **Contents** in Quick Open) finds text inside the workspace's Markdown, HTML, and MDX files, ignoring case. Choose a result to open the document at that text. It shows up to 200 matching lines, 20 per file, skips files over 2 MiB and folders like `node_modules`, and says when results are limited.
 
 An agent or script can point you at a passage with `sidelit --find "some text" path/to/file.md`. It opens the file and marks the first match, ignoring case if there is no exact match. A match must sit within one paragraph or block. If nothing matches, Sidelit says so.
 
-Adding `--note`, or several `--find`s, starts a walkthrough: the bar above the document shows each stop's note, with **Previous**, **Next** (⇧F9 and F9), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
+Adding `--note`, or several `--find`s, starts a walkthrough: the bar above the document shows each stop's note, with **Previous**, **Next** (⇧F9 and F9, or ⌃⌘← and ⌃⌘→ on a keyboard without function keys), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
 
 ⌘F opens Find in the rich editor. It ignores case and finds text across bold and italics. Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, and Esc closes it. Selected text fills the field. It also searches code blocks, which it outlines. Find does not see drawn math or raw HTML, and it stops counting at 1,000. Source has its own ⌘F. An HTML preview has no Find, so use Source.
 

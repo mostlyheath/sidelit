@@ -109,7 +109,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             js('window.__previewEvents=[];window.__errors=[];addEventListener("message",e=>__previewEvents.push({data:e.data,origin:e.origin}));addEventListener("error",e=>__errors.push(e.message))')
             wait(lambda: js('return !!document.querySelector(".preview-frame")'), 'HTML frame')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
-            value('select[aria-label="Theme"]', 'dark')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
             js('const b=document.querySelector(".messages");if(b?.textContent.includes("sidelit-companion-"))b.querySelector("button[aria-label^=\\"Dismiss\\"]").click()')
             click('Refresh')
             wait(lambda: js('return __previewEvents.some(e=>e.data.type==="ready")'), 'sandbox inspection bridge')
@@ -206,12 +206,12 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             assert js('return document.querySelector(".request-history .request-file").textContent') == file.name
             capture('requests-history-dark.png')
             request(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
-            value('select[aria-label="Theme"]', 'light')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
             time.sleep(.2)
             assert js('return document.documentElement.scrollWidth<=innerWidth && document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth'), 'history and sidebar tabs must fit'
             capture('requests-history-light-minimum.png')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
-            value('select[aria-label="Theme"]', 'dark')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: js('return !document.querySelector(".feedback-panel").hidden'), 'unsent draft resumes after inspecting history')
             assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this new draft while I inspect history.'
@@ -258,15 +258,15 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             # Writing the file also reaches the folder watcher, which rightly refreshes the frame; let it settle.
             time.sleep(1.5)
             original_frame = js('return document.querySelector("iframe").src')
-            value('select[aria-label="Theme"]', 'light')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
             assert js('return document.querySelector("iframe").src') == original_frame, 'appearance must not remount MDX'
             time.sleep(.2)
             capture('companion-mdx-light.png')
-            value('select[aria-label="Theme"]', 'stillwater')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-stillwater"})')
             assert js('return document.querySelector("iframe").src') == original_frame, 'appearance must not remount MDX'
             time.sleep(.2)
             capture('companion-mdx-stillwater.png')
-            value('select[aria-label="Theme"]', 'dark')
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
             time.sleep(.2)
             capture('companion-mdx.png')
             mdx.write_text(mdx.read_text().replace('if(el)setTimeout', 'if(el){' + PROBE + '}if(el)setTimeout') + '\n<div style={{height:2000}} />\n\n<section id="passage-12"><h2>Keep reading here</h2><p>This position survives an MDX recompile.</p></section>\n\n<div style={{height:1000}} />\n')

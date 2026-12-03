@@ -1,3 +1,4 @@
+import { FRAME_KEYS } from './shortcuts';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { preparePreview } from './preview-html';
@@ -96,7 +97,7 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
       }
       if (event.data.type === 'clear-selection') { callbacks.current.onText(null); return; }
       if (event.data.type === 'dismiss') { callbacks.current.onDismiss?.(); return; }
-      if (event.data.type === 'shortcut' && ['i', 'f', 'r', 'e'].includes(event.data.context)) { callbacks.current.onShortcut?.(event.data.context); return; }
+      if (event.data.type === 'shortcut' && Object.hasOwn(FRAME_KEYS, event.data.context)) { callbacks.current.onShortcut?.(event.data.context); return; }
       if (event.data.type === 'error' && typeof event.data.context === 'string') { setWarnings(old => [...old.slice(-4), event.data.context.slice(0, 1000)]); return; }
       const selection = parseSelection(event.data.context);
       if (!selection || !['text', 'element'].includes(event.data.type) || selection.type !== event.data.type) return;
