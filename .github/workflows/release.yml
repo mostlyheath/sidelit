@@ -158,27 +158,40 @@ jobs:
 
           **This release is ad-hoc signed, not Apple-notarized.** If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** for Sidelit, only if you trust this download. Do not disable Gatekeeper.
 
-          **New in 0.10.0: a rebuilt interface.**
+          **New in 0.10.1: less on the screen.**
+
+          Sidelit shows less by default. Nothing was removed: every action is in the palette, the menus, or behind a switch under **View → Show**. Your documents, saved notes, and review marks are untouched.
+
+          **This version was not opened on a Mac before release.** It passed 567 frontend tests and 52 Rust tests, the release build starts and stays running on GitHub's macOS runner, and every view was looked at in headless Chromium. Nobody has used the packaged app, the native menus, or the new keys, and the packaged smoke tests were not run. 0.10.0 and 0.9.1 stay available on the releases page.
+
+          - **Command palette.** Cmd+K lists every action with its key and says why an action is unavailable. In Source, Cmd+K opens the palette, so the editor's own Cmd+K key combinations are not available.
+          - **A quieter toolbar.** It keeps the sidebar toggle, Request, the palette field, and Read · Edit · Source. Save shows when there is something to save. Notes shows when you have notes. Inspect shows on HTML, MDX, and server pages. Open File, Dev Server, and the Actions menu left the toolbar; they are in the **File** and **Tools** menus and in the palette.
+          - **View → Show.** Six switches put things back, each remembered: Status Bar, Request Details, and the toolbar's Open File, Dev Server, Inspect, and Notes. The palette also has Show Everything and Show Less.
+          - **The text stays still.** Changes, Find, walkthroughs, and the changed-on-disk bar moved to the bottom edge of the document, so the top of the page does not move when one appears. The status bar is absent on a normal day. It appears for an update, a CRLF file, and similar notices. Typing changes nothing but the tab's dot and the Save button.
+          - **Requests.** With one Pi session connected, the request panel shows “to Pi · project” in place of a picker. A sent request is its text and its state. A finished turn reads **Turn ended, not checked**, with a neutral mark: Sidelit cannot see whether the work succeeded. `Save as note` and `Copy as prompt` are under **More**.
+          - **Notes.** A note's buttons show when the pointer or keyboard focus is on it. The send button carries the count, as in “Send 3 to Pi”.
+          - **Fixed.** Closing a saved tab with an unsent request about it now asks, as Quit does. In a narrow window the document scrolls so the request panel does not cover your selection. Changes with Find fits one row at 720 pixels wide. The toolbar's Save is held while a request or Notes is open, as the key and menu are. Find Next, the walkthrough arrows, and the Read switch are unavailable, with a reason, where they would do nothing.
+          - **Shorter documents.** The README is one screen and the user guide follows tasks. Reference pages are under `docs/`.
+
+          **Known in 0.10.1:** Undo shows as available before any edit; Cmd+K pressed inside an HTML or MDX preview does not open the palette; in a very narrow sidebar the Requests tab's label is cut.
+
+          **Updating from 0.10.0 or 0.9.1:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change.
+
+          **Included from 0.10.0: a rebuilt interface.**
 
           Sidelit now follows [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), the design language it shares with Plait. Your documents, saved notes, and review marks are untouched.
-
-          **This version was not opened on a Mac before release.** It passed 454 frontend tests and 52 Rust tests, the release build starts and stays running on GitHub's macOS runner, and the main views were looked at in headless Chromium. Nobody has used the packaged app, the native menus, or the new keys, and the packaged smoke tests were not run. 0.9.1 stays available on the releases page.
 
           - **Themes.** Stillwater Deep and Stillwater Light are the new defaults, and **System** now chooses between them. The amber themes are still here as **Fold Dark** and **Fold Light**, and the original **Stillwater** stays. A theme you chose by name is kept.
           - **One switch: Read · Edit · Source.** It replaces the separate Edit button and mode control. Keys: Cmd+1, Cmd+2, Cmd+3.
           - **Explain, Review, Change.** `Change` is the new word for asking an agent to edit. `Save as note` replaces `Add to review`. The toolbar button always reads **Request**, and a small mark shows its state.
-          - **One set of marks.** A state is a dot and a word, the same everywhere: sand for something waiting for you (unsaved, a conflict, an unsent draft), a turning ring while a request waits on Pi, mint for finished and not yet read, coral for a failure.
+          - **One set of marks.** A state is a dot and a word, the same everywhere: sand for something waiting for you (unsaved, a conflict, an unsent draft), a turning ring while a request waits on Pi, coral for a failure.
           - **The request beside the document.** In a wide window, the composer and Notes sit in a column beside the page instead of over your selection.
-          - **One bar above the document.** Changes, Find, walkthroughs, and conflicts share a single bar. The update notice moved to the status bar.
+          - **One bar.** Changes, Find, walkthroughs, and conflicts share a single bar.
           - **Clearer messages.** A failure says what happened and what to do next, with the system's own text under **Details**.
           - **Menus and keys.** Every action is in a native menu: theme, text size, interface font, and Full Width under **View**; the document tools under **Tools**; **Help → Keyboard Shortcuts** lists every key. Search in Files is now Cmd+Shift+F, and Request is Cmd+Shift+A. The file tree and the tab strip are each one Tab stop, moved through with the arrow keys.
           - **Reading width.** Paragraphs, headings, lists, and quotes stay about 76 characters wide. **View → Full Width** turns that off. Tables, code, and diagrams keep the whole width.
           - **Interface font.** Menus, buttons, and labels use IBM Plex Sans. **View → Interface Font** offers the system font.
           - **Smaller things.** An empty request no longer counts as unsent, so Quit asks nothing about it. The tab strip scrolls to the tab you open. Notes are grouped under their project, with Copy, Export, and Delete all under **More**.
-
-          **Known in 0.10.0:** in a window 720 pixels wide, Changes with Find open takes a second row; in a window too narrow for the column, the composer still covers the selection; the toolbar's Save button still saves while a request is open, which makes that request's capture stale.
-
-          **Updating from 0.9.1:** only update Sidelit. The Pi extension and delivery protocol did not change. Run `sidelit setup --skill` if your agents use the Sidelit skill, so it names the new labels.
 
           **Included from 0.9.1: steadier scrolling and clearer sidebar marks.**
 
@@ -263,7 +276,7 @@ jobs:
 
           **Pi users coming from before 0.4.0:** after updating, run `sidelit setup --pi --skill`, then `/reload` in each intended Pi session. Batch delivery needs the updated extension; older extensions still support quick requests. Setup preserves custom installations.
 
-          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
+          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0 or 0.10.1. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
 
           Saved notes use private OS permissions, not encryption. Force-quit or a crash can still lose an unsaved quick draft. Receipt, acceptance, and a finished turn do not mean the work succeeded; answers stay in Pi. Standalone MDX imports require your development server; server inspection requires the opt-in preview bridge. Explain/Review express intent to Pi, not an edit-permission boundary. See the README for setup and security details.
 

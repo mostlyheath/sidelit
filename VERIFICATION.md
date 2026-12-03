@@ -1,12 +1,12 @@
 # Verification
 
-## Known defects fixed (unreleased)
+## Known defects fixed (0.10.1)
 
 - Close Tab asks about an unsent request drafted about that document, with the same prompt and Save to Notes, Discard, Cancel as Quit, then rechecks the request and the tab's revision. A request already sent is not asked about and is not turned into a note. Tests in `tests/closing.test.ts`.
 - Opening the request panel as an overlay (no column) scrolls the rich editor or Source once, only as far as the passage needs to clear the panel; `tests/uncover.test.ts` holds the arithmetic. Looked at in headless Chromium at 720 by 480 and 900 by 790 (`test-results/taste-review/build/known/`). Not done: a passage in a preview frame, or one so near the end of the document that it cannot scroll further.
 - An MDX paragraph with an image and text keeps the reading width: the preview runtime marks it `data-mixed`. Known case: a paragraph written as explicit JSX `<p>` in MDX is not marked.
 
-## Design rebuild, step 22: inspect the quieter interface (unreleased)
+## Design rebuild, step 22: inspect the quieter interface (0.10.1)
 
 Captured with the headless harness (real frontend, mocked Tauri backend, Chromium on Linux; Inter stands in for the system font): 30 pictures per configuration, 150 in all, in `test-results/taste-review/build/step22/` (script: `test-results/taste-review/build/step22.mjs`). Stillwater Deep at 1180x790 and 720x480, each with every Show switch off and every switch on; Stillwater Light at 1180x790 with switches off. Views: welcome; Markdown in Read, Edit, Source; unsaved; changed on disk (and its Changes bar); conflict and its comparison; Changes bar and its More menu; Find; walkthrough; request empty, with a quote, sent, settled, failed; Requests tab; Notes; HTML; MDX split; server page with Details; Quick Open; palette empty and with a query; close prompt; Help; update notice. Every 1180 off picture and every 720 picture was looked at; the switches-on and Light sets were sampled.
 
@@ -16,12 +16,12 @@ Found and left: the empty band inside a sent, settled or failed request (kept he
 
 None of this was seen in the packaged WKWebView app; it is Chromium on Linux. The packaged check on a Mac is still to do.
 
-## Design rebuild, step 21: words (unreleased)
+## Design rebuild, step 21: words (0.10.1)
 
 - Documentation only. The README is a one-screen summary. The guide follows tasks. Moved whole to new pages: the key table to `docs/shortcuts.md`; install, command line, and agent skill to `docs/install.md`; request, Notes, Pi, and dev-server rules to `docs/requests.md`; toolbar, tabs, and View settings to `docs/interface.md`; review, find, and math to `docs/reviewing.md`; document safety, recovery, and boundaries to `docs/safety.md`; Mermaid and known limits to `docs/limits.md`.
 - `tests/menu-table.test.ts` reads `docs/shortcuts.md`; `tests/mermaid.test.tsx` reads the guide's diagram.
 
-## Design rebuild, step 20: bars (unreleased)
+## Design rebuild, step 20: bars (0.10.1)
 
 - Code landed, not looked at on a Mac. Checked: `pnpm check` and `pnpm test` (555 pass); new logic is `src/bars.ts`, tested in `tests/bars.test.ts`.
 - Measured in headless Chromium against the mocked backend (Inter stands in for the system font), Stillwater Deep at 1180 by 790 and 720 by 480, Light at 1180: the rich editor scrolled to 600 stayed at scroll 600 with the first paragraph at 130 (1180) and 122 (720) when Changes arrived, when Find opened, and when a conflict arrived (the conflict arrived on a dirty draft with a walkthrough up). Source: first line 135 at top 110 (1180) and 52 at 136 (720) stayed through Changes arriving; with a conflict it stayed at 1180 and moved two lines at 720 after a keystroke, which is Monaco keeping the cursor in view in a shorter pane. The pane lost its height from the bottom only. Changes, Find, and a walkthrough with a note are each one row (40px) at 720 by 480; a conflict plus a walkthrough are two rows. A Find match and a walkthrough stop were clear of the bar. The MDX preview bar and the top of the frame did not move at 1180; at 720 the split stacks, so the preview moves. Escape from Find leaves focus in the editor. Pictures are in ignored `test-results/taste-review/build/step20/`.
@@ -29,7 +29,7 @@ None of this was seen in the packaged WKWebView app; it is Chromium on Linux. Th
 - Changed, so these are unverified: `scripts/desktop-smoke.py` and `scripts/companion-smoke.py` open the Changes bar's `More` menu to reach `Compare` and `All unreviewed`. The conflict bar's `Compare` is unchanged.
 - Known, not fixed: this removes the step 18 known gaps of a Changes or changed-on-disk bar moving the text down; `VERIFICATION.md`'s 0.10.0 second-row defect for Changes with Find is gone (one bar shows one kind at a time).
 
-## Design rebuild, step 19: requests and notes (unreleased)
+## Design rebuild, step 19: requests and notes (0.10.1)
 
 - Code landed, not looked at on a Mac.
 - Checked: `pnpm check` and `pnpm test`. New logic is in `src/request-view.ts` (the session line or picker, the context lines, a sent request's state, the Notes button's words), tested in `tests/request-view.test.ts`; the views are tested in `tests/feedback.test.tsx`, `tests/review-panel.test.tsx`, and `tests/requests-panel.test.tsx`. No Rust changed, and what is sent to Pi is unchanged.
@@ -39,7 +39,7 @@ None of this was seen in the packaged WKWebView app; it is Chromium on Linux. Th
 - Changed, so these are unverified: `scripts/feedback-smoke.py` and `scripts/companion-smoke.py` read “Turn ended, not checked” where they read “Pi finished”; `scripts/companion-smoke.py` clicks the session line before choosing a session in the composer (`pick_target`); `scripts/review-smoke.py` opens `More` for `Save as note`, clicks `Reveal` instead of `Reveal selection`, clicks the Send button by its new name (`Send 1 to Pi`), and opens the session line before choosing a session in Notes.
 - Known, not fixed: the sent request's text keeps the text box's minimum height, so a short request leaves blank space under it; in a 480-pixel window a long error line scrolls behind the foot, as it did; the sent text scrolls in the box it had, so a long request is not all in view.
 
-## Design rebuild, step 18: the frame (unreleased)
+## Design rebuild, step 18: the frame (0.10.1)
 
 - Code landed, not looked at on a Mac.
 - Checked: `pnpm check` and `pnpm test`. New logic is in `src/frame.ts` (which toolbar items and which status bar show for which facts and switches), tested in `tests/frame.test.ts`, with the Save button held behind a request or Notes like the key and menu.
@@ -50,7 +50,7 @@ None of this was seen in the packaged WKWebView app; it is Chromium on Linux. Th
 - Known, not fixed in step 18: a Changes or Find bar arriving moves the text down, because the empty bar that held its place is gone (step 20 settles it); the sidebar tabs no longer wrap, so at the narrowest sidebar the Requests tab (and, with a long count, Changed) clips or the row overflows; the Open File and Dev Server buttons shift Request when their own switch is toggled; the palette field can shrink just above 1000px with every switch on when Save Merged widens the toolbar; Inspect moves sideways when Notes appears beside it; a document scrolled to its very end jumps by the footer's height when the footer goes (the pane grows and the browser clamps the scroll); a changed-on-disk bar arriving moves the text like the Changes bar does.
 - The empty bar that kept the document bar's height is gone, so Changes, a walkthrough, or Find arriving moves the text down.
 
-## Design rebuild, step 17: switches and the palette (unreleased)
+## Design rebuild, step 17: switches and the palette (0.10.1)
 
 - Code landed, not looked at on a Mac. Not checked: the native View → Show check marks following a click; Cmd-K in a real Monaco (Source mode takes Cmd-K for the palette, so Monaco's own Cmd-K chords such as folding are not available; chosen to match Plait); Cmd-K from inside an HTML or MDX preview, which does not reach the app; focus returning to Monaco or the rich editor after Esc; an input method confirming a candidate in the palette field. The key handler in `App.tsx` is not mounted by any test, so Cmd-K taking the event before an editor is checked by reading only. What Undo and Redo act on is one function, `historyTarget` in `src/availability.ts`, used by the palette's state and by the code that runs them; it is tested against DOM elements, not in a real WKWebView, Monaco, or Crepe. The native menu cannot know where focus is, so its Undo and Redo still show as available with Notes open or in Read mode, where they do nothing; the palette says so. The palette's availability for every other item is tested equal to the native menu's. The window key handler now ignores keys during input-method composition; not tried with a real input method.
 
@@ -880,7 +880,7 @@ The first CI attempt stopped on an incorrect `lipo` command and published nothin
 
 This does not verify a quarantined browser download or Gatekeeper approval. Releases are ad-hoc signed and not notarized. See [RELEASING.md](RELEASING.md).
 
-## Leftovers (unreleased)
+## Leftovers (0.10.1)
 
 Small fixes after design steps 17 to 22, looked at only in the headless Chromium harness (Stillwater Deep, 1180x790 and 720x480), not in the packaged app on a Mac.
 
