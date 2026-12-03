@@ -1,0 +1,71 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8X4E63M6HD80MHC1F3MAVAW",
+  "session_id": "59d486e4-75a7-46b0-afe6-ff66ed254d3b",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-03T05:01:10.66802909Z",
+  "branch": "design-rebuild",
+  "checkpoints_count": 1,
+  "save_step_count": 2,
+  "files_touched": [
+    "VERIFICATION.md",
+    "src/Preview.tsx",
+    "src/availability.ts",
+    "src/preview-html.ts",
+    "src/shortcuts.ts",
+    "src/style.css",
+    "tests/availability.test.ts",
+    "tests/preview.test.ts"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "7e76e9a55955",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 17307,
+    "cache_read_tokens": 2722424,
+    "output_tokens": 9484,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 38,
+      "cache_creation_tokens": 61284,
+      "cache_read_tokens": 1134498,
+      "output_tokens": 8538,
+      "api_call_count": 19
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 508,
+    "cache_creation_tokens": 957590,
+    "cache_read_tokens": 50639975,
+    "output_tokens": 308135,
+    "api_call_count": 218,
+    "subagent_tokens": {
+      "input_tokens": 1492,
+      "cache_creation_tokens": 1915955,
+      "cache_read_tokens": 107151490,
+      "output_tokens": 614419,
+      "api_call_count": 741
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 266,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 266,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 27
+  }
+}

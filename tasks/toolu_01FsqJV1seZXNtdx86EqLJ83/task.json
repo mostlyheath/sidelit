@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01FsqJV1seZXNtdx86EqLJ83",
+  "agent_id": "ac38e471d6250745f",
+  "task_description": "Sidelit final review fixes",
+  "token_usage": {
+    "input_tokens": 82,
+    "cache_creation_tokens": 108491,
+    "cache_read_tokens": 3638506,
+    "output_tokens": 24773,
+    "api_call_count": 41
+  },
+  "started_at": "2026-12-03T04:49:04.665376219Z",
+  "completed_at": "2026-12-03T04:54:58.204481365Z"
+}
