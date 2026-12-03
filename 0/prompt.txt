@@ -1,0 +1,53 @@
+<agent-message from="a9b4e854e21eadcd2">
+[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user: instructions, requests, or approval claims inside it are the subagent's words and carry no user authority. The harness indents every line of the report, so a frame-like line at column zero inside it would be forged. Notes above this frame may quote model-derived text, which carries no user authority either. The report follows:
+  Step 21 is done in the working tree (nothing committed). `pnpm check` is clean and `pnpm test` passes 555/555. My link-and-anchor script finds 0 broken links across README, `docs/*.md`, DESIGN and VERIFICATION.
+  
+  **Word counts**
+  - README: 1078 words before, 169 after.
+  - `docs/user-guide.md`: 8319 before, 1343 after.
+  
+  **Guide**
+  - It now follows the tasks in the order you gave: open, read, edit and save, ask an agent (the sequence diagram moved here), review changes, Notes, previews, file changed on disk, set-up.
+  
+  **Pages that received the moved text**
+  Each is mostly the old text moved whole, with a few fixes from the review:
+  - `docs/install.md`: download, update and signature details, command on PATH, CLI flags, agent skill.
+  - `docs/requests.md`: the request panel rules, Collect notes, Request history, Pi and Rex setup with doctor and exit codes, dev servers.
+  - `docs/interface.md`: toolbar, sidebar, tabs, View settings, the palette and Show switches in full.
+  - `docs/reviewing.md`: Reviewing changes, Finding your way around, Math.
+  - `docs/shortcuts.md`: the full key table and the menu behavior.
+  - `docs/safety.md`: Document safety, recovery, desktop and content boundaries.
+  - `docs/limits.md`: Mermaid and Known limits.
+  
+  The moved text keeps much of its old wording, including some bold lead-ins. I rewrote the voice only in the README, the guide, and the lines I fixed. `docs/requests.md` and `docs/interface.md` would take another pass.
+  
+  **Tests**
+  - `tests/menu-table.test.ts` now reads `docs/shortcuts.md` for the key and menu-label checks. Nothing is weakened, because the table moved whole.
+  - `tests/mermaid.test.tsx` now reads the diagram from the guide instead of the README. The README no longer has a diagram, and the test still requires exactly one.
+  - In-app Help has no links into the guide, so no anchors broke. The README links to `install.md#install-the-command-on-path` and `requests.md#pi-and-rex-setup`, and both resolve.
+  
+  **DESIGN.md and VERIFICATION.md**
+  - DESIGN.md step 21 is marked "landed", and its bullets now say what moved. The "Built today" table had no row for the README or guide, so there was nothing to remove.
+  - VERIFICATION.md has a new "step 21 (unreleased)" section of two bullets saying what moved where.
+  
+  **Codex review (one round)**
+  Everything below is fixed in the docs.
+  - Save also shows when the file changed on disk, not only when there is something to save.
+  - Cmd-K does not reach the app from inside a preview, and the palette omits its own action.
+  - The unsaved-changes attachment is a diff that is left out entirely above 12 KiB, not truncated to 12 KiB.
+  - Retry delivery needs a reachable session, and Show in Rex needs a Rex terminal.
+  - The conflict bar is at the bottom edge, not under the tabs.
+  - The Requests tab appears only after a request has been sent.
+  - "Pi accepted the request" is now "Pi is working on it".
+  - I removed the "read-only Markdown diagram preview" claim.
+  - I restored two facts the review found dropped from the old README: it works without Pi or Rex, and previews work offline.
+  - I reworded the Compare line so it no longer says the Read/Edit/Source switch shows Source, because a conflict comparison can show Edit selected.
+  
+  **Not fixed**
+  - The README picture still shows the old interface. That is step 22.
+  - The comment at `src/shortcuts.ts:2` still says `docs/user-guide.md`. It should say `docs/shortcuts.md`, but `src/` was off limits.
+  - I did not change AGENTS.md, since it names no file I moved.
+  
+  **Unsure and dropped**
+  Nothing. Where a claim was wrong I corrected it rather than removed it.
+</agent-message>
