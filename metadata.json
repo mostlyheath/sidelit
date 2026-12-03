@@ -1,0 +1,77 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8WZSF833FS5DRGW8CVNN69V",
+  "strategy": "manual-commit",
+  "branch": "design-rebuild",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "DESIGN.md",
+    "ROADMAP.md",
+    "VERIFICATION.md",
+    "docs/user-guide.md",
+    "scripts/companion-smoke.py",
+    "scripts/desktop-smoke.py",
+    "scripts/feedback-smoke.py",
+    "scripts/updater-smoke.py",
+    "src/App.tsx",
+    "src/DevServerDialog.tsx",
+    "src/FeedbackComposer.tsx",
+    "src/MessageView.tsx",
+    "src/Preview.tsx",
+    "src/QuickOpen.tsx",
+    "src/RequestsPanel.tsx",
+    "src/ReviewPanel.tsx",
+    "src/SessionDialog.tsx",
+    "src/ToolDialogs.tsx",
+    "src/closing.ts",
+    "src/documents.ts",
+    "src/messages.ts",
+    "src/preview-mermaid.tsx",
+    "src/preview-runtime.tsx",
+    "src/preview-security.ts",
+    "src/requests.ts",
+    "src/review.ts",
+    "src/style.css",
+    "tests/mermaid.test.tsx",
+    "tests/messages.test.tsx",
+    "tests/review.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 68,
+      "cache_creation_tokens": 71493,
+      "cache_read_tokens": 7966805,
+      "output_tokens": 36752,
+      "api_call_count": 34
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 138,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 138,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
