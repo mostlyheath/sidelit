@@ -121,7 +121,7 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   return <section className="preview-shell">
     <div className="preview-toolbar"><span title={url}>{remote ? url : format.toUpperCase() + ' preview'}</span>
       <div className="preview-actions">
-        {format === 'html' && <label><input type="checkbox" checked={allowScripts} onChange={event => setTrustedPath(event.target.checked ? path! : '')} />Trust page scripts</label>}
+        {format === 'html' && <label title="Lets this page's own scripts run in the preview. They cannot reach the network, your files, or Sidelit. Trust ends when you switch tabs or untick this."><input type="checkbox" checked={allowScripts} onChange={event => setTrustedPath(event.target.checked ? path! : '')} />Trust page scripts{allowScripts && <span className="preview-trust"> · running, this tab only</span>}</label>}
         {remote && <label><input type="checkbox" checked={bridgeEnabled} onChange={event => setBridgeEnabled(event.target.checked)} />Enable inspection bridge</label>}
         <label>Width <input className="field" aria-label="Preview width" type="number" min={240} max={3840} placeholder="Fluid" value={width || ''} onChange={event => setWidth(Math.min(3840, Math.max(0, Number(event.target.value))))} /></label>
         <label>Height <input className="field" aria-label="Preview height" type="number" min={240} max={2160} placeholder="Auto" value={height || ''} onChange={event => setHeight(Math.min(2160, Math.max(0, Number(event.target.value))))} /></label>

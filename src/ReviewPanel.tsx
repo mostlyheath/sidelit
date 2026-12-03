@@ -112,7 +112,9 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   }}>
     <div className="feedback-heading"><h2 ref={heading} tabIndex={-1}>Notes <span>{record.notes.length}/20</span></h2><button onClick={onClose}>Hide</button></div>
     <div className="feedback-body">
-      <p className="review-help">Saved on this computer until removed. Private OS permissions, not encryption. Nothing sends automatically.</p>
+      {ready && record.notes.length > 0 && <details className="review-details"><summary>Details</summary>
+        <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send selected to Pi sends only the notes you select.</p>
+      </details>}
       {!ready && !error && <p role="status">Loading saved notes…</p>}
       {ready && !record.notes.length && <p>Select text or inspect an element, then choose <strong>Save as note</strong> in the request. You can also add a note for the whole document.</p>}
       {(() => { let n = 0; return groups.map(([root, notes]) => <div key={root} role="group" aria-label={root ? `Notes for ${root}` : 'Notes for live pages'}>

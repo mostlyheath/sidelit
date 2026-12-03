@@ -178,3 +178,34 @@ describe('request continuity', () => {
     stringify.mockRestore();
   });
 });
+
+describe('standing help and small words', () => {
+  const button = (text: string) => [...document.querySelectorAll('button')].find(b => b.textContent === text)!;
+  it('names Hide Hide, in its accessible name and its hover text', async () => {
+    await mount();
+    const hide = button('Hide');
+    expect(hide.getAttribute('aria-label')).toBeNull();
+    expect(hide.title).toBe('Hide');
+  });
+  it('shows what Save as note does beside the button only while it is hovered or focused, and not otherwise', async () => {
+    await mount(undefined, { onCollect: vi.fn() });
+    const hint = () => document.body.textContent!.includes('It does not send to Pi.');
+    expect(hint()).toBe(false);
+    expect(button('Save as note').title).toContain('does not send to Pi');
+    await act(async () => { button('Save as note').dispatchEvent(new FocusEvent('focusin', { bubbles: true })); });
+    expect(hint()).toBe(true);
+    await act(async () => { button('Save as note').dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    expect(hint()).toBe(false);
+  });
+  it('titles a whole-document request with the document name', async () => {
+    const whole = { ...context(), selection: { type: 'document', text: '' } as any };
+    await mount(undefined, {});
+    await act(async () => root!.unmount());
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    const requests = new Requests({ ...api } as any);
+    await act(async () => root!.render(<FeedbackComposer {...({ context: whole, open: true, targets: [], targetId: '', onTarget: vi.fn(), onChange: vi.fn(), requests, onClose: vi.fn(), onDiscard: vi.fn(), loading: false, targetError: '', onRefreshTargets: vi.fn(), stale: false, candidate: null, onReplace: vi.fn(), onReveal: vi.fn() } as any)} />));
+    expect(host.querySelector('.feedback-context strong')!.textContent).toBe('doc.md');
+    expect(host.querySelector('.feedback-document')!.textContent).toBe('Whole document');
+  });
+});

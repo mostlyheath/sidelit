@@ -51,7 +51,7 @@ The core loop is Render, Inspect, Select, Instruct Agent, Refresh. File watchers
 
 ### Collect notes
 
-1. Select text, inspect an element, or open a document request. Choose Explain, Review, or Change and enter an instruction. **Save as note** saves the note without sending it.
+1. Select text, inspect an element, or open a document request. Choose Explain, Review, or Change and enter an instruction. **Save as note** saves the note without sending it; hover or focus the button to see where it is kept.
 2. Keep reading. In a window 1000 pixels wide or more, the request and **Notes** open as a column at the right of the document, which makes room for them; in a narrower window, or when the sidebar leaves no room for both, they open over the document instead. Open **Notes** to edit or remove notes and reveal their captured selections. **Save note** writes changes to a saved note; **Cancel changes** leaves its saved version intact. A closed document must be reopened through the normal file-opening flow before reveal.
 3. Select notes from one project (or one live-page origin when no workspace is open). Inspect **Exact payload**, choose the intended Pi session (the only connected one is already chosen, and a choice is remembered per project), and use **Send selected to Pi** or Cmd/Ctrl+Enter. Change notes need a change instruction. Different projects need separate batches.
 
@@ -170,6 +170,7 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - When there are more tabs than fit, the strip scrolls to the tab you switch to or open, and a clipped edge fades. Switching tabs never changes a document.
 - Tabs keep their unsaved drafts. A sand dot marks an unsaved change, a hollow sand ring a file that changed on disk, a sand diamond a conflict, a coral diamond a file that is unavailable, and an accent dot a document that changed since you last reviewed it. The same mark shows beside the file in the sidebar and, with its words, in the status bar. Changed words in a changed passage are underlined with dots, Find matches are outlined, and the current match is filled.
 - **Read** is a reading view for Markdown (choose **Edit** to enable Crepe editing) and an isolated preview for HTML/MDX. Markdown supports CommonMark/GFM headings, lists, tasks, tables, quotes, links, images, and code. HTML/MDX previews include text selection, element inspection, local image/CSS asset resolution, and viewport controls.
+- During **Compare** the Read, Edit, Source switch shows **Source**, since a comparison is a diff of source text. The Changes line in the bar shows the passage as plain text, without list, heading, or emphasis marks.
 - **Source** is Monaco, with line numbers, wrapping, find/replace, and undo/redo. It loads only when Source or Compare first opens.
 - **Save** is explicit. The toolbar button reads **Save** and is the filled button only when there is something to save; when the document is clean it reads **Saved** and is quiet. Choosing Saved, or pressing Cmd/Ctrl+S, on a clean document does nothing to the file. Optional recovery writes a separate checkpoint, never an automatic save over your Markdown files.
 - **Check for Updates** is in the native Sidelit menu. An update offers **Install & Restart**; it never silently restarts an editor with a draft.
@@ -272,7 +273,7 @@ Try [samples/Diagrams.md](../samples/Diagrams.md).
 
 ### Session and crash recovery
 
-Recovery is **off by default**. Turn it on in **File → Session & Recovery…**. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
+Recovery is **off by default**. Turn it on in **File → Session & Recovery…**, which says in one sentence what recovery does and keeps the limits under **Details**. **Delete saved recovery data** appears only when some is saved. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
 
 - Checkpoints start every 500 ms. Slow writes keep only the newest waiting checkpoint. Close and Quit also flush the final state. Edits after the last successful checkpoint can be lost in a crash; write failures show an error.
 - At the next launch, choose Restore session and approve folder access in the native dialog. Current disk contents are checked again. Changed or missing files do not replace recovered drafts.

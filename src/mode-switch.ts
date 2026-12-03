@@ -20,3 +20,9 @@ export const closesComparison = (choice: "read" | "edit" | "source", comparison?
 
 /** Read from Source asks for the rendered view. When the fidelity gate keeps the file in Source, nothing changed and a comparison stays open. */
 export const readApplies = (modeAfter: Mode | undefined) => modeAfter === "rendered";
+
+/** What the switch shows as selected. A comparison is a diff of source text, so it reads as Source, except a conflict comparison being edited, which Edit keeps open. */
+export function shownChoice(mode: Mode | undefined, editing: boolean, comparison?: "conflict" | "review"): "read" | "edit" | "source" {
+  if (comparison && !(comparison === "conflict" && mode === "rendered" && editing)) return "source";
+  return mode === "source" ? "source" : editing ? "edit" : "read";
+}

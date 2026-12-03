@@ -22,18 +22,29 @@ export default function SessionDialog({ status, startup, restore, change, close,
   return <Dialog title={startup ? "Restore your last session?" : "Session & Recovery"}
     onClose={() => { if (!busy) { if (startup) void run(quit); else close(); } }} className="session-dialog">
     {startup && <p>{status.count} open {status.count === 1 ? "tab" : "tabs"}, including {status.dirty} unsaved {status.dirty === 1 ? "draft" : "drafts"}. Saved {new Date(status.savedAt * 1000).toLocaleString()}.</p>}
-    <p>Recovery is <strong>{status.enabled ? "on" : "off"}</strong>. When on, Sidelit keeps your tabs, workspace, and drafts on this computer. Original files still need an explicit Save.</p>
-    <p>Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
+    <p>{status.enabled
+      ? "Recovery is on: Sidelit keeps your open tabs and unsaved drafts on this computer, so they can come back after a crash."
+      : "Recovery is off. Turn it on and Sidelit keeps your open tabs and unsaved drafts on this computer, so they can come back after a crash."}</p>
+    <details className="session-details"><summary>Details</summary>
+      <p>Original files still need an explicit Save. Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
+    </details>
     {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="finish that" /></div>}
-    <div className="session-actions">
-      {startup && <button className="primary" disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(restore)}>Restore session</button>}
-      <button disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(() => change(!status.enabled))}>
-        {status.enabled ? "Turn off and delete saved session" : "Turn on recovery"}
-      </button>
-      {!status.enabled && <button disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
-    </div>
-    <div className="dialog-actions"><button autoFocus disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => { if (startup) void run(quit); else close(); }}>
-      {startup ? "Quit without changes" : "Close"}
-    </button></div>
+    {(() => {
+      const wait = busy ? "Wait for the current step to finish" : undefined;
+      // One primary: the step the dialog is for. Closing is the primary only when there is nothing else to do.
+      const primary = startup ? "restore" : status.enabled ? "close" : "turn-on";
+      return <>
+        <div className="session-actions">
+          {startup && <button className="primary" disabled={busy} title={wait} onClick={() => void run(restore)}>Restore session</button>}
+          <button className={primary === "turn-on" ? "primary" : status.enabled ? "destructive" : undefined} disabled={busy} title={wait} onClick={() => void run(() => change(!status.enabled))}>
+            {status.enabled ? "Turn off and delete saved session" : "Turn on recovery"}
+          </button>
+          {!status.enabled && status.available && <button className="destructive" disabled={busy} title={wait} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
+        </div>
+        <div className="dialog-actions"><button className={primary === "close" ? "primary" : undefined} autoFocus disabled={busy} title={wait} onClick={() => { if (startup) void run(quit); else close(); }}>
+          {startup ? "Quit without changes" : "Close"}
+        </button></div>
+      </>;
+    })()}
   </Dialog>;
 }

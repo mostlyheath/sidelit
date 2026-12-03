@@ -572,13 +572,16 @@ textarea {
 .resize-handle:after {
   content: "";
   position: absolute;
-  inset: 0 -3px;
+  /* The line stays 1px; the part that takes the pointer is 13px wide. */
+  inset: 0 -6px;
 }
 .resize-handle:hover {
   background: var(--accent);
 }
-.resize-handle:focus-visible:after {
-  outline: 2px solid var(--accent);
+.resize-handle:focus-visible {
+  background: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
 }
 .main {
   flex: 1;
@@ -814,6 +817,10 @@ textarea {
 .review-panel h2 { margin: 0; font-size: var(--text-title); font-weight: 600; color: var(--strong); }
 .review-panel h2 span { color: var(--hint); font-size: var(--text-label); font-weight: 400; font-variant-numeric: tabular-nums; }
 .review-help { margin: 0; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.review-details, .server-details { margin: 0; }
+.review-details summary, .server-details summary { cursor: pointer; color: var(--muted); }
+.server-details p { margin: var(--space-1) 0 0; color: var(--muted); }
+.preview-trust { color: var(--muted); }
 .review-location { margin: 0; color: var(--hint); line-height: 1.5; overflow-wrap: anywhere; }
 .review-list { list-style: none; padding: 0; margin: 0; }
 .review-list li { padding: 8px 0; border-bottom: 1px solid var(--rule); }
@@ -1538,6 +1545,9 @@ textarea {
 .conflict-text { flex-wrap: wrap; align-items: baseline; }
 .conflict-text .mark-line { font-weight: 600; color: var(--strong); white-space: nowrap; }
 .conflict-text p { flex: 1 1 260px; margin: 0; overflow-wrap: anywhere; }
+.session-details { margin: 0 0 var(--space-2); }
+.session-details summary { cursor: pointer; color: var(--muted); }
+.session-details p { margin: var(--space-1) 0 0; color: var(--muted); }
 .conflict-details { flex-basis: 100%; }
 .conflict-details summary { cursor: pointer; color: var(--muted); }
 .conflict-details p { margin: var(--space-1) 0 0; font-family: var(--mono, monospace); white-space: pre-wrap; }

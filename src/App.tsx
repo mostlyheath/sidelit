@@ -37,7 +37,7 @@ import { saveState } from "./save-state";
 import Btn, { isOff } from "./Btn";
 import ConflictBar from "./ConflictBar";
 import DocumentBar, { EmptyBar, pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
-import { EditEntry, closesComparison, readApplies } from "./mode-switch";
+import { EditEntry, closesComparison, readApplies, shownChoice } from "./mode-switch";
 import { stepIndex } from "./stepping";
 import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
 import { createPortal } from "react-dom";
@@ -1099,7 +1099,10 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
     walk: !!walk, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode, editing, inspecting: inspect, fullWidth }));
+  const shownMode = shownChoice(mode, editing, comparison?.kind);
+  // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
+  const nothingOpen = !workspace && !doc && !serverUrl;
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth }));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -1192,7 +1195,7 @@ export default function App() {
         {doc && !serverUrl && (
           <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
             <Btn
-              aria-pressed={mode === "rendered" && !editing}
+              aria-pressed={shownMode === "read"}
               why={whyOff("mode-read", facts)}
               title={`Read the rendered page${hint("mode-read")}`}
               onClick={showRead}
@@ -1200,7 +1203,7 @@ export default function App() {
               Read
             </Btn>
             <Btn
-              aria-pressed={mode === "rendered" && editing}
+              aria-pressed={shownMode === "edit"}
               why={whyOff("mode-edit", facts)}
               title={`Edit the rendered page${hint("mode-edit")}`}
               onClick={showEdit}
@@ -1208,7 +1211,7 @@ export default function App() {
               Edit
             </Btn>
             <button
-              aria-pressed={mode === "source"}
+              aria-pressed={shownMode === "source"}
               title={`Edit the source${hint("mode-source")}`}
               onClick={showSource}
             >
@@ -1243,13 +1246,19 @@ export default function App() {
                   {workspace ? name(workspace) : "No folder open"}
                 </span>
               </div>
-              <div className="sidebar-views" role="group" aria-label="Sidebar view">
+              {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
                 <button aria-pressed={sidebarView === "files"} onClick={() => setSidebarView("files")}>Files</button>
                 <button aria-pressed={sidebarView === "outline"} onClick={() => setSidebarView("outline")}>Outline</button>
                 <button aria-pressed={sidebarView === "changed"} onClick={() => setSidebarView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>
                 <button aria-pressed={sidebarView === "requests"} onClick={() => setSidebarView("requests")}>Requests</button>
-              </div>
-              {sidebarView === "requests" ? (
+              </div>}
+              {nothingOpen ? (
+                <div className="sidebar-empty">
+                  <button onClick={() => void api.choose(true).catch(report)}>
+                    Open Folder…
+                  </button>
+                </div>
+              ) : sidebarView === "requests" ? (
                 <RequestsPanel store={requests} path={doc?.path} url={serverUrl || undefined}
                   onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }} onError={report}
                   onReveal={revealFeedback} onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)} />
@@ -1545,7 +1554,6 @@ export default function App() {
                 Select a detail and send your instruction to Pi.
               </p>
               <div className="empty-actions">
-                <button onClick={() => void newFile()}>New Markdown file</button>
                 <button
                   className="primary"
                   onClick={() => void api.choose(false).catch(report)}
@@ -1555,6 +1563,7 @@ export default function App() {
                 <button onClick={() => void api.choose(true).catch(report)}>
                   Open Folder…
                 </button>
+                <button onClick={() => void newFile()}>New Markdown file</button>
               </div>
               <div className="cli-hint">
                 Or, from your terminal<code>sidelit path/to/notes.md</code>

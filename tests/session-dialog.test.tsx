@@ -1,0 +1,44 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import SessionDialog from '../src/SessionDialog';
+import type { RecoveryStatus } from '../src/api';
+
+let root: Root | undefined;
+afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
+async function mount(status: Partial<RecoveryStatus>, startup = false) {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
+  const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  const full: RecoveryStatus = { enabled: false, available: false, savedAt: 1, count: 0, dirty: 0, ...status };
+  await act(async () => root!.render(<SessionDialog status={full} startup={startup} restore={vi.fn()} change={vi.fn()} close={vi.fn()} quit={vi.fn()} />));
+  return host;
+}
+const labels = (host: ParentNode) => [...host.querySelectorAll('button')].map(b => b.textContent);
+const primaries = (host: ParentNode) => [...host.querySelectorAll('button.primary')].map(b => b.textContent);
+
+describe('Session & Recovery', () => {
+  it('says what recovery does in one sentence and keeps the limits under Details', async () => {
+    const host = await mount({});
+    const details = host.querySelector('details')!;
+    expect(details.querySelector('summary')!.textContent).toBe('Details');
+    expect(details.textContent).toContain('100 tabs');
+    expect(details.textContent).toContain('not encrypted');
+    const outside = [...host.querySelectorAll('p')].filter(p => !details.contains(p)).map(p => p.textContent).join(' ');
+    expect(outside).not.toContain('100 tabs');
+    expect(outside.match(/\./g)!.length).toBe(2);
+  });
+  it('offers Delete saved recovery data only when there is some', async () => {
+    expect(labels(await mount({ enabled: false, available: false }))).not.toContain('Delete saved recovery data');
+    await act(async () => root!.unmount());
+    expect(labels(await mount({ enabled: false, available: true }))).toContain('Delete saved recovery data');
+  });
+  it('has one primary button: Turn on when off, Close when on, Restore at startup', async () => {
+    expect(primaries(await mount({ enabled: false }))).toEqual(['Turn on recovery']);
+    await act(async () => root!.unmount());
+    expect(primaries(await mount({ enabled: true }))).toEqual(['Close']);
+    await act(async () => root!.unmount());
+    expect(primaries(await mount({ enabled: true, available: true, count: 2, dirty: 1 }, true))).toEqual(['Restore session']);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Documents } from '../src/documents';
-import { EditEntry, closesComparison } from '../src/mode-switch';
+import { EditEntry, closesComparison, shownChoice } from '../src/mode-switch';
 
 const snap = (text: string) => ({ text, hash: text } as any);
 const fenced = '```js {meta}\nx\n```\n';
@@ -34,5 +34,20 @@ describe('starting rich editing', () => {
     expect(closesComparison('edit', 'review')).toBe(true);
     expect(closesComparison('read', 'conflict')).toBe(true);
     expect(closesComparison('source', 'conflict')).toBe(true);
+  });
+});
+
+describe('what the switch shows as selected', () => {
+  it('shows Source during a comparison, which is a diff of source text', () => {
+    expect(shownChoice('rendered', false, 'review')).toBe('source');
+    expect(shownChoice('rendered', false, 'conflict')).toBe('source');
+    expect(shownChoice('source', false, 'review')).toBe('source');
+  });
+  it('keeps Edit selected while a conflict comparison is being edited, and follows the mode otherwise', () => {
+    expect(shownChoice('rendered', true, 'conflict')).toBe('edit');
+    expect(shownChoice('rendered', true, 'review')).toBe('source');
+    expect(shownChoice('rendered', false)).toBe('read');
+    expect(shownChoice('rendered', true)).toBe('edit');
+    expect(shownChoice('source', false)).toBe('source');
   });
 });

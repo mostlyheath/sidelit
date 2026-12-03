@@ -85,7 +85,7 @@ try:
         js('document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
         wait(lambda: js('return !document.querySelector(".selection-highlight")'))
         feedback()
-        js('document.querySelector("button[aria-label=\\"Hide request, keep draft\\"]").click()')
+        js('document.querySelector("button[title=\\"Hide\\"]").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden && !document.querySelector(".selection-highlight")'))
         report['dismissClearsHighlightAndKeepsDraft'] = True
         report['unsentDraftVisibleAtMinimumSize'] = True
@@ -110,7 +110,7 @@ try:
         js('getSelection().removeAllRanges();document.querySelector(".ProseMirror h2").dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
         feedback()
         report['contextAfterCollapsingSelection'] = js('return document.querySelector(".feedback-context").innerText')
-        assert 'current document' in report['contextAfterCollapsingSelection']
+        assert 'Whole document' in report['contextAfterCollapsingSelection']
         input_text('Explain how this works without changing the document.')
         wait(lambda: js('return document.querySelector(".feedback-panel textarea").value.length>0'))
         feedback()
