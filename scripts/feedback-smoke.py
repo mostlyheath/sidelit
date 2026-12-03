@@ -95,7 +95,7 @@ try:
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Use new selection").click()')
         assert js('return document.querySelector(".feedback-heading button[aria-pressed=true]").textContent') == 'Explain'
         report['replacementPreservesIntent'] = True
-        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard request").click()')
+        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         wait(lambda: js('return !document.querySelector(".feedback-panel")'))
         assert js('return document.querySelector(".feedback-button").textContent') == 'Request'
         js('const p=document.querySelector(".ProseMirror p");const r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
@@ -104,7 +104,7 @@ try:
         js('document.querySelector(".selection-actions button").click()')
         wait(lambda: js('return document.body.innerText.includes("This capture may no longer match")'))
         report['capturePredatesComposer'] = True
-        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard request").click()')
+        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         document.write_text(original)
         wait(lambda: js('return !document.querySelector(".ProseMirror").innerText.includes("Changed before opening")'))
         js('getSelection().removeAllRanges();document.querySelector(".ProseMirror h2").dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
@@ -150,7 +150,7 @@ try:
         assert report['documentBytesUnchangedByApp']
         report['sentAnyFeedback'] = False
         # Keep delivery faults in the test API object, outside the shipping bridge.
-        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard request").click()')
+        js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         js('document.querySelector(".error-banner button")?.click()')
         js('''import(document.querySelector('script[type=module]').src).then(m=>{
           const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');

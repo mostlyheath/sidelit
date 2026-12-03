@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useEffect, useState, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import FeedbackComposer from '../src/FeedbackComposer';
 import { Requests } from '../src/requests';
@@ -39,6 +40,23 @@ describe('request words', () => {
     await mount();
     expect([...document.querySelectorAll('[aria-label="Request intent"] button')].map(b => b.textContent)).toEqual(['Explain', 'Review', 'Change']);
     expect([...document.querySelectorAll('button')].some(b => b.textContent === 'Edit')).toBe(false);
+  });
+});
+describe('composer foot', () => {
+  it('holds Discard at the left, then More, Save as note, and Send to Pi last, with Copy as prompt under More', async () => {
+    await mount(undefined, { onCollect: vi.fn() });
+    const foot = document.querySelector('.feedback-footer')!;
+    const controls = [...foot.querySelectorAll('button')].map(b => b.textContent);
+    expect(controls).toEqual(['Discard', 'More', 'Save as note', 'Send to Pi']);
+    expect(foot.querySelector('button.primary')!.textContent).toBe('Send to Pi');
+    expect([...foot.querySelectorAll('button')].at(-1)!.textContent).toBe('Send to Pi');
+    expect([...document.querySelectorAll('.feedback-panel button')].some(b => b.textContent === 'Copy as prompt')).toBe(false);
+    await act(async () => [...foot.querySelectorAll('button')].find(b => b.textContent === 'More')!.click());
+    expect(document.querySelector('[role="menuitem"]')!.textContent).toBe('Copy as prompt');
+  });
+  it('keeps Send to Pi last, on one row, in the footer rules', () => {
+    const css = readFileSync('src/style.css', 'utf8');
+    expect(css).toMatch(/\.feedback-footer \{[^}]*flex-wrap: nowrap/);
   });
 });
 describe('request continuity', () => {

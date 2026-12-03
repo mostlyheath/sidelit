@@ -549,7 +549,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         wait(lambda: js('return !document.querySelector(".feedback-panel").hidden') and 'Third' in js('return document.querySelector(".feedback-excerpt").textContent'), 'Explain captures the source selection')
         js('document.querySelector(".feedback-panel textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'), 'Escape hides the request')
-        click('Discard request')
+        click('Discard')
 
         def rich_text():
             return js('return document.querySelector(".ProseMirror")?.textContent ?? ""')
@@ -796,7 +796,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         js('document.querySelector(".feedback-button").click()')
         wait(lambda: 'Include my unsaved changes' in body(), 'offer to attach unsaved changes')
         screenshot('draft-request.png')
-        click('Discard request')
+        click('Discard')
         click('Save')
         wait(lambda: 'An unsaved thought.' in untouched.read_text(), 'draft saved')
         click('Read')

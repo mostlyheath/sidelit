@@ -144,7 +144,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".feedback-button.tool-active")'), 'text selection')
             click('Request')
             assert 'Build something great.' in body()
-            click('Discard request')
+            click('Discard')
             click('Inspect')
             probe('inspect')
             wait(lambda: js('return !!document.querySelector(".feedback-panel")'), 'element inspection')
@@ -215,7 +215,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: js('return !document.querySelector(".feedback-panel").hidden'), 'unsent draft resumes after inspecting history')
             assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this new draft while I inspect history.'
-            click('Discard request')
+            click('Discard')
             click('Files', '.sidebar-views')
             # An unsaved draft reaches Pi through the native bridge and the real validators.
             click('Source')
@@ -297,7 +297,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".feedback-panel")'), 'development element selection')
             assert js('return __previewEvents.filter(e=>e.data.type==="element").at(-1)?.data.context.text') == 'Local dev app'
             capture('companion-dev-server.png')
-            click('Discard request')
+            click('Discard')
             probe('scroll')
             dev_position = wait(lambda: (m if (m := metrics()) and m['text'] == 'Local dev app' and m['scrollY'] > 1500 else None), 'dev-server scroll')
             time.sleep(.1)

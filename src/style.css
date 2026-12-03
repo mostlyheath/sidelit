@@ -437,9 +437,10 @@ textarea {
   padding: var(--space-1);
   font-size: var(--text-row);
   color: var(--text);
-  background: var(--paper);
-  border: 1px solid var(--line);
+  background: var(--raised);
+  border: 1px solid var(--outline);
   border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-floating);
 }
 .file-actions button {
   font-size: var(--text-row);
@@ -824,9 +825,12 @@ textarea {
   width: min(420px, calc(100vw - 32px));
   gap: 10px;
   padding: 12px;
-  background: var(--chrome);
-  border: 1px solid var(--line);
+  font-size: var(--text-label);
+  /* The composer and Notes float over the document: raised fill, outline, and the floating shadow. */
+  background: var(--raised);
+  border: 1px solid var(--outline);
   border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-floating);
   max-height: min(560px, calc(100vh - 150px));
   overflow: auto;
 }
@@ -872,7 +876,7 @@ textarea {
 .feedback-notice { font-size: var(--text-label); line-height: 1.5; margin: 0; padding: 8px; background: var(--warning); color: var(--text); }
 .feedback-notice label { display: flex; gap: 6px; margin-top: 6px; }
 .feedback-context .reveal-selection { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; }
-.selection-actions { position: fixed; z-index: 35; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--chrome); font-size: var(--text-label); }
+.selection-actions { position: fixed; z-index: 35; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--outline); border-radius: var(--radius-control); background: var(--raised); box-shadow: var(--shadow-floating); font-size: var(--text-label); }
 .selection-actions button { padding: 4px 10px; color: var(--text); }
 .selection-highlight { pointer-events: none; position: fixed; inset: 0; z-index: 20; }
 .selection-highlight i { position: fixed; background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px solid var(--accent); }
@@ -913,8 +917,11 @@ textarea {
   gap: 8px;
   min-width: 0;
   font-size: var(--text-label);
-  flex-wrap: wrap;
+  /* Send to Pi is the last control and stays on the row; the buttons keep their labels whole. */
+  flex-wrap: nowrap;
 }
+.feedback-footer > button, .feedback-footer .menu-trigger { white-space: nowrap; flex: none; }
+.feedback-footer > .toolbar-space { flex: 1 1 0; min-width: 0; }
 .feedback-context .feedback-document {
   flex: 1;
   min-width: 0;
@@ -943,7 +950,7 @@ textarea {
 .preview-warnings p { overflow-wrap: anywhere; }
 .feedback-status {
   grid-column: 1 / -1;
-  color: var(--muted);
+  color: var(--hint);
   font-size: var(--text-label);
   overflow-wrap: anywhere;
 }
@@ -1268,14 +1275,15 @@ textarea {
 .prompt {
   border: 0;
   border-radius: var(--radius-surface);
-  background: var(--paper);
+  background: var(--raised);
+  border: 1px solid var(--outline);
   color: var(--text);
   width: 430px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
   overflow: auto;
   padding: 28px;
-  box-shadow: 0 16px 50px #0003;
+  box-shadow: var(--shadow-floating);
 }
 .prompt::backdrop {
   background: #0005;
@@ -1593,3 +1601,22 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A small menu: a quiet trigger and a raised popup fixed to the window, so a panel's overflow cannot clip it. */
+.menu { display: inline-flex; }
+.menu-trigger::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.menu-trigger[aria-expanded="true"] { background: var(--active); color: var(--strong); }
+.menu-popup {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: var(--space-1);
+  background: var(--raised);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-floating);
+  font-size: var(--text-label);
+}
+.menu-popup button { text-align: left; justify-content: flex-start; width: 100%; white-space: nowrap; border-radius: var(--radius-chip); }

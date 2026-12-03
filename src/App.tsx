@@ -949,7 +949,8 @@ export default function App() {
         stepChange(e.shiftKey ? -1 : 1);
         return;
       }
-      if (e.key === "Escape" && !prompt && !quick && !tool && !sessionDialog && !serverDialog) {
+      // An open menu takes its own Escape: it closes and gives focus back, and the panel stays.
+      if (e.key === "Escape" && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !(e.target as Element | null)?.closest?.('.menu-popup, .menu-trigger[aria-expanded="true"]')) {
         if (reviewOpen) { e.preventDefault(); setReviewOpen(false); return; }
         if (feedbackOpen || reviewAttachmentId || inspect || selection) { e.preventDefault(); dismissFeedback(); return; }
         if (find.open && findable) { e.preventDefault(); closeFind(); return; }
