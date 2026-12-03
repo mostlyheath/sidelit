@@ -309,8 +309,6 @@ The app draws these until the named step lands.
 | Part | Today | Replaced by |
 | --- | --- | --- |
 | The whole app, as drawn | Every step above has landed in code and none has been looked at on a Mac | Step 15, which inspects the packaged app and empties this table |
-| The toolbar | Open File, Dev Server, Inspect, Request, Notes, Actions, the mode switch, and Saved, at one weight | Step 18 |
-| The footer | The path, “All changes saved”, and “LF · UTF-8” on a normal day | Step 18 |
 | The request panel and Notes | A session picker and Refresh on every request; buttons on every note | Step 19 |
 | The bars above the document | Five bordered buttons in the changes bar; a title and size fields in the preview bar | Step 20 |
 
@@ -491,14 +489,15 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - Known gap: ⌘K pressed inside an HTML or MDX preview does not reach the app, because the preview bridge passes up only a fixed list of letters (`FRAME_KEYS`). The bridge is unchanged in this step.
 - Every action that so far existed only as a toolbar button gets a row in the table, so it has a menu item and a palette entry before step 18 takes the button away.
 
-### 18. The frame — not started
+### 18. The frame — code landed, not inspected on a Mac
 
 - **Toolbar:** the sidebar toggle, `Request`, the mode switch, and a field that opens the palette. `Open File`, `Dev Server`, and the `Actions` menu leave it. `Inspect` shows when the page has elements to pick: HTML, MDX, or a server page. `Notes` shows when there are saved notes. `Save` shows when there is something to save or a conflict to resolve, and the word “Saved” goes.
-- **Footer:** absent on a normal day. It appears for an unsaved or conflicted state, an update, the frontmatter and fidelity notices, and a CRLF file.
+- **Footer:** absent on a normal day. It appears for an update, the frontmatter and fidelity notices, a CRLF file, the "Updated from disk" notice, and an unavailable file; never for plain unsaved, changed on disk, or a conflict, which the Save button, the tab's mark, and the bar under the tabs already say. The Status Bar switch keeps it always, with the path, the save state, and line endings. It sits in the layout and covers nothing; it appears only on outside events, so the first keystroke changes nothing below the toolbar except the tab's dot.
 - **Under the tabs:** the line that repeats the file name goes. A tab's close button shows on hover, on focus, and on the active tab.
 - **Sidebar:** the `Requests` tab appears once a request has been sent in this session. With nothing open, `Open Folder…` is on the welcome page only.
 - **Welcome page:** the mark, one plain line, the three buttons, and the terminal hint. The two slogans and the feature sentence go.
 - **Quick Open:** the switch names the search; the title above it goes.
+- Built as `src/frame.ts` (`toolbarItems` and `statusBar`, pure, tested in `tests/frame.test.ts`) read by `src/App.tsx`. The field is a button that opens the palette; it shrinks to its icon at 900px and below. The empty bar and its file name are removed, so a Changes bar or Find arriving moves the text down (known; step 20 settles it). When the footer appears from an outside event the pane gets shorter from the bottom, and the scroll position and the first visible line stay where they were; the items that come and go sit after the steady ones, and the sidebar tabs keep their own width. With its switch on, the status bar keeps its path and its line endings at every width; a CRLF note stays at every width. The Save button is held, with a reason, while a request or Notes is open, as the key and the menu are. The Actions menu and its styles are removed; its three tools are in Tools and the palette.
 
 ### 19. Requests and notes — not started
 

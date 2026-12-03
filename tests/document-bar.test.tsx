@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import DocumentBar, { EmptyBar, pickKind, selectOnArrival, type BarKind } from '../src/DocumentBar';
+import DocumentBar, { pickKind, selectOnArrival, type BarKind } from '../src/DocumentBar';
 import ConflictBar from '../src/ConflictBar';
 import { changesBar } from '../src/ChangesBar';
 import { findBar } from '../src/FindBar';
@@ -85,10 +85,6 @@ describe('the one bar', () => {
     expect(selectOnArrival(['find'], ['find', 'changes'], 'find')).toBe('find');
     expect(selectOnArrival([], ['changes'], undefined)).toBe('changes');
     expect(selectOnArrival(['changes', 'find'], ['changes'], 'find')).toBe('find');
-  });
-  it('keeps its space when empty, naming the document', async () => {
-    const host = await mount(<EmptyBar name="notes.md" />);
-    expect(host.querySelector('.doc-bar')!.textContent).toBe('notes.md');
   });
 });
 

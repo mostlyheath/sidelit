@@ -371,76 +371,6 @@ textarea {
   display: block;
   flex-shrink: 0;
 }
-.app-menu {
-  position: relative;
-}
-.app-menu summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  padding: 6px 10px;
-  border-radius: var(--radius-control);
-  color: var(--muted);
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
-}
-.app-menu summary::-webkit-details-marker {
-  display: none;
-}
-.app-menu summary:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.app-menu summary svg {
-  width: 10px;
-  height: 10px;
-  transform: rotate(90deg);
-}
-.app-menu[open] summary {
-  background: var(--active);
-  color: var(--strong);
-}
-.app-menu-items {
-  position: absolute;
-  top: calc(100% + var(--space-2));
-  left: 0;
-  z-index: 30;
-  margin: 0;
-  width: 272px;
-  max-height: calc(100vh - var(--toolbar-height) - var(--space-2));
-  overflow: auto;
-  padding: var(--space-1);
-  font-size: var(--text-row);
-  color: var(--text);
-  background: var(--raised);
-  border: 1px solid var(--outline);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--shadow-floating);
-}
-.file-actions button {
-  font-size: var(--text-row);
-  font-weight: 400;
-  color: var(--text);
-  border-radius: var(--radius-chip);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  text-align: left;
-  padding: 6px var(--space-2);
-}
-.app-menu-items kbd {
-  font-family: var(--font-mono);
-  font-size: var(--text-small);
-  color: var(--muted);
-}
-.file-actions button:is(:disabled, [aria-disabled="true"]),
-.file-actions button:is(:disabled, [aria-disabled="true"]) kbd {
-  color: var(--faint);
-}
 .toolbar-space {
   flex: 1;
 }
@@ -465,6 +395,30 @@ textarea {
 }
 .save-button {
   margin-left: var(--space-2);
+}
+/* A field that opens the palette. It is a button: typing happens in the palette. */
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 240px;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  color: var(--hint);
+  background: var(--paper);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-control);
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+.palette-field:hover { color: var(--text); }
+.palette-field-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.palette-field kbd { flex: none; font-family: inherit; color: var(--hint); }
+.palette-field svg { flex: none; }
+@media (max-width: 900px) {
+  .palette-field { flex: 0 0 auto; width: var(--control-height); padding: 0; justify-content: center; }
+  .palette-field-text, .palette-field kbd { display: none; }
 }
 .layout {
   flex: 1;
@@ -658,6 +612,11 @@ textarea {
   width: 12px;
   height: 12px;
 }
+/* The close button shows on the active tab, on hover, and when anything in the tab has focus. It keeps its
+   space, so showing it moves nothing. A touch screen has no hover, so it stays. */
+.tab:not(.active) .tab-close { opacity: 0; }
+.tab:not(.active):is(:hover, :focus-within) .tab-close, .tab-close:focus-visible { opacity: 1; }
+@media (hover: none) { .tab:not(.active) .tab-close { opacity: 1; } }
 /* Marks: one definition of each state's dot. Color is paired with a shape and, where there is room, a word. */
 .mark {
   --mark: var(--accent);
@@ -689,7 +648,9 @@ textarea {
 }
 /* The request button keeps one width: its state is a mark in a slot that is always there. */
 .feedback-button { position: relative; }
-.mark-slot { display: inline-flex; align-items: center; justify-content: center; width: 9px; height: 9px; margin-left: var(--space-1); }
+/* The slot adds no width: its margins cancel the button's gap and itself, and the mark sits in the padding, so an empty slot leaves no hole beside the next button. The button's padding is 2px wider than the rest, so the mark stays inside its focus ring. */
+.feedback-button { padding-right: 12px; }
+.mark-slot { display: inline-flex; align-items: center; justify-content: center; width: 9px; height: 9px; margin: 0 -11px 0 -4px; }
 .mark-line { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .tab .mark { margin-left: calc(-1 * var(--space-1)); }
 .source-editor {
@@ -1509,7 +1470,6 @@ textarea {
   .feedback-button > .mark-slot { display: inline-flex; position: absolute; top: 3px; right: 3px; margin: 0; }
 }
 @media (max-width: 900px) {
-  .statusbar .status-path, .statusbar .status-encoding { display: none; }
   .feedback-panel { left: auto; right: 12px; bottom: 34px; width: min(420px, calc(100vw - 24px)); }
   .feedback-target { flex: 1; min-width: 0; }
   .feedback-target select { max-width: 100%; width: 100%; min-width: 0; }
@@ -1592,7 +1552,7 @@ textarea {
 .source-change-bar { background: var(--muted); width: 3px !important; margin-left: 3px; }
 .source-change-bar.active { background: var(--accent); }
 .source-change-removed { border-top: 2px solid var(--error); width: 12px !important; margin-left: 3px; }
-/* One bar above the document. Its height is the same empty, so a notice arriving moves no text. */
+/* One bar above the document. It is absent when none is active. */
 .doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); flex-shrink: 0; box-sizing: border-box; min-height: var(--bar-height); padding: 6px 20px; background: var(--chrome); border-bottom: 1px solid var(--line); font-size: var(--text-label); line-height: 1.5; }
 .doc-bar-body { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
 .doc-bar-step, .doc-bar-actions, .doc-bar-switch { display: flex; align-items: center; gap: var(--space-1); }
@@ -1601,8 +1561,6 @@ textarea {
 .doc-bar-switch button[aria-pressed="true"] { background: var(--selected); color: var(--strong); box-shadow: inset 0 -2px 0 var(--strong); }
 .bar-wide { display: flex; align-items: center; gap: var(--space-1); }
 .menu.bar-narrow { display: none; }
-.doc-bar-empty { color: var(--hint); }
-.doc-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-bar .changes-summary { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-bar .changes-summary strong { font-weight: 600; color: var(--strong); }
 .doc-bar .changes-current { color: var(--muted); }
@@ -1651,16 +1609,17 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .math-drawn { user-select: none; }
 .rich-editor .math-display { display: block; overflow-x: auto; }
 
-.sidebar-views { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
+.sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
 .sidebar-views button {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   min-width: 0;
   min-height: var(--compact-height);
   height: var(--compact-height);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-chip);
   white-space: nowrap;
 }
+.sidebar-views .views-late { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 .tree-row .tree-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .git-mark { flex: none; margin-left: var(--space-1); color: var(--accent); font: 600 var(--text-small)/1 var(--font-mono); }
 .git-mark.added { color: var(--syntax-string); }

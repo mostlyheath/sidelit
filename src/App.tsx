@@ -34,9 +34,9 @@ import {
 } from "./appearance";
 import { Documents, dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
 import { saveState } from "./save-state";
-import Btn, { isOff } from "./Btn";
+import Btn from "./Btn";
 import ConflictBar from "./ConflictBar";
-import DocumentBar, { EmptyBar, pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
+import DocumentBar, { pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
 import { EditEntry, closesComparison, readApplies, shownChoice } from "./mode-switch";
 import { stepIndex } from "./stepping";
 import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
@@ -49,6 +49,7 @@ import QuickOpen from "./QuickOpen";
 import CommandPalette from "./CommandPalette";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
+import { saveWhy, statusBar, toolbarItems } from "./frame";
 import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
 import SessionDialog from "./SessionDialog";
 import Rich, { disposeRich } from "./Rich";
@@ -97,7 +98,8 @@ function Icon({
     | "server"
     | "inspect"
     | "feedback"
-    | "notes";
+    | "notes"
+    | "search";
 }) {
   const paths = {
     folder: "M3 6h6l2 2h10v11H3z",
@@ -112,6 +114,7 @@ function Icon({
     server: "M3 4h18v16H3z M3 9h18 M7 6.5h.01 M10 6.5h.01 M9 12l-3 2.5 3 2.5 M15 12l3 2.5-3 2.5",
     inspect: "M8 3H3v5 M16 3h5v5 M3 16v5h5 M8 8l5 13 2-6 6-2z",
     feedback: "M4 4h16v12H9l-5 4z M8 8h8 M8 12h5",
+    search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.5 15.5 20 20",
     notes: "M4 5h2v2H4z M10 6h10 M4 11h2v2H4z M10 12h10 M4 17h2v2H4z M10 18h10",
   };
   return (
@@ -297,16 +300,6 @@ export default function App() {
   }, []);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   useRoving(sidebarRef, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
-  const actionsRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const dismiss = (event: PointerEvent) => {
-      if (!actionsRef.current?.contains(event.target as Node)) {
-        actionsRef.current?.removeAttribute("open");
-      }
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, []);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
   const [messages, setMessages] = useState<Queued[]>([]);
@@ -1162,6 +1155,21 @@ export default function App() {
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
   const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
+  // The Save button leaves when its save finishes. Focus it held goes to the active tab, not to the page.
+  const savedFromButton = useRef(false);
+  const bar = toolbarItems({
+    doc: !!doc, serverUrl: !!serverUrl, request: !!feedback, format: doc?.format, inspecting: inspect,
+    notes: reviewState.record.notes.length, notesError: !!reviewState.error, notesOpen: reviewOpen, saveLabel: saveButton?.label,
+  }, shown);
+  useEffect(() => {
+    if (bar.save || !savedFromButton.current) return;
+    savedFromButton.current = false;
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(".tab.active > button")?.focus();
+  }, [bar.save]);
+  const status = statusBar({
+    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: doc?.notice ?? "", update: !!updateNotice,
+    notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"),
+  }, shown);
   return (
     <div className="app" inert={locked || !initialized}>
       <header className="toolbar">
@@ -1174,53 +1182,39 @@ export default function App() {
         >
           <Icon type="sidebar" />
         </button>
-        <button className="toolbar-action" aria-label="Open File" onClick={() => void api.choose(false).catch(report)} title={`Open File${hint("open")}`}>
+        {bar.openFile && <button className="toolbar-action" aria-label="Open File" onClick={() => void api.choose(false).catch(report)} title={`Open File${hint("open")}`}>
           <Icon type="open" /><span>Open File</span>
-        </button>
-        <button className="toolbar-action" aria-label="Dev Server" onClick={() => setServerDialog(true)} title="Connect to a running local development server">
+        </button>}
+        {bar.devServer && <button className="toolbar-action" aria-label="Dev Server" onClick={() => setServerDialog(true)} title="Connect to a running local development server">
           <Icon type="server" /><span>Dev Server</span>
-        </button>
-        {(doc || serverUrl || feedback) && (
-          <>
-            <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title={`Inspect an element${hint("inspect")}`}>
-              <Icon type="inspect" /><span>{inspect ? "Inspecting…" : "Inspect"}</span>
-            </button>
-            <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : selection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
-              <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
-            </button>
-          </>
-        )}
-        <button className="toolbar-action" aria-label={`Notes (${reviewState.record.notes.length})`} aria-expanded={reviewOpen} title="Saved notes" onClick={() => { dismissFeedback(); setReviewOpen(value => !value); }}>
+        </button>}
+        {bar.request && <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : selection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
+          <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
+        </button>}
+        {bar.notes && <button className="toolbar-action" aria-label={`Notes (${reviewState.record.notes.length})`} aria-expanded={reviewOpen} title={`Saved notes${hint("notes")}`} onClick={() => { dismissFeedback(); setReviewOpen(value => !value); }}>
           <Icon type="notes" /><span>Notes{reviewState.record.notes.length ? ` (${reviewState.record.notes.length})` : ''}{reviewState.error ? ' · error' : ''}</span>
-        </button>
-        <details
-          className="app-menu"
-          ref={actionsRef}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && event.currentTarget.open) {
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector("summary")?.focus();
-            }
-          }}
-          onBlur={(event) => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-              event.currentTarget.open = false;
-            }
-          }}
-        >
-          <summary title="Tools for this document">
-            Actions <Icon type="chevron" />
-          </summary>
-          <div id="app-actions" className="app-menu-items" role="group" aria-label="Document tools">
-            <div className="file-actions" onClick={(event) => { if (!isOff(event.target)) actionsRef.current?.removeAttribute("open"); }}>
-              <button onClick={() => setQuick("contents")}>Search in Files… <kbd>{COMMAND_KEY.search}</kbd></button>
-              <Btn why={whyOff("compare", facts)} onClick={() => setTool("compare")}>Compare with Commit…</Btn>
-              <Btn why={whyOff("links", facts)} onClick={() => setTool("links")}>Check Links…</Btn>
-            </div>
-          </div>
-        </details>
+        </button>}
+        {bar.inspect && <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label="Inspect" aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title={`Inspect an element${hint("inspect")}`}>
+          <Icon type="inspect" /><span>Inspect</span>
+        </button>}
         <div className="toolbar-space" />
+        {/* Items that come and go sit after the steady ones, so none of them moves another. */}
+        {bar.save && (
+          <Btn
+            className={"save-button" + (saveButton?.kind === "primary" ? " primary" : saveButton?.kind === "standard" ? " standard" : "")}
+            // Held exactly when the key and the menu item are: behind a dialog, a request, or Notes.
+            why={saveWhy(!!doc?.saving, saveButton?.title, surface)}
+            onFocus={() => { savedFromButton.current = true; }}
+            onBlur={() => { savedFromButton.current = false; }}
+            onClick={() => void save()}
+            title={saveButton?.title}
+          >
+            {saveButton?.label}
+          </Btn>
+        )}
+        <button className="palette-field" aria-label="Search commands" title={`Search commands${hint("palette")}`} onClick={() => actionRef.current("palette")}>
+          <Icon type="search" /><span className="palette-field-text">Search commands</span><kbd>{COMMAND_KEY.palette}</kbd>
+        </button>
         {doc && !serverUrl && (
           <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
             <Btn
@@ -1249,16 +1243,6 @@ export default function App() {
           </div>
         )}
         {serverUrl && <button className="server-close" onClick={() => setServerUrl("")}>Close server preview</button>}
-        {doc && !serverUrl && (
-          <button
-            className={"save-button" + (saveButton?.kind === "primary" ? " primary" : saveButton?.kind === "standard" ? " standard" : "")}
-            disabled={doc.saving}
-            onClick={() => void save()}
-            title={saveButton?.title}
-          >
-            {saveButton?.label}
-          </button>
-        )}
       </header>
       <div className="layout">
         {sidebar && (
@@ -1279,15 +1263,9 @@ export default function App() {
                 <button aria-pressed={sidebarView === "files"} onClick={() => setSidebarView("files")}>Files</button>
                 <button aria-pressed={sidebarView === "outline"} onClick={() => setSidebarView("outline")}>Outline</button>
                 <button aria-pressed={sidebarView === "changed"} onClick={() => setSidebarView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>
-                <button aria-pressed={sidebarView === "requests"} onClick={() => setSidebarView("requests")}>Requests</button>
+                {requestHistory.length > 0 && <button className="views-late" title="Requests" aria-pressed={sidebarView === "requests"} onClick={() => setSidebarView("requests")}>Requests</button>}
               </div>}
-              {nothingOpen ? (
-                <div className="sidebar-empty">
-                  <button onClick={() => void api.choose(true).catch(report)}>
-                    Open Folder…
-                  </button>
-                </div>
-              ) : sidebarView === "requests" ? (
+              {nothingOpen ? null : sidebarView === "requests" && requestHistory.length > 0 ? (
                 <RequestsPanel store={requests} path={doc?.path} url={serverUrl || undefined}
                   onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }} onError={report}
                   onReveal={revealFeedback} onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)} />
@@ -1398,7 +1376,7 @@ export default function App() {
               {barKind && barParts && <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />}
             </>) : barKind && barParts ? (
               <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
-            ) : !serverUrl ? <EmptyBar name={name(doc.path)} /> : null}
+            ) : null}
           </> : walk && <DocumentBar active={["walk"]} selected="walk" onSelect={() => {}} step={walkParts!.step} body={walkParts!.body} actions={walkParts!.actions} />}
           {doc ? (
             <>
@@ -1572,16 +1550,7 @@ export default function App() {
                 <source srcSet={darkIcon} media="(prefers-color-scheme: dark)" />
                 <img src={lightIcon} width="48" height="48" alt="" />
               </picture>
-              <h1>
-                See the result.
-                <br />
-                Stay in your terminal.
-              </h1>
-              <p>
-                Open Markdown, HTML, or MDX.
-                <br />
-                Select a detail and send your instruction to Pi.
-              </p>
+              <h1>Open a Markdown, HTML, or MDX document.</h1>
               <div className="empty-actions">
                 <button
                   className="primary"
@@ -1597,15 +1566,10 @@ export default function App() {
               <div className="cli-hint">
                 Or, from your terminal<code>sidelit path/to/notes.md</code>
               </div>
-              <p className="empty-note">
-                Rendered editing. Source when you need it.
-                <br />
-                External changes, without losing your draft.
-              </p>
             </section>
           )}
-          {(doc || updateNotice) && <footer className="statusbar">
-            <span className="status-path" title={doc ? serverUrl || doc.path : undefined}>{doc ? serverUrl || doc.path : ""}</span>
+          {status.visible && <footer className="statusbar">
+            {status.path && <span className="status-path" title={serverUrl || doc?.path}>{serverUrl || doc?.path}</span>}
             <span className="status-notices">
               {updateNotice && <span className="status-notice" role="status">
                 <span className="status-text" title={updateNotice}>{updateNotice}</span>
@@ -1614,12 +1578,12 @@ export default function App() {
               </span>}
               {statusNotes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
             </span>
-            {doc && <span className="status-state" role="status">
-              {serverUrl ? 'Development server' : documentMarks.has(doc.path)
+            {status.state !== "none" && <span className="status-state" role="status">
+              {status.state === "server" ? 'Development server' : status.state === "mark" && doc
                 ? <Mark kind={documentMarks.get(doc.path)!} word large />
-                : doc.notice || "All changes saved"}
+                : status.state === "notice" ? doc?.notice : "All changes saved"}
             </span>}
-            {doc && !serverUrl && <span className="status-encoding">{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
+            {status.encoding && doc && <span className={"status-encoding" + (doc.text.includes("\r\n") ? " is-crlf" : "")}>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
           </footer>}
         </main>
         {/* Where the composer and Notes sit. A column beside the document when there is room; otherwise

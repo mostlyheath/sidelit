@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Btn from "./Btn";
 
 // One bar above the document. Changes, a walkthrough and Find share it, with one Previous and one Next
-// that step whichever the switch at the left names. The bar's height is the same when it is empty.
+// that step whichever the switch at the left names. It is absent when none is active.
 export type BarKind = "changes" | "walk" | "find";
 export const BAR_NAMES: Record<BarKind, string> = { changes: "Changes", walk: "Walkthrough", find: "Find" };
 
@@ -44,9 +44,4 @@ export default function DocumentBar({ active, selected, onSelect, step, body, ac
     </div>
     {actions && <div className="doc-bar-actions">{actions}</div>}
   </section>;
-}
-
-/** The bar with nothing to show. It keeps the space, so a notice arriving moves no text, and says whose page this is. */
-export function EmptyBar({ name }: { name: string }) {
-  return <div className="doc-bar doc-bar-empty" aria-hidden="true"><span className="doc-bar-name">{name}</span></div>;
 }

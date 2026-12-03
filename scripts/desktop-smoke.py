@@ -84,8 +84,12 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         return js(source_editor() + 'return (editor.getModifiedEditor?.()||editor).getValue()')
 
     def click(text):
-        # A clean document's Save reads Saved; clicking it is the no-op save these checks rely on.
-        assert js('const scope=document.querySelector("dialog[open]")||document;const names=arguments[0]==="Save"?["Save","Saved"]:[arguments[0]];const b=[...scope.querySelectorAll("button")].find(b=>names.includes(b.textContent.trim())); if(b){b.click();return true} return false', text), text
+        # A clean document has no Save button: Cmd-S is the no-op save these checks rely on.
+        found = js('const scope=document.querySelector("dialog[open]")||document;const names=arguments[0]==="Save"?["Save","Save Merged"]:[arguments[0]];const b=[...scope.querySelectorAll("button")].find(b=>names.includes(b.textContent.trim())); if(b){b.click();return true} return false', text)
+        if not found and text == 'Save' and not js('return !!document.querySelector("dialog[open]")'):
+            js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",metaKey:true,bubbles:true,cancelable:true}))')
+            found = True
+        assert found, text
 
     def body():
         return js('return document.body.innerText').replace('\u00a0', ' ')
@@ -154,17 +158,14 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     time.sleep(.3)
     screenshot('actions-stillwater.png')
     set_theme('dark')
-    # Actions holds the document tools only, and closes like any menu.
-    js('document.querySelector(".app-menu summary").click()')
-    assert js('return document.querySelector(".app-menu").open')
-    assert js('return [...document.querySelectorAll(".app-menu-items button")].map(b=>b.textContent.replace(/[⇧⌘F]+$/,"").trim())') == ['Search in Files…', 'Compare with Commit…', 'Check Links…']
-    js('document.querySelector(".app-menu-items button").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
-    assert not js('return document.querySelector(".app-menu").open')
-    assert js('return document.activeElement.matches(".app-menu summary")'), 'Escape returns focus'
-    js('document.querySelector(".app-menu summary").click();document.querySelector(".toolbar-space").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))')
-    assert not js('return document.querySelector(".app-menu").open'), 'outside pointer dismisses Actions'
-    js('document.querySelector(".app-menu summary").click();document.querySelector(".app-menu-items button").focus();document.querySelector(".save-button").focus()')
-    assert not js('return document.querySelector(".app-menu").open'), 'focus leaving Actions dismisses it'
+    # The toolbar field opens the palette, which lists the document tools the Actions menu used to hold.
+    assert not js('return !!document.querySelector(".app-menu")'), 'the Actions menu is gone'
+    js('document.querySelector(".palette-field").click()')
+    wait(lambda: js('return !!document.querySelector("dialog.command-palette[open]")'), 'palette from the toolbar field')
+    for label in ['Search in Files…', 'Compare with Commit…', 'Check Links…']:
+        assert label in js('return document.querySelector("dialog.command-palette").innerText'), label
+    js('document.querySelector("dialog.command-palette input").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
+    wait(lambda: not js('return !!document.querySelector("dialog.command-palette[open]")'), 'palette closes')
     set_theme('system')
     assert js('return localStorage.getItem("themePreference")') == 'system'
     wait(lambda: js('return [...document.fonts].some(f=>f.family.includes("IBM Plex Sans")&&f.status==="loaded")'), 'bundled IBM Plex Sans')
@@ -204,7 +205,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: js('return getComputedStyle(document.querySelector(".monaco-editor-background")).backgroundColor') == 'rgb(51, 54, 67)', 'Monaco back to Dark')
     assert js('return document.querySelector(".monaco-editor")===__sourceEditor'), 'appearance changes must not remount Monaco'
     assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
-    assert js('return document.querySelector(".save-button").textContent') == 'Saved', 'a clean document reads Saved'
+    assert js('return !document.querySelector(".save-button")'), 'a clean document has no Save button'
     set_size(16)
     click('Save')
     time.sleep(.4)

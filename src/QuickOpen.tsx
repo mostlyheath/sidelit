@@ -53,7 +53,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
   };
   const count = results.items.length;
   const noun = contents ? (count === 1 ? "matching line" : "matching lines") : (count === 1 ? "match" : "matches");
-  return <Dialog title={contents ? "Search in Files" : "Quick Open"} onClose={() => { if (!opening) close(); }} className="quick-open">
+  return <Dialog title={contents ? "Search in Files" : "Quick Open"} onClose={() => { if (!opening) close(); }} className="quick-open" hideTitle={!!workspace}>
     {workspace ? <>
       <div className="quick-mode" role="group" aria-label="Search for">
         <button aria-pressed={!contents} disabled={opening} title={opening ? "Opening a document" : undefined} onClick={() => setContents(false)}>File names</button>

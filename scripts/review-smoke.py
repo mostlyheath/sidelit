@@ -145,6 +145,11 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
             request(f'/session/{session}/window/rect', {'width': width, 'height': height})
             time.sleep(.2)
 
+        # The Notes button shows with saved notes or its switch; turn the switch on once, since there may be none yet.
+        # The switch is remembered and a menu action toggles it, so turn it on only when the button is not there.
+        wait(lambda: js('return !!document.querySelector(".app:not([inert])")'), 'app ready')
+        if not js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'):
+            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"show-toolbar-notes"})')
         notes()
         if js('return document.querySelectorAll(".review-list li").length'):
             click('More', '.review-panel'); click('Delete all', '.review-panel'); click('Remove', 'dialog[open]')

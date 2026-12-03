@@ -70,9 +70,8 @@ describe('the stylesheet', () => {
     expect(shell).toMatch(/button:active:not\(:disabled, \[aria-disabled=\"true\"\]\) \{\s*opacity: 0\.6;/);
     expect(shell).toMatch(/\.destructive,\s*\.destructive:hover:not\(:disabled, \[aria-disabled=\"true\"\]\) \{\s*color: var\(--error\);/);
   });
-  it('draws the primary focus ring outside its fill and keeps disabled file actions faint', () => {
+  it('draws the primary focus ring outside its fill', () => {
     expect(shell).toMatch(/\.primary:focus-visible \{\s*outline-offset: 2px;/);
-    expect(shell).toMatch(/\.file-actions button:is\(:disabled, \[aria-disabled=\"true\"\]\),[^{]*\{\s*color: var\(--faint\)/);
   });
   it('has no accent fill role left and takes corners and sizes from tokens', () => {
     expect(shell).not.toMatch(/--(on-)?action(-hover)?\b/);
