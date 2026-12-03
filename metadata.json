@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M8YJ86PB3MVDW2XC5P6MD9E8",
+  "strategy": "manual-commit",
+  "branch": "less-on-screen",
+  "checkpoints_count": 24,
+  "files_touched": [
+    "AGENTS.md",
+    "DESIGN.md",
+    "VERIFICATION.md",
+    "docs/user-guide.md",
+    "src-tauri/src/menu.rs",
+    "src/App.tsx",
+    "src/CommandPalette.tsx",
+    "src/QuickOpen.tsx",
+    "src/availability.ts",
+    "src/command-list.ts",
+    "src/shortcuts.ts",
+    "src/shown.ts",
+    "src/style.css",
+    "tests/command-palette.test.tsx",
+    "tests/history-target.test.ts",
+    "tests/menu-table.test.ts",
+    "tests/shown.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 746,
+    "cache_read_tokens": 165993,
+    "output_tokens": 584,
+    "api_call_count": 1
+  },
+  "redaction": {
+    "replacements": 395,
+    "layers": {
+      "betterleaks": 2,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 397,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
