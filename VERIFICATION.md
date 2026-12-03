@@ -1,5 +1,15 @@
 # Verification
 
+## Design rebuild, step 22: inspect the quieter interface (unreleased)
+
+Captured with the headless harness (real frontend, mocked Tauri backend, Chromium on Linux; Inter stands in for the system font): 30 pictures per configuration, 150 in all, in `test-results/taste-review/build/step22/` (script: `test-results/taste-review/build/step22.mjs`). Stillwater Deep at 1180x790 and 720x480, each with every Show switch off and every switch on; Stillwater Light at 1180x790 with switches off. Views: welcome; Markdown in Read, Edit, Source; unsaved; changed on disk (and its Changes bar); conflict and its comparison; Changes bar and its More menu; Find; walkthrough; request empty, with a quote, sent, settled, failed; Requests tab; Notes; HTML; MDX split; server page with Details; Quick Open; palette empty and with a query; close prompt; Help; update notice. Every 1180 off picture and every 720 picture was looked at; the switches-on and Light sets were sampled.
+
+Found and fixed (CSS only): the Help dialog's Close button was cut off at 1180x790; at 720x480 the floating request and Notes panel was half the window high, which hid the textarea, the failure text and the changed-files list behind a short scroll.
+
+Found and left: the empty band inside a sent, settled or failed request (kept heights, by design); "Delivery uncertain" and "Delivery may be uncertain" on one failed request; the request text shown twice in an opened Requests row; the Help list and the palette show a focus ring on the scroll region; the palette keeps a title, a label and a placeholder; with Request Details on, the path is also in the status bar. The Requests tab picture at 720 is empty because the sidebar is closed at that width (a script limit, not a defect).
+
+None of this was seen in the packaged WKWebView app; it is Chromium on Linux. The packaged check on a Mac is still to do.
+
 ## Design rebuild, step 21: words (unreleased)
 
 - Documentation only. The README is a one-screen summary. The guide follows tasks. Moved whole to new pages: the key table to `docs/shortcuts.md`; install, command line, and agent skill to `docs/install.md`; request, Notes, Pi, and dev-server rules to `docs/requests.md`; toolbar, tabs, and View settings to `docs/interface.md`; review, find, and math to `docs/reviewing.md`; document safety, recovery, and boundaries to `docs/safety.md`; Mermaid and known limits to `docs/limits.md`.
