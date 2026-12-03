@@ -1035,13 +1035,16 @@ textarea {
 }
 /* Prose is held to about 76 characters a line and centered in the pane. Tables, code blocks, diagrams, and
    images keep the full width. Full Width (View menu) sets data-reading-width="full" on the page and removes
-   the cap; nothing in the editor or the document changes. The registered length makes every block's
-   measure the same, whatever its own font size, so their left edges line up. */
-@property --measure { syntax: "<length>"; inherits: true; initial-value: 680px; }
-.milkdown .ProseMirror { --measure: 76ch; }
+   the cap; nothing in the editor or the document changes. The measure is a length worked out from the text
+   size setting (76 characters of the reading font is 45.6 times the size), not 76ch: an unregistered ch would
+   resolve against each block's own font size, so a heading would be wider than a paragraph and start farther
+   left, and the oldest supported WebKit has no @property to register it. */
+.milkdown .ProseMirror { --measure: calc(var(--document-font-size) * 45.6); }
 :root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr) {
   max-width: var(--measure);
   margin-inline: auto;
+  /* A quote's padding and rule count inside the cap, so its edge lines up with the paragraphs. */
+  box-sizing: border-box;
 }
 .milkdown .ProseMirror .list-item > .children > .content-dom > p {
   margin: 0.25em 0;

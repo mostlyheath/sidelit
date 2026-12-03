@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
@@ -94,5 +95,25 @@ describe('selection and destinations', () => {
     expect(chooseTarget(targets, 'gone')).toBe(''); // A lone session is preselected only for its own project; with no project root nothing is (step 5 review).
     const lone = [{ id: 'a', connected: true, projectRoot: '/repo' }] as AgentTarget[];
     expect(chooseTarget(lone, '', '/repo')).toBe('a'); expect(chooseTarget(lone, '')).toBe('');
+  });
+});
+
+describe('reading width without @property', () => {
+  it('derives the measure from the text size in the page and the MDX preview, never from ch or a registered property', async () => {
+    const { mdxStyle } = await import('../src/preview-html');
+    const css = readFileSync('src/style.css', 'utf8');
+    expect(css).not.toMatch(/@property\s+--/);
+    expect(css).toMatch(/--measure:\s*calc\(var\(--document-font-size\)\s*\*\s*45\.6\)/);
+    expect(css).not.toMatch(/--measure:\s*76ch/);
+    expect(mdxStyle).not.toMatch(/@property\s*--/);
+    expect(mdxStyle).toContain('--measure:calc(var(--doc-size)*45.6)');
+    expect(mdxStyle).not.toMatch(/--measure:\s*76ch/);
+    // The cap reaches prose inside a wrapper such as a section, and leaves a list item's own paragraph alone.
+    expect(mdxStyle).toContain('#sidelit-root :is(p,');
+    expect(mdxStyle).toContain(':not(:is(li,blockquote,table,pre');
+  });
+  it('has the bridge set the size the measure is built from', () => {
+    const bridge = readFileSync('extensions/preview-bridge/sidelit.js', 'utf8');
+    expect(bridge).toContain("setProperty('--doc-size'");
   });
 });
