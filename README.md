@@ -35,7 +35,7 @@ Select text or use **Inspect** to pick an element. Choose what you need:
 
 Choose the intended Pi session, then **Send to Pi**. Change requests require a change instruction; a question or review focus is optional for Explain and Review.
 
-**Hide** or Escape clears the selection highlight without discarding your request. Click **Unsent draft** in the toolbar to resume it. After delivery starts, the button becomes **View request**. When quitting, closing the window, or installing an update, unsent requests and unsaved note edits offer **Save to Notes**, **Discard**, or **Cancel**. Saving keeps the note locally; it does not send it.
+**Hide** or Escape clears the selection highlight without discarding your request. The toolbar's **Request** button shows a hollow sand ring for an unsent draft; click it to resume. After delivery starts, the mark shows the request's state instead. When quitting, closing the window, or installing an update, unsent requests and unsaved note edits offer **Save to Notes**, **Discard**, or **Cancel**. Saving keeps the note locally; it does not send it.
 
 ```mermaid
 sequenceDiagram

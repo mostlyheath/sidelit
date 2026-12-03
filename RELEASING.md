@@ -22,6 +22,7 @@ The macOS workflow:
 - Builds a universal Apple Silicon + Intel `.app` and `.dmg`, without `desktop-test`.
 - Creates and signs `Sidelit.app.tar.gz` with the version in its trusted signature comment.
 - Checks both architectures, the app signature, the DMG, and its Applications shortcut.
+- Starts the built app and requires it to still be running after 15 seconds. This catches a failure while the menus and window are built; it does not look at the window.
 - Runs `src-tauri/examples/update-manifest.rs` to verify the archive with the public update key and confirm its signed version before writing `latest.json`.
 - Publishes the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt`. Both Mac architectures use the same universal archive.
 

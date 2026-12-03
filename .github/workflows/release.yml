@@ -115,6 +115,21 @@ jobs:
           test "$(readlink "$mount/Applications")" = /Applications
           codesign --verify --deep --strict "$mount/Sidelit.app"
 
+      - name: Start the built app
+        run: |
+          # --version returns before the menus and window are built; a failure there exits at launch.
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Sidelit.app
+          "$app/Contents/MacOS/sidelit" > "$RUNNER_TEMP/launch.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 "$pid" 2>/dev/null; then
+            cat "$RUNNER_TEMP/launch.log"
+            echo '::error::Sidelit exited within 15 seconds of starting.'
+            exit 1
+          fi
+          kill "$pid"
+          wait "$pid" 2>/dev/null || true
+
       - name: Verify signed update and create manifest
         run: |
           bundle=src-tauri/target/universal-apple-darwin/release/bundle
@@ -142,12 +157,32 @@ jobs:
 
           **This release is ad-hoc signed, not Apple-notarized.** If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** for Sidelit, only if you trust this download. Do not disable Gatekeeper.
 
-          **New in 0.9.1: steadier scrolling and clearer sidebar marks.**
+          **New in 0.10.0: a rebuilt interface.**
+
+          Sidelit now follows [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), the design language it shares with Plait. Your documents, saved notes, and review marks are untouched.
+
+          **This version was not opened on a Mac before release.** It passed 454 frontend tests and 52 Rust tests, the release build starts and stays running on GitHub's macOS runner, and the main views were looked at in headless Chromium. Nobody has used the packaged app, the native menus, or the new keys, and the packaged smoke tests were not run. 0.9.1 stays available on the releases page.
+
+          - **Themes.** Stillwater Deep and Stillwater Light are the new defaults, and **System** now chooses between them. The amber themes are still here as **Fold Dark** and **Fold Light**, and the original **Stillwater** stays. A theme you chose by name is kept.
+          - **One switch: Read · Edit · Source.** It replaces the separate Edit button and mode control. Keys: Cmd+1, Cmd+2, Cmd+3.
+          - **Explain, Review, Change.** `Change` is the new word for asking an agent to edit. `Save as note` replaces `Add to review`. The toolbar button always reads **Request**, and a small mark shows its state.
+          - **One set of marks.** A state is a dot and a word, the same everywhere: sand for something waiting for you (unsaved, a conflict, an unsent draft), a turning ring while a request waits on Pi, mint for finished and not yet read, coral for a failure.
+          - **The request beside the document.** In a wide window, the composer and Notes sit in a column beside the page instead of over your selection.
+          - **One bar above the document.** Changes, Find, walkthroughs, and conflicts share a single bar. The update notice moved to the status bar.
+          - **Clearer messages.** A failure says what happened and what to do next, with the system's own text under **Details**.
+          - **Menus and keys.** Every action is in a native menu: theme, text size, interface font, and Full Width under **View**; the document tools under **Tools**; **Help → Keyboard Shortcuts** lists every key. Search in Files is now Cmd+Shift+F, and Request is Cmd+Shift+A. The file tree and the tab strip are each one Tab stop, moved through with the arrow keys.
+          - **Reading width.** Paragraphs, headings, lists, and quotes stay about 76 characters wide. **View → Full Width** turns that off. Tables, code, and diagrams keep the whole width.
+          - **Interface font.** Menus, buttons, and labels use IBM Plex Sans. **View → Interface Font** offers the system font.
+          - **Smaller things.** An empty request no longer counts as unsent, so Quit asks nothing about it. The tab strip scrolls to the tab you open. Notes are grouped under their project, with Copy, Export, and Delete all under **More**.
+
+          **Known in 0.10.0:** in a window 720 pixels wide, Changes with Find open takes a second row; in a window too narrow for the column, the composer still covers the selection; the toolbar's Save button still saves while a request is open, which makes that request's capture stale.
+
+          **Updating from 0.9.1:** only update Sidelit. The Pi extension and delivery protocol did not change. Run `sidelit setup --skill` if your agents use the Sidelit skill, so it names the new labels.
+
+          **Included from 0.9.1: steadier scrolling and clearer sidebar marks.**
 
           - **No more unexpected scrolling.** After using **Reveal selection** once, switching tabs or returning from Source no longer scrolls the document back to that selection. Images keep their space while a document reloads, such as after an agent edits it, so the page no longer jumps as they redraw.
           - **Clearer sidebar marks.** A folder containing documents changed in Git now shows a ring, so it no longer looks like a tab's unsaved-changes dot. Both marks have tooltips.
-
-          **Updating from 0.9.0:** only update Sidelit. This release does not change the Pi extension or delivery protocol; no extension reinstall or `/reload` is needed.
 
           **Included from 0.9.0: search inside files, link checks, any-commit comparisons, and prompts for any agent.**
 
@@ -227,7 +262,7 @@ jobs:
 
           **Pi users coming from before 0.4.0:** after updating, run `sidelit setup --pi --skill`, then `/reload` in each intended Pi session. Batch delivery needs the updated extension; older extensions still support quick requests. Setup preserves custom installations.
 
-          This release passed 254 frontend/bridge tests, seven test-app cleanup tests, 38 Rust tests, and packaged macOS feedback, review, and real-Pi companion smoke tests. Live system Light/Dark switching still needs a manual check. VoiceOver, Intel runtime, and older macOS versions remain unverified.
+          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
 
           Saved notes use private OS permissions, not encryption. Force-quit or a crash can still lose an unsaved quick draft. Receipt, acceptance, and a finished turn do not mean the work succeeded; answers stay in Pi. Standalone MDX imports require your development server; server inspection requires the opt-in preview bridge. Explain/Review express intent to Pi, not an edit-permission boundary. See the README for setup and security details.
 
