@@ -92,4 +92,4 @@ When Pi edits a file, the changed passages are marked until you review them, eve
 - [Verification](VERIFICATION.md) · [Release process](RELEASING.md) · [Roadmap](ROADMAP.md)
 - [Agent skill](skills/sidelit/SKILL.md) · [Pi extension](extensions/pi-sidelit/README.md)
 
-[MIT licensed](LICENSE). Dependency and bundled font notices are retained. **Sidelit is a working name.**
+[MIT licensed](LICENSE). Dependency and bundled font notices are retained.
