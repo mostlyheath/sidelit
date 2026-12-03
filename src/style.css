@@ -632,6 +632,10 @@ textarea {
   padding: 5px 6px;
   font-size: var(--text-label);
 }
+/* A clipped edge of the strip fades, so it is clear there is more. */
+.tabs[data-clip-start="true"] { mask-image: linear-gradient(to right, transparent, #000 28px); }
+.tabs[data-clip-end="true"] { mask-image: linear-gradient(to left, transparent, #000 28px); }
+.tabs[data-clip-start="true"][data-clip-end="true"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .tab {
   display: flex;
   align-items: center;

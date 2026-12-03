@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 12: tabs (unreleased)
+
+- `pnpm check` and `pnpm test` pass (332 tests). New: `tests/tab-strip.test.tsx` renders a strip and holds `scrollIntoView({ block: 'nearest', inline: 'nearest' })` to a call on the active tab each time it changes (opening, switching, the active tab moving after a close), no call when nothing changed, and the stylesheet to a fade on each clipped edge. happy-dom does not lay out, so scrolling itself is not tested there. No document code changed, so tabs still cannot change a document.
+- Looked at in headless Chromium: eight tabs at 720 by 480 with the last opened tab active, a fade at the left edge and the active tab fully in view (`36-tabs-clipped`, Stillwater Deep).
+- Left to a Mac: anything in packaged WKWebView; the fade at the right edge and at both edges; switching with the keyboard and closing a neighbor in a long strip; `mask-image` on the strip's scrollbar.
+
 ## Design rebuild, step 5: composer and selection actions (unreleased)
 
 - `pnpm check` and `pnpm test` pass (329 tests). New: `tests/menu.test.tsx` holds the `More` menu to a menu button that opens on a click or an arrow onto an item, moves with arrows, Home, and End, closes on Escape with focus back on the button and the key hidden from the panel around it, and keeps an item that is off focusable with its reason. `tests/placement.test.ts` holds the selection actions above the selection when there is room, below it near the top of the pane, never over it, and inside the window sideways. `tests/feedback.test.tsx` holds the composer's foot to `Discard`, `More`, `Save as note`, `Send to Pi` in that order with `Copy as prompt` under `More`, and the foot to no wrapping. No Rust changed.

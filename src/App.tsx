@@ -58,6 +58,7 @@ import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
 import { chooseTarget } from './agent-targets';
+import { useTabStrip } from './tab-strip';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
 import darkIcon from "../scripts/icon-dark.svg";
@@ -266,6 +267,8 @@ function PromptDialog({
 export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
   const [active, setActive] = useState("");
+  const tabStrip = useRef<HTMLElement>(null);
+  useTabStrip(tabStrip, active, docs.length > 0);
   const [workspace, setWorkspace] = useState("");
   const [sidebar, setSidebar] = useState(true);
   const actionsRef = useRef<HTMLDetailsElement>(null);
@@ -1267,7 +1270,7 @@ export default function App() {
         )}
         <main className="main">
           {docs.length > 0 && (
-            <nav className="tabs" aria-label="Open documents">
+            <nav className="tabs" aria-label="Open documents" ref={tabStrip}>
               {docs.map((d) => (
                 <div
                   className={`tab ${d.path === active ? "active" : ""}`}

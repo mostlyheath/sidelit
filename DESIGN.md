@@ -243,7 +243,7 @@ Three corners: 6 for chips and menu items, 7 for controls, rows, tabs, and field
 
 - **Buttons:** three kinds, from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Primary: the emphasis fill with paper-colored text, 88% opacity on hover, 70% pressed. Standard: raised fill, control outline, text color; selection fill on hover, 70% pressed. Quiet: no fill, secondary text; hover fill and text, 60% pressed. A destructive action is quiet with coral text (`destructive`). A bare `button` is quiet; the standard kind is applied by class (`standard`) or by the bar, dialog, or panel it sits in. A disabled control is drawn in the faint tone and says why in its hover text. Each surface has at most one primary: Save (it reads Saved, and is quiet, when nothing is unsaved) in the toolbar, Compare in a conflict, Mark reviewed in the Changes bar, Send to Pi in the composer, Send selected to Pi in Notes, and the recommended choice in a dialog. While a conflict is open and the comparison is not, Save is standard, so Compare is the only primary; in the comparison, Save Merged is primary. Focus is a 2px accent outline inset by 2px; a primary button's outline sits 2px outside it, on the ground, because its fill is the emphasis tone.
 - **Fields:** one `field` class serves text inputs, selects, and the instruction box: 28px high, paper fill, control outline, 7px corners, placeholders in hint. The Find field uses it at 24px.
-- **Navigation:** soft active tabs, neutral selected tree rows, ellipsized filenames, horizontal tab overflow, and separate named close controls. The mode switch groups three pressed-state buttons, Read, Edit, and Source, which are alternatives. A fidelity-forced Source fallback stays selected until the user changes mode.
+- **Navigation:** soft active tabs, neutral selected tree rows, ellipsized filenames, horizontal tab overflow, and separate named close controls. When the active tab changes (a file opens, the keyboard or a click switches, a neighbor closes) the strip scrolls it into view, nearest edge and without smooth scrolling (`useTabStrip` in `src/tab-strip.ts`). A clipped edge of the strip fades, 28px, so it is clear there is more; switching tabs changes no document. The mode switch groups three pressed-state buttons, Read, Edit, and Source, which are alternatives. A fidelity-forced Source fallback stays selected until the user changes mode.
 - **More menu:** `Menu` in `src/Menu.tsx`, a quiet button with a small caret. Enter, Space, or an arrow opens it onto an item; arrows, Home, End, and Tab move inside; Escape closes it and returns focus to the button, and the panel under it stays. It opens upward when there is room and is fixed to the window, so the composer's clipping cannot cut it off. An item that is off stays focusable and says why on hover. The composer's `More` holds `Copy as prompt`.
 - **Actions and fields:** the native details disclosure groups file operations, recovery, update checks, theme, and text size. Appearance adjustments keep it open; Escape closes it and returns focus, while outside input/focus closes it. Quick Open is a labelled combobox with keyboard selection, bounded results, and loading/error states. Inputs use quiet line borders, muted placeholders, and visible focus.
 - **Document safety:** frontmatter stays outside rendered prose with a Source note. Amber conflicts expose Compare, Reload from Disk, and Save Copy. Comparison identifies the read-only reviewed disk version and editable draft; change arrows remain labelled and keyboard-operable. Save Merged checks the reviewed hash. Clean external changes have a separate read-only review.
@@ -310,7 +310,6 @@ The app draws these until the named step lands.
 | File tree and tabs | One Tab stop per row | One stop per list with arrow keys, step 9 |
 | Composer and Notes placement | Over the document, docked at the lower right | A column beside it, step 10 |
 | Reading width | No maximum | D5, step 11 |
-| Tab strip | The active tab can be scrolled out of view | Step 12 |
 | Notes list | Less than half of its panel | Step 13 |
 | Standing caveats | Help lines that are always shown | Shown when they apply, step 14 |
 
@@ -413,7 +412,7 @@ Moves no layout.
 - Prose is capped at about 76 characters a line. Tables, diagrams, and code blocks may use the full width. `Full width` in the View menu removes the cap, per device.
 - **Done when** list markers and change bars align at every text size with the cap on and off.
 
-### 12. Tabs
+### 12. Tabs — code landed, not inspected on a Mac
 
 - The active tab scrolls into view when it changes. A clipped edge of the strip fades.
 
