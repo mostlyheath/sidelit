@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { MAX_FIND_MATCHES } from "./find";
+import Btn from "./Btn";
 
 export default function FindBar({ query, count, index, focus, onQuery, onStep, onClose }: {
   query: string; count: number; index: number; focus: number;
@@ -15,8 +16,8 @@ export default function FindBar({ query, count, index, focus, onQuery, onStep, o
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
       }} />
     <span className="find-count" role="status">{query.trim() ? count ? `${Math.min(index, count - 1) + 1} of ${count}${count >= MAX_FIND_MATCHES ? "+" : ""}` : "No matches" : ""}</span>
-    <button disabled={count < 2} title={count < 2 ? "No other match to go to" : "Previous match (⇧⌘G)"} onClick={() => onStep(-1)}>Previous</button>
-    <button disabled={count < 2} title={count < 2 ? "No other match to go to" : "Next match (⌘G)"} onClick={() => onStep(1)}>Next</button>
+    <Btn why={count < 2 ? "No other match to go to" : undefined} title="Previous match (⇧⌘G)" onClick={() => onStep(-1)}>Previous</Btn>
+    <Btn why={count < 2 ? "No other match to go to" : undefined} title="Next match (⌘G)" onClick={() => onStep(1)}>Next</Btn>
     <button title="Close (Esc)" onClick={onClose}>Close</button>
   </section>;
 }

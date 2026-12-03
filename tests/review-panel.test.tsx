@@ -25,7 +25,7 @@ async function fixture(stale = false) {
   return { store, send, onEdit, onReveal, onClose, render };
 }
 async function selectNote() { await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Select note 1"]')!.click()); }
-async function selectTarget() { await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Notes target"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function selectTarget() { await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 describe('review list controls', () => {
   it('requires an explicit target, shows the exact payload, and sends only selected notes', async () => {
     const { send } = await fixture();

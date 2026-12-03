@@ -432,7 +432,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
             edit_rendered()
             js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,arguments[0])', text)
             wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'rich draft')
-            js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit");if(b?.getAttribute("aria-pressed")==="true")b.click()')
+            js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Read");if(b?.getAttribute("aria-pressed")==="false")b.click()')
         # Mermaid draws in the rich editor, and a failed block keeps the document readable.
         diagram_bytes, diagram_stamp = diagrams.read_bytes(), diagrams.stat().st_mtime_ns
         launch(diagrams)

@@ -115,7 +115,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Notes target" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} onChange={e => setTargetId(e.target.value)}>
+      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => setTargetId(e.target.value)}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {attempt && !target && <option value={attempt.target}>{attempt.target} · disconnected</option>}
         {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{target.label} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}

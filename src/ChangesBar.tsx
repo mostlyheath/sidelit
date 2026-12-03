@@ -1,4 +1,5 @@
 import type { Change } from "./changes";
+import Btn from "./Btn";
 
 export default function ChangesBar({ changes, index, source, label, unmapped, canUndo, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: {
   changes: Change[]; index: number; source: "disk" | "commit" | "request" | undefined; label?: string; unmapped: boolean; canUndo: boolean; onShowAll?: () => void;
@@ -11,11 +12,11 @@ export default function ChangesBar({ changes, index, source, label, unmapped, ca
       {current && <span className="changes-current" title={current.label}> · {index + 1}: {current.kind === "removed" ? "removed " : ""}{current.label || "blank lines"}</span>}
       {unmapped && <span> · These can’t be marked in this view. Use Compare or Source.</span>}
     </span>
-    <button disabled={changes.length < 2} title={changes.length < 2 ? "There is no other change to go to" : "Previous change (⇧F8)"} aria-label="Previous change" onClick={() => onGo((index - 1 + changes.length) % changes.length)}>Previous</button>
-    <button disabled={!changes.length} title={changes.length ? "Next change (F8)" : "There are no changes to go to"} aria-label="Next change" onClick={() => onGo((index + 1) % changes.length)}>Next</button>
+    <Btn why={changes.length < 2 ? "There is no other change to go to" : undefined} title="Previous change (⇧F8)" aria-label="Previous change" onClick={() => onGo((index - 1 + changes.length) % changes.length)}>Previous</Btn>
+    <Btn why={changes.length ? undefined : "There are no changes to go to"} title="Next change (F8)" aria-label="Next change" onClick={() => onGo((index + 1) % changes.length)}>Next</Btn>
     {canUndo
       ? <button onClick={onUndo}>Undo revert</button>
-      : <button disabled={!current} title={current ? "Put this passage back in your draft. Nothing is written until you save." : "There is no change to revert"} onClick={onRevert}>Revert this</button>}
+      : <Btn why={current ? undefined : "There is no change to revert"} title="Put this passage back in your draft. Nothing is written until you save." onClick={onRevert}>Revert this</Btn>}
     <button onClick={onCompare}>Compare</button>
     {onShowAll && <button title="Also mark what changed before this request" onClick={onShowAll}>All unreviewed</button>}
     <button className="primary" onClick={onDone}>Mark reviewed</button>

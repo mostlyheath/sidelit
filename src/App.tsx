@@ -37,6 +37,8 @@ import {
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
 import { saveState } from "./save-state";
+import Btn from "./Btn";
+import { EditEntry, closesComparison } from "./mode-switch";
 import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
@@ -346,7 +348,7 @@ export default function App() {
   walkRef.current = walk;
   const [editing, setEditing] = useState(false);
   // Edit chosen from Source: the mode change below returns to reading unless this is set.
-  const editOnEntry = useRef(false);
+  const editEntry = useRef(new EditEntry());
   const [selection, setSelection] = useState<SelectionContext | null>(null);
   const selectionSnapshot = useRef<FeedbackMessage | null>(null);
   const [previewRefresh, setPreviewRefresh] = useState(0);
@@ -479,7 +481,7 @@ export default function App() {
     if (key === 'r') { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
     if (key === 'e') setSidebar(value => !value);
   };
-  useEffect(() => { setSelection(null); setInspect(false); setEditing(editOnEntry.current); editOnEntry.current = false; setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
+  useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
   useEffect(() => {
     if (!feedback) return;
     let valid = true;
@@ -1067,11 +1069,11 @@ export default function App() {
           <div id="app-actions" className="app-menu-items" role="group" aria-label="File and appearance actions">
             <div className="file-actions" onClick={() => actionsRef.current?.removeAttribute("open")}>
               <button onClick={() => void newFile()}>New File… <kbd>⌘N</kbd></button>
-              <button disabled={!doc} title={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></button>
+              <Btn why={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></Btn>
               <button onClick={() => setQuick("names")}>Quick Open… <kbd>⌘P</kbd></button>
               <button onClick={() => setQuick("contents")}>Search in Files…</button>
-              <button disabled={!doc || !!serverUrl} title={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</button>
-              <button disabled={!doc || !!serverUrl} title={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("links")}>Check Links…</button>
+              <Btn why={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</Btn>
+              <Btn why={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("links")}>Check Links…</Btn>
               <button onClick={() => void api.choose(true).catch(report)}>Open Folder… <kbd>⇧⌘O</kbd></button>
               <button onClick={() => setSessionDialog(true)}>Session & Recovery…</button>
               <button disabled={checkingUpdate} title={checkingUpdate ? "Already checking" : undefined} onClick={() => void checkUpdates(true)}>Check for Updates…</button>
@@ -1128,30 +1130,35 @@ export default function App() {
         <div className="toolbar-space" />
         {doc && !serverUrl && (
           <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
-            <button
+            <Btn
               aria-pressed={mode === "rendered" && !editing}
-              disabled={!!reason}
-              title={reason ?? "Read the rendered page (⌘\\)"}
+              why={reason}
+              title="Read the rendered page (⌘\\)"
               onClick={() => {
                 if (mode === "rendered") setEditing(false);
                 else documents.setMode(doc.path, "rendered");
-                setCompare(null);
+                if (closesComparison("read", comparison?.kind)) setCompare(null);
               }}
             >
               Read
-            </button>
-            <button
+            </Btn>
+            <Btn
               aria-pressed={mode === "rendered" && editing}
-              disabled={!canEdit}
-              title={editReason ?? "Edit the rendered page"}
+              why={canEdit ? undefined : editReason}
+              title="Edit the rendered page"
               onClick={() => {
                 if (mode === "rendered") setEditing(true);
-                else { editOnEntry.current = true; documents.setMode(doc.path, "rendered"); }
-                setCompare(null);
+                else {
+                  editEntry.current.arm(doc.path);
+                  documents.setMode(doc.path, "rendered");
+                  // The fidelity gate can keep the file in Source; the request ends there.
+                  if (documents.get(doc.path)?.mode !== "rendered") editEntry.current.disarm();
+                }
+                if (closesComparison("edit", comparison?.kind)) setCompare(null);
               }}
             >
               Edit
-            </button>
+            </Btn>
             <button
               aria-pressed={mode === "source"}
               title="Edit the source (⌘\\)"
@@ -1320,14 +1327,13 @@ export default function App() {
                     </p>
                   </div>
                   <div className="conflict-actions">
-                    <button
+                    <Btn
                       className={comparison ? undefined : "primary"}
-                      disabled={!doc.pending.snapshot}
-                      title={doc.pending.snapshot ? undefined : "The disk version could not be read, so there is nothing to compare"}
+                      why={doc.pending.snapshot ? undefined : "The disk version could not be read, so there is nothing to compare"}
                       onClick={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
                     >
                       {comparison ? "Back to draft" : "Compare"}
-                    </button>
+                    </Btn>
                     <button onClick={() => void reload()}>
                       Reload from Disk
                     </button>

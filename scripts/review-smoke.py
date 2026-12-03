@@ -171,9 +171,9 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
-        assert js('return document.querySelector("select[aria-label=\\"Notes target\\"]").value') == ''
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Notes target\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
-        js('const s=document.querySelector("select[aria-label=\\"Notes target\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
+        assert js('return document.querySelector("select[aria-label=\\"Pi session for notes\\"]").value') == ''
+        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Pi session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
+        js('const s=document.querySelector("select[aria-label=\\"Pi session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('const s=document.querySelector("select[aria-label=Theme]");s.value="dark";s.dispatchEvent(new Event("change",{bubbles:true}))')
         size(1180, 820); capture('notes-dark.png')
         click('Send selected to Pi', '.review-panel')

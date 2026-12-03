@@ -824,6 +824,10 @@ mod tests {
     #[test]
     fn suggested_names_are_plain_document_file_names() {
         assert_eq!(suggested_name("Notes.md").as_deref(), Some("Notes.md"));
+        assert_eq!(
+            suggested_name("Meeting notes.md").as_deref(),
+            Some("Meeting notes.md")
+        );
         for bad in [
             "../x.md",
             "/tmp/x.md",
