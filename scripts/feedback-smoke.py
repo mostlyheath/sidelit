@@ -71,8 +71,8 @@ try:
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Explain how this works without changing the document.'
         js('document.querySelector(".feedback-panel textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden && !document.querySelector(".selection-highlight")'))
-        assert js('return document.querySelector(".feedback-button").textContent') == 'Unsent draft'
-        assert js('return document.querySelector(".feedback-button").getAttribute("aria-label")') == 'Resume unsent draft'
+        assert js('return document.querySelector(".feedback-button").getAttribute("data-state")') == 'draft'
+        assert js('return document.querySelector(".feedback-button").getAttribute("aria-label")') == 'Request. Unsent draft'
         req(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
         wait(lambda: js('const b=document.querySelector(".feedback-button"),r=b.getBoundingClientRect();return getComputedStyle(b.querySelector("span")).display!=="none" && r.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth'))
         (OUT / 'hidden-draft-narrow.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
@@ -180,11 +180,11 @@ try:
         assert js('return new Set(__sent.map(m=>m.id)).size') == 2
         js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click();[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Pi finished · not verified")'))
+        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Pi finished")'))
         js('document.querySelector(".request-history summary").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'))
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].every(n=>n.textContent==="Pi finished · not verified")'))
+        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].every(n=>n.textContent==="Pi finished")'))
         assert js('return __sent.length') == 2, 'Checking a receipt must not send again'
         assert not js('return !!document.querySelector(".error-banner")'), 'Fresh selections must not use an earlier attachment'
         for theme, width, height in [('dark', 1180, 820), ('light', 720, 480)]:

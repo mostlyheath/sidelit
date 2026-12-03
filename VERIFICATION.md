@@ -1,5 +1,12 @@
 # Verification
 
+## Design rebuild, step 4: marks (unreleased)
+
+- `pnpm check` and `pnpm test` pass. New in `tests/marks.test.tsx`: each document state and each request state maps to one kind, the toolbar takes the most urgent request, no word for a finished turn claims success, the running ring turns once in 0.9 seconds and is still under Reduce Motion (and is the only animation in the stylesheet), selection keeps its tint while changed words, Find matches, and the current match are drawn apart, selected rows, tabs, and segments have an edge, and the request button reserves its mark slot. `tests/palette.test.ts` holds sand, mint, error, and the accent to 3:1 on paper, chrome, hover, and active, and the new `--outline` role to 3:1 on paper and chrome, in every theme. Tests that read `Needs attention` now read `Delivery uncertain`.
+- Added roles `--sand`, `--mint`, and `--outline` to every theme. Stillwater Deep, Stillwater, and Stillwater Light take the Stillwater values; Fold Dark and Fold Light take amber-family values of my own.
+- Looked at in headless Chromium: a changed word, a Find match, the current match, and a selection on one page in Stillwater Deep, Stillwater Light, and Fold Dark (`31-three-marks`); the running mark, request states, the tree, and the status bar (`32-marks-states`, `33-marks-settled`); a disk conflict (`12-conflict`).
+- Not checked: anything in packaged WKWebView, the ring turning (a still capture cannot show it), Reduce Motion with the real setting, the narrow toolbar's corner mark, or the Monaco change bars in Source. In Fold Dark the sand and accent dots are close in hue. `scripts/feedback-smoke.py` and `scripts/companion-smoke.py` were changed to read the toolbar mark and the new request words and were not run.
+
 ## Design rebuild, step 8: empty requests (unreleased)
 
 - `pnpm check` and `pnpm test` pass (294 tests). New in `tests/closing.test.ts`: one predicate, `hasContent` in `src/inspection.ts`, decides whether a request counts as unsent. An empty whole-document request is dropped when hidden (`dropsWhenHidden` in `src/requests.ts`) and Quit asks nothing about it; a request with only an instruction and one with only a selection each still count, are kept when hidden, and still prompt at Quit. An attempted delivery, and a saved note being edited, are never dropped, and an emptied note being edited still prompts. No Rust changed.

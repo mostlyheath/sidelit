@@ -157,14 +157,14 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             rpc({'type': 'prompt', 'message': 'busy fixture'})
             wait(lambda: any(e.get('type') == 'agent_start' for e in events), 'Pi busy')
             click('Send to Pi')
-            wait(lambda: js('return document.querySelector(".feedback-button").textContent') == 'View request', 'attempted request is not labeled unsent')
+            wait(lambda: js('return document.querySelector(".feedback-button").getAttribute("data-state")') != 'draft', 'attempted request is not marked unsent')
             wait(lambda: 'Queued for Pi' in body() or 'Received' in body() or 'Pi is working' in body() or 'Pi finished' in body(), 'native delivery acknowledgment')
             wait(lambda: 'Build useful things.' in file.read_text(), 'real Pi edit tool', 30)
             after_agent = wait(lambda: (m if (m := metrics()) and m['text'] == 'Build useful things.' else None), 'agent edit live refresh')
             assert abs(after_agent['anchorTop'] - before_agent['anchorTop']) <= 2, after_agent
             wait(lambda: 'Pi finished its turn' in body(), 'Pi finished after its real edit', 30)
             wait(lambda: 'Changed during this request' in body(), 'the documents that changed during the request are listed')
-            assert js('return document.querySelector(".feedback-button").textContent') == 'Pi finished', body()
+            assert js('return document.querySelector(".feedback-button").getAttribute("data-state")') in ('unread', 'none'), body()
             assert js('return [...document.querySelectorAll(".request-file")].map(b=>b.textContent).join("|")') == file.name, body()
             assert any(e.get('type') == 'tool_execution_end' and not e.get('isError') for e in events), events
             capture('companion-feedback.png')
@@ -222,7 +222,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'source for a draft')
             current = file.read_text()
             js('''const el=document.querySelector('.source-editor');let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];let editor;for(;f&&!editor;f=f.return){let h=f.memoizedState;while(h){const v=h.memoizedState;if(v&&v.current&&v.current.getValue){editor=v.current;break}h=h.next}}editor.executeEdits('t',[{range:editor.getModel().getFullModelRange(),text:arguments[0]}])''', current + '\n<p>Draft only sentence.</p>\n')
-            wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'unsaved draft')
+            wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'unsaved draft')
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: 'Include my unsaved changes' in body(), 'offer to attach a draft')
             wait(lambda: js('return [...document.querySelectorAll(".feedback-target option")].some(o=>o.value===arguments[0])', target['id']), 'Pi listed for the draft request')
@@ -239,14 +239,14 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             wait(lambda: 'Pi finished its turn' in body(), 'Pi finished the draft request', 30)
             wait(lambda: 'during this request' in body(), 'the draft request reports on what changed')
             assert 'Draft only sentence.' not in file.read_text(), 'sending a draft must not save it'
-            assert js('return !!document.querySelector(".tab.active .dirty-dot")') or js('return !!document.querySelector(".conflict")')
+            assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")') or js('return !!document.querySelector(".conflict")')
             click('New request')
             if js('return !!document.querySelector(".conflict")'):
                 click('Reload from Disk')
             else:
                 click('Save')
                 wait(lambda: 'Draft only sentence.' in file.read_text(), 'draft saved')
-            wait(lambda: not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'draft resolved')
+            wait(lambda: not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'draft resolved')
             mdx = folder / 'page.mdx'
             mdx.write_text('export const Heading = ({children}) => <h1>{children}</h1>\n\nexport const Probe = () => <span ref={el => {if(el)setTimeout(()=>parent.postMessage({source:"fixture-mdx",text:document.body.innerText,ipc:typeof window.__TAURI_INTERNALS__},"*"),50)}} />\n\n<Heading>Real MDX {2 + 2}</Heading>\n\n<Callout>Local component</Callout>\n\n- [x] Task\n\n```js\nconst answer = 42\n```\n\n<Probe />\n')
             launch(mdx)

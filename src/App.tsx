@@ -37,6 +37,7 @@ import {
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
 import { saveState } from "./save-state";
+import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
 import Dialog from "./Dialog";
@@ -50,7 +51,7 @@ import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
 import RequestsPanel from './RequestsPanel';
-import { Requests, dropsWhenHidden, selectRequest } from './requests';
+import { Requests, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
@@ -128,6 +129,7 @@ function Folder({
   active,
   open,
   git,
+  marks,
 }: {
   path: string;
   level?: number;
@@ -135,6 +137,7 @@ function Folder({
   active: string;
   open: (path: string) => void;
   git: Map<string, GitFile["status"] | "folder">;
+  marks: Map<string, DocumentKind>;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState("");
@@ -195,6 +198,7 @@ function Folder({
             )}
             <Icon type={entry.directory ? "folder" : "file"} />
             <span className="tree-name">{entry.name}</span>
+            {marks.has(entry.path) && <Mark kind={marks.get(entry.path)!} />}
             <GitMark status={git.get(entry.path)} />
           </button>
           {entry.directory && expanded.has(entry.path) && (
@@ -205,6 +209,7 @@ function Folder({
               active={active}
               open={open}
               git={git}
+              marks={marks}
             />
           )}
         </li>
@@ -299,7 +304,15 @@ export default function App() {
   const unsentFeedback = !!feedback && !feedbackAttempt && (!!reviewEditingId || hasContent(feedback));
   // Opening the composer and hiding it with nothing in it leaves no request behind.
   const requestBegun = !!feedbackAttempt || unsentFeedback;
+  const requestMark = mostUrgent([...requestHistory.map(requestKind), ...(unsentFeedback ? ['draft' as const] : [])]);
+  const documentMarks = useMemo(() => {
+    const map = new Map<string, DocumentKind>();
+    for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
+    return map;
+  }, [docs]);
   const settledRequests = requestHistory.filter(item => item.ack?.status === 'settled').map(item => item.context.id).join(',');
+  // Pi's finish counts as read once the composer is open on that request.
+  useEffect(() => { if (feedbackOpen && feedbackAttempt) requests.markSeen(feedbackAttempt.context.id); }, [feedbackOpen, feedbackAttempt, requests]);
   useEffect(() => {
     const timer = setInterval(requests.poll, 1500);
     return () => clearInterval(timer);
@@ -1024,8 +1037,8 @@ export default function App() {
             <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title="Inspect an element (⌘⇧I)">
               <Icon type="inspect" /><span>{inspect ? "Inspecting…" : "Inspect"}</span>
             </button>
-            <button className={'toolbar-action feedback-button' + (requestBegun ? ' has-request' : '') + (selection || feedback ? ' tool-active' : '')} aria-label={unsentFeedback ? 'Resume unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished. View request' : requestBegun ? 'View request' : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : requestBegun ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
-              <Icon type="feedback" /><span>{unsentFeedback ? 'Unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished' : requestBegun ? 'View request' : 'Request'}</span>
+            <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : requestBegun ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
+              <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
             </button>
           </>
         )}
@@ -1207,6 +1220,7 @@ export default function App() {
                   active={active}
                   open={(p) => void open(p).catch(report)}
                   git={gitMarks}
+                  marks={documentMarks}
                 />
               ) : (
                 <div className="sidebar-empty">
@@ -1262,13 +1276,7 @@ export default function App() {
                   >
                     <Icon type="file" />
                     <span>{name(d.path)}</span>
-                    {dirty(d) && (
-                      <span
-                        className="dirty-dot"
-                        title="Unsaved changes"
-                        aria-label="Unsaved changes"
-                      />
-                    )}
+                    {documentMarks.has(d.path) && <Mark kind={documentMarks.get(d.path)!} />}
                   </button>
                   <button
                     className="tab-close"
@@ -1499,11 +1507,9 @@ export default function App() {
               <footer className="statusbar">
                 <span title={serverUrl || doc.path}>{serverUrl || doc.path}</span>
                 <span role="status">
-                  {serverUrl ? 'Development server' : doc.pending
-                    ? "Disk conflict"
-                    : dirty(doc)
-                      ? "Unsaved changes"
-                      : doc.notice || "All changes saved"}
+                  {serverUrl ? 'Development server' : documentMarks.has(doc.path)
+                    ? <Mark kind={documentMarks.get(doc.path)!} word large />
+                    : doc.notice || "All changes saved"}
                 </span>
                 {!serverUrl && <span>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
               </footer>

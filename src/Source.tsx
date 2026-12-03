@@ -236,7 +236,7 @@ export default function Source({
       options: {
         isWholeLine: true,
         className: change.kind === "removed" ? undefined : "source-change" + (index === changeNav?.index ? " active" : ""),
-        linesDecorationsClassName: change.kind === "removed" ? "source-change-removed" : "source-change-bar",
+        linesDecorationsClassName: change.kind === "removed" ? "source-change-removed" : "source-change-bar" + (index === changeNav?.index ? " active" : ""),
       },
     })));
     return () => collection.clear();

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { api } from './api';
 import type { FeedbackMessage } from './inspection';
 import RequestChanges from './RequestChanges';
-import { Requests, requestStatus } from './requests';
+import { Mark } from './marks';
+import { Requests, requestKind } from './requests';
 
 export default function RequestsPanel({ store, path, url, onReveal, onOpenChange, onInspect, onError }: {
   store: Requests; path?: string; url?: string;
@@ -19,11 +20,11 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
     <ul>{requests.map(request => {
       const { context, target, ack } = request;
       const intent = context.intent ?? 'edit';
-      return <li key={context.id}><details onToggle={event => { if (event.currentTarget.open) onInspect(); }}>
+      return <li key={context.id}><details onToggle={event => { if (event.currentTarget.open) { onInspect(); store.markSeen(context.id); } }}>
         <summary>
           <span className="request-history-heading"><strong>{intent[0].toUpperCase() + intent.slice(1)}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>
-          <span className="request-history-status">{requestStatus(request)}</span>
+          <span className="request-history-status"><Mark kind={requestKind(request)} word /></span>
         </summary>
         <div className="request-history-detail">
           <p className="request-history-note">{target.label}</p>

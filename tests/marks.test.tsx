@@ -1,0 +1,87 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Document } from '../src/documents';
+import { MARKS, Mark, documentKind } from '../src/marks';
+import { mostUrgent, requestKind, type SentRequest } from '../src/requests';
+import { NOT_STARTED } from '../src/review';
+
+const shell = readFileSync('src/style.css', 'utf8');
+const snap = (text: string) => ({ text, hash: text, modified: 0 } as any);
+const doc = (over: Partial<Document> = {}): Document => ({ path: '/a.md', format: 'markdown', text: 'a', disk: snap('a'), revision: 0, mode: 'rendered', saving: false, notice: '', ...over });
+const request = (over: Partial<SentRequest> = {}) => ({ sending: false, checking: false, error: '', ...over } as SentRequest);
+let root: Root | undefined;
+afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
+
+describe('document states', () => {
+  it('gives each state one kind, the most pressing first', () => {
+    expect(documentKind(doc())).toBeUndefined();
+    expect(documentKind(doc({ text: 'b' }))).toBe('unsaved');
+    expect(documentKind(doc({ review: snap('old') }))).toBe('review');
+    expect(documentKind(doc({ text: 'b', review: snap('old') }))).toBe('unsaved');
+    expect(documentKind(doc({ text: 'b', pending: { snapshot: snap('c'), error: null } }))).toBe('disk');
+    expect(documentKind(doc({ pending: { snapshot: null, error: 'gone' } }))).toBe('unavailable');
+    expect(documentKind(doc({ text: 'b', pending: { snapshot: snap('c'), error: null, conflict: true } }))).toBe('conflict');
+  });
+});
+
+describe('request states', () => {
+  it('tells waiting, unread, read, failed, and uncertain apart', () => {
+    expect(requestKind(request({ sending: true }))).toBe('waiting');
+    expect(requestKind(request({ ack: { status: 'accepted' } as any }))).toBe('waiting');
+    expect(requestKind(request({ ack: { status: 'settled' } as any }))).toBe('unread');
+    expect(requestKind(request({ ack: { status: 'settled' } as any, seen: true }))).toBe('finished');
+    expect(requestKind(request({ error: NOT_STARTED }))).toBe('failed');
+    expect(requestKind(request({ error: 'Lost connection' }))).toBe('uncertain');
+  });
+  it('shows the most urgent state where several share a place', () => {
+    expect(mostUrgent(['waiting', 'draft'])).toBe('waiting');
+    expect(mostUrgent(['unread', 'waiting'])).toBe('unread');
+    expect(mostUrgent(['finished', 'uncertain', 'unread'])).toBe('uncertain');
+    expect(mostUrgent([])).toBeUndefined();
+    expect(mostUrgent(['finished'])).toBeUndefined();
+  });
+  it('never says a finished turn succeeded', () => {
+    for (const kind of ['unread', 'finished'] as const) expect(MARKS[kind].word + (MARKS[kind].detail ?? '')).not.toMatch(/success(?!ed\.)|done|complete/i);
+    expect(MARKS.unread.detail).toMatch(/does not mean the request succeeded/);
+  });
+});
+
+describe('marks', () => {
+  it('draws every state from one component, with a word', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<>{(Object.keys(MARKS) as (keyof typeof MARKS)[]).map(kind => <Mark key={kind} kind={kind} word />)}</>));
+    const lines = [...host.querySelectorAll('.mark-line')];
+    expect(lines.map(line => line.textContent)).toEqual(Object.values(MARKS).map(spec => spec.word));
+    expect(host.querySelectorAll('.mark-running').length).toBe(1);
+    await act(async () => root!.render(<Mark kind="waiting" />));
+    expect(host.querySelector('[role=img]')!.getAttribute('aria-label')).toBe('Waiting for Pi');
+  });
+  it('turns the running ring once in 0.9 seconds and holds it still under Reduce Motion', () => {
+    expect(shell).toMatch(/\.mark-running \{[^}]*border-top-color: transparent;[^}]*animation: mark-turn 0\.9s linear infinite;/);
+    expect(shell).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.mark-running \{ animation: none; \}/);
+    expect([...shell.matchAll(/animation:/g)].length).toBe(2);
+  });
+  it('keeps the request button one width by reserving its mark slot', () => {
+    expect(shell).toMatch(/\.mark-slot \{[^}]*width: 9px;/);
+    expect(readFileSync('src/App.tsx', 'utf8')).toMatch(/<span>Request<\/span><span className="mark-slot">/);
+  });
+  it('keeps the selection tint, and draws changed words, matches and the current match apart', () => {
+    expect(shell).toMatch(/::selection \{\s*background: var\(--selected\)/);
+    expect(shell).toMatch(/\.sidelit-change-text \{ text-decoration: underline dotted/);
+    expect(shell).not.toMatch(/\.sidelit-change-text \{[^}]*background/);
+    expect(shell).toMatch(/\.sidelit-find \{ outline: 1\.5px solid/);
+    expect(shell).not.toMatch(/\.sidelit-find \{[^}]*background/);
+    expect(shell).toMatch(/\.sidelit-find\.active \{ background: var\(--accent\)/);
+  });
+  it('gives selected rows, tabs, and segments an edge, and non-current change bars the secondary tone', () => {
+    expect(shell).toMatch(/\.tree-row\.selected \{[^}]*box-shadow: inset 2px 0 0/);
+    expect(shell).toMatch(/\.tab\.active \{[^}]*box-shadow: inset 0 -2px 0/);
+    expect(shell).toMatch(/\.mode-switch \[aria-pressed="true"\],[^{]*\{[^}]*box-shadow: inset 0 -2px 0/);
+    expect(shell).toMatch(/\.sidelit-change::before \{[^}]*background: var\(--muted\)/);
+    expect(shell).toMatch(/\.source-change-bar \{ background: var\(--muted\)/);
+  });
+});

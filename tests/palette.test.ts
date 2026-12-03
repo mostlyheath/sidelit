@@ -26,11 +26,15 @@ describe('theme contrast', () => {
       for (const [fg, bg] of pairs) expect(contrast(colors[fg], colors[bg]), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     });
     it(`keeps ${theme} focus visible against its surfaces`, () => {
-      for (const foreground of ['accent']) {
+      for (const foreground of ['accent', 'sand', 'mint', 'error']) {
         for (const background of ['paper', 'chrome', 'hover', 'active']) {
           expect(contrast(colors[foreground], colors[background]), `${theme}: ${foreground} on ${background}`).toBeGreaterThanOrEqual(3);
         }
       }
+    });
+    it(`keeps ${theme} control outlines at 3:1 and sand apart from the accent`, () => {
+      for (const ground of ['paper', 'chrome']) expect(contrast(colors.outline, colors[ground]), `${theme}: outline on ${ground}`).toBeGreaterThanOrEqual(3);
+      expect(colors.sand, `${theme}: sand is not the accent`).not.toBe(colors.accent);
     });
     // The bands of Stillwater for apps: every theme steps its text down the same way.
     it(`keeps ${theme} text tones in their bands`, () => {

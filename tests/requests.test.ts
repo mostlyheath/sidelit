@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
-import { MAX_REQUEST_HISTORY, Requests, requestStatus, selectRequest } from '../src/requests';
+import { MAX_REQUEST_HISTORY, Requests, requestKind, selectRequest } from '../src/requests';
 
 const target: AgentTarget = { id: 'pi-1', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
 const context = (id = 'one'): FeedbackMessage => ({ id, source: 'sidelit', intent: 'edit', document: { path: '/repo/doc.md', format: 'markdown' }, selection: { type: 'text', text: id }, instruction: 'Make it clearer.' });
@@ -61,7 +61,7 @@ describe('session request history', () => {
     io.sendFeedback.mockRejectedValueOnce(Error('Lost connection'));
     await store.send(context(), target, { ...context(), instruction: 'Original wire payload' });
     expect(store.snapshot()[0].ack).toBeUndefined();
-    expect(requestStatus(store.snapshot()[0])).toBe('Needs attention');
+    expect(requestKind(store.snapshot()[0])).toBe('uncertain');
     await store.send(context(), { ...target, id: 'wrong-pi' }, { ...context(), instruction: 'Wrong payload' });
     expect(io.sendFeedback.mock.calls[1]).toEqual(io.sendFeedback.mock.calls[0]);
   });

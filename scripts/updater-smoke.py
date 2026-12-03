@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
         js('[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit").click()')
         wait(lambda: js('return document.querySelector(".ProseMirror").isContentEditable'), 'explicit rich Edit')
         js('const el=document.querySelector(".ProseMirror p");el.focus();const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);document.execCommand("insertText",false,"Keep this draft through failed updates.")')
-        wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'dirty draft')
+        wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'dirty draft')
         check_update('9.9.9')
         click('Install & Restart')
         wait(lambda: 'Save changes to' in text(), 'update save prompt')
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
         screenshot('update-installing.png')
         wait(lambda: js('return !!document.querySelector(".error-banner") && !document.querySelector(".app").inert'), 'signed version rejection')
         assert 'version' in js('return document.querySelector(".error-banner").textContent').lower()
-        assert 'Keep this draft' in text() and js('return !!document.querySelector(".tab.active .dirty-dot")')
+        assert 'Keep this draft' in text() and js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
         assert installed_version() == '0.0.0' and draft.read_text() == 'Original draft file.\n'
         js('document.querySelector(`button[aria-label="Dismiss error"]`).click()')
         check_update(VERSION)

@@ -136,7 +136,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('document.querySelector(".rich-editor").style.width="300px"')
     check_column()
     js('document.querySelector(".rich-editor").style.removeProperty("width")')
-    assert not js('return !!document.querySelector(".dirty-dot")')
+    assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     def set_size(size):
         js('document.querySelector(".font-size-value").click()')
         wait(lambda: js('return document.querySelector(".font-size-value").textContent') == '16px', 'reset font size')
@@ -177,7 +177,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert js('return localStorage.getItem("themePreference")') == 'stillwater'
     set_theme('dark')
     assert js('return document.querySelector(".ProseMirror")===__richEditor'), 'appearance changes must not remount Crepe'
-    assert not js('return !!document.querySelector(".dirty-dot")')
+    assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"-",metaKey:true,bubbles:true,cancelable:true}))')
     wait(lambda: js('return document.querySelector(".font-size-value").textContent') == '19px', 'decrease shortcut')
     js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"0",metaKey:true,bubbles:true,cancelable:true}))')
@@ -198,7 +198,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     set_theme('dark')
     wait(lambda: js('return getComputedStyle(document.querySelector(".monaco-editor-background")).backgroundColor') == 'rgb(51, 54, 67)', 'Monaco back to Dark')
     assert js('return document.querySelector(".monaco-editor")===__sourceEditor'), 'appearance changes must not remount Monaco'
-    assert not js('return !!document.querySelector(".dirty-dot")')
+    assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     assert js('return document.querySelector(".save-button").textContent') == 'Saved', 'a clean document reads Saved'
     set_size(16)
     click('Save')
@@ -206,15 +206,15 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert file.read_bytes() == before and file.stat().st_mtime_ns == modified
     click('Read')
     wait(lambda: js('return !!document.querySelector(".ProseMirror")'), 'rendered mode again')
-    assert not js('return !!document.querySelector(".dirty-dot")')
+    assert not js('return !!document.querySelector(".mark[data-state=unsaved]")')
     # A real contenteditable input transaction must update the shared buffer synchronously.
     assert not js('return document.querySelector(".ProseMirror").isContentEditable'), 'rendered documents default to reading'
     edit_rendered()
     js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);document.execCommand("insertText",false,"Edited in WKWebView.")')
-    wait(lambda: js('return !!document.querySelector(".dirty-dot")'), 'rich edit')
+    wait(lambda: js('return !!document.querySelector(".mark[data-state=unsaved]")'), 'rich edit')
     assert js('return getComputedStyle(document.querySelector(".ProseMirror h1")).marginTop') == '0px', 'cursor widgets must not move the heading'
     history_action('undo')
-    wait(lambda: 'A paragraph to edit.' in body() and not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'rich keyboard undo')
+    wait(lambda: 'A paragraph to edit.' in body() and not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'rich keyboard undo')
     history_action('redo')
     wait(lambda: 'Edited in WKWebView.' in body(), 'rich keyboard redo')
     history_action('undo', menu=True)
@@ -239,7 +239,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: 'A quieter place to think' in body(), 'second tab')
     launch(file)
     wait(lambda: 'Edited in WKWebView.' in body(), 'draft retained across tabs')
-    assert js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     click('Source')
     wait(lambda: 'Edited in WKWebView.' in body(), 'rich draft in source')
     click('Save')
@@ -250,7 +250,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     element_id = element['element-6066-11e4-a52e-4f735466cecf']
     request(f'/session/{session}/element/{element_id}/click', {})
     request(f'/session/{session}/element/{element_id}/value', {'text': 'SOURCE ', 'value': list('SOURCE ')})
-    wait(lambda: js('return !!document.querySelector(".dirty-dot")'), 'source input')
+    wait(lambda: js('return !!document.querySelector(".mark[data-state=unsaved]")'), 'source input')
     typed = source_text()
     history_action('undo')
     wait(lambda: source_text() != typed, 'source keyboard undo')
@@ -279,11 +279,11 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'External refresh', 'clean watcher refresh')
     history_action('undo', menu=True)
     time.sleep(.15)
-    assert not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'disk reload must reset rich history'
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'disk reload must reset rich history'
     assert 'Agent text.' in body()
     edit_rendered()
     js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,"Unsaved draft")')
-    wait(lambda: js('return !!document.querySelector(".dirty-dot")'), 'dirty buffer')
+    wait(lambda: js('return !!document.querySelector(".mark[data-state=unsaved]")'), 'dirty buffer')
     file.write_text('# Conflict from disk\n\nExternal version.\n')
     wait(lambda: 'The file changed on disk' in body(), 'watcher conflict')
     assert 'Unsaved draft' in body()
@@ -314,7 +314,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: 'Recreated' in body() and 'File unavailable' not in body(), 'recreation')
     edit_rendered()
     js('const el=document.querySelector(".ProseMirror h1");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,"Close test")')
-    wait(lambda: js('return !!document.querySelector(".dirty-dot")'), 'close test draft')
+    wait(lambda: js('return !!document.querySelector(".mark[data-state=unsaved]")'), 'close test draft')
     js('document.querySelector(".tab.active .tab-close").click()')
     wait(lambda: 'Save changes to' in body(), 'dirty close prompt')
     click('Cancel')
@@ -335,7 +335,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     asset_bytes = asset.read_bytes()
     asset.write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='))
     wait(lambda: js('return [...document.querySelectorAll(".ProseMirror img")].some(i=>i.naturalWidth===1)'), 'nested Markdown image refresh')
-    assert not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'image refresh must not edit Markdown'
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'image refresh must not edit Markdown'
     asset.write_bytes(asset_bytes)
     wait(lambda: js('return [...document.images].some(i=>i.naturalWidth===256)'), 'restored image refresh')
     welcome = folder / 'Welcome.md'
@@ -353,13 +353,13 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert 'Inconsolata' in js('return getComputedStyle(document.querySelector(".cm-scroller")).fontFamily')
     edit_rendered()
     js('const el=document.querySelector(".cm-content");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,"fn history_check() {}")')
-    wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'code block edit')
+    wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'code block edit')
     history_action('undo', menu=True)
     wait(lambda: 'println!' in js('return document.querySelector(".cm-content").textContent'), 'code block undo')
     history_action('redo')
     wait(lambda: 'history_check' in js('return document.querySelector(".cm-content").textContent'), 'code block redo')
     history_action('undo')
-    wait(lambda: not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'code undo restores clean buffer')
+    wait(lambda: not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'code undo restores clean buffer')
     assert welcome.read_text() == original
     js('document.querySelector(".rich-editor").scrollTop=0')
     check_column()
@@ -431,7 +431,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         def type_rich(text):
             edit_rendered()
             js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,arguments[0])', text)
-            wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'rich draft')
+            wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'rich draft')
             js('const b=[...document.querySelectorAll(".mode-switch button")].find(b=>b.textContent.trim()==="Edit");if(b?.getAttribute("aria-pressed")==="true")b.click()')
         # Mermaid draws in the rich editor, and a failed block keeps the document readable.
         diagram_bytes, diagram_stamp = diagrams.read_bytes(), diagrams.stat().st_mtime_ns
@@ -443,11 +443,11 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         # A failed diagram's own toggle reveals its code without changing the draft.
         js('[...document.querySelectorAll(".milkdown-code-block")].at(-1).querySelector(".preview-toggle-button").click()')
         wait(lambda: js('const c=[...document.querySelectorAll(".milkdown-code-block")].at(-1).querySelector(".cm-content");return c&&c.getBoundingClientRect().height>0&&c.textContent.includes("not a diagram")'), 'invalid diagram code from its toggle')
-        assert not js('return !!document.querySelector(".tab.active .dirty-dot")')
+        assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
         screenshot('mermaid-toggle.png')
         assert 'Pi' in js('return document.querySelector(".ProseMirror svg").parentElement.textContent + [...document.querySelectorAll(".ProseMirror svg")].map(s=>s.textContent).join(" ")')
         assert not js('return !!document.querySelector(".ProseMirror script,.ProseMirror svg a,.ProseMirror svg image,.ProseMirror svg foreignObject")')
-        assert not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'drawing diagrams must not change the draft'
+        assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'drawing diagrams must not change the draft'
         set_theme('dark')
         request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
         time.sleep(.3)
@@ -518,7 +518,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         wait(lambda: (m := frame_metrics()) and 'First render' in m['text'], 'first MDX render')
         assert frame_metrics()['parentBlocked'] and frame_metrics()['ipc'] == 'undefined'
         assert js('return document.querySelector(".mdx-split .preview-frame").getAttribute("sandbox")') == 'allow-scripts'
-        assert not js('return !!document.querySelector(".tab.active .dirty-dot")') and live.stat().st_mtime_ns == live_stamp
+        assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")') and live.stat().st_mtime_ns == live_stamp
         screenshot('mdx-split.png')
         source_edit('# Second render\n\nSome *live* text.\n')
         wait(lambda: (m := frame_metrics()) and 'Second render' in m['text'], 'MDX updates while typing')
@@ -556,7 +556,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         def visible(selector):
             return js('const el=[...document.querySelectorAll(arguments[0])].at(-1);if(!el)return false;const r=el.getBoundingClientRect(),v=document.querySelector(".rich-editor").getBoundingClientRect();return r.top>=v.top-1&&r.top<v.bottom', selector)
         def dirty_tab():
-            return js('return !!document.querySelector(".tab.active .dirty-dot")')
+            return js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
 
         # Changes accumulate until reviewed, and can be stepped through and reverted one at a time.
         reviewed = folder / 'Review.md'
@@ -807,7 +807,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         wait(lambda: js('return !!document.querySelector(".ProseMirror p")'), 'editable paragraph')
         edit_rendered()
         js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,arguments[0])', text)
-        wait(lambda: js('return !!document.querySelector(".tab.active .dirty-dot")'), 'new draft')
+        wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'new draft')
 
     readme = folder / 'README.md'
     readme.write_bytes((ROOT / 'README.md').read_bytes())
@@ -816,7 +816,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     readme_stamp = readme.stat().st_mtime_ns
     launch(readme)
     wait(lambda: js('return document.querySelectorAll(".ProseMirror svg").length >= 1'), 'project README diagram in the rich editor')
-    assert not js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     click('Source')
     wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'README source')
     assert source_text() == readme_before.decode()
@@ -862,7 +862,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert metadata.read_bytes() == untouched and metadata.stat().st_mtime_ns == stamp
     rich_edit('Edited body, unchanged metadata.')
     history_action('undo')
-    wait(lambda: not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'frontmatter undo restores exact text')
+    wait(lambda: not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'frontmatter undo restores exact text')
     assert metadata.read_bytes() == untouched
     history_action('redo', menu=True)
     wait(lambda: 'Edited body, unchanged metadata.' in body(), 'frontmatter redo')
@@ -955,7 +955,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     history_action('undo', menu=True)
     history_action('redo')
     time.sleep(.15)
-    assert source_text() == review_text and not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'review history is read only'
+    assert source_text() == review_text and not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'review history is read only'
     wait(lambda: js(source_editor() + 'return (editor.getLineChanges()?.length ?? 0) > 0'), 'review differences computed')
     time.sleep(.15)
     screenshot('external-review.png')
@@ -969,10 +969,10 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('__featureApi.copy=async()=>null;window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))')
     time.sleep(.15)
     assert js('return document.querySelectorAll(".tab").length') == tab_count
-    assert js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('__featureApi.copy=async()=>{throw new Error("Test save location unavailable")};window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))')
     wait(lambda: 'Test save location unavailable' in body(), 'Save As failure shown')
-    assert js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('document.querySelector("button[aria-label=\\"Dismiss error\\"]").click()')
     click('Source')
     wait(lambda: js('return !!document.querySelector(".monaco-editor")'), 'Save As source')
@@ -981,8 +981,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     copied.write_text(copied_text)
     js('const target=arguments[0],expected=arguments[1];__featureApi.copy=async(path,text)=>{if(text!==expected)throw new Error("Incorrect copy revision");return __featureApi.open(target)};window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))', str(copied), copied_text)
     wait(lambda: js('return document.querySelector(".tab.active button[title]")?.title') == str(copied), 'Save As new tab')
-    assert not js('return !!document.querySelector(".tab.active .dirty-dot")')
-    assert js('return !!document.querySelector(`.tab button[title="${arguments[0]}"]`).closest(".tab").querySelector(".dirty-dot")', str(merge)), 'Save As must keep the original draft'
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
+    assert js('return !!document.querySelector(`.tab button[title="${arguments[0]}"]`).closest(".tab").querySelector(".mark[data-state=unsaved]")', str(merge)), 'Save As must keep the original draft'
     # Hold native Close so the next command cannot depend on machine speed.
     js('window.__originalClose=__featureApi.close;__featureApi.close=async path=>{await new Promise(resolve=>window.__finishClose=resolve);return __originalClose(path)}')
     js('document.querySelector(`.tab button[title="${arguments[0]}"]`).closest(".tab").querySelector(".tab-close").click()', str(merge))
@@ -998,7 +998,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('window.dispatchEvent(new KeyboardEvent("keydown",{key:"n",metaKey:true,bubbles:true,cancelable:true}))')
     wait(lambda: js('return document.querySelector(".tab.active button[title]")?.title') == str(created), 'New File tab')
     assert js('return __newCalls') == 1
-    assert not js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('__featureApi.copy=__originalCopy;__featureApi.close=__originalClose')
     launch(merge)
     wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Clean external update', 'return to clean document')
@@ -1044,7 +1044,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Restore session')
     wait(lambda: 'Checkpointed draft.' in body() and 'The file changed on disk' in body(), 'recovered draft and current disk conflict')
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
-    assert js('return !!document.querySelector(".tab.active .dirty-dot")')
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('document.querySelector(".app-menu summary").click()')
     click('Session & Recovery…')
     click('Turn off and delete saved session')
@@ -1054,7 +1054,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Reload from Disk')
     wait(lambda: js('return !!document.querySelector("dialog[open]")'), 'restored draft discard consent')
     click('Discard and Reload')
-    wait(lambda: not js('return !!document.querySelector(".tab.active .dirty-dot")'), 'checkpoint test discarded')
+    wait(lambda: not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'checkpoint test discarded')
     # Left unreviewed and closed long before the crash above.
     launch(pending)
     wait(lambda: '1 change' in body() and js('return document.querySelectorAll(".sidelit-change").length') == 1, 'marks survive a crash and restart')

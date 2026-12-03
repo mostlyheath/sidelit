@@ -63,7 +63,7 @@ describe('document Requests sidebar', () => {
     io.sendFeedback.mockRejectedValueOnce(Error('Receipt lost'));
     await store.send(context('lost'), target, context('lost'));
     await render('/repo/one.md');
-    expect(document.body.textContent).toContain('Needs attention');
+    expect(document.body.textContent).toContain('Delivery uncertain');
     expect(document.body.textContent).toContain('Retry delivery');
     await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Check receipt')!.click());
     expect(io.sendFeedback).toHaveBeenCalledOnce();

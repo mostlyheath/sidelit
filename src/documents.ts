@@ -15,7 +15,8 @@ export interface Document {
   reviewFrom?: "disk" | "commit";
   // The revision a commit comparison came from, when it is not the last commit.
   reviewLabel?: string;
-  pending?: { snapshot: Snapshot | null; error: string | null };
+  // conflict: a save was refused because the disk version differs from the one the draft started from.
+  pending?: { snapshot: Snapshot | null; error: string | null; conflict?: boolean };
   saving: boolean;
   notice: string;
 }
@@ -133,7 +134,7 @@ export class Documents {
         });
       } else {
         this.update(path, {
-          pending: { snapshot: disk, error: null },
+          pending: { snapshot: disk, error: null, conflict: doc.pending?.conflict },
           notice: "",
         });
       }
@@ -143,6 +144,7 @@ export class Documents {
           pending: {
             snapshot: this.get(path)?.pending?.snapshot ?? null,
             error: String(e),
+            conflict: this.get(path)?.pending?.conflict,
           },
         });
       if (discard) throw e;
@@ -167,6 +169,7 @@ export class Documents {
           pending: {
             snapshot: result.snapshot ?? doc.pending?.snapshot ?? null,
             error: result.error,
+            conflict: true,
           },
           notice: "",
         });

@@ -13,6 +13,8 @@ export interface SentRequest {
   ack?: DeliveryAck;
   error: string;
   report?: RequestReport | null;
+  // Pi's finish has been looked at: the composer was open on it, or its entry was opened.
+  seen?: boolean;
 }
 interface RequestTransport {
   sendFeedback(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
@@ -20,12 +22,16 @@ interface RequestTransport {
   requestChanges(id: string): Promise<RequestReport | null>;
 }
 
-export const requestStatus = (request: SentRequest) => request.sending ? 'Sending…'
-  : request.error ? 'Needs attention'
-  : request.ack?.status === 'settled' ? 'Pi finished · not verified'
-  : request.ack?.delivery === 'consumed' ? 'Pi accepted'
-  : request.ack?.delivery === 'queued' ? 'Queued'
-  : request.ack ? 'Received · awaiting acceptance' : 'Delivery uncertain';
+// What a request is, as one state. Pi finishing a turn is not success, so no state says it.
+export type RequestKind = 'draft' | 'waiting' | 'unread' | 'finished' | 'failed' | 'uncertain';
+export const requestKind = (request: SentRequest): RequestKind => request.sending ? 'waiting'
+  : request.error ? (request.error === NOT_STARTED ? 'failed' : 'uncertain')
+  : request.ack?.status === 'settled' ? (request.seen ? 'finished' : 'unread')
+  : request.ack ? 'waiting' : 'uncertain';
+// A request Pi finished and the person has read needs nothing more, so it has no place in the toolbar.
+const URGENCY: RequestKind[] = ['failed', 'uncertain', 'unread', 'waiting', 'draft'];
+/** The one state to show where several requests share a place, such as the toolbar. */
+export const mostUrgent = (kinds: RequestKind[]): RequestKind | undefined => URGENCY.find(kind => kinds.includes(kind));
 
 // Hiding a request with nothing in it drops it; one with content is kept (invariant 15).
 export const dropsWhenHidden = (message: FeedbackMessage | null, state: { open: boolean; attempted: boolean; editingNote: boolean }) =>
@@ -56,6 +62,10 @@ export class Requests {
     // Capture the first comparison when Pi settles, not when history is opened later.
     const report = ack.status === 'settled' ? await this.io.requestChanges(id).catch(() => null) : undefined;
     this.update(id, { ack, error: '', report });
+  }
+  markSeen(id: string) {
+    const request = this.state.find(item => item.context.id === id);
+    if (request && request.ack?.status === 'settled' && !request.seen) this.update(id, { seen: true });
   }
   async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage) {
     let request = this.state.find(item => item.context.id === context.id);
