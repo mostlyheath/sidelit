@@ -36,8 +36,8 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {ack?.status === 'settled'
             ? <><p>Pi finished its turn. This does not mean the request succeeded.</p><RequestChanges id={context.id} root={context.projectRoot} report={request.report} onOpen={path => onOpenChange(context.id, path)} /></>
             : <div className="request-history-actions">
-              <button disabled={request.sending || request.checking} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
-              {!ack && <button disabled={request.sending || request.checking} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
+              <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
+              {!ack && <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
             </div>}
           {target.blockId && <button onClick={() => void api.focusAgent(target.id).catch(onError)}>Show in Rex</button>}
         </div>

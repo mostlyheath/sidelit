@@ -72,6 +72,15 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
       await requests.send(context, target, outgoing());
     } catch (error) { setError(String(error)); }
   };
+  // Why Send to Pi is off, for its hover text.
+  const sendBlocked = sending ? 'Wait for delivery to finish'
+    : ack ? 'This request was delivered. Use New request to ask again'
+    : attempt?.checking ? 'Checking the receipt'
+    : collecting ? 'Saving the note'
+    : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first'
+    : !target?.connected ? (target ? 'This session needs setup. Run sidelit doctor' : 'Choose a connected Pi session first')
+    : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
+    : undefined;
   const collect = async () => {
     if (!onCollect || collecting || collectionBusy || sending || attempt) return;
     setCollecting(true); setError('');
@@ -84,7 +93,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 't') { event.preventDefault(); targetSelect.current?.focus(); }
   }}>
     <div className="feedback-heading"><div role="group" aria-label="Request intent">
-      {(['explain', 'review', 'edit'] as const).map(value => <button key={value} aria-pressed={intent === value} disabled={!!attempt || collecting} onClick={() => onChange({ intent: value })}>{value[0].toUpperCase() + value.slice(1)}</button>)}
+      {(['explain', 'review', 'edit'] as const).map(value => <button key={value} aria-pressed={intent === value} disabled={!!attempt || collecting} title={attempt ? 'The intent is fixed once delivery starts' : collecting ? 'Saving the note' : undefined} onClick={() => onChange({ intent: value })}>{value[0].toUpperCase() + value.slice(1)}</button>)}
     </div><button aria-label="Dismiss feedback, keep draft" onClick={onClose}>Hide</button></div>
     <div className="feedback-body"><div className="feedback-context">
       <strong>{context.selection.type === 'element' ? `${context.selection.tag ?? 'Element'}${context.selection.id ? '#' + context.selection.id : ''}` : selectionSummary(context.selection)}</strong>
@@ -110,16 +119,16 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
     </div>}
     {candidate && !attempt && !collecting && <div className="feedback-notice">New selection: {selectionSummary(candidate.selection)} <button onClick={onReplace}>Use new selection</button></div>}
     {onCollect && !attempt && <p className="feedback-status">{savedNote ? 'Save note keeps these changes locally. Send it from Review notes.' : 'Add to review saves this note on this computer until you remove it. It does not send to Pi.'}</p>}
-    <textarea ref={input} value={context.instruction} readOnly={!!attempt || collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should Pi look for? (optional)'} aria-label="Feedback instruction" rows={3} />
-    </div><div className="feedback-delivery">{!savedNote && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} value={attempt?.target.id ?? targetId} disabled={loading || !!attempt} onChange={event => onTarget(event.target.value)}>
+    <textarea ref={input} className="field" value={context.instruction} readOnly={!!attempt || collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should Pi look for? (optional)'} aria-label="Feedback instruction" rows={3} />
+    </div><div className="feedback-delivery">{!savedNote && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} className="field" value={attempt?.target.id ?? targetId} disabled={loading || !!attempt} onChange={event => onTarget(event.target.value)}>
       <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
       {attempt && !targets.some(item => item.id === attempt.target.id) && <option value={attempt.target.id}>{attempt.target.label}</option>}
       {targets.map(target => <option key={target.id} value={target.id} title={target.projectRoot} disabled={!target.connected}>{target.label}{target.blockId ? ' · Rex ' + target.blockId.slice(-8) : ''}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
-    </select></label><button disabled={loading || !!attempt} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
-    <div className="feedback-footer"><button disabled={sending || collecting} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard request'}</button><span className="toolbar-space" />
-      {!savedNote && !attempt && <button disabled={collecting || (intent === 'edit' && !context.instruction.trim())} onClick={() => void copyPrompt()} title="Copy this request as a prompt for Claude Code, Codex, or another agent">{copied ? 'Copied' : 'Copy as prompt'}</button>}
-      {onCollect && !attempt && <button className={savedNote ? 'primary' : ''} disabled={sending || collecting || collectionBusy} onClick={() => void collect()}>{collecting ? 'Saving…' : savedNote ? 'Save note' : 'Add to review'}</button>}
-      {!savedNote && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || !target?.connected || sending || !!attempt?.checking || collecting || !!ack || (!attempt && stale && !acknowledgedStale)} onClick={() => void send()}>{sending ? 'Sending…' : ack ? 'Sent' : attempt ? 'Retry delivery' : 'Send to Pi'}</button>}
+    </select></label><button disabled={loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : undefined} onClick={onRefreshTargets} aria-label="Refresh Pi sessions">Refresh</button></div>}
+    <div className="feedback-footer"><button className={!savedNote && !attempt ? 'destructive' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard request'}</button><span className="toolbar-space" />
+      {!savedNote && !attempt && <button disabled={collecting || (intent === 'edit' && !context.instruction.trim())} onClick={() => void copyPrompt()} title={collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : 'Copy this request as a prompt for Claude Code, Codex, or another agent'}>{copied ? 'Copied' : 'Copy as prompt'}</button>}
+      {onCollect && !attempt && <button className={savedNote ? 'primary' : ''} disabled={sending || collecting || collectionBusy} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined} onClick={() => void collect()}>{collecting ? 'Saving…' : savedNote ? 'Save note' : 'Add to review'}</button>}
+      {!savedNote && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || !target?.connected || sending || !!attempt?.checking || collecting || !!ack || (!attempt && stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : ack ? 'Sent' : attempt ? 'Retry delivery' : 'Send to Pi'}</button>}
     </div>
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {ack && <div className="feedback-status" role="status">{ack.status === 'settled'
@@ -128,7 +137,7 @@ export default function FeedbackComposer({ context, open, targets, targetId, onT
       {ack.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} report={attempt?.report} onOpen={path => onOpenChange?.(context.id, path)} />}
       {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(error => setError(String(error)))}>Show in Rex</button>}
     </div>}
-    {attempt && !ack && <button disabled={sending || attempt.checking} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
+    {attempt && !ack && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
     {(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error || attempt?.error || targetError}</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> in Rex for setup steps.</div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}

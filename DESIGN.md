@@ -3,9 +3,6 @@ name: Sidelit
 description: A visual work surface beside Rex.
 colors:
   accent: "#74cde2"
-  action: "#74cde2"
-  action-hover: "#95dded"
-  on-action: "#171a24"
   paper: "#171a24"
   chrome: "#11131b"
   hover: "#1f2330"
@@ -28,9 +25,6 @@ colors:
   syntax-variable: "#c6ccda"
   syntax-type: "#74cde2"
   light-accent: "#126171"
-  light-action: "#126171"
-  light-action-hover: "#084c59"
-  light-on-action: "#ffffff"
   light-paper: "#f4f5fb"
   light-chrome: "#eaedf6"
   light-hover: "#e3e7f2"
@@ -53,11 +47,19 @@ colors:
   light-syntax-variable: "#242a3e"
   light-syntax-type: "#126171"
 typography:
+  title:
+    fontFamily: '"IBM Plex Sans Variable", sans-serif'
+    fontSize: "14px"
+    fontWeight: 600
+  row:
+    fontFamily: '"IBM Plex Sans Variable", sans-serif'
+    fontSize: "13.5px"
   label:
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    fontFamily: '"IBM Plex Sans Variable", sans-serif'
     fontSize: "12px"
+    fontWeight: 500
   status:
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    fontFamily: '"IBM Plex Sans Variable", sans-serif'
     fontSize: "11px"
   body:
     fontFamily: '"IBM Plex Sans Variable", sans-serif'
@@ -85,11 +87,9 @@ typography:
     fontWeight: 600
     lineHeight: 1.4
 rounded:
-  control: "6px"
-  surface: "10px"
-  tab: "16px"
-  dialog: "12px"
-  search: "5px"
+  chip: "6px"
+  control: "7px"
+  surface: "12px"
 spacing:
   space-1: "4px"
   space-2: "8px"
@@ -97,41 +97,36 @@ spacing:
   space-4: "16px"
 components:
   button-primary:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.on-action}"
+    backgroundColor: "{colors.strong}"
+    textColor: "{colors.paper}"
     rounded: "{rounded.control}"
-    padding: "10px 16px"
-  button-primary-compact:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.on-action}"
-    rounded: "{rounded.control}"
+    height: "28px"
     padding: "6px 12px"
-  button-ghost:
+  button-standard:
+    backgroundColor: "{colors.raised}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
+    height: "28px"
     padding: "6px 10px"
-  button-bordered:
-    textColor: "{colors.text}"
+  button-quiet:
+    textColor: "{colors.muted}"
     rounded: "{rounded.control}"
+    height: "28px"
     padding: "6px 10px"
   tab-active:
     backgroundColor: "{colors.active}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.tab}"
+    textColor: "{colors.strong}"
+    rounded: "{rounded.control}"
   mode-switch:
     backgroundColor: "{colors.hover}"
-    rounded: "{rounded.surface}"
+    rounded: "{rounded.control}"
     padding: "2px"
-  search-input:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.search}"
-    padding: "10px 12px"
-  feedback-input:
+  field:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "9px 10px"
+    height: "28px"
+    padding: "4px 8px"
   mdx-badge:
     padding: "2px 6px"
   mdx-card:
@@ -185,11 +180,11 @@ Five themes, each a block of color roles in `src/style.css`. Unprefixed frontmat
 
 A saved choice of theme is kept. The isolated preview stylesheet reads its colors from the same blocks through `src/themes.ts`, so there is one copy of each value.
 
-**Text tones.** Every theme has emphasis (`--strong`), text, secondary (`--muted`), hint (`--hint`), and faint (`--faint`). `tests/palette.test.ts` holds each theme to the same bands: hint 4.5:1 or more on paper and chrome, secondary at least 1.3 times hint, text at least 1.3 times secondary, emphasis above text. The views do not use emphasis, hint, or faint yet; [step 2](#2-controls-and-tones) sets them.
+**Text tones.** Every theme has emphasis (`--strong`), text, secondary (`--muted`), hint (`--hint`), and faint (`--faint`). `tests/palette.test.ts` holds each theme to the same bands: hint 4.5:1 or more on paper and chrome, secondary at least 1.3 times hint, text at least 1.3 times secondary, emphasis above text. The chrome sets every text to a tone: titles and the selected item to emphasis, reading text to text, labels and controls at rest to secondary, and paths, counts, times, key hints, and placeholders to hint. Faint colors disabled controls and nothing that carries information alone. Status and help text are secondary, never the accent.
 
 ### Primary
 
-Accent colors serve links, Save, focus rings, inspection outlines, and unsaved dots. The action fill serves primary buttons and the open-sidebar toggle. Use the theme's on-action color for button text and inset focus rings.
+Accent colors serve links, focus rings, inspection outlines, the current Find match, and unsaved dots. The primary button is neutral (D8): it takes the emphasis fill with text in the paper color, so no theme has a separate action fill.
 
 ### Neutral
 
@@ -197,21 +192,21 @@ Paper is the work surface; chrome frames it and backs code blocks. Hover and act
 
 ### Semantic colors
 
-Warnings keep their muted surfaces and explicit labels; errors use the theme's red, distinct from its accent. `tests/palette.test.ts` checks text, links, action labels, selected text, errors, and syntax at a minimum 4.5:1 for its listed pairs in every theme, plus action/focus contrast at 3:1 and the text-tone bands. It also checks that every preview color equals the shell's. This is not a blanket accessibility certification.
+Warnings keep their muted surfaces and explicit labels; errors use the theme's red, distinct from its accent. `tests/palette.test.ts` checks text, links, selected text, errors, and syntax at a minimum 4.5:1 for its listed pairs in every theme, plus paper text on the emphasis and accent fills, focus contrast at 3:1, and the text-tone bands. It also checks that every preview color equals the shell's. This is not a blanket accessibility certification.
 
 **The State Color Rule.** Use neutral fills for selected tabs and tree rows, warm accents for actions and focus, and muted warning surfaces with explicit text for conflicts and preview warnings. Do not use brand color alone to indicate a warning.
 
 ## Typography
 
-System sans labels frame IBM Plex Sans prose and Inconsolata code. UI labels are generally 12–13px; status text is 11px. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
+The interface is set in IBM Plex Sans, the same family as the prose, with `System` (the platform font) as a setting beside Theme in Actions, stored on the device. Three sizes carry the chrome, as tokens in `src/style.css`: 13.5 for rows and menus, 12 for buttons, tabs, and labels (buttons are medium weight), and 11 for ages, counts, and state words. A view's title is 14 semibold. `.app` sets 12, so nothing in the chrome inherits the document's 16. Only the welcome page keeps sizes of its own. The font setting changes one variable, `--font-ui`; the document keeps its reading font, and nothing remounts or writes. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
 
 Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMono` aliases, with 1.6 body line height, 1.25 for h1–h3, and code at 0.95em. It has its own document stylesheet rather than identical Crepe geometry. Fontsource variable WOFF2 files, including prose italics, and SIL OFL notices in `public/licenses/` remain bundled offline.
 
-**The Stable Editor Rule.** Theme and text-size changes update appearance without remounting editors, replacing models, or changing canonical text.
+**The Stable Editor Rule.** Theme, text-size, and interface-font changes update appearance without remounting editors, replacing models, or changing canonical text.
 
 ## Layout
 
-The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Reuse the 4/8/12/16px spacing rhythm and 30px minimum control height.
+The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Reuse the 4/8/12/16px spacing rhythm. Buttons and fields are 28px high, or 24px in a bar or list row.
 
 Markdown has no maximum reading width: horizontal gutters are `max(32px, 10%)`, with 40px top and 96px bottom padding. Headings have more space above than below; the first document block has no top margin, even after a cursor widget. Lists align markers to the first paragraph at every text size. Tables use compact cells and a neutral header.
 
@@ -242,11 +237,12 @@ light bundle icon. See
 
 ## Shapes
 
-Controls use gentle corners, panes and menus use larger corners, and tabs plus the sidebar toggle use capsule-like corners. Close buttons and unsaved dots are circular. Dialog and Quick Open field radii are deliberate existing variants recorded above. Outline SVG icons are generally 16px with a 1.6 stroke on a 24-unit viewBox; tab close icons are 12px. Icons retain their width beside truncated filenames.
+Three corners: 6 for chips and menu items, 7 for controls, rows, tabs, and fields, and 12 for the sheet, menus, dialogs, and the composer. Close buttons and unsaved dots are circular. Outline SVG icons are generally 16px with a 1.6 stroke on a 24-unit viewBox; tab close icons are 12px. Icons retain their width beside truncated filenames.
 
 ## Components
 
-- **Buttons:** quiet transparent defaults, neutral hover, and half-opacity disabled states. Primary buttons use the theme's action fill and hover color; feedback uses the compact primary variant. Secondary dialog/conflict actions add a line border. Focus is a 2px accent outline inset by 2px; filled actions use the on-action color inset by 4px.
+- **Buttons:** three kinds, from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Primary: the emphasis fill with paper-colored text, 88% opacity on hover, 70% pressed. Standard: raised fill, control outline, text color; selection fill on hover, 70% pressed. Quiet: no fill, secondary text; hover fill and text, 60% pressed. A destructive action is quiet with coral text (`destructive`). A bare `button` is quiet; the standard kind is applied by class (`standard`) or by the bar, dialog, or panel it sits in. A disabled control is drawn in the faint tone and says why in its hover text. Each surface has at most one primary: Save (it reads Saved, and is quiet, when nothing is unsaved) in the toolbar, Compare in a conflict, Mark reviewed in the Changes bar, Send to Pi in the composer, Send selected to Pi in Notes, and the recommended choice in a dialog. While a conflict is open and the comparison is not, Save is standard, so Compare is the only primary; in the comparison, Save Merged is primary. Focus is a 2px accent outline inset by 2px; a primary button's outline sits 1px outside it.
+- **Fields:** one `field` class serves text inputs, selects, and the instruction box: 28px high, paper fill, control outline, 7px corners, placeholders in hint. The Find field uses it at 24px.
 - **Navigation:** soft active tabs, neutral selected tree rows, ellipsized filenames, horizontal tab overflow, and separate named close controls. The mode switch groups two pressed-state buttons; Rendered and Source are alternatives. A fidelity-forced Source fallback stays selected until the user changes mode.
 - **Actions and fields:** the native details disclosure groups file operations, recovery, update checks, theme, and text size. Appearance adjustments keep it open; Escape closes it and returns focus, while outside input/focus closes it. Quick Open is a labelled combobox with keyboard selection, bounded results, and loading/error states. Inputs use quiet line borders, muted placeholders, and visible focus.
 - **Document safety:** frontmatter stays outside rendered prose with a Source note. Amber conflicts expose Compare, Reload from Disk, and Save Copy. Comparison identifies the read-only reviewed disk version and editable draft; change arrows remain labelled and keyboard-operable. Save Merged checks the reviewed hash. Clean external changes have a separate read-only review.
@@ -259,7 +255,7 @@ Controls use gentle corners, panes and menus use larger corners, and tabs plus t
 - **Changes:** A bar above the document counts passages changed since the last review or commit, with Previous, Next, Revert this, Compare, and Mark reviewed. Changed blocks get a thin left bar in `--line`, the active one in `--accent`; changed words use `--selected`; a removed passage shows struck through in `--muted` beside an `--error` bar, and cannot be selected. Source uses the same colors by line.
 - **Sidebar views:** Files, Outline, Changed, and Requests share the sidebar; the view buttons wrap at narrow widths. Requests shows the current document's sent quick requests, newest first, with intent, time, excerpt, and delivery state. A native disclosure opens the original context, reveal/check/retry controls, and cached change report without replacing an unsent draft. Delivery tracking continues independently of the composer. History lasts only for this app session, with up to 100 entries across documents; pending or uncertain deliveries are never evicted. Finished-turn labels do not imply success. Answers remain in Pi. Git marks are small monospace letters, amber for modified and green for new; a folder holding changes gets a dot.
 - **Walkthrough:** An agent's stops use the same bar as Changes, above it: the stop and file in `--muted`, the agent's note as plain text. Passages use the existing selection highlight.
-- **Find:** The same bar, with a compact field and count. Matches use `--selected`; the current one uses `--action` with `--on-action` text. A code block with a match gets an outline, `--accent` when it holds the current match.
+- **Find:** The same bar, with a compact field and count. Matches use `--selected`; the current one uses `--accent` with paper text. A code block with a match gets an outline, `--accent` when it holds the current match.
 - **Math:** While reading, math draws in the document's color and display math centers. Editing shows its source.
 - **Markdown and MDX editing:** Markdown uses the Crepe view; Mermaid draws inside its code block, using the existing prose fonts and theme colors, and an invalid diagram shows an error without hiding the document. Raw HTML shows as plain text and comments stay hidden. MDX shows Monaco beside its isolated preview, stacked on narrow windows; a syntax error adds a note above the last good render. Appearance changes do not remount either editor or change the source.
 - **Standalone MDX primitives:** cards/callouts use a thin border with 12px/16px padding; badges use 2px/6px padding; stacks use a 12px gap. Their borders use the line role and badges the hover role, from the same theme blocks as the shell.
@@ -306,11 +302,6 @@ The app draws these until the named step lands.
 
 | Part | Today | Replaced by |
 | --- | --- | --- |
-| Buttons | Four looks with no rule: text in the accent color in bars, plain text in the Requests view, bordered, and filled. No pressed style. A disabled control is dimmed with no reason given | Three kinds, step 2 |
-| Save | The same accent text whether or not there is anything to save | Quiet when saved, primary when not, step 2 |
-| Sidebar toggle | A filled accent pill while the sidebar is open | A neutral icon button with the selection fill, step 2 |
-| Chrome text | Two tones, with the accent used for status and help text | Four tones, step 2 |
-| Chrome type | Seven sizes, and 16px inherited by the composer, the selection actions, and Quick Open's switch | 11, 12, and 13.5, step 2 |
 | Local editing and request names | Toolbar `Edit` and `Done editing` beside a `Rendered / Source` switch; a request action also named `Edit`; `Feedback`, `Add to review`, `Review notes` | D3, step 3 |
 | Marks | One warm tint for text selection, changed words, Find matches, and the active tool. Selected rows and pressed segments differ from their ground by about 1.2:1; field outlines by about 1.7:1. An unsaved dot in the accent | Step 4 |
 | Request state | A toolbar label that changes its words and width | One mark and one word, step 4 |
@@ -357,7 +348,7 @@ Moves no layout.
 - **Tests.** `tests/palette.test.ts` runs one set of bands over every theme: hint 4.5:1 or more on paper and chrome; secondary at least 1.3 times hint and text at least 1.3 times secondary; emphasis above text; the existing 4.5:1 and 3:1 pairs. A theme other than the amber pair defines every color role itself.
 - **Done when** the bands hold for every theme, an install with a saved theme opens in that theme, and each theme has been looked at on a Mac in the rendered editor, Source, Compare, a diagram, and the MDX split.
 
-### 2. Controls and tones
+### 2. Controls and tones — code landed, not inspected on a Mac
 
 - Three button kinds from the shared language: primary, standard, quiet; a destructive action is quiet in the error color. Add the pressed style. Give every disabled control hover text that says why.
 - One primary per surface: `Save` when there is something to save, `Send to Pi` in the composer, `Compare` in a conflict, `Mark reviewed` in Changes, the recommended choice in a dialog. `Save` reads `Saved` and is quiet when the document is clean; a no-op save stays safe.

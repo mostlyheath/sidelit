@@ -25,13 +25,13 @@ export default function SessionDialog({ status, startup, restore, change, close,
     <p>Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
     {error && <p className="dialog-error" role="alert">{error}</p>}
     <div className="session-actions">
-      {startup && <button className="primary" disabled={busy} onClick={() => void run(restore)}>Restore session</button>}
-      <button disabled={busy} onClick={() => void run(() => change(!status.enabled))}>
+      {startup && <button className="primary" disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(restore)}>Restore session</button>}
+      <button disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(() => change(!status.enabled))}>
         {status.enabled ? "Turn off and delete saved session" : "Turn on recovery"}
       </button>
-      {!status.enabled && <button disabled={busy} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
+      {!status.enabled && <button disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}
     </div>
-    <div className="dialog-actions"><button autoFocus disabled={busy} onClick={() => { if (startup) void run(quit); else close(); }}>
+    <div className="dialog-actions"><button autoFocus disabled={busy} title={busy ? "Wait for the current step to finish" : undefined} onClick={() => { if (startup) void run(quit); else close(); }}>
       {startup ? "Quit without changes" : "Close"}
     </button></div>
   </Dialog>;

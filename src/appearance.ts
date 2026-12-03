@@ -16,6 +16,14 @@ export const THEME_NAMES: Record<ResolvedTheme, string> = {
   dark: "Fold Dark",
   light: "Fold Light",
 };
+// The font of the chrome. The document keeps its own reading font.
+export const INTERFACE_FONTS = ["plex", "system"] as const;
+export type InterfaceFont = (typeof INTERFACE_FONTS)[number];
+export const DEFAULT_INTERFACE_FONT: InterfaceFont = "plex";
+export const INTERFACE_FONT_NAMES: Record<InterfaceFont, string> = {
+  plex: "IBM Plex Sans",
+  system: "System",
+};
 export const DEFAULT_FONT_SIZE = 16;
 export const MIN_FONT_SIZE = 12;
 export const MAX_FONT_SIZE = 28;
@@ -25,6 +33,12 @@ export function themePreference(value: string | null): ThemePreference {
   return value === "system" || THEMES.includes(value as ResolvedTheme)
     ? (value as ThemePreference)
     : DEFAULT_THEME;
+}
+
+export function interfaceFont(value: string | null): InterfaceFont {
+  return INTERFACE_FONTS.includes(value as InterfaceFont)
+    ? (value as InterfaceFont)
+    : DEFAULT_INTERFACE_FONT;
 }
 
 export function isLightTheme(theme: ResolvedTheme) {

@@ -24,7 +24,7 @@ export default function DevServerDialog({
     <Dialog title="Open development server" onClose={onClose} className="server-dialog">
       <p>Connect Sidelit to a local server started from Rex. Hot reload remains owned by the development server.</p>
       <label className="field-label" htmlFor="dev-server-url">URL</label>
-      <input ref={input} id="dev-server-url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") open(); }} placeholder="http://localhost:5173" />
+      <input ref={input} className="field" id="dev-server-url" value={url} onChange={(event) => setUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") open(); }} placeholder="http://localhost:5173" />
       {error && <p className="dialog-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={open}>Open preview</button></div>
     </Dialog>

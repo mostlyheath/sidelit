@@ -1,5 +1,12 @@
 # Verification
 
+## Design rebuild, step 2: controls and tones (unreleased)
+
+- `pnpm check` and `pnpm test` pass (287 tests). New: `tests/controls.test.tsx` holds the Changes bar to one primary, the Find field to the shared `field` class, disabled bar buttons to hover text, and the stylesheet to the three button kinds with their opacities, three corners, three type tokens, no leftover `--action` roles, and the interface font as one variable that the document does not share. `tests/appearance.test.ts` covers the interface-font setting (two values, anything else falls back to IBM Plex Sans). `tests/palette.test.ts` no longer checks the removed action roles; it checks paper text on the emphasis and accent fills instead.
+- The `--action`, `--action-hover`, and `--on-action` roles are gone from every theme. The primary button is the emphasis fill with paper text; the current Find match is the accent with paper text.
+- Looked at in headless Chromium against a mocked backend, with Inter standing in for the System font: Stillwater Deep, Stillwater Light, and Fold Dark in the rendered editor, the Changes bar, the composer, Notes, a disk conflict and its comparison, Quick Open, the close prompt, Find, the update bar at 720 by 480, and the Actions menu with the interface-font choice. List markers stayed aligned with their first lines at 12px and at 28px text. Pressed and focus states were read from the stylesheet, not captured.
+- Not checked: anything in packaged WKWebView, or IBM Plex Sans against the real system font there. `scripts/desktop-smoke.py` now clicks Saved as well as Save for its no-op saves, expects a clean document to read Saved, and expects IBM Plex Sans in the toolbar; it was not run. Not checked on a Mac: the pressed look with a pointer, every hover text on a disabled control, the keyboard path through each bar, and the look of the changed type sizes beside the old ones. The Rust checks were not run; no Rust changed.
+
 ## Design rebuild, step 1: tokens and themes (unreleased)
 
 - `pnpm check` and `pnpm test` pass (280 tests). `tests/palette.test.ts` now runs over all five themes: the existing 4.5:1 and 3:1 pairs, the text-tone bands, every color role present in each Stillwater theme, and every preview color equal to the shell's. `tests/appearance.test.ts` covers the new default, System resolving to Stillwater Deep or Light, and saved themes being kept.

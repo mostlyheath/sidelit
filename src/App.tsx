@@ -27,6 +27,9 @@ import {
   fontSize,
   savedFontSize,
   themePreference,
+  interfaceFont,
+  INTERFACE_FONTS,
+  INTERFACE_FONT_NAMES,
   resolvedTheme,
   isLightTheme,
   THEMES,
@@ -241,7 +244,7 @@ function PromptDialog({
           <button
             key={choice}
             ref={choice === "Cancel" ? cancel : undefined}
-            className={choice === "Save" || choice === "Save to Notes" ? "primary" : ""}
+            className={choice === "Save" || choice === "Save to Notes" ? "primary" : choice === "Discard" || choice === "Remove" ? "destructive" : undefined}
             onClick={() => done(choice)}
           >
             {choice}
@@ -343,6 +346,9 @@ export default function App() {
   );
   const [size, setSize] = useState(() =>
     savedFontSize(localStorage.getItem("fontSize")),
+  );
+  const [uiFont, setUiFont] = useState(() =>
+    interfaceFont(localStorage.getItem("interfaceFont")),
   );
   const resolved = resolvedTheme(theme, systemDark);
   const dark = !isLightTheme(resolved);
@@ -692,17 +698,22 @@ export default function App() {
   }, []);
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = resolved;
+    // Only a variable changes: no editor is remounted and no text is written.
+    document.documentElement.dataset.interfaceFont = uiFont;
     document.documentElement.style.setProperty(
       "--document-font-size",
       `${size}px`,
     );
-  }, [resolved, size]);
+  }, [resolved, size, uiFont]);
   useEffect(() => {
     localStorage.setItem("themePreference", theme);
   }, [theme]);
   useEffect(() => {
     localStorage.setItem("fontSize", String(size));
   }, [size]);
+  useEffect(() => {
+    localStorage.setItem("interfaceFont", uiFont);
+  }, [uiFont]);
   const save = async (d = doc) => {
     if (!d) return false;
     try {
@@ -977,6 +988,10 @@ export default function App() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   };
+  // Save is the one primary action when there is something to save. A conflict
+  // makes Compare primary until it is open; a no-op save stays safe.
+  const savable = !!doc && dirty(doc);
+  const savePrimary = !!doc && (comparison?.kind === "conflict" || (savable && !doc.pending));
   return (
     <div className="app" inert={locked || !initialized}>
       <header className="toolbar">
@@ -1030,20 +1045,21 @@ export default function App() {
           <div id="app-actions" className="app-menu-items" role="group" aria-label="File and appearance actions">
             <div className="file-actions" onClick={() => actionsRef.current?.removeAttribute("open")}>
               <button onClick={() => void newFile()}>New File… <kbd>⌘N</kbd></button>
-              <button disabled={!doc} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></button>
+              <button disabled={!doc} title={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></button>
               <button onClick={() => setQuick("names")}>Quick Open… <kbd>⌘P</kbd></button>
               <button onClick={() => setQuick("contents")}>Search in Files…</button>
-              <button disabled={!doc || !!serverUrl} onClick={() => setTool("compare")}>Compare with Commit…</button>
-              <button disabled={!doc || !!serverUrl} onClick={() => setTool("links")}>Check Links…</button>
+              <button disabled={!doc || !!serverUrl} title={!doc || serverUrl ? "Open a document first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</button>
+              <button disabled={!doc || !!serverUrl} title={!doc || serverUrl ? "Open a document first" : undefined} onClick={() => setTool("links")}>Check Links…</button>
               <button onClick={() => void api.choose(true).catch(report)}>Open Folder… <kbd>⇧⌘O</kbd></button>
               <button onClick={() => setSessionDialog(true)}>Session & Recovery…</button>
-              <button disabled={checkingUpdate} onClick={() => void checkUpdates(true)}>Check for Updates…</button>
+              <button disabled={checkingUpdate} title={checkingUpdate ? "Already checking" : undefined} onClick={() => void checkUpdates(true)}>Check for Updates…</button>
             </div>
             <div className="appearance-actions" role="group" aria-label="Appearance">
               <label className="theme-control" title="Color theme">
                 <span>Theme</span>
                 <Icon type={theme === "system" ? "system" : dark ? "moon" : "sun"} />
                 <select
+                  className="field"
                   aria-label="Theme"
                   value={theme}
                   onChange={(event) => setTheme(themePreference(event.target.value))}
@@ -1052,11 +1068,22 @@ export default function App() {
                   {THEMES.map((name) => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
                 </select>
               </label>
+              <label className="theme-control" title="Font for menus, buttons, and labels. The document keeps its own font.">
+                <span>Interface font</span>
+                <select
+                  className="field"
+                  aria-label="Interface font"
+                  value={uiFont}
+                  onChange={(event) => setUiFont(interfaceFont(event.target.value))}
+                >
+                  {INTERFACE_FONTS.map((name) => <option key={name} value={name}>{INTERFACE_FONT_NAMES[name]}</option>)}
+                </select>
+              </label>
               <div className="font-controls" role="group" aria-label="Document font size">
                 <span>Text size</span>
                 <button
                   aria-label="Decrease font size"
-                  title="Decrease font size (⌘− / Ctrl+−)"
+                  title={size === MIN_FONT_SIZE ? `The smallest size is ${MIN_FONT_SIZE}px` : "Decrease font size (⌘− / Ctrl+−)"}
                   disabled={size === MIN_FONT_SIZE}
                   onClick={() => changeSize(-1)}
                 >A−</button>
@@ -1068,7 +1095,7 @@ export default function App() {
                 >{size}px</button>
                 <button
                   aria-label="Increase font size"
-                  title="Increase font size (⌘+ / Ctrl++)"
+                  title={size === MAX_FONT_SIZE ? `The largest size is ${MAX_FONT_SIZE}px` : "Increase font size (⌘+ / Ctrl++)"}
                   disabled={size === MAX_FONT_SIZE}
                   onClick={() => changeSize(1)}
                 >A+</button>
@@ -1106,12 +1133,12 @@ export default function App() {
         {serverUrl && <button className="server-close" onClick={() => setServerUrl("")}>Close server preview</button>}
         {doc && !serverUrl && (
           <button
-            className="save-button"
+            className={"save-button" + (savePrimary ? " primary" : doc.pending && !comparison ? " standard" : "")}
             disabled={doc.saving}
             onClick={() => void save()}
-            title="⌘S"
+            title={doc.saving ? "Saving. Wait for it to finish." : !savable ? "Nothing to save (⌘S)" : "⌘S"}
           >
-            {doc.saving ? "Saving…" : comparison?.kind === "conflict" ? "Save Merged" : "Save"}
+            {doc.saving ? "Saving…" : comparison?.kind === "conflict" ? "Save Merged" : savable ? "Save" : "Saved"}
           </button>
         )}
       </header>
@@ -1236,7 +1263,7 @@ export default function App() {
           )}
           {updateNotice && <section className="changes-banner" role="status">
             <span>{updateNotice}</span>
-            {update && <button disabled={checkingUpdate} onClick={() => void quit(update.version)}>Install & Restart</button>}
+            {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
             <button onClick={() => setUpdateNotice("")}>Dismiss</button>
           </section>}
           {error && (
@@ -1265,7 +1292,9 @@ export default function App() {
                   </div>
                   <div className="conflict-actions">
                     <button
+                      className={comparison ? undefined : "primary"}
                       disabled={!doc.pending.snapshot}
+                      title={doc.pending.snapshot ? undefined : "The disk version could not be read, so there is nothing to compare"}
                       onClick={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
                     >
                       {comparison ? "Back to draft" : "Compare"}

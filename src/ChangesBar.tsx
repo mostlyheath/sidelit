@@ -11,13 +11,13 @@ export default function ChangesBar({ changes, index, source, label, unmapped, ca
       {current && <span className="changes-current" title={current.label}> · {index + 1}: {current.kind === "removed" ? "removed " : ""}{current.label || "blank lines"}</span>}
       {unmapped && <span> · These can’t be marked in this view. Use Compare or Source.</span>}
     </span>
-    <button disabled={changes.length < 2} title="Previous change (⇧F8)" aria-label="Previous change" onClick={() => onGo((index - 1 + changes.length) % changes.length)}>Previous</button>
-    <button disabled={!changes.length} title="Next change (F8)" aria-label="Next change" onClick={() => onGo((index + 1) % changes.length)}>Next</button>
+    <button disabled={changes.length < 2} title={changes.length < 2 ? "There is no other change to go to" : "Previous change (⇧F8)"} aria-label="Previous change" onClick={() => onGo((index - 1 + changes.length) % changes.length)}>Previous</button>
+    <button disabled={!changes.length} title={changes.length ? "Next change (F8)" : "There are no changes to go to"} aria-label="Next change" onClick={() => onGo((index + 1) % changes.length)}>Next</button>
     {canUndo
       ? <button onClick={onUndo}>Undo revert</button>
-      : <button disabled={!current} title="Put this passage back in your draft. Nothing is written until you save." onClick={onRevert}>Revert this</button>}
+      : <button disabled={!current} title={current ? "Put this passage back in your draft. Nothing is written until you save." : "There is no change to revert"} onClick={onRevert}>Revert this</button>}
     <button onClick={onCompare}>Compare</button>
     {onShowAll && <button title="Also mark what changed before this request" onClick={onShowAll}>All unreviewed</button>}
-    <button onClick={onDone}>Mark reviewed</button>
+    <button className="primary" onClick={onDone}>Mark reviewed</button>
   </section>;
 }

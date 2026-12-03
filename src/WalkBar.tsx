@@ -7,8 +7,8 @@ export default function WalkBar({ walk, onStep, onDone }: { walk: Walk; onStep: 
       <span className="walk-place"><strong>Stop {walk.index + 1} of {walk.stops.length}</strong> · {stop.path.split("/").pop()}</span>
       {stop.note && <p>{stop.note}</p>}
     </div>
-    <button disabled={walk.index === 0} title="Previous stop (⇧F9)" onClick={() => onStep(-1)}>Previous</button>
-    <button disabled={walk.index === walk.stops.length - 1} title="Next stop (F9)" onClick={() => onStep(1)}>Next</button>
+    <button disabled={walk.index === 0} title={walk.index === 0 ? "This is the first stop" : "Previous stop (⇧F9)"} onClick={() => onStep(-1)}>Previous</button>
+    <button disabled={walk.index === walk.stops.length - 1} title={walk.index === walk.stops.length - 1 ? "This is the last stop" : "Next stop (F9)"} onClick={() => onStep(1)}>Next</button>
     <button onClick={onDone}>Done</button>
   </section>;
 }

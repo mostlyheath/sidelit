@@ -19,14 +19,14 @@ describe('theme contrast', () => {
   for (const theme of THEMES) {
     const colors = themeRoles(theme);
     it(`keeps ${theme} shell and editor text readable`, () => {
-      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['on-action', 'action'], ['on-action', 'action-hover'], ['text', 'selected'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
+      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
       for (const key of Object.keys(colors).filter(key => key.startsWith('syntax-'))) {
         pairs.push([key, 'paper'], [key, 'chrome']);
       }
       for (const [fg, bg] of pairs) expect(contrast(colors[fg], colors[bg]), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     });
-    it(`keeps ${theme} actions and focus visible against their surfaces`, () => {
-      for (const foreground of ['accent', 'action', 'action-hover']) {
+    it(`keeps ${theme} focus visible against its surfaces`, () => {
+      for (const foreground of ['accent']) {
         for (const background of ['paper', 'chrome', 'hover', 'active']) {
           expect(contrast(colors[foreground], colors[background]), `${theme}: ${foreground} on ${background}`).toBeGreaterThanOrEqual(3);
         }

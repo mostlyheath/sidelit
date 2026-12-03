@@ -33,15 +33,15 @@ export function CompareDialog({ doc, compare, close }: {
       ? <p>This document already has changes marked since {doc.reviewFrom === "commit" ? doc.reviewLabel ?? "the last commit" : "you last reviewed it"}. Choose <strong>Mark reviewed</strong> first, so those marks are not replaced.</p>
       : <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <label className="field-label" htmlFor={`${id}-revision`}>Branch, tag, or commit</label>
-        <input id={`${id}-revision`} autoFocus value={revision} maxLength={200} disabled={busy} list={`${id}-references`}
+        <input id={`${id}-revision`} className="field" autoFocus value={revision} maxLength={200} disabled={busy} list={`${id}-references`}
           spellCheck={false} autoCapitalize="off" onChange={(event) => setRevision(event.target.value)} />
         <datalist id={`${id}-references`}>{references.map(name => <option key={name} value={name} />)}</datalist>
         <p className="search-status">Marks what changed in this document since that version, read from Git without running any Git programs. Nothing is written.</p>
         {error && <p className="feedback-status error" role="alert">{error}</p>}
       </form>}
     <div className="dialog-actions">
-      <button disabled={busy} onClick={close}>{marked ? "Close" : "Cancel"}</button>
-      {!marked && <button className="primary" disabled={busy || !revision.trim()} onClick={() => void submit()}>{busy ? "Comparing…" : "Compare"}</button>}
+      <button disabled={busy} title={busy ? "Wait for the comparison to finish" : undefined} onClick={close}>{marked ? "Close" : "Cancel"}</button>
+      {!marked && <button className="primary" disabled={busy || !revision.trim()} title={busy ? "Comparing" : !revision.trim() ? "Enter a branch, tag, or commit first" : undefined} onClick={() => void submit()}>{busy ? "Comparing…" : "Compare"}</button>}
     </div>
   </Dialog>;
 }

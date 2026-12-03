@@ -7,6 +7,8 @@ import {
   resolvedTheme,
   isLightTheme,
   THEMES,
+  interfaceFont,
+  INTERFACE_FONTS,
 } from "../src/appearance";
 
 describe("appearance preferences", () => {
@@ -25,6 +27,14 @@ describe("appearance preferences", () => {
   });
   it("knows which themes are light", () => {
     expect(THEMES.filter(isLightTheme)).toEqual(["stillwater-light", "light"]);
+  });
+  it("keeps the interface font to the two known choices", () => {
+    expect([...INTERFACE_FONTS]).toEqual(["plex", "system"]);
+    expect(interfaceFont(null)).toBe("plex");
+    expect(interfaceFont("")).toBe("plex");
+    expect(interfaceFont("Comic Sans")).toBe("plex");
+    expect(interfaceFont("system")).toBe("system");
+    expect(interfaceFont("plex")).toBe("plex");
   });
   it("bounds font sizes and recovers from invalid stored values", () => {
     for (const value of [null, "", " ", "not a size", "Infinity"])

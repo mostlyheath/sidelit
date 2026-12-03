@@ -84,7 +84,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         return js(source_editor() + 'return (editor.getModifiedEditor?.()||editor).getValue()')
 
     def click(text):
-        assert js('const scope=document.querySelector("dialog[open]")||document;const b=[...scope.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]); if(b){b.click();return true} return false', text), text
+        # A clean document's Save reads Saved; clicking it is the no-op save these checks rely on.
+        assert js('const scope=document.querySelector("dialog[open]")||document;const names=arguments[0]==="Save"?["Save","Saved"]:[arguments[0]];const b=[...scope.querySelectorAll("button")].find(b=>names.includes(b.textContent.trim())); if(b){b.click();return true} return false', text), text
 
     def body():
         return js('return document.body.innerText').replace('\u00a0', ' ')
@@ -163,6 +164,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert js('return localStorage.getItem("themePreference")') == 'system'
     wait(lambda: js('return [...document.fonts].some(f=>f.family.includes("IBM Plex Sans")&&f.status==="loaded")'), 'bundled IBM Plex Sans')
     assert 'IBM Plex Sans' in js('return getComputedStyle(document.querySelector(".ProseMirror p")).fontFamily')
+    assert 'IBM Plex Sans' in js('return getComputedStyle(document.querySelector(".toolbar button")).fontFamily'), 'the interface font is IBM Plex Sans by default'
     js('window.__richEditor=document.querySelector(".ProseMirror")')
     set_theme('light')
     assert js('return !!document.querySelector(".theme-control svg circle")'), 'sun uses a real circle'
@@ -197,6 +199,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: js('return getComputedStyle(document.querySelector(".monaco-editor-background")).backgroundColor') == 'rgb(51, 54, 67)', 'Monaco back to Dark')
     assert js('return document.querySelector(".monaco-editor")===__sourceEditor'), 'appearance changes must not remount Monaco'
     assert not js('return !!document.querySelector(".dirty-dot")')
+    assert js('return document.querySelector(".save-button").textContent') == 'Saved', 'a clean document reads Saved'
     set_size(16)
     click('Save')
     time.sleep(.4)
