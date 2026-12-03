@@ -15,7 +15,12 @@ export function saveState(doc: Document, merging: boolean): SaveState {
   if (doc.pending?.error) {
     return { label: "Save", kind: "standard", title: savable ? "The file was unavailable at the last check. ⌘S tries to save" : "The file was unavailable at the last check, so Sidelit cannot say it is saved (⌘S)" };
   }
-  if (doc.pending) return { label: "Save", kind: "standard", title: "The file changed on disk. Saving will stop on the conflict (⌘S)" };
+  // A disk version identical to the baseline blocks nothing.
+  if (doc.pending && doc.pending.snapshot?.hash !== doc.disk.hash) {
+    return { label: "Save", kind: "standard", title: savable
+      ? "The file changed on disk. Saving checks the disk again and stops if it still differs (⌘S)"
+      : "The file changed on disk and your draft has no edits, so there is nothing to save. Reload to read it (⌘S)" };
+  }
   if (!savable) return { label: "Saved", kind: "plain", title: "Nothing to save (⌘S)" };
   return { label: "Save", kind: "primary", title: "⌘S" };
 }

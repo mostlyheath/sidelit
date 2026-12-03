@@ -119,7 +119,12 @@ export class Documents {
         return;
       if (discard && doc.revision !== before.revision)
         throw new Error("The draft changed during reload. Try again.");
-      if (disk.hash === doc.disk.hash && !discard && !doc.pending) return;
+      // Disk is back at the version the draft started from: nothing differs, so nothing is pending
+      // and a refused save no longer stands. A dirty draft stays dirty.
+      if (disk.hash === doc.disk.hash && !discard) {
+        if (doc.pending) this.update(path, { pending: undefined });
+        return;
+      }
       if (discard || !dirty(doc) || disk.text === doc.text) {
         this.update(path, {
           disk,

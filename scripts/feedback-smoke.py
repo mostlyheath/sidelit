@@ -74,7 +74,7 @@ try:
         assert js('return document.querySelector(".feedback-button").getAttribute("data-state")') == 'draft'
         assert js('return document.querySelector(".feedback-button").getAttribute("aria-label")') == 'Request. Unsent draft'
         req(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
-        wait(lambda: js('const b=document.querySelector(".feedback-button"),r=b.getBoundingClientRect();return getComputedStyle(b.querySelector("span")).display!=="none" && r.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth'))
+        wait(lambda: js('const b=document.querySelector(".feedback-button"),r=b.getBoundingClientRect();return getComputedStyle(b.querySelector(".mark-slot")).display!=="none" && !!b.querySelector(".mark-slot [data-state=draft]") && getComputedStyle(b.querySelector("span")).display==="none" && r.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth'))
         (OUT / 'hidden-draft-narrow.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         req(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
         feedback()

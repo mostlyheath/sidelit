@@ -33,6 +33,10 @@ const URGENCY: RequestKind[] = ['failed', 'uncertain', 'unread', 'waiting', 'dra
 /** The one state to show where several requests share a place, such as the toolbar. */
 export const mostUrgent = (kinds: RequestKind[]): RequestKind | undefined => URGENCY.find(kind => kinds.includes(kind));
 
+/** What the Request button shows: the request it opens, if that one needs attention. */
+export const buttonMark = (inHand: SentRequest | undefined, unsent: boolean): RequestKind | undefined =>
+  mostUrgent(inHand ? [requestKind(inHand)] : unsent ? ['draft'] : []);
+
 // Hiding a request with nothing in it drops it; one with content is kept (invariant 15).
 export const dropsWhenHidden = (message: FeedbackMessage | null, state: { open: boolean; attempted: boolean; editingNote: boolean }) =>
   !!message && !state.open && !state.attempted && !state.editingNote && !hasContent(message);

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
 import type { FeedbackMessage } from './inspection';
 import RequestChanges from './RequestChanges';
@@ -13,6 +13,11 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
   onError: (error: unknown) => void;
 }) {
   const history = useSyncExternalStore(store.subscribe, store.snapshot);
+  // Entries left open count as read when Pi finishes while they are open.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    for (const item of history) if (opened.has(item.context.id)) store.markSeen(item.context.id);
+  }, [history, opened, store]);
   const requests = history.filter(item => url ? item.context.document.url === url : path && item.context.document.path === path);
   return <section className="request-history" aria-label="Requests for current document">
     <p className="request-history-note">Current document · this app session only. Answers stay in Pi.</p>
@@ -20,7 +25,11 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
     <ul>{requests.map(request => {
       const { context, target, ack } = request;
       const intent = context.intent ?? 'edit';
-      return <li key={context.id}><details onToggle={event => { if (event.currentTarget.open) { onInspect(); store.markSeen(context.id); } }}>
+      return <li key={context.id}><details onToggle={event => {
+        const open = event.currentTarget.open;
+        setOpened(old => { if (old.has(context.id) === open) return old; const next = new Set(old); if (open) next.add(context.id); else next.delete(context.id); return next; });
+        if (open) { onInspect(); store.markSeen(context.id); }
+      }}>
         <summary>
           <span className="request-history-heading"><strong>{intent[0].toUpperCase() + intent.slice(1)}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>

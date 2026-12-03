@@ -37,8 +37,9 @@ import {
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
 import { saveState } from "./save-state";
-import Btn from "./Btn";
-import { EditEntry, closesComparison } from "./mode-switch";
+import Btn, { isOff } from "./Btn";
+import { EditEntry, closesComparison, readApplies } from "./mode-switch";
+import { stepIndex } from "./stepping";
 import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
@@ -53,7 +54,7 @@ import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
 import RequestsPanel from './RequestsPanel';
-import { Requests, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
+import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
@@ -309,7 +310,8 @@ export default function App() {
   const unsentFeedback = !!feedback && !feedbackAttempt && (!!reviewEditingId || hasContent(feedback));
   // Opening the composer and hiding it with nothing in it leaves no request behind.
   const requestBegun = !!feedbackAttempt || unsentFeedback;
-  const requestMark = mostUrgent([...requestHistory.map(requestKind), ...(unsentFeedback ? ['draft' as const] : [])]);
+  // The button opens the request in hand, so its mark and name describe that one, not the most urgent in history.
+  const requestMark = buttonMark(feedbackAttempt, unsentFeedback);
   const documentMarks = useMemo(() => {
     const map = new Map<string, DocumentKind>();
     for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
@@ -554,9 +556,11 @@ export default function App() {
   const stepChange = (delta: number) => {
     const count = changeSet?.changes.length;
     if (!count || !doc) return;
+    const next = stepIndex(changeNav.index, delta, count);
+    if (next === undefined) return;
     // An HTML page has no marks to step through, so changes are shown in its source.
     if (doc.format === "html" && doc.mode === "rendered") documents.setMode(doc.path, "source");
-    goToChange((changeNav.index + delta + count) % count);
+    goToChange(next);
   };
   const revertCurrent = () => {
     const change = changeSet?.changes[changeNav.index];
@@ -579,7 +583,9 @@ export default function App() {
     goToChange(0);
   };
   const stepFind = (delta: number) => {
-    if (findCount) setFind(old => ({ ...old, index: (old.index + delta + findCount) % findCount, nonce: old.nonce + 1 }));
+    // Previous and Next are off for a single match, and so are their keys.
+    const next = stepIndex(find.index, delta, findCount);
+    if (next !== undefined) setFind(old => ({ ...old, index: next, nonce: old.nonce + 1 }));
   };
   const closeFind = () => { setFind(old => ({ ...old, open: false })); (document.querySelector(".ProseMirror") as HTMLElement | null)?.focus(); };
   const goToStop = useCallback(async (stop: WalkStop) => {
@@ -931,11 +937,21 @@ export default function App() {
       modalBusy.current = false;
     }
   };
-  const toggleMode = () => {
-    if (doc) {
-      documents.setMode(doc.path, mode === "source" ? "rendered" : "source");
-      setCompare(null);
+  // Read, from the button or the key. The fidelity gate can keep the file in Source;
+  // then nothing changed, and an open comparison stays.
+  const showRead = () => {
+    if (!doc || reason) return;
+    if (mode === "rendered") setEditing(false);
+    else {
+      documents.setMode(doc.path, "rendered");
+      if (!readApplies(documents.get(doc.path)?.mode)) return;
     }
+    if (closesComparison("read", comparison?.kind)) setCompare(null);
+  };
+  const toggleMode = () => {
+    if (!doc) return;
+    if (mode === "source") showRead();
+    else { documents.setMode(doc.path, "source"); setCompare(null); }
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1070,7 +1086,7 @@ export default function App() {
             Actions <Icon type="chevron" />
           </summary>
           <div id="app-actions" className="app-menu-items" role="group" aria-label="File and appearance actions">
-            <div className="file-actions" onClick={() => actionsRef.current?.removeAttribute("open")}>
+            <div className="file-actions" onClick={(event) => { if (!isOff(event.target)) actionsRef.current?.removeAttribute("open"); }}>
               <button onClick={() => void newFile()}>New File… <kbd>⌘N</kbd></button>
               <Btn why={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></Btn>
               <button onClick={() => setQuick("names")}>Quick Open… <kbd>⌘P</kbd></button>
@@ -1137,11 +1153,7 @@ export default function App() {
               aria-pressed={mode === "rendered" && !editing}
               why={reason}
               title="Read the rendered page (⌘\\)"
-              onClick={() => {
-                if (mode === "rendered") setEditing(false);
-                else documents.setMode(doc.path, "rendered");
-                if (closesComparison("read", comparison?.kind)) setCompare(null);
-              }}
+              onClick={showRead}
             >
               Read
             </Btn>

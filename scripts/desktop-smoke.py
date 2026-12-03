@@ -1044,7 +1044,9 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Restore session')
     wait(lambda: 'Checkpointed draft.' in body() and 'The file changed on disk' in body(), 'recovered draft and current disk conflict')
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
-    assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
+    # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes.
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=disk]")')
+    assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('document.querySelector(".app-menu summary").click()')
     click('Session & Recovery…')
     click('Turn off and delete saved session')
@@ -1054,7 +1056,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Reload from Disk')
     wait(lambda: js('return !!document.querySelector("dialog[open]")'), 'restored draft discard consent')
     click('Discard and Reload')
-    wait(lambda: not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")'), 'checkpoint test discarded')
+    wait(lambda: 'Checkpointed draft.' not in body() and not js('return !!document.querySelector(".tab.active .mark")'), 'checkpoint test discarded')
+    assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
     # Left unreviewed and closed long before the crash above.
     launch(pending)
     wait(lambda: '1 change' in body() and js('return document.querySelectorAll(".sidelit-change").length') == 1, 'marks survive a crash and restart')

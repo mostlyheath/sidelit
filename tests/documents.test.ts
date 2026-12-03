@@ -73,6 +73,18 @@ describe("canonical buffers", () => {
     await store.refresh("/a.md", true);
     expect(store.get("/a.md")!.text).toBe("# Agent two");
   });
+  it("clears a refused save when the disk returns to the version the draft started from", async () => {
+    const { store, disk } = setup("# Original");
+    store.edit("/a.md", "draft");
+    disk("external");
+    expect(await store.save("/a.md")).toBe(false);
+    expect(store.get("/a.md")!.pending?.conflict).toBe(true);
+    disk("# Original");
+    await store.refresh("/a.md");
+    expect(store.get("/a.md")!.pending).toBeUndefined();
+    expect(store.get("/a.md")!.text).toBe("draft");
+    expect(await store.save("/a.md")).toBe(true);
+  });
   it("detects disk changes before watcher delivery", async () => {
     const { store, disk } = setup();
     store.edit("/a.md", "draft");
@@ -205,17 +217,16 @@ describe("review and recovery", () => {
     expect(await store.save("/a.md", latest)).toBe(true);
     expect(store.get("/a.md")!.disk.text).toBe("merged");
   });
-  it("keeps comparison available if an external writer restores the baseline", async () => {
+  it("drops the pending version when an external writer restores the baseline, and a normal save works", async () => {
     const { store, disk } = setup("base");
     store.edit("/a.md", "draft");
     disk("agent");
     await store.refresh("/a.md");
     disk("base");
     await store.refresh("/a.md");
-    const reviewed = store.get("/a.md")!.pending!.snapshot!;
-    expect(reviewed.text).toBe("base");
-    expect(await store.save("/a.md", reviewed)).toBe(true);
-    expect(store.get("/a.md")!.text).toBe("draft");
+    expect(store.get("/a.md")!.pending).toBeUndefined();
+    expect(await store.save("/a.md")).toBe(true);
+    expect(store.get("/a.md")!.disk.text).toBe("draft");
   });
   it("restores drafts against their saved baseline, not the current disk", async () => {
     const { store, disk } = setup("base");

@@ -70,4 +70,17 @@ describe('document Requests sidebar', () => {
     expect(document.body.textContent).toContain('Pi finished its turn');
     expect(document.body.textContent).not.toContain('Retry delivery');
   });
+  it('counts an entry left open as read when Pi finishes while it is open', async () => {
+    const { store, render, io } = fixture();
+    io.feedbackStatus.mockImplementationOnce(async (_: string, id: string) => ({ id, status: 'accepted', delivery: 'queued' }) as any);
+    const item = context('first');
+    await store.send(item, target, item); await store.check(item.id);
+    await render('/repo/one.md');
+    const details = document.querySelector('details')!;
+    await act(async () => { details.open = true; details.dispatchEvent(new Event('toggle')); });
+    expect(store.snapshot()[0].seen).toBeFalsy();
+    await act(async () => { await store.check(item.id); });
+    expect(store.snapshot()[0].ack?.status).toBe('settled');
+    expect(store.snapshot()[0].seen).toBe(true);
+  });
 });

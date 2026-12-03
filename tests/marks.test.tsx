@@ -25,6 +25,14 @@ describe('document states', () => {
     expect(documentKind(doc({ pending: { snapshot: null, error: 'gone' } }))).toBe('unavailable');
     expect(documentKind(doc({ text: 'b', pending: { snapshot: snap('c'), error: null, conflict: true } }))).toBe('conflict');
   });
+  it('keeps Conflict, Changed on disk and File unavailable apart', () => {
+    const refused = { snapshot: snap('c'), error: null, conflict: true };
+    // A failed read after a refused save is File unavailable, never Conflict.
+    expect(documentKind(doc({ text: 'b', pending: { snapshot: null, error: 'gone', conflict: true } }))).toBe('unavailable');
+    // The flag alone is not enough: the disk must still differ and the draft still have something to lose.
+    expect(documentKind(doc({ text: 'b', pending: { ...refused, snapshot: snap('a') } }))).not.toBe('conflict');
+    expect(documentKind(doc({ pending: refused }))).toBe('disk');
+  });
 });
 
 describe('request states', () => {

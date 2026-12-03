@@ -17,3 +17,6 @@ export class EditEntry {
 
 /** Edit leaves a disk-conflict comparison open, since Save Merged lives in it; other choices close any comparison. */
 export const closesComparison = (choice: "read" | "edit" | "source", comparison?: "conflict" | "review") => !(choice === "edit" && comparison === "conflict");
+
+/** Read from Source asks for the rendered view. When the fidelity gate keeps the file in Source, nothing changed and a comparison stays open. */
+export const readApplies = (modeAfter: Mode | undefined) => modeAfter === "rendered";

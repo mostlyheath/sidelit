@@ -9,3 +9,6 @@ export default function Btn({ why, onClick, title, ...rest }: Omit<ButtonHTMLAtt
     {why && <span id={id} className="visually-hidden">{why}</span>}
   </>;
 }
+
+/** Whether a click landed on a control that is off, so a parent's own click handler can leave it alone. */
+export const isOff = (target: EventTarget | null) => !!(target as Element | null)?.closest?.('[aria-disabled="true"]');

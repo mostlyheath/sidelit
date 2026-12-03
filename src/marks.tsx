@@ -22,8 +22,10 @@ export const MARKS: Record<MarkKind, MarkSpec> = {
 
 /** The state a document shows, most pressing first. Nothing when it has none. */
 export function documentKind(doc: Document): DocumentKind | undefined {
-  if (doc.pending?.conflict) return "conflict";
+  // A failed read is File unavailable, even after a refused save. Conflict needs a disk version
+  // that is readable, differs from the baseline, and a draft that still has something to lose.
   if (doc.pending?.error) return "unavailable";
+  if (doc.pending?.conflict && doc.pending.snapshot && doc.pending.snapshot.hash !== doc.disk.hash && dirty(doc)) return "conflict";
   if (doc.pending) return "disk";
   if (dirty(doc)) return "unsaved";
   if (doc.review && doc.review.text !== doc.text) return "review";
