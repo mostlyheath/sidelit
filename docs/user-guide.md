@@ -121,7 +121,7 @@ More: [Document safety, recovery, and boundaries](safety.md).
 
 ## Set up
 
-1. Download the DMG from the [latest release](https://github.com/heath0xFF/sidelit/releases/latest), and drag Sidelit into Applications. Releases are not notarized. See [Install](install.md) if macOS blocks the first launch.
+1. Download the DMG from the [latest release](https://github.com/heath0xFF/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
 2. To use `sidelit` in a terminal, [add it to PATH](install.md#install-the-command-on-path).
 3. To connect Pi, run `sidelit setup --pi --skill`, then `/reload` and `/sidelit-status` in your Pi session. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup).
 4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation.
