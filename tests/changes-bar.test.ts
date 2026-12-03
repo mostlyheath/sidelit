@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainLabel } from '../src/ChangesBar';
+import { changesBar, plainLabel } from '../src/ChangesBar';
 
 describe('the Changes label is text, not Markdown syntax', () => {
   it('drops list markers, heading marks, quote marks, and task boxes', () => {
@@ -19,5 +19,14 @@ describe('the Changes label is text, not Markdown syntax', () => {
   it('leaves an underscore inside a word and an empty label alone', () => {
     expect(plainLabel('snake_case_name')).toBe('snake_case_name');
     expect(plainLabel('')).toBe('');
+  });
+});
+
+describe('the changed-on-disk note rides in the Changes bar', () => {
+  const props = { changes: [], index: 0, source: 'disk' as const, unmapped: false, canUndo: false, onGo() {}, onRevert() {}, onUndo() {}, onCompare() {}, onDone() {} };
+  const text = (node: any): string => node == null || typeof node === 'boolean' ? '' : typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.props?.children);
+  it('says it in the bar\'s own row when given, and not otherwise', () => {
+    expect(text(changesBar({ ...props, notice: 'Updated from disk' }).body)).toContain('Updated from disk');
+    expect(text(changesBar(props).body)).not.toContain('Updated from disk');
   });
 });

@@ -22,8 +22,8 @@ export default function CommandPalette({ entries, run, close }: {
   const at = Math.min(selected, Math.max(0, shown.length - 1));
   useEffect(() => { document.getElementById(`${id}-${at}`)?.scrollIntoView?.({ block: "nearest" }); }, [id, at]);
   const choose = (entry: Entry | undefined) => { if (entry && !entry.off) run(entry.id); };
-  return <Dialog title="Command Palette" onClose={close} className="command-palette">
-    <label className="field-label" htmlFor={`${id}-input`}>Command</label>
+  return <Dialog title="Command Palette" onClose={close} className="command-palette" hideTitle>
+    <label className="visually-hidden" htmlFor={`${id}-input`}>Command</label>
     <input id={`${id}-input`} className="field" autoFocus value={query} maxLength={128} placeholder="Type a command or a menu name…"
       role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
       aria-activedescendant={shown.length ? `${id}-${at}` : undefined}
@@ -38,7 +38,7 @@ export default function CommandPalette({ entries, run, close }: {
         else if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k")) { e.preventDefault(); close(); }
       }} />
     <div className="search-status" role="status">{shown.length ? `${shown.length} ${shown.length === 1 ? "command" : "commands"}` : "No matching commands."}</div>
-    <ul id={`${id}-list`} className="palette-list" role="listbox" aria-label="Commands">
+    <ul id={`${id}-list`} className="palette-list" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} role="listbox" aria-label="Commands">
       {shown.map((entry, index) => <li key={entry.id} id={`${id}-${index}`} role="option" aria-selected={at === index} aria-disabled={entry.off ? true : undefined}
         className={entry.off ? "is-off" : undefined} title={entry.off} onMouseMove={() => setSelected(index)} onClick={() => choose(entry)}>
         <span className="palette-label">{entry.label}</span>

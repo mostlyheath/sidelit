@@ -96,6 +96,7 @@ export default function Source({
   changeNav,
   jump,
   onJumpMissed,
+  follow,
 }: {
   path: string;
   text: string;
@@ -110,6 +111,8 @@ export default function Source({
   changeNav?: { index: number; nonce: number };
   jump?: Jump;
   onJumpMissed?: (jump: Jump) => void;
+  // A walkthrough is up: when the pane's height changes, the selected passage stays in view.
+  follow?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const selecting = useRef(onTextSelection);
@@ -267,6 +270,29 @@ export default function Source({
     code.layout();
     code.revealRangeInCenter(match.range);
   }, [jump?.nonce]);
+  useEffect(() => {
+    const pane = root.current;
+    if (!pane || !follow) return;
+    let height = pane.clientHeight;
+    const shown = () => {
+      const code = editor.current;
+      const range = code && "getValue" in code ? code.getSelection() : null;
+      if (!code || !("getValue" in code) || !range || range.isEmpty()) return null;
+      return { code, range, visible: code.getVisibleRanges().some(v => v.startLineNumber <= range.endLineNumber && v.endLineNumber >= range.startLineNumber) };
+    };
+    // Only a passage that was in view is kept there; one the person scrolled away from is left.
+    let seen = shown()?.visible ?? false;
+    const scrolled = editor.current && "getValue" in editor.current ? editor.current.onDidScrollChange(() => { seen = shown()?.visible ?? false; }) : undefined;
+    const observer = new ResizeObserver(() => {
+      if (pane.clientHeight === height) return;
+      height = pane.clientHeight;
+      const now = shown();
+      if (seen && now) { now.code.layout(); now.code.revealRangeInCenterIfOutsideViewport(now.range); }
+      seen = shown()?.visible ?? false;
+    });
+    observer.observe(pane);
+    return () => { observer.disconnect(); scrolled?.dispose(); };
+  }, [follow]);
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);

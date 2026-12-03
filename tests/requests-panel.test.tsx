@@ -122,4 +122,23 @@ describe('document Requests sidebar', () => {
     await render('/repo/one.md');
     expect([...document.querySelectorAll('.request-history-detail .request-history-note')].map(n => n.textContent).sort()).toEqual(['Original Pi · Rex 11111111', 'Original Pi · Rex 22222222']);
   });
+  it('says the request text once, keeps the buttons plain, and gives a failure one state and one sentence', async () => {
+    const { store, io, render } = fixture();
+    io.sendFeedback.mockRejectedValueOnce(Error('Pi session disconnected'));
+    await store.send(context('lost'), target, context('lost'));
+    await render('/repo/one.md');
+    const detail = document.querySelector('.request-history-detail')!;
+    // The instruction is in the row; the quote is a different text and stays.
+    expect(document.querySelectorAll('.request-history-instruction')).toHaveLength(0);
+    expect(document.querySelector('.request-history-excerpt')!.textContent).toBe('Explain lost');
+    expect(detail.textContent).not.toContain('Explain lost');
+    expect(detail.textContent).toContain('Captured lost');
+    for (const button of detail.querySelectorAll('button')) expect(button.className).toBe('quiet');
+    // One state line, then what to do; the system's text is under Details, and nothing repeats the state.
+    expect(document.querySelector('.request-history-status')!.textContent).toBe('Delivery uncertain');
+    const error = document.querySelector('.request-history-detail .error .message-sentence')!.textContent!;
+    expect(error).toBe('Check receipt, or retry. The message ID stays the same.');
+    expect(error).not.toMatch(/uncertain|disconnected/i);
+    expect(document.querySelector('.request-history-detail .error pre')!.textContent).toMatch(/Pi session disconnected/);
+  });
 });

@@ -153,3 +153,12 @@ describe('the palette dialog', () => {
     expect(document.activeElement).toBe(editor);
   });
 });
+
+describe('the palette names itself once', () => {
+  it('shows the placeholder only; the title and the label are for assistive technology', async () => {
+    await mount();
+    expect(document.querySelector('h2')!.className).toContain('visually-hidden');
+    expect(document.querySelector('label')!.className).toContain('visually-hidden');
+    expect(input().placeholder).toMatch(/command/i);
+  });
+});

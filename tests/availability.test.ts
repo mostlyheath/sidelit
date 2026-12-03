@@ -69,3 +69,26 @@ describe('Undo and Redo', () => {
     expect(historyReachable({ ...none, panel: true }, true)).toBe(false);
   });
 });
+
+describe('an action that would do nothing says so', () => {
+  it('turns Find Next and Previous off with fewer than two matches', () => {
+    for (const id of ['find-next', 'find-prev']) {
+      expect(why(id, { ...open, findCount: 0 }), id).toBe('No other match to go to');
+      expect(why(id, { ...open, findCount: 1 }), id).toBe('No other match to go to');
+      expect(why(id, { ...open, findCount: 2 }), id).toBeUndefined();
+    }
+  });
+  it('turns the walkthrough off at its ends', () => {
+    expect(why('stop-next', { ...open, walkAt: { index: 2, length: 3 } })).toBe('This is the last stop');
+    expect(why('stop-prev', { ...open, walkAt: { index: 2, length: 3 } })).toBeUndefined();
+    expect(why('stop-prev', { ...open, walkAt: { index: 0, length: 3 } })).toBe('This is the first stop');
+    expect(why('stop-next', { ...open, walkAt: { index: 0, length: 3 } })).toBeUndefined();
+  });
+  it('turns Switch Between Read and Source off where the fidelity gate keeps the page in Source', () => {
+    const gate = 'This page has syntax the rich editor would lose.';
+    expect(why('mode-toggle', { ...open, mode: 'source', reason: gate })).toBe(gate);
+    expect(why('mode-toggle', { ...open, mode: 'rendered', reason: gate })).toBeUndefined();
+    expect(why('mode-toggle', { ...open, mode: 'source' })).toBeUndefined();
+    expect(why('mode-toggle', { ...open, format: 'html', mode: 'source', reason: gate })).toBeUndefined();
+  });
+});

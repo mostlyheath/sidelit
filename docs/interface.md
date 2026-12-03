@@ -29,7 +29,7 @@ What the toolbar, sidebar, tabs, menus, and View settings do.
 
 ### The command palette and the Show switches
 
-**View → Command Palette…** (Cmd/Ctrl+K) opens one text field over a list of the actions in the menus (not Command Palette itself). In an HTML, MDX, or server preview the key does not reach the app while the page has focus; use the menu or the toolbar field. Each row shows the action, the menu it is in, and its key. Type words from the name or the menu, in any order, to narrow the list. Up and Down move. Return runs the highlighted row. Esc closes the palette and puts the cursor back where it was. It works in Read, Edit, and Source, and a request or Notes panel that is open stays as it was. It does not search documents; Quick Open does that.
+**View → Command Palette…** (Cmd/Ctrl+K) opens one text field over a list of the actions in the menus (not Command Palette itself). In an HTML, MDX, or server preview the key does not reach the app while the page has focus; use the menu or the toolbar field. Each row shows the action, the menu it is in, and its key. Type words from the name or the menu, in any order, to narrow the list. Up and Down move. Return runs the highlighted row. An action that would do nothing right now, such as Next Match with a single match, the last stop's Next, or Switch Between Read and Source on a page kept in Source, is greyed with its reason. Esc closes the palette and puts the cursor back where it was. It works in Read, Edit, and Source, and a request or Notes panel that is open stays as it was. It does not search documents; Quick Open does that.
 
 An action that does not apply is listed dimmed, with the reason under it. Choosing it does nothing.
 
@@ -44,7 +44,7 @@ An action that does not apply is listed dimmed, with the reason under it. Choosi
 
 A switch brings back what the quiet default leaves out, in place:
 
-- **Status Bar** shows the file path, the save state with its words, and the line endings all the time. Without it the bar is absent on a normal day. Typing never brings it: the Save button and the tab's dot say a draft is unsaved, and the conflict bar at the bottom edge says a file changed on disk. It appears, for as long as it applies, for an update, the frontmatter and fidelity notes, a file with CRLF line endings, an "Updated from disk" notice, and an unavailable file.
+- **Status Bar** shows the file path, the save state with its words, and the line endings all the time. Without it the bar is absent on a normal day. Typing never brings it: the Save button and the tab's dot say a draft is unsaved, and the conflict bar at the bottom edge says a file changed on disk. It appears, for as long as it applies, for an update, the frontmatter and fidelity notes, a file with CRLF line endings, an "Updated from disk" notice, and an unavailable file. With the Changes bar up, the "Updated from disk" notice is said in that bar's row instead, so there is no second row for it.
 - **Toolbar: Open File** and **Toolbar: Dev Server** put those buttons back.
 - **Toolbar: Inspect** shows Inspect on every page, not only HTML, MDX, and server pages.
 - **Toolbar: Notes** shows the Notes button when there are no saved notes.

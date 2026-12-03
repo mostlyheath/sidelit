@@ -106,7 +106,8 @@ describe('session request history', () => {
     expect(store.snapshot()[0].ack?.status).toBe('accepted');
     io.feedbackStatus.mockResolvedValueOnce(receipt('wrong', 'settled'));
     await store.check('one');
-    expect(store.snapshot()[0].error).toContain('different request');
+    expect(store.snapshot()[0].errorDetails).toContain('different request');
+    expect(store.snapshot()[0].error).toContain('Check receipt');
     expect(io.requestChanges).not.toHaveBeenCalled();
   });
   it('does not lose delivery status when an older change comparison is unavailable', async () => {

@@ -80,6 +80,7 @@ export default function Rich({
   onChangesUnmapped,
   search,
   onSearchCount,
+  follow,
 }: {
   path: string;
   text: string;
@@ -100,11 +101,15 @@ export default function Rich({
   onChangesUnmapped?: (unmapped: boolean) => void;
   search?: { query: string; index: number; nonce: number };
   onSearchCount?: (count: number) => void;
+  // Find or a walkthrough is up: when the pane's height changes, a match or stop that was in view stays in view.
+  follow?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const canEdit = useRef(editable && !inspect); canEdit.current = editable && !inspect;
   const highlight = useRef<(() => void) | undefined>(undefined);
+  // The passage a walkthrough last pointed at.
+  const pointed = useRef<Element | null>(null);
   const instance = useRef<Crepe | null>(null);
   const marks = useRef({ changes, active: changeNav?.index ?? 0, version: 0, search });
   const searched = useRef(onSearchCount);
@@ -419,6 +424,7 @@ export default function Rich({
     }
     const target = jump.text ? findText(node, jump.text) : null;
     if (!target) { onJumpMissed?.(jump); return; }
+    pointed.current = target instanceof Element ? target : target.startContainer.parentElement;
     const clear = markTarget(node, target, true);
     const done = () => { clear(); document.removeEventListener("pointerdown", done, true); document.removeEventListener("keydown", done, true); };
     // Wait a beat, so the click or key that led here does not clear the mark at once.
@@ -427,6 +433,25 @@ export default function Rich({
     highlight.current = () => { clearTimeout(timer); done(); };
   }, [ready, jump?.nonce]);
   useEffect(() => () => highlight.current?.(), []);
+  // A bar arriving or leaving changes the pane's height. Keep the current match or stop in view, but only
+  // when it was in view before, so a person who scrolled elsewhere is left where they are.
+  useEffect(() => {
+    const pane = root.current;
+    if (!pane || !follow || !ready) return;
+    const target = () => pane.querySelector<HTMLElement>(".sidelit-find.active, .sidelit-find-block.active") ?? (pointed.current?.isConnected ? pointed.current : null);
+    const visible = () => { const t = target()?.getBoundingClientRect(), p = pane.getBoundingClientRect(); return !!t && t.bottom > p.top && t.top < p.bottom; };
+    let seen = visible(), height = pane.clientHeight;
+    const scrolled = () => { seen = visible(); };
+    const observer = new ResizeObserver(() => {
+      if (pane.clientHeight === height) return;
+      height = pane.clientHeight;
+      if (seen && !visible()) target()?.scrollIntoView({ block: "center" });
+      seen = visible();
+    });
+    observer.observe(pane);
+    pane.addEventListener("scroll", scrolled, { passive: true });
+    return () => { observer.disconnect(); pane.removeEventListener("scroll", scrolled); };
+  }, [follow, ready]);
   useEffect(() => {
     if (instance.current && applied.current !== text) {
       const scroll = root.current!.scrollTop;

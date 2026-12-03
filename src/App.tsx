@@ -1127,8 +1127,18 @@ export default function App() {
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
-    walk: !!walk, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
+    walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
+  // Opening a comparison from a menu leaves focus on a page that is no longer there: move it to the comparison's first control.
+  const reviewing = comparison?.kind === "review";
+  useEffect(() => {
+    if (!reviewing) return;
+    const frame = requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) document.querySelector<HTMLElement>(".comparison-help button")?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reviewing]);
   const shownMode = shownChoice(mode, editing, comparison?.kind);
   // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
   const nothingOpen = !workspace && !doc && !serverUrl;
@@ -1140,7 +1150,10 @@ export default function App() {
     barBefore.current = barActive;
     if (next !== barSelected) setBarSelected(next);
   }, [barActive.join()]);
+  // With the Changes bar up, the note about the last change to the text rides in its row, not in a footer of its own.
+  const noticeInBar = !!doc && !serverUrl && barKind === "changes" && !!doc.notice && doc.notice !== "Saved";
   const changesParts = changesShown && changeSet ? changesBar({
+    notice: noticeInBar ? doc!.notice : undefined,
     changes: changeSet.changes, index: changeNav.index, source: scope ? "request" : doc!.reviewFrom, label: doc!.reviewLabel,
     onShowAll: scope && doc!.review && doc!.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined,
     unmapped: changesUnmapped && doc!.format === "markdown" && mode === "rendered",
@@ -1175,7 +1188,7 @@ export default function App() {
     if (document.activeElement === document.body) document.querySelector<HTMLElement>(".tab.active > button")?.focus();
   }, [bar.save]);
   const status = statusBar({
-    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: doc?.notice ?? "", update: !!updateNotice,
+    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice,
     notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"),
   }, shown);
   // The bars that arrive and go sit below the document, so nothing above them moves.
@@ -1468,6 +1481,7 @@ export default function App() {
                     changeNav={changeNav}
                     jump={jump?.path === doc.path ? jump : undefined}
                     onJumpMissed={jumpMissed}
+                    follow={!!walk}
                   />
                 </Suspense>
               ) : doc.format === "mdx" ? (
@@ -1530,6 +1544,7 @@ export default function App() {
                   onChangesUnmapped={setChangesUnmapped}
                   search={find.open ? find : undefined}
                   onSearchCount={setFindCount}
+                  follow={findShown || !!walk}
                 />
               ) : (
                 <Preview
@@ -1624,6 +1639,7 @@ export default function App() {
         savedNote={!!reviewEditingId}
         details={shown["request-details"]}
         here={feedbackHere}
+        pathInStatus={status.path}
         collectionBusy={!reviewState.ready || reviewState.busy}
         draft={feedbackDraft}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}

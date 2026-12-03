@@ -49,6 +49,11 @@ export interface Facts {
   findable: boolean;
   findOpen: boolean;
   walk: boolean;
+  // Matches Find has now, and where a walkthrough stands (0-based stop of that many). Left out: no limit is known.
+  findCount?: number;
+  walkAt?: { index: number; length: number };
+  // The mode the page is in; with a gate reason in Source, switching to Read has nowhere to go.
+  mode?: "rendered" | "source";
   changesShown: boolean;
   size: number;
   checkingUpdate: boolean;
@@ -70,8 +75,10 @@ export function why(id: string, f: Facts): string | undefined {
   switch (id) {
     // A draft stays saveable, and the key that switches Read and Source stays as it was, behind a server preview.
     case "save":
-    case "mode-toggle":
       return f.doc ? undefined : OPEN_FIRST;
+    case "mode-toggle":
+      if (!f.doc) return OPEN_FIRST;
+      return f.mode === "source" && f.format === "markdown" && !f.serverUrl ? f.reason : undefined;
     case "mode-source":
       return document;
     case "save-as":
@@ -88,13 +95,19 @@ export function why(id: string, f: Facts): string | undefined {
       return f.findable ? undefined : "Find is for a rendered Markdown page. Source has its own.";
     case "find-next":
     case "find-prev":
-      return f.findable && f.findOpen ? undefined : "Open Find first";
+      if (!(f.findable && f.findOpen)) return "Open Find first";
+      return f.findCount !== undefined && f.findCount < 2 ? "No other match to go to" : undefined;
     case "change-next":
     case "change-prev":
       return f.changesShown ? undefined : "There are no changes to step through";
     case "stop-next":
-    case "stop-prev":
-      return f.walk ? undefined : "There is no walkthrough";
+    case "stop-prev": {
+      if (!f.walk) return "There is no walkthrough";
+      const at = f.walkAt;
+      if (!at) return undefined;
+      if (id === "stop-next") return at.index >= at.length - 1 ? "This is the last stop" : undefined;
+      return at.index <= 0 ? "This is the first stop" : undefined;
+    }
     case "inspect":
     case "request":
     case "refresh":

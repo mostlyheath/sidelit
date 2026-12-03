@@ -17,12 +17,12 @@ export function plainLabel(label: string): string {
 }
 
 interface Props {
-  changes: Change[]; index: number; source: "disk" | "commit" | "request" | undefined; label?: string; unmapped: boolean; canUndo: boolean; onShowAll?: () => void;
+  changes: Change[]; index: number; source: "disk" | "commit" | "request" | undefined; label?: string; unmapped: boolean; canUndo: boolean; notice?: string; onShowAll?: () => void;
   onGo: (index: number) => void; onRevert: () => void; onUndo: () => void; onCompare: () => void; onDone: () => void;
 }
 
 /** Changes, as the body and actions of the shared bar, and the steps its Previous and Next take. */
-export function changesBar({ changes, index, source, label, unmapped, canUndo, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: Props) {
+export function changesBar({ changes, index, source, label, unmapped, canUndo, notice, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: Props) {
   const current = changes[index];
   // A lone change is still somewhere to go to: an HTML page opens in Source at it.
   const only = changes.length < 1 ? "There is no change to go to" : undefined;
@@ -33,6 +33,7 @@ export function changesBar({ changes, index, source, label, unmapped, canUndo, o
   };
   const body = <span className="changes-summary" role="status">
     <strong>{changes.length} {changes.length === 1 ? "change" : "changes"}</strong> {source === "request" ? "during this request" : `since ${source === "commit" ? label ?? "the last commit" : "you last reviewed"}`}
+    {notice && <span className="changes-notice"> · {notice}</span>}
     {current && <span className="changes-current" title={plainLabel(current.label)}> · {index + 1}: {current.kind === "removed" ? "removed " : ""}{plainLabel(current.label) || "blank lines"}</span>}
     {unmapped && <span> · These can’t be marked in this view. Use Source, or Compare under More.</span>}
   </span>;

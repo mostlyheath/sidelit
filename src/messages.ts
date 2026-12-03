@@ -82,11 +82,15 @@ export function dismissAt(queue: Queued[], id: number, at: number): { queue: Que
   return { queue: next, at: Math.max(0, Math.min(at, next.length - 1)) };
 }
 
-/** The sentence a request shows when delivery failed in a way that may or may not have reached Pi. */
-export function deliveryError(raw: unknown, tail: string, doing: string): { text: string; details?: string } {
+/**
+ * What a request shows under its state line when delivery failed in a way that may or may not have reached Pi: one
+ * plain sentence of what to do (`todo`), with Sidelit's account of the failure and the system's text under Details.
+ */
+export function deliveryError(raw: unknown, todo: string, doing: string): { text: string; details?: string } {
   const message = explainError(raw, doing);
   const reload = /invalid feedback/i.test(rawText(raw)) ? " Run /reload in Pi, in case it has an older Sidelit extension." : "";
-  return { text: `${message.text} ${message.next ?? ""}${reload} ${tail}`.replace(/\s+/g, " ").trim(), details: message.details };
+  const cause = message.details && message.details !== message.text ? `${message.text}\n${message.details}` : message.text;
+  return { text: `${todo}${reload}`, details: cause };
 }
 
 /** A message as one line of text: the sentence, then what to do next. */

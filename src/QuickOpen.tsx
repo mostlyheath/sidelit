@@ -59,7 +59,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
         <button aria-pressed={!contents} disabled={opening} title={opening ? "Opening a document" : undefined} onClick={() => setContents(false)}>File names</button>
         <button aria-pressed={contents} disabled={opening} title={opening ? "Opening a document" : undefined} onClick={() => setContents(true)}>Contents</button>
       </div>
-      <label className="field-label" htmlFor={`${id}-input`}>{contents ? "Text in documents" : "File name or path"}</label>
+      <label className="visually-hidden" htmlFor={`${id}-input`}>{contents ? "Text in documents" : "File name or path"}</label>
       <input id={`${id}-input`} className="field" autoFocus value={query} maxLength={128} disabled={opening}
         placeholder={contents ? "Search inside Markdown, HTML, and MDX…" : "Search Markdown, HTML, and MDX…"} role="combobox" aria-expanded="true"
         aria-controls={`${id}-results`} aria-autocomplete="list"
@@ -75,10 +75,10 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
           if (e.key === "Enter" && results.items[selected]) { e.preventDefault(); void choose(results.items[selected]); }
         }} />
       <div className="search-status" role="status">{waiting ? "Type text to find in this folder’s documents." : loading ? "Searching…" : error ? <ErrorText error={error} doing="search" /> : (count ? `${count} ${noun}${results.incomplete ? " · Results limited; refine the search. Some files or folders were skipped." : ""}` : "No matching documents.")}</div>
-      <ul id={`${id}-results`} className="quick-results" role="listbox" aria-label={contents ? "Matching lines" : "Matching files"} aria-busy={loading}>
+      <ul id={`${id}-results`} className="quick-results" data-contents={contents || undefined} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} role="listbox" aria-label={contents ? "Matching lines" : "Matching files"} aria-busy={loading}>
         {results.items.map((result, index) => <li key={result.match ? `${result.path}:${result.match.line}` : result.path} role="none">
           <button id={`${id}-${index}`} role="option" aria-selected={selected === index} tabIndex={-1}
-            disabled={loading || opening} onClick={() => void choose(result)} title={loading ? "Wait for the search to finish" : opening ? "Opening a document" : result.path}>
+            disabled={loading || opening} onClick={() => void choose(result)} title={loading ? "Wait for the search to finish" : opening ? "Opening a document" : result.match ? `${result.path}\n${result.match.snippet}` : result.path}>
             <strong>{result.path.split("/").pop()}{result.match ? `:${result.match.line}` : ""}</strong>
             <span>{result.match ? result.match.snippet : result.path.slice(workspace.length + 1)}</span>
           </button>

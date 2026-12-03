@@ -92,7 +92,7 @@ export class Requests {
     this.update(id, { sending: true, error: '', errorDetails: undefined });
     try { await this.acknowledge(id, await this.io.sendFeedback(request.target.id, request.message)); }
     catch (error) {
-      const failure = deliveryError(error, 'Delivery may be uncertain. Check receipt or retry with the same message ID.', 'send the request to Pi');
+      const failure = deliveryError(error, 'Check receipt, or retry. The message ID stays the same.', 'send the request to Pi');
       this.update(id, { error: failure.text, errorDetails: failure.details });
     }
     finally { this.update(id, { sending: false }); }
@@ -103,7 +103,7 @@ export class Requests {
     this.update(id, { checking: true });
     try { await this.acknowledge(id, await this.io.feedbackStatus(request.target.id, id)); }
     catch (error) {
-      const failure = deliveryError(error, 'The receipt could not be checked; the request may already be in Pi.', 'check the receipt');
+      const failure = deliveryError(error, 'The receipt could not be checked, and the request may already be in Pi. Try Check receipt again.', 'check the receipt');
       this.update(id, { error: failure.text, errorDetails: failure.details });
     }
     finally { this.update(id, { checking: false }); }

@@ -45,9 +45,9 @@ describe('mapping a failure to a sentence', () => {
   });
   it('keeps the system text of a delivery failure and says it may be uncertain', () => {
     const pair = deliveryError('Error: Pi session disconnected', 'Delivery may be uncertain.', 'send the request to Pi');
-    expect(pair.text).toMatch(/could not reach that Pi session/);
-    expect(pair.text).toMatch(/Delivery may be uncertain/);
-    expect(pair.details).toBe('Pi session disconnected');
+    expect(pair.text).toBe('Delivery may be uncertain.');
+    expect(pair.details).toMatch(/could not reach that Pi session/);
+    expect(pair.details).toMatch(/Pi session disconnected/);
     expect(errorPair('boom', 'save the notes')).toMatchObject({ error: expect.stringContaining('Sidelit could not save the notes.'), errorDetails: 'boom' });
   });
 });

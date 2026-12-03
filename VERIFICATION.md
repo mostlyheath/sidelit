@@ -874,6 +874,20 @@ The first CI attempt stopped on an incorrect `lipo` command and published nothin
 
 This does not verify a quarantined browser download or Gatekeeper approval. Releases are ad-hoc signed and not notarized. See [RELEASING.md](RELEASING.md).
 
+## Leftovers (unreleased)
+
+Small fixes after design steps 17 to 22, looked at only in the headless Chromium harness (Stillwater Deep, 1180x790 and 720x480), not in the packaged app on a Mac.
+
+- A failed or uncertain request shows one state line and one sentence of what to do; the system's text is under Details.
+- Find and a walkthrough keep the current match or stop in view when the pane's height changes, if it was in view.
+- Compare from the Changes bar moves focus to the comparison's first control. Refresh in a request moves focus to the session line or picker after its lookup.
+- A clipped walkthrough note and a clipped session line open out on keyboard focus.
+- The palette and Quick Open show one name; their lists are not tab stops, and Quick Open's list holds a whole number of rows.
+- The status bar's path is not repeated in the request panel. The "Updated from disk" notice rides in the Changes bar's row.
+- A Requests row's details do not repeat its text, and its buttons are plain.
+- Find Next and Previous with fewer than two matches, a walkthrough's first Previous and last Next, and Switch Between Read and Source on a page the fidelity gate keeps in Source are unavailable with a reason. Undo and Redo are unchanged.
+- Not yet seen on a Mac: any of the above, or focus behavior in WKWebView.
+
 ## Not yet verified
 
 - Full native Open/New/Save As/Save Copy dialogs and restore permission dialogs. Desktop tests simulate new save selections and restore approval; they do not prove the native dialogs. Rust creation, authorization, and recovery primitives are tested. Follow the README manual checks.

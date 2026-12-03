@@ -46,19 +46,19 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
         </summary>
         <div className="request-history-detail">
           <p className="request-history-note">{sessionName(target, history.map(item => item.target), details)}</p>
-          <blockquote>{context.selection.text || 'The current document'}</blockquote>
-          {context.instruction && <p className="request-history-instruction">{context.instruction}</p>}
+          {/* The row already says the instruction, or failing that the quote; open, it shows that text in full. */}
+          {context.instruction && context.selection.text && <blockquote>{context.selection.text}</blockquote>}
           {context.document.unsaved && <p>Captured from an unsaved draft.</p>}
           {request.message.document.unsavedChanges && <p>Unsaved changes were included.</p>}
-          {context.selection.type !== 'document' && <button onClick={() => onReveal(context)}>Reveal selection</button>}
+          {context.selection.type !== 'document' && <button className="quiet" onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
           {ack?.status === 'settled'
             ? <RequestChanges id={context.id} root={context.projectRoot} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
             : <div className="request-history-actions">
-              <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
-              {!ack && <button disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
+              <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
+              {!ack && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
             </div>}
-          {target.blockId && <button onClick={() => void api.focusAgent(target.id).catch(onError)}>Show in Rex</button>}
+          {target.blockId && <button className="quiet" onClick={() => void api.focusAgent(target.id).catch(onError)}>Show in Rex</button>}
         </div>
       </details></li>;
     })}</ul>
