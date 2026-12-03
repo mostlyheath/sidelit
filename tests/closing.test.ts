@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { Documents } from "../src/documents";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "../src/closing";
 import { ReviewNotes, emptyReview } from "../src/review";
-import type { FeedbackMessage } from "../src/inspection";
+import { hasContent, type FeedbackMessage } from "../src/inspection";
+import { dropsWhenHidden } from "../src/requests";
 
 function setup() {
   const store = new Documents({ read: async () => ({ text: "base", hash: "base" }), save: async () => { throw new Error("Not used"); } });
@@ -63,6 +64,52 @@ async function feedbackSetup() {
   const live = { state: { message, attempted: false } as FeedbackCloseState };
   return { message, io, reviews, live, current: () => live.state };
 }
+
+describe('empty requests', () => {
+  const empty: FeedbackMessage = { id: 'empty', source: 'sidelit', intent: 'edit', projectRoot: '/repo', document: { path: '/repo/notes.md', format: 'markdown', revision: 1 }, selection: { type: 'document', text: '' }, instruction: '' };
+  const hidden = { open: false, attempted: false, editingNote: false };
+  it('counts a request once it has an instruction or a real selection, and not before', () => {
+    expect(hasContent(empty)).toBe(false);
+    expect(hasContent({ ...empty, instruction: '   \n' })).toBe(false);
+    expect(hasContent({ ...empty, instruction: 'Tighten this' })).toBe(true);
+    expect(hasContent({ ...empty, selection: { type: 'text', text: 'Some words' } })).toBe(true);
+    expect(hasContent({ ...empty, selection: { type: 'element', text: '', selector: 'h1' } })).toBe(true);
+  });
+  it('drops an empty whole-document request when it is hidden, and keeps any other', () => {
+    expect(dropsWhenHidden(empty, hidden)).toBe(true);
+    expect(dropsWhenHidden(empty, { ...hidden, open: true })).toBe(false);
+    expect(dropsWhenHidden({ ...empty, instruction: 'x' }, hidden)).toBe(false);
+    expect(dropsWhenHidden({ ...empty, selection: { type: 'text', text: 'x' } }, hidden)).toBe(false);
+    expect(dropsWhenHidden(empty, { ...hidden, attempted: true })).toBe(false);
+    expect(dropsWhenHidden(empty, { ...hidden, editingNote: true })).toBe(false);
+    expect(dropsWhenHidden(null, hidden)).toBe(false);
+  });
+  it('asks nothing at Quit about an empty request', async () => {
+    const { current, live, reviews, io } = await feedbackSetup();
+    live.state = { ...live.state, message: empty };
+    const choose = vi.fn(async () => 'Save to Notes');
+    const approval = await approveFeedbackClose(current, reviews, choose);
+    expect(choose).not.toHaveBeenCalled(); expect(approval?.savedNote).toBeUndefined();
+    expect(feedbackApprovalCurrent(current(), approval!, reviews)).toBe(true);
+    expect(io.storeReview).not.toHaveBeenCalled();
+  });
+  it('still asks about a request with only an instruction, and one with only a selection', async () => {
+    for (const message of [{ ...empty, instruction: 'Make this shorter' }, { ...empty, selection: { type: 'text' as const, text: 'Chosen words' } }]) {
+      const { current, live, reviews } = await feedbackSetup();
+      live.state = { ...live.state, message };
+      const choose = vi.fn(async () => 'Discard');
+      await approveFeedbackClose(current, reviews, choose);
+      expect(choose).toHaveBeenCalledOnce();
+    }
+  });
+  it('still asks when a saved note being edited has been emptied', async () => {
+    const { current, live, reviews } = await feedbackSetup();
+    live.state = { ...live.state, message: empty, editingId: 'saved-note' };
+    const choose = vi.fn(async () => 'Discard');
+    await approveFeedbackClose(current, reviews, choose);
+    expect(choose).toHaveBeenCalledOnce();
+  });
+});
 
 describe('feedback exit approvals', () => {
   it('cancels safely and stages discard without deleting the draft', async () => {

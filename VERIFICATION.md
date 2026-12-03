@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 8: empty requests (unreleased)
+
+- `pnpm check` and `pnpm test` pass (294 tests). New in `tests/closing.test.ts`: one predicate, `hasContent` in `src/inspection.ts`, decides whether a request counts as unsent. An empty whole-document request is dropped when hidden (`dropsWhenHidden` in `src/requests.ts`) and Quit asks nothing about it; a request with only an instruction and one with only a selection each still count, are kept when hidden, and still prompt at Quit. An attempted delivery, and a saved note being edited, are never dropped, and an emptied note being edited still prompts. No Rust changed.
+- Looked at in headless Chromium: opening the composer and hiding it returned the toolbar to `Request`; hiding it after typing an instruction showed `Unsent draft`. The scene is `09b-empty-request` in `test-results/design-review/shoot.mjs`.
+- Not checked: anything in packaged WKWebView, or the live Quit dialog with an empty composer open. The smoke scripts all start requests from a selection and were not changed for this step.
+
 ## Design rebuild, step 3: words (unreleased)
 
 - `pnpm check` and `pnpm test` pass (289 tests). New in `tests/feedback.test.tsx`: the selection actions read Explain, Review, and Change and send the `edit` intent for Change, and the composer's intents read the same. `tests/prompt.test.ts` still holds `src/prompt.ts` and `extensions/pi-sidelit/protocol.ts` identical, and neither file changed. Tests that named `Add to review`, `Review target`, and the exported `Edit` heading now name `Save as note`, `Notes target`, and `Change`. Rust format, check, and tests pass (43, plus 3 in the update-manifest example); the Rust changes are user-facing strings only (`Notes.md` as the export name and a few error messages).

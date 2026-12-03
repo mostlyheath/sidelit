@@ -4,6 +4,10 @@ export type SelectionType = "text" | "element" | "document";
 export type FeedbackIntent = 'explain' | 'review' | 'edit';
 // What a person sees. The identifier stays `edit`: it is what Pi receives.
 export const INTENT_LABEL: Record<FeedbackIntent, string> = { explain: 'Explain', review: 'Review', edit: 'Change' };
+// A request counts as unsent once it has an instruction or a real selection. This one
+// predicate decides it for the toolbar, for dropping a hidden request, and for Quit.
+export const hasContent = (message: Pick<FeedbackMessage, 'instruction' | 'selection'>) =>
+  message.instruction.trim() !== '' || message.selection.type !== 'document' || message.selection.text.trim() !== '';
 export interface SelectionRect { x: number; y: number; width: number; height: number }
 
 export interface SelectionContext {

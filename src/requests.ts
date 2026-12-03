@@ -1,5 +1,5 @@
 import type { AgentTarget, DeliveryAck, RequestReport } from './api';
-import type { FeedbackMessage } from './inspection';
+import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
 
 export const MAX_REQUEST_HISTORY = 100;
@@ -26,6 +26,10 @@ export const requestStatus = (request: SentRequest) => request.sending ? 'Sendin
   : request.ack?.delivery === 'consumed' ? 'Pi accepted'
   : request.ack?.delivery === 'queued' ? 'Queued'
   : request.ack ? 'Received · awaiting acceptance' : 'Delivery uncertain';
+
+// Hiding a request with nothing in it drops it; one with content is kept (invariant 15).
+export const dropsWhenHidden = (message: FeedbackMessage | null, state: { open: boolean; attempted: boolean; editingNote: boolean }) =>
+  !!message && !state.open && !state.attempted && !state.editingNote && !hasContent(message);
 
 export function selectRequest(current: FeedbackMessage | null, next: FeedbackMessage, attempted: boolean) {
   if (!current || attempted) return { feedback: next, candidate: null };

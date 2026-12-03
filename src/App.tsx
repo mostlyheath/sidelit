@@ -44,12 +44,12 @@ import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
 import SessionDialog from "./SessionDialog";
 import Rich, { disposeRich } from "./Rich";
 import type { EditorHistory } from "./history";
-import { feedbackSelection, type FeedbackMessage, type SelectionContext, type FeedbackIntent, type SelectionRect } from "./inspection";
+import { feedbackSelection, hasContent, type FeedbackMessage, type SelectionContext, type FeedbackIntent, type SelectionRect } from "./inspection";
 import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
 import RequestsPanel from './RequestsPanel';
-import { Requests, selectRequest } from './requests';
+import { Requests, dropsWhenHidden, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
@@ -290,21 +290,26 @@ export default function App() {
   const [inspect, setInspect] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [reviewEditingId, setReviewEditingId] = useState<string>();
   const requests = useMemo(() => new Requests(api), []);
   const requestHistory = useSyncExternalStore(requests.subscribe, requests.snapshot);
   const feedbackAttempt = requestHistory.find(item => item.context.id === feedback?.id);
   const feedbackAck = feedbackAttempt?.ack;
-  const unsentFeedback = !!feedback && !feedbackAttempt;
+  const unsentFeedback = !!feedback && !feedbackAttempt && (!!reviewEditingId || hasContent(feedback));
+  // Opening the composer and hiding it with nothing in it leaves no request behind.
+  const requestBegun = !!feedbackAttempt || unsentFeedback;
   const settledRequests = requestHistory.filter(item => item.ack?.status === 'settled').map(item => item.context.id).join(',');
   useEffect(() => {
     const timer = setInterval(requests.poll, 1500);
     return () => clearInterval(timer);
   }, [requests]);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewEditingId, setReviewEditingId] = useState<string>();
   const feedbackRef = useRef<FeedbackCloseState>({ message: null, attempted: false });
-  feedbackRef.current = { message: feedback, editingId: reviewEditingId, attempted: !!feedback && !unsentFeedback };
+  feedbackRef.current = { message: feedback, editingId: reviewEditingId, attempted: !!feedbackAttempt };
   const [reviewAttachmentId, setReviewAttachmentId] = useState<string>();
+  useEffect(() => {
+    if (dropsWhenHidden(feedback, { open: feedbackOpen, attempted: !!feedbackAttempt, editingNote: !!reviewEditingId })) { setFeedback(null); setCandidate(null); }
+  }, [feedback, feedbackOpen, feedbackAttempt, reviewEditingId]);
   const reviews = useMemo(() => new ReviewNotes(api), []);
   const reviewState = useSyncExternalStore(reviews.subscribe, reviews.snapshot);
   useEffect(() => { void reviews.load(); }, [reviews]);
@@ -1019,8 +1024,8 @@ export default function App() {
             <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label={inspect ? 'Inspecting…' : 'Inspect'} aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title="Inspect an element (⌘⇧I)">
               <Icon type="inspect" /><span>{inspect ? "Inspecting…" : "Inspect"}</span>
             </button>
-            <button className={'toolbar-action feedback-button' + (feedback ? ' has-request' : '') + (selection || feedback ? ' tool-active' : '')} aria-label={unsentFeedback ? 'Resume unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished. View request' : feedback ? 'View request' : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : feedback ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
-              <Icon type="feedback" /><span>{unsentFeedback ? 'Unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished' : feedback ? 'View request' : 'Request'}</span>
+            <button className={'toolbar-action feedback-button' + (requestBegun ? ' has-request' : '') + (selection || feedback ? ' tool-active' : '')} aria-label={unsentFeedback ? 'Resume unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished. View request' : requestBegun ? 'View request' : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? 'Resume unsent draft (⌘⇧F). Kept until app exit.' : requestBegun ? 'View request and delivery status (⌘⇧F)' : selection ? 'Request about the selection (⌘⇧F)' : 'Request about this document (⌘⇧F)'}>
+              <Icon type="feedback" /><span>{unsentFeedback ? 'Unsent draft' : feedbackAck?.status === 'settled' ? 'Pi finished' : requestBegun ? 'View request' : 'Request'}</span>
             </button>
           </>
         )}

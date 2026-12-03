@@ -1,5 +1,5 @@
 import { Documents, dirty, type Document } from "./documents";
-import type { FeedbackMessage } from "./inspection";
+import { hasContent, type FeedbackMessage } from "./inspection";
 import type { ReviewNotes } from "./review";
 
 export interface FeedbackCloseState {
@@ -27,7 +27,8 @@ export async function approveFeedbackClose(
   choose: (note: FeedbackMessage, editing: boolean) => Promise<string>,
 ): Promise<FeedbackCloseApproval | undefined> {
   const before = current(), approval: FeedbackCloseApproval = { state: before };
-  if (!before.message || before.attempted) return approval;
+  // An empty request has nothing to lose. A saved note being edited always asks: its changes are unsaved.
+  if (!before.message || before.attempted || (!before.editingId && !hasContent(before.message))) return approval;
   const note = { ...before.message, id: before.editingId ?? before.message.id };
   if (noteIsSaved(reviews, note)) return { ...approval, savedNote: note };
   const choice = await choose(note, !!before.editingId);
