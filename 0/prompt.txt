@@ -1,0 +1,31 @@
+I want you to review this codebase for design. From a UI & UX perspective, I want you to tell me what is good and what is bad. Identify specific parts that need work, and what areas need improvement. Once you are done, create an interactive HTML page served over rex or tailscale so that i can view your ideas and give feedback on them.
+
+---
+
+ok so while i go through this i think you should read the design document in ../plait -- and read through it's design philosphy. what can we pull out of it and add to sidelit? i think it's a bit more developed
+
+---
+
+ok nice i think i covered everything in the review. last thing i'll say: plait and sidelit are going to be my two most outward facing dev tools. so i want their design language to be very similar... uniquely heath (me lol) and while my build priority may shift (i.e. i work on plait some and i work on sidelit some) i want them to be maintained and focused. and eventually some tie in to the both of them.
+
+---
+
+1. yes. 
+2. yes stillwater
+3. i want your help to decide that...
+
+---
+
+ok let's do it.
+
+---
+
+just go.
+
+---
+
+just go. but use sub agents and cheap models please. you have codex and agy as well.
+
+---
+
+fyi i got the apple developer program thing so we can officially notorize shit. im gonna set up an m2 macbook pro with 16gb if ram i have laying ariund for us tk use too.
