@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-15
+    # Releases build on our own Mac, which holds the Developer ID key and the
+    # notary key. Only a version tag or a run started by hand reaches it, and
+    # both need write access; pull requests never run here.
+    if: github.repository == 'mostlyheath/sidelit' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64, m2]
     timeout-minutes: 45
     permissions:
       contents: write
@@ -84,20 +88,38 @@ jobs:
             exit 1
           fi
 
+      - name: Unlock the build keychain
+        env:
+          BUILD_KEYCHAIN_PASSWORD: ${{ secrets.BUILD_KEYCHAIN_PASSWORD }}
+        run: |
+          test -n "$BUILD_KEYCHAIN_PASSWORD"
+          security unlock-keychain -p "$BUILD_KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/build.keychain-db"
+          security find-identity -v -p codesigning | grep -q "Developer ID Application: William Blandford (6CG345X79S)"
+
       - name: Build universal DMG and signed update
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          # Tauri signs with the Developer ID, then notarizes and staples the app.
+          APPLE_SIGNING_IDENTITY: "Developer ID Application: William Blandford (6CG345X79S)"
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          test -n "$APPLE_API_KEY" && test -n "$APPLE_API_ISSUER"
+          export APPLE_API_KEY_PATH="$HOME/.private_keys/AuthKey_${APPLE_API_KEY}.p8"
+          test -f "$APPLE_API_KEY_PATH"
           # Old installers in the Rust cache must not enter a new release.
           rm -rf src-tauri/target/universal-apple-darwin/release/bundle
-          pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+          pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg --config "{\"bundle\":{\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}" -- --locked
 
       - name: Verify installer
         run: |
           app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Sidelit.app
           codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'TeamIdentifier=6CG345X79S'
+          xcrun stapler validate "$app"
+          spctl --assess --type execute -vv "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID'
           # Separate checks work across Xcode lipo versions.
           lipo "$app/Contents/MacOS/sidelit" -verify_arch arm64
           lipo "$app/Contents/MacOS/sidelit" -verify_arch x86_64
@@ -156,7 +178,7 @@ jobs:
 
           Requires macOS 13 or later. The universal app includes Apple Silicon and Intel binaries. Intel runtime checks are still pending.
 
-          **This release is ad-hoc signed, not Apple-notarized.** If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** for Sidelit, only if you trust this download. Do not disable Gatekeeper.
+          **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
           **New in 0.10.1: less on the screen.**
 
@@ -291,3 +313,7 @@ jobs:
             --notes-file "$RUNNER_TEMP/release-notes.md" --draft
           gh release edit "$RELEASE_TAG" --draft=false --latest
           echo "Download: https://github.com/$GH_REPO/releases/tag/$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Lock the build keychain
+        if: always()
+        run: security lock-keychain "$HOME/Library/Keychains/build.keychain-db" || true
