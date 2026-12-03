@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_018rAAPnPcgLg48UUHCuS8A2",
+  "agent_id": "ab8ab1c28136a44f5",
+  "task_description": "Sidelit last small fixes",
+  "token_usage": {
+    "input_tokens": 38,
+    "cache_creation_tokens": 61390,
+    "cache_read_tokens": 1087291,
+    "output_tokens": 8212,
+    "api_call_count": 19
+  },
+  "started_at": "2026-12-03T04:59:46.64423309Z",
+  "completed_at": "2026-12-03T05:01:17.301234995Z"
+}
