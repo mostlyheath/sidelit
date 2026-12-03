@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 11: reading width (unreleased)
+
+- `pnpm check`, `pnpm test`, `cargo fmt --check`, `cargo check`, and `cargo test` pass. New: `tests/appearance.test.ts` (only the saved word `true` turns the cap off), and in `tests/menu-table.test.ts` the `full-width` row (in View, no key, always available, checked only while the cap is off), with the Rust menu held to the table as before. The Rust menu gained one check item.
+- Looked at in headless Chromium (`71-width-*`, Stillwater Deep and Stillwater Light, 2400 by 1000 and 1700 by 900): text size 12 and 28 with the cap on and off, a list, a task list, a nested list, a numbered list, a table, a code block, and two changed blocks on screen. List markers sat the same distance from their first line in all four cases, change bars sat 12px left of their block in all four, and the table and code block kept the full width. The measure was 547px at 12 and 1277px at 28. At 28 in a pane under about 1400px the cap is wider than the text column, so nothing changes there.
+- Not checked: packaged WKWebView (`@property` needs Safari 16.4; without it each block measures `76ch` in its own font and headings become wider than paragraphs); the MDX preview (the stylesheet and bridge change were not seen drawn, and the toggle's message to a live frame was not run); the amber themes; Source and Compare, which the cap does not touch.
+
 ## Design rebuild, step 10: a column beside the document (unreleased)
 
 - `pnpm check` and `pnpm test` pass. New in `tests/layout.test.ts`: the column is an overlay under 1000, is never under 360 or leaves the document under 420, falls back to the overlay when the sidebar leaves no room for both, and the sidebar closes under 860, comes back only if the window closed it, and never reopens one the person closed. No Rust changed.

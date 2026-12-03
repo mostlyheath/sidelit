@@ -1033,6 +1033,16 @@ textarea {
 .milkdown .ProseMirror p {
   margin: 12px 0;
 }
+/* Prose is held to about 76 characters a line and centered in the pane. Tables, code blocks, diagrams, and
+   images keep the full width. Full Width (View menu) sets data-reading-width="full" on the page and removes
+   the cap; nothing in the editor or the document changes. The registered length makes every block's
+   measure the same, whatever its own font size, so their left edges line up. */
+@property --measure { syntax: "<length>"; inherits: true; initial-value: 680px; }
+.milkdown .ProseMirror { --measure: 76ch; }
+:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr) {
+  max-width: var(--measure);
+  margin-inline: auto;
+}
 .milkdown .ProseMirror .list-item > .children > .content-dom > p {
   margin: 0.25em 0;
 }

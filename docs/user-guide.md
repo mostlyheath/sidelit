@@ -177,6 +177,7 @@ Do not replace an existing skill without checking it. Agents that use a separate
 - HTML/MDX refreshes keep your reading position using a visible content anchor with a pixel fallback, including up to eight separately scrolled containers. The bounded in-memory cache also survives switching tabs or Read/Source. Scroll restoration yields to your input; deleted/restructured anchors fall back to coordinates. Development-server reloads use the same behavior when the bridge is enabled and the route is unchanged. View state does not persist across app restarts.
 - Rendered text uses **IBM Plex Sans**. Source, inline code, code blocks, and Compare use **Inconsolata**. Both fonts are bundled locally, including IBM Plex Sans italics; no network or font installation is needed.
 - **View → Interface Font** chooses the font for menus, buttons, and labels: **IBM Plex Sans**, the default, or **System**. It is kept on this device like the theme, takes effect at once, and does not change the document's font, its text, or the open editors.
+- **View → Full Width** removes the line-length limit. By default, paragraphs, headings, lists, and quotes in the rendered page stay about 76 characters wide and centered in the pane, while tables, code blocks, and diagrams use the whole width. The choice is kept on this device like the theme, takes effect at once, and does not change the document or the open editors. It applies to the MDX preview too.
 - Use **View → Text Size** (**Increase**, **Decrease**, **Reset to 16px**) to set document text size from 12–28px. The setting is shared across editing modes and retained across launches; it does not change Markdown, undo history, or the shell's text size.
 
 Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply: a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
@@ -214,6 +215,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Reset to 16px | View → Text Size | Cmd/Ctrl+0 |
 | IBM Plex Sans | View → Interface Font | None |
 | System | View → Interface Font | None |
+| Full Width | View | None |
 | Refresh Preview | View | Cmd/Ctrl+Shift+R |
 | Search in Files… | Tools | Cmd/Ctrl+Shift+F |
 | Compare with Commit… | Tools | None |

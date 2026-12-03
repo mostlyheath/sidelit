@@ -68,6 +68,7 @@ export const COMMANDS: Command[] = [
   c("size-down", "Decrease", "View → Text Size", [cmd("-", { also: ["_"], anyShift: true })]),
   c("size-reset", "Reset to 16px", "View → Text Size", [cmd("0")]),
   ...INTERFACE_FONTS.map((name) => c(`font-${name}`, INTERFACE_FONT_NAMES[name], "View → Interface Font")),
+  c("full-width", "Full Width", "View"),
   c("refresh", "Refresh Preview", "View", [cmd("r", { shift: true })], { composing: true, frame: true }),
 
   c("search", "Search in Files…", "Tools", [cmd("f", { shift: true })], { composing: true, frame: true }),

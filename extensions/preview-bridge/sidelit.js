@@ -220,6 +220,7 @@
       document.documentElement.dataset.theme = ['stillwater-deep', 'stillwater-light', 'stillwater', 'dark', 'light'].includes(theme) ? theme : 'stillwater-deep';
       const size = Number(event.data.appearance.fontSize);
       if (Number.isFinite(size)) document.body.style.fontSize = Math.max(12, Math.min(28, size)) + 'px';
+      document.documentElement.dataset.readingWidth = event.data.appearance.fullWidth === true ? 'full' : 'capped';
     }
     if (!inspect) { clear(); selected = undefined; }
     if (attachment && !event.data.attachment) getSelection()?.removeAllRanges();

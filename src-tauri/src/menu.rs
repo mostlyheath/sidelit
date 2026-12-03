@@ -130,6 +130,7 @@ pub const MENUS: &[Top] = &[
                 ],
             ),
             Entry::Separator,
+            check("full-width", "Full Width", None),
             item("refresh", "Refresh Preview", Some("CmdOrCtrl+Shift+R")),
         ],
     },

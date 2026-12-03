@@ -304,7 +304,6 @@ The app draws these until the named step lands.
 
 | Part | Today | Replaced by |
 | --- | --- | --- |
-| Reading width | No maximum | D5, step 11 |
 | Standing caveats | Help lines that are always shown | Shown when they apply, step 14 |
 
 ## Build order
@@ -412,9 +411,10 @@ Moves no layout.
 - Built as `src/layout.ts` (the column's width, and the sidebar's state), with the composer and Notes always rendered into one slot beside the document (`panel-slot` in `src/App.tsx`), so crossing 1000 never remounts them or loses the caret in the instruction. When the sidebar is open and the window is only a little over 1000, 360 for the column and 420 for the document do not both fit, so the request overlays the document as it does below 1000 rather than break either number. Monaco relays out through `automaticLayout`; the attachment highlight redraws on the editor's resize, and a passage that was in view and the reflow carried out of it is scrolled back.
 - **Done when** the selection the request is about stays visible while the composer is open, at 1180×790.
 
-### 11. Reading width
+### 11. Reading width — code landed, not inspected on a Mac
 
 - Prose is capped at about 76 characters a line. Tables, diagrams, and code blocks may use the full width. `Full width` in the View menu removes the cap, per device.
+- Built in `src/style.css` (rendered editor), `src/preview-html.ts` and the bridge (MDX preview), `src/appearance.ts` (`savedFullWidth`, kept per device under `fullWidth`), and the `full-width` row of `src/shortcuts.ts`, `src-tauri/src/menu.rs`, and `src/availability.ts`. The cap is `76ch` of the reading font at the document text size, held to one length for every block so left edges line up, and prose is centered in the pane. Paragraphs, headings, lists, quotes, and rules are capped; tables, code blocks, diagrams, and images are not. `Full Width` is a checked View item with no key, always available; the page's `data-reading-width` attribute is the only thing it changes, so no editor remounts and no Markdown is written. The preview learns it through the bridge's appearance message.
 - **Done when** list markers and change bars align at every text size with the cap on and off.
 
 ### 12. Tabs — code landed, not inspected on a Mac

@@ -75,6 +75,8 @@ export interface Choices {
   mode?: "rendered" | "source";
   editing: boolean;
   inspecting: boolean;
+  // The reading-width cap is off.
+  fullWidth: boolean;
 }
 
 export interface NativeState {
@@ -87,6 +89,7 @@ export function menuState(ids: string[], f: Facts, now: Choices): NativeState {
   const checked = [`theme-${now.theme}`, `font-${now.font}`];
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
+  if (now.fullWidth) checked.push("full-width");
   if (f.doc && !f.serverUrl && now.mode) {
     checked.push(now.mode === "source" ? "mode-source" : now.editing ? "mode-edit" : "mode-read");
   }

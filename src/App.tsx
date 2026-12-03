@@ -24,6 +24,9 @@ import {
   DEFAULT_FONT_SIZE,
   fontSize,
   savedFontSize,
+  savedFullWidth,
+  readingWidthName,
+  READING_WIDTH_KEY,
   themePreference,
   interfaceFont,
   resolvedTheme,
@@ -401,6 +404,7 @@ export default function App() {
   const [uiFont, setUiFont] = useState(() =>
     interfaceFont(localStorage.getItem("interfaceFont")),
   );
+  const [fullWidth, setFullWidth] = useState(() => savedFullWidth(localStorage.getItem(READING_WIDTH_KEY)));
   const resolved = resolvedTheme(theme, systemDark);
   const dark = !isLightTheme(resolved);
   const changeSize = (delta: number) =>
@@ -769,17 +773,21 @@ export default function App() {
     document.documentElement.dataset.theme = resolved;
     // Only a variable changes: no editor is remounted and no text is written.
     document.documentElement.dataset.interfaceFont = uiFont;
+    document.documentElement.dataset.readingWidth = readingWidthName(fullWidth);
     document.documentElement.style.setProperty(
       "--document-font-size",
       `${size}px`,
     );
-  }, [resolved, size, uiFont]);
+  }, [resolved, size, uiFont, fullWidth]);
   useEffect(() => {
     localStorage.setItem("themePreference", theme);
   }, [theme]);
   useEffect(() => {
     localStorage.setItem("fontSize", String(size));
   }, [size]);
+  useEffect(() => {
+    localStorage.setItem(READING_WIDTH_KEY, String(fullWidth));
+  }, [fullWidth]);
   useEffect(() => {
     localStorage.setItem("interfaceFont", uiFont);
   }, [uiFont]);
@@ -921,6 +929,7 @@ export default function App() {
     if (action === "size-up") changeSize(1);
     if (action === "size-down") changeSize(-1);
     if (action === "size-reset") setSize(DEFAULT_FONT_SIZE);
+    if (action === "full-width") setFullWidth(value => !value);
   };
   useEffect(() => {
     const quitEvent = listen("request-quit", () => void quitRef.current());
@@ -1088,7 +1097,7 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
     walk: !!walk, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode, editing, inspecting: inspect }));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode, editing, inspecting: inspect, fullWidth }));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -1439,6 +1448,7 @@ export default function App() {
                     onJumpMissed={jumpMissed}
                     theme={resolved}
                     fontSize={size}
+                    fullWidth={fullWidth}
                     refresh={refresh + previewRefresh}
                     onDismiss={dismissFeedback}
                     onShortcut={previewShortcut}
@@ -1483,6 +1493,7 @@ export default function App() {
                   onJumpMissed={jumpMissed}
                   theme={resolved}
                   fontSize={size}
+                  fullWidth={fullWidth}
                   refresh={refresh + previewRefresh}
                   onDismiss={dismissFeedback}
                   onShortcut={previewShortcut}

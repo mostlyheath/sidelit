@@ -24,6 +24,13 @@ export const INTERFACE_FONT_NAMES: Record<InterfaceFont, string> = {
   plex: "IBM Plex Sans",
   system: "System",
 };
+// Prose is held to about 76 characters a line; Full Width removes the cap. Kept per device, like the theme.
+export const READING_WIDTH_KEY = "fullWidth";
+export const readingWidthName = (full: boolean) => (full ? "full" : "capped");
+/** Only the saved word "true" turns the cap off; anything else, or nothing, keeps it. */
+export function savedFullWidth(value: string | null): boolean {
+  return value === "true";
+}
 export const DEFAULT_FONT_SIZE = 16;
 export const MIN_FONT_SIZE = 12;
 export const MAX_FONT_SIZE = 28;

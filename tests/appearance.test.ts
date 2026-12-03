@@ -9,6 +9,8 @@ import {
   THEMES,
   interfaceFont,
   INTERFACE_FONTS,
+  savedFullWidth,
+  readingWidthName,
 } from "../src/appearance";
 
 describe("appearance preferences", () => {
@@ -44,5 +46,15 @@ describe("appearance preferences", () => {
     expect(fontSize(11)).toBe(12);
     expect(fontSize(29)).toBe(28);
     expect(fontSize(NaN)).toBe(DEFAULT_FONT_SIZE);
+  });
+  it("keeps the reading-width cap unless the saved choice is exactly true", () => {
+    expect(savedFullWidth(null)).toBe(false);
+    expect(savedFullWidth("")).toBe(false);
+    expect(savedFullWidth("false")).toBe(false);
+    expect(savedFullWidth("1")).toBe(false);
+    expect(savedFullWidth("TRUE")).toBe(false);
+    expect(savedFullWidth("true")).toBe(true);
+    expect(readingWidthName(true)).toBe("full");
+    expect(readingWidthName(false)).toBe("capped");
   });
 });

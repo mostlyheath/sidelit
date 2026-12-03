@@ -24,7 +24,7 @@ describe('the native menu and the shortcut table are one list', () => {
   });
   it('checks the same items the window can mark', () => {
     const checks = native.filter(n => n.check).map(n => n.id).sort();
-    expect(checks).toEqual(['inspect', 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
+    expect(checks).toEqual(['full-width', 'inspect', 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
   });
   it('gives no two actions the same key', () => {
     const seen = new Map<string, string>();
@@ -111,6 +111,14 @@ describe('which menu items apply', () => {
     expect(why('find-next', facts())).toBeTruthy();
     expect(why('find-next', facts({ findOpen: true }))).toBeUndefined();
   });
+  it('keeps Full Width in View, always available, and checked only while the cap is off', () => {
+    expect(BY_ID.get('full-width')).toMatchObject({ label: 'Full Width', menu: 'View', keys: [] });
+    expect(why('full-width', facts({ doc: false, target: false }))).toBeUndefined();
+    const ids = NATIVE.map(c => c.id);
+    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
+    expect(menuState(ids, facts(), now).checked).not.toContain('full-width');
+    expect(menuState(ids, facts(), { ...now, fullWidth: true }).checked).toContain('full-width');
+  });
   it('stops the size items at the ends', () => {
     expect(why('size-up', facts({ size: 28 }))).toMatch(/largest/);
     expect(why('size-down', facts({ size: 12 }))).toMatch(/smallest/);
@@ -118,10 +126,10 @@ describe('which menu items apply', () => {
   });
   it('checks the current theme, font, sidebar, and mode, and follows a change', () => {
     const ids = NATIVE.map(c => c.id);
-    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false };
+    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
     expect(menuState(ids, facts(), now).checked.sort()).toEqual(['font-plex', 'mode-read', 'sidebar', 'theme-stillwater-deep']);
-    const later = menuState(ids, facts(), { ...now, theme: 'system', font: 'system', sidebar: false, mode: 'source', inspecting: true });
-    expect(later.checked.sort()).toEqual(['font-system', 'inspect', 'mode-source', 'theme-system']);
+    const later = menuState(ids, facts(), { ...now, theme: 'system', font: 'system', sidebar: false, mode: 'source', inspecting: true, fullWidth: true });
+    expect(later.checked.sort()).toEqual(['font-system', 'full-width', 'inspect', 'mode-source', 'theme-system']);
     expect(menuState(ids, facts(), { ...now, editing: true }).checked).toContain('mode-edit');
     // No mark on a mode when there is no document, or a server page is showing.
     expect(menuState(ids, facts({ doc: false }), now).checked.some(id => id.startsWith('mode-'))).toBe(false);
