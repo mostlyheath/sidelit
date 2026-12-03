@@ -1,0 +1,39 @@
+I want you to review this codebase for design. From a UI & UX perspective, I want you to tell me what is good and what is bad. Identify specific parts that need work, and what areas need improvement. Once you are done, create an interactive HTML page served over rex or tailscale so that i can view your ideas and give feedback on them.
+
+---
+
+<task-notification>
+<task-id>b8rzp6b33</task-id>
+<tool-use-id>toolu_01JcULVdtPw1yYnWxqdw6qs7</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/59d486e4-75a7-46b0-afe6-ff66ed254d3b/tasks/b8rzp6b33.output</output-file>
+<status>failed</status>
+<summary>Background command "Start the Vite dev server for screenshots" failed with exit code 144</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b61cb36mp</task-id>
+<tool-use-id>toolu_01HikZLSYbqjuyRUkqTfqBsw</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/59d486e4-75a7-46b0-afe6-ff66ed254d3b/tasks/b61cb36mp.output</output-file>
+<status>failed</status>
+<summary>Background command "Run the review server temporarily for testing" failed with exit code 137</summary>
+</task-notification>
+
+---
+
+ok so while i go through this i think you should read the design document in ../plait -- and read through it's design philosphy. what can we pull out of it and add to sidelit? i think it's a bit more developed
+
+---
+
+ok nice i think i covered everything in the review. last thing i'll say: plait and sidelit are going to be my two most outward facing dev tools. so i want their design language to be very similar... uniquely heath (me lol) and while my build priority may shift (i.e. i work on plait some and i work on sidelit some) i want them to be maintained and focused. and eventually some tie in to the both of them.
+
+---
+
+1. yes. 
+2. yes stillwater
+3. i want your help to decide that...
+
+---
+
+ok let's do it.
