@@ -101,7 +101,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
 
     def set_theme(value):
         js('const select=document.querySelector("select[aria-label=Theme]");select.value=arguments[0];select.dispatchEvent(new Event("change",{bubbles:true}))', value)
-        expected = js('return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"') if value == 'system' else value
+        expected = js('return matchMedia("(prefers-color-scheme: dark)").matches ? "stillwater-deep" : "stillwater-light"') if value == 'system' else value
         wait(lambda: js('return document.documentElement.dataset.theme') == expected, 'theme ' + value)
 
     wait(lambda: js('const img=document.querySelector(".empty-mark img");return img?.complete && img.naturalWidth > 0'), 'welcome icon')

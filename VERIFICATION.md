@@ -1,5 +1,12 @@
 # Verification
 
+## Design rebuild, step 1: tokens and themes (unreleased)
+
+- `pnpm check` and `pnpm test` pass (280 tests). `tests/palette.test.ts` now runs over all five themes: the existing 4.5:1 and 3:1 pairs, the text-tone bands, every color role present in each Stillwater theme, and every preview color equal to the shell's. `tests/appearance.test.ts` covers the new default, System resolving to Stillwater Deep or Light, and saved themes being kept.
+- `vite build` succeeds, and the built bundle holds `src/style.css` unminified, which `src/themes.ts` parses at run time.
+- Looked at in headless Chromium against a mocked backend, with Inter standing in for the system font: Stillwater Deep and Stillwater Light in the rendered editor, Source, Compare with a disk conflict, the Actions menu, a Mermaid diagram, and the MDX split; Fold Light in the MDX split. The MDX preview followed the shell's theme in each.
+- Not checked: anything in packaged WKWebView. `scripts/desktop-smoke.py` was changed to expect System to resolve to a Stillwater theme and was not run. The Rust checks were not run; no Rust changed. Fold Dark's and Fold Light's secondary text moved (to 5.9:1 and 6.6:1) and was not looked at beside the old value. These need a Mac.
+
 ## v0.9.1 steadier scrolling and clearer sidebar marks
 
 - `pnpm check` and `pnpm test` pass (264 tests). New tests cover jumps and reveals being claimed once, so a remounted editor or preview does not replay them.

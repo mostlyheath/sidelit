@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { api } from "./api";
-import { MONOSPACE_FONT, type ResolvedTheme } from "./appearance";
+import { MONOSPACE_FONT, isLightTheme, isStillwater, type ResolvedTheme } from "./appearance";
 import type { EditorHistory } from "./history";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/languages/definitions/markdown/register.js";
@@ -19,7 +19,7 @@ function applyTheme(theme: ResolvedTheme) {
   const style = getComputedStyle(document.documentElement);
   const color = (name: string) => style.getPropertyValue(`--${name}`).trim();
   monaco.editor.defineTheme("sidelit-one", {
-    base: theme === "light" ? "vs" : "vs-dark",
+    base: isLightTheme(theme) ? "vs" : "vs-dark",
     inherit: true,
     rules: [
       { token: "", foreground: color("text").slice(1) },
@@ -34,7 +34,7 @@ function applyTheme(theme: ResolvedTheme) {
       { token: "type", foreground: color("syntax-type").slice(1) },
       { token: "variable", foreground: color("syntax-variable").slice(1) },
       { token: "string.link", foreground: color("accent").slice(1) },
-      ...(theme === "stillwater"
+      ...(isStillwater(theme)
         ? [
             { token: "tag", foreground: color("syntax-function").slice(1) },
             { token: "metatag", foreground: color("syntax-function").slice(1) },
@@ -65,7 +65,7 @@ function applyTheme(theme: ResolvedTheme) {
       "diffEditorGutter.removedLineBackground": `${color("diff-removed")}22`,
       "diffEditor.insertedTextBackground": `${color("diff-inserted")}33`,
       "diffEditor.removedTextBackground": `${color("diff-removed")}33`,
-      ...(theme === "stillwater"
+      ...(isStillwater(theme)
         ? {
             "editorBracketHighlight.foreground1": color("syntax-number"),
             "editorBracketHighlight.foreground2": color("syntax-keyword"),

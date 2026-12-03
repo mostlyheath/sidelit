@@ -216,7 +216,8 @@
     token = event.data.token; hostOrigin = event.origin; inspect = !!event.data.inspect;
     if (document.getElementById('sidelit-mdx') && event.data.appearance) {
       const theme = event.data.appearance.theme;
-      document.documentElement.dataset.theme = theme === 'light' || theme === 'stillwater' ? theme : 'dark';
+      // Keep in step with THEMES in src/appearance.ts; tests/palette.test.ts checks.
+      document.documentElement.dataset.theme = ['stillwater-deep', 'stillwater-light', 'stillwater', 'dark', 'light'].includes(theme) ? theme : 'stillwater-deep';
       const size = Number(event.data.appearance.fontSize);
       if (Number.isFinite(size)) document.body.style.fontSize = Math.max(12, Math.min(28, size)) + 'px';
     }

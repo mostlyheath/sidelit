@@ -2,48 +2,56 @@
 name: Sidelit
 description: A visual work surface beside Rex.
 colors:
-  accent: "#ffc477"
-  action: "#efad52"
-  action-hover: "#ffc477"
-  on-action: "#30261a"
-  paper: "#333643"
-  chrome: "#30323e"
-  hover: "#3a3d4b"
-  active: "#414452"
-  rule: "#404350"
-  text: "#d5d6df"
-  muted: "#a5a7b8"
-  line: "#55596b"
-  selected: "#594733"
-  warning: "#443c2d"
-  error: "#f08c95"
-  syntax-keyword: "#d797e6"
-  syntax-string: "#98c379"
-  syntax-number: "#d19a66"
-  syntax-function: "#61afef"
-  syntax-variable: "#f08c95"
-  syntax-type: "#e5c07b"
-  light-accent: "#945018"
-  light-action: "#a95718"
-  light-action-hover: "#8f4512"
+  accent: "#74cde2"
+  action: "#74cde2"
+  action-hover: "#95dded"
+  on-action: "#171a24"
+  paper: "#171a24"
+  chrome: "#11131b"
+  hover: "#1f2330"
+  active: "#262b3a"
+  rule: "#252a38"
+  strong: "#e9ecf4"
+  text: "#c6ccda"
+  muted: "#9099b1"
+  hint: "#7a8297"
+  faint: "#545c73"
+  raised: "#272c3b"
+  line: "#363d52"
+  selected: "#464d66"
+  warning: "#3c3937"
+  error: "#f38a7f"
+  syntax-keyword: "#ec8ac7"
+  syntax-string: "#70d689"
+  syntax-number: "#eec96e"
+  syntax-function: "#8994e5"
+  syntax-variable: "#c6ccda"
+  syntax-type: "#74cde2"
+  light-accent: "#126171"
+  light-action: "#126171"
+  light-action-hover: "#084c59"
   light-on-action: "#ffffff"
-  light-paper: "#fafafd"
-  light-chrome: "#eeeef4"
-  light-hover: "#e4e4ec"
-  light-active: "#dcdce7"
-  light-rule: "#dedee8"
-  light-text: "#363744"
-  light-muted: "#686a7c"
-  light-line: "#c7c8d6"
-  light-selected: "#f3e1ca"
-  light-warning: "#fff2d5"
-  light-error: "#b83a34"
-  light-syntax-keyword: "#a626a4"
-  light-syntax-string: "#397a38"
-  light-syntax-number: "#805500"
-  light-syntax-function: "#326ac6"
-  light-syntax-variable: "#b83a34"
-  light-syntax-type: "#805500"
+  light-paper: "#f4f5fb"
+  light-chrome: "#eaedf6"
+  light-hover: "#e3e7f2"
+  light-active: "#d9deec"
+  light-rule: "#dfe3ee"
+  light-strong: "#1b2034"
+  light-text: "#242a3e"
+  light-muted: "#4d5973"
+  light-hint: "#616c84"
+  light-faint: "#a3aac0"
+  light-raised: "#ffffff"
+  light-line: "#cbd1e2"
+  light-selected: "#d5dcee"
+  light-warning: "#f3ecdc"
+  light-error: "#a4392c"
+  light-syntax-keyword: "#852261"
+  light-syntax-string: "#124428"
+  light-syntax-number: "#76510b"
+  light-syntax-function: "#2a276e"
+  light-syntax-variable: "#242a3e"
+  light-syntax-type: "#126171"
 typography:
   label:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -138,7 +146,7 @@ components:
 
 Sidelit keeps the Rex-inspired structure: blue-charcoal layers, quiet outline icons, soft tabs, and inset panes. The Fold icon supplies the warm amber and burnt-orange accents. These are Sidelit colors, not official Rex tokens. No Rex logos, proprietary fonts, or artwork are copied.
 
-The interface stays compact around the document. Preserve the folder tree, tabs, Rendered/Source modes, explicit saves, and contextual feedback to Pi. Dark is the new-install default; explicit System and Light preferences remain valid. HTML and development-server pages retain their own visual identity.
+The interface stays compact around the document. Preserve the folder tree, tabs, Rendered/Source modes, explicit saves, and contextual feedback to Pi. Stillwater Deep is the new-install default; a saved theme stays as it was. HTML and development-server pages retain their own visual identity.
 
 **Key Characteristics:**
 
@@ -169,13 +177,19 @@ Three things hold in every view. A change that breaks one is the wrong change.
 
 ## Colors
 
-Dark uses blue-charcoal surfaces with amber accents and amber buttons with dark text. Light keeps the same hierarchy on cool pale surfaces, with burnt-orange buttons and white text. Unprefixed frontmatter tokens describe Dark; `light-*` entries are Light overrides. The sidebar uses chrome.
+Five themes, each a block of color roles in `src/style.css`. Unprefixed frontmatter tokens describe Stillwater Deep; `light-*` entries describe Stillwater Light.
 
-Stillwater is an opt-in theme that matches the terminal theme of the same name, so Sidelit reads as one surface beside a Stillwater terminal. Its paper is the terminal's background and its chrome is raised above that paper, because a frame darker than the document makes the document look lighter than the terminal next to it. Frost serves actions, focus, and links, as it does for links in the Neovim port. Orchid is reserved for the cursor and syntax keywords, keeping the terminal's single loud color. It exempts this theme from warm accents in the State Color Rule. Its values live in the `:root[data-theme="stillwater"]` block of `src/style.css`, and `tests/palette.test.ts` holds them to the same contrast pairs. Change the terminal theme's palette first, then copy the values here.
+- **Stillwater Deep** (new installs, and System in the dark) and **Stillwater Light** (System by day) take their values from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), as Plait does. The chrome is the navigation ground, darker than the paper, so the document reads as a sheet lying on it. Frost serves actions, focus, and links; orchid is the cursor and syntax keywords.
+- **Stillwater** matches the original terminal theme. Its chrome is raised above its paper, because a frame darker than the document makes the document look lighter than the terminal next to it. Whether it should follow the two-grounds rule instead [needs agreement](#needs-agreement).
+- **Fold Dark** and **Fold Light** are the amber themes Sidelit shipped with, named for the icon that supplies their accents: blue-charcoal or cool pale surfaces, amber or burnt-orange actions. They are stored as `dark` and `light`, the names they had before.
+
+A saved choice of theme is kept. The isolated preview stylesheet reads its colors from the same blocks through `src/themes.ts`, so there is one copy of each value.
+
+**Text tones.** Every theme has emphasis (`--strong`), text, secondary (`--muted`), hint (`--hint`), and faint (`--faint`). `tests/palette.test.ts` holds each theme to the same bands: hint 4.5:1 or more on paper and chrome, secondary at least 1.3 times hint, text at least 1.3 times secondary, emphasis above text. The views do not use emphasis, hint, or faint yet; [step 2](#2-controls-and-tones) sets them.
 
 ### Primary
 
-Accent colors serve links, Save, focus rings, inspection outlines, and unsaved dots. The action fill serves primary buttons and the open-sidebar toggle. Use the theme's on-action color for button text and inset focus rings: dark brown in Dark, white in Light.
+Accent colors serve links, Save, focus rings, inspection outlines, and unsaved dots. The action fill serves primary buttons and the open-sidebar toggle. Use the theme's on-action color for button text and inset focus rings.
 
 ### Neutral
 
@@ -183,7 +197,7 @@ Paper is the work surface; chrome frames it and backs code blocks. Hover and act
 
 ### Semantic colors
 
-Warnings keep their muted yellow-brown surfaces and explicit labels; errors use red in Light and rose in Dark, distinct from the brand amber. Syntax colors are unchanged. `tests/palette.test.ts` checks text, links, action labels, selected text, errors, and syntax at a minimum 4.5:1 for its listed pairs, plus action/focus contrast at 3:1. It also checks isolated preview link, diagram, and selection colors against the shell. This is not a blanket accessibility certification.
+Warnings keep their muted surfaces and explicit labels; errors use the theme's red, distinct from its accent. `tests/palette.test.ts` checks text, links, action labels, selected text, errors, and syntax at a minimum 4.5:1 for its listed pairs in every theme, plus action/focus contrast at 3:1 and the text-tone bands. It also checks that every preview color equals the shell's. This is not a blanket accessibility certification.
 
 **The State Color Rule.** Use neutral fills for selected tabs and tree rows, warm accents for actions and focus, and muted warning surfaces with explicit text for conflicts and preview warnings. Do not use brand color alone to indicate a warning.
 
@@ -248,7 +262,7 @@ Controls use gentle corners, panes and menus use larger corners, and tabs plus t
 - **Find:** The same bar, with a compact field and count. Matches use `--selected`; the current one uses `--action` with `--on-action` text. A code block with a match gets an outline, `--accent` when it holds the current match.
 - **Math:** While reading, math draws in the document's color and display math centers. Editing shows its source.
 - **Markdown and MDX editing:** Markdown uses the Crepe view; Mermaid draws inside its code block, using the existing prose fonts and theme colors, and an invalid diagram shows an error without hiding the document. Raw HTML shows as plain text and comments stay hidden. MDX shows Monaco beside its isolated preview, stacked on narrow windows; a syntax error adds a note above the last good render. Appearance changes do not remount either editor or change the source.
-- **Standalone MDX primitives:** cards/callouts use a thin border with 12px/16px padding; badges use 2px/6px padding; stacks use a 12px gap. Their current fixed border/badge colors and distinct light string color remain local implementation drift, not shared palette tokens. The sidecar records their actual snippets without promoting those exceptions to new-screen rules.
+- **Standalone MDX primitives:** cards/callouts use a thin border with 12px/16px padding; badges use 2px/6px padding; stacks use a 12px gap. Their borders use the line role and badges the hover role, from the same theme blocks as the shell.
 
 ## Do's and Don'ts
 
@@ -333,7 +347,7 @@ Step 0 records the decisions. Step 1 is the change every later step stands on. T
 
 Documentation only: this page's marks, [What makes it Sidelit](#what-makes-it-sidelit), the decisions, the table above, and these steps; `PRODUCT.md`; the roadmap.
 
-### 1. Tokens and themes
+### 1. Tokens and themes — code landed, not inspected on a Mac
 
 Moves no layout.
 

@@ -8,8 +8,12 @@
   --hover: #e4e4ec;
   --active: #dcdce7;
   --rule: #dedee8;
+  --strong: #1e1f29;
   --text: #363744;
-  --muted: #686a7c;
+  --muted: #58596a;
+  --hint: #696b7d;
+  --faint: #aaaab2;
+  --raised: #ffffff;
   --line: #c7c8d6;
   --accent: #945018;
   --action: #a95718;
@@ -28,6 +32,7 @@
   --inline-code: var(--syntax-variable);
   --diff-inserted: #98c379;
   --diff-removed: #e06c75;
+  --shadow-floating: 0 14px 36px -12px #242a3e38, 0 2px 6px #242a3e14;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -51,8 +56,12 @@
   --hover: #3a3d4b;
   --active: #414452;
   --rule: #404350;
+  --strong: #f2f3f6;
   --text: #d5d6df;
-  --muted: #a5a7b8;
+  --muted: #b4b7c4;
+  --hint: #9b9eae;
+  --faint: #727580;
+  --raised: #3d404e;
   --line: #55596b;
   --accent: #ffc477;
   --action: #efad52;
@@ -67,11 +76,16 @@
   --syntax-function: #61afef;
   --syntax-variable: #f08c95;
   --syntax-type: #e5c07b;
+  --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
   color-scheme: dark;
   color: var(--text);
   background: var(--paper);
 }
-/* The terminal theme of the same name: https://github.com/heath0xFF/stillwater */
+/*
+ * The Stillwater themes follow https://github.com/mostlyheath/stillwater: the
+ * terminal palette in palette.js and the app roles in APPS.md. A theme other
+ * than the Fold pair sets every color role itself; tests/palette.test.ts checks.
+ */
 :root[data-theme="stillwater"] {
   --paper: #1f222e;
   --chrome: #252937;
@@ -79,8 +93,12 @@
   --hover: #2b303f;
   --active: #343a4d;
   --rule: #2f3344;
+  --strong: #eef0f6;
   --text: #dfe3ed;
   --muted: #9da5bf;
+  --hint: #888fa7;
+  --faint: #5f667a;
+  --raised: #313647;
   --line: #464d66;
   --accent: #74cde2;
   --action: #74cde2;
@@ -99,7 +117,76 @@
   --inline-code: #70d689;
   --diff-inserted: #70d689;
   --diff-removed: #ec7368;
+  --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
   color-scheme: dark;
+}
+:root[data-theme="stillwater-deep"] {
+  --paper: #171a24;
+  --chrome: #11131b;
+  --sidebar: #11131b;
+  --hover: #1f2330;
+  --active: #262b3a;
+  --rule: #252a38;
+  --strong: #e9ecf4;
+  --text: #c6ccda;
+  --muted: #9099b1;
+  --hint: #7a8297;
+  --faint: #545c73;
+  --raised: #272c3b;
+  --line: #363d52;
+  --accent: #74cde2;
+  --action: #74cde2;
+  --action-hover: #95dded;
+  --on-action: #171a24;
+  --selected: #464d66;
+  --warning: #3c3937;
+  --error: #f38a7f;
+  --syntax-keyword: #ec8ac7;
+  --syntax-string: #70d689;
+  --syntax-number: #eec96e;
+  --syntax-function: #8994e5;
+  --syntax-variable: #c6ccda;
+  --syntax-type: #74cde2;
+  --cursor: #ec8ac7;
+  --inline-code: #70d689;
+  --diff-inserted: #70d689;
+  --diff-removed: #ec7368;
+  --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
+  color-scheme: dark;
+}
+:root[data-theme="stillwater-light"] {
+  --paper: #f4f5fb;
+  --chrome: #eaedf6;
+  --sidebar: #eaedf6;
+  --hover: #e3e7f2;
+  --active: #d9deec;
+  --rule: #dfe3ee;
+  --strong: #1b2034;
+  --text: #242a3e;
+  --muted: #4d5973;
+  --hint: #616c84;
+  --faint: #a3aac0;
+  --raised: #ffffff;
+  --line: #cbd1e2;
+  --accent: #126171;
+  --action: #126171;
+  --action-hover: #084c59;
+  --on-action: #ffffff;
+  --selected: #d5dcee;
+  --warning: #f3ecdc;
+  --error: #a4392c;
+  --syntax-keyword: #852261;
+  --syntax-string: #124428;
+  --syntax-number: #76510b;
+  --syntax-function: #2a276e;
+  --syntax-variable: #242a3e;
+  --syntax-type: #126171;
+  --cursor: #9b3278;
+  --inline-code: #124428;
+  --diff-inserted: #124428;
+  --diff-removed: #a4392c;
+  --shadow-floating: 0 14px 36px -12px #242a3e38, 0 2px 6px #242a3e14;
+  color-scheme: light;
 }
 * {
   box-sizing: border-box;

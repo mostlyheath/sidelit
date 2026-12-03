@@ -5,21 +5,26 @@ import {
   savedFontSize,
   themePreference,
   resolvedTheme,
+  isLightTheme,
+  THEMES,
 } from "../src/appearance";
 
 describe("appearance preferences", () => {
-  it("defaults to dark and preserves an explicit System preference", () => {
-    expect(themePreference(null)).toBe("dark");
-    expect(themePreference("obsolete")).toBe("dark");
+  it("defaults to Stillwater Deep and preserves an explicit System preference", () => {
+    expect(themePreference(null)).toBe("stillwater-deep");
+    expect(themePreference("obsolete")).toBe("stillwater-deep");
     expect(themePreference('system')).toBe('system');
-    expect(resolvedTheme("system", false)).toBe("light");
-    expect(resolvedTheme("system", true)).toBe("dark");
+    expect(resolvedTheme("system", false)).toBe("stillwater-light");
+    expect(resolvedTheme("system", true)).toBe("stillwater-deep");
   });
-  it("respects explicit themes independently of the OS", () => {
-    expect(resolvedTheme(themePreference("light"), true)).toBe("light");
-    expect(resolvedTheme(themePreference("dark"), false)).toBe("dark");
-    expect(resolvedTheme(themePreference("stillwater"), false)).toBe("stillwater");
-    expect(resolvedTheme(themePreference("stillwater"), true)).toBe("stillwater");
+  it("keeps a saved theme, whatever the OS and the default are", () => {
+    for (const name of ["light", "dark", "stillwater", "stillwater-deep", "stillwater-light"] as const) {
+      expect(resolvedTheme(themePreference(name), true)).toBe(name);
+      expect(resolvedTheme(themePreference(name), false)).toBe(name);
+    }
+  });
+  it("knows which themes are light", () => {
+    expect(THEMES.filter(isLightTheme)).toEqual(["stillwater-light", "light"]);
   });
   it("bounds font sizes and recovers from invalid stored values", () => {
     for (const value of [null, "", " ", "not a size", "Infinity"])

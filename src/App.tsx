@@ -28,6 +28,9 @@ import {
   savedFontSize,
   themePreference,
   resolvedTheme,
+  isLightTheme,
+  THEMES,
+  THEME_NAMES,
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
@@ -342,7 +345,7 @@ export default function App() {
     savedFontSize(localStorage.getItem("fontSize")),
   );
   const resolved = resolvedTheme(theme, systemDark);
-  const dark = resolved !== "light";
+  const dark = !isLightTheme(resolved);
   const changeSize = (delta: number) =>
     setSize((current) => fontSize(current + delta));
   const workspaceRef = useRef(workspace);
@@ -1046,9 +1049,7 @@ export default function App() {
                   onChange={(event) => setTheme(themePreference(event.target.value))}
                 >
                   <option value="system">System</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                  <option value="stillwater">Stillwater</option>
+                  {THEMES.map((name) => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
                 </select>
               </label>
               <div className="font-controls" role="group" aria-label="Document font size">
