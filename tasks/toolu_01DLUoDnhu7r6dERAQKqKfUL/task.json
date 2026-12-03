@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DLUoDnhu7r6dERAQKqKfUL",
+  "agent_id": "a62a9409e909558ae",
+  "subagent_type": "general-purpose",
+  "task_description": "Sidelit step 22: capture every view",
+  "token_usage": {
+    "input_tokens": 98,
+    "cache_creation_tokens": 157016,
+    "cache_read_tokens": 5366626,
+    "output_tokens": 24992,
+    "api_call_count": 49
+  },
+  "started_at": "2026-12-03T20:37:13.722268062Z",
+  "completed_at": "2026-12-03T20:54:44.059888173Z"
+}
