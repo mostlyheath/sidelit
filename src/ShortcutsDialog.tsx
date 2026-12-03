@@ -1,4 +1,5 @@
 import Dialog from "./Dialog";
+import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
 import { COMMANDS, glyphs, words } from "./shortcuts";
 
 const GROUPS = ["Sidelit", "File", "Edit", "View", "Tools", "Help"];
@@ -22,6 +23,7 @@ export default function ShortcutsDialog({ close }: { close: () => void }) {
         </dl>
       </section>)}
     </div>
+    <p className="dialog-note">Text size runs from {MIN_FONT_SIZE} to {MAX_FONT_SIZE} px; Increase or Decrease is greyed out in the View menu at the limit. A tab closes with Delete or Backspace when it has focus.</p>
     <div className="dialog-actions"><button onClick={close}>Close</button></div>
   </Dialog>;
 }

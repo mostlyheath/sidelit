@@ -2,11 +2,11 @@
 import { act, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stepTo, tabStep, treeStep, useRoving } from '../src/roving';
+import { heirOf, stepTo, tabStep, treeStep, useRoving } from '../src/roving';
 import { useTabStrip } from '../src/tab-strip';
 
 let root: Root | undefined;
-afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
+afterEach(async () => { (document.activeElement as HTMLElement | null)?.blur(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 const mount = async (node: React.ReactNode) => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -14,6 +14,8 @@ const mount = async (node: React.ReactNode) => {
   return host;
 };
 const press = (el: Element, key: string, init: KeyboardEventInit = {}) => act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
+// The roving hook reacts to a MutationObserver, which happy-dom delivers on its own schedule: wait for the state, not a time.
+const until = async (ok: () => boolean) => { for (let i = 0; i < 100 && !ok(); i++) await act(async () => { await new Promise(done => setTimeout(done, 10)); }); };
 const stops = (host: ParentNode, selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter(e => e.getAttribute('tabindex') === '0');
 
 describe('stepTo', () => {
@@ -35,7 +37,7 @@ function Tabs({ paths, start = paths[0] }: { paths: string[]; start?: string }) 
   useRoving(ref, '.tab > button:first-child', tabStep, '[aria-current="page"]', paths.length > 0);
   return <nav ref={ref} className="tabs">{paths.map(p => <div key={p} className={'tab' + (p === active ? ' active' : '')}>
     <button aria-current={p === active ? 'page' : undefined} onClick={() => setActive(p)}>{p}</button>
-    <button className="tab-close" aria-label={`Close ${p}`}>x</button>
+    <button className="tab-close" tabIndex={-1} aria-label={`Close ${p}`}>x</button>
   </div>)}</nav>;
 }
 
@@ -44,7 +46,7 @@ describe('the tab strip is one Tab stop', () => {
     const host = await mount(<Tabs paths={['a', 'b', 'c']} start="b" />);
     const labels = [...host.querySelectorAll<HTMLElement>('.tab > button:first-child')];
     expect(labels.map(l => l.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
-    expect([...host.querySelectorAll('.tab-close')].every(c => c.getAttribute('tabindex') !== '0')).toBe(true);
+    expect([...host.querySelectorAll('.tab-close')].every(c => c.getAttribute('tabindex') === '-1')).toBe(true);
   });
   it('moves with Left, Right, Home, and End, and opens with Enter or Space (a button click)', async () => {
     Element.prototype.scrollIntoView = vi.fn();
@@ -84,10 +86,24 @@ describe('the tab strip is one Tab stop', () => {
     const host = await mount(<Tabs paths={['a', 'b']} />);
     // The stops are set when the observer reports the new rows, a moment after the render.
     const settle = () => act(async () => { await new Promise(done => setTimeout(done, 10)); });
-    await act(async () => root!.render(<Tabs paths={['a', 'b', 'c']} />)); await settle();
-    expect(stops(host, '.tab > button:first-child').length).toBe(1);
-    await act(async () => root!.render(<Tabs paths={['b', 'c']} start="a" />)); await settle();
-    expect(stops(host, '.tab > button:first-child').length).toBe(1);
+    const one = () => stops(host, '.tab > button:first-child').length === 1;
+    await act(async () => root!.render(<Tabs paths={['a', 'b', 'c']} />)); await until(one);
+    expect(one()).toBe(true);
+    await act(async () => root!.render(<Tabs paths={['b', 'c']} start="a" />)); await until(one);
+    expect(one()).toBe(true);
+  });
+});
+
+describe('focus when the focused item goes away', () => {
+  // The DOM wiring rides on a MutationObserver, which happy-dom delivers unreliably; the rule is tested on its own.
+  it('goes to the neighbor that takes its place, or the one before when the last item went', () => {
+    expect(heirOf(['a', 'b', 'c'], ['a', 'c'], 'b')).toBe('c');
+    expect(heirOf(['a', 'b', 'c'], ['a', 'b'], 'c')).toBe('b');
+    expect(heirOf(['a', 'b'], ['b'], 'a')).toBe('b');
+  });
+  it('has nowhere to go when the list is empty, and tolerates an item it never saw', () => {
+    expect(heirOf(['a'], [], 'a')).toBeUndefined();
+    expect(heirOf(['a', 'b'], ['a', 'b'], 'zz')).toBe('a');
   });
 });
 

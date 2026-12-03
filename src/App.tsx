@@ -63,7 +63,7 @@ import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS, commandFor, glyphs, hint } from './shortcuts';
-import { menuState, why as whyOff, type Facts } from './availability';
+import { menuState, surfaceBlocks, why as whyOff, type Facts, type Surface } from './availability';
 import ShortcutsDialog from './ShortcutsDialog';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
@@ -878,6 +878,7 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
+  const surface: Surface = { dialog: !!(prompt || quick || tool || sessionDialog || serverDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
   const actionRef = useRef((action: string) => {});
   actionRef.current = (action) => {
     if (action === "quit") { void quit(); return; }
@@ -893,7 +894,8 @@ export default function App() {
       } else if (!prompt && !quick && !tool && !sessionDialog && !reviewOpen) history.current?.(action);
       return;
     }
-    if (prompt || quick || tool || sessionDialog || locked || !initialized) return;
+    // One check for a key and a menu item: no dialog, no lock, and no request panel for what it does not serve.
+    if (surfaceBlocks(action, surface)) return;
     // The menu greys these out, but a key or a late event can still arrive.
     if (whyOff(action, facts)) return;
     if (action === "new") void newFile();
@@ -912,7 +914,8 @@ export default function App() {
     if (action === "server") setServerDialog(true);
     if (action === "notes") { dismissFeedback(); setReviewOpen(value => !value); }
     if (action === "request") resumeFeedback();
-    if (action === "inspect") { setFeedbackOpen(false); setReviewOpen(false); setInspect(value => !value); }
+    // The toolbar button also puts the panels away; the key and the menu only toggle, so a request being typed stays.
+    if (action === "inspect") setInspect(value => !value);
     if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
     if (action === "sidebar") toggleSidebar();
     if (action === "mode-read") showRead();
@@ -1063,8 +1066,7 @@ export default function App() {
         if (find.open && findable) { e.preventDefault(); closeFind(); return; }
       }
       // Every other key is a row of the shortcut table; the menu item runs the same action.
-      if (!command || prompt || quick || tool || sessionDialog || serverDialog || locked || !initialized) return;
-      if ((feedbackOpen || reviewOpen) && !command.composing) return;
+      if (!command || surfaceBlocks(command.id, surface)) return;
       // A key that does not apply here is left to the editor (Find in Source, ⌘G in a preview).
       if (command.soft && whyOff(command.id, facts)) return;
       e.preventDefault();
@@ -1319,6 +1321,10 @@ export default function App() {
                   <button
                     title={d.path}
                     aria-current={d.path === active ? "page" : undefined}
+                    // The tab strip is one Tab stop; the close button is reached with Delete or Backspace here.
+                    onKeyDown={(e) => {
+                      if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void close(d); }
+                    }}
                     onClick={() => {
                       setActive(d.path);
                       setServerUrl('');
@@ -1331,6 +1337,7 @@ export default function App() {
                   </button>
                   <button
                     className="tab-close"
+                    tabIndex={-1}
                     title={`Close ${name(d.path)}`}
                     aria-label={`Close ${name(d.path)}`}
                     onClick={() => void close(d)}

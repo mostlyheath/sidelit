@@ -260,17 +260,21 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             assert 'Real MDX 4' in report['text'] and report['ipc'] == 'undefined', report
             # Writing the file also reaches the folder watcher, which rightly refreshes the frame; let it settle.
             time.sleep(1.5)
+            # The same element, not just the same URL, proves the frame was not replaced.
             original_frame = js('return document.querySelector("iframe").src')
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
-            assert js('return document.querySelector("iframe").src') == original_frame, 'appearance must not remount MDX'
-            time.sleep(.2)
+            js('window.__mdxFrame = document.querySelector("iframe")')
+
+            def appearance(theme):
+                js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:arguments[0]})', 'theme-' + theme)
+                wait(lambda: js('return document.documentElement.dataset.theme') == theme, f'{theme} applied')
+                assert js('return document.querySelector("iframe") === window.__mdxFrame'), 'appearance must not remount MDX'
+                time.sleep(.2)
+
+            appearance('light')
             capture('companion-mdx-light.png')
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-stillwater"})')
-            assert js('return document.querySelector("iframe").src') == original_frame, 'appearance must not remount MDX'
-            time.sleep(.2)
+            appearance('stillwater')
             capture('companion-mdx-stillwater.png')
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
-            time.sleep(.2)
+            appearance('dark')
             capture('companion-mdx.png')
             mdx.write_text(mdx.read_text().replace('if(el)setTimeout', 'if(el){' + PROBE + '}if(el)setTimeout') + '\n<div style={{height:2000}} />\n\n<section id="passage-12"><h2>Keep reading here</h2><p>This position survives an MDX recompile.</p></section>\n\n<div style={{height:1000}} />\n')
             wait(lambda: (m if (m := metrics()) and m['url'] != original_frame and m['text'] == 'Real MDX 4' else None), 'long MDX fixture')

@@ -1,6 +1,20 @@
 // Why an action does not apply right now, from one place: the toolbar buttons, the Actions menu, and the
 // native menu's disabled items all ask here, so they agree. An action that applies has no reason.
 import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
+import { BY_ID } from "./shortcuts";
+
+// What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
+export interface Surface {
+  dialog: boolean;
+  panel: boolean;
+  busy: boolean;
+}
+
+/** True when an action must wait: the same answer for its key and its native menu item. */
+export function surfaceBlocks(id: string, s: Surface): boolean {
+  if (s.dialog || s.busy) return true;
+  return s.panel && !BY_ID.get(id)?.composing;
+}
 
 export interface Facts {
   doc: boolean;
@@ -28,9 +42,11 @@ export function editReason(f: Pick<Facts, "format" | "reason">): string | undefi
 export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
   switch (id) {
+    // A draft stays saveable, and the key that switches Read and Source stays as it was, behind a server preview.
     case "save":
-    case "mode-source":
     case "mode-toggle":
+      return f.doc ? undefined : OPEN_FIRST;
+    case "mode-source":
       return document;
     case "save-as":
     case "close":

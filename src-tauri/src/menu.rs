@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Mutex};
 use tauri::{
     menu::{
         CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, SubmenuBuilder,
+        HELP_SUBMENU_ID,
     },
     AppHandle, Emitter, Manager, State, Wry,
 };
@@ -278,13 +279,15 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     for top in MENUS {
         let children = build(app, top.entries, &mut handles)?;
         let refs: Vec<&dyn IsMenuItem<Wry>> = children.iter().map(|c| c.as_ref()).collect();
-        let submenu = SubmenuBuilder::new(app, top.title).build()?;
+        // Tauri registers the submenu with this id as macOS's Help menu once the menu is installed app-wide.
+        // Doing it here, before the menu is the app's main menu, finds nothing to register.
+        let submenu = if top.title == "Help" {
+            SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, top.title).build()?
+        } else {
+            SubmenuBuilder::new(app, top.title).build()?
+        };
         for item in refs {
             submenu.append(item)?;
-        }
-        #[cfg(target_os = "macos")]
-        if top.title == "Help" {
-            submenu.set_as_help_menu_for_nsapp()?;
         }
         tops.push(submenu);
     }
@@ -306,8 +309,23 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Refuse a state that names an item the menu does not have, or more entries than it has items.
+pub fn validate(state: &MenuState) -> Result<(), String> {
+    let known: Vec<&str> = specs().iter().map(|s| s.id).collect();
+    if state.checked.len() > known.len() || state.disabled.len() > known.len() {
+        return Err("The menu state names more items than the menu has.".into());
+    }
+    for id in state.checked.iter().chain(&state.disabled) {
+        if !known.contains(&id.as_str()) {
+            return Err("The menu state names an item the menu does not have.".into());
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn set_menu_state(menus: State<Menus>, state: MenuState) -> Result<(), String> {
+    validate(&state)?;
     menus.apply(&state).map_err(|e| e.to_string())?;
     *menus.last.lock().map_err(|e| e.to_string())? = state;
     Ok(())
@@ -368,6 +386,20 @@ mod tests {
         assert!(!by("find").enabled && !by("compare").enabled);
         assert!(by("undo").enabled && by("quit").enabled);
         assert_eq!(plan.len(), specs().len());
+    }
+
+    #[test]
+    fn a_state_that_names_an_unknown_item_is_refused_and_not_kept() {
+        let bad = |checked: &[&str], disabled: &[&str]| MenuState {
+            checked: checked.iter().map(|s| s.to_string()).collect(),
+            disabled: disabled.iter().map(|s| s.to_string()).collect(),
+        };
+        assert!(validate(&bad(&[], &["typo"])).is_err());
+        assert!(validate(&bad(&["nope"], &[])).is_err());
+        let many = vec!["find"; specs().len() + 1];
+        assert!(validate(&bad(&[], &many)).is_err());
+        assert!(validate(&bad(&["sidebar", "theme-dark"], &["find", "compare"])).is_ok());
+        assert!(validate(&MenuState::default()).is_ok());
     }
 
     #[test]

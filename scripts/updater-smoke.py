@@ -135,11 +135,14 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
             if version:
                 artifact = {'url': url + '/Sidelit.app.tar.gz', 'signature': signature}
                 (web / 'latest.json').write_text(json.dumps({'version': version, 'platforms': {'darwin-aarch64': artifact, 'darwin-x86_64': artifact}}))
-            wait(lambda: not js('return [...document.querySelectorAll("button")].find(b=>b.textContent==="Check for Updates…")?.disabled'), 'check ready')
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"updates"})')
             expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Sidelit could not check for updates'
+            # The menu ignores the event while the startup check is still running, and the page shows nothing
+            # to wait on, so ask again until the result appears instead of trusting the first event.
+            def ask():
+                js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"updates"})')
+                return expected in text()
             try:
-                wait(lambda: expected in text(), 'update result')
+                wait(lambda: ask() or time.sleep(1.0), 'update result')
             except AssertionError as error:
                 raise AssertionError(f'{error}: {text()}') from error
 

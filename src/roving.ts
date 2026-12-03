@@ -15,6 +15,12 @@ export function stepTo(key: string, at: number, count: number, axis: "x" | "y"):
   return undefined;
 }
 
+/** Where focus goes when the focused item has left the list: the item that took its place, else the one before. */
+export function heirOf<T>(before: T[], after: T[], gone: T): T | undefined {
+  if (!after.length) return undefined;
+  return after[Math.min(Math.max(before.indexOf(gone), 0), after.length - 1)];
+}
+
 type Step = (key: string, items: HTMLElement[], at: number) => HTMLElement | undefined;
 
 /** The file tree: Up and Down through the visible rows, Right opens a folder or goes into it, Left closes it or goes to its parent. */
@@ -53,16 +59,33 @@ export function useRoving(
     const root = ref.current;
     if (!root) return;
     let remembered: HTMLElement | undefined;
+    // Focus is on an item here, and the items as they were, so a vanished one can hand focus to its neighbor.
+    let held = false;
+    let before: HTMLElement[] = [];
     const items = () => [...root.querySelectorAll<HTMLElement>(selector)];
     const apply = () => {
       const all = items();
+      let heir: HTMLElement | undefined;
+      if (held && remembered && !all.includes(remembered) && all.length && !all.includes(document.activeElement as HTMLElement)) {
+        heir = heirOf(before, all, remembered);
+        remembered = heir;
+      }
+      before = all;
       const stop = all.find((item) => item === document.activeElement) ?? (remembered && all.includes(remembered) ? remembered : undefined)
         ?? all.find((item) => item.matches(selected)) ?? all[0];
       for (const item of all) { const want = item === stop ? "0" : "-1"; if (item.getAttribute("tabindex") !== want) item.setAttribute("tabindex", want); }
+      heir?.focus();
     };
     const onFocus = (event: FocusEvent) => {
       const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(selector);
-      if (target && root.contains(target)) { remembered = target; apply(); }
+      if (target && root.contains(target)) { remembered = target; held = true; apply(); }
+    };
+    // A real blur ends it; a node removed under focus is still the one we are waiting to replace.
+    // Some engines blur before the node leaves, so look again once the removal is done: a node that is gone
+    // hands focus on, one that is still here was left on purpose.
+    const onBlur = (event: FocusEvent) => {
+      const gone = event.target as HTMLElement | null;
+      queueMicrotask(() => { if (gone && items().includes(gone)) held = false; else apply(); });
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -77,9 +100,10 @@ export function useRoving(
     };
     apply();
     root.addEventListener("focusin", onFocus);
+    root.addEventListener("focusout", onBlur);
     root.addEventListener("keydown", onKey);
     const observer = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(apply);
     observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "class"] });
-    return () => { root.removeEventListener("focusin", onFocus); root.removeEventListener("keydown", onKey); observer?.disconnect(); };
+    return () => { root.removeEventListener("focusin", onFocus); root.removeEventListener("focusout", onBlur); root.removeEventListener("keydown", onKey); observer?.disconnect(); };
   }, [ref, selector, step, selected, present]);
 }

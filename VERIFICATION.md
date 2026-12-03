@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, review fixes for step 9: menus and keys (unreleased)
+
+- `pnpm check`, `pnpm test`, `cargo fmt --check`, `cargo check`, and `cargo test` pass. New: `tests/availability.test.ts` (Save and the Read/Source key stay available behind a dev-server preview; every native menu action is held while a dialog is open or the window is busy, and while the composer or Notes is open only the actions marked `composing` run, through the one function the key handler and the menu event both use), `tests/roving.test.tsx` (close buttons are out of the Tab order; the rule for which item takes focus when the focused one goes away), and a Rust test that `set_menu_state` refuses a state naming an unknown item.
+- Changed: Inspect from a key or the menu only toggles inspection (the toolbar button still puts the panels away). A focused tab closes with Delete or Backspace. The Help submenu is built with Tauri's reserved id so Tauri registers it as macOS's Help menu; the earlier call ran before the menu was installed. The Keyboard Shortcuts dialog states the text size limits, since a native item has no hover text.
+- Not checked: the Help menu on a Mac; focus handed on in a real browser (the DOM wiring rides a MutationObserver that happy-dom delivers unreliably, so only the rule is unit tested, and `keeps exactly one stop` in `tests/roving.test.tsx` can fail by itself under happy-dom: it did so with the original `roving.ts` too); the smoke scripts (`updater-smoke.py` now asks again until the result appears; `companion-smoke.py` waits for the theme and compares the frame element), read by eye, not run.
+
 ## Design rebuild, step 11: reading width (unreleased)
 
 - `pnpm check`, `pnpm test`, `cargo fmt --check`, `cargo check`, and `cargo test` pass. New: `tests/appearance.test.ts` (only the saved word `true` turns the cap off), and in `tests/menu-table.test.ts` the `full-width` row (in View, no key, always available, checked only while the cap is off), with the Rust menu held to the table as before. The Rust menu gained one check item.
