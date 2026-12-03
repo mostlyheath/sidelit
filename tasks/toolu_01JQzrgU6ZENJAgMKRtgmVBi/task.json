@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01JQzrgU6ZENJAgMKRtgmVBi",
+  "agent_id": "ab58ad080e2d31428",
+  "subagent_type": "general-purpose",
+  "task_description": "Inventory Plait work views",
+  "token_usage": {
+    "input_tokens": 80,
+    "cache_creation_tokens": 186121,
+    "cache_read_tokens": 3907681,
+    "output_tokens": 23556,
+    "api_call_count": 38
+  },
+  "started_at": "2026-12-03T17:34:40.019546387Z",
+  "completed_at": "2026-12-03T17:37:49.23216265Z"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Y8NJxiN3KWdRWbXydBVBwn",
+  "agent_id": "a0e40d4bab1818441",
+  "subagent_type": "general-purpose",
+  "task_description": "Inventory Sidelit UI",
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 191450,
+    "cache_read_tokens": 2957443,
+    "output_tokens": 38434,
+    "api_call_count": 25
+  },
+  "started_at": "2026-12-03T17:34:40.000468896Z",
+  "completed_at": "2026-12-03T17:39:08.786385511Z"
+}

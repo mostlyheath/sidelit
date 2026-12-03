@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_012CvtKJKcLk5myJ6uMnFJuA",
+  "agent_id": "afd1f50dafd344f48",
+  "subagent_type": "general-purpose",
+  "task_description": "Inventory Plait settings and setup",
+  "token_usage": {
+    "input_tokens": 88,
+    "cache_creation_tokens": 162595,
+    "cache_read_tokens": 4131930,
+    "output_tokens": 37102,
+    "api_call_count": 43
+  },
+  "started_at": "2026-12-03T17:34:40.019722807Z",
+  "completed_at": "2026-12-03T17:39:09.306751627Z"
+}

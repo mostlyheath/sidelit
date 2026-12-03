@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019uDPBzhaNBBjMN2RTaMmZE",
+  "agent_id": "adad07877c63985be",
+  "subagent_type": "Explore",
+  "task_description": "Collect Sidelit's stated limits",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 142353,
+    "cache_read_tokens": 1117684,
+    "output_tokens": 9192,
+    "api_call_count": 13
+  },
+  "started_at": "2026-12-03T14:26:43.599232666Z",
+  "completed_at": "2026-12-03T14:27:57.991171938Z"
+}

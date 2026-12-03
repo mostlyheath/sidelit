@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01NZTspxf2REnBUHyLzArM95",
+  "agent_id": "afead5dad56c15efe",
+  "subagent_type": "claude-code-guide",
+  "task_description": "Check Claude Code delivery routes",
+  "token_usage": {
+    "input_tokens": 12,
+    "cache_creation_tokens": 83260,
+    "cache_read_tokens": 267545,
+    "output_tokens": 8243,
+    "api_call_count": 6
+  },
+  "started_at": "2026-12-03T14:33:21.697365636Z",
+  "completed_at": "2026-12-03T14:34:41.614453136Z"
+}

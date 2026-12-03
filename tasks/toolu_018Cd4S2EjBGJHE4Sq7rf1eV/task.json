@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018Cd4S2EjBGJHE4Sq7rf1eV",
+  "agent_id": "a6a4ef620d2fc69c9",
+  "subagent_type": "general-purpose",
+  "task_description": "Build taste review page",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 101741,
+    "cache_read_tokens": 1002192,
+    "output_tokens": 32765,
+    "api_call_count": 14
+  },
+  "started_at": "2026-12-03T17:34:40.028550981Z",
+  "completed_at": "2026-12-03T17:39:09.462234198Z"
+}

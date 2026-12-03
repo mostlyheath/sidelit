@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CQ5vxt4Kr8mvELAKEXuzMR",
+  "agent_id": "a4776e0f0861fba57",
+  "subagent_type": "Explore",
+  "task_description": "Inventory Sidelit's external contracts",
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 93002,
+    "cache_read_tokens": 947053,
+    "output_tokens": 11382,
+    "api_call_count": 16
+  },
+  "started_at": "2026-12-03T14:26:43.629800622Z",
+  "completed_at": "2026-12-03T14:28:25.93723335Z"
+}

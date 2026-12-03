@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_018H2TpEevZmNnuYvzqX64v9",
+  "agent_id": "ab97decfc93407de8",
+  "subagent_type": "general-purpose",
+  "task_description": "Create Linear issues from plan",
+  "files": [
+    "tests/history-target.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 225424,
+    "cache_read_tokens": 2745973,
+    "output_tokens": 49039,
+    "api_call_count": 24
+  },
+  "started_at": "2026-12-03T18:08:46.685469619Z",
+  "completed_at": "2026-12-03T18:16:09.750084728Z"
+}

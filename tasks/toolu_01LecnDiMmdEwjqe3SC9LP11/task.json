@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01LecnDiMmdEwjqe3SC9LP11",
+  "agent_id": "a99f6e4214bb63fdf",
+  "subagent_type": "general-purpose",
+  "task_description": "Build the 1.0 review page",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 125885,
+    "cache_read_tokens": 1592221,
+    "output_tokens": 25623,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-03T14:33:05.981838681Z",
+  "completed_at": "2026-12-03T14:36:37.510763833Z"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01MC5HZY2bzkgWgRN7TQ6J96",
+  "agent_id": "a71118c982c49f62a",
+  "subagent_type": "Explore",
+  "task_description": "Assess Sidelit's code health",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 46445,
+    "cache_read_tokens": 222867,
+    "output_tokens": 6806,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-03T14:26:43.640777829Z",
+  "completed_at": "2026-12-03T14:27:33.731898778Z"
+}
