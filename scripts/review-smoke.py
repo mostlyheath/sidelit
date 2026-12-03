@@ -147,7 +147,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
 
         notes()
         if js('return document.querySelectorAll(".review-list li").length'):
-            click('Delete all saved notes', '.review-panel'); click('Remove', 'dialog[open]')
+            click('More', '.review-panel'); click('Delete all', '.review-panel'); click('Remove', 'dialog[open]')
             wait(lambda: js('return !document.querySelectorAll(".review-list li").length'), 'old test notes cleared')
         click('Hide', '.review-panel')
         collect('Explain', 'Explain this passage without editing files.')
@@ -171,7 +171,6 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
-        assert js('return document.querySelector("select[aria-label=\\"Pi session for notes\\"]").value') == ''
         wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Pi session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
         js('const s=document.querySelector("select[aria-label=\\"Pi session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('const s=document.querySelector("select[aria-label=Theme]");s.value="dark";s.dispatchEvent(new Event("change",{bubbles:true}))')
@@ -280,7 +279,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         session = request('/session', {'capabilities': {}})['sessionId']
         notes(); wait(lambda: js('return document.querySelectorAll(".review-list li").length') == 1, 'saved note retained after discard')
         assert js('return document.querySelector(".feedback-button").textContent') == 'Request'
-        click('Delete all saved notes', '.review-panel'); click('Remove', 'dialog[open]')
+        click('More', '.review-panel'); click('Delete all', '.review-panel'); click('Remove', 'dialog[open]')
         wait(lambda: not state_path.exists(), 'test notes removed')
         assert len(deliveries) == 2, 'Exit actions must never send feedback'
         assert all(path.read_bytes() == data and path.stat().st_mtime_ns == stamp for path, (data, stamp) in originals.items())

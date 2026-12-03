@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 13: Notes (unreleased)
+
+- `pnpm check` and `pnpm test` pass (335 tests). `tests/review-panel.test.tsx` now holds: the project named once above its notes and not in a row; `Copy`, `Export`, and `Delete all` under `More` and nowhere else in the panel, with `Delete all` destructive and still confirmed; the only connected session preselected and a send possible without choosing it; two connected sessions left unchosen and a choice remembered under the composer's key. Two existing tests changed because they encoded the old behavior: one expected Send to stay off until a session was chosen, and two clicked `Delete all saved notes` and `Copy selected as prompt` directly. Unsent-note and exit protection (invariants 11 and 15) were not touched; the closing and review store tests pass unchanged. No Rust changed.
+- Looked at in headless Chromium: Notes with two and three notes in Stillwater Deep at 1180 by 790, with the `More` menu open (`10-notes`, `37-notes-more`). The composer and Notes now share `chooseTarget`, `targetKey`, and the remembered-choice helpers in `src/agent-targets.ts`.
+- Also looked at: Notes at 720 by 480 in Stillwater Light. One note row shows above the foot there, and the list scrolls; the help line and the foot take most of the height (the standing help line is step 14's). Left to a Mac: anything in packaged WKWebView; Stillwater Deep at 720 by 480. `scripts/review-smoke.py` opens `More` before `Delete all` and no longer expects the session selector to start empty; it was not run. `.github/workflows/release.yml` names `Notes → More → Export` in the release text.
+
 ## Design rebuild, step 12: tabs (unreleased)
 
 - `pnpm check` and `pnpm test` pass (332 tests). New: `tests/tab-strip.test.tsx` renders a strip and holds `scrollIntoView({ block: 'nearest', inline: 'nearest' })` to a call on the active tab each time it changes (opening, switching, the active tab moving after a close), no call when nothing changed, and the stylesheet to a fade on each clipped edge. happy-dom does not lay out, so scrolling itself is not tested there. No document code changed, so tabs still cannot change a document.

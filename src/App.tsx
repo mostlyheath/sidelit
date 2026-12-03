@@ -57,7 +57,7 @@ import { Requests, dropsWhenHidden, mostUrgent, requestKind, selectRequest } fro
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
 import DevServerDialog from "./DevServerDialog";
-import { chooseTarget } from './agent-targets';
+import { chooseTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 import { useTabStrip } from './tab-strip';
 import { forgetPreviewPosition } from './preview-position';
 import lightIcon from "../scripts/icon.svg";
@@ -492,8 +492,7 @@ export default function App() {
     void api.agentTargets(feedback.projectRoot).then((list) => {
       if (!valid) return;
       setTargets(list);
-      const remembered = localStorage.getItem("sidelit.target:" + (feedback.projectRoot || feedback.document.url || 'default')) ?? "";
-      setTargetId(chooseTarget(list, remembered));
+      setTargetId(chooseTarget(list, rememberedTarget(targetKey(feedback.projectRoot, feedback.document.url))));
     }).catch(error => { if (valid) setTargetError(String(error)); }).finally(() => { if (valid) setTargetsLoading(false); });
     return () => { valid = false; };
   }, [feedback?.id, targetRefresh]);
@@ -1610,7 +1609,7 @@ export default function App() {
         loading={targetsLoading}
         targetError={targetError}
         onRefreshTargets={() => setTargetRefresh(value => value + 1)}
-        onTarget={id => { setTargetId(id); localStorage.setItem('sidelit.target:' + (feedback.projectRoot || feedback.document.url || 'default'), id); }}
+        onTarget={id => { setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
         requests={requests}
         onClose={dismissFeedback}
       />}

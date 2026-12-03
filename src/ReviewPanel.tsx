@@ -4,6 +4,8 @@ import { selectionSummary, INTENT_LABEL, type FeedbackMessage } from './inspecti
 import { batchMessage, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
+import Menu from './Menu';
+import { chooseTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 
 export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport }: {
   store: ReviewNotes; open: boolean; onClose: () => void;
@@ -30,12 +32,18 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     try { return { message: batchMessage(chosen, crypto.randomUUID()), error: '' }; }
     catch (error) { return { message: undefined, error: chosen.length ? String(error) : '' }; }
   }, [chosen, attempt]);
+  // Notes sit under the project they belong to, so each row need not repeat it.
+  const groups = useMemo(() => {
+    const map = new Map<string, FeedbackMessage[]>();
+    for (const note of record.notes) map.set(note.projectRoot ?? '', [...(map.get(note.projectRoot ?? '') ?? []), note]);
+    return [...map];
+  }, [record.notes]);
   const staleKey = chosen.map(note => note.id + ':' + isStale(note)).join(',');
   const stale = chosen.some(isStale);
-  const project = chosen[0]?.projectRoot;
+  // The chosen notes' project, or the only one there is, so a session can be preselected before anything is ticked.
+  const project = chosen[0]?.projectRoot ?? (groups.length === 1 && groups[0][0] ? groups[0][0] : undefined);
   const target = targets.find(t => t.id === (attempt?.target ?? targetId));
   useEffect(() => { setAcknowledged(false); }, [staleKey]);
-  useEffect(() => { setTargetId(''); }, [project]);
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement;
@@ -45,8 +53,8 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    setLoading(true); setTargetError(''); setTargets([]);
-    void api.agentTargets(project).then(list => { if (alive) setTargets(list); })
+    setLoading(true); setTargetError(''); setTargets([]); setTargetId('');
+    void api.agentTargets(project).then(list => { if (!alive) return; setTargets(list); setTargetId(chooseTarget(list, rememberedTarget(targetKey(project)))); })
       .catch(error => { if (alive) setTargetError(String(error)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -93,29 +101,34 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       <p className="review-help">Saved on this computer until removed. Private OS permissions, not encryption. Nothing sends automatically.</p>
       {!ready && !error && <p role="status">Loading saved notes…</p>}
       {ready && !record.notes.length && <p>Select text or inspect an element, then choose <strong>Save as note</strong> in the request. You can also add a note for the whole document.</p>}
-      <ol className="review-list">
-        {record.notes.map((note, i) => {
-          const status = !store.locked(note.id) ? 'Unsent' : !attempt?.ack ? 'Delivery unconfirmed' : attempt.ack.status === 'received' ? 'Received' : attempt.ack.status === 'settled' ? 'Pi finished' : 'Accepted';
-          return <li key={note.id}>
-          <label className="review-note-choice"><input type="checkbox" aria-label={`Select note ${i + 1}`} checked={chosen.some(item => item.id === note.id)} disabled={busy || !!attempt} onChange={e => setSelected(ids => e.target.checked ? [...ids, note.id] : ids.filter(id => id !== note.id))} />
-            <span><strong>{i + 1}. {INTENT_LABEL[note.intent ?? 'edit']} · {note.document.path?.split('/').pop() ?? note.document.url}<span className="review-location"> · {status}</span></strong><span>{selectionSummary(note.selection)}</span></span>
-          </label>
-          <p className="review-instruction">{note.instruction || (note.intent === 'edit' ? 'Needs a change instruction' : 'No additional instruction')}</p>
-          <p className="review-location">{note.projectRoot ?? note.document.url}</p>
-          {(isStale(note) || note.document.unsaved || note.document.url) && <p className="feedback-notice">{isStale(note) ? 'Captured version needs review. ' : ''}{note.document.unsaved ? 'Captured from an unsaved draft. ' : ''}{note.document.url ? 'Live-page content may have changed.' : ''}</p>}
-          <div className="review-note-actions">
-            <button disabled={busy || store.locked(note.id)} title={store.locked(note.id) ? 'Locked while its delivery is recorded' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => onEdit(note)}>Edit note</button>
-            <button onClick={() => onReveal(note)}>{note.selection.type === 'document' ? 'Show document' : 'Reveal selection'}</button>
-            <button className="destructive" disabled={busy || store.locked(note.id)} title={store.locked(note.id) ? 'Locked while its delivery is recorded' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.remove(note.id).catch(() => {})}>Remove</button>
-          </div>
-        </li>; })}
-      </ol>
+      {(() => { let n = 0; return groups.map(([root, notes]) => <div key={root} role="group" aria-label={root ? `Notes for ${root}` : 'Notes for live pages'}>
+        {root && <p className="review-project" title={root}><strong>{root.split('/').filter(Boolean).pop() ?? root}</strong><span>{root}</span></p>}
+        <ol className="review-list">
+          {notes.map(note => {
+            const i = n++;
+            const status = !store.locked(note.id) ? 'Unsent' : !attempt?.ack ? 'Delivery unconfirmed' : attempt.ack.status === 'received' ? 'Received' : attempt.ack.status === 'settled' ? 'Pi finished' : 'Accepted';
+            return <li key={note.id}>
+              <label className="review-note-choice"><input type="checkbox" aria-label={`Select note ${i + 1}`} checked={chosen.some(item => item.id === note.id)} disabled={busy || !!attempt} onChange={e => setSelected(ids => e.target.checked ? [...ids, note.id] : ids.filter(id => id !== note.id))} />
+                <span><strong>{i + 1}. {INTENT_LABEL[note.intent ?? 'edit']} · {note.document.path?.split('/').pop() ?? note.document.url}<span className="review-location"> · {status}</span></strong><span>{selectionSummary(note.selection)}</span></span>
+              </label>
+              <p className="review-instruction">{note.instruction || (note.intent === 'edit' ? 'Needs a change instruction' : 'No additional instruction')}</p>
+              {!root && note.document.url && <p className="review-location">{note.document.url}</p>}
+              {(isStale(note) || note.document.unsaved || note.document.url) && <p className="feedback-notice">{isStale(note) ? 'Captured version needs review. ' : ''}{note.document.unsaved ? 'Captured from an unsaved draft. ' : ''}{note.document.url ? 'Live-page content may have changed.' : ''}</p>}
+              <div className="review-note-actions">
+                <button disabled={busy || store.locked(note.id)} title={store.locked(note.id) ? 'Locked while its delivery is recorded' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => onEdit(note)}>Edit note</button>
+                <button onClick={() => onReveal(note)}>{note.selection.type === 'document' ? 'Show document' : 'Reveal selection'}</button>
+                <button className="destructive" disabled={busy || store.locked(note.id)} title={store.locked(note.id) ? 'Locked while its delivery is recorded' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.remove(note.id).catch(() => {})}>Remove</button>
+              </div>
+            </li>;
+          })}
+        </ol>
+      </div>); })()}
       {prepared.error && <p className="feedback-notice" role="status">{prepared.error}</p>}
       {prepared.message && <details className="review-payload"><summary>Exact payload · {prepared.message.notes.length} notes</summary><pre>{JSON.stringify(prepared.message, null, 2)}</pre></details>}
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => setTargetId(e.target.value)}>
+      <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select className="field" aria-label="Pi session for notes" value={attempt?.target ?? targetId} disabled={busy || loading || !!attempt} title={attempt ? 'The target is fixed once delivery starts' : loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {attempt && !target && <option value={attempt.target}>{attempt.target} · disconnected</option>}
         {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{target.label} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
@@ -123,6 +136,11 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       <div className="feedback-footer">
         {attempt ? <button className="destructive" disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void clearAttempt().catch(() => {})}>Remove attempted notes</button> : <span>{chosen.length} selected</span>}
         <span className="toolbar-space" />
+        <Menu items={[
+          { label: 'Copy', onSelect: () => void copyPrompt(), why: prepared.message ? undefined : 'Select at least one note first', title: 'Copy the selected notes as one prompt for Claude Code, Codex, or another agent' },
+          ...(onExport ? [{ label: 'Export', onSelect: () => onExport(chosen.length ? chosen : record.notes), why: !ready ? 'Notes are still loading' : !record.notes.length ? 'There are no notes to export' : undefined, title: chosen.length ? 'Save a Markdown copy of the selected notes as a new file' : 'Save a Markdown copy of all notes as a new file' }] : []),
+          { label: 'Delete all', destructive: true, onSelect: () => void clear().catch(() => {}), why: busy ? 'Wait for the current step to finish' : ready && !record.notes.length ? 'There are no notes to delete' : undefined, title: 'Delete every saved note and its delivery record, after confirming' },
+        ]} />
         <button className="primary" disabled={!ready || busy || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged)} title={sendBlocked} onClick={send}>{busy ? 'Working…' : attempt?.ack ? 'Sent' : attempt ? 'Retry batch' : 'Send selected to Pi'}</button>
       </div>
       {attempt && <div className="feedback-status" role="status">{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? 'Pi finished its turn, which does not mean every note succeeded. Answers are in Pi.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'} Answers appear in Pi.
@@ -132,12 +150,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       </div>}
       {(error || targetError) && <p className="feedback-status error" role="alert">{error || targetError}</p>}
       {!loading && ready && !targets.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps. Batch delivery needs the updated Sidelit Pi extension.</p>}
-      <div className="review-extra-actions">
-        <button disabled={!prepared.message} onClick={() => void copyPrompt()} title={prepared.message ? 'Copy the selected notes as one prompt for Claude Code, Codex, or another agent' : 'Select at least one note first'}>Copy selected as prompt</button>
-        {onExport && <button disabled={!ready || !record.notes.length} onClick={() => onExport(chosen.length ? chosen : record.notes)} title={!ready ? 'Notes are still loading' : !record.notes.length ? 'There are no notes to export' : 'Save a Markdown copy of these notes as a new file'}>{chosen.length ? 'Export selected…' : 'Export all…'}</button>}
-      </div>
       {copied && <p className="feedback-status" role="status">{copied}</p>}
-      {(!ready || record.notes.length > 0) && <button className="review-clear destructive" disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void clear().catch(() => {})}>Delete all saved notes</button>}
     </div>
   </section>;
 }
