@@ -19,7 +19,7 @@ describe('theme contrast', () => {
   for (const theme of THEMES) {
     const colors = themeRoles(theme);
     it(`keeps ${theme} shell and editor text readable`, () => {
-      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
+      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['muted', 'hover'], ['muted', 'active'], ['muted', 'raised'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
       for (const key of Object.keys(colors).filter(key => key.startsWith('syntax-'))) {
         pairs.push([key, 'paper'], [key, 'chrome']);
       }

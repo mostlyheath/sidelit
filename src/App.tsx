@@ -36,6 +36,7 @@ import {
   THEME_NAMES,
 } from "./appearance";
 import { Documents, dirty, type Document } from "./documents";
+import { saveState } from "./save-state";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
 import Dialog from "./Dialog";
@@ -999,8 +1000,7 @@ export default function App() {
   };
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
-  const savable = !!doc && dirty(doc);
-  const savePrimary = !!doc && (comparison?.kind === "conflict" || (savable && !doc.pending));
+  const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
   return (
     <div className="app" inert={locked || !initialized}>
       <header className="toolbar">
@@ -1057,8 +1057,8 @@ export default function App() {
               <button disabled={!doc} title={doc ? undefined : "Open a document first"} onClick={() => void copy(false)}>Save As… <kbd>⇧⌘S</kbd></button>
               <button onClick={() => setQuick("names")}>Quick Open… <kbd>⌘P</kbd></button>
               <button onClick={() => setQuick("contents")}>Search in Files…</button>
-              <button disabled={!doc || !!serverUrl} title={!doc || serverUrl ? "Open a document first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</button>
-              <button disabled={!doc || !!serverUrl} title={!doc || serverUrl ? "Open a document first" : undefined} onClick={() => setTool("links")}>Check Links…</button>
+              <button disabled={!doc || !!serverUrl} title={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("compare")}>Compare with Commit…</button>
+              <button disabled={!doc || !!serverUrl} title={!doc ? "Open a document first" : serverUrl ? "Close the server preview first" : undefined} onClick={() => setTool("links")}>Check Links…</button>
               <button onClick={() => void api.choose(true).catch(report)}>Open Folder… <kbd>⇧⌘O</kbd></button>
               <button onClick={() => setSessionDialog(true)}>Session & Recovery…</button>
               <button disabled={checkingUpdate} title={checkingUpdate ? "Already checking" : undefined} onClick={() => void checkUpdates(true)}>Check for Updates…</button>
@@ -1154,12 +1154,12 @@ export default function App() {
         {serverUrl && <button className="server-close" onClick={() => setServerUrl("")}>Close server preview</button>}
         {doc && !serverUrl && (
           <button
-            className={"save-button" + (savePrimary ? " primary" : doc.pending && !comparison ? " standard" : "")}
+            className={"save-button" + (saveButton?.kind === "primary" ? " primary" : saveButton?.kind === "standard" ? " standard" : "")}
             disabled={doc.saving}
             onClick={() => void save()}
-            title={doc.saving ? "Saving. Wait for it to finish." : !savable ? "Nothing to save (⌘S)" : "⌘S"}
+            title={saveButton?.title}
           >
-            {doc.saving ? "Saving…" : comparison?.kind === "conflict" ? "Save Merged" : savable ? "Save" : "Saved"}
+            {saveButton?.label}
           </button>
         )}
       </header>

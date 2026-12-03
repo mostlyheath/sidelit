@@ -23,17 +23,23 @@ describe('control kinds', () => {
     const host = await mount(<ChangesBar changes={[]} index={0} source="disk" unmapped={false} canUndo={false} onGo={noop} onRevert={noop} onUndo={noop} onCompare={noop} onDone={noop} />);
     const primary = [...host.querySelectorAll('button.primary')];
     expect(primary.map(b => b.textContent)).toEqual(['Mark reviewed']);
-    for (const b of host.querySelectorAll<HTMLButtonElement>('button:disabled')) expect(b.title, b.textContent ?? '').not.toBe('');
+    const off = [...host.querySelectorAll<HTMLButtonElement>('button:disabled')];
+    expect(off.length, 'the controls the empty bar turns off').toBeGreaterThan(0);
+    for (const b of off) expect(b.title, b.textContent ?? '').not.toBe('');
   });
   it('uses the shared input class in Find and names why Previous and Next are off', async () => {
     const host = await mount(<FindBar query="x" count={1} index={0} focus={0} onQuery={noop} onStep={noop} onClose={noop} />);
     expect(host.querySelector('input')!.classList.contains('field')).toBe(true);
     expect(host.querySelector('button.primary')).toBeNull();
-    for (const b of host.querySelectorAll<HTMLButtonElement>('button:disabled')) expect(b.title).not.toBe('');
+    const off = [...host.querySelectorAll<HTMLButtonElement>('button:disabled')];
+    expect(off.map(b => b.textContent).length, 'Previous and Next are off for one match').toBe(2);
+    for (const b of off) expect(b.title).not.toBe('');
   });
   it('names why a walkthrough step is off', async () => {
     const host = await mount(<WalkBar walk={{ index: 0, stops: [{ path: '/a.md', note: '' }] } as any} onStep={noop} onDone={noop} />);
-    for (const b of host.querySelectorAll<HTMLButtonElement>('button:disabled')) expect(b.title).not.toBe('');
+    const off = [...host.querySelectorAll<HTMLButtonElement>('button:disabled')];
+    expect(off.length, 'both step buttons are off on a one-stop walkthrough').toBe(2);
+    for (const b of off) expect(b.title).not.toBe('');
   });
 });
 
@@ -44,6 +50,10 @@ describe('the stylesheet', () => {
     expect(shell).toMatch(/\.primary:active:not\(:disabled\) \{\s*opacity: 0\.7;/);
     expect(shell).toMatch(/button:active:not\(:disabled\) \{\s*opacity: 0\.6;/);
     expect(shell).toMatch(/\.destructive,\s*\.destructive:hover:not\(:disabled\) \{\s*color: var\(--error\);/);
+  });
+  it('draws the primary focus ring outside its fill and keeps disabled file actions faint', () => {
+    expect(shell).toMatch(/\.primary:focus-visible \{\s*outline-offset: 2px;/);
+    expect(shell).toMatch(/\.file-actions button:disabled,[^{]*\{\s*color: var\(--faint\)/);
   });
   it('has no accent fill role left and takes corners and sizes from tokens', () => {
     expect(shell).not.toMatch(/--(on-)?action(-hover)?\b/);
