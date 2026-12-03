@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
 import { MAX_FIND_MATCHES } from "./find";
-import Btn from "./Btn";
+import type { Step } from "./DocumentBar";
 
-export default function FindBar({ query, count, index, focus, onQuery, onStep, onClose }: {
+function FindField({ query, count, index, focus, onQuery, onStep, onClose }: {
   query: string; count: number; index: number; focus: number;
   onQuery: (query: string) => void; onStep: (delta: number) => void; onClose: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [focus]);
-  return <section className="changes-banner find-bar" role="search" aria-label="Find in document">
+  return <>
     <input ref={input} className="field" type="text" value={query} placeholder="Find" aria-label="Find in document" spellCheck={false}
       onChange={event => onQuery(event.target.value)}
       onKeyDown={event => {
@@ -16,8 +16,12 @@ export default function FindBar({ query, count, index, focus, onQuery, onStep, o
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
       }} />
     <span className="find-count" role="status">{query.trim() ? count ? `${Math.min(index, count - 1) + 1} of ${count}${count >= MAX_FIND_MATCHES ? "+" : ""}` : "No matches" : ""}</span>
-    <Btn why={count < 2 ? "No other match to go to" : undefined} title="Previous match (⇧⌘G)" onClick={() => onStep(-1)}>Previous</Btn>
-    <Btn why={count < 2 ? "No other match to go to" : undefined} title="Next match (⌘G)" onClick={() => onStep(1)}>Next</Btn>
-    <button title="Close (Esc)" onClick={onClose}>Close</button>
-  </section>;
+  </>;
+}
+
+/** Find, as the body and actions of the shared bar, and the steps its Previous and Next take. */
+export function findBar(props: { query: string; count: number; index: number; focus: number; onQuery: (query: string) => void; onStep: (delta: number) => void; onClose: () => void }) {
+  const only = props.count < 2 ? "No other match to go to" : undefined;
+  const step: Step = { noun: "match", keys: "⌘G", prevWhy: only, nextWhy: only, onPrev: () => props.onStep(-1), onNext: () => props.onStep(1) };
+  return { body: <FindField {...props} />, actions: <button title="Close (Esc)" onClick={props.onClose}>Close</button>, step };
 }

@@ -1,5 +1,11 @@
 # Verification
 
+## Design rebuild, step 6: one bar above the document (unreleased)
+
+- `pnpm check` and `pnpm test` pass. New: `tests/document-bar.test.tsx` holds one Previous and one Next for every kind, the switch (shown only with two kinds, and changing the selection), every action of the old strips still in the bar, the choice of kind and what a newly opened kind selects, the empty bar, and the conflict bar's word and one primary for each of Conflict, Changed on disk, and File unavailable, with the system text under Details. `tests/controls.test.tsx` now reaches the three kinds through the bar.
+- Looked at in headless Chromium (Stillwater Deep, 1180 by 790 and 720 by 480): nothing active, Changes, Find, Changes with Find (and switched), a walkthrough, a conflict, and an update notice in the status bar (`40-bar-none` to `46-bar-update`). At 720 by 480 Changes and Find fit one row; Changes with Find and a walkthrough with a note take a second row, so the text moves there when they appear.
+- Not checked: anything in packaged WKWebView; the keyboard (F8, F9, ⌘G, Enter, Escape) with the switch on the other kind; VoiceOver on the switch; the smoke scripts, which were updated by reading (`Changed on disk` replaces `The file changed on disk` in `scripts/desktop-smoke.py`).
+
 ## Design rebuild, step 13: Notes (unreleased)
 
 - `pnpm check` and `pnpm test` pass (335 tests). `tests/review-panel.test.tsx` now holds: the project named once above its notes and not in a row; `Copy`, `Export`, and `Delete all` under `More` and nowhere else in the panel, with `Delete all` destructive and still confirmed; the only connected session preselected and a send possible without choosing it; two connected sessions left unchosen and a choice remembered under the composer's key. Two existing tests changed because they encoded the old behavior: one expected Send to stay off until a session was chosen, and two clicked `Delete all saved notes` and `Copy selected as prompt` directly. Unsent-note and exit protection (invariants 11 and 15) were not touched; the closing and review store tests pass unchanged. No Rust changed.

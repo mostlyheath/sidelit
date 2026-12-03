@@ -285,7 +285,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('const el=document.querySelector(".ProseMirror p");el.focus();const r=document.createRange();r.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(r);document.execCommand("insertText",false,"Unsaved draft")')
     wait(lambda: js('return !!document.querySelector(".mark[data-state=unsaved]")'), 'dirty buffer')
     file.write_text('# Conflict from disk\n\nExternal version.\n')
-    wait(lambda: 'The file changed on disk' in body(), 'watcher conflict')
+    wait(lambda: 'Changed on disk' in body(), 'watcher conflict')
     assert 'Unsaved draft' in body()
     click('Compare')
     wait(lambda: js('return !!document.querySelector(".monaco-diff-editor")'), 'Monaco comparison')
@@ -910,7 +910,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     launch(merge)
     rich_edit('First draft.')
     merge.write_text('# Merge\n\nFirst disk.\n\nUnchanged middle.\n\nLast disk.\n')
-    wait(lambda: 'The file changed on disk' in body(), 'merge conflict')
+    wait(lambda: 'Changed on disk' in body(), 'merge conflict')
     click('Compare')
     wait(lambda: js('return document.querySelectorAll(".gutter .action-label.codicon-arrow-right").length') >= 2, 'per-change disk arrows')
     assert js('return [...document.querySelectorAll(".gutter .action-label")].every(e=>e.tabIndex===0&&e.getAttribute("role")==="button"&&!e.closest("[aria-hidden=true]"))')
@@ -1042,7 +1042,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('window.__restoreReady=false;const saved=arguments[0];import(document.querySelector("script[type=module]").src).then(m=>{window.__featureApi=Object.values(m).find(v=>v&&typeof v.restoreSession==="function");__featureApi.restoreSession=async()=>{for(const doc of saved.documents)await __featureApi.open(doc.path);return saved};__restoreReady=true})', saved)
     wait(lambda: js('return __restoreReady'), 'restore selection reply')
     click('Restore session')
-    wait(lambda: 'Checkpointed draft.' in body() and 'The file changed on disk' in body(), 'recovered draft and current disk conflict')
+    wait(lambda: 'Checkpointed draft.' in body() and 'Changed on disk' in body(), 'recovered draft and current disk conflict')
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
     # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes.
     assert js('return !!document.querySelector(".tab.active .mark[data-state=disk]")')

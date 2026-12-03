@@ -49,6 +49,7 @@
   --toolbar-height: 48px;
   --tabs-height: 40px;
   --status-height: 26px;
+  --bar-height: 40px;
   --document-font-size: 16px;
   --font-prose: "IBM Plex Sans Variable", sans-serif;
   --font-system: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -238,7 +239,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 .destructive:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--error);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .changes-banner button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -247,7 +248,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   background: var(--raised);
   border: 1px solid var(--line);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .changes-banner button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -255,7 +256,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   color: var(--text);
   background: var(--active);
 }
-:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .changes-banner button,
+:is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
   .feedback-notice button, .review-note-actions button, .request-history-detail button,
   .request-history-actions button, .empty-actions button, .sidebar-empty button, .font-controls button,
@@ -279,7 +280,8 @@ button:is(:disabled, [aria-disabled="true"]) {
 .primary:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
-.changes-banner button, .compact { min-height: var(--compact-height); padding: 2px 10px; }
+.doc-bar button, .compact { min-height: var(--compact-height); padding: 2px 10px; }
+.statusbar button { min-height: 20px; padding: 0 8px; }
 button:focus-visible,
 summary:focus-visible,
 input:focus-visible,
@@ -1124,43 +1126,14 @@ textarea {
   color: var(--muted);
   font-size: var(--text-small);
 }
-.statusbar span:first-child {
+.statusbar .status-path {
   color: var(--hint);
-  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .statusbar span {
   white-space: nowrap;
-}
-.conflict {
-  background: var(--warning);
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--text-label);
-  border-bottom: 1px solid var(--line);
-}
-.conflict > div:first-child {
-  flex: 1 1 260px;
-}
-.conflict strong {
-  font-weight: 600;
-  color: var(--strong);
-}
-.conflict p {
-  margin: 5px 0 0;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.conflict-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
 }
 .fidelity-note {
   padding: 9px 20px;
@@ -1186,7 +1159,6 @@ textarea {
   display: flex;
   color: inherit;
 }
-.changes-banner,
 .comparison-help {
   display: flex;
   gap: 10px;
@@ -1197,7 +1169,6 @@ textarea {
   font-size: var(--text-label);
   line-height: 1.5;
 }
-.changes-banner span,
 .comparison-help span {
   flex: 1;
 }
@@ -1443,16 +1414,15 @@ textarea {
   .feedback-button > .mark-slot { display: inline-flex; position: absolute; top: 3px; right: 3px; margin: 0; }
 }
 @media (max-width: 900px) {
+  .statusbar .status-path, .statusbar .status-encoding { display: none; }
   .feedback-panel { left: auto; right: 12px; bottom: 34px; width: min(420px, calc(100vw - 24px)); }
   .feedback-target { flex: 1; min-width: 0; }
   .feedback-target select { max-width: 100%; width: 100%; min-width: 0; }
   .toolbar { flex-wrap: wrap; height: auto; min-height: var(--toolbar-height); }
-  .comparison-help,
-  .changes-banner {
+  .comparison-help {
     flex-wrap: wrap;
   }
-  .comparison-help span,
-  .changes-banner span {
+  .comparison-help span {
     flex-basis: 100%;
   }
   .milkdown .ProseMirror {
@@ -1527,16 +1497,40 @@ textarea {
 .source-change-bar { background: var(--muted); width: 3px !important; margin-left: 3px; }
 .source-change-bar.active { background: var(--accent); }
 .source-change-removed { border-top: 2px solid var(--error); width: 12px !important; margin-left: 3px; }
-.changes-bar { flex-wrap: wrap; }
-.walk-bar { flex-wrap: wrap; }
-.walk-stop { flex: 1 1 240px; min-width: 0; }
+/* One bar above the document. Its height is the same empty, so a notice arriving moves no text. */
+.doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); flex-shrink: 0; box-sizing: border-box; min-height: var(--bar-height); padding: 6px 20px; background: var(--chrome); border-bottom: 1px solid var(--line); font-size: var(--text-label); line-height: 1.5; }
+.doc-bar-body { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.doc-bar-step, .doc-bar-actions, .doc-bar-switch { display: flex; align-items: center; gap: var(--space-1); }
+.doc-bar-switch { padding: 2px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line); }
+.doc-bar-switch button { min-height: 20px; padding: 0 8px; border: 0; background: none; color: var(--muted); }
+.doc-bar-switch button[aria-pressed="true"] { background: var(--selected); color: var(--strong); box-shadow: inset 0 -2px 0 var(--strong); }
+.bar-wide { display: flex; align-items: center; gap: var(--space-1); }
+.menu.bar-narrow { display: none; }
+.doc-bar-empty { color: var(--hint); }
+.doc-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bar .changes-summary { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bar .changes-summary strong { font-weight: 600; color: var(--strong); }
+.doc-bar .changes-current { color: var(--muted); }
+.walk-stop { flex: 1 1 auto; min-width: 0; }
 .walk-place { color: var(--muted); }
 .walk-place strong { font-weight: 600; color: var(--strong); }
-.walk-stop p { color: var(--text); }
-.walk-stop p { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.find-bar { flex-wrap: wrap; padding-block: 5px; }
-.find-bar .field { flex: 0 1 260px; min-width: 120px; min-height: var(--compact-height); height: var(--compact-height); padding: 2px 8px; font-size: var(--text-label); }
-.find-bar .find-count { flex: 1 1 auto; min-width: 72px; color: var(--hint); font-variant-numeric: tabular-nums; }
+.walk-stop p { margin: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bar .field { flex: 1 1 140px; max-width: 260px; min-width: 72px; min-height: var(--compact-height); height: var(--compact-height); padding: 2px 8px; font-size: var(--text-label); }
+.doc-bar .find-count { flex: 1 1 auto; min-width: 72px; color: var(--hint); font-variant-numeric: tabular-nums; }
+/* A conflict is the heaviest thing in the window. It takes the bar's place. */
+.doc-bar.conflict { background: var(--warning); padding-block: var(--space-2); }
+.conflict-text { flex-wrap: wrap; align-items: baseline; }
+.conflict-text .mark-line { font-weight: 600; color: var(--strong); white-space: nowrap; }
+.conflict-text p { flex: 1 1 260px; margin: 0; overflow-wrap: anywhere; }
+.conflict-details { flex-basis: 100%; }
+.conflict-details summary { cursor: pointer; color: var(--muted); }
+.conflict-details p { margin: var(--space-1) 0 0; font-family: var(--mono, monospace); white-space: pre-wrap; }
+/* The status bar carries notes about the page and the update notice, each with its action. */
+.statusbar .status-path { flex: 0 100 auto; min-width: 0; }
+.statusbar .status-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.statusbar .status-notices { flex: 1 1 0; min-width: 40px; display: flex; align-items: center; gap: var(--space-3); overflow: hidden; }
+.statusbar .status-notice { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text); }
+.statusbar .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Find matches are outlined, the current one filled. */
 .rich-editor .sidelit-find { outline: 1.5px solid var(--text); outline-offset: 0; border-radius: 2px; }
 .rich-editor .sidelit-find.active { background: var(--accent); outline-color: var(--accent); color: var(--paper); }
@@ -1549,9 +1543,6 @@ textarea {
 .request-file { flex: 0 1 auto; min-width: 0; max-width: 100%; text-align: left; overflow-wrap: anywhere; color: var(--text); }
 span.request-file { color: var(--hint); text-decoration: line-through; }
 .git-mark.removed { color: var(--error); }
-.changes-summary { flex: 1 1 240px; min-width: 0; }
-.changes-summary strong { font-weight: 600; color: var(--strong); }
-.changes-current { overflow-wrap: anywhere; color: var(--muted); }
 
 /* Math is drawn over the source text while reading; the document text never changes. */
 .rich-editor .math-source { display: none; }
@@ -1626,3 +1617,11 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   font-size: var(--text-label);
 }
 .menu-popup button { text-align: left; justify-content: flex-start; width: 100%; white-space: nowrap; border-radius: var(--radius-chip); }
+@media (max-width: 860px) {
+  .bar-wide { display: none; }
+  .menu.bar-narrow { display: inline-flex; }
+}
+@media (max-width: 900px) {
+  .doc-bar { padding-inline: 12px; gap: var(--space-1); }
+  .doc-bar-body { flex-basis: 0; }
+}

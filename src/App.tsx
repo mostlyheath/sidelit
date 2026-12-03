@@ -11,11 +11,11 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type Entry, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
-import ChangesBar from "./ChangesBar";
+import { changesBar } from "./ChangesBar";
 import { computeChanges, draftChanges, revertChange } from "./changes";
 import { Baselines } from "./baselines";
-import FindBar from "./FindBar";
-import WalkBar from "./WalkBar";
+import { findBar } from "./FindBar";
+import { walkBar } from "./WalkBar";
 import { extendWalk, isWalk, stepWalk, type Walk, type WalkStop } from "./walk";
 import Outline from "./Outline";
 import { headingForAnchor, headings, type Heading } from "./headings";
@@ -38,6 +38,8 @@ import {
 import { Documents, dirty, type Document } from "./documents";
 import { saveState } from "./save-state";
 import Btn, { isOff } from "./Btn";
+import ConflictBar from "./ConflictBar";
+import DocumentBar, { EmptyBar, pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
 import { EditEntry, closesComparison, readApplies } from "./mode-switch";
 import { stepIndex } from "./stepping";
 import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
@@ -348,6 +350,8 @@ export default function App() {
   const [requestScope, setRequestScope] = useState<{ path: string; before: Snapshot }>();
   const [find, setFind] = useState({ open: false, query: "", index: 0, nonce: 0, focus: 0 });
   const [findCount, setFindCount] = useState(0);
+  const [barSelected, setBarSelected] = useState<BarKind>();
+  const barBefore = useRef<BarKind[]>([]);
   const [walk, setWalk] = useState<Walk>();
   const walkRef = useRef(walk);
   walkRef.current = walk;
@@ -958,12 +962,14 @@ export default function App() {
       if (e.key === "F9" && walk && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !feedbackOpen && !reviewOpen && !locked) {
         e.preventDefault();
         e.stopPropagation();
+        setBarSelected("walk");
         stepThroughWalk(e.shiftKey ? -1 : 1);
         return;
       }
-      if (e.key === "F8" && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !feedbackOpen && !reviewOpen && !locked && changeSet?.changes.length && !comparison && !serverUrl) {
+      if (e.key === "F8" && !prompt && !quick && !tool && !sessionDialog && !serverDialog && !feedbackOpen && !reviewOpen && !locked && changesShown) {
         e.preventDefault();
         e.stopPropagation();
+        setBarSelected("changes");
         stepChange(e.shiftKey ? -1 : 1);
         return;
       }
@@ -996,6 +1002,7 @@ export default function App() {
       }
       if (k === "g" && !e.altKey && find.open && findable) {
         e.preventDefault();
+        setBarSelected("find");
         stepFind(e.shiftKey ? -1 : 1);
         return;
       }
@@ -1032,6 +1039,36 @@ export default function App() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   };
+  // What the bar above the document can show, and which of them its Previous and Next step.
+  const changesShown = !!(doc && reviewBase && changeSet && !doc.pending && !comparison && !serverUrl);
+  const findShown = !!(find.open && findable);
+  const barActive: BarKind[] = [...(walk ? ["walk" as const] : []), ...(changesShown ? ["changes" as const] : []), ...(findShown ? ["find" as const] : [])];
+  const barKind = pickKind(barActive, barSelected);
+  useEffect(() => {
+    const next = selectOnArrival(barBefore.current, barActive, barSelected);
+    barBefore.current = barActive;
+    if (next !== barSelected) setBarSelected(next);
+  }, [barActive.join()]);
+  const changesParts = changesShown && changeSet ? changesBar({
+    changes: changeSet.changes, index: changeNav.index, source: scope ? "request" : doc!.reviewFrom, label: doc!.reviewLabel,
+    onShowAll: scope && doc!.review && doc!.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined,
+    unmapped: changesUnmapped && doc!.format === "markdown" && mode === "rendered",
+    canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
+    onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
+    onRevert: revertCurrent,
+    onUndo: () => { if (reverted) { documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
+    onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase! }),
+    onDone: () => { setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
+  }) : undefined;
+  const walkParts = walk ? walkBar({ walk, onStep: stepThroughWalk, onDone: () => setWalk(undefined) }) : undefined;
+  const findParts = findShown ? findBar({ query: find.query, count: findCount, index: find.index, focus: find.focus,
+    onQuery: query => setFind(old => ({ ...old, query, index: 0, nonce: old.nonce + 1 })), onStep: stepFind, onClose: closeFind }) : undefined;
+  const barParts = barKind === "changes" ? changesParts : barKind === "walk" ? walkParts : barKind === "find" ? findParts : undefined;
+  // A note about the page in front of the person, in the status bar. It has no action.
+  const statusNotes = !doc || comparison || serverUrl ? [] : [
+    ...(mode === "rendered" && /^(---|\+\+\+)[ \t]*\r?\n/.test(doc.text) ? ["Frontmatter is kept unchanged. Use Source to edit metadata."] : []),
+    ...(reason ? [`${reason} No content has been removed.`] : []),
+  ];
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
   const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
@@ -1312,11 +1349,6 @@ export default function App() {
               ))}
             </nav>
           )}
-          {updateNotice && <section className="changes-banner" role="status">
-            <span>{updateNotice}</span>
-            {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
-            <button onClick={() => setUpdateNotice("")}>Dismiss</button>
-          </section>}
           {error && (
             <div className="error-banner" role="alert">
               <span>{error}</span>
@@ -1325,60 +1357,17 @@ export default function App() {
               </button>
             </div>
           )}
-          {walk && <WalkBar walk={walk} onStep={stepThroughWalk} onDone={() => setWalk(undefined)} />}
+          {doc ? <>
+            {doc.pending && !serverUrl && documentKind(doc) ? (
+              <ConflictBar kind={documentKind(doc)!} error={doc.pending.error} comparing={!!comparison} canCompare={!!doc.pending.snapshot}
+                onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
+                onReload={() => void reload()} onCopy={() => void copy(true)} />
+            ) : barKind && barParts ? (
+              <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
+            ) : !serverUrl ? <EmptyBar name={name(doc.path)} /> : null}
+          </> : walk && <DocumentBar active={["walk"]} selected="walk" onSelect={() => {}} step={walkParts!.step} body={walkParts!.body} actions={walkParts!.actions} />}
           {doc ? (
             <>
-              {doc.pending && !serverUrl && (
-                <section className="conflict" role="status">
-                  <div>
-                    <strong>
-                      {doc.pending.error
-                        ? "File unavailable"
-                        : "The file changed on disk"}
-                    </strong>
-                    <p>
-                      {doc.pending.error ??
-                        "Your draft is safe. Compare the versions or save a copy before reloading."}
-                    </p>
-                  </div>
-                  <div className="conflict-actions">
-                    <Btn
-                      className={comparison ? undefined : "primary"}
-                      why={doc.pending.snapshot ? undefined : "The disk version could not be read, so there is nothing to compare"}
-                      onClick={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot } : null)}
-                    >
-                      {comparison ? "Back to draft" : "Compare"}
-                    </Btn>
-                    <button onClick={() => void reload()}>
-                      Reload from Disk
-                    </button>
-                    <button onClick={() => void copy(true)}>Save Copy</button>
-                  </div>
-                </section>
-              )}
-              {reviewBase && changeSet && !doc.pending && !comparison && !serverUrl && <ChangesBar
-                changes={changeSet.changes}
-                index={changeNav.index}
-                source={scope ? "request" : doc.reviewFrom}
-                label={doc.reviewLabel}
-                onShowAll={scope && doc.review && doc.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined}
-                unmapped={changesUnmapped && doc.format === "markdown" && mode === "rendered"}
-                canUndo={reverted?.path === doc.path && reverted.after === doc.text}
-                onGo={(index) => { if (doc.format === "html" && mode === "rendered") documents.setMode(doc.path, "source"); goToChange(index); }}
-                onRevert={revertCurrent}
-                onUndo={() => { if (reverted) { documents.edit(doc.path, reverted.before); setReverted(undefined); } }}
-                onCompare={() => setCompare({ path: doc.path, kind: "review", disk: reviewBase })}
-                onDone={() => { setReverted(undefined); setRequestScope(undefined); documents.update(doc.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); }}
-              />}
-              {find.open && findable && <FindBar query={find.query} count={findCount} index={find.index} focus={find.focus}
-                onQuery={query => setFind(old => ({ ...old, query, index: 0, nonce: old.nonce + 1 }))}
-                onStep={stepFind} onClose={closeFind} />}
-              {mode === "rendered" && /^(---|\+\+\+)[ \t]*\r?\n/.test(doc.text) && !comparison && !serverUrl && <div className="fidelity-note">Frontmatter is kept unchanged. Use Source to edit metadata.</div>}
-              {reason && !comparison && !serverUrl && (
-                <div className="fidelity-note">
-                  {reason} No content has been removed.
-                </div>
-              )}
               {comparison ? (
                 <>
                   <div className="comparison-help">
@@ -1525,15 +1514,6 @@ export default function App() {
                   onError={report}
                 />
               )}
-              <footer className="statusbar">
-                <span title={serverUrl || doc.path}>{serverUrl || doc.path}</span>
-                <span role="status">
-                  {serverUrl ? 'Development server' : documentMarks.has(doc.path)
-                    ? <Mark kind={documentMarks.get(doc.path)!} word large />
-                    : doc.notice || "All changes saved"}
-                </span>
-                {!serverUrl && <span>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
-              </footer>
             </>
           ) : serverUrl ? (
             <Preview
@@ -1588,6 +1568,23 @@ export default function App() {
               </p>
             </section>
           )}
+          {(doc || updateNotice) && <footer className="statusbar">
+            <span className="status-path" title={doc ? serverUrl || doc.path : undefined}>{doc ? serverUrl || doc.path : ""}</span>
+            <span className="status-notices">
+              {updateNotice && <span className="status-notice" role="status">
+                <span className="status-text" title={updateNotice}>{updateNotice}</span>
+                {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
+                <button onClick={() => setUpdateNotice("")}>Dismiss</button>
+              </span>}
+              {statusNotes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
+            </span>
+            {doc && <span className="status-state" role="status">
+              {serverUrl ? 'Development server' : documentMarks.has(doc.path)
+                ? <Mark kind={documentMarks.get(doc.path)!} word large />
+                : doc.notice || "All changes saved"}
+            </span>}
+            {doc && !serverUrl && <span className="status-encoding">{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
+          </footer>}
         </main>
       </div>
       {installingUpdate && <Dialog title="Installing update" onClose={() => {}}>

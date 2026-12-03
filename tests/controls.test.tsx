@@ -3,9 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ChangesBar from '../src/ChangesBar';
-import FindBar from '../src/FindBar';
-import WalkBar from '../src/WalkBar';
+import DocumentBar from '../src/DocumentBar';
+import { changesBar } from '../src/ChangesBar';
+import { findBar } from '../src/FindBar';
+import { walkBar } from '../src/WalkBar';
 
 const shell = readFileSync('src/style.css', 'utf8');
 let root: Root | undefined;
@@ -17,6 +18,8 @@ async function mount(element: React.ReactElement) {
   return host;
 }
 const noop = vi.fn();
+const bar = (kind: 'changes' | 'walk' | 'find', parts: { body: React.ReactNode; actions?: React.ReactNode; step: any }, active: any[] = [kind]) =>
+  <DocumentBar active={active} selected={kind} onSelect={noop} step={parts.step} body={parts.body} actions={parts.actions} />;
 // A control that is off stays focusable, and says why in its hover text and to a screen reader.
 function off(host: HTMLElement) {
   const buttons = [...host.querySelectorAll<HTMLButtonElement>('button[aria-disabled="true"]')];
@@ -30,19 +33,19 @@ function off(host: HTMLElement) {
 
 describe('control kinds', () => {
   it('gives the Changes bar one primary, Mark reviewed, and says why a control is off', async () => {
-    const host = await mount(<ChangesBar changes={[]} index={0} source="disk" unmapped={false} canUndo={false} onGo={noop} onRevert={noop} onUndo={noop} onCompare={noop} onDone={noop} />);
+    const host = await mount(bar('changes', changesBar({ changes: [], index: 0, source: 'disk', unmapped: false, canUndo: false, onGo: noop, onRevert: noop, onUndo: noop, onCompare: noop, onDone: noop })));
     const primary = [...host.querySelectorAll('button.primary')];
     expect(primary.map(b => b.textContent)).toEqual(['Mark reviewed']);
     expect(off(host).length, 'the controls the empty bar turns off').toBeGreaterThan(0);
   });
   it('uses the shared input class in Find and names why Previous and Next are off', async () => {
-    const host = await mount(<FindBar query="x" count={1} index={0} focus={0} onQuery={noop} onStep={noop} onClose={noop} />);
+    const host = await mount(bar('find', findBar({ query: 'x', count: 1, index: 0, focus: 0, onQuery: noop, onStep: noop, onClose: noop })));
     expect(host.querySelector('input')!.classList.contains('field')).toBe(true);
     expect(host.querySelector('button.primary')).toBeNull();
     expect(off(host).length, 'Previous and Next are off for one match').toBe(2);
   });
   it('names why a walkthrough step is off', async () => {
-    const host = await mount(<WalkBar walk={{ index: 0, stops: [{ path: '/a.md', note: '' }] } as any} onStep={noop} onDone={noop} />);
+    const host = await mount(bar('walk', walkBar({ walk: { index: 0, stops: [{ path: '/a.md', note: '' }] } as any, onStep: noop, onDone: noop })));
     expect(off(host).length, 'both step buttons are off on a one-stop walkthrough').toBe(2);
   });
 });
@@ -50,7 +53,7 @@ describe('control kinds', () => {
 describe('a control that is off', () => {
   it('can be focused and does nothing when activated', async () => {
     const onStep = vi.fn();
-    const host = await mount(<WalkBar walk={{ index: 0, stops: [{ path: '/a.md', note: '' }] } as any} onStep={onStep} onDone={noop} />);
+    const host = await mount(bar('walk', walkBar({ walk: { index: 0, stops: [{ path: '/a.md', note: '' }] } as any, onStep, onDone: noop })));
     const [previous] = off(host);
     previous.focus();
     expect(document.activeElement).toBe(previous);

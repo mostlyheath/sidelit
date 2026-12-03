@@ -301,9 +301,11 @@ Links open other documents in tabs and follow heading anchors, so `other.md#setu
 
 An agent or script can point you at a passage with `sidelit --find "some text" path/to/file.md`. It opens the file and marks the first match, ignoring case if there is no exact match. A match must sit within one paragraph or block. If nothing matches, Sidelit says so.
 
-Adding `--note`, or several `--find`s, starts a walkthrough: a bar above the document shows each stop's note, with **Previous**, **Next** (⇧F9 and F9), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
+Adding `--note`, or several `--find`s, starts a walkthrough: the bar above the document shows each stop's note, with **Previous**, **Next** (⇧F9 and F9), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
 
 ⌘F opens Find in the rich editor. It ignores case and finds text across bold and italics. Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, and Esc closes it. Selected text fills the field. It also searches code blocks, which it outlines. Find does not see drawn math or raw HTML, and it stops counting at 1,000. Source has its own ⌘F. An HTML preview has no Find, so use Source.
+
+Changes, a walkthrough, and Find share one bar above the document, with one **Previous** and one **Next**. When more than one is active, a switch at the left of the bar says which one the buttons step; F8 and F9 still step Changes and the walkthrough, and ⌘G and Enter in the field still step Find, and each selects what it stepped. Previous and Next are off when there is no other change, stop, or match. The bar keeps its height with nothing in it and shows the document's name. When a file differs from your draft, a conflict bar takes its place with **Compare** (the main action), **Reload from Disk**, and **Save Copy**; it reads Conflict, Changed on disk, or File unavailable, the same as the mark. The update notice, the frontmatter note, and the reason a page is held in Source appear in the status bar at the bottom.
 
 ## Math
 
