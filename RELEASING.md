@@ -8,7 +8,7 @@ Users install the DMG from [GitHub Releases](https://github.com/heath0xFF/sideli
 2. Run `cargo check --manifest-path src-tauri/Cargo.toml` to update the package version in `src-tauri/Cargo.lock`. Keep both lockfiles committed.
 3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit and push to `main`.
 4. Open **Actions → Release macOS → Run workflow**, select **main**, and run it. A pushed matching version tag also starts the workflow.
-5. Wait for the job to pass. It uploads all assets to a draft release, then publishes it as the latest release.
+5. Wait for the job to pass. It runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). It uploads all assets to a draft release, then publishes it as the latest release.
 
 The tag must match the committed app version. An existing tag must point to the build's exact commit. Published versions and assets are not overwritten. If an upload fails and leaves a draft, remove only that failed draft before retrying from the same tag.
 
@@ -16,17 +16,19 @@ The tag must match the committed app version. An existing tag must point to the 
 
 The macOS workflow:
 
+- Runs on the maintainer's self-hosted Mac (labels `self-hosted, macOS, ARM64, m2`), and only for a version tag or a manual run. Pull requests never reach it; CI runs on GitHub's runners.
 - Uses pinned actions, the configured pnpm version, Node 24, stable Rust, and committed lockfiles.
 - Runs type checks, frontend and Rust tests, and Rust formatting.
 - Rejects desktop-test runtime dependencies, insecure updater settings, and downgrade settings.
 - Builds a universal Apple Silicon + Intel `.app` and `.dmg`, without `desktop-test`.
 - Creates and signs `Sidelit.app.tar.gz` with the version in its trusted signature comment.
-- Checks both architectures, the app signature, the DMG, and its Applications shortcut.
+- Signs the app with the Developer ID, then notarizes and staples it.
+- Checks both architectures, the app signature, the team ID, the stapled notarization ticket, Gatekeeper's `Notarized Developer ID` verdict, the DMG, and its Applications shortcut.
 - Starts the built app through its launcher, which returns only once the window is built and the menus are installed, and requires the app to still be running 10 seconds later. It does not look at the window.
 - Runs `src-tauri/examples/update-manifest.rs` to verify the archive with the public update key and confirm its signed version before writing `latest.json`.
 - Publishes the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt`. Both Mac architectures use the same universal archive.
 
-GitHub supplies the release token. No personal token is required. Protect changes to the release workflow: a workflow that can access the signing secret can sign app updates.
+GitHub supplies the release token. No personal token is required. Protect changes to the release workflow: a workflow that can access the signing secrets can sign app updates, and one that runs on the release Mac can use the Developer ID.
 
 These checks do not replace packaged desktop smoke tests or native-dialog checks in `VERIFICATION.md`. Intel is cross-built, not run on Intel hardware here. Windows and Linux installers are not published.
 
@@ -50,9 +52,14 @@ Install & Restart uses the same live Save/Discard/Cancel checks as Quit. The app
 
 ## Apple signing and notarization
 
-Update signatures and Apple code signatures are separate. Current apps use an **ad-hoc Apple signature** (`signingIdentity: "-"`), not a Developer ID signature or notarization. Browser downloads can still be blocked by Gatekeeper. Use the per-app **Privacy & Security → Open Anyway** control only for a trusted download. Do not disable Gatekeeper system-wide.
+Update signatures and Apple code signatures are separate. Releases after 0.10.1 are signed with a **Developer ID Application** certificate and notarized by Apple, so they open without a Gatekeeper warning. 0.10.1 and earlier are ad-hoc signed; those need the per-app **Privacy & Security → Open Anyway** control once, only for a trusted download. Do not disable Gatekeeper system-wide.
 
-For normal first-launch approval, configure a **Developer ID Application** certificate and notarization credentials using [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/). An Apple Development certificate is not a substitute. Store credentials in Actions secrets, never Git.
+The credentials stay on the release Mac, never in Git:
+
+- **Developer ID identity:** in its own keychain, `~/Library/Keychains/build.keychain-db`. Its password is the Actions secret **`BUILD_KEYCHAIN_PASSWORD`**. The job unlocks it before building and locks it at the end.
+- **Notarization:** an App Store Connect API key at `~/.private_keys/AuthKey_<key id>.p8`, with the Actions secrets **`APPLE_API_KEY_ID`** and **`APPLE_API_ISSUER`**. Tauri uses them through `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_PATH`; see [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/).
+
+`tauri.conf.json` keeps `signingIdentity: "-"`, so local builds stay ad-hoc; the workflow passes the Developer ID through `APPLE_SIGNING_IDENTITY` and `--config`. Apple asks for fewer than 75 notarizations a day, so notarize releases only, not every push. The certificate expires on 2 January 2028; renew it before then.
 
 ## Local builds and tests
 

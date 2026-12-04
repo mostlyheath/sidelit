@@ -54,7 +54,7 @@ rustup target add aarch64-apple-darwin
 pnpm tauri build --target aarch64-apple-darwin
 ```
 
-That build goes under `src-tauri/target/aarch64-apple-darwin/release/bundle/`. GitHub builds both Mac architectures into one universal DMG. The default signature is ad-hoc (`-`); a Developer ID certificate and notarization are still needed for normal Gatekeeper approval. See [RELEASING.md](../RELEASING.md).
+That build goes under `src-tauri/target/aarch64-apple-darwin/release/bundle/`. GitHub builds both Mac architectures into one universal DMG. Local builds keep the default ad-hoc signature (`-`). Release builds are Developer ID signed and notarized on the release Mac; see [RELEASING.md](../RELEASING.md).
 
 ## Linux
 
