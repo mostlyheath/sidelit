@@ -25,6 +25,13 @@ describe('theme contrast', () => {
       }
       for (const [fg, bg] of pairs) expect(contrast(colors[fg], colors[bg]), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     });
+    // A selected row has no edge, so its fill alone must read against the ground it sits on and the hover fill.
+    it(`keeps ${theme} selected rows readable without an edge`, () => {
+      for (const ground of ['sidebar', 'raised']) expect(contrast(colors['row-selected'], colors[ground]), `${theme}: row-selected on ${ground}`).toBeGreaterThanOrEqual(1.3);
+      expect(contrast(colors['row-selected'], colors.hover), `${theme}: row-selected beside hover`).toBeGreaterThanOrEqual(1.25);
+      expect(contrast(colors.strong, colors['row-selected']), `${theme}: strong on row-selected`).toBeGreaterThanOrEqual(7);
+      expect(contrast(colors.text, colors['row-selected']), `${theme}: text on row-selected`).toBeGreaterThanOrEqual(4.5);
+    });
     it(`keeps ${theme} focus visible against its surfaces`, () => {
       for (const foreground of ['accent', 'sand', 'mint', 'error']) {
         for (const background of ['paper', 'chrome', 'hover', 'active']) {

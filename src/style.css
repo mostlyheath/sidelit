@@ -17,6 +17,7 @@
   --line: #c7c8d6;
   --accent: #945018;
   --selected: #f3e1ca;
+  --row-selected: #cbcbd6;
   --warning: #fff2d5;
   --error: #b83a34;
   --sand: #6b6212;
@@ -74,6 +75,7 @@
   --line: #55596b;
   --accent: #ffc477;
   --selected: #594733;
+  --row-selected: #4e515e;
   --warning: #443c2d;
   --error: #f08c95;
   --sand: #e6dc6a;
@@ -114,6 +116,7 @@
   --line: #464d66;
   --accent: #74cde2;
   --selected: #464d66;
+  --row-selected: #43495b;
   --warning: #403d38;
   --error: #f38a7f;
   --sand: #eec96e;
@@ -148,6 +151,7 @@
   --line: #363d52;
   --accent: #74cde2;
   --selected: #464d66;
+  --row-selected: #3a3e4d;
   --warning: #3c3937;
   --error: #f38a7f;
   --sand: #eec96e;
@@ -182,6 +186,7 @@
   --line: #cbd1e2;
   --accent: #126171;
   --selected: #d5dcee;
+  --row-selected: #cacfdd;
   --warning: #f3ecdc;
   --error: #a4392c;
   --sand: #76510b;
@@ -477,13 +482,13 @@ textarea {
   flex-shrink: 0;
   color: var(--muted);
 }
-/* A selected item gains an edge as well as its fill, so it does not rest on a small step between fills. */
-.tree-row.selected {
-  background: var(--active);
+/* A selected row is a deeper fill and stronger text, never an edge. --row-selected is a full step from both the sidebar and raised grounds. */
+button.tree-row.selected {
+  background: var(--row-selected);
   color: var(--strong);
-  box-shadow: inset 2px 0 0 var(--strong);
+  font-weight: 500;
 }
-.tree-row.selected svg { color: var(--strong); }
+.tree-row.selected svg, .tree-row.selected .git-mark { color: var(--strong); }
 .tree-indent {
   width: 12px;
   flex-shrink: 0;
@@ -1159,7 +1164,6 @@ textarea {
   font-size: var(--text-label);
   line-height: 1.5;
 }
-.messages.error-banner { border-left: 3px solid var(--error); }
 .messages > .mark { margin-top: 6px; flex: none; }
 .message-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .message-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: none; max-width: 52%; }
@@ -1366,9 +1370,10 @@ textarea {
   font-weight: 400;
   color: var(--text);
 }
-.quick-results [aria-selected="true"] {
-  background: var(--active);
-  box-shadow: inset 2px 0 0 var(--strong);
+.quick-results button[aria-selected="true"] {
+  background: var(--row-selected);
+  color: var(--strong);
+  font-weight: 500;
 }
 .quick-results strong, .quick-results span {
   overflow: hidden;
@@ -1411,9 +1416,10 @@ textarea {
   overflow-wrap: anywhere;
 }
 .palette-list [aria-selected="true"] {
-  background: var(--active);
-  box-shadow: inset 2px 0 0 var(--strong);
+  background: var(--row-selected);
+  color: var(--strong);
 }
+.palette-list [aria-selected="true"] :is(.palette-menu, .palette-reason, kbd) { color: var(--text); }
 .palette-label {
   grid-column: 1;
   font-size: var(--text-row);
@@ -1570,14 +1576,15 @@ textarea {
 .rich-editor .sidelit-change-text { text-decoration: underline dotted 2px var(--accent); text-underline-offset: 3px; }
 .rich-editor .sidelit-removed {
   margin: var(--space-2) 0;
-  padding-left: var(--space-3);
-  border-left: 3px solid var(--error);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-chip);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
   color: var(--muted);
   font-size: 0.875em;
   text-decoration: line-through;
   user-select: none;
 }
-.rich-editor .sidelit-removed.active { background: var(--hover); }
+.rich-editor .sidelit-removed.active { background: color-mix(in srgb, var(--error) 16%, transparent); outline: 1px solid color-mix(in srgb, var(--error) 55%, transparent); }
 .rich-editor .sidelit-removed::before { content: attr(data-removed); }
 .source-change { background: var(--hover); }
 .source-change.active { background: var(--active); }
