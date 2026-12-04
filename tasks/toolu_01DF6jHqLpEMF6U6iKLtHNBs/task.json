@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01DF6jHqLpEMF6U6iKLtHNBs",
+  "agent_id": "a9123e22f0109df3d",
+  "task_description": "Plait PLA-138: conversation",
+  "token_usage": {
+    "input_tokens": 190,
+    "cache_creation_tokens": 468868,
+    "cache_read_tokens": 13804765,
+    "output_tokens": 49898,
+    "api_call_count": 92
+  },
+  "started_at": "2026-12-04T05:48:29.984795289Z",
+  "completed_at": "2026-12-04T06:47:35.685101303Z"
+}

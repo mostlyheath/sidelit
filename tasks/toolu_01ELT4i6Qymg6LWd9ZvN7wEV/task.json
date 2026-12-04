@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01ELT4i6Qymg6LWd9ZvN7wEV",
+  "agent_id": "ab7d45941c3f11380",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-135: header",
+  "token_usage": {
+    "input_tokens": 248,
+    "cache_creation_tokens": 1065376,
+    "cache_read_tokens": 18626679,
+    "output_tokens": 72115,
+    "api_call_count": 122
+  },
+  "started_at": "2026-12-04T08:35:43.578592035Z",
+  "completed_at": "2026-12-04T10:20:13.668011575Z"
+}

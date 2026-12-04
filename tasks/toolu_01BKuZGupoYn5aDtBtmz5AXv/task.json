@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BKuZGupoYn5aDtBtmz5AXv",
+  "agent_id": "ab101f8952f32ab83",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-141: quieter headers",
+  "token_usage": {
+    "input_tokens": 326,
+    "cache_creation_tokens": 738905,
+    "cache_read_tokens": 26213688,
+    "output_tokens": 66717,
+    "api_call_count": 160
+  },
+  "started_at": "2026-12-04T10:22:02.749986062Z",
+  "completed_at": "2026-12-04T11:58:25.019926113Z"
+}

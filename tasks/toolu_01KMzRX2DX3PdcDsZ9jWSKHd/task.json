@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01KMzRX2DX3PdcDsZ9jWSKHd",
+  "agent_id": "a3326975ef53062dc",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-142: Settings pages",
+  "token_usage": {
+    "input_tokens": 350,
+    "cache_creation_tokens": 2226830,
+    "cache_read_tokens": 36445384,
+    "output_tokens": 109924,
+    "api_call_count": 171
+  },
+  "started_at": "2026-12-04T13:31:40.559838871Z",
+  "completed_at": "2026-12-04T15:13:30.162995486Z"
+}

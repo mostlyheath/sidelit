@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01QvcfSNi4T2cJkrmyczKx4c",
+  "agent_id": "acd6abd823a15c80e",
+  "task_description": "Plait PLA-148: Show switches",
+  "token_usage": {
+    "input_tokens": 172,
+    "cache_creation_tokens": 344142,
+    "cache_read_tokens": 10764939,
+    "output_tokens": 38931,
+    "api_call_count": 82
+  },
+  "started_at": "2026-12-04T00:29:14.683290762Z",
+  "completed_at": "2026-12-04T01:16:23.745719139Z"
+}

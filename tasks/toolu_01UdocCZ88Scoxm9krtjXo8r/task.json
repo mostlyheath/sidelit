@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01UdocCZ88Scoxm9krtjXo8r",
+  "agent_id": "a4caf7964bee60ba2",
+  "task_description": "Plait PLA-149: remove dead view",
+  "token_usage": {
+    "input_tokens": 164,
+    "cache_creation_tokens": 313161,
+    "cache_read_tokens": 8907632,
+    "output_tokens": 31151,
+    "api_call_count": 79
+  },
+  "started_at": "2026-12-04T02:31:20.162290438Z",
+  "completed_at": "2026-12-04T03:22:53.980286537Z"
+}

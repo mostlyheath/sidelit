@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01KLnZX8dXiKat5MJGhrMXv3",
+  "agent_id": "a45e8dd509853e73a",
+  "task_description": "Plait PLA-139: changes panel",
+  "token_usage": {
+    "input_tokens": 264,
+    "cache_creation_tokens": 291413,
+    "cache_read_tokens": 25124218,
+    "output_tokens": 81942,
+    "api_call_count": 132
+  },
+  "started_at": "2026-12-04T07:24:12.872679518Z",
+  "completed_at": "2026-12-04T08:27:11.75100718Z"
+}

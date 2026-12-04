@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01WzbDZyC422XTgoYXD8ExbZ",
+  "agent_id": "a65237a5e10a4c1dc",
+  "task_description": "Plait PLA-140: Changes tab",
+  "token_usage": {
+    "input_tokens": 256,
+    "cache_creation_tokens": 162558,
+    "cache_read_tokens": 16111855,
+    "output_tokens": 38538,
+    "api_call_count": 125
+  },
+  "started_at": "2026-12-03T22:25:30.057746821Z",
+  "completed_at": "2026-12-03T23:52:04.150332602Z"
+}

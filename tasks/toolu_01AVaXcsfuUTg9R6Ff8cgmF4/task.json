@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01AVaXcsfuUTg9R6Ff8cgmF4",
+  "agent_id": "aab3dc1f535044cdf",
+  "task_description": "Plait PLA-133: rules page",
+  "token_usage": {
+    "input_tokens": 102,
+    "cache_creation_tokens": 167179,
+    "cache_read_tokens": 5367990,
+    "output_tokens": 45791,
+    "api_call_count": 47
+  },
+  "started_at": "2026-12-03T22:24:53.102086872Z",
+  "completed_at": "2026-12-03T22:39:21.116135467Z"
+}

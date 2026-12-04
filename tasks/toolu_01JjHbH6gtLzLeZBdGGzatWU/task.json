@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01JjHbH6gtLzLeZBdGGzatWU",
+  "agent_id": "aeef348ca6b6edb81",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-144: Project settings",
+  "token_usage": {
+    "input_tokens": 212,
+    "cache_creation_tokens": 400612,
+    "cache_read_tokens": 15020649,
+    "output_tokens": 57762,
+    "api_call_count": 100
+  },
+  "started_at": "2026-12-04T17:48:04.618322253Z",
+  "completed_at": "2026-12-04T17:56:25.626507126Z"
+}

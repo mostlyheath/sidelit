@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_017Lxnwgr6YUg5qo4TuK5eHC",
+  "agent_id": "a1f8764f2c0a99c81",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-134: approval card",
+  "token_usage": {
+    "input_tokens": 184,
+    "cache_creation_tokens": 1042632,
+    "cache_read_tokens": 11388717,
+    "output_tokens": 49314,
+    "api_call_count": 90
+  },
+  "started_at": "2026-12-04T12:00:47.257279982Z",
+  "completed_at": "2026-12-04T13:29:09.411963892Z"
+}
