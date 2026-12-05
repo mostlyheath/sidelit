@@ -91,8 +91,10 @@ describe('marks', () => {
     expect(shell).not.toMatch(/\.sidelit-find \{[^}]*background/);
     expect(shell).toMatch(/\.sidelit-find\.active \{ background: var\(--accent\)/);
   });
-  it('gives selected rows, tabs, and segments an edge, and non-current change bars the secondary tone', () => {
-    expect(shell).toMatch(/\.tree-row\.selected \{[^}]*box-shadow: inset 2px 0 0/);
+  it('gives selected rows a fill and no edge, tabs and segments an underline, and non-current change bars the secondary tone', () => {
+    expect(shell).toMatch(/button\.tree-row\.selected \{[^}]*background: var\(--row-selected\)/);
+    expect(shell).not.toMatch(/inset [1-9]px 0 0/);
+    expect(shell).not.toMatch(/border-left: [2-9]px/);
     expect(shell).toMatch(/\.tab\.active \{[^}]*box-shadow: inset 0 -2px 0/);
     expect(shell).toMatch(/\.mode-switch \[aria-pressed="true"\],[^{]*\{[^}]*box-shadow: inset 0 -2px 0/);
     expect(shell).toMatch(/\.sidelit-change::before \{[^}]*background: var\(--muted\)/);
