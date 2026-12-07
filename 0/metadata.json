@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M99BDRHQ0HF5NA3PCZJMJD78",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-07T22:54:13.040096436Z",
+  "branch": "heath/sid-19-browser-suite",
+  "checkpoints_count": 3,
+  "files_touched": [
+    ".github/workflows/ci.yml",
+    "AGENTS.md",
+    "VERIFICATION.md",
+    "browser/changes.spec.ts",
+    "browser/conflict.spec.ts",
+    "browser/drift.spec.ts",
+    "browser/fixtures.ts",
+    "browser/mock.ts",
+    "browser/open.spec.ts",
+    "browser/read.spec.ts",
+    "browser/request.spec.ts",
+    "browser/save.spec.ts",
+    "docs/development.md",
+    "package.json",
+    "playwright.config.ts",
+    "pnpm-lock.yaml",
+    "tsconfig.json"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "27063ae079aa",
+  "checkpoint_transcript_start": 4868,
+  "transcript_lines_at_start": 4868,
+  "compact_transcript_start": 389,
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 28939,
+    "cache_read_tokens": 4154294,
+    "output_tokens": 14526,
+    "api_call_count": 14,
+    "subagent_tokens": {
+      "input_tokens": 225,
+      "cache_creation_tokens": 422503,
+      "cache_read_tokens": 23084473,
+      "output_tokens": 109982,
+      "api_call_count": 111
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 740,
+    "cache_creation_tokens": 1356053,
+    "cache_read_tokens": 80056532,
+    "output_tokens": 400815,
+    "api_call_count": 340,
+    "subagent_tokens": {
+      "input_tokens": 836,
+      "cache_creation_tokens": 1501552,
+      "cache_read_tokens": 49966339,
+      "output_tokens": 320219,
+      "api_call_count": 416
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 220,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 230,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 20
+  }
+}
