@@ -1,6 +1,6 @@
 # Verification
 
-## The title bar in the frame color (after 0.10.2)
+## The title bar in the frame color (0.10.3)
 
 Built on 2026-12-07 on a headless Linux host (SID-63). Not seen: there is no title bar to look at there.
 
@@ -12,7 +12,7 @@ Reviewed once by Codex, which found the launch color (it followed the system, no
 
 To confirm on a Mac: the title bar and the toolbar are one color in each of the five themes and after a theme change; the window buttons are easy to see on a light theme with the system dark, and the reverse; no flash of another color at launch after quitting in each theme; full screen and the tab-less window look right.
 
-## Views at tiled window widths (after 0.10.2)
+## Views at tiled window widths (0.10.3)
 
 Checked on 2026-12-07 on a headless Linux host (SID-81), in headless Chromium with the real frontend and a mocked Tauri backend, in Stillwater Deep, at 752, 1003, 1504, and 3008 wide and 1100 high: a quarter, a third, a half, and all of a 32-inch 6K display.
 
@@ -32,7 +32,7 @@ Not a fault: at 3008 the page is a 730-point column with about 1,000 points of m
 
 Not checked: the packaged WKWebView app, tiled beside Rex; hover states; themes other than Stillwater Deep; the scenes the harness could not drive (`82-compare-switch` and `30-dirty` are stale, and `07-selection` needs the sidebar at 752).
 
-## Tables and code blocks on the prose axis (after 0.10.2)
+## Tables and code blocks on the prose axis (0.10.3)
 
 Built on 2026-12-07 on a headless Linux host (SID-80). `pnpm check` and `pnpm test` pass.
 

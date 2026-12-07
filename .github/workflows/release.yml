@@ -221,11 +221,24 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.10.2: in step with Stillwater for apps.**
+          **New in 0.10.3: tables and code blocks line up with the text.**
 
-          Sidelit now follows version 4 of [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), the design language it shares with Plait. Nothing was added or removed. Your documents, saved notes, and review marks are untouched.
+          A table or a code block now sits on the same axis as the text around it, and the title bar is the color of the frame. Nothing was removed. Your documents, saved notes, and review marks are untouched.
 
-          **This version was not opened on a Mac before release.** It passed 593 frontend tests and 52 Rust tests, the release build starts and stays running on the release Mac, and the changed views were looked at in headless Chromium. Nobody has used the packaged app, and the packaged smoke tests were not run. 0.10.1 and 0.10.0 stay available on the releases page.
+          **This version was not opened on a Mac before release, and neither was 0.10.2.** It passed 607 frontend tests and 55 Rust tests, the release build starts and stays running on the release Mac, and every view was captured in headless Chromium at four window widths, from a quarter of a 6K display to all of it. The title bar cannot be drawn there, so nobody has seen that change. Nobody has used the packaged app, and the packaged smoke tests were not run. 0.10.1 and 0.10.0 stay available on the releases page.
+
+          - **Tables and code blocks.** Each is at least as wide as the text, grows equally on both sides when its content is wider, and stops at the page's gutters. A table wider than that scrolls sideways; it no longer breaks words to fit. Columns take the width of their content. A long code block keeps one width while you scroll. **View → Full Width** still fills the pane.
+          - **MDX preview.** Tables and code blocks follow the same rule. A callout, a card, and a diagram share the text's left edge in a wide pane.
+          - **Title bar.** The title bar is the color of the toolbar under it, in every theme. The word “Sidelit” is not drawn there; the window keeps its name in Mission Control and the Window menu.
+          - **Fixed.** A long session name in the request panel ends in an ellipsis; it was cut at the panel's edge. The hover fill and focus ring on that line are no longer cut on the left.
+
+          **Known in 0.10.3:** Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
+
+          **Updating from 0.10.2, 0.10.1, or 0.10.0:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change.
+
+          **Included from 0.10.2: in step with Stillwater for apps.**
+
+          Sidelit follows version 4 of [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), the design language it shares with Plait. Nothing was added or removed.
 
           - **Spacing.** Gaps and padding in the toolbar, the bars, the sidebar, the panels, and the dialogs are on one scale. Some things sit a few points from where they were.
           - **Selected rows.** A selected row in the file tree, Quick Open, and the palette is a deeper fill with stronger text. The line down its left side is gone, and so is the one on the error banner and on a removed passage.
@@ -236,10 +249,7 @@ jobs:
           - **Waiting.** While Source, a comparison, a preview, or Notes loads, the running mark and a word show at the top left, where the content will start. Quick Open and Check Links show the mark where the count will be.
           - **Colors.** Hover is a light wash that shows on every surface. The original Stillwater theme now has a frame darker than the page, as Stillwater Deep and Light do.
           - **Fixed.** Cmd+K opens the palette when focus is inside an HTML or MDX preview, or a dev-server page that uses the bridge. The page's own Cmd+K handler, if it has one, does not receive the key.
-
-          **Known in 0.10.2:** Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in a wide window a table is wider than the text around it and does not line up with it.
-
-          **Updating from 0.10.1 or 0.10.0:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change. A project that copied `extensions/preview-bridge/sidelit.js` into its dev server needs the new copy for Cmd+K.
+          - **Preview bridge.** A project that copied `extensions/preview-bridge/sidelit.js` into its dev server before 0.10.2 needs the new copy for Cmd+K.
 
           **Included from 0.10.1: less on the screen.**
 
@@ -353,7 +363,7 @@ jobs:
 
           **Pi users coming from before 0.4.0:** after updating, run `sidelit setup --pi --skill`, then `/reload` in each intended Pi session. Batch delivery needs the updated extension; older extensions still support quick requests. Setup preserves custom installations.
 
-          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0, 0.10.1, or 0.10.2. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
+          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0, 0.10.1, 0.10.2, or 0.10.3. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
 
           Saved notes use private OS permissions, not encryption. Force-quit or a crash can still lose an unsaved quick draft. Receipt, acceptance, and a finished turn do not mean the work succeeded; answers stay in Pi. Standalone MDX imports require your development server; server inspection requires the opt-in preview bridge. Explain/Review express intent to Pi, not an edit-permission boundary. See the README for setup and security details.
 
