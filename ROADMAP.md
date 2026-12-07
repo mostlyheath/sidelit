@@ -57,7 +57,7 @@ Done when: every smoke script passes on the packaged app, the design page's "Bui
 Goal: a machine opens the real app on every change.
 
 - Packaged smoke tests on a macOS runner, on pull requests and before a release can publish.
-- A browser-level test suite in the repository: the real frontend against a mocked backend in headless Chromium, clicking through the main flows. It runs on Linux and is the first test of `App.tsx`.
+- Done (SID-19): a browser-level test suite in the repository, `pnpm test:browser`: the real frontend with its real editors against a mocked backend in headless Chromium, clicking through open, read, request, review changes, save, and conflict. It runs on Linux in CI.
 - An error screen that still lets each draft be saved, a bounded local log, and **Help → Copy Diagnostics** with no document text in it.
 - A performance budget: benchmarks for opening, typing, and stepping changes in a 256 KiB document and a 50,000-file folder; the per-keystroke work delayed; a time limit on drawing a diagram.
 - Developer ID signing and notarization are in the release workflow (pull requests 3 and 4). What remains is seeing the first notarized build open without a warning.
