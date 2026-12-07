@@ -1,0 +1,24 @@
+/* Stillwater: the app roles in APPS.md. Written by scripts/export-themes.cjs from palette.js. */
+:root {
+  --stillwater-navigation: #191c26;
+  --stillwater-background: #1f222e;
+  --stillwater-panel: #2b303f;
+  --stillwater-raised: #313647;
+  --stillwater-hairline: #313547;
+  --stillwater-control-outline: #464d66;
+  --stillwater-field-outline: #707997;
+  --stillwater-selection: #43495b;
+  --stillwater-hover: #ffffff0a;
+  --stillwater-emphasis: #eef0f6;
+  --stillwater-text: #dfe3ed;
+  --stillwater-secondary: #9da5bf;
+  --stillwater-hint: #82889f;
+  --stillwater-faint: #5f667a;
+  --stillwater-mint: #70d689;
+  --stillwater-frost: #74cde2;
+  --stillwater-orchid: #ec8ac7;
+  --stillwater-sand: #eec96e;
+  --stillwater-coral: #ec7368;
+  --stillwater-periwinkle: #8994e5;
+  --stillwater-cursor: #ec8ac7;
+}
