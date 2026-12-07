@@ -1,0 +1,7 @@
+<task-notification>
+<task-id>bjmet8sbk</task-id>
+<tool-use-id>toolu_013qF2s2DffkfS2VAvHKkg4J</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/ca6c35b7-1a41-445f-8b17-c31f16905e14/tasks/bjmet8sbk.output</output-file>
+<status>completed</status>
+<summary>Background command "Watch the second release run to its end and report each job's result" completed (exit code 0)</summary>
+</task-notification>
