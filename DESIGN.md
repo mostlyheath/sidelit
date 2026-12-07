@@ -16,6 +16,7 @@ colors:
   raised: "#272c3b"
   line: "#363d52"
   selected: "#464d66"
+  row-selected: "#3a3e4d"
   warning: "#3c3937"
   error: "#f38a7f"
   syntax-keyword: "#ec8ac7"
@@ -38,6 +39,7 @@ colors:
   light-raised: "#ffffff"
   light-line: "#cbd1e2"
   light-selected: "#d5dcee"
+  light-row-selected: "#cacfdd"
   light-warning: "#f3ecdc"
   light-error: "#a4392c"
   light-syntax-keyword: "#852261"
@@ -139,21 +141,21 @@ components:
 
 **Creative North Star: "A visual work surface beside Rex"**
 
-Sidelit keeps the Rex-inspired structure: blue-charcoal layers, quiet outline icons, soft tabs, and inset panes. The Fold icon supplies the warm amber and burnt-orange accents. These are Sidelit colors, not official Rex tokens. No Rex logos, proprietary fonts, or artwork are copied.
+Sidelit keeps the Rex-inspired structure: blue-charcoal layers, quiet outline icons, soft tabs, and inset panes. In the Fold themes the Fold icon supplies the warm amber and burnt-orange accents. These are Sidelit colors, not official Rex tokens. No Rex logos, proprietary fonts, or artwork are copied.
 
 The interface stays compact around the document. Preserve the folder tree, tabs, Read, Edit, and Source modes, explicit saves, and contextual feedback to Pi. Stillwater Deep is the new-install default; a saved theme stays as it was. HTML and development-server pages retain their own visual identity.
 
 **Key Characteristics:**
 
 - Tonal layers and restrained borders keep the document prominent.
-- Warm amber and burnt orange distinguish intentional actions, focus, inspection, and unsaved state.
+- In the Fold themes, warm amber and burnt orange distinguish intentional actions, focus, inspection, and unsaved state. In the Stillwater themes, which are the default, the primary button is neutral, frost is focus and links, and sand marks what waits for the person.
 - Bundled prose and monospace fonts support offline reading and editing.
 
 Source of truth: `src/style.css`, `src/App.tsx`, `src/Rich.tsx`, `src/SelectionActions.tsx`, `src/FeedbackComposer.tsx`, and the isolated stylesheet in `src/preview-html.ts`. Existing packaged captures are in `test-results/polish/rex/` (1180×790, 720×630, and minimum 720×480), with `test-results/companion-mdx.png` and `companion-mdx-light.png` for standalone MDX. These are reference artifacts, not a claim of new testing in this documentation pass.
 
 ## How to read this page
 
-Sidelit and [Plait](https://github.com/mostlyheath/plait) share one design language, kept in [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). This page follows **version 1** of it. The shared rules for drawing, color roles, contrast bands, button kinds, marks, and words live there; change them there first. This page holds what is Sidelit's alone, and [Built today, to be replaced](#built-today-to-be-replaced) lists where Sidelit is not yet in step.
+Sidelit and [Plait](https://github.com/mostlyheath/plait) share one design language, kept in [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). This page follows **version 4** of it. Version 2 added whole borders, one meaning for each effect, the spacing scale, lining up by eye, empty and waiting views, and the list for checking a view. Version 3 added the still frost dot for the parts of a task. Version 4 named the margin mark beside a changed passage, set field outlines at 3:1, and put the original Stillwater theme on two grounds. The shared rules for drawing, color roles, contrast bands, button kinds, marks, and words live there; change them there first. This page holds what is Sidelit's alone, [Where Sidelit differs](#where-sidelit-differs) lists where it is not yet in step, and [Built today, to be replaced](#built-today-to-be-replaced) lists the parts the build order still has to look at.
 
 Each part of this page is one of four things:
 
@@ -175,7 +177,7 @@ Three things hold in every view. A change that breaks one is the wrong change.
 Five themes, each a block of color roles in `src/style.css`. Unprefixed frontmatter tokens describe Stillwater Deep; `light-*` entries describe Stillwater Light.
 
 - **Stillwater Deep** (new installs, and System in the dark) and **Stillwater Light** (System by day) take their values from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), as Plait does. The chrome is the navigation ground, darker than the paper, so the document reads as a sheet lying on it. Frost serves actions, focus, and links; orchid is the cursor and syntax keywords.
-- **Stillwater** matches the original terminal theme. Its chrome is raised above its paper, because a frame darker than the document makes the document look lighter than the terminal next to it. Whether it should follow the two-grounds rule instead [needs agreement](#needs-agreement).
+- **Stillwater** matches the original terminal theme. Its chrome is raised above its paper, because a frame darker than the document makes the document look lighter than the terminal next to it. It will follow the two grounds (D15), and has raised chrome today.
 - **Fold Dark** and **Fold Light** are the amber themes Sidelit shipped with, named for the icon that supplies their accents: blue-charcoal or cool pale surfaces, amber or burnt-orange actions. They are stored as `dark` and `light`, the names they had before.
 
 A saved choice of theme is kept. The isolated preview stylesheet reads its colors from the same blocks through `src/themes.ts`, so there is one copy of each value.
@@ -194,11 +196,11 @@ Paper is the work surface; chrome frames it and backs code blocks. Hover and act
 
 Warnings keep their muted surfaces and explicit labels; errors use the theme's red, distinct from its accent. `tests/palette.test.ts` checks text, links, selected text, errors, and syntax at a minimum 4.5:1 for its listed pairs in every theme, plus paper text on the emphasis and accent fills, focus contrast at 3:1, and the text-tone bands. It also checks that every preview color equals the shell's. This is not a blanket accessibility certification.
 
-**The State Color Rule.** Use neutral fills for selected tabs and tree rows, warm accents for actions and focus, and muted warning surfaces with explicit text for conflicts and preview warnings. Do not use brand color alone to indicate a warning.
+**The State Color Rule.** Use neutral fills for selected tabs and tree rows, frost for focus and links, sand for what waits for the person, and muted warning surfaces with explicit text for conflicts and preview warnings. Do not use brand color alone to indicate a warning.
 
 ## Typography
 
-The interface is set in IBM Plex Sans, the same family as the prose, with `System` (the platform font) as a setting beside Theme in the View menu, stored on the device. Three sizes carry the chrome, as tokens in `src/style.css`: 13.5 for rows and menus, 12 for buttons, tabs, and labels (buttons are medium weight), and 11 for ages, counts, and state words. A view's title is 14 semibold. `.app` sets 12, so nothing in the chrome inherits the document's 16. Only the welcome page keeps sizes of its own. The font setting changes one variable, `--font-ui`; the document keeps its reading font, and nothing remounts or writes. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
+The interface is set in IBM Plex Sans, the same family as the prose, with `System` (the platform font) as a setting beside Theme in the View menu, stored on the device. Four sizes carry the chrome, as tokens in `src/style.css`: 13.5 for rows and menus, 12 for buttons, tabs, and labels (buttons are medium weight), 11 for ages, counts, and state words, and 14 semibold for a view's title. `.app` sets 12, so nothing in the chrome inherits the document's 16. Only the welcome page keeps sizes of its own; SID-68 removes them. The font setting changes one variable, `--font-ui`; the document keeps its reading font, and nothing remounts or writes. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
 
 Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMono` aliases, with 1.6 body line height, 1.25 for h1–h3, and code at 0.95em. It has its own document stylesheet rather than identical Crepe geometry. Fontsource variable WOFF2 files, including prose italics, and SIL OFL notices in `public/licenses/` remain bundled offline.
 
@@ -206,7 +208,7 @@ Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMo
 
 ## Layout
 
-The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Reuse the 4/8/12/16px spacing rhythm. Buttons and fields are 28px high, or 24px in a bar or list row.
+The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. The shared scale is 4, 8, 12, 16, 24, and 32px, with 2 and 6 inside a control; the chrome is not yet on it (SID-65). Buttons and fields are 28px high, or 24px in a bar or list row.
 
 Markdown has no maximum reading width: horizontal gutters are `max(32px, 10%)`, with 40px top and 96px bottom padding. Headings have more space above than below; the first document block has no top margin, even after a cursor widget. Lists align markers to the first paragraph at every text size. Tables use compact cells and a neutral header.
 
@@ -218,7 +220,7 @@ Selection actions sit above the captured text when there is room, and below it w
 
 ## Elevation & Depth
 
-Ordinary chrome, tabs, and resting panes use tonal layering and thin borders without shadows. What floats takes the raised fill (`--raised`), the outline role, and the floating shadow (`--shadow-floating`): the Actions menu, the `More` menu, the selection actions, the composer and Notes while they overlay the document (in the column they are a resting pane: the paper fill, a rule border, no shadow), Quick Open, and the dialogs. The dialog backdrop is `#0005`. Floating surfaces do not make every pane a floating card.
+Ordinary chrome, tabs, and resting panes use tonal layering and thin borders without shadows. What floats takes the raised fill (`--raised`), the outline role, and the floating shadow (`--shadow-floating`): the `More` menu, the selection actions, the composer and Notes while they overlay the document (in the column they are a resting pane: the paper fill, a rule border, no shadow), Quick Open, and the dialogs. The dialog backdrop is `#0005`. Floating surfaces do not make every pane a floating card.
 
 **The Inset Pane Rule.** Keep work inside the softly rounded inset pane; use tonal separation for ordinary chrome and give the floating shadow only to what floats.
 
@@ -245,7 +247,7 @@ Three corners: 6 for chips and menu items, 7 for controls, rows, tabs, and field
 - **Fields:** one `field` class serves text inputs, selects, and the instruction box: 28px high, paper fill, control outline, 7px corners, placeholders in hint. The Find field uses it at 24px.
 - **Navigation:** the file tree and the tab strip are each one Tab stop (`useRoving` in `src/roving.ts`): arrows move inside, Home and End go to the ends, Enter or Space opens, and in the tree Right and Left open, close, and step into or out of a folder. Focus keeps the shared accent ring and brings its tab into view. Soft active tabs, neutral selected tree rows, ellipsized filenames, horizontal tab overflow, and separate named close controls that are out of the Tab order: Delete or Backspace on a focused tab closes it, and focus passes to its neighbor. The sidebar's resize handle draws a 1px line and takes the pointer over 13px; its arrow keys resize it. When the active tab changes (a file opens, the keyboard or a click switches, a neighbor closes) the strip scrolls it into view, nearest edge and without smooth scrolling (`useTabStrip` in `src/tab-strip.ts`). A clipped edge of the strip fades, 28px, so it is clear there is more; switching tabs changes no document. The mode switch groups three pressed-state buttons, Read, Edit, and Source, which are alternatives. A fidelity-forced Source fallback stays selected until the user changes mode. During Compare the switch shows Source, since the comparison is a diff of source text (a conflict comparison being edited shows Edit).
 - **More menu:** `Menu` in `src/Menu.tsx`, a quiet button with a small caret. Enter, Space, or an arrow opens it onto an item; arrows, Home, End, and Tab move inside; Escape closes it and returns focus to the button, and the panel under it stays. It opens upward when there is room and is fixed to the window, so the composer's clipping cannot cut it off. An item that is off stays focusable and says why on hover. The composer's `More` holds `Copy as prompt`.
-- **Menus, Actions, and fields:** the native menu bar is the home of everything that is not a document tool. File holds New, Open, Quick Open, Save, Save As, Close Tab, and Session & Recovery; Sidelit holds Check for Updates; View holds the sidebar, the Read, Edit, and Source modes, Find, Theme, Text Size, Interface Font, and Refresh Preview; Tools holds Search in Files, Compare with Commit, Check Links, Inspect, Request, Notes, Dev Server, and stepping; Help holds Keyboard Shortcuts. An item with a state shows a check mark (the theme, the font, the sidebar, the mode, inspection) and one that does not apply is greyed. The toolbar's native details disclosure, Actions, keeps the document tools only: Search in Files, Compare with Commit, and Check Links. Escape closes it and returns focus, while outside input/focus closes it. Quick Open is a labelled combobox with keyboard selection, bounded results, and loading/error states. Inputs use quiet line borders, muted placeholders, and visible focus.
+- **Menus and fields:** the native menu bar is the home of everything that is not a document tool. File holds New, Open, Quick Open, Save, Save As, Close Tab, and Session & Recovery; Sidelit holds Check for Updates; View holds the sidebar, the Read, Edit, and Source modes, Find, Theme, Text Size, Interface Font, and Refresh Preview; Tools holds Search in Files, Compare with Commit, Check Links, Inspect, Request, Notes, Dev Server, and stepping; Help holds Keyboard Shortcuts. An item with a state shows a check mark (the theme, the font, the sidebar, the mode, inspection) and one that does not apply is greyed. The toolbar has no Actions menu; the document tools (Search in Files, Compare with Commit, and Check Links) are in Tools and the palette. Quick Open is a labelled combobox with keyboard selection, bounded results, and loading/error states. Inputs use quiet line borders, muted placeholders, and visible focus.
 - **Document safety:** frontmatter stays outside rendered prose with a Source note. Amber conflicts expose Compare, Reload from Disk, and Save Copy. Comparison identifies the read-only reviewed disk version and editable draft; change arrows remain labelled and keyboard-operable. Save Merged checks the reviewed hash. Clean external changes have a separate read-only review.
 - **Reading and selection:** rendered Markdown starts read-only. One `Read · Edit · Source` switch in the toolbar chooses between reading, direct editing, and Source; a tab or mode change returns to Read. Edit is off, with hover text saying why, for HTML and MDX documents and for a Markdown document the fidelity gate holds in Source. Text selection exposes Explain, Review, and Change request actions above it, or below it near the top of the pane. They stay inside the pane that owns the selection (the editor, Source, or the preview); a selection that fills the pane gets them below its end, held inside the pane's bottom edge. Change asks Pi for a change; it is separate from the switch's Edit, which edits the page yourself.
 - **Marks:** one component (`Mark` in `src/marks.tsx`) draws every state, and one table holds its word, color, and shape. A document is Unsaved changes (sand dot), Changed on disk (hollow sand dot), Conflict (sand diamond), File unavailable (coral diamond), or Changed since review (accent dot); it shows in its tab, its row in the file tree, and the status bar, which adds the word. A request is Unsent draft (hollow sand dot), Waiting for Pi (the running mark), Pi finished (mint dot until it has been read, then hollow), Delivery failed, or Delivery uncertain (coral); it shows in the Requests view with its word and in the toolbar's Request button as a mark only, the most urgent request's. Pi finished never says the request succeeded. The running mark is a ring three quarters closed in the accent, turning once in 0.9 seconds and still under Reduce Motion; nothing else moves on its own. Text selection keeps the `--selected` tint, changed words are underlined with dots, Find matches are outlined, and the current match is filled. A selected tree row, quick-open result, or palette entry is a deeper fill (`--row-selected`, a full step from the sidebar, raised, and hover fills, tested in every theme) with stronger text, and no edge; a tab or pressed segment keeps its underline. A border is whole: a box has one on all four sides or none, and one side never carries color or meaning. Fields use `--outline`, held to 3:1. In the amber themes sand and the accent are close in hue, so the mark's shape and word carry the difference there.
@@ -254,7 +256,7 @@ Three corners: 6 for chips and menu items, 7 for controls, rows, tabs, and field
 - **Pi delivery:** Explain and Review request answers in Pi without file edits and allow an optional instruction; Change requires an instruction. A remembered connected target, or the single connected session for the same project, may be preselected, and only until the person has chosen; a request or note with no project root gets no preselection. A session the person chose is never replaced: if it disconnects the picker says so and Send stays off, with the reason, until they choose again. The first send attempt freezes target, intent, instruction, and context; Retry delivery reuses the same message ID and payload. Received, queued, and accepted describe delivery only. Answers appear in Pi; Show in Rex is available when the target has a Rex block. Discard clears an unsent draft. New request clears the composer but keeps the sent entry in history. Quick requests remain in memory. Save as note saves notes locally; the Notes toolbar action opens a compact, non-modal review list in the existing composer position. Its scrolling list has selection, Edit note, Reveal selection, and Remove controls, with the Pi destination and send controls outside the scroller. Each project is named once above its notes, not on every note; rows are tight, with the instruction and actions under the quote. `Copy`, `Export`, and `Delete all` sit under `More` beside `Send selected to Pi`, which is the last control in its row; `Delete all` is a destructive item and still asks first. The same preselection rule applies, by the same `chooseTarget`, `nextTarget`, and key the composer uses (`src/agent-targets.ts`). Selected notes form one bounded batch with an explicit target and exact payload disclosure. One immutable delivery record survives restart until explicitly removed; delivery is not completion.
 - **Dialogs, recovery, updates:** native modal focus containment and focus return; close/quit use live draft approvals and block competing actions while validating. App exit and update/restart also protect unsent requests and unsaved note edits with Save to Notes / Discard / Cancel. Cancel receives focus after the dialog opens. Saved, unchanged notes need no prompt. Local save must finish before exit; errors leave the app open. Attempted delivery is never converted into a new unsent note. Session & Recovery says what recovery does in one sentence and keeps the limits (retention, size, privacy, what a crash can lose) under Details; it has one primary button, and Delete saved recovery data shows only when there is some. Recovery is off by default, requires native approval to restore, excludes discarded drafts, and waits for writes before off-and-delete. Updates use the quiet changes banner, explicit Install & Restart, safe draft approvals, and a modal progress state; failure returns to the draft. Background checks stay quiet.
 - **Preview continuity:** HTML/MDX refresh retains a visible anchor and viewport offset, with pixel fallback and up to eight scrolled containers. Memory holds at most 32 document positions, never disk persistence. Restoration yields to user input; the opt-in development-server bridge never restores a different route. MDX appearance updates without remount; HTML/server page styles stay their own.
-- **Changes:** The shared bar above the document counts passages changed since the last review or commit, with the bar's Previous and Next, Revert this, Compare, and Mark reviewed. Changed blocks get a thin left bar in `--muted`, the active one in `--accent`; changed words are underlined with dots in `--accent`, because the tint belongs to the text selection; a removed passage shows struck through in `--muted` on a faint `--error` tint, and cannot be selected. Source uses the same colors by line.
+- **Changes:** The shared bar at the bottom edge of the document pane counts passages changed since the last review or commit, with the bar's Previous and Next, Revert this, Compare, and Mark reviewed. Changed blocks get a thin left bar in `--muted`, the active one in `--accent`; changed words are underlined with dots in `--accent`, because the tint belongs to the text selection; a removed passage shows struck through in `--muted` on a faint `--error` tint, and cannot be selected. Source uses the same colors by line.
 - **Sidebar views:** Files, Outline, Changed, and Requests share the sidebar; the view buttons wrap at narrow widths. Requests shows the current document's sent quick requests, newest first, with intent, time, excerpt, and the request's mark and word. A native disclosure opens the original context, reveal/check/retry controls, and cached change report without replacing an unsent draft. Delivery tracking continues independently of the composer. History lasts only for this app session, with up to 100 entries across documents; pending or uncertain deliveries are never evicted. Finished-turn labels do not imply success. Answers remain in Pi. Git marks are small monospace letters, amber for modified and green for new; a folder holding changes gets a dot.
 - **Walkthrough:** An agent's stops use the same bar as Changes: the stop and file in `--muted`, the agent's note as plain text. Passages use the existing selection highlight.
 - **Find:** The same bar, with a compact field, the count, and Close. Matches use `--selected`; the current one uses `--accent` with paper text. A code block with a match gets an outline, `--accent` when it holds the current match.
@@ -302,6 +304,29 @@ Recorded so a step can be built without asking again. Changing one changes only 
 | D11 | Who the default is for | Agreed 2026-12-03: a new person in their first minute. What is hidden comes back through named switches, each off by default and remembered, not through one switch for everything | Step 17 |
 | D12 | How far the first pass goes | Agreed 2026-12-03: repeats and diagnostics go, and rare actions leave the surface. Toolbar buttons keep an icon and a word | Steps 18 to 20 |
 | D13 | The top of the document never moves | Agreed 2026-12-03: a bar that arrives and goes (Changes, a walkthrough, Find, a changed-on-disk bar, the footer) sits at the bottom edge of the document pane, in the layout, in one fixed order with the footer last. A bar that lasts as long as its view (the preview bar) stays at the top. A person reading should not have the text jump because something happened elsewhere | Steps 6, 18, 20 |
+| D14 | The bar beside a changed passage | Agreed 2026-12-07: it stays. It is a mark in the margin, not the side of a box (rule 11 of the shared page, version 4) | Nothing |
+| D15 | The original Stillwater theme's grounds | Agreed 2026-12-07: it follows the two grounds, with the shared page's Stillwater column | SID-77 |
+| D16 | Field outlines | Agreed 2026-12-07: they keep 3:1, and the shared page now asks this of both apps | Nothing |
+| D17 | Where Stillwater theme values come from | Agreed 2026-12-07: Stillwater's `palette.js`, once the color roles hold the shared values | SID-72 |
+
+## Where Sidelit differs
+
+Each difference from the shared page, and the issue that removes it.
+
+| Difference | Removed by |
+| --- | --- |
+| Spacing is off the shared scale: the chrome uses 1, 3, 5, 9, 10, 14, 18, 20, 28, and 30 | SID-65 |
+| The focus ring is 2 inset where the shared ring is 1.5 and 1 outside; the palette's corners are 12 where the shared value is 14; and buttons in the status bar and the bar's switch are 20 high | SID-66 |
+| A 2-point line under the active tab and pressed segments (rule 11) | SID-67 |
+| The welcome page has type sizes and spacing of its own | SID-68 |
+| Empty views have not been checked against "Empty and waiting" | SID-69 |
+| A waiting view is a blank pane with words in the middle | SID-70 |
+| Color roles: no panel role, hover is one solid color per theme, there is an extra `--active` fill, and coral is `#f38a7f` where the shared value is `#ec7368` | SID-71 |
+| The original Stillwater theme's chrome is raised above its paper | SID-77 |
+| Stillwater theme values are copied by hand from the shared page | SID-72 |
+| The document's own top and bottom padding and gutters are off the scale | Kept: they belong to the reading text, as its size does |
+
+The still frost dot (version 3) has nothing to apply to yet. A request is one task, and it has one running mark in each place it shows: the toolbar's Request button, the Requests tab, and the composer. Sidelit shows no agents or calls inside a request. The rule will apply when an agent's progress is shown. The Changed since review dot is also frost (`src/marks.tsx`), but it is a document state, not a part of a task.
 
 ## Built today, to be replaced
 
@@ -543,13 +568,12 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 
 ## Needs agreement
 
-- **The original Stillwater theme's chrome.** It is raised above the paper so the document matches a terminal beside it. The shared language puts the darker ground behind the sheet, as Deep and Light do here.
-- **Theme values from one file.** Stillwater's `palette.js` does not yet hold the app roles, so the Stillwater blocks in `src/style.css` are copied by hand.
+Nothing is waiting. D15 and D17 decided the two questions that were here.
 
 ## Direction
 
 Decided on 2026-12-03 (D6), not specified enough to build.
 
-- **Opened from Plait.** Plait hands a Markdown, HTML, or MDX file to Sidelit for editing the rendered page or previewing it.
-- **A Plait thread as a destination.** A request could go to a thread in Plait as well as to a Pi session. Plait has not agreed to take messages from another app.
-- **Files on another machine.** Sidelit opens files on this computer only. Reading and writing through a Plait host would change that.
+- **Opened from Plait.** After 1.0 (moved on 2026-12-07, when Plait stepped back and Rex and Sidelit became the focus), Plait could hand a Markdown, HTML, or MDX file to Sidelit for editing the rendered page or previewing it.
+- **A Plait thread as a destination.** After 1.0, a request could go to a thread in Plait as well as to a Pi session. Plait has not agreed to take messages from another app.
+- **Files on another machine.** Sidelit opens files on this computer only. It will open them through its own helper, reached through Rex first and SSH second (ROADMAP 0.13), not through a Plait host.
