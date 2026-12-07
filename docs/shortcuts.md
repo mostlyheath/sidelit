@@ -60,6 +60,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Right |
 | Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Left |
 | Keyboard Shortcuts | Help | None |
+| Copy Diagnostics | Help | None |
 | Send the request | In a request | Cmd/Ctrl+Enter |
 | Choose the Pi session | In a request | Cmd/Ctrl+Shift+T |
 | Dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |

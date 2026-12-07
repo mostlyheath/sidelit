@@ -99,6 +99,25 @@ export type SaveResult =
 export interface AvailableUpdate {
   version: string;
 }
+/** One entry for the error log. Rust adds the time, the level, and that it came from the frontend. */
+export interface ErrorReport {
+  part: string;
+  name: string;
+  message: string;
+  frames: string[];
+}
+export interface NativeDiagnostics {
+  version: string;
+  buildId: string;
+  desktopTest: boolean;
+  os: string;
+  osVersion: string | null;
+  arch: string;
+  pi: { installed: boolean; current: boolean } | null;
+  skill: { installed: boolean; current: boolean } | null;
+  rex: boolean;
+  log?: { path: string; entries: string[] };
+}
 export const api = {
   checkUpdate: () => invoke<AvailableUpdate | null>("check_update"),
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
@@ -149,4 +168,6 @@ export const api = {
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
   setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
+  logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
+  diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
 };
