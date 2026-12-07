@@ -208,6 +208,38 @@ fn install(
 pub fn build_info() -> Value {
     json!({"version":env!("CARGO_PKG_VERSION"),"buildId":env!("SIDELIT_BUILD_ID"),"desktopTest":cfg!(feature="desktop-test"),"executable":env::current_exe().ok()})
 }
+fn system_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()?;
+        let version = String::from_utf8(output.stdout).ok()?.trim().to_string();
+        (!version.is_empty() && version.len() < 32).then_some(version)
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+/// For Copy Diagnostics: the build, the system, and whether the bundled integrations are installed and current.
+/// No paths, so nothing names the person or their projects.
+pub fn diagnostics() -> Value {
+    let installed = |path: &Path, files: &[(&str, &str)], entry: &str| json!({"installed":path.join(entry).is_file(),"current":same_files(path,files)});
+    let (pi, skill) = match home() {
+        Ok(home) => (
+            installed(
+                &pi_directory(&home).join("extensions/sidelit"),
+                PI,
+                "index.ts",
+            ),
+            installed(&home.join(".agents/skills/sidelit"), SKILL, "SKILL.md"),
+        ),
+        Err(_) => (Value::Null, Value::Null),
+    };
+    json!({"version":env!("CARGO_PKG_VERSION"),"buildId":env!("SIDELIT_BUILD_ID"),"desktopTest":cfg!(feature="desktop-test"),
+        "os":env::consts::OS,"osVersion":system_version(),"arch":env::consts::ARCH,
+        "pi":pi,"skill":skill,"rex":crate::agents::rex_available()})
+}
 pub struct Instance(PathBuf);
 impl Drop for Instance {
     fn drop(&mut self) {
