@@ -8,7 +8,7 @@ Users install the DMG from [GitHub Releases](https://github.com/heath0xFF/sideli
 2. Run `cargo check --manifest-path src-tauri/Cargo.toml` to update the package version in `src-tauri/Cargo.lock`. Keep both lockfiles committed.
 3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit and push to `main`.
 4. Open **Actions → Release macOS → Run workflow**, select **main**, and run it. A pushed matching version tag also starts the workflow.
-5. Wait for the job to pass. It runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). It uploads all assets to a draft release, then publishes it as the latest release.
+5. Wait for both jobs to pass. The build runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). The publish job runs on a GitHub runner: it uploads all assets to a draft release, then publishes it as the latest release. If only the publish job fails, choose **Re-run failed jobs** within a day; the built files are kept that long and nothing is built or notarized again.
 
 The tag must match the committed app version. An existing tag must point to the build's exact commit. Published versions and assets are not overwritten. If an upload fails and leaves a draft, remove only that failed draft before retrying from the same tag.
 
@@ -16,7 +16,7 @@ The tag must match the committed app version. An existing tag must point to the 
 
 The macOS workflow:
 
-- Runs on the maintainer's self-hosted Mac (labels `self-hosted, macOS, ARM64, m2`), and only for a version tag or a manual run. Pull requests never reach it; CI runs on GitHub's runners.
+- Builds on the maintainer's self-hosted Mac (labels `self-hosted, macOS, ARM64, m2`), and only for a version tag or a manual run. Pull requests never reach it; CI runs on GitHub's runners.
 - Uses pinned actions, the configured pnpm version, Node 24, stable Rust, and committed lockfiles.
 - Runs type checks, frontend and Rust tests, and Rust formatting.
 - Rejects desktop-test runtime dependencies, insecure updater settings, and downgrade settings.
@@ -26,7 +26,7 @@ The macOS workflow:
 - Checks both architectures, the app signature, the team ID, the stapled notarization ticket, Gatekeeper's `Notarized Developer ID` verdict, the DMG, and its Applications shortcut.
 - Starts the built app through its launcher, which returns only once the window is built and the menus are installed, and requires the app to still be running 10 seconds later. It does not look at the window.
 - Runs `src-tauri/examples/update-manifest.rs` to verify the archive with the public update key and confirm its signed version before writing `latest.json`.
-- Publishes the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt`. Both Mac architectures use the same universal archive.
+- Hands the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt` to a second job on a GitHub runner, which checks them against the checksums and publishes them. The release Mac needs no GitHub CLI, and the job that holds the signing keys has no token that can write to the repository. Both Mac architectures use the same universal archive.
 
 GitHub supplies the release token. No personal token is required. Protect changes to the release workflow: a workflow that can access the signing secrets can sign app updates, and one that runs on the release Mac can use the Developer ID.
 
