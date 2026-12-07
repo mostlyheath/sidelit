@@ -5,11 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The whole app on a mocked backend, as in app-mount.test.tsx. A part is made to fail by mocking its module, so
 // nothing in src/ carries a way to throw on demand.
+// One word for each place the person's text lives, so the filter test fails if any one source is missed.
 const SENTINEL = 'Quokka7Zephyr';
+const SELECTED = 'Wombat3Nimbus';
+const ASKED = 'Numbat5Gossamer';
 const PATH = `/Users/someone/${SENTINEL}/notes.md`;
 const stubs = globalThis as unknown as {
   __mounts: Record<string, number>; __events: Record<string, (event: { payload?: unknown }) => void>; __props: Record<string, any>;
-  __first: boolean; __fail: '' | 'rich' | 'sidebar' | 'app'; __save: 'saved' | 'conflict'; __reset: () => void;
+  __first: boolean; __fail: '' | 'rich' | 'sidebar' | 'app' | 'notes'; __save: 'saved' | 'conflict'; __reset: () => void;
+  __recovery: boolean; __storeFails: boolean; __copyGate?: Promise<void>; __crash?: Error;
 };
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -29,9 +33,9 @@ vi.mock('../src/Rich', async () => {
 });
 vi.mock('../src/Source', () => ({ default: () => <div className="stub-source" />, disposeSource: () => {} }));
 vi.mock('../src/FeedbackComposer', () => ({
-  default: (props: any) => <button className="stub-type" onClick={() => props.onChange({ instruction: `Please rewrite ${SENTINEL}` })}>type</button>,
+  default: (props: any) => <button className="stub-type" onClick={() => props.onChange({ instruction: `Please rewrite ${ASKED}` })}>type</button>,
 }));
-vi.mock('../src/ReviewPanel', () => ({ default: () => null }));
+vi.mock('../src/ReviewPanel', () => ({ default: () => { if (stubs.__fail === 'notes') throw new Error('Notes broke'); return null; } }));
 vi.mock('../src/Sidebar', async (original) => {
   const real = await original<typeof import('../src/Sidebar')>();
   return { ...real, default: (props: any) => { if (stubs.__fail === 'sidebar') throw new TypeError(`Sidebar row ${SENTINEL}`); return real.default(props); } };
@@ -40,7 +44,7 @@ vi.mock('../src/Sidebar', async (original) => {
 vi.mock('../src/save-state', async (original) => {
   const real = await original<typeof import('../src/save-state')>();
   return { ...real, saveState: (...args: Parameters<typeof real.saveState>) => {
-    if (stubs.__fail === 'app') throw new Error(`Cannot measure “${SENTINEL}” in ${PATH}: ${SENTINEL} draft`);
+    if (stubs.__fail === 'app') throw stubs.__crash ?? new Error(`Cannot measure “${SENTINEL}” in ${PATH}: ${SENTINEL} draft`);
     return real.saveState(...args);
   } };
 });
@@ -48,7 +52,8 @@ vi.mock('../src/api', () => {
   const opened = { path: PATH, parent: PATH.replace(/\/notes\.md$/, ''), snapshot: { text: `# ${SENTINEL}\n`, hash: 'h1' } };
   let disk = opened.snapshot;
   const calls: Record<string, (...args: any[]) => unknown> = {
-    recoveryStatus: () => ({ enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 }),
+    recoveryStatus: () => ({ enabled: stubs.__recovery, available: false, savedAt: 0, count: 0, dirty: 0 }),
+    storeSession: () => { if (stubs.__storeFails) throw new Error('disk full'); },
     open: () => opened,
     read: () => disk,
     save: (_path: string, expected: string, text: string) => {
@@ -56,8 +61,12 @@ vi.mock('../src/api', () => {
       disk = { text, hash: 'h2' };
       return { kind: 'saved', snapshot: disk };
     },
-    copy: () => ({ path: '/Users/someone/elsewhere/notes-copy.md', parent: '/Users/someone/elsewhere', snapshot: { text: '', hash: 'x' } }),
-    list: () => [],
+    copy: async () => {
+      await stubs.__copyGate;
+      return { path: '/Users/someone/elsewhere/notes-copy.md', parent: '/Users/someone/elsewhere', snapshot: { text: '', hash: 'x' } };
+    },
+    list: (path: string) => path === opened.parent
+      ? [{ path: PATH, name: 'notes.md', directory: false }, { path: `${opened.parent}/other.md`, name: 'other.md', directory: false }] : [],
     gitStatus: () => ({ files: [], incomplete: false }),
     loadReview: () => ({ version: 1, notes: [] }),
     agentTargets: () => [],
@@ -96,6 +105,10 @@ async function boot() {
   stubs.__first = true;
   stubs.__fail = '';
   stubs.__save = 'saved';
+  stubs.__recovery = false;
+  stubs.__storeFails = false;
+  stubs.__copyGate = undefined;
+  stubs.__crash = undefined;
   clipboard.writeText.mockClear();
   reload.mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -154,11 +167,39 @@ describe('a part that fails alone', () => {
     expect(stubs.__mounts.rich).toBe(1);
     expect(stubs.__mounts.richGone).toBe(0);
   });
+
+  it('gives the tree its keys back when the sidebar is tried again', async () => {
+    await boot();
+    if (!document.querySelector('aside.sidebar')) await click('button[aria-label="Toggle sidebar"]');
+    stubs.__fail = 'sidebar';
+    await redraw();
+    stubs.__fail = '';
+    await click(button('Try again'));
+    const rows = [...document.querySelectorAll<HTMLElement>('aside.sidebar .tree-row')];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.filter((row) => row.getAttribute('tabindex') === '0')).toHaveLength(1);
+    rows[0].focus();
+    await act(async () => { rows[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    expect(document.activeElement).toBe(rows[1]);
+  });
+
+  it("shows a failed Notes only while Notes is open, in the panel's own box", async () => {
+    await boot();
+    stubs.__fail = 'notes';
+    await redraw();
+    expect(document.querySelector('.contained-panel')).toBeNull();
+    expect(document.body.textContent).not.toContain('Notes stopped working');
+    await run('notes');
+    const panel = document.querySelector('.review-panel.contained-panel')!;
+    expect(panel.textContent).toContain('Notes stopped working. Saved notes are kept.');
+    expect(panel.closest('.panel-slot')).not.toBeNull();
+  });
 });
 
 describe('the error screen when App fails', () => {
-  const crash = async () => {
+  const crash = async (recovery = false) => {
     const api = await boot();
+    stubs.__recovery = recovery;
     await edit(DRAFT);
     stubs.__fail = 'app';
     await redraw();
@@ -221,7 +262,7 @@ describe('the error screen when App fails', () => {
     await click(button('Save'));
     await click(button('Discard and Reload'));
     expect(reload).not.toHaveBeenCalled();
-    expect(document.querySelector('.error-screen-status')!.textContent).toBe('The unsaved documents changed. Try again.');
+    expect(document.querySelector('.error-screen-status')!.textContent).toBe('What is unsaved changed. Try again.');
     await click(button('Reload Window'));
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -238,6 +279,80 @@ describe('the error screen when App fails', () => {
     await click(button('Discard and Quit'));
     expect(api.quit).toHaveBeenCalledTimes(1);
   });
+
+  it('lists a draft that became unsaved after the failure, with its Save', async () => {
+    await boot();
+    stubs.__fail = 'app';
+    await redraw();
+    expect(document.querySelector('.error-screen p')!.textContent).toBe('Nothing was unsaved. Reload the window to go on.');
+    const { documents } = await import('../src/open-documents');
+    await act(async () => documents.edit(PATH, DRAFT));
+    expect(document.querySelector('.error-screen-documents .error-screen-name')!.textContent).toBe('notes.md');
+    expect(button('Save')).toBeDefined();
+  });
+
+  it('keeps an unsent request: its own row, Copy its text, and the same question before Reload', async () => {
+    const api = await boot();
+    await act(async () => stubs.__props.rich.onTextSelection({ type: 'text', text: `${SELECTED} line`, rect: { top: 0, left: 0, width: 10, height: 10 } }));
+    await settle();
+    await click('button[aria-label^="Request"]');
+    await click('.stub-type');
+    stubs.__fail = 'app';
+    await redraw();
+    expect(document.querySelector('.error-screen p')!.textContent).not.toContain('Nothing was unsaved');
+    const row = document.querySelector('.error-screen-unsent')!;
+    expect(row.textContent).toContain('A request you had not sent');
+    await click(button('Copy its text'));
+    expect(api.copyText).toHaveBeenLastCalledWith(`Please rewrite ${ASKED}\n\n> ${SELECTED} line`);
+    expect(row.textContent).toContain('Copied.');
+    await click(button('Reload Window'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(document.querySelector('.error-screen-confirm')!.textContent).toContain('Discard a request you had not sent and reload the window?');
+    await click(button('Discard and Reload'));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes a final checkpoint without the discarded drafts before it reloads', async () => {
+    const api = await crash(true);
+    await click(button('Reload Window'));
+    expect(document.querySelector('.error-screen-confirm')!.textContent).not.toContain('Recovery may still offer');
+    api.storeSession.mockClear();
+    await click(button('Discard and Reload'));
+    expect(api.storeSession).toHaveBeenCalledTimes(1);
+    expect(api.storeSession.mock.calls[0][0].documents).toEqual([]);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays when the final checkpoint fails, says so once, and goes on the next time', async () => {
+    const api = await crash(true);
+    stubs.__storeFails = true;
+    await click(button('Reload Window'));
+    await click(button('Discard and Reload'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(document.querySelector('.error-screen-status')!.textContent).toBe('Sidelit could not write the recovery checkpoint. Choose Reload Window again to go on without it.');
+    await click(button('Reload Window'));
+    expect(document.querySelector('.error-screen-confirm')!.textContent).toContain('Recovery may still offer its last checkpoint of them.');
+    api.storeSession.mockClear();
+    await click(button('Discard and Reload'));
+    expect(api.storeSession).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to leave while the save dialog is open, from the button, the menu, and a window close', async () => {
+    const api = await crash();
+    let finish = () => {};
+    stubs.__copyGate = new Promise<void>((resolve) => { finish = resolve; });
+    await click(button('Save a copy…'));
+    await act(async () => stubs.__events['request-quit']({}));
+    await run('quit');
+    expect(document.querySelector('.error-screen-confirm')).toBeNull();
+    expect(document.querySelector('.error-screen-status')!.textContent).toBe('Finish the save dialog first.');
+    expect(api.quit).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await settle();
+    await click(button('Reload Window'));
+    expect(document.querySelector('.error-screen-confirm')).not.toBeNull();
+  });
 });
 
 describe('Copy Diagnostics and the log', () => {
@@ -245,27 +360,35 @@ describe('Copy Diagnostics and the log', () => {
     const api = await boot();
     await edit(DRAFT);
     // A selection and a request about it, both with the sentinel.
-    await act(async () => stubs.__props.rich.onTextSelection({ type: 'text', text: `${SENTINEL} draft`, rect: { top: 0, left: 0, width: 10, height: 10 } }));
+    await act(async () => stubs.__props.rich.onTextSelection({ type: 'text', text: `${SELECTED} line`, rect: { top: 0, left: 0, width: 10, height: 10 } }));
     await settle();
     await click('button[aria-label^="Request"]');
     await click('.stub-type');
     // From the menu while App is up.
     await run('diagnostics');
     expect(document.querySelector('.messages')!.textContent).toContain('Diagnostics copied.');
-    // Errors that reach the window are logged and do not show the error screen.
-    await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: new RangeError(`Bad ${SENTINEL} at ${PATH}`), message: SENTINEL })); });
+    // Errors that reach the window are logged and do not show the error screen. Each carries one source, in its
+    // message and its name.
+    const carrying = (word: string, step: number) => Object.assign(new RangeError(`Bad ${word} at step ${step}`), { name: `${word}.Failure` });
+    for (const [step, word] of [SENTINEL, SELECTED, ASKED].entries()) {
+      await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: carrying(word, step), message: word })); });
+    }
     await act(async () => { const event = new Event('unhandledrejection') as any; event.reason = `${SENTINEL} rejected`; window.dispatchEvent(event); });
     expect(document.querySelector('.error-screen')).toBeNull();
+    stubs.__crash = Object.assign(new Error(`Cannot measure “${SENTINEL}” in ${PATH}: ${SENTINEL} ${SELECTED} ${ASKED}`), { name: `${SELECTED}.${ASKED}` });
     stubs.__fail = 'app';
     await redraw();
     await click(button('Copy Diagnostics'));
     expect(document.querySelector('.error-screen-status')!.textContent).toBe('Diagnostics copied.');
-    const copies = clipboard.writeText.mock.calls.map((call) => call[0]);
+    // Through Rust's pasteboard, which needs no click.
+    const copies = api.copyText.mock.calls.map((call: string[]) => call[0]);
     expect(copies).toHaveLength(2);
+    expect(clipboard.writeText).not.toHaveBeenCalled();
     const logged = JSON.stringify(api.logError.mock.calls);
     expect(api.logError.mock.calls.map((call: any[]) => call[0].part)).toEqual(expect.arrayContaining(['window', 'promise', 'app']));
+    expect(api.logError.mock.calls.filter((call: any[]) => call[0].part === 'window')).toHaveLength(3);
     for (const text of [...copies, logged]) {
-      expect(text).not.toContain(SENTINEL);
+      for (const word of [SENTINEL, SELECTED, ASKED]) expect(text).not.toContain(word);
       expect(text).not.toContain('notes.md');
       expect(text).not.toContain('/Users/someone');
     }
@@ -273,5 +396,13 @@ describe('Copy Diagnostics and the log', () => {
     expect(text).toContain('Version: 0.10.3 (build abc1234)');
     expect(text).toContain('Documents: 1 open, 1 unsaved (markdown 1)');
     expect(text).toContain('Log: ~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log');
+  });
+
+  it('falls back to the page clipboard when the native copy is not there', async () => {
+    const api = await boot();
+    api.copyText.mockRejectedValueOnce('Copying from Rust is only available on macOS');
+    await run('diagnostics');
+    expect(clipboard.writeText).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.messages')!.textContent).toContain('Diagnostics copied.');
   });
 });

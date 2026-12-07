@@ -9,6 +9,10 @@ interface Props {
   // A different document or mode tries again on its own.
   resetKey?: string;
   className?: string;
+  // A panel's own class: the message takes the panel's place and box, floating or in the column as the panel would.
+  box?: string;
+  // The panel is closed, so its message is not drawn either.
+  hidden?: boolean;
   children: ReactNode;
 }
 
@@ -27,7 +31,9 @@ export default class Contained extends Component<Props, { failed: boolean; key?:
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <section className={"contained" + (this.props.className ? ` ${this.props.className}` : "")} role="alert">
+    if (this.props.hidden) return null;
+    const className = this.props.box ? `${this.props.box} contained-panel` : "contained" + (this.props.className ? ` ${this.props.className}` : "");
+    return <section className={className} role="alert">
       <p>{this.props.name} stopped working.{this.props.note ? ` ${this.props.note}` : ""}</p>
       <button className="standard" onClick={() => this.setState({ failed: false })}>Try again</button>
     </section>;

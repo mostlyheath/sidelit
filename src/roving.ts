@@ -48,7 +48,9 @@ export const tabStep: Step = (key, tabs, at) => {
 };
 
 export function useRoving(
-  ref: RefObject<HTMLElement | null>,
+  // An element, for a list inside a part that can fail and be tried again: it comes back as a new element, and
+  // the keys must follow it.
+  target: RefObject<HTMLElement | null> | HTMLElement | null,
   selector: string,
   step: Step,
   // What marks the item that is open, so Tab lands there when nothing has had focus yet.
@@ -56,7 +58,7 @@ export function useRoving(
   present = true,
 ) {
   useEffect(() => {
-    const root = ref.current;
+    const root = target && "current" in target ? target.current : target;
     if (!root) return;
     let remembered: HTMLElement | undefined;
     // Focus is on an item here, and the items as they were, so a vanished one can hand focus to its neighbor.
@@ -109,5 +111,5 @@ export function useRoving(
     const observer = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(apply);
     observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "class"] });
     return () => { root.removeEventListener("focusin", onFocus); root.removeEventListener("focusout", onBlur); root.removeEventListener("keydown", onKey); observer?.disconnect(); };
-  }, [ref, selector, step, selected, present]);
+  }, [target, selector, step, selected, present]);
 }

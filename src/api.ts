@@ -170,4 +170,5 @@ export const api = {
   setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
   diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
+  copyText: (text: string) => invoke<void>("copy_text", { text }),
 };

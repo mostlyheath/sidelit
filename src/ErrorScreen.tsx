@@ -3,10 +3,12 @@ import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import Btn from "./Btn";
 import { dirty } from "./documents";
-import { copyDiagnostics } from "./diagnostics";
+import { copyDiagnostics, copyPlain } from "./diagnostics";
 import { described, logError } from "./error-log";
 import { explainError } from "./messages";
 import { documents } from "./open-documents";
+import { heldNow, unsentText } from "./held";
+import { sessionSnapshot } from "./recovery";
 import { NATIVE } from "./shortcuts";
 
 const name = (path: string) => path.split("/").pop() || path;
@@ -29,45 +31,92 @@ export class Recoverable extends Component<{ children: ReactNode }, { failed: bo
 
 interface Leaving {
   kind: "reload" | "quit";
-  // The drafts the person agreed to discard, at the revisions they saw.
+  // What the person agreed to discard: the drafts at the revisions they saw, and the unsent request or note edit.
   approved: { path: string; revision: number }[];
+  unsent?: string;
 }
+
+const UNSENT_NAME = { request: "A request you had not sent", note: "An edit to a saved note you had not saved" } as const;
+const UNSENT_PHRASE = { request: "a request you had not sent", note: "an edit to a saved note you had not saved" } as const;
 
 export function ErrorScreen({ error }: { error: unknown }) {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
-  // The documents that were unsaved when the window failed stay listed, so a save's result stays beside its name.
+  // Unsaved when the window failed, or unsaved now. One that was saved here keeps its row, so the result stays beside its name.
   const [listed] = useState(() => documents.docs.filter(dirty).map((d) => d.path));
-  const rows = listed.flatMap((path) => docs.filter((d) => d.path === path));
+  const rows = docs.filter((d) => listed.includes(d.path) || dirty(d));
   const unsaved = docs.filter(dirty);
+  // App is gone, so this cannot change any more.
+  const [unsent] = useState(() => heldNow().unsent);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [unsentNote, setUnsentNote] = useState("");
   const [leaving, setLeaving] = useState<Leaving>();
+  const [going, setGoing] = useState(false);
   const [status, setStatus] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [dialog, setDialog] = useState(false);
+  const dialogOpen = useRef(false);
+  // A checkpoint that could not be written is not tried again: the person must never be kept here by it.
+  const checkpointFailed = useRef(false);
   const note = (path: string, text: string) => setNotes((old) => ({ ...old, [path]: text }));
   const { name: errorName, message } = described(error);
 
-  const leave = (kind: Leaving["kind"]) => {
-    if (documents.docs.some((d) => d.saving)) { setStatus("Wait for the save to finish."); return; }
-    const current = documents.docs.filter(dirty);
-    if (!current.length) { if (kind === "quit") void api.quit(); else location.reload(); return; }
-    setStatus("");
-    setLeaving({ kind, approved: current.map((d) => ({ path: d.path, revision: d.revision })) });
+  const busy = () => {
+    if (dialogOpen.current) return "Finish the save dialog first.";
+    if (documents.docs.some((d) => d.saving)) return "Wait for the save to finish.";
+    return going ? "Wait a moment." : "";
   };
-  // Discarding is approved for the drafts as they were asked about. A save or a change since then asks again.
+  // The final checkpoint, as App's Quit writes it: without the drafts the person discarded. Only after startup
+  // finished, so a session that was never restored is not replaced.
+  const go = async (kind: Leaving["kind"], approved: Leaving["approved"]) => {
+    setGoing(true);
+    try {
+      const place = heldNow();
+      if (place.initialized && !checkpointFailed.current && (await api.recoveryStatus().then((s) => s.enabled, () => false))) {
+        try {
+          await api.storeSession(sessionSnapshot(documents, place.workspace, place.active, approved.map((a) => ({ ...a, discard: true }))));
+        } catch {
+          checkpointFailed.current = true;
+          setStatus(`Sidelit could not write the recovery checkpoint. Choose ${kind === "quit" ? "Quit" : "Reload Window"} again to go on without it.`);
+          return;
+        }
+      }
+      if (kind === "quit") await api.quit();
+      else location.reload();
+    } catch (e) {
+      setStatus(explainError(e, "quit").text);
+    } finally {
+      setGoing(false);
+    }
+  };
+  const leave = (kind: Leaving["kind"]) => {
+    const wait = busy();
+    if (wait) { setStatus(wait); return; }
+    setStatus("");
+    const current = documents.docs.filter(dirty);
+    const approved = current.map((d) => ({ path: d.path, revision: d.revision }));
+    if (!current.length && !unsent) { void go(kind, []); return; }
+    setLeaving({ kind, approved, unsent: unsent?.id });
+  };
+  // Discarding is approved for what was asked about. A save or a change since then asks again.
   const discard = () => {
     if (!leaving) return;
+    const wait = busy();
+    if (wait) { setStatus(wait); return; }
     const current = documents.docs.filter(dirty);
-    const same = !documents.docs.some((d) => d.saving) && current.length === leaving.approved.length
+    const same = current.length === leaving.approved.length && leaving.unsent === heldNow().unsent?.id
       && current.every((d) => leaving.approved.some((a) => a.path === d.path && a.revision === d.revision));
     setLeaving(undefined);
-    if (!same) { setStatus("The unsaved documents changed. Try again."); return; }
-    if (leaving.kind === "quit") void api.quit().catch((e) => setStatus(explainError(e, "quit").text));
-    else location.reload();
+    if (!same) { setStatus("What is unsaved changed. Try again."); return; }
+    void go(leaving.kind, leaving.approved);
   };
   const copied = async () => {
     try { await copyDiagnostics(); setStatus("Diagnostics copied."); }
     catch (e) { setStatus(explainError(e, "copy the diagnostics").text); }
+  };
+  const copyUnsent = async () => {
+    if (!unsent) return;
+    try { await copyPlain(unsentText(unsent)); setUnsentNote("Copied."); }
+    catch (e) { setUnsentNote(explainError(e, "copy the text").text); }
   };
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
@@ -103,7 +152,8 @@ export function ErrorScreen({ error }: { error: unknown }) {
   };
   const saveCopy = async (path: string) => {
     const doc = documents.get(path);
-    if (!doc) return;
+    if (!doc || dialogOpen.current) return;
+    dialogOpen.current = true;
     setDialog(true);
     try {
       const file = await api.copy(doc.path, doc.text);
@@ -112,17 +162,26 @@ export function ErrorScreen({ error }: { error: unknown }) {
       const m = explainError(e, "save the copy");
       note(path, m.next ? `${m.text} ${m.next}` : m.text);
     } finally {
+      dialogOpen.current = false;
       setDialog(false);
     }
   };
-  const wait = dialog ? "Finish the save dialog first" : undefined;
-  const asking = leaving && `Discard unsaved changes to ${documentsWord(leaving.approved.length)} and ${leaving.kind === "quit" ? "quit" : "reload the window"}?`;
+  const wait = dialog ? "Finish the save dialog first" : going ? "Wait a moment" : undefined;
+  const parts = leaving ? [
+    ...(leaving.approved.length ? [`unsaved changes to ${documentsWord(leaving.approved.length)}`] : []),
+    ...(leaving.unsent && unsent ? [UNSENT_PHRASE[unsent.kind]] : []),
+  ] : [];
+  const asking = leaving && `Discard ${parts.join(" and ")}${parts.length > 1 ? "," : ""} and ${leaving.kind === "quit" ? "quit" : "reload the window"}?`;
+  // Said only when recovery keeps an older checkpoint: before startup finished, or when the final one failed.
+  const stale = recovery && (!heldNow().initialized || checkpointFailed.current);
 
   return <main className="error-screen">
     <div className="error-screen-body">
       <h1>Sidelit ran into an error and cannot go on in this window.</h1>
-      <p>{rows.length ? "Your unsaved changes are still here. Save each document, or save a copy, before you reload." : "Nothing was unsaved. Reload the window to go on."}</p>
-      {rows.length > 0 && <ul className="error-screen-documents" aria-label="Unsaved documents">
+      <p>{rows.length ? "Your unsaved changes are still here. Save each document, or save a copy, before you reload."
+        : unsent ? "What you had not saved is still here. Copy it before you reload."
+        : "Nothing was unsaved. Reload the window to go on."}</p>
+      {(rows.length > 0 || unsent) && <ul className="error-screen-documents" aria-label="Unsaved work">
         {rows.map((d) => <li key={d.path}>
           <span className="error-screen-name" title={d.path}>{name(d.path)}</span>
           {dirty(d) && <span className="error-screen-actions">
@@ -131,16 +190,21 @@ export function ErrorScreen({ error }: { error: unknown }) {
           </span>}
           {notes[d.path] && <span className="error-screen-note" role="status">{notes[d.path]}</span>}
         </li>)}
+        {unsent && <li className="error-screen-unsent">
+          <span className="error-screen-name">{UNSENT_NAME[unsent.kind]}</span>
+          <span className="error-screen-actions"><button className="standard" onClick={() => void copyUnsent()}>Copy its text</button></span>
+          {unsentNote && <span className="error-screen-note" role="status">{unsentNote}</span>}
+        </li>}
       </ul>}
       <details className="message-details"><summary>Details</summary><pre>{message ? `${errorName}: ${message}` : errorName}</pre></details>
       {asking ? <div className="error-screen-confirm" role="group" aria-label="Confirm">
-        <p>{asking}{recovery ? " Recovery may still offer its last checkpoint of them." : ""}</p>
+        <p>{asking}{stale ? " Recovery may still offer its last checkpoint of them." : ""}</p>
         <div className="error-screen-row">
           <button className="standard" autoFocus onClick={() => setLeaving(undefined)}>Cancel</button>
           <button className="destructive" onClick={discard}>{leaving.kind === "quit" ? "Discard and Quit" : "Discard and Reload"}</button>
         </div>
       </div> : <div className="error-screen-row">
-        <Btn className={unsaved.length ? "standard" : "primary"} why={wait} onClick={() => leave("reload")}>Reload Window</Btn>
+        <Btn className={unsaved.length || unsent ? "standard" : "primary"} why={wait} onClick={() => leave("reload")}>Reload Window</Btn>
         <button className="quiet" onClick={() => void copied()}>Copy Diagnostics</button>
       </div>}
       {status && <p className="error-screen-status" role="status">{status}</p>}

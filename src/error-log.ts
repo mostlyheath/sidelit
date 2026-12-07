@@ -3,6 +3,7 @@
 import { api, type ErrorReport } from "./api";
 import type { Document } from "./documents";
 import { documents } from "./open-documents";
+import { heldNow } from "./held";
 
 const MAX_MESSAGE = 300;
 const MAX_FRAMES = 20;
@@ -22,7 +23,9 @@ export function frames(stack: string | undefined, name: string, message: string)
   const rest = message && stack.startsWith(`${name}: ${message}`) ? stack.slice(name.length + 2 + message.length) : stack;
   return rest.split("\n").map((line) => line.trim())
     .filter((line) => /^at\s\S/.test(line) || /^[\w$.<>]*@\S+:\d+:\d+$/.test(line))
-    .slice(0, MAX_FRAMES);
+    .slice(0, MAX_FRAMES)
+    // A URL's query or fragment is not a code location, and can carry anything.
+    .map((line) => line.replace(/[?#][^\s()]*?(?=:\d+:\d+\)?$)/, ""));
 }
 
 /** Every string an open document holds: its path, draft, disk text, and the versions it is compared with. */
@@ -30,17 +33,24 @@ export function documentStrings(docs: readonly Document[]): string[] {
   return docs.flatMap((d) => [d.path, d.text, d.disk.text, d.review?.text ?? "", d.pending?.snapshot?.text ?? ""]).filter(Boolean);
 }
 
-// A word of four letters or more that appears in an open document or its path is dropped, so an error that quotes
-// the person's text without quote marks still does not carry it. This also drops ordinary words the document
-// happens to use; the error's name and frames say where it failed.
+/** Everything else the person wrote that the window holds: an unsent request or note edit, saved notes, sent requests. */
+export function heldStrings(): string[] {
+  const { unsent, texts } = heldNow();
+  return [...(unsent ? [unsent.instruction, unsent.quote] : []), ...texts].filter(Boolean);
+}
+
+// Best effort: a word of four letters or more that appears in an open document, its path, or the person's requests
+// and notes is dropped, so an error that quotes their text without quote marks still does not carry it. Shorter
+// words stay. This also drops ordinary words the person happens to use; the frames say where it failed. The hard
+// guarantees are Rust's: no quotes' contents, no paths, caps, home as `~`.
 export function scrub(text: string, sources: readonly string[]): string {
   return text.slice(0, MAX_MESSAGE * 2).replace(/[\p{L}\p{N}_]{4,}/gu, (word) => sources.some((s) => s.includes(word)) ? "…" : word).slice(0, MAX_MESSAGE);
 }
 
-export function report(error: unknown, part: string, docs: readonly Document[]): ErrorReport {
+export function report(error: unknown, part: string, docs: readonly Document[], more: readonly string[] = []): ErrorReport {
   const { name, message, stack } = described(error);
-  const sources = documentStrings(docs);
-  return { part: part.slice(0, 40), name: name.slice(0, 80), message: scrub(message, sources), frames: frames(stack, name, message) };
+  const sources = [...documentStrings(docs), ...more];
+  return { part: part.slice(0, 40), name: scrub(name, sources).slice(0, 80), message: scrub(message, sources), frames: frames(stack, name, message) };
 }
 
 let recent: number[] = [];
@@ -53,7 +63,7 @@ export function logError(error: unknown, part: string) {
     const now = Date.now();
     recent = recent.filter((at) => now - at < 10_000);
     if (recent.length >= PER_TEN_SECONDS) return;
-    const entry = report(error, part, documents.docs);
+    const entry = report(error, part, documents.docs, heldStrings());
     const key = `${entry.part}\n${entry.name}\n${entry.message}`;
     if (key === last && now - lastAt < 2000) return;
     recent.push(now);

@@ -1225,7 +1225,8 @@ button.tree-row.selected {
   color: var(--muted);
   font-size: var(--text-label);
 }
-.contained p { margin: 0; }
+.contained p, .contained-panel p { margin: 0; }
+.contained-panel { color: var(--muted); }
 .contained-fill { flex: 1; }
 .contained-bar { padding: var(--space-2) var(--space-3); }
 /* App itself failed: what is unsaved and how to keep it. */
