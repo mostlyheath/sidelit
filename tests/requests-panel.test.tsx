@@ -40,9 +40,10 @@ describe('document Requests sidebar', () => {
     expect(document.querySelectorAll('li')).toHaveLength(1);
     expect(document.body.textContent).toContain('Explain page');
     await render('/repo/one.md', 'http://localhost/different-page');
-    expect(document.body.textContent).toContain('No requests sent');
+    expect(document.body.textContent).toContain('No requests sent for this document yet.');
     await render();
-    expect(document.body.textContent).toContain('Open a document');
+    expect(document.body.textContent).toContain('Open a document to see its requests.');
+    expect(document.querySelectorAll('.request-history button')).toHaveLength(0);
   });
   it('reveals the original capture, keeps cached changes, and never calls a finished turn success', async () => {
     const { store, render, reveal, open, io } = fixture();

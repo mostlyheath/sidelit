@@ -116,7 +116,7 @@ function Folder({
         </li>
       )}
       {!entries.length && !error && (
-        <li className="tree-empty">No previewable documents</li>
+        <li className="tree-empty">No previewable documents in this folder.</li>
       )}
     </ul>
   );
@@ -196,7 +196,7 @@ export default function Sidebar({
             onInspect={onInspect} onError={report}
             onReveal={onReveal} onOpenChange={onOpenChange} />
         ) : view === "outline" ? (
-          hasDoc && !serverUrl ? <Outline items={outline} onPick={onPickHeading} /> : <div className="tree-empty">Open a document to see its headings</div>
+          hasDoc && !serverUrl ? <Outline items={outline} onPick={onPickHeading} /> : <div className="tree-empty">Open a document to see its headings.</div>
         ) : view === "changed" ? (
           gitFiles.length ? <ul className="tree-list">
             {gitFiles.map((file) => <li key={file.path}>
@@ -206,7 +206,7 @@ export default function Sidebar({
                 <GitMark status={file.status} />
               </button>
             </li>)}
-          </ul> : <div className="tree-empty">No documents changed since the last commit</div>
+          </ul> : <div className="tree-empty">No documents have changed since the last commit.</div>
         ) : workspace ? (
           <Folder
             key={workspace}
@@ -219,6 +219,7 @@ export default function Sidebar({
           />
         ) : (
           <div className="sidebar-empty">
+            <p>Open a folder to see its documents.</p>
             <button onClick={() => void api.choose(true).catch(report)}>
               Open Folder…
             </button>

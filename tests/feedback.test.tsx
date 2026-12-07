@@ -184,7 +184,7 @@ describe('request continuity', () => {
   it('offers Refresh beside the setup sentence when no session is connected', async () => {
     const refresh = vi.fn();
     await mount(undefined, { targets: [], targetId: '', onRefreshTargets: refresh });
-    expect(document.body.textContent).toContain('No connected Pi session');
+    expect(document.body.textContent).toContain('No connected Pi session. Run sidelit doctor --project . for setup steps.');
     await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!.click());
     expect(refresh).toHaveBeenCalledOnce();
   });
