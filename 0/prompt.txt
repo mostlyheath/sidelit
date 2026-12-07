@@ -1,0 +1,7 @@
+<task-notification>
+<task-id>bhh1ptajv</task-id>
+<tool-use-id>toolu_01U2DVmLeQNByaLT7tffEfpF</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/ca6c35b7-1a41-445f-8b17-c31f16905e14/tasks/bhh1ptajv.output</output-file>
+<status>completed</status>
+<summary>Background command "Watch the release run until it finishes" completed (exit code 0)</summary>
+</task-notification>

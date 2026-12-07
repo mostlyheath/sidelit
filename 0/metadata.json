@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M992A65TYH8NCQ2MG4MKAGRF",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-07T20:14:57.278979409Z",
+  "branch": "publish-on-hosted",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    ".github/workflows/release.yml"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "0e94c2f862c3",
+  "checkpoint_transcript_start": 2131,
+  "transcript_lines_at_start": 2131,
+  "compact_transcript_start": 144,
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 138005,
+    "cache_read_tokens": 6954858,
+    "output_tokens": 24755,
+    "api_call_count": 25
+  },
+  "session_token_usage": {
+    "input_tokens": 308,
+    "cache_creation_tokens": 827458,
+    "cache_read_tokens": 33648221,
+    "output_tokens": 202737,
+    "api_call_count": 141,
+    "subagent_tokens": {
+      "input_tokens": 456,
+      "cache_creation_tokens": 792930,
+      "cache_read_tokens": 17722014,
+      "output_tokens": 156207,
+      "api_call_count": 228
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 111,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 109,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 7
+  }
+}
