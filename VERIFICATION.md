@@ -1,5 +1,26 @@
 # Verification
 
+## Tables and code blocks on the prose axis (after 0.10.2)
+
+Built on 2026-12-07 on a headless Linux host (SID-80). `pnpm check` and `pnpm test` pass.
+
+Measured in headless Chromium (real frontend, mocked Tauri backend) in Stillwater Deep at the default text size, with a page that holds a two-column table, a thirteen-column table, a one-line code block, and a code block with a 204-character line. Left edge and width, in points:
+
+| Window | Prose | Small table | Wide table | Short code | Long code |
+| --- | --- | --- | --- | --- | --- |
+| 752 | 82, 589 | 82, 589 | 82, 589, scrolls | 82, 589 | 82, 589, scrolls |
+| 1003 | 324, 597 | 324, 597 | 324, 597, scrolls | 324, 597 | 324, 597, scrolls |
+| 1504 | 508, 730 | 508, 730 | 374, 998, scrolls | 508, 730 | 374, 998, scrolls |
+| 3008 | 1260, 730 | 1260, 730 | 702, 1845 | 1260, 730 | 737, 1776 |
+
+Before this, at 1504 and 3008 every table and code block was 998 and 2201 wide, and the thirteen-column table broke words in the middle to fit.
+
+Also checked: text sizes 12 and 28; Full Width, where every block takes the page's width as before; a 300-line code block whose longest line is far down keeps one width at every scroll position (it changed width while scrolling when the width came from the page); the diagrams sample; a change bar beside a changed table and code block sits where a paragraph's does and is as tall as the block; Crepe's row, column, and block handles in Edit; a table's distance from the paragraph above it is unchanged; the MDX preview at 1504 and 3008.
+
+A Codex review found that a row handle stayed in the page's gutter when a wide table was scrolled; the handles now scroll with the table. It also found that combining accents were counted as columns, and that the column bound was low enough to stop a code block short of the gutters at small text sizes; both are fixed.
+
+Not checked: the packaged WKWebView app; dragging a row or column in a table that is scrolled sideways. Known: a table wider than the page in the MDX preview still scrolls the whole preview, as before.
+
 ## In step with Stillwater for apps, version 4 (0.10.2)
 
 Built on 2026-12-07 on a headless Linux host: spacing on the shared scale, the selection fill on tabs and segments, the focus ring and shapes, the welcome page, empty views, waiting views, color roles, the original Stillwater theme's two grounds, the `App.tsx` split, and Cmd+K from a preview. `pnpm check`, `pnpm test` (593 tests), `cargo fmt --check`, `cargo check`, and `cargo test` (52 tests) pass.

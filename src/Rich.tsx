@@ -17,6 +17,7 @@ import { blocksFit, type ChangeSet } from "./changes";
 import { claimJump, claimReveal, type Jump } from "./jump";
 import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MATH_SOURCE } from "./math";
 import { findInDocument } from "./find";
+import { codeColumns } from "./block-width";
 import { addsUnsafeLink } from "./links";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
@@ -241,7 +242,7 @@ export default function Rich({
                 };
                 state.doc.descendants((node, pos, parent) => {
                   if (node.type.name === 'code_block') {
-                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing) }));
+                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing), style: `--code-columns: ${codeColumns(node.textContent)}` }));
                     return false;
                   }
                   // Math is drawn over the text while reading; the document itself never holds it.
