@@ -24,12 +24,13 @@ Tauri 2 / Rust desktop app. React + TypeScript + Vite frontend. pnpm only. No El
 - `src/shown.ts`, `command-list.ts`, `CommandPalette.tsx`: the six named Show switches (off by default, one bounded key in localStorage, one reader and one writer), what the ⌘K palette lists from the action table with each action's `whyOff` reason, and the palette itself. It runs entries through `actionRef` in `App.tsx`, the same path as a menu click or key, after it closes. A switch changes only what is drawn.
 - `src/layout.ts`: whether the composer and Notes are a column beside the document or float over it, and when a narrow window closes the sidebar. They render into one slot in `App.tsx`, so crossing the width never remounts them.
 - `src/App.tsx`: tabs, workspace, document views, and all state. `Toolbar.tsx`, `Sidebar.tsx`, `StatusFooter.tsx`, `Welcome.tsx`, and `Dialogs.tsx` (every dialog and prompt) take props and callbacks; `key-handler.ts` is the keydown hook, `Icon.tsx` the shared icons. The one `panel-slot` stays in `App.tsx`. `tests/app-mount.test.tsx` mounts the app on a mocked backend and holds the editors and composer to one mount through appearance, sidebar, and toolbar changes. Route native Undo/Redo to the active editor, not WebKit's undo manager; disk reloads clear editor history.
+- `browser/`: Playwright specs for the main flows on the real frontend in headless Chromium. `mock.ts` is the mocked backend: a fake disk, every call recorded, replies that can be held. `drift.spec.ts` fails on a command in `src/api.ts` that is neither mocked nor listed in `NOT_MOCKED`. No test hooks in the app.
 - `skills/sidelit/SKILL.md`: portable agent instructions for opening documents and safe external edits.
 - `src-tauri/src/updates.rs`: signed updater commands. `src-tauri/examples/update-manifest.rs` verifies release signatures and versions; `.github/workflows/release.yml` publishes installers and the update feed.
 
 ## Commands
 
-`pnpm install --frozen-lockfile`; `pnpm desktop`; `pnpm check`; `pnpm test`.
+`pnpm install --frozen-lockfile`; `pnpm desktop`; `pnpm check`; `pnpm test`; `pnpm test:browser` (once: `pnpm exec playwright install chromium`).
 
 `cargo fmt --manifest-path src-tauri/Cargo.toml --check`
 
@@ -39,7 +40,7 @@ Tauri 2 / Rust desktop app. React + TypeScript + Vite frontend. pnpm only. No El
 
 `pnpm tauri build`; `python3 scripts/updater-smoke.py` for an isolated, signed install/restart test. See `RELEASING.md` for production update artifacts and key handling.
 
-On a headless Linux host, run the pnpm and cargo checks only; `docs/development.md` lists the packages they need. Desktop and packaged checks need a Mac.
+On a headless Linux host, run the pnpm and cargo checks only, including `pnpm test:browser`; `docs/development.md` lists the packages they need. Desktop and packaged checks need a Mac.
 
 Desktop checks: use the isolated `desktop-test` bundle command in `docs/development.md`, then run `scripts/desktop-smoke.py` with `SIDELIT_TEST_BINARY` set to that bundle. The test kills and restarts its own app for recovery checks. It runs in the background, so working during a run is fine. This checks packaged WKWebView, not a browser preview. Rebuild **without** the feature before distribution. See `VERIFICATION.md`.
 

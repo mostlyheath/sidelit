@@ -88,11 +88,32 @@ The first implementation used a packaged editor shell, then connected file navig
 ```sh
 pnpm check
 pnpm test
+pnpm test:browser
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo check --manifest-path src-tauri/Cargo.toml
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri build
 ```
+
+### Browser suite
+
+`browser/` drives the real frontend, served by Vite, in headless Chromium with Playwright. The Crepe and Monaco editors are real; the Tauri backend is a mock. It runs on Linux and macOS, and in CI on every pull request.
+
+```sh
+pnpm exec playwright install chromium   # once, or after a Playwright upgrade
+pnpm test:browser                       # the whole suite
+pnpm test:browser browser/save.spec.ts  # one spec
+pnpm test:browser -g "Save Merged"      # tests whose names match
+pnpm test:browser --headed              # watch it; needs a display
+```
+
+`--headed` and `--ui` need a display, so they do not work on a headless host. There, open the trace a failed test leaves instead: `pnpm exec playwright show-trace test-results/browser/<test>/trace.zip` on a machine with a screen. A failed test keeps its trace and a screenshot under `test-results/browser/`.
+
+The config starts its own Vite server on `127.0.0.1:5187` and builds the preview runtime first. One spec covers each flow: open, read, request, changes, save, conflict.
+
+`browser/mock.ts` is the backend. It installs `window.__TAURI_INTERNALS__` before the app loads, keeps a fake disk, records every command with its arguments and result, can hold a command's reply until the test releases it, and emits watcher events. Its save follows `files::save`: it refuses a stale baseline hash and skips the write when the text is unchanged. `browser/fixtures.ts` starts the app on it for each test and fails a test that threw in the page or invoked a command the mock does not handle. `browser/drift.spec.ts` fails when `src/api.ts` gains a command that has neither a handler nor a reason in `NOT_MOCKED`.
+
+Nothing in `src/` or `src-tauri/` knows about the suite. Select by role and accessible name, and by existing class names where there is none.
 
 For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Desktop and companion reject an already running test app and stop their own app on success or failure. They do not stop an app left by an earlier run; stop that app before trying again.
 
