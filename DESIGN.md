@@ -92,6 +92,7 @@ rounded:
   chip: "6px"
   control: "7px"
   surface: "12px"
+  palette: "14px"
 spacing:
   space-1: "4px"
   space-2: "8px"
@@ -210,7 +211,7 @@ Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMo
 
 ## Layout
 
-The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Gaps, padding, and margins are 4, 8, 12, 16, 24, or 32px; inside a control, 2 and 6px are also allowed, and `tests/spacing.test.ts` holds the chrome to this. The document's own page padding and gutters belong to the reading text and are not on the scale. Buttons and fields are 28px high, or 24px in a bar or list row.
+The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (28px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Gaps, padding, and margins are 4, 8, 12, 16, 24, or 32px; inside a control, 2 and 6px are also allowed, and `tests/spacing.test.ts` holds the chrome to this. The document's own page padding and gutters belong to the reading text and are not on the scale. Buttons and fields are 28px high, or 24px in a bar or list row; the status bar's buttons and the bar's switch are 24.
 
 Markdown has no maximum reading width: horizontal gutters are `max(32px, 10%)`, with 40px top and 96px bottom padding. Headings have more space above than below; the first document block has no top margin, even after a cursor widget. Lists align markers to the first paragraph at every text size. Tables use compact cells and a neutral header.
 
@@ -241,11 +242,13 @@ light bundle icon. See
 
 ## Shapes
 
-Three corners: 6 for chips and menu items, 7 for controls, rows, tabs, and fields, and 12 for the sheet, menus, dialogs, and the composer. Close buttons and marks are circular, except the conflict and unavailable marks, which are diamonds. Outline SVG icons are generally 16px with a 1.6 stroke on a 24-unit viewBox; tab close icons are 12px. Icons retain their width beside truncated filenames.
+Four corners: 6 for chips and menu items, 7 for controls, rows, tabs, and fields, 12 for the sheet, menus, dialogs, and the composer, and 14 for a palette (the command palette and Quick Open). Close buttons and marks are circular, except the conflict and unavailable marks, which are diamonds. Outline SVG icons are generally 16px with a 1.6 stroke on a 24-unit viewBox; tab close icons are 12px. Icons retain their width beside truncated filenames.
+
+**Kept as Sidelit's own.** A tab's close glyph is 12 inside a 22-point button, because it sits on a 30-point tab. A focus ring stays inside (`outline-offset: -1.5px`) on file-tree rows, Quick Open results, the Notes list, the request's text box, and the status bar's buttons, because each touches the edge of a scrolling or clipping box and would cut a ring drawn outside. Everything else follows the table.
 
 ## Components
 
-- **Buttons:** three kinds, from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Primary: the emphasis fill with paper-colored text, 88% opacity on hover, 70% pressed. Standard: raised fill, control outline, text color; selection fill on hover, 70% pressed. Quiet: no fill, secondary text; hover fill and text, 60% pressed. A destructive action is quiet with coral text (`destructive`). A bare `button` is quiet; the standard kind is applied by class (`standard`) or by the bar, dialog, or panel it sits in. A disabled control is drawn in the faint tone and says why in its hover text. Each surface has at most one primary: Save (it reads Saved, and is quiet, when nothing is unsaved) in the toolbar, Compare in a conflict, Mark reviewed in the Changes bar, Send to Pi in the composer, Send selected to Pi in Notes, and the recommended choice in a dialog. While a conflict is open and the comparison is not, Save is standard, so Compare is the only primary; in the comparison, Save Merged is primary. Focus is a 2px accent outline inset by 2px; a primary button's outline sits 2px outside it, on the ground, because its fill is the emphasis tone.
+- **Buttons:** three kinds, from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Primary: the emphasis fill with paper-colored text, 88% opacity on hover, 70% pressed. Standard: raised fill, control outline, text color; selection fill on hover, 70% pressed. Quiet: no fill, secondary text; hover fill and text, 60% pressed. A destructive action is quiet with coral text (`destructive`). A bare `button` is quiet; the standard kind is applied by class (`standard`) or by the bar, dialog, or panel it sits in. A disabled control is drawn in the faint tone and says why in its hover text. Each surface has at most one primary: Save (it reads Saved, and is quiet, when nothing is unsaved) in the toolbar, Compare in a conflict, Mark reviewed in the Changes bar, Send to Pi in the composer, Send selected to Pi in Notes, and the recommended choice in a dialog. While a conflict is open and the comparison is not, Save is standard, so Compare is the only primary; in the comparison, Save Merged is primary. Focus is a 1.5px accent outline, 1px outside the control; on a primary button it sits on the ground, not on the fill. Rows that touch a scrolling edge keep it inside (see Shapes).
 - **Fields:** one `field` class serves text inputs, selects, and the instruction box: 28px high, paper fill, control outline, 7px corners, placeholders in hint. The Find field uses it at 24px.
 - **Navigation:** the file tree and the tab strip are each one Tab stop (`useRoving` in `src/roving.ts`): arrows move inside, Home and End go to the ends, Enter or Space opens, and in the tree Right and Left open, close, and step into or out of a folder. Focus keeps the shared accent ring and brings its tab into view. Soft active tabs, neutral selected tree rows, ellipsized filenames, horizontal tab overflow, and separate named close controls that are out of the Tab order: Delete or Backspace on a focused tab closes it, and focus passes to its neighbor. The sidebar's resize handle draws a 1px line and takes the pointer over 13px; its arrow keys resize it. When the active tab changes (a file opens, the keyboard or a click switches, a neighbor closes) the strip scrolls it into view, nearest edge and without smooth scrolling (`useTabStrip` in `src/tab-strip.ts`). A clipped edge of the strip fades, 28px, so it is clear there is more; switching tabs changes no document. The mode switch groups three pressed-state buttons, Read, Edit, and Source, which are alternatives. A fidelity-forced Source fallback stays selected until the user changes mode. During Compare the switch shows Source, since the comparison is a diff of source text (a conflict comparison being edited shows Edit).
 - **More menu:** `Menu` in `src/Menu.tsx`, a quiet button with a small caret. Enter, Space, or an arrow opens it onto an item; arrows, Home, End, and Tab move inside; Escape closes it and returns focus to the button, and the panel under it stays. It opens upward when there is room and is fixed to the window, so the composer's clipping cannot cut it off. An item that is off stays focusable and says why on hover. The composer's `More` holds `Copy as prompt`.
@@ -317,7 +320,6 @@ Each difference from the shared page, and the issue that removes it.
 
 | Difference | Removed by |
 | --- | --- |
-| The focus ring is 2 inset where the shared ring is 1.5 and 1 outside; the palette's corners are 12 where the shared value is 14; and buttons in the status bar and the bar's switch are 20 high | SID-66 |
 | The welcome page has type sizes and spacing of its own | SID-68 |
 | Empty views have not been checked against "Empty and waiting" | SID-69 |
 | A waiting view is a blank pane with words in the middle | SID-70 |

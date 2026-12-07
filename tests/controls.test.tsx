@@ -70,8 +70,10 @@ describe('the stylesheet', () => {
     expect(shell).toMatch(/button:active:not\(:disabled, \[aria-disabled=\"true\"\]\) \{\s*opacity: 0\.6;/);
     expect(shell).toMatch(/\.destructive,\s*\.destructive:hover:not\(:disabled, \[aria-disabled=\"true\"\]\) \{\s*color: var\(--error\);/);
   });
-  it('draws the primary focus ring outside its fill', () => {
-    expect(shell).toMatch(/\.primary:focus-visible \{\s*outline-offset: 2px;/);
+  it('draws the focus ring 1px outside the control, on the ground for a primary button, and inside rows at a scrolling edge', () => {
+    expect(shell).toMatch(/\[tabindex\]:focus-visible \{\s*outline: 1\.5px solid var\(--accent\);\s*outline-offset: 1px;/);
+    expect(shell).not.toMatch(/\.primary:focus-visible/);
+    expect(shell).toMatch(/\.tree-row:focus-visible,[^{]*\.quick-results button:focus-visible,[^{]*\.statusbar button:focus-visible,[^{]*\.review-list :focus-visible \{\s*outline-offset: -1\.5px;/);
   });
   it('has no accent fill role left and takes corners and sizes from tokens', () => {
     expect(shell).not.toMatch(/--(on-)?action(-hover)?\b/);
