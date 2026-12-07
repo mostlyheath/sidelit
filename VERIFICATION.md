@@ -1,5 +1,13 @@
 # Verification
 
+## Stillwater theme values from palette.js (after 0.10.3)
+
+Built on 2026-12-07 on a headless Linux host (SID-72), with a matching change in the Stillwater repository (`palette.js` holds the app roles; `themes/apps/` is their export; a test there holds the tables in `APPS.md` to them).
+
+Checked: `src/style.css` already held every exported value, so no color changed and the script wrote nothing. `tests/stillwater-roles.test.ts` holds the three blocks to the copies in `src/stillwater/`, shows that a changed role changes only its own variables in its own block, and holds the two kept values (the original Stillwater's hint, and error text in the two dark themes) to still differing from the export. Round trip, in scratch copies of both repositories: Deep's navigation changed in `palette.js`, the exporter run, then `scripts/stillwater-roles.ts`; the only lines that changed in `src/style.css` were Deep's `--chrome` and `--sidebar`.
+
+Not checked: nothing here changes what is drawn, so nothing was looked at.
+
 ## The title bar in the frame color (0.10.3)
 
 Built on 2026-12-07 on a headless Linux host (SID-63). Not seen: there is no title bar to look at there.

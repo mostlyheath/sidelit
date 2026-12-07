@@ -199,8 +199,11 @@ Sidelit keeps its own variable names. Each shared role maps to one:
 | Emphasis, Text, Secondary, Hint, Faint | `--strong`, `--text`, `--muted`, `--hint`, `--faint` |
 | Frost (the accent) | `--accent` |
 | Sand, Mint, Coral | `--sand`, `--mint`, `--error` |
+| Orchid, Periwinkle, the cursor | `--syntax-keyword`, `--syntax-function`, `--cursor` |
 
 `--selected` is the tint of selected text, which is not a shared role. In the two Fold themes, `--panel` holds the fill that `--hover` held before.
+
+The three Stillwater themes are not copied by hand (D17). Stillwater's `palette.js` exports the roles; `src/stillwater/` holds a copy of that export, `scripts/stillwater-roles.ts` writes it into the three blocks and lists the two values Sidelit keeps as its own, and `tests/stillwater-roles.test.ts` fails when a block and the export differ. The Fold themes are Sidelit's own.
 
 A saved choice of theme is kept. The isolated preview stylesheet reads its colors from the same blocks through `src/themes.ts`, so there is one copy of each value.
 
@@ -335,7 +338,7 @@ Recorded so a step can be built without asking again. Changing one changes only 
 | D14 | The bar beside a changed passage | Agreed 2026-12-07: it stays. It is a mark in the margin, not the side of a box (rule 11 of the shared page, version 4) | Nothing |
 | D15 | The original Stillwater theme's grounds | Agreed 2026-12-07: it follows the two grounds, with the shared page's Stillwater column | SID-77 |
 | D16 | Field outlines | Agreed 2026-12-07: they keep 3:1, and the shared page now asks this of both apps | Nothing |
-| D17 | Where Stillwater theme values come from | Agreed 2026-12-07: Stillwater's `palette.js`, once the color roles hold the shared values | SID-72 |
+| D17 | Where Stillwater theme values come from | Agreed 2026-12-07: Stillwater's `palette.js`. Built the same day: the export is copied into `src/stillwater/` and a test holds the three blocks to it | SID-72 |
 | D18 | A third of the display with the sidebar open | Agreed 2026-12-07: the request and Notes float over the page there (“float is fine”). At 1003 wide there is no room for the sidebar, the document, and a column; with the sidebar closed they are a column | SID-81 |
 | D19 | Bars in a very wide window | Agreed 2026-12-07, for now: a bar's controls stay at the two ends of the pane, as the toolbar's and the status bar's do | SID-81 |
 

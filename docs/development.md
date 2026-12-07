@@ -130,6 +130,17 @@ The companion smoke test additionally requires an installed Pi. It starts an iso
 8. Use Quick Open with a nested path and the keyboard. Edit a conflict, take one disk change with its arrow, then change disk again before Save Merged. The new disk version must block that save.
 9. Turn recovery on in a test workspace. Make an unsaved edit, wait for a checkpoint, and force-quit the test app. Change its file externally. Relaunch, cancel native restore approval, then approve it. Confirm the draft survives beside the new disk conflict. Turn recovery off and confirm the saved recovery file is removed.
 
+## Stillwater theme values
+
+The Stillwater Deep, Stillwater, and Stillwater Light blocks in `src/style.css` hold the color roles that Stillwater's `palette.js` exports. `src/stillwater/` is a checked-in copy of that export, so nothing is fetched at build time. After a role changes in the Stillwater repository, run its exporter there, then here:
+
+```sh
+node scripts/stillwater-roles.ts ../stillwater
+pnpm test
+```
+
+The script copies `themes/apps/*.css` into `src/stillwater/` and writes the values into the three blocks. It changes nothing else. The two values Sidelit keeps as its own are listed in the script with their reasons. A change to the frame color of Stillwater Deep also needs the first-launch color in `src-tauri/src/frame.rs`; `tests/frame-color.test.ts` says so. The Fold themes are edited by hand.
+
 ## References and license
 
 Versions are locked in `pnpm-lock.yaml` and `src-tauri/Cargo.lock`: Tauri 2.12, Crepe/Milkdown 7.22, Monaco 0.57, Vite 8.3, and stable notify-debouncer-full 0.7 (not its release candidate).
