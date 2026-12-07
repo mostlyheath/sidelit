@@ -1,0 +1,11 @@
+<task-notification>
+<task-id>bo78tgc70</task-id>
+<tool-use-id>toolu_01AXMMjHiA9YjAbsLd398Ztw</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/ca6c35b7-1a41-445f-8b17-c31f16905e14/tasks/bo78tgc70.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the release run to finish, then report its real result and the published release" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+mac inspection is done. idc about smoke scripts lol. and the ghost scroll bug is whatever for now. let's keep pushing
