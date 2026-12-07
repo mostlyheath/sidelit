@@ -203,7 +203,7 @@ Warnings keep their muted surfaces and explicit labels; errors use the theme's r
 
 ## Typography
 
-The interface is set in IBM Plex Sans, the same family as the prose, with `System` (the platform font) as a setting beside Theme in the View menu, stored on the device. Four sizes carry the chrome, as tokens in `src/style.css`: 13.5 for rows and menus, 12 for buttons, tabs, and labels (buttons are medium weight), 11 for ages, counts, and state words, and 14 semibold for a view's title. `.app` sets 12, so nothing in the chrome inherits the document's 16. Only the welcome page keeps sizes of its own; SID-68 removes them. The font setting changes one variable, `--font-ui`; the document keeps its reading font, and nothing remounts or writes. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
+The interface is set in IBM Plex Sans, the same family as the prose, with `System` (the platform font) as a setting beside Theme in the View menu, stored on the device. Four sizes carry the chrome, as tokens in `src/style.css`: 13.5 for rows and menus, 12 for buttons, tabs, and labels (buttons are medium weight), 11 for ages, counts, and state words, and 14 semibold for a view's title. `.app` sets 12, so nothing in the chrome inherits the document's 16. The font setting changes one variable, `--font-ui`; the document keeps its reading font, and nothing remounts or writes. Document text defaults to 16px and adjusts from 12–28px. Markdown uses 1.5 line height; its relative heading ramp is recorded above, with lower headings at 1em/600. There is no general display-font role.
 
 Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMono` aliases, with 1.6 body line height, 1.25 for h1–h3, and code at 0.95em. It has its own document stylesheet rather than identical Crepe geometry. Fontsource variable WOFF2 files, including prose italics, and SIL OFL notices in `public/licenses/` remain bundled offline.
 
@@ -320,7 +320,6 @@ Each difference from the shared page, and the issue that removes it.
 
 | Difference | Removed by |
 | --- | --- |
-| The welcome page has type sizes and spacing of its own | SID-68 |
 | Empty views have not been checked against "Empty and waiting" | SID-69 |
 | A waiting view is a blank pane with words in the middle | SID-70 |
 | Color roles: no panel role, hover is one solid color per theme, there is an extra `--active` fill, and coral is `#f38a7f` where the shared value is `#ec7368` | SID-71 |
