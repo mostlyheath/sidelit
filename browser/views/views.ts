@@ -1,0 +1,410 @@
+// Every view the view checks visit, each a function that drives the app on the mock to that state.
+// To add one: give it a name, the mock config it starts from (over BASE), and the steps that reach it.
+// Mark it `empty` if it is a view with no content, and give it `slow` if a backend answer fills it.
+import type { Locator, Page } from "@playwright/test";
+import type { MockConfig } from "../mock";
+import { BASE, IDEAS, Mock, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
+import { SWITCHES } from "../../src/shown";
+import type { FeedbackMessage } from "../../src/inspection";
+
+export interface Setting {
+  name: string;
+  theme: "stillwater-deep" | "stillwater-light";
+  viewport: { width: number; height: number };
+  /** Run on every pull request (`pnpm test:browser`); the others only in the full matrix (`pnpm test:views`). */
+  everyRun: boolean;
+  /** Leave the view alone for ten seconds here. Once per view is enough: nothing a theme or width changes starts an animation. */
+  idle: boolean;
+}
+
+// Both Stillwater themes, at a wide window and at the minimum window (DESIGN.md, Layout).
+export const SETTINGS: Setting[] = [
+  { name: "Deep 1280", theme: "stillwater-deep", viewport: { width: 1280, height: 800 }, everyRun: true, idle: true },
+  { name: "Light 720", theme: "stillwater-light", viewport: { width: 720, height: 480 }, everyRun: true, idle: false },
+  { name: "Deep 720", theme: "stillwater-deep", viewport: { width: 720, height: 480 }, everyRun: false, idle: false },
+  { name: "Light 1280", theme: "stillwater-light", viewport: { width: 1280, height: 800 }, everyRun: false, idle: false },
+];
+
+export interface View {
+  name: string;
+  /** Over BASE: the folder, the files, what is open, what the backend answers. */
+  config?: Partial<MockConfig>;
+  /** Steps from the started app to the view. */
+  go?: (page: Page, mock: Mock) => Promise<void>;
+  /** A view with no content: the region the empty check reads, and the frame around it that is not the view's to count (a title, a switcher). */
+  empty?: { region: string; frame?: string };
+  /**
+   * A view a backend answer fills. `hold` is held once the app has started, or from the very start with
+   * `atStart`; `go` drives to the waiting state (default: the view's own `go`), `waiting` is drawn while held,
+   * and `arrived` once the answer is in.
+   */
+  slow?: { hold: string[]; atStart?: boolean; go?: (page: Page, mock: Mock) => Promise<void>; waiting: (page: Page) => Locator; arrived: (page: Page) => Locator };
+}
+
+const GUIDE = `${ROOT}/docs/guide.md`;
+const LANDING = `${ROOT}/landing.html`;
+const NOTES_MDX = `${ROOT}/notes.mdx`;
+const BARE = `${ROOT}/bare.md`;
+// Monaco and the MDX compiler load lazily. The first test to reach one after Vite starts waits for Vite to
+// transform it, which on a loaded host takes longer than the default ten seconds.
+const LAZY = { timeout: 30_000 };
+const LINKS = `${ROOT}/links.md`;
+
+const LANDING_TEXT = `<!doctype html><html><head><style>body{font:16px sans-serif;margin:48px;max-width:640px}</style></head>
+<body><h1>Ship calmer reviews</h1><p>A page an agent is drafting.</p><button id="cta">Get started</button></body></html>
+`;
+const MDX_TEXT = `# Release notes
+
+A short page with **bold** text and \`inline code\`.
+
+> Saves stay deliberate.
+
+| Check | Result |
+| --- | --- |
+| tests | passed |
+`;
+const OLDER_PLAN = PLAN_TEXT
+  .replace("The first paragraph says what this plan is for and who reads it.", "The first paragraph says what this plan is for.")
+  .replace("The last paragraph is a short summary.", "The last paragraph.");
+
+const FILES: Record<string, string> = {
+  ...BASE.files,
+  [LANDING]: LANDING_TEXT,
+  [NOTES_MDX]: MDX_TEXT,
+  [BARE]: "A document with no headings, only this paragraph.\n",
+  [LINKS]: "# Links\n\nSee [the guide](docs/guide.md), [the plan](plan.md), and [a page that is gone](gone.md).\n",
+};
+
+const note = (n: number, intent: "edit" | "review" | "explain", text: string, instruction: string): FeedbackMessage => ({
+  id: `note-${n}`, source: "sidelit", projectRoot: ROOT, intent, instruction,
+  document: { path: PLAN, format: "markdown", revision: 0, diskHash: "x", capturedAt: "2026-12-03T10:00:00Z" },
+  selection: { type: "text", text },
+} as FeedbackMessage);
+const NOTES = [
+  note(1, "edit", "The first paragraph says what this plan is for and who reads it.", "Say who reads it first."),
+  note(2, "review", "The second paragraph explains how the work is split between people.", ""),
+];
+
+const menu = (mock: Mock, action: string) => mock.emit("menu-action", action);
+const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
+const selectionActions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
+const sidebar = (page: Page) => page.getByRole("complementary", { name: "Document sidebar" });
+/** A narrow window starts with the sidebar closed (src/layout.ts); a sidebar view opens it first. */
+async function showSidebar(page: Page, mock: Mock) {
+  if (!(await sidebar(page).isVisible())) await menu(mock, "sidebar");
+  await expect(sidebar(page)).toBeVisible();
+}
+async function sidebarView(page: Page, mock: Mock, name: string) {
+  await showSidebar(page, mock);
+  await sidebar(page).getByRole("group", { name: "Sidebar view" }).getByRole("button", { name, exact: true }).click();
+}
+const waiting = (page: Page) => page.locator(".waiting");
+
+async function select(page: Page) {
+  await dragSelect(page, editor(page).getByText("The second paragraph explains"), 4, 300);
+  await expect(selectionActions(page)).toBeVisible();
+}
+async function quote(page: Page, intent: "Explain" | "Review" | "Change" = "Change") {
+  await select(page);
+  await selectionActions(page).getByRole("button", { name: intent }).click();
+  await expect(composer(page)).toBeVisible();
+}
+async function send(page: Page) {
+  await quote(page);
+  await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Make this one sentence.");
+  await composer(page).getByRole("button", { name: "Send to Pi" }).click();
+  // The mock accepts on the first poll; the view is the request Pi is working on.
+  await expect(composer(page).getByRole("status").filter({ hasText: "Pi is working on it" })).toBeVisible();
+}
+async function conflict(page: Page, mock: Mock) {
+  await modeButton(page, "Edit").click();
+  await typeAtEnd(page, editor(page).getByText("The first paragraph says"), " Mine.");
+  await mock.changeOnDisk(PLAN, PLAN_TEXT.replace("The last paragraph is a short summary.", "The last paragraph was changed by another program."));
+  await expect(page.getByRole("region", { name: "The file differs from your draft" })).toBeVisible();
+}
+async function openDocument(page: Page, mock: Mock, path: string) {
+  await mock.queue([{ path, directory: false, source: false, stops: [], append: false }]);
+  await expect(tabButton(page, path.split("/").pop()!)).toHaveAttribute("aria-current", "page");
+}
+const previewFrame = (page: Page) => page.frameLocator(".preview-frame");
+
+/** All six Show switches on. */
+export const ALL_SHOWN = JSON.stringify(Object.fromEntries(SWITCHES.map((s) => [s.name, true])));
+
+export const VIEWS: View[] = [
+  {
+    name: "welcome",
+    config: { root: "", open: [] },
+    go: async (page) => { await expect(page.getByRole("heading", { name: "Open a Markdown, HTML, or MDX document." })).toBeVisible(); },
+    empty: { region: "main.main" },
+  },
+  {
+    name: "document in Read",
+    // A second document opens while the first is on screen.
+    slow: {
+      hold: ["open_document"],
+      go: async (page, mock) => { await mock.queue([{ path: IDEAS, directory: false, source: false, stops: [], append: false }]); },
+      waiting: (page) => editor(page).getByRole("heading", { name: "Plan" }),
+      arrived: (page) => editor(page).getByRole("heading", { name: "Ideas" }),
+    },
+  },
+  {
+    name: "document in Read, all shown",
+    config: { storage: { shown: ALL_SHOWN } },
+  },
+  { name: "document in Edit", go: async (page) => { await modeButton(page, "Edit").click(); await expect(editor(page)).toHaveAttribute("contenteditable", "true"); } },
+  {
+    name: "document in Source",
+    go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan"); },
+  },
+  {
+    name: "sidebar Files",
+    go: async (page, mock) => {
+      await showSidebar(page, mock);
+      await sidebar(page).getByRole("button", { name: "docs" }).click();
+      await expect(sidebar(page).getByRole("button", { name: "guide.md" })).toBeVisible();
+    },
+    slow: {
+      hold: ["list_directory"],
+      atStart: true,
+      go: showSidebar,
+      waiting: (page) => sidebar(page),
+      arrived: (page) => sidebar(page).getByRole("button", { name: "plan.md" }),
+    },
+  },
+  {
+    name: "sidebar Files, empty folder",
+    config: { files: {}, open: [] },
+    go: async (page, mock) => { await showSidebar(page, mock); await expect(sidebar(page).getByText("No previewable documents in this folder.")).toBeVisible(); },
+    empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
+  },
+  {
+    name: "sidebar Outline",
+    go: async (page, mock) => { await sidebarView(page, mock, "Outline"); await expect(sidebar(page).getByRole("button", { name: "Plan" })).toBeVisible(); },
+  },
+  {
+    name: "sidebar Outline, no headings",
+    config: { files: FILES, open: [BARE] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Outline"); await expect(sidebar(page).getByText("No headings in this document.")).toBeVisible(); },
+    empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
+  },
+  {
+    name: "sidebar Changed",
+    config: { git: [{ path: PLAN, status: "modified" }, { path: GUIDE, status: "added" }] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Changed 2"); await expect(sidebar(page).getByRole("button", { name: /docs\/guide\.md/ })).toBeVisible(); },
+  },
+  {
+    name: "sidebar Changed, nothing changed",
+    go: async (page, mock) => { await sidebarView(page, mock, "Changed"); await expect(sidebar(page).getByText("No documents have changed since the last commit.")).toBeVisible(); },
+    empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
+  },
+  {
+    name: "sidebar Requests",
+    go: async (page, mock) => {
+      await send(page);
+      await composer(page).getByRole("button", { name: "Hide" }).click();
+      await sidebarView(page, mock, "Requests");
+      await expect(sidebar(page).getByText("Make this one sentence.")).toBeVisible();
+    },
+  },
+  {
+    name: "sidebar Requests, all shown",
+    config: { storage: { shown: ALL_SHOWN } },
+    go: async (page, mock) => {
+      await send(page);
+      await composer(page).getByRole("button", { name: "Hide" }).click();
+      await sidebarView(page, mock, "Requests");
+      await expect(sidebar(page).getByText("Make this one sentence.")).toBeVisible();
+    },
+  },
+  {
+    name: "Quick Open",
+    go: async (page) => {
+      await page.keyboard.press("Control+p");
+      await page.getByRole("dialog", { name: "Quick Open" }).getByRole("combobox").fill("md");
+      await expect(page.getByRole("dialog", { name: "Quick Open" }).getByRole("option")).toHaveCount(3);
+    },
+    slow: {
+      hold: ["search_documents"],
+      waiting: (page) => page.getByRole("dialog", { name: "Quick Open" }).locator(".waiting"),
+      arrived: (page) => page.getByRole("dialog", { name: "Quick Open" }).getByRole("option").first(),
+      go: async (page) => {
+        await page.keyboard.press("Control+p");
+        await page.getByRole("dialog", { name: "Quick Open" }).getByRole("combobox").fill("md");
+      },
+    },
+  },
+  {
+    name: "Quick Open, no match",
+    go: async (page) => {
+      await page.keyboard.press("Control+p");
+      await page.getByRole("dialog", { name: "Quick Open" }).getByRole("combobox").fill("nothing like this");
+      await expect(page.getByRole("dialog", { name: "Quick Open" }).getByText("No matching documents.")).toBeVisible();
+    },
+    empty: { region: "dialog.quick-open", frame: ".quick-mode, .quick-open label" },
+  },
+  {
+    name: "Search in Files",
+    go: async (page, mock) => {
+      await menu(mock, "search");
+      await page.getByRole("dialog", { name: "Search in Files" }).getByRole("combobox").fill("paragraph");
+      await expect(page.getByRole("dialog", { name: "Search in Files" }).getByRole("option").first()).toBeVisible();
+    },
+    slow: {
+      hold: ["search_contents"],
+      go: async (page, mock) => {
+        await menu(mock, "search");
+        await page.getByRole("dialog", { name: "Search in Files" }).getByRole("combobox").fill("paragraph");
+      },
+      waiting: (page) => page.getByRole("dialog", { name: "Search in Files" }).locator(".waiting"),
+      arrived: (page) => page.getByRole("dialog", { name: "Search in Files" }).getByRole("option").first(),
+    },
+  },
+  {
+    name: "Command Palette",
+    go: async (page, mock) => { await menu(mock, "palette"); await expect(page.getByRole("dialog", { name: "Command Palette" }).getByRole("option").first()).toBeVisible(); },
+  },
+  { name: "selection actions", go: select },
+  {
+    name: "composer, whole document",
+    go: async (page) => { await toolbar(page).getByRole("button", { name: /^Request/ }).click(); await expect(composer(page)).toBeVisible(); },
+    slow: {
+      hold: ["agent_targets"],
+      go: async (page) => { await toolbar(page).getByRole("button", { name: /^Request/ }).click(); },
+      waiting: (page) => composer(page).getByRole("combobox", { name: "Pi" }),
+      arrived: (page) => composer(page).getByRole("button", { name: /^to pi · notes/ }),
+    },
+  },
+  { name: "composer with a quote", go: (page) => quote(page) },
+  { name: "composer with a quote, all shown", config: { storage: { shown: ALL_SHOWN } }, go: (page) => quote(page) },
+  { name: "composer, sent", go: send },
+  {
+    name: "composer, settled",
+    go: async (page, mock) => {
+      await send(page);
+      await mock.settle();
+      await expect(composer(page).getByRole("status").filter({ hasText: "Turn ended, not checked" })).toBeVisible();
+    },
+  },
+  {
+    name: "Notes",
+    config: { review: { version: 1, notes: NOTES } },
+    go: async (page, mock) => { await menu(mock, "notes"); await expect(page.locator(".review-panel").getByText("Say who reads it first.")).toBeVisible(); },
+    slow: {
+      hold: ["load_review"],
+      go: async (page, mock) => { await menu(mock, "notes"); },
+      waiting: (page) => page.locator(".review-panel"),
+      arrived: (page) => page.locator(".review-panel").getByText("Say who reads it first."),
+    },
+  },
+  {
+    name: "Notes, all shown",
+    config: { review: { version: 1, notes: NOTES }, storage: { shown: ALL_SHOWN } },
+    go: async (page, mock) => { await menu(mock, "notes"); await expect(page.locator(".review-panel").getByText("Say who reads it first.")).toBeVisible(); },
+  },
+  {
+    name: "Notes, none",
+    go: async (page, mock) => { await menu(mock, "notes"); await expect(page.locator(".review-panel").getByText("Select text, then choose")).toBeVisible(); },
+    empty: { region: ".review-panel", frame: ".feedback-heading, .feedback-footer, .feedback-status, .feedback-target-row" },
+  },
+  {
+    name: "Changes bar",
+    config: { baselines: { [PLAN]: OLDER_PLAN } },
+    go: async (page) => { await expect(page.getByRole("region", { name: "Changes bar" })).toBeVisible(); },
+  },
+  {
+    name: "Find",
+    go: async (page) => {
+      await page.keyboard.press("Control+f");
+      await page.getByRole("textbox", { name: "Find in document" }).fill("paragraph");
+      await expect(page.getByRole("search", { name: "Find bar" }).getByRole("status")).toHaveText("1 of 3");
+    },
+  },
+  { name: "changed on disk", go: conflict },
+  {
+    name: "comparison",
+    go: async (page, mock) => {
+      await conflict(page, mock);
+      await page.getByRole("region", { name: "The file differs from your draft" }).getByRole("button", { name: "Compare" }).click();
+      await expect(page.locator(".monaco-diff-editor .line-insert").first()).toBeVisible(LAZY);
+    },
+  },
+  {
+    name: "HTML preview",
+    config: { files: FILES },
+    go: async (page, mock) => {
+      await openDocument(page, mock, LANDING);
+      await expect(previewFrame(page).getByRole("heading", { name: "Ship calmer reviews" })).toBeVisible();
+    },
+    slow: {
+      hold: ["publish_preview"],
+      go: async (page, mock) => { await mock.queue([{ path: LANDING, directory: false, source: false, stops: [], append: false }]); },
+      waiting: (page) => waiting(page),
+      arrived: (page) => previewFrame(page).getByRole("heading", { name: "Ship calmer reviews" }),
+    },
+  },
+  {
+    name: "MDX split",
+    config: { files: FILES },
+    go: async (page, mock) => {
+      await openDocument(page, mock, NOTES_MDX);
+      await expect(previewFrame(page).getByRole("heading", { name: "Release notes" })).toBeVisible(LAZY);
+      await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Release notes", LAZY);
+    },
+  },
+  {
+    name: "close with unsaved changes",
+    go: async (page, mock) => {
+      await modeButton(page, "Edit").click();
+      await typeAtEnd(page, editor(page).getByText("The first paragraph says"), " Mine.");
+      await menu(mock, "close");
+      await expect(page.getByRole("dialog")).toBeVisible();
+    },
+  },
+  {
+    name: "Session & Recovery",
+    go: async (page, mock) => { await menu(mock, "session"); await expect(page.getByRole("dialog", { name: "Session & Recovery" })).toBeVisible(); },
+  },
+  {
+    name: "Keyboard Shortcuts",
+    go: async (page, mock) => { await menu(mock, "shortcuts"); await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible(); },
+  },
+  {
+    name: "walkthrough",
+    go: async (page, mock) => {
+      await mock.queue([{ path: PLAN, directory: false, source: false, append: false, stops: [
+        { find: "The second paragraph explains", note: "Start here: how the work is split." },
+        { find: "The last paragraph", note: "Then the summary." },
+      ] }]);
+      await expect(page.getByText("Start here: how the work is split.")).toBeVisible();
+    },
+  },
+  {
+    name: "Check Links",
+    config: { files: FILES, open: [LINKS] },
+    go: async (page, mock) => {
+      await menu(mock, "links");
+      await expect(page.getByRole("dialog", { name: "Check Links" }).getByText("1 of 3 local links need attention.")).toBeVisible();
+    },
+    slow: {
+      hold: ["link_targets"],
+      go: async (page, mock) => { await menu(mock, "links"); },
+      waiting: (page) => page.getByRole("dialog", { name: "Check Links" }).locator(".waiting"),
+      arrived: (page) => page.getByRole("dialog", { name: "Check Links" }).getByText("1 of 3 local links need attention."),
+    },
+  },
+  {
+    name: "Compare with Commit",
+    go: async (page, mock) => { await menu(mock, "compare"); await expect(page.getByRole("dialog", { name: "Compare with a Commit" })).toBeVisible(); },
+  },
+  {
+    name: "Dev Server",
+    go: async (page, mock) => { await menu(mock, "server"); await expect(page.getByRole("dialog", { name: "Open development server" })).toBeVisible(); },
+  },
+  {
+    name: "status footer",
+    config: { storage: { shown: JSON.stringify({ "status-bar": true }) } },
+    go: async (page) => { await expect(page.getByRole("region", { name: "Status" })).toBeVisible(); },
+  },
+];
+
