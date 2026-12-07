@@ -1,0 +1,15 @@
+i'd like ot get some things done polease
+
+---
+
+tell me what's queued
+
+---
+
+ok i have a big ask: 
+
+i need you to look at the issues we have in linear for sidelit, and then take a look at ../stillwater/apps.md and make updates in linear for what needs to be done to sidelit. that means remove/edit existing issues and add issues as needed. plait is going to take a step back in my projects as i'm locking in Rex + Sidelit for awhile, so i want to make sidelit as good as possible as quickly as possible.
+
+---
+
+yes. rex as a first route. agree with your recommendations on SID-72 -- let's get it built
