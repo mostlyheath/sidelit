@@ -1,4 +1,4 @@
-import { frontmatter, parser } from "./fidelity";
+import { frontmatter, parseMarkdown } from "./fidelity";
 import type { DocumentFormat } from "./formats";
 import { headingForAnchor, headings } from "./headings";
 
@@ -66,7 +66,7 @@ export function documentLinks(text: string, format: DocumentFormat): DocumentLin
         found.push({ reference: node.url, label: plain(node).trim(), line: (node.position?.start.line ?? 1) + offset });
       node.children?.forEach(visit);
     };
-    visit(parser.parse(body) as Node);
+    visit(parseMarkdown(body) as Node);
   }
   return found.slice(0, MAX_LINKS);
 }

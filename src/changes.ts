@@ -1,4 +1,4 @@
-import { frontmatter, parser } from "./fidelity";
+import { frontmatter, parseMarkdown } from "./fidelity";
 import type { DocumentFormat } from "./formats";
 
 export type ChangeKind = "added" | "removed" | "changed";
@@ -59,7 +59,7 @@ function markdownBlocks(text: string): Block[] {
   const { prefix, body } = frontmatter(text);
   const blocks: Block[] = [];
   if (prefix) blocks.push({ from: 0, to: prefix.trimEnd().length, rich: false, key: key(prefix.trimEnd()) });
-  const nodes = parser.parse(body).children as unknown as Syntax[];
+  const nodes = parseMarkdown(body).children as unknown as Syntax[];
   const definitions = new Map(nodes.filter((node) => node.type === "definition").map((node) => [String(node.identifier), node]));
   for (const node of nodes) {
     const position = node.position as { start: { offset?: number }; end: { offset?: number } } | undefined;
@@ -132,10 +132,21 @@ const lineAt = (text: string, offset: number) => {
   return line;
 };
 
+// A baseline is compared with every draft typed against it, so its blocks are kept rather than parsed again.
+// Nothing changes a block once made. A few baselines at once: the review baseline and the disk version.
+const kept = new Map<string, Block[]>();
+function baselineBlocks(text: string) {
+  let blocks = kept.get(text);
+  if (blocks) kept.delete(text);
+  else blocks = markdownBlocks(text);
+  kept.set(text, blocks);
+  if (kept.size > 4) kept.delete(kept.keys().next().value!);
+  return blocks;
+}
+
 export function computeChanges(before: string, after: string, format: DocumentFormat | "lines"): ChangeSet {
   const parsed = format === "markdown" && before.length + after.length <= MAX_PARSED_CHARS;
-  const blocks = parsed ? markdownBlocks : lineBlocks;
-  const a = blocks(before), b = blocks(after);
+  const a = parsed ? baselineBlocks(before) : lineBlocks(before), b = parsed ? markdownBlocks(after) : lineBlocks(after);
   const defined = new Set(b.flatMap((block) => block.definition ?? []));
   const richBefore: number[] = [];
   let richCount = 0;
