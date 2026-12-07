@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // The real frontend, served by Vite, against the mocked backend in browser/mock.ts. Chromium only.
-const PORT = 5187;
+// Another checkout running the suite at once would share the server; give one of them its own port.
+const PORT = Number(process.env.BROWSER_PORT ?? 5187);
 export default defineConfig({
   testDir: "browser",
   outputDir: "test-results/browser",
@@ -17,7 +18,12 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } } }],
+  projects: [
+    // The flows, the view checks' self-tests, and the view checks in the settings every pull request runs.
+    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } }, grepInvert: /@full/ },
+    // The rest of the view checks' matrix (SETTINGS in browser/views/views.ts): `pnpm test:views`.
+    { name: "views-full", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 } }, testMatch: "views.spec.ts", grep: /@full/ },
+  ],
   webServer: {
     // The preview runtime is imported by the app and is built, not checked in.
     command: `pnpm preview:bundle && pnpm exec vite --host 127.0.0.1 --port ${PORT} --strictPort`,

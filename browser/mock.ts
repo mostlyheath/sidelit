@@ -1,10 +1,12 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentTarget, DeliveryAck, Entry, OpenRequest, SaveResult, Snapshot } from "../src/api";
+import type { AgentTarget, DeliveryAck, Entry, GitFile, OpenRequest, PreviewAsset, RequestReport, SaveResult, Snapshot } from "../src/api";
+import type { LinkTarget } from "../src/links";
+import type { ReviewRecord } from "../src/review";
 
 export interface MockConfig {
-  /** The folder the app starts with. */
+  /** The folder the app starts with; empty for none. */
   root: string;
   /** Every file on the fake disk, by absolute path. */
   files: Record<string, string>;
@@ -12,6 +14,18 @@ export interface MockConfig {
   open?: string[];
   /** Pi sessions `agent_targets` lists. */
   targets?: AgentTarget[];
+  /** Saved review baselines `load_baseline` returns, by path: the text a document was last reviewed at. */
+  baselines?: Record<string, string>;
+  /** What `git_status` reports as changed since the last commit. */
+  git?: GitFile[];
+  /** Saved notes `load_review` returns. */
+  review?: ReviewRecord;
+  /** What `request_changes` reports for a sent request. */
+  report?: RequestReport;
+  /** localStorage entries set before the app starts: the theme, the Show switches. */
+  storage?: Record<string, string>;
+  /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
+  hold?: string[];
 }
 
 export interface Call {
@@ -30,6 +44,8 @@ export interface MockState {
   unhandled: string[];
   /** Whether `feedback_status` reports Pi's turn as ended. */
   settled: boolean;
+  /** Pages handed to `publish_preview`, by id. The fixture serves them at `PREVIEW_ORIGIN`. */
+  previews: Record<string, string>;
   handlers: Record<string, (args: any) => unknown>;
   hash(text: string): string;
   emit(event: string, payload?: unknown): void;
@@ -59,12 +75,15 @@ export const NOT_MOCKED: Record<string, string> = {
   open_link: "Hands a link to the system browser.",
   focus_agent: "Focuses a Rex pane outside the app.",
   image_data: "No fixture document has an image.",
-  preview_asset: "HTML and MDX previews need a served opaque origin; no flow here opens one.",
-  publish_preview: "HTML and MDX previews need a served opaque origin; no flow here opens one.",
-  release_preview: "HTML and MDX previews need a served opaque origin; no flow here opens one.",
 };
 
+/** Where published previews are served. The fixture routes it to `MockState.previews`; the frame's sandbox makes its origin opaque. */
+export const PREVIEW_ORIGIN = "http://preview.invalid";
+
 export function installMock(cfg: MockConfig) {
+  // Init scripts run in every frame; a preview frame is the page's own, not the app.
+  if (window !== window.top) return;
+  for (const [key, value] of Object.entries(cfg.storage ?? {})) localStorage.setItem(key, value);
   // Not SHA-256: the app only compares hashes, so any stable digest of the text will do.
   const hash = (text: string) => {
     let h = 5381;
@@ -78,13 +97,13 @@ export function installMock(cfg: MockConfig) {
   };
   const parent = (path: string) => path.slice(0, path.lastIndexOf("/"));
   let pending: OpenRequest[] = [
-    { path: cfg.root, directory: true, source: false, stops: [], append: false },
+    ...(cfg.root ? [{ path: cfg.root, directory: true, source: false, stops: [], append: false }] : []),
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
   const callbacks = new Map<number, (event: unknown) => void>();
   const listeners = new Map<number, string>();
   let nextCallback = 0;
-  const gates = new Map<string, (() => void)[]>();
+  const gates = new Map<string, (() => void)[]>((cfg.hold ?? []).map((cmd) => [cmd, []]));
 
   const handlers: Record<string, (args: any) => unknown> = {
     ready: () => { const out = pending; pending = []; return out; },
@@ -124,11 +143,12 @@ export function installMock(cfg: MockConfig) {
       return [...seen.values()].sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
     },
     collapse_directory: () => null,
-    load_baseline: () => null,
+    load_baseline: ({ path }: { path: string }): Snapshot | null =>
+      cfg.baselines?.[path] === undefined ? null : { text: cfg.baselines[path], hash: hash(cfg.baselines[path]) },
     store_baseline: () => null,
-    request_changes: () => ({ files: [], incomplete: false }),
+    request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
     request_baseline: () => null,
-    git_status: () => ({ files: [], incomplete: false }),
+    git_status: () => ({ files: cfg.git ?? [], incomplete: false }),
     git_committed: () => null,
     git_references: () => [],
     search_documents: ({ path, query }: { path: string; query: string }) => ({
@@ -140,20 +160,26 @@ export function installMock(cfg: MockConfig) {
         text.split("\n").flatMap((line, i) => line.toLowerCase().includes(query.toLowerCase()) ? [{ path: file, line: i + 1, snippet: line.trim(), text: query }] : [])),
       incomplete: false,
     }),
-    link_targets: () => [],
+    // A link resolves against the document's folder; it works when the fake disk has the file.
+    link_targets: ({ document, references }: { document: string; references: string[] }): LinkTarget[] =>
+      references.map((reference) => ({ reference, status: `${parent(document)}/${reference.replace(/^\.\//, "")}` in disk ? "document" : "missing" })),
     agent_targets: () => cfg.targets ?? [],
     send_feedback: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     feedback_status: ({ id }: { id: string }): DeliveryAck =>
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
-    load_review: () => ({ version: 1, notes: [] }),
+    load_review: (): ReviewRecord => cfg.review ?? { version: 1, notes: [] },
     store_review: () => null,
     send_review: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
+    // The page is kept here for the fixture to serve. No fixture page loads assets of its own.
+    publish_preview: ({ id, html }: { id: string; html: string }) => { state.previews[id] = html; return `http://preview.invalid/${id}`; },
+    release_preview: ({ id }: { id: string }) => { delete state.previews[id]; return null; },
+    preview_asset: ({ reference }: { reference: string }): PreviewAsset => { throw `The browser mock has no asset ${reference}.`; },
     "plugin:event|listen": ({ event, handler }: { event: string; handler: number }) => { listeners.set(handler, event); return handler; },
     "plugin:event|unlisten": ({ eventId }: { eventId: number }) => { listeners.delete(eventId); return null; },
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], settled: false, handlers, hash,
+    disk, calls: [], writes: [], unhandled: [], settled: false, previews: {}, handlers, hash,
     emit(event, payload) {
       for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
     },
