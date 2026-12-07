@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, not started. 0.10.0 is in daily use on a Mac. Its packaged smoke tests have not been run.
+Status: agreed on 2026-12-03, amended on 2026-12-07, not started. 0.10.1 is the current release and is in daily use on a Mac. Its packaged smoke tests have not been run.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
@@ -10,7 +10,8 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 
 - **The name is Sidelit.** The repository and the update feed are `mostlyheath/sidelit`. Installed copies still fetch updates from the old owner's address, which redirects.
 - **Apple Silicon only.** The oldest supported macOS is the oldest one a CI runner offers. Intel has been built for every release and run on none.
-- **Send reaches Pi, Claude Code, and Codex.** Each agent's own route comes first, then a thread in Plait. Typing into a terminal is the last resort: only into a pane known to be idle, and shown as typed, not confirmed. This replaces the rule that delivery never types into a terminal.
+- **Plait stepped back; Rex and Sidelit are the focus** (2026-12-07). Opening a file in Sidelit from Plait and sending a request to a thread in Plait are after 1.0.
+- **Send reaches Pi, Claude Code, and Codex.** An agent in a Rex pane is reached through Rex first. Each agent's own route (Codex's queue, a Claude Code channel) is second, for a session outside Rex or for a stronger receipt. Pi keeps its own bridge. Typing into a Rex pane happens only into a pane known to be idle, never into one waiting on a permission prompt, never over half-typed text, and is shown as typed, not confirmed. This replaces the rule that delivery never types into a terminal.
 - **Files and agents on another machine are part of 1.0.** Agents often run on a remote host, and Sidelit opens only local files today.
 - **Drafts survive a crash by default.** Recovery is on for new installations, said on the first-run page, and can be turned off in Settings. This changes invariant 12.
 - **1.0 is a public release.** The release candidate holds for seven days of daily use with no lost work and no interface change.
@@ -43,12 +44,13 @@ Goal: less on the screen, and what daily use and the packaged tests show is fixe
 
 - The subtraction pass agreed on 2026-12-03: steps 16 to 22 of the [design page](DESIGN.md#how-much-to-show). The toolbar goes from nine things to four, the footer is empty on a normal day, and a palette on ⌘K and a few named switches reach everything that left the surface. It comes first, because the steps below would otherwise inspect views that are about to change.
 
+- Sidelit is brought into step with Stillwater for apps version 4: spacing, the focus ring and shapes, tabs, the welcome page, empty and waiting views, color roles, and the original Stillwater theme. It is tracked as SID-65 to SID-71 and SID-77, and comes before the Mac inspection.
 - Go through every view in Stillwater Deep and Light, wide and at 720 by 480, by pointer and keyboard (step 15 of the [design rebuild](DESIGN.md#build-order)).
 - Run and repair the five smoke scripts, which were rewritten for the new labels without being run.
 - Confirm or reopen the ghost scroll bug.
 - Fix what 0.10.0 shipped knowing: the second bar row at 720 by 480, the composer over the selection in a narrow window, the toolbar Save with a panel open, Close Tab under an unsent request, and the MDX image beside text.
 
-Done when: every smoke script passes on the packaged app, and the design page's "Built today, to be replaced" table is empty.
+Done when: every smoke script passes on the packaged app, the design page's "Built today, to be replaced" table is empty, and `DESIGN.md` lists no difference from the shared page that is not a recorded decision.
 
 ### 0.11: checked
 
@@ -58,7 +60,9 @@ Goal: a machine opens the real app on every change.
 - A browser-level test suite in the repository: the real frontend against a mocked backend in headless Chromium, clicking through the main flows. It runs on Linux and is the first test of `App.tsx`.
 - An error screen that still lets each draft be saved, a bounded local log, and **Help → Copy Diagnostics** with no document text in it.
 - A performance budget: benchmarks for opening, typing, and stepping changes in a 256 KiB document and a 50,000-file folder; the per-keystroke work delayed; a time limit on drawing a diagram.
-- Developer ID signing and notarization in the release workflow.
+- Developer ID signing and notarization are in the release workflow (pull requests 3 and 4). What remains is seeing the first notarized build open without a warning.
+- The browser suite makes the checks from "Checking a view" that a machine can make (SID-74).
+- Theme values come from Stillwater's `palette.js` (SID-72).
 - Apple Silicon only builds, and the oldest macOS runner in CI.
 
 Done when: a release cannot publish unless the packaged smoke tests pass, the first notarized build opens without a warning, and the benchmarks have recorded numbers.
@@ -83,14 +87,15 @@ Goal: open a folder on another host and work in it as if it were local.
 
 - A headless Sidelit helper on the remote host: the Rust core without the window. It reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
 - One protocol between app and helper that does not depend on how the bytes travel.
-- SSH first: the app starts the helper over an SSH login the person already has and talks to it on standard input and output, so nothing listens on the remote host.
-- A Tailscale listener second, opt-in, so the helper keeps running when the connection drops.
+- Rex first, where Rex on the Mac is connected to the host: the app starts the helper through Rex. A helper started through Rex keeps running when the connection drops.
+- SSH second, for a host with no Rex: the app starts the helper over an SSH login the person already has and talks to it on standard input and output, so nothing listens on the remote host.
+- A Tailscale listener, opt-in, is needed only for a host with no Rex, so that the helper keeps running when the connection drops. Whether to build it is open.
 - Installing the helper from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
 - Every document, note, mark, and request records which machine it belongs to.
 - Agent discovery and delivery run in the helper, so the next milestone's routes work on either side.
 - Linux: the helper is tested on a headless host. The desktop package is checked in CI under a virtual display, because no Linux machine with a screen is at hand.
 
-Decided on 2026-12-03: Sidelit ships its own helper and needs neither Plait nor Rex on the remote host. Because the protocol is separate from the transport, Rex or a Plait host can be added later as another way to start the helper. Not chosen: files over SFTP alone or a mounted folder (changes are found late and delivery cannot reach the agent), a port of Sidelit's own with a pairing code, a relay service, and the interface served to a browser.
+Decided on 2026-12-03: Sidelit ships its own helper. The helper still needs neither Plait nor Rex on the host to run, and the protocol does not depend on the transport. On 2026-12-07 the order changed: Rex is the first way to start and reach the helper, and SSH is second. A Plait host can be added later as another way to start it. Not chosen: files over SFTP alone or a mounted folder (changes are found late and delivery cannot reach the agent), a port of Sidelit's own with a pairing code, a relay service, and the interface served to a browser.
 
 Done when: a document on a remote host opens, saves with the same conflict checks, refreshes when an agent there edits it, and survives the connection dropping with its draft intact; and a host with no helper can be set up from the app.
 
@@ -100,12 +105,10 @@ Goal: the whole loop works with Pi, Claude Code, and Codex, on this machine or a
 
 - Send to Claude Code and Codex with a receipt, the same marks, and the same list of what changed during the request. See [Send to any agent](#send-to-any-agent).
 - Words that fit any agent: **Send**, one agent picker, and `doctor` and Set Up Agents for each.
-- **Open in Sidelit** from Plait.
-- A request sent to a thread in Plait. Plait must first accept a message from another app, which changes its host contract.
 - Request history that survives a restart, private and bounded as notes are.
 - The agent's answer to an Explain or Review, shown beside its passage, within the limits under [Rules these steps change](#rules-these-steps-change).
 
-Done when: a request to each agent shows working, finished, and what changed; no route can answer a permission prompt or submit half-typed text; and Plait can hand a file to Sidelit.
+Done when: a request to each agent shows working, finished, and what changed; no route can answer a permission prompt or submit half-typed text.
 
 ### 0.15: the page
 
@@ -138,6 +141,8 @@ Done when: Quit, update, and recovery ask about and restore every window's draft
 
 ### After 1.0
 
+- Open in Sidelit from Plait.
+- A request sent to a thread in Plait. Plait must first accept a message from another app, which changes its host contract.
 - Windows. The Pi link uses Unix sockets and file permissions, and nothing has been built or tested there.
 
 ## Design rebuild
@@ -149,7 +154,7 @@ Status: decisions recorded on 2026-12-03. Steps 1 (tokens and themes), 2 (contro
 Status: implemented in v0.4.0. One local list, 20 notes, and one immutable batch delivery record. Save as note is the explicit local-save action. No task history, automatic sending, or completion tracking.
 
 While reading, collect several selected passages or elements with individual
-Explain, Review, or Edit instructions. Keep reading without sending each note
+Explain, Review, or Change instructions. Keep reading without sending each note
 immediately, then review the collection and send it deliberately to an existing
 Pi session. Keep the interface compact; this is a review list, not agent chat.
 
@@ -179,14 +184,14 @@ Current behavior and delivery semantics are documented in [README.md](README.md)
 Status: Copy as prompt shipped in 0.9.0; direct delivery not started. It is the 0.14 milestone of [the road to 1.0](#the-road-to-10). Today requests only reach Pi directly. Let them reach Claude Code,
 Codex, and other agents in sessions that are already running.
 
-Decided on 2026-12-03: an agent's own route first, then a thread in Plait, and typing into a terminal only as a last resort, into a pane known to be idle, shown as typed, not confirmed.
+Decided on 2026-12-07: an agent in a Rex pane is reached through Rex first. Each agent's own route is second, for a session outside Rex or for a stronger receipt. A thread in Plait is after 1.0.
 
 Routes that type nothing, read from each agent's help text and documentation and not yet tried:
 
 - **Codex:** `codex queue --thread <id> --message <text>` queues a message for an existing session (seen in codex-cli 0.171.0).
 - **Claude Code:** a channel, which lets a local MCP server push a message into a session and receive a reply. It is a research preview, and the session must be started with a flag. Its hooks report when a turn starts and ends, with the session and its folder. Nothing documented reaches a session that was started without that setup.
 
-The last resort, from reading how [Orca](https://github.com/stablyai/orca) does it:
+The Rex pane route, from reading how [Orca](https://github.com/stablyai/orca) does it:
 
 - Keep the Pi bridge, which has the strongest receipts.
 - For agents in Rex panes, paste the request and press Enter with
@@ -194,9 +199,9 @@ The last resort, from reading how [Orca](https://github.com/stablyai/orca) does 
   for a turn starting. No start flags or restart should be needed.
 - For everything else, keep Copy as prompt.
 
-Also planned for 0.14, and not yet agreed on Plait's side: send the request to a thread in [Plait](https://github.com/mostlyheath/plait), which already runs Claude Code and Codex with a queue and a record of what each turn changed. That would need no typing and would give a real receipt, but Plait has not agreed to take messages from another app.
+After 1.0, and not yet agreed on Plait's side: send the request to a thread in [Plait](https://github.com/mostlyheath/plait), which already runs Claude Code and Codex with a queue and a record of what each turn changed. That would need no typing and would give a real receipt, but Plait has not agreed to take messages from another app.
 
-Requirements for the typing route:
+Requirements for the Rex pane route:
 
 - Never send to a pane that is waiting on permission, or whose process has changed.
   Enter could answer the dialog.
