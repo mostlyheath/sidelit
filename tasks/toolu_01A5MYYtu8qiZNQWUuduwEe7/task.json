@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01A5MYYtu8qiZNQWUuduwEe7",
+  "agent_id": "addb3fbed2796196d",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-67 tabs without underline",
+  "files": [
+    "tests/zz.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 50770,
+    "cache_read_tokens": 820048,
+    "output_tokens": 7162,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-07T19:28:33.822581256Z",
+  "completed_at": "2026-12-07T19:31:12.321590625Z"
+}
