@@ -21,6 +21,41 @@ pub struct Matches {
     pub incomplete: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub path: PathBuf,
+    pub name: String,
+    pub directory: bool,
+}
+
+// One directory's folders and supported documents, folders first, for the sidebar tree.
+pub fn entries(path: &Path) -> Result<Vec<Entry>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if EXCLUDED.contains(&name.as_str()) {
+            continue;
+        }
+        // Do not traverse symlinks; they may leave the authorized workspace.
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        if kind.is_dir() || (kind.is_file() && files::supported_document(&entry.path())) {
+            entries.push(Entry {
+                path: entry.path(),
+                name,
+                directory: kind.is_dir(),
+            });
+        }
+    }
+    entries.sort_by(|a, b| {
+        b.directory
+            .cmp(&a.directory)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
 pub fn documents(root: &Path, query: &str) -> Result<Matches> {
     matching(root, query, 200)
 }
@@ -309,4 +344,5 @@ mod tests {
         let text = snippet(&long, 300);
         assert!(text.starts_with('…') && text.ends_with('…') && text.contains("needle"));
     }
+
 }

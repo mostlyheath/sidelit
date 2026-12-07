@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:browser": "playwright test --project=chromium",
     "test:views": "playwright test --project=views-full",
+    "bench": "vitest run --config bench/vitest.config.ts",
     "tauri": "tauri",
     "desktop": "SIDELIT_GUI=1 tauri dev"
   },

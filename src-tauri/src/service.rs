@@ -13,7 +13,6 @@ use notify_debouncer_full::{
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    fs,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
@@ -285,42 +284,14 @@ pub fn set_workspace(app: AppHandle, state: State<Service>, path: PathBuf) -> Re
     sync_watches(&app, &state);
     Ok(())
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    path: PathBuf,
-    name: String,
-    directory: bool,
-}
 #[tauri::command]
 pub async fn list_directory(
     app: AppHandle,
     state: State<'_, Service>,
     path: PathBuf,
-) -> Result<Vec<Entry>> {
+) -> Result<Vec<search::Entry>> {
     let path = state.allowed(&path)?;
-    let mut entries = Vec::new();
-    for entry in fs::read_dir(&path).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if search::EXCLUDED.contains(&name.as_str()) {
-            continue;
-        }
-        // Do not traverse symlinks; they may leave the authorized workspace.
-        let kind = entry.file_type().map_err(|e| e.to_string())?;
-        if kind.is_dir() || (kind.is_file() && files::supported_document(&entry.path())) {
-            entries.push(Entry {
-                path: entry.path(),
-                name,
-                directory: kind.is_dir(),
-            });
-        }
-    }
-    entries.sort_by(|a, b| {
-        b.directory
-            .cmp(&a.directory)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    let entries = search::entries(&path)?;
     state.0.lock().unwrap().directories.insert(path);
     sync_watches(&app, &state);
     Ok(entries)
@@ -804,6 +775,7 @@ pub fn quit(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn new_and_save_as_grant_only_native_selected_new_paths() {
         let dir = tempfile::tempdir().unwrap();
