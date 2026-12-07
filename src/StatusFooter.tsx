@@ -1,7 +1,9 @@
-import { Mark, type DocumentKind } from "./marks";
+import { Mark, Waiting, type DocumentKind } from "./marks";
 import type { Document } from "./documents";
 import type { AvailableUpdate } from "./api";
 import type { statusBar } from "./frame";
+
+export const CHECKING_UPDATES = "Checking for updates…";
 
 export default function StatusFooter({
   status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, onInstall, onDismissUpdate,
@@ -23,7 +25,7 @@ export default function StatusFooter({
         {status.path && <span className="status-path" title={serverUrl || doc?.path}>{serverUrl || doc?.path}</span>}
         <span className="status-notices">
           {updateNotice && <span className="status-notice" role="status">
-            <span className="status-text" title={updateNotice}>{updateNotice}</span>
+            {checkingUpdate && updateNotice === CHECKING_UPDATES ? <Waiting word={updateNotice} live={false} /> : <span className="status-text" title={updateNotice}>{updateNotice}</span>}
             {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => onInstall(update.version)}>Install & Restart</button>}
             <button onClick={onDismissUpdate}>Dismiss</button>
           </span>}

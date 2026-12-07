@@ -33,6 +33,12 @@ export function documentKind(doc: Document): DocumentKind | undefined {
   return undefined;
 }
 
+/** A wait: the running mark and a word, as a row. The one waiting line for panes, lists, and bars. */
+export function Waiting({ word, live = true }: { word: string; live?: boolean }) {
+  const spec = MARKS.waiting;
+  return <span className="waiting" role={live ? "status" : undefined}><span className={`mark mark-${spec.shape} mark-${spec.tone}`} aria-hidden="true" />{word}</span>;
+}
+
 export function Mark({ kind, word = false, large = false, text: said }: { kind: MarkKind; word?: boolean; large?: boolean; text?: string }) {
   const spec = MARKS[kind];
   const cls = `mark mark-${spec.shape} mark-${spec.tone}${large ? " mark-large" : ""}`;
