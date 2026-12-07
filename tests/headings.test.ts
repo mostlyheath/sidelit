@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { headingForAnchor, headings } from '../src/headings';
+import { htmlDocument } from '../bench/document';
 
 describe('headings', () => {
   it('lists Markdown headings with source lines past frontmatter', () => {
@@ -25,5 +26,44 @@ describe('headings', () => {
   });
   it('reads MDX headings beside JSX', () => {
     expect(headings('export const a = 1\n\n# Title\n\n<Box />\n\n## Next\n', 'mdx').map(h => h.text)).toEqual(['Title', 'Next']);
+  });
+});
+
+// An HTML page's outline as it was worked out before line counting was made linear: the reference its output must match.
+function quadraticHtmlHeadings(text: string) {
+  const found: { level: number; text: string; line: number }[] = [];
+  const page = new DOMParser().parseFromString(text, 'text/html');
+  let from = 0;
+  for (const el of page.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+    const content = (el.textContent ?? '').trim();
+    const at = content ? text.indexOf(content, from) : -1;
+    if (at >= 0) from = at + content.length;
+    found.push({ level: Number(el.tagName[1]), text: content, line: at < 0 ? 1 : text.slice(0, at).split('\n').length });
+  }
+  return found.slice(0, 500);
+}
+const shape = (list: { level: number; text: string; line: number }[]) => list.map(({ level, text, line }) => ({ level, text, line }));
+
+describe('headings on generated documents', () => {
+  const pieces = ['<h1>One</h1>', '<h2>One</h2>', '<h3>A &amp; B</h3>', '<p>One</p>', '\n', '\n\n', '<h4> </h4>', '<h5>Two <em>parts</em></h5>', '<h6>x</h6>',
+    '<div><h2>Inside</h2></div>', 'One', '<!-- <h1>Hidden</h1> -->', '<script>x</script>', '<h1>One\nTwo</h1>', '\r\n'];
+  it('match the reference on HTML pages, including repeats, entities, and text found before its heading', () => {
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let round = 0; round < 400; round++) {
+      const page = Array.from({ length: Math.floor(next() * 40) }, () => pieces[Math.floor(next() * pieces.length)]).join('');
+      const list = headings(page, 'html');
+      expect(shape(list), page).toEqual(quadraticHtmlHeadings(page));
+      expect(list.map(h => h.index)).toEqual(list.map((_, i) => i));
+    }
+  });
+  it('match the reference past the 500-heading limit', () => {
+    const page = htmlDocument(700);
+    expect(shape(headings(page, 'html'))).toEqual(quadraticHtmlHeadings(page));
+    expect(headings(page, 'html')).toHaveLength(500);
+    const markdown = Array.from({ length: 700 }, (_, i) => `# H${i % 9}`).join('\n\n');
+    const list = headings(markdown, 'markdown');
+    expect(list).toHaveLength(500);
+    expect(list.at(-1)).toEqual({ level: 1, text: 'H4', line: 999, index: 499, slug: 'h4-55' });
   });
 });
