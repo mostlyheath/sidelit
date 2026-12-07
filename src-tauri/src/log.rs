@@ -108,6 +108,34 @@ fn unquote(text: &str) -> String {
     out
 }
 
+/// Error messages name files, and a path can hold spaces. From a word with a path separator to the next ": "
+/// (where an OS error follows its path) or the end, the text is dropped.
+fn unpath(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['/', '\\']) {
+        let start = rest[..at]
+            .char_indices()
+            .rev()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        out.push_str(&rest[..start]);
+        out.push('…');
+        let Some(end) = rest[at..].find(": ") else {
+            return out;
+        };
+        rest = &rest[at + end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What a message, name, or part gets: as `clean`, and no paths. Frames keep theirs, which are code locations.
+pub fn prose(text: &str, cap: usize, home: Option<&str>) -> String {
+    let text: String = text.chars().take(cap * 8).collect();
+    clean(&unpath(&text), cap, home)
+}
+
 /// The one cleaning every field gets before it is written: home as `~`, quotes emptied, no control characters, capped.
 pub fn clean(text: &str, cap: usize, home: Option<&str>) -> String {
     // Bounded work for any input; a quote cut open here drops the rest.
@@ -219,9 +247,9 @@ impl Writer {
             "time": time,
             "level": "error",
             "source": source,
-            "part": clean(part, MAX_PART, home),
-            "name": clean(name, MAX_NAME, home),
-            "message": clean(message, MAX_MESSAGE, home),
+            "part": prose(part, MAX_PART, home),
+            "name": prose(name, MAX_NAME, home),
+            "message": prose(message, MAX_MESSAGE, home),
             "frames": frames.iter().take(MAX_FRAMES).map(|f| clean(f, MAX_FRAME, home)).filter(|f| !f.is_empty()).collect::<Vec<_>>(),
         });
         self.write_line(&entry.to_string())
@@ -442,7 +470,7 @@ mod tests {
         let entry = log.tail(1).pop().unwrap();
         assert_eq!(
             entry["message"],
-            "Unexpected token in \"…\" at '…' and `…`, see ~/notes/plan.md next line; it's fine"
+            "Unexpected token in \"…\" at '…' and `…`, see …"
         );
         assert_eq!(entry["frames"][0], "at render (~/app/index.js:1:2)");
         assert_eq!(entry["source"], "frontend");
@@ -469,6 +497,44 @@ mod tests {
             "it's '…' and o'clock"
         );
         assert_eq!(cut("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn a_message_loses_every_path() {
+        let home = Some("/Users/someone");
+        for (message, kept) in [
+            (
+                "/Users/someone/My Notes/secret plan.md: No such file or directory (os error 2)",
+                "…: No such file or directory (os error 2)",
+            ),
+            (
+                "Could not install /opt/tools/pi ext/index.ts: Permission denied",
+                "Could not install …: Permission denied",
+            ),
+            (
+                "Could not read notes/plan.md and C:\\work\\plan.md",
+                "Could not read …",
+            ),
+            (
+                "Nothing here names a file: it stays",
+                "Nothing here names a file: it stays",
+            ),
+        ] {
+            assert_eq!(prose(message, MAX_MESSAGE, home), kept);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = writer(dir.path());
+        log.append(
+            "rust",
+            "panic",
+            "panic",
+            "/Users/someone/work/secret.md: denied",
+            &["src/main.rs:1:2".into()],
+        )
+        .unwrap();
+        let text = fs::read_to_string(log.path()).unwrap();
+        assert!(!text.contains("secret") && !text.contains("work"), "{text}");
+        assert!(text.contains("src/main.rs:1:2"), "{text}");
     }
 
     #[test]
