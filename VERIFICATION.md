@@ -1,5 +1,17 @@
 # Verification
 
+## The title bar in the frame color (after 0.10.2)
+
+Built on 2026-12-07 on a headless Linux host (SID-63). Not seen: there is no title bar to look at there.
+
+Checked: `cargo check` and `cargo test` (the color parser takes `#rrggbb` and nothing else; the remembered color is read back, and a file that is not one color is ignored). `tests/frame-color.test.ts` holds the first-launch color to the default theme in `style.css`, the window to a transparent title bar with a hidden title, and the app's call to the command's name and argument. `tests/app-mount.test.tsx` switches between Fold Light and Fold Dark on a mocked backend and shows the app asking for each one's frame color without remounting an editor; it does not reach the native command. Read in the window library's macOS code: a transparent title bar shows the window's background color, and the hidden title keeps the window's name.
+
+The window is created in the frame color of the theme in use when Sidelit last ran, or the default theme's on a first launch. With System chosen, a system that changed between light and dark while Sidelit was closed starts in the earlier color until the page loads.
+
+Reviewed once by Codex, which found the launch color (it followed the system, not the saved theme; now remembered) and an overstatement in this section (corrected).
+
+To confirm on a Mac: the title bar and the toolbar are one color in each of the five themes and after a theme change; the window buttons are easy to see on a light theme with the system dark, and the reverse; no flash of another color at launch after quitting in each theme; full screen and the tab-less window look right.
+
 ## Views at tiled window widths (after 0.10.2)
 
 Checked on 2026-12-07 on a headless Linux host (SID-81), in headless Chromium with the real frontend and a mocked Tauri backend, in Stillwater Deep, at 752, 1003, 1504, and 3008 wide and 1100 high: a quarter, a third, a half, and all of a 32-inch 6K display.

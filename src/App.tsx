@@ -70,6 +70,7 @@ import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS } from './shortcuts';
 import { blockedReason, historyTarget, menuState, surfaceBlocks, why as whyOff, type Facts, type HistoryFacts, type Surface } from './availability';
 import { forgetPreviewPosition } from './preview-position';
+import { themeRoles } from './themes';
 import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
 import MessageBar from "./MessageView";
 
@@ -592,6 +593,8 @@ export default function App() {
       `${size}px`,
     );
   }, [resolved, size, uiFont, fullWidth]);
+  // The title bar shows the window's own background. Only that native color changes.
+  useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
   useEffect(() => {
     localStorage.setItem("themePreference", theme);
   }, [theme]);

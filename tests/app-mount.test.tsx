@@ -97,6 +97,12 @@ describe.each([
     const theme = document.documentElement.dataset.theme;
     await run('theme-dark');
     expect(document.documentElement.dataset.theme).not.toBe(theme);
+    // The native window takes the theme's frame color, for the title bar.
+    const { api } = await import('../src/api');
+    const { themeRoles } = await import('../src/themes');
+    const frame = (api.setFrameColor as any).mock.calls.map((call: string[]) => call[0]);
+    expect(frame.at(-1)).toBe(themeRoles(document.documentElement.dataset.theme as any).chrome);
+    expect(frame).toContain(themeRoles(theme as any).chrome);
     await run('size-up');
     expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
     await run('size-reset');

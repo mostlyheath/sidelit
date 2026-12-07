@@ -2,6 +2,7 @@ mod agents;
 mod baselines;
 mod cli;
 mod files;
+mod frame;
 mod git;
 mod icons;
 mod integrations;
@@ -199,6 +200,7 @@ fn main() {
             service::restore_session,
             service::quit,
             menu::set_menu_state,
+            frame::set_frame_color,
             updates::check_update,
             updates::install_update
         ])
@@ -214,6 +216,10 @@ fn main() {
                 window.focused(false).visible(false)
             } else {
                 window
+            };
+            let window = match frame::at_launch(app.handle()) {
+                Some(color) => window.background_color(color),
+                None => window,
             };
             let window = window
                 .on_navigation(|url| {
