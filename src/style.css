@@ -105,8 +105,8 @@
  */
 :root[data-theme="stillwater"] {
   --paper: #1f222e;
-  --chrome: #252937;
-  --sidebar: #252937;
+  --chrome: #191c26;
+  --sidebar: #191c26;
   --panel: #2b303f;
   --hover: #ffffff0a;
   --rule: #313547;

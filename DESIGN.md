@@ -180,7 +180,7 @@ Three things hold in every view. A change that breaks one is the wrong change.
 Five themes, each a block of color roles in `src/style.css`. Unprefixed frontmatter tokens describe Stillwater Deep; `light-*` entries describe Stillwater Light.
 
 - **Stillwater Deep** (new installs, and System in the dark) and **Stillwater Light** (System by day) take their values from [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md), as Plait does. The chrome is the navigation ground, darker than the paper, so the document reads as a sheet lying on it. Frost serves actions, focus, and links; orchid is the cursor and syntax keywords.
-- **Stillwater** matches the original terminal theme. Its chrome is raised above its paper, because a frame darker than the document makes the document look lighter than the terminal next to it. It will follow the two grounds (D15), and has raised chrome today.
+- **Stillwater** matches the original terminal theme. It follows the two grounds, as Deep and Light do (D15): its chrome is darker than its paper. Its hint stays `#888fa7`: the shared value, `#82889f`, measures 3.4 on the raised fill, where the shared band asks 3.5.
 - **Fold Dark** and **Fold Light** are the amber themes Sidelit shipped with, named for the icon that supplies their accents: blue-charcoal or cool pale surfaces, amber or burnt-orange actions. They are stored as `dark` and `light`, the names they had before.
 
 Sidelit keeps its own variable names. Each shared role maps to one:
@@ -342,7 +342,7 @@ Each difference from the shared page, and the issue that removes it.
 | --- | --- |
 | A waiting view is a blank pane with words in the middle | SID-70 |
 | Coral is `#f38a7f` in Deep and Stillwater where the shared value is `#ec7368`, which measures under 4.5:1 as text on the warning fill (3.9 and 3.7) | Kept until the warning fill or the coral changes in the shared table |
-| The original Stillwater theme's chrome is raised above its paper | SID-77 |
+| Hint is `#888fa7` in the original Stillwater theme where the shared value is `#82889f`, which measures 3.4 on the raised fill, under the shared band of 3.5 | Kept until the hint changes in the shared table |
 | Stillwater theme values are copied by hand from the shared page | SID-72 |
 | The document's own top and bottom padding and gutters are off the scale | Kept: they belong to the reading text, as its size does |
 
