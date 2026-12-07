@@ -3,6 +3,17 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 
 export const parser = unified().use(remarkParse).use(remarkGfm);
+type Tree = ReturnType<typeof parser.parse>;
+// Parsing is the slow part of the outline, change marks, the unsaved-changes text, Check Links, and this gate, and
+// they often read the same text one after another. The last few trees are kept for them. Read them; never change one.
+const trees: { text: string; tree: Tree }[] = [];
+export function parseMarkdown(text: string): Tree {
+  const at = trees.findIndex((kept) => kept.text === text);
+  const tree = at >= 0 ? trees.splice(at, 1)[0].tree : parser.parse(text);
+  trees.unshift({ text, tree });
+  trees.length = Math.min(trees.length, 2);
+  return tree;
+}
 const supported = new Set([
   "root",
   "paragraph",
@@ -85,7 +96,7 @@ export function sourceReason(text: string): string | undefined {
       visit(child as Parameters<typeof visit>[0]),
     );
   };
-  visit(parser.parse(parts.body));
+  visit(parseMarkdown(parts.body));
   return reason;
 }
 export function lineEndings(text: string, original: string) {

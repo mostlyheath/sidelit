@@ -1,4 +1,4 @@
-import { frontmatter, parser } from "./fidelity";
+import { frontmatter, parseMarkdown } from "./fidelity";
 import type { DocumentFormat } from "./formats";
 
 export interface Heading {
@@ -48,7 +48,7 @@ export function headings(text: string, format: DocumentFormat): Heading[] {
       if (node.type === "heading") found.push({ level: node.depth ?? 1, text: plain(node).trim(), line: (node.position?.start.line ?? 1) + offset });
       else node.children?.forEach(visit);
     };
-    visit(parser.parse(body) as Node);
+    visit(parseMarkdown(body) as Node);
   }
   const seen = new Map<string, number>();
   return found.map((heading, index) => {
