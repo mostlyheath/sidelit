@@ -6,6 +6,7 @@ mod frame;
 mod git;
 mod icons;
 mod integrations;
+mod log;
 mod menu;
 mod preview;
 mod recovery;
@@ -144,6 +145,7 @@ fn main() {
         .manage(baselines::Baselines::default())
         .manage(requests::Requests::default())
         .manage(preview::Previews::default())
+        .manage(log::Log::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let (args, ack) = split_ack(args.into_iter().skip(1).collect());
             let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
@@ -202,9 +204,16 @@ fn main() {
             menu::set_menu_state,
             frame::set_frame_color,
             updates::check_update,
-            updates::install_update
+            updates::install_update,
+            log::log_error,
+            log::diagnostics
         ])
         .setup(move |app| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                let log = app.state::<log::Log>();
+                log.start(dir.join("logs"));
+                log.catch_panics();
+            }
             if let Ok(instance) = integrations::register_instance() {
                 app.manage(instance);
             }
