@@ -1,5 +1,15 @@
 # Verification
 
+## In step with Stillwater for apps, version 4 (0.10.2)
+
+Built on 2026-12-07 on a headless Linux host: spacing on the shared scale, the selection fill on tabs and segments, the focus ring and shapes, the welcome page, empty views, waiting views, color roles, the original Stillwater theme's two grounds, the `App.tsx` split, and Cmd+K from a preview. `pnpm check`, `pnpm test` (593 tests), `cargo fmt --check`, `cargo check`, and `cargo test` (52 tests) pass.
+
+Looked at in headless Chromium (real frontend, mocked Tauri backend; `test-results/design-review/shoot.mjs`), in Stillwater Deep, Stillwater Light, the original Stillwater, and Fold Dark at 1180x790, and the welcome page and narrow composer at 720x480: the welcome page, a document, the sidebar's views, the request composer with and without a Pi session, Notes, Quick Open, the tab strip, and keyboard focus on the mode switch and the request's text box.
+
+Found and fixed: the sidebar's view tabs had been cut to 2-point side padding to fit; the four tabs fit the default sidebar at 4.
+
+Not checked: the packaged WKWebView app, the waiting lines while they show (they pass too quickly in the harness), a focus ring on every control reached with Tab, hover states, and the Fold Light theme. The focus ring on the composer's Send button and on a Details summary at the edge of the composer's scroll area can be cut by that edge. The packaged check on a Mac is still to do.
+
 ## Known defects fixed (0.10.1)
 
 - Close Tab asks about an unsent request drafted about that document, with the same prompt and Save to Notes, Discard, Cancel as Quit, then rechecks the request and the tab's revision. A request already sent is not asked about and is not turned into a note. Tests in `tests/closing.test.ts`.
