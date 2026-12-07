@@ -96,6 +96,8 @@ export function installMock(cfg: MockConfig) {
     restore_session: () => null,
     set_menu_state: () => null,
     set_frame_color: () => null,
+    log_error: () => null,
+    diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),
     set_workspace: () => null,
     open_document: ({ path }: { path: string }) => ({ path, parent: parent(path), snapshot: snapshot(path) }),
     read_document: ({ path }: { path: string }) => snapshot(path),
