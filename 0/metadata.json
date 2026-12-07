@@ -3,7 +3,7 @@
   "checkpoint_id": "01M98ZJYFTG2SPTMZQF6YMEMZH",
   "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
   "strategy": "manual-commit",
-  "created_at": "2026-12-07T19:27:20.502110402Z",
+  "created_at": "2026-12-07T19:27:33.016227907Z",
   "branch": "in-step",
   "checkpoints_count": 4,
   "files_touched": [
@@ -14,36 +14,36 @@
   "agent": "Claude Code",
   "model": "claude-fable-5-2",
   "turn_id": "3a295609b6e6",
-  "checkpoint_transcript_start": 753,
-  "transcript_lines_at_start": 753,
-  "compact_transcript_start": 48,
+  "checkpoint_transcript_start": 757,
+  "transcript_lines_at_start": 757,
+  "compact_transcript_start": 49,
   "token_usage": {
     "input_tokens": 2,
-    "cache_creation_tokens": 3360,
-    "cache_read_tokens": 332075,
-    "output_tokens": 1268,
+    "cache_creation_tokens": 1718,
+    "cache_read_tokens": 335435,
+    "output_tokens": 335,
     "api_call_count": 1,
     "subagent_tokens": {
-      "input_tokens": 4,
-      "cache_creation_tokens": 2122,
-      "cache_read_tokens": 166914,
-      "output_tokens": 3123,
-      "api_call_count": 2
+      "input_tokens": 2,
+      "cache_creation_tokens": 2967,
+      "cache_read_tokens": 101578,
+      "output_tokens": 1568,
+      "api_call_count": 1
     },
     "subagent_tokens_complete": true
   },
   "session_token_usage": {
-    "input_tokens": 84,
-    "cache_creation_tokens": 360964,
-    "cache_read_tokens": 7128780,
-    "output_tokens": 107750,
-    "api_call_count": 38,
+    "input_tokens": 86,
+    "cache_creation_tokens": 362682,
+    "cache_read_tokens": 7464215,
+    "output_tokens": 108085,
+    "api_call_count": 39,
     "subagent_tokens": {
-      "input_tokens": 70,
-      "cache_creation_tokens": 258234,
-      "cache_read_tokens": 2138901,
-      "output_tokens": 31711,
-      "api_call_count": 35
+      "input_tokens": 72,
+      "cache_creation_tokens": 261201,
+      "cache_read_tokens": 2240479,
+      "output_tokens": 33279,
+      "api_call_count": 36
     },
     "subagent_tokens_complete": true
   },
