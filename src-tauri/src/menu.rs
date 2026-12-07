@@ -170,7 +170,10 @@ pub const MENUS: &[Top] = &[
     },
     Top {
         title: "Help",
-        entries: &[item("shortcuts", "Keyboard Shortcuts", None)],
+        entries: &[
+            item("shortcuts", "Keyboard Shortcuts", None),
+            item("diagnostics", "Copy Diagnostics", None),
+        ],
     },
 ];
 

@@ -32,7 +32,10 @@ import {
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
-import { Documents, dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
+import { dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
+import { documents } from "./open-documents";
+import Contained from "./Contained";
+import { copyDiagnostics } from "./diagnostics";
 import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
@@ -76,7 +79,6 @@ import MessageBar from "./MessageView";
 
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
-const documents = new Documents(api);
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
 const name = (path: string) => path.split("/").pop() ?? path;
 
@@ -745,6 +747,7 @@ export default function App() {
     if (action === "compare") setTool("compare");
     if (action === "links") setTool("links");
     if (action === "shortcuts") setTool("shortcuts");
+    if (action === "diagnostics") void copyDiagnostics().then(() => say("Diagnostics copied.")).catch((e) => report(e, "copy the diagnostics"));
     if (action === "server") setServerDialog(true);
     if (action === "notes") { dismissFeedback(); setReviewOpen(value => !value); }
     if (action === "request") resumeFeedback();
@@ -979,6 +982,7 @@ export default function App() {
   ) : null;
   return (
     <div className="app" inert={locked || !initialized}>
+      <Contained name="The toolbar" note="Save is in the File menu." className="contained-bar">
       <Toolbar
         bar={bar}
         sidebar={sidebar}
@@ -1014,8 +1018,10 @@ export default function App() {
         serverUrl={serverUrl}
         onCloseServer={() => setServerUrl("")}
       />
+      </Contained>
       <div className="layout">
         {sidebar && (
+          <Contained name="The sidebar" className="contained-bar">
           <Sidebar
             asideRef={sidebarRef}
             width={width}
@@ -1046,6 +1052,7 @@ export default function App() {
             gitMarks={gitMarks}
             documentMarks={documentMarks}
           />
+          </Contained>
         )}
         <main className="main">
           {docs.length > 0 && (
@@ -1085,6 +1092,8 @@ export default function App() {
               ))}
             </nav>
           )}
+          <Contained name="The document view" note={doc ? "Your draft is kept, and Save still works." : undefined}
+            resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
           {doc ? (
             <>
               {comparison ? (
@@ -1256,19 +1265,24 @@ export default function App() {
           ) : (
             <Welcome report={report} onNew={() => void newFile()} />
           )}
+          </Contained>
           <div className="messages-anchor">
           <MessageBar messages={messages}
             onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
             onDismissAll={() => setMessages([])} />
           </div>
-          {stack.map(slot => <Fragment key={slot}>{slot === "conflict" ? conflictBar : slot === "document" ? documentBar : footerBar}</Fragment>)}
+          {stack.map(slot => <Fragment key={slot}>
+            <Contained name={slot === "conflict" ? "The conflict bar" : slot === "document" ? "The bar" : "The status bar"} className="contained-bar">
+              {slot === "conflict" ? conflictBar : slot === "document" ? documentBar : footerBar}
+            </Contained>
+          </Fragment>)}
         </main>
         {/* Where the composer and Notes sit. A column beside the document when there is room; otherwise
             the slot has no box and they float over it. They are always rendered here, so crossing the
             width never remounts them. */}
         <div ref={setPanelSlot} className={"panel-slot" + (column ? " is-column" : "")} style={column ? { width: column } : undefined} />
       </div>
-      {panelSlot && feedback && createPortal(<FeedbackComposer
+      {panelSlot && feedback && createPortal(<Contained name="The request" note="It is kept." resetKey={feedback.id}><FeedbackComposer
         column={!!column}
         key={feedback.id}
         context={feedback}
@@ -1301,8 +1315,8 @@ export default function App() {
         onTarget={id => { targetChosen.current = true; setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
         requests={requests}
         onClose={dismissFeedback}
-      />, panelSlot)}
-      {panelSlot && createPortal(<ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
+      /></Contained>, panelSlot)}
+      {panelSlot && createPortal(<Contained name="Notes" note="Saved notes are kept."><ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
         onExport={(notes) => void exportNotes(notes)}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}
@@ -1311,7 +1325,7 @@ export default function App() {
           if (feedback) { say('Finish or discard the current request before editing a saved note.'); return; }
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
-        }} />, panelSlot)}
+        }} /></Contained>, panelSlot)}
       <Dialogs
         installingUpdate={installingUpdate}
         serverDialog={serverDialog}

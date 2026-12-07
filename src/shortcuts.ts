@@ -88,6 +88,8 @@ export const COMMANDS: Command[] = [
   c("stop-prev", "Previous Walkthrough Stop", "Tools", [plain("F9", { shift: true }), secondary("ArrowLeft")], { soft: true }),
 
   c("shortcuts", "Keyboard Shortcuts", "Help"),
+  // Copies text only; it works while a request or Notes is open.
+  c("diagnostics", "Copy Diagnostics", "Help", [], { composing: true }),
 
   // Keys that belong to an editor or a panel and have no menu item.
   c("send", "Send the request", "", [cmd("Enter")], { where: "In a request" }),
