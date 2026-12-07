@@ -4,22 +4,9 @@ import { readFileSync } from 'node:fs';
 import { mdxStyle } from '../src/preview-html';
 import { DEFAULT_THEME, THEMES, THEME_NAMES, isLightTheme } from '../src/appearance';
 import { ownRoles, themeRoles } from '../src/themes';
+// --hover is a translucent wash (#rrggbbaa), so it is measured laid over each ground (`over`).
+import { BANDS, contrast, over } from './contrast';
 
-const luminance = (hex: string) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
-  const value = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
-  return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-}, 0);
-function contrast(foreground: string, background: string) {
-  const [low, high] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
-  return (high + 0.05) / (low + 0.05);
-}
-
-// --hover is a translucent wash (#rrggbbaa), so it is measured laid over each ground.
-const over = (wash: string, ground: string) => {
-  const alpha = parseInt(wash.slice(7, 9), 16) / 255;
-  const mixed = [0, 1, 2].map(i => Math.round(parseInt(wash.slice(1 + i * 2, 3 + i * 2), 16) * alpha + parseInt(ground.slice(1 + i * 2, 3 + i * 2), 16) * (1 - alpha)));
-  return `#${mixed.map(value => value.toString(16).padStart(2, '0')).join('')}`;
-};
 const GROUNDS = ['chrome', 'paper', 'panel', 'raised'];
 
 describe('theme contrast', () => {
@@ -63,11 +50,11 @@ describe('theme contrast', () => {
     // The bands of Stillwater for apps: every theme steps its text down the same way.
     it(`keeps ${theme} text tones in their bands`, () => {
       const on = (role: string, ground = 'paper') => contrast(colors[role], colors[ground]);
-      expect(on('hint'), `${theme}: hint on paper`).toBeGreaterThanOrEqual(4.5);
-      expect(on('hint', 'chrome'), `${theme}: hint on chrome`).toBeGreaterThanOrEqual(4.5);
-      for (const ground of ['panel', 'raised']) expect(on('hint', ground), `${theme}: hint on ${ground}`).toBeGreaterThanOrEqual(3.5);
-      expect(on('muted') / on('hint'), `${theme}: secondary over hint`).toBeGreaterThanOrEqual(1.3);
-      expect(on('text') / on('muted'), `${theme}: text over secondary`).toBeGreaterThanOrEqual(1.3);
+      expect(on('hint'), `${theme}: hint on paper`).toBeGreaterThanOrEqual(BANDS.text);
+      expect(on('hint', 'chrome'), `${theme}: hint on chrome`).toBeGreaterThanOrEqual(BANDS.text);
+      for (const ground of ['panel', 'raised']) expect(on('hint', ground), `${theme}: hint on ${ground}`).toBeGreaterThanOrEqual(BANDS.hintRaised);
+      expect(on('muted') / on('hint'), `${theme}: secondary over hint`).toBeGreaterThanOrEqual(BANDS.step);
+      expect(on('text') / on('muted'), `${theme}: text over secondary`).toBeGreaterThanOrEqual(BANDS.step);
       expect(on('strong'), `${theme}: emphasis over text`).toBeGreaterThan(on('text'));
       expect(on('faint'), `${theme}: faint under hint`).toBeLessThan(on('hint'));
       expect(colors.raised, `${theme}: raised`).toMatch(/^#[\da-f]{6}$/);

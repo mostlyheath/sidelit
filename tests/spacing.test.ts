@@ -1,15 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { NOT_CHROME, SCALE } from './space';
 
-// Gaps, padding, and margins sit on one scale (DESIGN.md, Layout). 2 and 6 are for the inside of a control;
-// this test allows them everywhere.
-const SCALE = new Set([0, 2, 4, 6, 8, 12, 16, 24, 32]);
-
-// Rules that are not chrome. Keep this narrow.
-const EXEMPT: [RegExp, string][] = [
-  [/\.rich-editor\b|\.milkdown\b|\.ProseMirror\b|\.milkdown-host\b/, "the rendered Markdown page: page padding, gutters, and block margins belong to the reading text"],
-  [/\.monaco-editor\b|\.source-editor\b/, "Monaco's own content layout"],
-];
+// Rules that are not chrome: any selector that names one of their classes.
+const EXEMPT: [RegExp, string][] = NOT_CHROME.map(({ classes, reason }) => [new RegExp(classes.map((name) => `\\.${name}\\b`).join('|')), reason]);
 
 function rules(css: string) {
   const out: { selector: string; body: string }[] = [];
