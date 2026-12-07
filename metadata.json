@@ -1,0 +1,49 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M99CXPVR28G549QGZ6CHZQTX",
+  "strategy": "manual-commit",
+  "branch": "heath/sid-20-error-screen",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "src-tauri/src/clipboard.rs",
+    "src-tauri/src/main.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 4,
+      "cache_creation_tokens": 3486,
+      "cache_read_tokens": 419060,
+      "output_tokens": 346,
+      "api_call_count": 2
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 268,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 278,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
