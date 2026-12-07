@@ -62,7 +62,7 @@ Goal: a machine opens the real app on every change.
 - A performance budget: benchmarks for opening, typing, and stepping changes in a 256 KiB document and a 50,000-file folder; the per-keystroke work delayed; a time limit on drawing a diagram.
 - Developer ID signing and notarization are in the release workflow (pull requests 3 and 4). What remains is seeing the first notarized build open without a warning.
 - The browser suite makes the checks from "Checking a view" that a machine can make (SID-74).
-- Theme values come from Stillwater's `palette.js` (SID-72).
+- Done (SID-72): theme values come from Stillwater's `palette.js`. A copy of its export is checked in, and a test holds the three Stillwater themes to it.
 - Done (SID-23): Apple Silicon only builds, and the oldest macOS runner in CI. The release builds `aarch64-apple-darwin`, the minimum macOS is 15, and CI runs on `macos-15`. The release workflow has not run since.
 
 Done when: a release cannot publish unless the packaged smoke tests pass, the first notarized build opens without a warning, and the benchmarks have recorded numbers.
