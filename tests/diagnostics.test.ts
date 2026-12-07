@@ -4,7 +4,7 @@ vi.mock('../src/api', () => ({ api: { logError: vi.fn(async () => {}) } }));
 
 import { api } from '../src/api';
 import { diagnosticsText, appFacts } from '../src/diagnostics';
-import { described, frames, logError, report, scrub } from '../src/error-log';
+import { described, frames, logError, report, scrub, watchWindow } from '../src/error-log';
 import type { Document } from '../src/documents';
 
 const doc = (path: string, text: string, disk = text, format: Document['format'] = 'markdown'): Document =>
@@ -32,6 +32,20 @@ describe('what an error entry keeps', () => {
     expect(described('plain words')).toEqual({ name: 'string', message: 'plain words' });
     expect(described({ secret: 'Quokka' })).toEqual({ name: 'object', message: '' });
     expect(described(undefined)).toEqual({ name: 'Unknown', message: '' });
+  });
+
+  it('does not log the layout observer notice, which is not a failure', () => {
+    const send = vi.mocked(api.logError);
+    send.mockClear();
+    // An old clock, so this entry does not count toward the next test's ten.
+    vi.useFakeTimers({ now: 0 });
+    const handlers: Record<string, (event: any) => void> = {};
+    watchWindow({ addEventListener: (type: string, handler: any) => { handlers[type] = handler; }, removeEventListener: () => {} });
+    handlers.error({ error: null, message: 'ResizeObserver loop completed with undelivered notifications.' });
+    expect(send).not.toHaveBeenCalled();
+    handlers.error({ error: new TypeError('broken'), message: 'broken' });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ part: 'window', name: 'TypeError' }));
+    vi.useRealTimers();
   });
 
   it('sends at most ten entries in ten seconds, and the same entry once', () => {

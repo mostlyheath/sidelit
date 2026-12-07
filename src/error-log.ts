@@ -67,7 +67,11 @@ export function logError(error: unknown, part: string) {
 
 /** Errors no boundary catches go to the log. They do not show the error screen. */
 export function watchWindow(target: Pick<Window, "addEventListener" | "removeEventListener"> = window) {
-  const error = (event: ErrorEvent) => logError(event.error ?? event.message, "window");
+  const error = (event: ErrorEvent) => {
+    // Browsers report this when a layout observer runs past one frame. It is not a failure, and it would fill the log.
+    if (!event.error && /^ResizeObserver loop/.test(event.message)) return;
+    logError(event.error ?? event.message, "window");
+  };
   const rejection = (event: PromiseRejectionEvent) => logError(event.reason, "promise");
   target.addEventListener("error", error);
   target.addEventListener("unhandledrejection", rejection);
