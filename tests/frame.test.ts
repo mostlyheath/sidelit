@@ -105,7 +105,7 @@ describe('what left the toolbar is still reachable', () => {
 });
 
 describe('layout rules in the source (the measured movement is in VERIFICATION.md)', () => {
-  const app = readFileSync('src/App.tsx', 'utf8');
+  const app = readFileSync('src/Toolbar.tsx', 'utf8');
   const css = readFileSync('src/style.css', 'utf8');
   const at = (needle: string) => { const i = app.indexOf(needle); expect(i, needle).toBeGreaterThan(-1); return i; };
   it('orders the toolbar JSX with steady items before the ones that come and go, and the right group after its spacer', () => {

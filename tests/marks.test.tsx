@@ -81,7 +81,7 @@ describe('marks', () => {
   });
   it('keeps the request button one width by reserving its mark slot', () => {
     expect(shell).toMatch(/\.mark-slot \{[^}]*width: 9px;/);
-    expect(readFileSync('src/App.tsx', 'utf8')).toMatch(/<span>Request<\/span><span className="mark-slot">/);
+    expect(readFileSync('src/Toolbar.tsx', 'utf8')).toMatch(/<span>Request<\/span><span className="mark-slot">/);
   });
   it('keeps the selection tint, and draws changed words, matches and the current match apart', () => {
     expect(shell).toMatch(/::selection \{\s*background: var\(--selected\)/);
