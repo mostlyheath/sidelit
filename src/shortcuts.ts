@@ -55,7 +55,7 @@ export const COMMANDS: Command[] = [
   c("undo", "Undo", "Edit", [cmd("z")], { composing: true }),
   c("redo", "Redo", "Edit", [cmd("z", { shift: true })], { composing: true }),
 
-  c("palette", "Command Palette…", "View", [cmd("k")], { composing: true }),
+  c("palette", "Command Palette…", "View", [cmd("k")], { composing: true, frame: true }),
   c("sidebar", "Show Sidebar", "View", [cmd("e", { shift: true })], { composing: true, frame: true }),
   c("mode-read", "Read", "View", [cmd("1")]),
   c("mode-edit", "Edit", "View", [cmd("2")]),
@@ -108,7 +108,7 @@ export const NATIVE = COMMANDS.filter((command) => command.menu);
 /** Commands the app's key handler acts on. The rest belong to an editor or a panel. */
 export const HANDLED = COMMANDS.filter((command) => command.menu && command.keys.length);
 
-/** The letter a preview frame sends for each command it passes up (with Command and Shift). */
+/** The letter a preview frame sends for each command it passes up (with Command, and Shift except for the palette's K). */
 export const FRAME_KEYS: Record<string, string> = Object.fromEntries(
   COMMANDS.filter((command) => command.frame).map((command) => [command.keys[0].key, command.id]),
 );

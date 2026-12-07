@@ -104,7 +104,7 @@ describe('keys', () => {
     expect(matches(BY_ID.get('mode-toggle')!.keys[0], press('\\', { metaKey: true }))).toBe(true);
   });
   it('lets a preview frame pass up exactly the letters the bridge sends', () => {
-    expect(Object.keys(FRAME_KEYS).sort()).toEqual(['a', 'e', 'f', 'i', 'r']);
+    expect(Object.keys(FRAME_KEYS).sort()).toEqual(['a', 'e', 'f', 'i', 'k', 'r']);
     const bridge = readFileSync('extensions/preview-bridge/sidelit.js', 'utf8');
     const sent = /\[((?:'[a-z]', ?)*'[a-z]')\]\.includes\(event\.key\.toLowerCase\(\)\)/.exec(bridge)!;
     expect(sent[1].replace(/['\s]/g, '').split(',').sort()).toEqual(Object.keys(FRAME_KEYS).sort());
