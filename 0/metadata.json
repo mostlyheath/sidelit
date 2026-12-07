@@ -1,0 +1,75 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M999TP91GJ6WFWM70WQNDWRZ",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-07T22:26:19.620087943Z",
+  "branch": "heath/sid-23-apple-silicon-only",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    "README.md",
+    "RELEASING.md",
+    "ROADMAP.md",
+    "VERIFICATION.md",
+    "docs/development.md",
+    "docs/install.md",
+    "scripts/updater-smoke.py",
+    "src-tauri/examples/update-manifest.rs",
+    "src-tauri/tauri.conf.json"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "fa651f367ce8",
+  "checkpoint_transcript_start": 4712,
+  "transcript_lines_at_start": 4712,
+  "compact_transcript_start": 376,
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 6,
+      "cache_creation_tokens": 2488,
+      "cache_read_tokens": 284179,
+      "output_tokens": 624,
+      "api_call_count": 3
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 682,
+    "cache_creation_tokens": 1304793,
+    "cache_read_tokens": 72339045,
+    "output_tokens": 378629,
+    "api_call_count": 313,
+    "subagent_tokens": {
+      "input_tokens": 581,
+      "cache_creation_tokens": 1059601,
+      "cache_read_tokens": 24253079,
+      "output_tokens": 196651,
+      "api_call_count": 290
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 185,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 195,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 17
+  }
+}

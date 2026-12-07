@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M999TP91GJ6WFWM70WQNDWRZ",
+  "strategy": "manual-commit",
+  "branch": "heath/sid-23-apple-silicon-only",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    "README.md",
+    "RELEASING.md",
+    "ROADMAP.md",
+    "VERIFICATION.md",
+    "docs/development.md",
+    "docs/install.md",
+    "scripts/updater-smoke.py",
+    "src-tauri/examples/update-manifest.rs",
+    "src-tauri/tauri.conf.json"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0,
+    "subagent_tokens": {
+      "input_tokens": 6,
+      "cache_creation_tokens": 2488,
+      "cache_read_tokens": 284179,
+      "output_tokens": 624,
+      "api_call_count": 3
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 185,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 195,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
