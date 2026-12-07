@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01EXBoeUVji5ECKER7ysboSr",
+  "agent_id": "a21d62ada8a5e8f63",
+  "subagent_type": "general-purpose",
+  "task_description": "Apple Silicon only builds SID-23",
+  "token_usage": {
+    "input_tokens": 52,
+    "cache_creation_tokens": 96320,
+    "cache_read_tokens": 1981514,
+    "output_tokens": 13458,
+    "api_call_count": 25
+  },
+  "started_at": "2026-12-07T22:20:11.038857304Z",
+  "completed_at": "2026-12-07T22:26:35.261387008Z"
+}

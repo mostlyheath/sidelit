@@ -1,0 +1,65 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M99A28RHJ489J5YJKV4AWZD3",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-07T22:30:28.378608623Z",
+  "branch": "heath/sid-23-apple-silicon-only",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "ROADMAP.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "7be5f402c236",
+  "checkpoint_transcript_start": 4724,
+  "transcript_lines_at_start": 4724,
+  "compact_transcript_start": 376,
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 18607,
+    "cache_read_tokens": 2440031,
+    "output_tokens": 5999,
+    "api_call_count": 9,
+    "subagent_tokens": {
+      "input_tokens": 24,
+      "cache_creation_tokens": 17676,
+      "cache_read_tokens": 2062330,
+      "output_tokens": 9741,
+      "api_call_count": 12
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 700,
+    "cache_creation_tokens": 1323400,
+    "cache_read_tokens": 74779076,
+    "output_tokens": 384628,
+    "api_call_count": 322,
+    "subagent_tokens": {
+      "input_tokens": 605,
+      "cache_creation_tokens": 1077277,
+      "cache_read_tokens": 26315409,
+      "output_tokens": 206392,
+      "api_call_count": 302
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 188,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 198,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 17
+  }
+}
