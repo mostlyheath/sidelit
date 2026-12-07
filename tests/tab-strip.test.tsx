@@ -52,8 +52,8 @@ describe('tab strip', () => {
       const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
       await act(async () => root!.render(<Strip paths={['a']} active="a" />));
       await act(async () => root!.render(<Strip paths={['a', 'b']} active="b" />));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(watched).toContain('b');
+      // The mutation observer reports later, and on a busy machine not within one timer turn.
+      await vi.waitFor(() => expect(watched).toContain('b'));
     } finally { globalThis.ResizeObserver = original; }
   });
   it('fades a clipped edge', () => {
