@@ -1035,9 +1035,8 @@ button.tree-row.selected {
 .milkdown .ProseMirror p {
   margin: 12px 0;
 }
-/* Prose is held to about 76 characters a line and centered in the pane. Tables, code blocks, diagrams, and
-   images keep the full width. Full Width (View menu) sets data-reading-width="full" on the page and removes
-   the cap; nothing in the editor or the document changes. The measure is a length worked out from the text
+/* Prose is held to about 76 characters a line and centered in the pane. Full Width (View menu) sets
+   data-reading-width="full" on the page and removes the cap; nothing in the editor or the document changes. The measure is a length worked out from the text
    size setting (76 characters of the reading font is 45.6 times the size), not 76ch: an unregistered ch would
    resolve against each block's own font size, so a heading would be wider than a paragraph and start farther
    left, and the oldest supported WebKit has no @property to register it. */
@@ -1047,6 +1046,21 @@ button.tree-row.selected {
   margin-inline: auto;
   /* A quote's padding and rule count inside the cap, so its edge lines up with the paragraphs. */
   box-sizing: border-box;
+}
+/* A table or a code block sits on the same axis as the prose. It is at least as wide as the prose, grows
+   equally on both sides when its content is wider, and stops at the page's gutters. */
+:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-code-block) {
+  width: fit-content;
+  min-width: min(var(--measure), 100%);
+  max-width: 100%;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+/* A code block's width comes from its longest line (Rich.tsx sets --code-columns), not from the lines
+   CodeMirror has drawn, which change while scrolling. A character of the code font is half its size wide;
+   72px is the block's padding, the line's padding, and the gutter beside its digits. */
+:root:not([data-reading-width="full"]) .milkdown .ProseMirror > .milkdown-code-block {
+  width: calc(var(--code-columns, 0) * var(--document-font-size) * 0.5 + 72px);
 }
 .milkdown .ProseMirror .list-item > .children > .content-dom > p {
   margin: 0.25em 0;
@@ -1098,10 +1112,30 @@ button.tree-row.selected {
 .milkdown .ProseMirror table {
   font-size: 1em;
   font-variant-numeric: tabular-nums;
+  /* Columns follow their content, and a word is not broken to fit. */
+  table-layout: auto;
+  width: 100%;
+}
+/* A table wider than the page scrolls sideways in the box that also holds Crepe's handles, so they move
+   with the table and are never left in the page's gutter. That box is their containing block. While editing,
+   its padding keeps the handles and add buttons, which sit on the table's top and left edges, inside it;
+   flow-root keeps its negative margin from moving the block, so a change bar is as tall as the table. */
+.milkdown .milkdown-table-block { display: flow-root; }
+.milkdown .milkdown-table-block > div {
+  position: relative;
+  overflow: auto hidden;
+}
+/* Only while editing: there are no handles while reading, and the padding would show a scrolled table
+   past its left edge. */
+.milkdown .ProseMirror[contenteditable="true"] .milkdown-table-block > div {
+  padding: 14px 0 0 14px;
+  margin: -14px 0 0 -14px;
 }
 .milkdown .ProseMirror :is(th, td) {
   border-color: var(--rule);
   padding: 6px var(--space-3);
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .milkdown .ProseMirror th {
   background: var(--chrome);
