@@ -13,7 +13,8 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
 import { changesBar } from "./ChangesBar";
-import { computeChanges, draftChanges, revertChange } from "./changes";
+import { MAX_DRAFT_BYTES, computeChanges, draftChanges, revertChange, sameChange } from "./changes";
+import { useSettled } from "./settled";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
@@ -78,6 +79,7 @@ import { themeRoles } from './themes';
 import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
 import MessageBar from "./MessageView";
 
+const NO_HEADINGS: Heading[] = [];
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
@@ -166,6 +168,11 @@ export default function App() {
   const [changeNav, setChangeNav] = useState({ index: 0, nonce: 0 });
   const [changesUnmapped, setChangesUnmapped] = useState(false);
   const [reverted, setReverted] = useState<{ path: string; before: string; after: string }>();
+  // The text an editor last reported. While the draft is that text the person is typing, so work on the
+  // whole document waits for a pause (src/settled.ts).
+  const typed = useRef<{ path: string; text: string }>(undefined);
+  const typeInto = (path: string, text: string) => { typed.current = { path, text }; documents.edit(path, text); };
+  const typingIn = (d?: Document) => !!d && typed.current?.path === d.path && typed.current.text === d.text;
   // Narrows the marks to one request; the document's own baseline stays underneath.
   const [requestScope, setRequestScope] = useState<{ path: string; before: Snapshot }>();
   const [find, setFind] = useState({ open: false, query: "", index: 0, nonce: 0, focus: 0 });
@@ -275,9 +282,14 @@ export default function App() {
   }, [staleCompare, returned, say]);
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
-  const changeSet = useMemo(() => reviewBase ? computeChanges(reviewBase.text, doc!.text, doc!.format) : undefined, [reviewBase?.text, doc?.text, doc?.format]);
+  const changes = useSettled(doc && reviewBase ? [doc.path, doc.format, reviewBase.text] : undefined, doc?.text ?? "", typingIn(doc),
+    (text) => computeChanges(reviewBase!.text, text, doc!.format));
+  const changeSet = changes.value;
+  // The changes in the draft as it is now, worked out if the ones drawn are behind.
+  const changesNow = () => doc ? changes.now(documents.get(doc.path)?.text) : undefined;
   const findable = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
-  const outline = useMemo(() => doc && !serverUrl && sidebarView === "outline" ? headings(doc.text, doc.format) : [], [doc?.text, doc?.format, serverUrl, sidebarView]);
+  const outline = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, doc.format] : undefined, doc?.text ?? "", typingIn(doc),
+    (text) => headings(text, doc!.format)).value ?? NO_HEADINGS;
   const gitMarks = useMemo(() => {
     const marks = new Map<string, GitFile["status"] | "folder">();
     for (const file of gitFiles) {
@@ -287,7 +299,11 @@ export default function App() {
     return marks;
   }, [gitFiles, workspace]);
   const feedbackDoc = feedback?.document.path ? docs.find(d => d.path === feedback.document.path) : undefined;
-  const feedbackDraft = useMemo(() => feedbackDoc && dirty(feedbackDoc) ? draftChanges(feedbackDoc.disk.text, feedbackDoc.text, feedbackDoc.format) : undefined, [feedbackDoc?.disk.text, feedbackDoc?.text, feedbackDoc?.format]);
+  const draft = useSettled(feedbackDoc ? [feedbackDoc.path, feedbackDoc.format, feedbackDoc.disk.text] : undefined, feedbackDoc?.text ?? "", typingIn(feedbackDoc),
+    (text) => text !== feedbackDoc!.disk.text ? draftChanges(feedbackDoc!.disk.text, text, feedbackDoc!.format) : undefined);
+  const feedbackDraft = draft.value;
+  // The unsaved changes as they are when a request leaves, not as last shown.
+  const draftNow = () => feedbackDoc ? draft.now(documents.get(feedbackDoc.path)?.text) : undefined;
   const projectRoot = (!doc || !workspace || doc.path.startsWith(workspace + '/') ? workspace : '') || doc?.path.split("/").slice(0, -1).join("/") || undefined;
   const captureFeedback = (selection: SelectionContext, intent: FeedbackIntent): FeedbackMessage => {
     const document = serverUrl
@@ -404,13 +420,13 @@ export default function App() {
     const count = changeSet?.changes.length ?? 0;
     if (changeNav.index >= count && count) setChangeNav(old => ({ ...old, index: count - 1 }));
     // Nothing left to review, such as after reverting the only change or an agent undoing its edit.
-    if (doc && changeSet && !count && !reverted) {
+    if (doc && changeSet && !count && !reverted && !changes.behind) {
       if (scope) setRequestScope(undefined);
       else if (doc.review) documents.update(doc.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined });
     }
   }, [changeSet]);
   const stepChange = (delta: number) => {
-    const count = changeSet?.changes.length;
+    const count = changesNow()?.changes.length;
     if (!count || !doc) return;
     const next = stepIndex(changeNav.index, delta, count, 1);
     if (next === undefined) return;
@@ -419,10 +435,15 @@ export default function App() {
     goToChange(next);
   };
   const revertCurrent = () => {
-    const change = changeSet?.changes[changeNav.index];
-    if (!doc || !change) return;
-    const after = revertChange(doc.text, change);
-    setReverted({ path: doc.path, before: doc.text, after });
+    const shown = changeSet?.changes[changeNav.index], text = doc && documents.get(doc.path)?.text, fresh = changesNow()?.changes;
+    if (!doc || !shown || text === undefined || !fresh) return;
+    // The passage the bar showed, found among the changes as they are now. If typing has changed it, nothing is reverted.
+    const at = sameChange(fresh[changeNav.index], shown) ? changeNav.index : fresh.findIndex((change) => sameChange(change, shown));
+    if (at < 0) return;
+    if (at !== changeNav.index) setChangeNav(old => ({ ...old, index: at }));
+    const after = revertChange(text, fresh[at]);
+    setReverted({ path: doc.path, before: text, after });
+    typed.current = undefined;
     documents.edit(doc.path, after);
   };
   const openFromRequest = async (id: string, path: string) => {
@@ -934,7 +955,7 @@ export default function App() {
   }, [barActive.join()]);
   // With the Changes bar up, the note about the last change to the text rides in its row, not in a footer of its own.
   const noticeInBar = !!doc && !serverUrl && barKind === "changes" && !!doc.notice && doc.notice !== "Saved";
-  const changesParts = changesShown && changeSet ? changesBar({
+  const changesBarParts = changesShown && changeSet ? changesBar({
     notice: noticeInBar ? doc!.notice : undefined,
     changes: changeSet.changes, index: changeNav.index, source: scope ? "request" : doc!.reviewFrom, label: doc!.reviewLabel,
     onShowAll: scope && doc!.review && doc!.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined,
@@ -942,10 +963,12 @@ export default function App() {
     canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
     onRevert: revertCurrent,
-    onUndo: () => { if (reverted) { documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
+    onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     onDone: () => { setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
   }) : undefined;
+  // Previous and Next count the changes as they are now, which may be ahead of the ones drawn.
+  const changesParts = changesBarParts && { ...changesBarParts, step: { ...changesBarParts.step, onPrev: () => stepChange(-1), onNext: () => stepChange(1) } };
   const walkParts = walk ? walkBar({ walk, onStep: stepThroughWalk, onDone: () => setWalk(undefined) }) : undefined;
   const findParts = findShown ? findBar({ query: find.query, count: findCount, index: find.index, focus: find.focus,
     onQuery: query => setFind(old => ({ ...old, query, index: 0, nonce: old.nonce + 1 })), onStep: stepFind, onClose: closeFind }) : undefined;
@@ -1130,7 +1153,7 @@ export default function App() {
                       fontSize={size}
                       readOnly={comparison.kind === "review"}
                       history={history}
-                      onChange={(text) => documents.edit(doc.path, text)}
+                      onChange={(text) => typeInto(doc.path, text)}
                     />
                   </Suspense>
                 </>
@@ -1162,7 +1185,7 @@ export default function App() {
                     theme={resolved}
                     fontSize={size}
                     history={history}
-                    onChange={(text) => documents.edit(doc.path, text)}
+                    onChange={(text) => typeInto(doc.path, text)}
                     onTextSelection={captureSelection}
                     changes={changeSet}
                     changeNav={changeNav}
@@ -1181,7 +1204,7 @@ export default function App() {
                       theme={resolved}
                       fontSize={size}
                       history={history}
-                      onChange={(text) => documents.edit(doc.path, text)}
+                      onChange={(text) => typeInto(doc.path, text)}
                       onTextSelection={captureSelection}
                       changes={changeSet}
                       changeNav={changeNav}
@@ -1215,7 +1238,7 @@ export default function App() {
                   path={doc.path}
                   text={doc.text}
                   refresh={refresh + previewRefresh}
-                  onChange={(text) => documents.edit(doc.path, text)}
+                  onChange={(text) => typeInto(doc.path, text)}
                   onError={report}
                   history={history}
                   inspect={inspect}
@@ -1308,9 +1331,11 @@ export default function App() {
         pathInStatus={status.path}
         collectionBusy={!reviewState.ready || reviewState.busy}
         draft={feedbackDraft}
+        currentDraft={draftNow}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         onCollect={async (includeDraft) => {
-          await reviews.save({ ...feedback, id: reviewEditingId ?? feedback.id, document: { ...feedback.document, unsavedChanges: includeDraft ? feedbackDraft?.text : undefined } });
+          const now = includeDraft ? draftNow() : undefined;
+          await reviews.save({ ...feedback, id: reviewEditingId ?? feedback.id, document: { ...feedback.document, unsavedChanges: now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined } });
           const edited = !!reviewEditingId;
           clearFeedback();
           if (edited) setReviewOpen(true);

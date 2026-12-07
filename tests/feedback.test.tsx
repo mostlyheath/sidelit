@@ -415,3 +415,25 @@ describe('a sent request, later states', () => {
     expect(document.querySelector<HTMLElement>('.feedback-delivery')!.style.minHeight).toBe('97px');
   });
 });
+
+// The draft shown may be behind while the person types (src/settled.ts); what leaves is the draft as it is then.
+describe('attached unsaved changes', () => {
+  const sendNow = async () => act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Send to Pi')!.click());
+  const attached = (send: ReturnType<typeof vi.fn>) => send.mock.calls[0][1].document.unsavedChanges;
+  it('are the changes as they are when the request is sent, not as last shown', async () => {
+    const send = await mount(undefined, { draft: { text: '+ shown', bytes: 7 }, currentDraft: () => ({ text: '+ shown\n+ typed since', bytes: 21 }) });
+    await sendNow();
+    expect(attached(send)).toBe('+ shown\n+ typed since');
+  });
+  it('are not attached when they have grown past the limit since they were shown', async () => {
+    const send = await mount(undefined, { draft: { text: '+ shown', bytes: 7 }, currentDraft: () => ({ text: 'x', bytes: 13 * 1024 }) });
+    await sendNow();
+    expect(attached(send)).toBeUndefined();
+  });
+  it('are not attached when the person was never offered them', async () => {
+    const send = await mount(undefined, { currentDraft: () => ({ text: '+ typed', bytes: 7 }) });
+    expect(document.querySelector('.feedback-draft')).toBeNull();
+    await sendNow();
+    expect(attached(send)).toBeUndefined();
+  });
+});
