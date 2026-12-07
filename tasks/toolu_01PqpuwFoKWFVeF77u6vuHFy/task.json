@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01PqpuwFoKWFVeF77u6vuHFy",
+  "agent_id": "ad02732f281125228",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait docs: merge HOW-PLAIT-WORKS",
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 81829,
+    "cache_read_tokens": 1750472,
+    "output_tokens": 12218,
+    "api_call_count": 24
+  },
+  "started_at": "2026-12-05T04:00:53.852211273Z",
+  "completed_at": "2026-12-05T04:01:36.801670492Z"
+}

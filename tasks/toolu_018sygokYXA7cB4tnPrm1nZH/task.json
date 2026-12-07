@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018sygokYXA7cB4tnPrm1nZH",
+  "agent_id": "ae5cf96af6e83ae41",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-153: stale acceptance names",
+  "token_usage": {
+    "input_tokens": 132,
+    "cache_creation_tokens": 139223,
+    "cache_read_tokens": 6483042,
+    "output_tokens": 28579,
+    "api_call_count": 66
+  },
+  "started_at": "2026-12-04T23:48:34.493753717Z",
+  "completed_at": "2026-12-04T23:54:15.137949041Z"
+}

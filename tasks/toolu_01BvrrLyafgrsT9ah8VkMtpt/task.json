@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01BvrrLyafgrsT9ah8VkMtpt",
+  "agent_id": "a165d98263021d4c5",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-146: one name per thing",
+  "token_usage": {
+    "input_tokens": 158,
+    "cache_creation_tokens": 195346,
+    "cache_read_tokens": 10214902,
+    "output_tokens": 34127,
+    "api_call_count": 78
+  },
+  "started_at": "2026-12-04T21:59:34.73099895Z",
+  "completed_at": "2026-12-04T22:50:38.775547604Z"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01ATYUN8BbL6hE3aLeFhYh7J",
+  "agent_id": "af109a425232ab6c5",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-147: one-screen README",
+  "token_usage": {
+    "input_tokens": 78,
+    "cache_creation_tokens": 159098,
+    "cache_read_tokens": 2719402,
+    "output_tokens": 14552,
+    "api_call_count": 38
+  },
+  "started_at": "2026-12-04T20:16:32.264669832Z",
+  "completed_at": "2026-12-04T20:22:55.722397963Z"
+}

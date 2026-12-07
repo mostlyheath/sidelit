@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Vj8smvABDMQ43LxAdkt2SS",
+  "agent_id": "a82c367cb9b031af0",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait PLA-152: three flaky tests",
+  "token_usage": {
+    "input_tokens": 90,
+    "cache_creation_tokens": 161429,
+    "cache_read_tokens": 2943549,
+    "output_tokens": 18915,
+    "api_call_count": 44
+  },
+  "started_at": "2026-12-04T23:48:34.496671006Z",
+  "completed_at": "2026-12-05T00:11:01.05013765Z"
+}

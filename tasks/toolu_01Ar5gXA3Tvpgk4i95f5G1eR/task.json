@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Ar5gXA3Tvpgk4i95f5G1eR",
+  "agent_id": "af959fa01860c6b91",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait docs: split the Guide",
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 64866,
+    "cache_read_tokens": 1028194,
+    "output_tokens": 12567,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-05T04:10:00.764241913Z",
+  "completed_at": "2026-12-05T04:13:01.590295795Z"
+}

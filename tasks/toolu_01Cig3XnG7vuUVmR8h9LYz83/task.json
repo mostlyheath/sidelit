@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Cig3XnG7vuUVmR8h9LYz83",
+  "agent_id": "a59d2d6e3f035c39c",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait docs: Get started page",
+  "token_usage": {
+    "input_tokens": 58,
+    "cache_creation_tokens": 96608,
+    "cache_read_tokens": 2395869,
+    "output_tokens": 15812,
+    "api_call_count": 29
+  },
+  "started_at": "2026-12-05T04:57:49.359554517Z",
+  "completed_at": "2026-12-05T05:01:27.650730745Z"
+}

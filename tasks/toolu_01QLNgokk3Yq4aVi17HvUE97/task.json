@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01QLNgokk3Yq4aVi17HvUE97",
+  "agent_id": "a223c6b4e4e181034",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait: two docs corrections",
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 67329,
+    "cache_read_tokens": 570973,
+    "output_tokens": 5514,
+    "api_call_count": 11
+  },
+  "started_at": "2026-12-05T03:57:15.907625159Z",
+  "completed_at": "2026-12-05T03:58:30.664610102Z"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01RXExnxvWmr2qRXXtad4EAH",
+  "agent_id": "ab98a8845d5b31195",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait docs: site sync release step",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 50053,
+    "cache_read_tokens": 517018,
+    "output_tokens": 5643,
+    "api_call_count": 10
+  },
+  "started_at": "2026-12-05T04:57:49.338456205Z",
+  "completed_at": "2026-12-05T04:58:46.491507818Z"
+}

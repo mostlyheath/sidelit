@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_013NgcSA3Jf8s7mJNsXn5SC1",
+  "agent_id": "a55bbf9a832cce4fb",
+  "subagent_type": "general-purpose",
+  "task_description": "Plait docs: shorten long Guide lines",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 111117,
+    "cache_read_tokens": 1939517,
+    "output_tokens": 48524,
+    "api_call_count": 23
+  },
+  "started_at": "2026-12-05T04:51:28.73310279Z",
+  "completed_at": "2026-12-05T04:56:50.699758034Z"
+}
