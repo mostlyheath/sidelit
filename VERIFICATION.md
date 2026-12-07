@@ -1,5 +1,38 @@
 # Verification
 
+## Checking a view, by machine (after 0.10.3)
+
+Built on 2026-12-07 on a headless Linux host (SID-74). `browser/views.spec.ts` makes seven of the eleven checks in "Checking a view" on the real frontend in headless Chromium, against the browser mock. Nothing in `src/` or `src-tauri/` changed for it, and no pixels are compared.
+
+Views (40, in `browser/views/views.ts`): welcome; a document in Read, Edit, and Source, and Read with every Show switch on; the sidebar's Files, Outline, Changed, and Requests (with and without the switches), and Files, Outline, and Changed with nothing in them; Quick Open, with results and with none; Search in Files; the Command Palette; the selection actions; the composer for the whole document, with a quote (with and without the switches), sent, and settled; Notes, with and without the switches, and with none; the Changes bar; Find; changed on disk; the comparison; an HTML preview; the MDX split; the close prompt for unsaved changes; Session & Recovery; Keyboard Shortcuts; a walkthrough; Check Links; Compare with Commit; Dev Server; and the status footer.
+
+Configurations: Stillwater Deep and Stillwater Light, at 1280×800 and at the 720×480 minimum, with the bundled IBM Plex Sans as the interface font. `pnpm test:browser` runs every view in Deep at 1280 and Light at 720, on every pull request; `pnpm test:views` runs Deep at 720 and Light at 1280, as a second CI job beside it. Leaving a view alone is checked once per view, in Deep at 1280.
+
+What each check measures, and what it cannot:
+
+- **Text sizes.** The computed font size of every visible text in the chrome against the `--text-*` sizes in `src/style.css` and the document size. It reads what Chromium computes, so a size WebKit computes differently is not seen.
+- **Gaps.** Every computed padding and margin, and flex and grid gaps, against the spacing scale `tests/spacing.test.ts` uses, with its exemptions for the editors. Percentages, keywords, and negative margins are skipped, as the static test skips them. It sees each box's own spacing, not the distance between two boxes.
+- **Contrast.** Each text in the chrome against the fill under it, laying translucent fills over the ones beneath, with the bands from `tests/palette.test.ts`: 4.5:1 for text, 3.5:1 for hint text on a panel or raised fill. Faint and disabled text is skipped, as the bands skip it. Text over an image, a gradient, or a shadow is measured against the flat fill behind it.
+- **Hover and keyboard.** The pointer goes over each control and each element a `:hover` rule reveals from (two rows of each kind in a list); whatever appears is then looked for on keyboard focus of the controls near it. Tab then walks the view: every button, link, field, and control must be reached, a one-stop list (`useRoving` in `App.tsx`) counts as reached at its stop, and two kinds reached by keys rather than Tab are listed in `REACHED_OTHERWISE` with how. In an editor or a preview frame, Tab is not pressed (it would type); focus moves on to the next control. Hover that changes only a color is not measured.
+- **Empty.** Six views with nothing in them: one sentence and at most one primary button.
+- **Slow.** Eight views drawn with a backend answer held: on release, no element already drawn moves or changes width by more than half a pixel. Only the topmost moved element of a group is named.
+- **Left alone.** Playwright's clock runs ten seconds forward; then any running or repeating animation but the running mark, and any element that moved, is named. CSS and Web Animations are seen; something a script moves on a timer is seen only if it moved.
+
+`browser/view-checks.spec.ts` shows each check catching a fault put into a real view: a 13px label, a 7px gap, a dimmed label and a translucent toolbar, a button shown only on hover beside one also shown on focus, a button Tab cannot reach, a second sentence and a second primary button, a late element that pushes the tree down, and a spinning mark beside the running mark. It also checks that the known list fails both ways.
+
+Known findings (`browser/views/known.ts`), by kind; each is to fix or decide:
+
+- Gaps, 6: the browser's 1em paragraph margin in three dialogs (the close prompt, Session & Recovery, Dev Server); the browser's 3px checkbox margin in the preview's Details and on Notes; and the tree indent of 12px plus 16px a level, which puts a nested row at 28px.
+- Empty, 1: welcome has three text blocks, its sentence and then the terminal hint and command.
+- Slow, 5: Quick Open, Search in Files, and Check Links are centred, so they move up as results make them taller, and what is under the results moves down; the composer's footer moves 5px when the Pi sessions arrive.
+- Left alone, 1: in changed on disk the rich editor has focus and its drawn caret blinks.
+
+No text size, contrast, hover, or keyboard findings were made in any view or setting.
+
+Run times here, 4 cores: `pnpm test:browser` (128 tests: the flows, the self-tests, and 96 view runs) took 3.8 minutes with Playwright's default 2 workers on a quiet host, and 5.5 and 5.1 minutes in two more runs while another checkout's suite shared the host. All three passed, with no retries. `pnpm test:views` (96 runs) took 4.4 minutes, also with 2 workers. CI runs the two as separate jobs, side by side.
+
+Not covered: the error screen and the per-part "stopped working" messages, which appear only when rendering fails; the update prompt and the integrations setup; native menus, dialogs, and the title bar; WKWebView, where sizes, checkbox margins, and caret drawing may differ; the other themes; and the four checks that need eyes (blur it, follow the edges, take each effect away, find every color). Contrast inside the rendered page, Monaco, and preview frames is not measured; those are the document's colors, held by `tests/palette.test.ts`.
+
 ## An error screen, a log, and Copy Diagnostics (after 0.10.3)
 
 Built on 2026-12-07 on a headless Linux host (SID-20).

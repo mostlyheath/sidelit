@@ -101,7 +101,7 @@ pnpm tauri build
 
 ```sh
 pnpm exec playwright install chromium   # once, or after a Playwright upgrade
-pnpm test:browser                       # the whole suite
+pnpm test:browser                       # the flows, and the view checks pull requests run
 pnpm test:browser browser/save.spec.ts  # one spec
 pnpm test:browser -g "Save Merged"      # tests whose names match
 pnpm test:browser --headed              # watch it; needs a display
@@ -114,6 +114,35 @@ The config starts its own Vite server on `127.0.0.1:5187` and builds the preview
 `browser/mock.ts` is the backend. It installs `window.__TAURI_INTERNALS__` before the app loads, keeps a fake disk, records every command with its arguments and result, can hold a command's reply until the test releases it, and emits watcher events. Its save follows `files::save`: it refuses a stale baseline hash and skips the write when the text is unchanged. `browser/fixtures.ts` starts the app on it for each test and fails a test that threw in the page or invoked a command the mock does not handle. `browser/drift.spec.ts` fails when `src/api.ts` gains a command that has neither a handler nor a reason in `NOT_MOCKED`.
 
 Nothing in `src/` or `src-tauri/` knows about the suite. Select by role and accessible name, and by existing class names where there is none.
+
+If another checkout is running the suite on the same host, the two would share one Vite server; give one of them its own port with `BROWSER_PORT=5291 pnpm test:browser`.
+
+#### Checking a view, by machine
+
+`browser/views.spec.ts` makes seven of the eleven checks in "Checking a view" ([Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md)) on every view in `browser/views/views.ts`, in Stillwater Deep and Stillwater Light, at 1280×800 and at the 720×480 minimum. The other four (blur it, follow the edges, take each effect away, find every color) need eyes; a person makes those on a Mac.
+
+```sh
+pnpm test:browser -g "Notes · Deep 1280"   # one view in one setting
+pnpm test:views                             # the settings pull requests skip: Deep at 720, Light at 1280
+```
+
+Every pull request runs each view in Deep at 1280 and Light at 720; `pnpm test:views`, a second CI job, runs the other two. The checks, in `browser/views/checks.ts`, measure what is drawn; `browser/views/probe.ts` is the part that runs in the page. Each returns findings that name the element, what was measured, and what was expected:
+
+- **Text sizes.** Every text in the chrome is drawn at one of the `--text-*` sizes in `src/style.css`, or at `--document-font-size`.
+- **Gaps.** Every computed padding, margin, and flex or grid gap in the chrome is on the scale in `tests/space.ts`, which `tests/spacing.test.ts` also uses.
+- **Contrast.** Each text in the chrome passes its band from `tests/contrast.ts` (shared with `tests/palette.test.ts`) against the fill it is drawn on, with translucent fills laid over it.
+- **Hover and keyboard.** What hovering shows, keyboard focus also shows, and Tab reaches every control.
+- **Empty.** A view marked `empty` says one sentence and has at most one primary button.
+- **Slow.** A view with `slow` is drawn with a backend answer held; when it arrives, nothing already drawn moves.
+- **Left alone.** After ten seconds, only the running mark is animating. This one runs once per view, in Deep at 1280, on Playwright's clock.
+
+"Chrome" is everything but the rendered page, the Source editor's content, and a preview's frame (`NOT_CHROME` in `tests/space.ts`).
+
+To add a view, add an entry to `VIEWS`: a name, the mock config it starts from over `BASE`, and the steps that reach it. Give it `empty` if it is a view with no content, and `slow` if a backend answer fills it. A new backend command needs a handler in `browser/mock.ts`.
+
+`browser/views/known.ts` lists the real violations the checks find today, each with the views it occurs in and why it is there. A finding not on the list fails the test, and so does an entry that no longer occurs in a view and setting it names, so the list cannot go stale: when a fix lands, its entry comes out in the same change. To see every finding without judging them, set `VIEW_CHECKS_RECORD=findings.jsonl`. Do not add an entry to quiet a check that measures the wrong thing; fix the check.
+
+`browser/view-checks.spec.ts` shows each check failing when its rule is broken: it puts a fault into a view (a 13px label, a 7px gap, text too dim, a control shown only on hover, one Tab cannot reach, a second sentence, a late element, a spinning one) and asserts that the check names it.
 
 For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Desktop and companion reject an already running test app and stop their own app on success or failure. They do not stop an app left by an earlier run; stop that app before trying again.
 
