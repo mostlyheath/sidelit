@@ -1,0 +1,9 @@
+we need to add a linear issue for table widths vs text width in markdown... i think text width is stuck at 80chars or something? table width is like 80% or something... we need some reconciliation there
+
+---
+
+push and cut a new release. 
+
+2. i just got the basic plan for myself so myabe that will help? 
+
+3. it should grow on both sides, i think. we should probably doing some screen width checking tbh. on wide monitors (like my 32" 6k monitor" it's _wide_ but what happens when i put it side by side (with aerospace) next to rex?
