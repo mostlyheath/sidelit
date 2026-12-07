@@ -5,8 +5,8 @@
   --paper: #fafafd;
   --chrome: #eeeef4;
   --sidebar: #eeeef4;
-  --hover: #e4e4ec;
-  --active: #dcdce7;
+  --panel: #e4e4ec;
+  --hover: #1e1f290a;
   --rule: #dedee8;
   --strong: #1e1f29;
   --text: #363744;
@@ -66,8 +66,8 @@
   --paper: #333643;
   --chrome: #30323e;
   --sidebar: #30323e;
-  --hover: #3a3d4b;
-  --active: #414452;
+  --panel: #3a3d4b;
+  --hover: #ffffff0a;
   --rule: #404350;
   --strong: #f2f3f6;
   --text: #d5d6df;
@@ -107,9 +107,9 @@
   --paper: #1f222e;
   --chrome: #252937;
   --sidebar: #252937;
-  --hover: #2b303f;
-  --active: #343a4d;
-  --rule: #2f3344;
+  --panel: #2b303f;
+  --hover: #ffffff0a;
+  --rule: #313547;
   --strong: #eef0f6;
   --text: #dfe3ed;
   --muted: #9da5bf;
@@ -142,8 +142,8 @@
   --paper: #171a24;
   --chrome: #11131b;
   --sidebar: #11131b;
-  --hover: #1f2330;
-  --active: #262b3a;
+  --panel: #1f2330;
+  --hover: #ffffff0a;
   --rule: #252a38;
   --strong: #e9ecf4;
   --text: #c6ccda;
@@ -177,8 +177,8 @@
   --paper: #f4f5fb;
   --chrome: #eaedf6;
   --sidebar: #eaedf6;
-  --hover: #e3e7f2;
-  --active: #d9deec;
+  --panel: #fbfbfe;
+  --hover: #1b20340a;
   --rule: #dfe3ee;
   --strong: #1b2034;
   --text: #242a3e;
@@ -231,7 +231,8 @@ button {
   padding: 6px 12px;
   white-space: nowrap;
 }
-button:hover:not(:disabled, [aria-disabled="true"]) {
+/* A selected or pressed button keeps its selection fill: the wash would replace it. */
+button:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-selected="true"], .selected, .is-open, .palette-field) {
   background: var(--hover);
   color: var(--text);
 }
@@ -262,7 +263,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   .request-history-actions button, .empty-actions button, .sidebar-empty button,
   .preview-actions button, .server-close):not(.primary, .quiet, .destructive):hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--text);
-  background: var(--active);
+  background: var(--row-selected);
 }
 :is(.standard, .dialog-actions button, .session-actions button, .conflict-actions button, .doc-bar button, .messages button, .statusbar button,
   .feedback-footer > button, .feedback-target-row > button, .feedback-status button, .feedback-delivery > button,
@@ -369,7 +370,7 @@ textarea {
   margin-right: var(--space-2);
 }
 .sidebar-toggle.is-open {
-  background: var(--active);
+  background: var(--row-selected);
   color: var(--strong);
 }
 .toolbar-action {
@@ -388,7 +389,7 @@ textarea {
 }
 .mode-switch {
   display: flex;
-  background: var(--hover);
+  background: var(--panel);
   padding: 2px;
   border-radius: var(--radius-control);
 }
@@ -976,7 +977,7 @@ button.tree-row.selected {
   --crepe-color-on-secondary: var(--text);
   --crepe-color-inverse: var(--text);
   --crepe-color-on-inverse: var(--paper);
-  --crepe-color-hover: var(--hover);
+  --crepe-color-hover: color-mix(in srgb, var(--strong) 4%, var(--chrome));
   --crepe-color-selected: var(--selected);
   --crepe-color-inline-area: var(--chrome);
   --crepe-color-inline-code: var(--inline-code);
@@ -1311,7 +1312,7 @@ button.tree-row.selected {
   gap: 2px;
   padding: 2px;
   margin-bottom: 12px;
-  background: var(--hover);
+  background: var(--panel);
   border-radius: var(--radius-surface);
 }
 .quick-mode button {
@@ -1392,6 +1393,7 @@ button.tree-row.selected {
   font-size: var(--text-label);
   color: var(--muted);
 }
+.quick-results button:hover span,
 .quick-results [aria-selected="true"] span {
   color: var(--text);
 }
@@ -1590,8 +1592,8 @@ button.tree-row.selected {
 }
 .rich-editor .sidelit-removed.active { background: color-mix(in srgb, var(--error) 16%, transparent); outline: 1px solid color-mix(in srgb, var(--error) 55%, transparent); }
 .rich-editor .sidelit-removed::before { content: attr(data-removed); }
-.source-change { background: var(--hover); }
-.source-change.active { background: var(--active); }
+.source-change { background: var(--panel); }
+.source-change.active { background: var(--row-selected); }
 .source-change-bar { background: var(--muted); width: 3px !important; margin-left: 4px; }
 .source-change-bar.active { background: var(--accent); }
 .source-change-removed { border-top: 2px solid var(--error); width: 12px !important; margin-left: 4px; }
@@ -1602,6 +1604,7 @@ button.tree-row.selected {
 .doc-bar-switch { padding: 2px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line); }
 .doc-bar-switch button { min-height: var(--compact-height); padding: 0 8px; border: 0; background: none; color: var(--muted); }
 .doc-bar-switch button[aria-pressed="true"] { background: var(--row-selected); color: var(--strong); }
+.doc-bar-switch button[aria-pressed="false"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); color: var(--text); }
 .doc-bar-step button { min-width: 28px; padding-inline: 6px; }
 .doc-bar .changes-summary { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-bar .changes-summary strong { font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; }
@@ -1681,7 +1684,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .request-history summary { cursor: pointer; padding: var(--space-2) var(--space-1); border-radius: var(--radius-control); }
 .request-history-heading strong { color: var(--strong); }
 .request-history summary:hover { background: var(--hover); }
-.request-history details[open] > summary { background: var(--active); }
+.request-history details[open] > summary { background: var(--panel); }
 .request-history-heading { display: inline-flex; justify-content: space-between; gap: var(--space-2); width: calc(100% - 18px); }
 .request-history time { flex: none; font-size: var(--text-small); font-variant-numeric: tabular-nums; }
 .request-history-excerpt { display: block; margin: var(--space-1) 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
@@ -1707,7 +1710,8 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 /* A small menu: a quiet trigger and a raised popup fixed to the window, so a panel's overflow cannot clip it. */
 .menu { display: inline-flex; }
 .menu-trigger::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.menu-trigger[aria-expanded="true"] { background: var(--active); color: var(--strong); }
+.menu-trigger[aria-expanded="true"],
+.menu-trigger[aria-expanded="true"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--row-selected); color: var(--strong); }
 .menu-popup {
   position: fixed;
   z-index: 60;

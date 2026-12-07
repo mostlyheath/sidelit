@@ -3,7 +3,7 @@ import { DEFAULT_THEME, THEMES, type ResolvedTheme } from './appearance';
 
 // The theme blocks in style.css are the one place a color is written. The
 // isolated preview cannot read the shell's variables, so it gets them from here.
-const roles = (block = '') => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/g)].map(match => [match[1], match[2]]));
+const roles = (block = '') => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[\da-f]{6}(?:[\da-f]{2})?);/g)].map(match => [match[1], match[2]]));
 const base = roles(shell.match(/:root\s*\{([^}]+)\}/)?.[1]);
 
 /** A theme's own color roles, without what it inherits from Fold Light. */
@@ -12,7 +12,7 @@ export const ownRoles = (theme: ResolvedTheme): Record<string, string> =>
 
 export const themeRoles = (theme: ResolvedTheme): Record<string, string> => ({ ...base, ...ownRoles(theme) });
 
-const PREVIEW_ROLES = ['paper', 'chrome', 'hover', 'line', 'text', 'muted', 'accent', 'selected', 'error', 'syntax-keyword', 'syntax-string', 'syntax-number', 'syntax-variable', 'syntax-type'];
+const PREVIEW_ROLES = ['paper', 'chrome', 'panel', 'line', 'text', 'muted', 'accent', 'selected', 'error', 'syntax-keyword', 'syntax-string', 'syntax-number', 'syntax-variable', 'syntax-type'];
 const declarations = (theme: ResolvedTheme) => {
   const colors = themeRoles(theme);
   return PREVIEW_ROLES.map(role => `--sl-${role}:${colors[role]}`).join(';');
