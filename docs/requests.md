@@ -87,4 +87,4 @@ For selection and inspection, copy `extensions/preview-bridge/sidelit.js` into t
 <script src="/sidelit.js"></script>
 ```
 
-Then enable **Enable inspection bridge** in Sidelit. This shipped bridge handles highlights, text context, keyboard actions, and the handshake; you do not need to implement a messaging protocol. It exposes no native APIs. Pages that disallow embedding through CSP or X-Frame-Options must enable embedding for this workflow. HTTPS with an untrusted development certificate may fail to load. Sidelit does not bypass those protections.
+Then enable **Enable inspection bridge** in Sidelit. This shipped bridge handles highlights, text context, keyboard actions, and the handshake; you do not need to implement a messaging protocol. A project that copied an older `sidelit.js` must copy the current one for ⌘K to open the command palette from inside its preview. It exposes no native APIs. Pages that disallow embedding through CSP or X-Frame-Options must enable embedding for this workflow. HTTPS with an untrusted development certificate may fail to load. Sidelit does not bypass those protections.

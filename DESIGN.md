@@ -512,7 +512,7 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 - The switches above: one bounded, remembered preference each, read in one place. Changing one does not remount an editor or touch a document (invariant 10).
 - **View → Show**, with a check mark on each switch, from the same table as every other menu item.
 - The palette: one field over a list. It lists every action in the table with its key, says why an action is off instead of hiding it, and lists the switches. Return runs, Escape closes and returns focus. It is not a second place for document search; Quick Open stays.
-- Known gap: ⌘K pressed inside an HTML or MDX preview does not reach the app, because the preview bridge passes up only a fixed list of letters (`FRAME_KEYS`). The bridge is unchanged in this step.
+- ⌘K pressed inside an HTML or MDX preview reaches the app through the same fixed list of letters (`FRAME_KEYS`); the frame sends only the letter, and the page can neither read the palette nor receive anything back.
 - Every action that so far existed only as a toolbar button gets a row in the table, so it has a menu item and a palette entry before step 18 takes the button away.
 
 ### 18. The frame — code landed, not inspected on a Mac
