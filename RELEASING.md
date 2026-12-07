@@ -18,6 +18,7 @@ The macOS workflow:
 
 - Builds on the maintainer's self-hosted Mac (labels `self-hosted, macOS, ARM64, m2`), and only for a version tag or a manual run. Pull requests never reach it; CI runs on GitHub's runners.
 - Uses pinned actions, the configured pnpm version, Node 24, stable Rust, and committed lockfiles.
+- Uses no Rust cache. The cache action tidies `~/.cargo` after a run; on the release Mac, which is kept between runs, that removed `rustup`, `cargo`, and everything else in `~/.cargo/bin` (2026-12-07). The job installs `rustup` again if it is missing.
 - Runs type checks, frontend and Rust tests, and Rust formatting.
 - Rejects desktop-test runtime dependencies, insecure updater settings, and downgrade settings.
 - Builds a universal Apple Silicon + Intel `.app` and `.dmg`, without `desktop-test`.
