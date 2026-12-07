@@ -10,7 +10,8 @@
     "build": "pnpm preview:bundle && tsc -b && vite build",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "playwright test",
+    "test:browser": "playwright test --project=chromium",
+    "test:views": "playwright test --project=views-full",
     "tauri": "tauri",
     "desktop": "SIDELIT_GUI=1 tauri dev"
   },
