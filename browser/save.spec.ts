@@ -1,0 +1,55 @@
+import { PLAN, PLAN_TEXT, editor, expect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
+import type { Page } from "@playwright/test";
+
+const saveButton = (page: Page) => toolbar(page).getByRole("button", { name: /^Sav/ });
+const unsaved = (page: Page) => tabs(page).getByRole("img", { name: "Unsaved changes" });
+const FIRST = "The first paragraph says what this plan is for and who reads it.";
+
+test.beforeEach(async ({ page }) => {
+  await modeButton(page, "Edit").click();
+  await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+});
+
+test("typing marks the tab dirty, and Save sends the baseline hash and clears it", async ({ page, mock }) => {
+  await expect(saveButton(page)).toHaveCount(0);
+  await typeAtEnd(page, editor(page).getByText(FIRST), " Added.");
+  await expect(unsaved(page)).toBeVisible();
+  await expect(saveButton(page)).toHaveText("Save");
+  expect(await mock.documentWrites()).toEqual([]);
+
+  await saveButton(page).click();
+  await expect(unsaved(page)).toHaveCount(0);
+  await expect(saveButton(page)).toHaveCount(0);
+
+  // Invariant 4: the save names the hash of the version the draft was read from.
+  const [opened] = await mock.calls("open_document");
+  const [save] = await mock.calls("save_document");
+  const expectedText = PLAN_TEXT.replace(FIRST, FIRST + " Added.");
+  expect(save.args).toEqual({ path: PLAN, expected: (opened.result as { snapshot: { hash: string } }).snapshot.hash, text: expectedText });
+  expect(await mock.writes()).toEqual([{ path: PLAN, text: expectedText }]);
+});
+
+test("an edit made while Save is in flight stays dirty", async ({ page, mock }) => {
+  await typeAtEnd(page, editor(page).getByText(FIRST), " One.");
+  await mock.hold("save_document");
+  await page.keyboard.press("Control+s");
+  await mock.waitForCall("save_document");
+  await expect(saveButton(page)).toHaveText("Saving…");
+
+  await page.keyboard.type(" Two.");
+  await mock.release("save_document");
+
+  // Invariant 5: the acknowledgment moves the baseline, not the buffer.
+  await expect(saveButton(page)).toHaveText("Save");
+  await expect(unsaved(page)).toBeVisible();
+  await expect(editor(page)).toContainText(FIRST + " One. Two.");
+  expect(await mock.writes()).toEqual([{ path: PLAN, text: PLAN_TEXT.replace(FIRST, FIRST + " One.") }]);
+
+  // The next save sends the newer text against the hash of what was just written.
+  await page.keyboard.press("Control+s");
+  await expect(unsaved(page)).toHaveCount(0);
+  const saves = await mock.calls("save_document");
+  expect(saves).toHaveLength(2);
+  expect(saves[1].args.expected).toBe(await mock.hash(PLAN_TEXT.replace(FIRST, FIRST + " One.")));
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT.replace(FIRST, FIRST + " One. Two."));
+});

@@ -1,5 +1,27 @@
 # Verification
 
+## A browser-level test suite (after 0.10.3)
+
+Built on 2026-12-07 on a headless Linux host (SID-19). `pnpm test:browser` runs the real frontend, served by Vite, in headless Chromium with Playwright, against the mocked backend in `browser/mock.ts`. The Crepe and Monaco editors are real. CI runs it on `ubuntu-latest` on every pull request.
+
+Covered, one spec per flow:
+
+- Open: a document from the sidebar tree and another from Quick Open, in two tabs; each was read, nothing was written.
+- Read: Read, Edit, Source, and back to Read leave a clean document clean (invariant 1). A no-op Save sends the text and hash it read, and no bytes are written.
+- Request: a selection offers Explain, Review, and Change; each opens the composer with the quote; a request goes to the one Pi session with the document's identity captured at selection (invariant 15); a finished turn reads “Turn ended, not checked” and nothing claims success (invariant 16); hiding the composer keeps the draft.
+- Changes: an external change to a clean document shows the Changes bar; stepping moves between changes; Mark reviewed clears it and deletes the saved baseline (invariant 17); reverting edits the draft only, and nothing is written until Save (invariant 16).
+- Save: typing marks the tab dirty; Save sends the baseline hash (invariant 4) and clears the mark; an edit made while a held Save is in flight stays dirty (invariant 5).
+- Conflict: an external change keeps a dirty draft (invariant 3); a Save without comparing is refused and writes nothing (invariant 4); Compare shows both versions; Save Merged keeps the draft against the reviewed disk hash, and does not overwrite a disk version that arrived after the comparison opened (invariant 11); Reload from Disk takes the disk version only after the person discards the draft.
+- A drift guard fails when `src/api.ts` gains a command that is neither mocked nor listed in `NOT_MOCKED` with a reason.
+
+Each test also fails on an uncaught error in the page or on a command the mock does not handle. Each flow was shown to fail once by breaking what it asserts: a write on open, a text change on a mode switch, a no-op Save that sends changed text, a different turn-ended phrase, a hidden request dropped, a save on revert, a stale save hash, a save acknowledgment that replaces the buffer, a mock that ignores the baseline hash, Save Merged against the latest disk version, a draft replaced by a disk change, and a command removed from `NOT_MOCKED`.
+
+Numbers: 7 spec files, 22 tests (21 run, 1 `fixme`), about 35 seconds for the whole run here with 4 workers, including the preview runtime build and Vite start. Three runs in a row passed, and the suite passed four times over in one repeated run.
+
+Found, not fixed: closing the comparison after Save Merged sometimes leaves an unhandled rejection from Monaco's diff editor, “no diff result available”. It happened in about one Save Merged in five here. The fixture ignores that one message; a `fixme` test in `conflict.spec.ts` reproduces it.
+
+Not covered: the packaged WKWebView app and Safari's engine; native dialogs, menus, and the title bar; the real Rust backend (file grants, watchers, atomic writes, the Pi socket); HTML and MDX previews; Notes, recovery, updates, and Close and Quit approvals. The mock's save follows `files::save` but is not it. No pixel comparisons are made.
+
 ## Apple Silicon only builds (after 0.10.3)
 
 Changed on 2026-12-07 on a headless Linux host (SID-23). The release build, the packaged app, and the release workflow were not run.
