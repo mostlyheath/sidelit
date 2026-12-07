@@ -36,6 +36,7 @@ import { dirty, comparisonStale, returnedToBaseline, type Document } from "./doc
 import { documents } from "./open-documents";
 import Contained from "./Contained";
 import { copyDiagnostics } from "./diagnostics";
+import { hold, messageTexts } from "./held";
 import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
@@ -88,7 +89,7 @@ export default function App() {
   const tabStrip = useRef<HTMLElement>(null);
   useTabStrip(tabStrip, active, docs.length > 0, docs.map(d => d.path).join('\n'));
   useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', docs.length > 0);
-  const sidebarRef = useRef<HTMLElement>(null);
+  const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null);
   const [workspace, setWorkspace] = useState("");
   // The sidebar as the person left it, and whether a narrow window closed it for them.
   const [winWidth, setWinWidth] = useState(() => innerWidth);
@@ -101,7 +102,7 @@ export default function App() {
     return () => removeEventListener("resize", resized);
   }, []);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-  useRoving(sidebarRef, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
+  useRoving(sidebarElement, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
   const [messages, setMessages] = useState<Queued[]>([]);
@@ -610,6 +611,14 @@ export default function App() {
     localStorage.setItem("interfaceFont", uiFont);
   }, [uiFont]);
   useEffect(() => { writeShown(shown); }, [shown]);
+  // What the error screen needs if App fails: the request or note edit not yet saved, and where the window was.
+  useEffect(() => {
+    hold({
+      unsent: unsentFeedback && feedback ? { kind: reviewEditingId ? "note" : "request", id: reviewEditingId ?? feedback.id, instruction: feedback.instruction, quote: feedback.selection.text } : undefined,
+      workspace, active, initialized,
+      texts: messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]),
+    });
+  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory]);
   const save = async (d = doc) => {
     if (!d) return false;
     try {
@@ -1023,7 +1032,7 @@ export default function App() {
         {sidebar && (
           <Contained name="The sidebar" className="contained-bar">
           <Sidebar
-            asideRef={sidebarRef}
+            asideRef={setSidebarElement}
             width={width}
             setWidth={setWidth}
             workspace={workspace}
@@ -1282,7 +1291,7 @@ export default function App() {
             width never remounts them. */}
         <div ref={setPanelSlot} className={"panel-slot" + (column ? " is-column" : "")} style={column ? { width: column } : undefined} />
       </div>
-      {panelSlot && feedback && createPortal(<Contained name="The request" note="It is kept." resetKey={feedback.id}><FeedbackComposer
+      {panelSlot && feedback && createPortal(<Contained name="The request" note="It is kept." resetKey={feedback.id} hidden={!feedbackOpen} box="feedback-panel"><FeedbackComposer
         column={!!column}
         key={feedback.id}
         context={feedback}
@@ -1316,7 +1325,7 @@ export default function App() {
         requests={requests}
         onClose={dismissFeedback}
       /></Contained>, panelSlot)}
-      {panelSlot && createPortal(<Contained name="Notes" note="Saved notes are kept."><ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
+      {panelSlot && createPortal(<Contained name="Notes" note="Saved notes are kept." hidden={!(reviewOpen && !locked)} box="review-panel"><ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
         onExport={(notes) => void exportNotes(notes)}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}

@@ -5,6 +5,7 @@ import { dirty, type Document } from "./documents";
 import { interfaceFont, savedFontSize, savedFullWidth, themePreference, READING_WIDTH_KEY } from "./appearance";
 import { SWITCHES, readShown, type Shown } from "./shown";
 import { documents } from "./open-documents";
+import { copyText } from "./prompt";
 
 export interface AppFacts {
   theme: string;
@@ -77,6 +78,12 @@ export async function copyDiagnostics(docs: readonly Document[] = documents.docs
   const app = appFacts(docs);
   try { app.recovery = (await api.recoveryStatus()).enabled; } catch { /* Left out when it cannot be read. */ }
   const text = diagnosticsText(native, app, nativeError);
-  await navigator.clipboard.writeText(text);
+  await copyPlain(text);
   return text;
+}
+
+/** Rust's pasteboard first: WKWebView lets the page write the clipboard only inside a click, and a native menu
+ * item is not one, nor is a click after an await. Then the page's own ways. */
+export async function copyPlain(text: string) {
+  try { await api.copyText(text); } catch { await copyText(text); }
 }

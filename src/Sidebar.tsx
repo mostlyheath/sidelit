@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { api, type Entry, type GitFile } from "./api";
 import Icon from "./Icon";
 import Outline from "./Outline";
@@ -128,7 +128,7 @@ export default function Sidebar({
   docPath, hasDoc, serverUrl, outline, onPickHeading, details, requestsNote, onRequestsNoted, onInspect, report,
   onReveal, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks,
 }: {
-  asideRef: RefObject<HTMLElement | null>;
+  asideRef: Ref<HTMLElement>;
   width: number;
   setWidth: (width: number) => void;
   workspace: string;
