@@ -18,13 +18,13 @@ export default function Welcome({ report, onNew }: { report: (e: unknown, doing?
         >
           Open a document
         </button>
-        <button onClick={() => void api.choose(true).catch(report)}>
+        <button className="quiet" onClick={() => void api.choose(true).catch(report)}>
           Open Folder…
         </button>
-        <button onClick={onNew}>New Markdown file</button>
+        <button className="quiet" onClick={onNew}>New Markdown file</button>
       </div>
       <div className="cli-hint">
-        Or, from your terminal<code>sidelit path/to/notes.md</code>
+        <span>Or, from your terminal</span><code>sidelit path/to/notes.md</code>
       </div>
     </section>
   );

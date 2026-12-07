@@ -79,9 +79,9 @@ describe('the stylesheet', () => {
     expect(shell).not.toMatch(/--(on-)?action(-hover)?\b/);
     expect(shell).toMatch(/--radius-chip: 6px;[\s\S]*--radius-control: 7px;[\s\S]*--radius-surface: 12px;/);
     expect(shell).toMatch(/--text-small: 11px;[\s\S]*--text-label: 12px;[\s\S]*--text-row: 13\.5px;/);
-    // Only the welcome page's own type, the document, and token definitions set a pixel size.
+    // Only the document and token definitions set a pixel size.
     const literal = [...shell.matchAll(/^\s*(?:[^{}\n]*\{\s*)?font-size:\s*([\d.]+px)/gm)].map(m => m[1]);
-    expect(literal.sort()).toEqual(['15px']);
+    expect(literal.sort()).toEqual([]);
   });
   it('sets the interface font from a variable the document does not share', () => {
     expect(shell).toMatch(/:root\[data-interface-font="system"\] \{\s*--font-ui: var\(--font-system\);/);

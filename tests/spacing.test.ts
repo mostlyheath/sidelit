@@ -7,8 +7,6 @@ const SCALE = new Set([0, 2, 4, 6, 8, 12, 16, 24, 32]);
 
 // Rules that are not chrome. Keep this narrow.
 const EXEMPT: [RegExp, string][] = [
-  [/(^|[\s>,(])\.empty\b/, 'welcome page, owned by SID-68'],
-  [/(^|[\s>,(])\.cli-hint\b/, 'welcome page, owned by SID-68'],
   [/\.rich-editor\b|\.milkdown\b|\.ProseMirror\b|\.milkdown-host\b/, "the rendered Markdown page: page padding, gutters, and block margins belong to the reading text"],
   [/\.monaco-editor\b|\.source-editor\b/, "Monaco's own content layout"],
 ];
