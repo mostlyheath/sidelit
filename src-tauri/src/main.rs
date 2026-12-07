@@ -1,6 +1,7 @@
 mod agents;
 mod baselines;
 mod cli;
+mod clipboard;
 mod files;
 mod frame;
 mod git;
@@ -206,7 +207,8 @@ fn main() {
             updates::check_update,
             updates::install_update,
             log::log_error,
-            log::diagnostics
+            log::diagnostics,
+            clipboard::copy_text
         ])
         .setup(move |app| {
             if let Ok(dir) = app.path().app_local_data_dir() {
