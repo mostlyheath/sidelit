@@ -5,8 +5,8 @@ colors:
   accent: "#74cde2"
   paper: "#171a24"
   chrome: "#11131b"
-  hover: "#1f2330"
-  active: "#262b3a"
+  panel: "#1f2330"
+  hover: "#ffffff0a"
   rule: "#252a38"
   strong: "#e9ecf4"
   text: "#c6ccda"
@@ -28,8 +28,8 @@ colors:
   light-accent: "#126171"
   light-paper: "#f4f5fb"
   light-chrome: "#eaedf6"
-  light-hover: "#e3e7f2"
-  light-active: "#d9deec"
+  light-panel: "#fbfbfe"
+  light-hover: "#1b20340a"
   light-rule: "#dfe3ee"
   light-strong: "#1b2034"
   light-text: "#242a3e"
@@ -119,11 +119,11 @@ components:
     height: "28px"
     padding: "6px 12px"
   tab-active:
-    backgroundColor: "{colors.active}"
+    backgroundColor: "{colors.row-selected}"
     textColor: "{colors.strong}"
     rounded: "{rounded.control}"
   mode-switch:
-    backgroundColor: "{colors.hover}"
+    backgroundColor: "{colors.panel}"
     rounded: "{rounded.control}"
     padding: "2px"
   field:
@@ -183,17 +183,36 @@ Five themes, each a block of color roles in `src/style.css`. Unprefixed frontmat
 - **Stillwater** matches the original terminal theme. Its chrome is raised above its paper, because a frame darker than the document makes the document look lighter than the terminal next to it. It will follow the two grounds (D15), and has raised chrome today.
 - **Fold Dark** and **Fold Light** are the amber themes Sidelit shipped with, named for the icon that supplies their accents: blue-charcoal or cool pale surfaces, amber or burnt-orange actions. They are stored as `dark` and `light`, the names they had before.
 
+Sidelit keeps its own variable names. Each shared role maps to one:
+
+| Shared role | Variable |
+| --- | --- |
+| Navigation | `--chrome`, `--sidebar` |
+| Background | `--paper` |
+| Panel | `--panel` |
+| Raised | `--raised` |
+| Hairline | `--rule` |
+| Control outline | `--line` |
+| Field outline | `--outline` |
+| Selection | `--row-selected` |
+| Hover | `--hover` (a translucent wash) |
+| Emphasis, Text, Secondary, Hint, Faint | `--strong`, `--text`, `--muted`, `--hint`, `--faint` |
+| Frost (the accent) | `--accent` |
+| Sand, Mint, Coral | `--sand`, `--mint`, `--error` |
+
+`--selected` is the tint of selected text, which is not a shared role. In the two Fold themes, `--panel` holds the fill that `--hover` held before.
+
 A saved choice of theme is kept. The isolated preview stylesheet reads its colors from the same blocks through `src/themes.ts`, so there is one copy of each value.
 
-**Text tones.** Every theme has emphasis (`--strong`), text, secondary (`--muted`), hint (`--hint`), and faint (`--faint`). `tests/palette.test.ts` holds each theme to the same bands: hint 4.5:1 or more on paper and chrome, secondary at least 1.3 times hint, text at least 1.3 times secondary, emphasis above text. The chrome sets every text to a tone: titles and the selected item to emphasis, reading text to text, labels and controls at rest to secondary, and paths, counts, times, key hints, and placeholders to hint. Faint colors disabled controls and nothing that carries information alone. Status and help text are secondary, never the accent.
+**Text tones.** Every theme has emphasis (`--strong`), text, secondary (`--muted`), hint (`--hint`), and faint (`--faint`). `tests/palette.test.ts` holds each theme to the same bands: hint 4.5:1 or more on paper and chrome and 3.5:1 on panel and raised, secondary at least 1.3 times hint, text at least 1.3 times secondary, emphasis above text. The chrome sets every text to a tone: titles and the selected item to emphasis, reading text to text, labels and controls at rest to secondary, and paths, counts, times, key hints, and placeholders to hint. Faint colors disabled controls and nothing that carries information alone. Status and help text are secondary, never the accent.
 
 ### Primary
 
-Accent colors serve links, focus rings, inspection outlines, the current Find match, changed words, and the running mark. Sand marks what waits for the person (an unsaved draft, a changed file, a conflict, an unsent request), mint a finished request, and coral a failure; each has a role (`--sand`, `--mint`, `--error`) and is held to 3:1 on paper, chrome, hover, and active. The primary button is neutral (D8): it takes the emphasis fill with text in the paper color, so no theme has a separate action fill.
+Accent colors serve links, focus rings, inspection outlines, the current Find match, changed words, and the running mark. Sand marks what waits for the person (an unsaved draft, a changed file, a conflict, an unsent request), mint a finished request, and coral a failure; each has a role (`--sand`, `--mint`, `--error`) and is held to 3:1 on paper, chrome, panel, raised, the selection fill, and hover laid over each ground. Coral is `#f38a7f` in Deep and Stillwater, not the shared `#ec7368`: as text on the warning fill it measures 3.9 and 3.7 where 4.5 is needed. The primary button is neutral (D8): it takes the emphasis fill with text in the paper color, so no theme has a separate action fill.
 
 ### Neutral
 
-Paper is the work surface; chrome frames it and backs code blocks. Hover and active provide neutral interaction layers. Rule is the quiet separator; line bounds inputs and overlays. Text and muted distinguish document content from supporting labels. Selected is the muted warm text/inspection selection.
+Paper is the work surface; chrome frames it and backs code blocks. Panel is a box resting on the sheet (a track, a chip, a well, a badge), and raised is a menu or picker above it. Hover is a wash: white at 4% in a dark theme, the emphasis color at 4% in a light one, so it shows on every ground. Selection (`--row-selected`) marks what is selected, current, or open, and a standard button's hover. Rule is the quiet separator; line bounds inputs and overlays. Text and muted distinguish document content from supporting labels. Selected is the muted warm text/inspection selection.
 
 ### Semantic colors
 
@@ -322,7 +341,7 @@ Each difference from the shared page, and the issue that removes it.
 | Difference | Removed by |
 | --- | --- |
 | A waiting view is a blank pane with words in the middle | SID-70 |
-| Color roles: no panel role, hover is one solid color per theme, there is an extra `--active` fill, and coral is `#f38a7f` where the shared value is `#ec7368` | SID-71 |
+| Coral is `#f38a7f` in Deep and Stillwater where the shared value is `#ec7368`, which measures under 4.5:1 as text on the warning fill (3.9 and 3.7) | Kept until the warning fill or the coral changes in the shared table |
 | The original Stillwater theme's chrome is raised above its paper | SID-77 |
 | Stillwater theme values are copied by hand from the shared page | SID-72 |
 | The document's own top and bottom padding and gutters are off the scale | Kept: they belong to the reading text, as its size does |

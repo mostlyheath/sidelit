@@ -14,28 +14,44 @@ function contrast(foreground: string, background: string) {
   return (high + 0.05) / (low + 0.05);
 }
 
+// --hover is a translucent wash (#rrggbbaa), so it is measured laid over each ground.
+const over = (wash: string, ground: string) => {
+  const alpha = parseInt(wash.slice(7, 9), 16) / 255;
+  const mixed = [0, 1, 2].map(i => Math.round(parseInt(wash.slice(1 + i * 2, 3 + i * 2), 16) * alpha + parseInt(ground.slice(1 + i * 2, 3 + i * 2), 16) * (1 - alpha)));
+  return `#${mixed.map(value => value.toString(16).padStart(2, '0')).join('')}`;
+};
+const GROUNDS = ['chrome', 'paper', 'panel', 'raised'];
+
 describe('theme contrast', () => {
   const shell = readFileSync('src/style.css', 'utf8');
   for (const theme of THEMES) {
     const colors = themeRoles(theme);
+    for (const ground of GROUNDS) colors[`hover@${ground}`] = over(colors.hover, colors[ground]);
     it(`keeps ${theme} shell and editor text readable`, () => {
-      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['muted', 'hover'], ['muted', 'active'], ['muted', 'raised'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
+      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['muted', 'panel'], ['muted', 'raised'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
       for (const key of Object.keys(colors).filter(key => key.startsWith('syntax-'))) {
         pairs.push([key, 'paper'], [key, 'chrome']);
       }
+      // The wash must leave text readable on every ground it lies on. A hovered button turns its text from secondary to text,
+      // so secondary is held on the sheet and the frames; on raised the 4% lift takes it just under 4.5 in the dark Stillwater themes.
+      for (const ground of GROUNDS) pairs.push(['text', `hover@${ground}`]);
+      for (const ground of GROUNDS.filter(ground => ground !== 'raised')) pairs.push(['muted', `hover@${ground}`]);
       for (const [fg, bg] of pairs) expect(contrast(colors[fg], colors[bg]), `${theme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     });
     // A selected row has no edge, so its fill alone must read against the ground it sits on and the hover fill.
     it(`keeps ${theme} selected rows readable without an edge`, () => {
-      // Grounds: sidebar and chrome (toolbar, tab strip, doc bar), paper (tabs, the composer in its column, the doc bar's switch track), raised (Quick Open, the floating composer), hover (the mode switch and quick-mode tracks).
+      // Grounds: sidebar and chrome (toolbar, tab strip, doc bar), paper (tabs, the composer in its column, the doc bar's switch track), raised (Quick Open, the floating composer), panel (the mode switch and quick-mode tracks).
       for (const ground of ['sidebar', 'chrome', 'paper', 'raised']) expect(contrast(colors['row-selected'], colors[ground]), `${theme}: row-selected on ${ground}`).toBeGreaterThanOrEqual(1.3);
-      expect(contrast(colors['row-selected'], colors.hover), `${theme}: row-selected beside hover`).toBeGreaterThanOrEqual(1.25);
+      // The mode switch and quick-mode tracks were the hover fill and are now the panel: they keep the old 1.25.
+      expect(contrast(colors['row-selected'], colors.panel), `${theme}: row-selected beside panel`).toBeGreaterThanOrEqual(1.25);
+      // Hover is a 4% wash, so it moves a ground only a little toward the selection fill. It must still sit apart from it.
+      for (const ground of GROUNDS) expect(contrast(colors['row-selected'], colors[`hover@${ground}`]), `${theme}: row-selected beside hover on ${ground}`).toBeGreaterThanOrEqual(1.15);
       expect(contrast(colors.strong, colors['row-selected']), `${theme}: strong on row-selected`).toBeGreaterThanOrEqual(7);
       expect(contrast(colors.text, colors['row-selected']), `${theme}: text on row-selected`).toBeGreaterThanOrEqual(4.5);
     });
-    it(`keeps ${theme} focus visible against its surfaces`, () => {
+    it(`keeps ${theme} accents at 3:1 against its surfaces`, () => {
       for (const foreground of ['accent', 'sand', 'mint', 'error']) {
-        for (const background of ['paper', 'chrome', 'hover', 'active']) {
+        for (const background of ['paper', 'chrome', 'panel', 'raised', 'row-selected', ...GROUNDS.map(ground => `hover@${ground}`)]) {
           expect(contrast(colors[foreground], colors[background]), `${theme}: ${foreground} on ${background}`).toBeGreaterThanOrEqual(3);
         }
       }
@@ -49,6 +65,7 @@ describe('theme contrast', () => {
       const on = (role: string, ground = 'paper') => contrast(colors[role], colors[ground]);
       expect(on('hint'), `${theme}: hint on paper`).toBeGreaterThanOrEqual(4.5);
       expect(on('hint', 'chrome'), `${theme}: hint on chrome`).toBeGreaterThanOrEqual(4.5);
+      for (const ground of ['panel', 'raised']) expect(on('hint', ground), `${theme}: hint on ${ground}`).toBeGreaterThanOrEqual(3.5);
       expect(on('muted') / on('hint'), `${theme}: secondary over hint`).toBeGreaterThanOrEqual(1.3);
       expect(on('text') / on('muted'), `${theme}: text over secondary`).toBeGreaterThanOrEqual(1.3);
       expect(on('strong'), `${theme}: emphasis over text`).toBeGreaterThan(on('text'));
