@@ -8,7 +8,8 @@ import { render } from 'pele';
 import { PreviewCodeBlock } from '../src/preview-mermaid';
 import { compileStandaloneMdx } from '../src/mdx';
 import { renderMermaidBlock } from '../src/mermaid-block';
-import { mermaidOptions } from '../src/mermaid-options';
+import { MAX_GROUP_DEPTH, TOO_LARGE, groupDepth, mermaidOptions, tooLarge } from '../src/mermaid-options';
+import { nestedGroups, nestedStates } from '../bench/diagrams';
 import guide from '../docs/user-guide.md?raw';
 
 async function content(source: string) {
@@ -44,6 +45,46 @@ describe('Mermaid preview', () => {
     expect(() => render('flowchart LR\n' + ' '.repeat(20_000), mermaidOptions)).toThrow(/limit/i);
     expect(() => render('flowchart LR\n' + Array.from({ length: 501 }, (_, i) => `A${i} --> A${i + 1}`).join('\n'), mermaidOptions)).toThrow(/limit|edges/i);
     expect(() => render('flowchart LR\n A --> B', { ...mermaidOptions, outputLimit: 1 })).toThrow(/limit/i);
+  });
+  it('counts how deeply groups nest, and nothing else', () => {
+    expect(groupDepth(nestedGroups(MAX_GROUP_DEPTH, 10))).toBe(MAX_GROUP_DEPTH);
+    expect(groupDepth(nestedStates(MAX_GROUP_DEPTH + 1, 10))).toBe(MAX_GROUP_DEPTH + 1);
+    // A decision node, an init directive, a block diagram's header, and class bodies one after another.
+    expect(groupDepth('%%{init: {"theme":"dark"}}%%\nflowchart LR\n A{Ready?} --> B{"Yes"}')).toBe(0);
+    expect(groupDepth('block-beta\n columns 2\n block:outer\n  a b\n end')).toBe(1);
+    expect(groupDepth('classDiagram\nclass A {\n +x int\n}\nclass B {\n +y int\n}')).toBe(1);
+    expect(groupDepth('flowchart TD\nsubgraph one\n subgraph two\n A --> B\n end\nend\nsubgraph three\n C\nend')).toBe(2);
+  });
+  it('draws the largest diagram within the limit and shows only a sentence past it, without drawing', async () => {
+    const draw = (source: string) => new Promise<string | null>(resolve => { renderMermaidBlock('mermaid', source, resolve); });
+    const largest = [nestedGroups(MAX_GROUP_DEPTH, 500 - MAX_GROUP_DEPTH), nestedStates(MAX_GROUP_DEPTH, 500 - MAX_GROUP_DEPTH)];
+    for (const source of largest) {
+      expect(tooLarge(source)).toBe(false);
+      expect(await draw(source)).toContain('<svg');
+    }
+    const past = [
+      nestedGroups(MAX_GROUP_DEPTH + 1, 10), nestedStates(MAX_GROUP_DEPTH + 1, 10),
+      // Pele's own bounds, checked as it parses: length and edges.
+      'flowchart LR\n' + Array.from({ length: 501 }, (_, i) => `A${i} --> A${i + 1}`).join('\n'),
+      'flowchart LR\n A --> B\n' + '%% padding\n'.repeat(2000),
+    ];
+    for (const source of past) expect(await draw(source)).toBe(`<p role="status">${TOO_LARGE}</p>`);
+    expect(await draw('flowchart LR\n A -->')).toContain('Diagram unavailable');
+  });
+  it('shows the source and one sentence for a diagram past the limit in MDX, and draws nothing', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    try {
+      const source = nestedGroups(MAX_GROUP_DEPTH + 1, 4);
+      const Content = await content('Before\n\n```mermaid\n' + source + '\n```\n\nAfter');
+      await act(async () => root.render(createElement(Content, { components: { pre: PreviewCodeBlock } })));
+      expect(container.querySelector('[role="status"]')!.textContent).toBe(TOO_LARGE);
+      expect(container.querySelector('svg')).toBeNull();
+      expect(container.querySelector<HTMLDetailsElement>('details')!.open).toBe(true);
+      expect(container.querySelector('pre code')!.textContent!.trimEnd()).toBe(source);
+      expect(container.textContent).toContain('After');
+    } finally { await act(async () => root.unmount()); container.remove(); }
   });
   it('keeps other code blocks unchanged in MDX', async () => {
     const Content = await content('# Plan\n\n```js\nconst x = 1;\n```\n\n```mermaid\nflowchart LR\n A-->B\n```');
