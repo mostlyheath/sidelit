@@ -11,14 +11,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type Entry, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
 import { changesBar } from "./ChangesBar";
 import { computeChanges, draftChanges, revertChange } from "./changes";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
 import { extendWalk, isWalk, stepWalk, type Walk, type WalkStop } from "./walk";
-import Outline from "./Outline";
 import { headingForAnchor, headings, type Heading } from "./headings";
 import type { Jump } from "./jump";
 import {
@@ -35,7 +34,13 @@ import {
 } from "./appearance";
 import { Documents, dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
 import { saveState } from "./save-state";
-import Btn from "./Btn";
+import Icon from "./Icon";
+import Toolbar from "./Toolbar";
+import Sidebar, { type SidebarView } from "./Sidebar";
+import StatusFooter from "./StatusFooter";
+import Welcome from "./Welcome";
+import Dialogs, { type Prompt } from "./Dialogs";
+import { useKeyHandler } from "./key-handler";
 import ConflictBar from "./ConflictBar";
 import { barStack } from "./bars";
 import DocumentBar, { pickKind, selectOnArrival, type BarKind } from "./DocumentBar";
@@ -43,245 +48,36 @@ import { EditEntry, closesComparison, readApplies, shownChoice } from "./mode-sw
 import { stepIndex } from "./stepping";
 import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
 import { createPortal } from "react-dom";
-import { Mark, MARKS, documentKind, type DocumentKind } from "./marks";
+import { Mark, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
-import Dialog from "./Dialog";
-import QuickOpen from "./QuickOpen";
-import CommandPalette from "./CommandPalette";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
 import { requestHere } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { saveWhy, statusBar, toolbarItems } from "./frame";
-import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
-import SessionDialog from "./SessionDialog";
 import Rich, { disposeRich } from "./Rich";
 import type { EditorHistory } from "./history";
 import { feedbackSelection, hasContent, type FeedbackMessage, type SelectionContext, type FeedbackIntent, type SelectionRect } from "./inspection";
 import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
-import RequestsPanel from './RequestsPanel';
 import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
-import DevServerDialog from "./DevServerDialog";
 import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
-import { COMMANDS, FRAME_KEYS, commandFor, glyphs, hint } from './shortcuts';
+import { COMMANDS, FRAME_KEYS } from './shortcuts';
 import { blockedReason, historyTarget, menuState, surfaceBlocks, why as whyOff, type Facts, type HistoryFacts, type Surface } from './availability';
-import ShortcutsDialog from './ShortcutsDialog';
 import { forgetPreviewPosition } from './preview-position';
-import lightIcon from "../scripts/icon.svg";
-import darkIcon from "../scripts/icon-dark.svg";
 import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
-import MessageBar, { ErrorText } from "./MessageView";
+import MessageBar from "./MessageView";
 
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
 const documents = new Documents(api);
-const COMMAND_KEY: Record<string, string> = Object.fromEntries(COMMANDS.filter((c) => c.keys.length).map((c) => [c.id, glyphs(c.keys[0])]));
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
 const name = (path: string) => path.split("/").pop() ?? path;
-
-function Icon({
-  type,
-}: {
-  type:
-    | "folder"
-    | "file"
-    | "sidebar"
-    | "chevron"
-    | "close"
-    | "sun"
-    | "moon"
-    | "system"
-    | "open"
-    | "server"
-    | "inspect"
-    | "feedback"
-    | "notes"
-    | "search";
-}) {
-  const paths = {
-    folder: "M3 6h6l2 2h10v11H3z",
-    file: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
-    sidebar: "M3 4h18v16H3z M9 4v16",
-    chevron: "m9 5 7 7-7 7",
-    close: "m6 6 12 12 M18 6 6 18",
-    sun: "M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.93 4.93l1.42 1.42 M17.65 17.65l1.42 1.42 M4.93 19.07l1.42-1.42 M17.65 6.35l1.42-1.42",
-    moon: "M20.9 13.1A9 9 0 0 1 10.9 3.1a7 7 0 1 0 10 10Z",
-    system: "M3 4h18v12H3z M8 21h8 M12 16v5",
-    open: "M3 7h6l2 2h9l-3 11H3z M3 7V4h7l2 2h8v3",
-    server: "M3 4h18v16H3z M3 9h18 M7 6.5h.01 M10 6.5h.01 M9 12l-3 2.5 3 2.5 M15 12l3 2.5-3 2.5",
-    inspect: "M8 3H3v5 M16 3h5v5 M3 16v5h5 M8 8l5 13 2-6 6-2z",
-    feedback: "M4 4h16v12H9l-5 4z M8 8h8 M8 12h5",
-    search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.5 15.5 20 20",
-    notes: "M4 5h2v2H4z M10 6h10 M4 11h2v2H4z M10 12h10 M4 17h2v2H4z M10 18h10",
-  };
-  return (
-    <svg
-      aria-hidden="true"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {type === "sun" && <circle cx="12" cy="12" r="4" />}
-      <path d={paths[type]} />
-    </svg>
-  );
-}
-
-function GitMark({ status }: { status?: GitFile["status"] | "folder" }) {
-  if (!status) return null;
-  const label = status === "added" ? "Git: new, not committed" : status === "modified" ? "Git: changed since the last commit" : "Git: contains changed documents";
-  return <span className={`git-mark ${status}`} title={label} aria-label={label}>{status === "added" ? "A" : status === "modified" ? "M" : ""}</span>;
-}
-
-function Folder({
-  path,
-  level = 0,
-  refresh,
-  active,
-  open,
-  git,
-  marks,
-}: {
-  path: string;
-  level?: number;
-  refresh: number;
-  active: string;
-  open: (path: string) => void;
-  git: Map<string, GitFile["status"] | "folder">;
-  marks: Map<string, DocumentKind>;
-}) {
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [error, setError] = useState<unknown>("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    let valid = true;
-    void api
-      .list(path)
-      .then((list) => {
-        if (valid) {
-          setEntries(list);
-          setError("");
-        }
-      })
-      .catch((e) => {
-        if (valid) setError(e);
-      });
-    return () => {
-      valid = false;
-    };
-  }, [path, refresh]);
-  const toggle = (p: string) => {
-    setExpanded((old) => {
-      const next = new Set(old);
-      if (next.has(p)) {
-        next.delete(p);
-        void api.collapse(p).catch(setError);
-      } else next.add(p);
-      return next;
-    });
-  };
-  return (
-    <ul className="tree-list">
-      {entries.map((entry) => (
-        <li key={entry.path}>
-          <button
-            className={`tree-row ${active === entry.path ? "selected" : ""}`}
-            style={{ paddingLeft: 12 + level * 16 }}
-            title={entry.path}
-            aria-current={active === entry.path ? "page" : undefined}
-            aria-expanded={
-              entry.directory ? expanded.has(entry.path) : undefined
-            }
-            onClick={() =>
-              entry.directory ? toggle(entry.path) : open(entry.path)
-            }
-          >
-            {entry.directory ? (
-              <span
-                className={
-                  expanded.has(entry.path) ? "chevron expanded" : "chevron"
-                }
-              >
-                <Icon type="chevron" />
-              </span>
-            ) : (
-              <span className="tree-indent" />
-            )}
-            <Icon type={entry.directory ? "folder" : "file"} />
-            <span className="tree-name">{entry.name}</span>
-            {marks.has(entry.path) && <Mark kind={marks.get(entry.path)!} />}
-            <GitMark status={git.get(entry.path)} />
-          </button>
-          {entry.directory && expanded.has(entry.path) && (
-            <Folder
-              path={entry.path}
-              level={level + 1}
-              refresh={refresh}
-              active={active}
-              open={open}
-              git={git}
-              marks={marks}
-            />
-          )}
-        </li>
-      ))}
-      {!!error && (
-        <li className="tree-error" role="status">
-          <ErrorText error={error} doing="read that folder" />
-        </li>
-      )}
-      {!entries.length && !error && (
-        <li className="tree-empty">No previewable documents</li>
-      )}
-    </ul>
-  );
-}
-
-type Prompt = {
-  title: string;
-  detail: string;
-  choices: string[];
-  resolve: (choice: string) => void;
-};
-function PromptDialog({
-  prompt,
-  done,
-}: {
-  prompt: Prompt;
-  done: (choice: string) => void;
-}) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  // Focus after showModal; mount-time autofocus runs while the app is inert.
-  useEffect(() => { cancel.current?.focus(); }, [prompt]);
-  return (
-    <Dialog title={prompt.title} onClose={() => done("Cancel")}>
-      <p>{prompt.detail}</p>
-      <div className="dialog-actions">
-        {prompt.choices.map((choice) => (
-          <button
-            key={choice}
-            ref={choice === "Cancel" ? cancel : undefined}
-            className={choice === "Save" || choice === "Save to Notes" ? "primary" : choice === "Discard" || choice === "Remove" ? "destructive" : undefined}
-            onClick={() => done(choice)}
-          >
-            {choice}
-          </button>
-        ))}
-      </div>
-    </Dialog>
-  );
-}
 
 export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
@@ -361,7 +157,7 @@ export default function App() {
   const [reveal, setReveal] = useState(0);
   const [jump, setJump] = useState<Jump>();
   const jumps = useRef(0);
-  const [sidebarView, setSidebarView] = useState<"files" | "outline" | "changed" | "requests">("files");
+  const [sidebarView, setSidebarView] = useState<SidebarView>("files");
   const [gitFiles, setGitFiles] = useState<GitFile[]>([]);
   const [changeNav, setChangeNav] = useState({ index: 0, nonce: 0 });
   const [changesUnmapped, setChangesUnmapped] = useState(false);
@@ -1086,48 +882,6 @@ export default function App() {
     if (mode === "source") showRead();
     else { documents.setMode(doc.path, "source"); setCompare(null); }
   };
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      // A key that confirms or moves within an input method's candidates is not a command.
-      if (e.isComposing || e.keyCode === 229) return;
-      const command = commandFor(e);
-      // Undo and Redo go to the active editor, not to WebKit's undo manager.
-      if (command?.id === "undo" || command?.id === "redo") {
-        e.preventDefault();
-        e.stopPropagation();
-        actionRef.current(command.id);
-        return;
-      }
-      // An open menu takes its own Escape: it closes and gives focus back, and the panel stays.
-      if (e.key === "Escape" && !prompt && !quick && !palette && !tool && !sessionDialog && !serverDialog && !(e.target as Element | null)?.closest?.('.menu-popup, .menu-trigger[aria-expanded="true"]')) {
-        if (reviewOpen) { e.preventDefault(); setReviewOpen(false); return; }
-        if (feedbackOpen || reviewAttachmentId || inspect || selection) { e.preventDefault(); dismissFeedback(); return; }
-        if (find.open && findable) { e.preventDefault(); closeFind(); return; }
-      }
-      // Every other key is a row of the shortcut table; the menu item runs the same action.
-      if (!command || surfaceBlocks(command.id, surface)) return;
-      // A key that does not apply here is left to the editor (Find in Source, ⌘G in a preview).
-      if (command.soft && whyOff(command.id, facts)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      actionRef.current(command.id);
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  });
-  const resize = (e: React.PointerEvent) => {
-    const start = e.clientX;
-    const initial = width;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const move = (event: PointerEvent) =>
-      setWidth(Math.max(170, Math.min(440, initial + event.clientX - start)));
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-  };
   // What the bar above the document can show, and which of them its Previous and Next step.
   const changesShown = !!(doc && reviewBase && changeSet && !doc.pending && !comparison && !serverUrl);
   const findShown = !!(find.open && findable);
@@ -1138,6 +892,10 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
+  useKeyHandler({
+    actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
+    findOpen: find.open, findable, closeNotes: () => setReviewOpen(false), dismissFeedback, closeFind,
+  });
   // Opening a comparison from a menu leaves focus on a page that is no longer there: move it to the comparison's first control.
   const reviewing = comparison?.kind === "review";
   useEffect(() => {
@@ -1212,180 +970,79 @@ export default function App() {
     ? <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
     : null;
   const footerBar = status.visible ? (
-    <footer className="statusbar" role="region" aria-label="Status">
-        {status.path && <span className="status-path" title={serverUrl || doc?.path}>{serverUrl || doc?.path}</span>}
-        <span className="status-notices">
-          {updateNotice && <span className="status-notice" role="status">
-            <span className="status-text" title={updateNotice}>{updateNotice}</span>
-            {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => void quit(update.version)}>Install & Restart</button>}
-            <button onClick={() => setUpdateNotice("")}>Dismiss</button>
-          </span>}
-          {statusNotes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
-        </span>
-        {status.state !== "none" && <span className="status-state" role="status">
-          {status.state === "server" ? 'Development server' : status.state === "mark" && doc
-            ? <Mark kind={documentMarks.get(doc.path)!} word large />
-            : status.state === "notice" ? doc?.notice : "All changes saved"}
-        </span>}
-        {status.encoding && doc && <span className={"status-encoding" + (doc.text.includes("\r\n") ? " is-crlf" : "")}>{doc.text.includes("\r\n") ? "CRLF" : "LF"} · UTF-8</span>}
-      </footer>
+    <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
+      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined}
+      onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (
     <div className="app" inert={locked || !initialized}>
-      <header className="toolbar">
-        <button
-          className={'icon-button sidebar-toggle' + (sidebar ? ' is-open' : '')}
-          title={`Toggle sidebar${hint("sidebar")}`}
-          aria-label="Toggle sidebar"
-          aria-expanded={sidebar}
-          onClick={toggleSidebar}
-        >
-          <Icon type="sidebar" />
-        </button>
-        {bar.openFile && <button className="toolbar-action" aria-label="Open File" onClick={() => void api.choose(false).catch(report)} title={`Open File${hint("open")}`}>
-          <Icon type="open" /><span>Open File</span>
-        </button>}
-        {bar.devServer && <button className="toolbar-action" aria-label="Dev Server" onClick={() => setServerDialog(true)} title="Connect to a running local development server">
-          <Icon type="server" /><span>Dev Server</span>
-        </button>}
-        {bar.request && <button className={'toolbar-action feedback-button' + (selection || feedback ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={feedbackOpen} onClick={resumeFeedback} title={unsentFeedback ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : selection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
-          <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
-        </button>}
-        {bar.notes && <button className="toolbar-action" aria-label={`Notes (${reviewState.record.notes.length})`} aria-expanded={reviewOpen} title={`Saved notes${hint("notes")}`} onClick={() => { dismissFeedback(); setReviewOpen(value => !value); }}>
-          <Icon type="notes" /><span>Notes{reviewState.record.notes.length ? ` (${reviewState.record.notes.length})` : ''}{reviewState.error ? ' · error' : ''}</span>
-        </button>}
-        {bar.inspect && <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label="Inspect" aria-pressed={inspect} onClick={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }} title={`Inspect an element${hint("inspect")}`}>
-          <Icon type="inspect" /><span>Inspect</span>
-        </button>}
-        <div className="toolbar-space" />
-        {/* Items that come and go sit after the steady ones, so none of them moves another. */}
-        {bar.save && (
-          <Btn
-            className={"save-button" + (saveButton?.kind === "primary" ? " primary" : saveButton?.kind === "standard" ? " standard" : "")}
-            // Held exactly when the key and the menu item are: behind a dialog, a request, or Notes.
-            why={saveWhy(!!doc?.saving, saveButton?.title, surface)}
-            onFocus={() => { savedFromButton.current = true; }}
-            onBlur={() => { savedFromButton.current = false; }}
-            onClick={() => void save()}
-            title={saveButton?.title}
-          >
-            {saveButton?.label}
-          </Btn>
-        )}
-        <button className="palette-field" aria-label="Search commands" title={`Search commands${hint("palette")}`} onClick={() => actionRef.current("palette")}>
-          <Icon type="search" /><span className="palette-field-text">Search commands</span><kbd>{COMMAND_KEY.palette}</kbd>
-        </button>
-        {doc && !serverUrl && (
-          <div className="mode-switch" role="group" aria-label="Read, Edit, or Source">
-            <Btn
-              aria-pressed={shownMode === "read"}
-              why={whyOff("mode-read", facts)}
-              title={`Read the rendered page${hint("mode-read")}`}
-              onClick={showRead}
-            >
-              Read
-            </Btn>
-            <Btn
-              aria-pressed={shownMode === "edit"}
-              why={whyOff("mode-edit", facts)}
-              title={`Edit the rendered page${hint("mode-edit")}`}
-              onClick={showEdit}
-            >
-              Edit
-            </Btn>
-            <button
-              aria-pressed={shownMode === "source"}
-              title={`Edit the source${hint("mode-source")}`}
-              onClick={showSource}
-            >
-              Source
-            </button>
-          </div>
-        )}
-        {serverUrl && <button className="server-close" onClick={() => setServerUrl("")}>Close server preview</button>}
-      </header>
+      <Toolbar
+        bar={bar}
+        sidebar={sidebar}
+        onToggleSidebar={toggleSidebar}
+        report={report}
+        onDevServer={() => setServerDialog(true)}
+        requestMark={requestMark}
+        hasSelection={!!selection}
+        hasRequest={!!feedback}
+        requestBegun={requestBegun}
+        unsentRequest={unsentFeedback}
+        requestOpen={feedbackOpen}
+        onRequest={resumeFeedback}
+        notesCount={reviewState.record.notes.length}
+        notesError={!!reviewState.error}
+        notesOpen={reviewOpen}
+        onNotes={() => { dismissFeedback(); setReviewOpen(value => !value); }}
+        inspect={inspect}
+        onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); setInspect((value) => !value); }}
+        saveButton={saveButton}
+        saveWhy={saveWhy(!!doc?.saving, saveButton?.title, surface)}
+        onSaveFocus={() => { savedFromButton.current = true; }}
+        onSaveBlur={() => { savedFromButton.current = false; }}
+        onSave={() => void save()}
+        onPalette={() => actionRef.current("palette")}
+        modes={!!doc && !serverUrl}
+        shownMode={shownMode}
+        readWhy={whyOff("mode-read", facts)}
+        editWhy={whyOff("mode-edit", facts)}
+        onRead={showRead}
+        onEdit={showEdit}
+        onSource={showSource}
+        serverUrl={serverUrl}
+        onCloseServer={() => setServerUrl("")}
+      />
       <div className="layout">
         {sidebar && (
-          <>
-            <aside
-              ref={sidebarRef}
-              className="sidebar"
-              style={{ width }}
-              aria-label="Document sidebar"
-            >
-              <div className="workspace-heading">
-                <Icon type="folder" />
-                <span title={workspace}>
-                  {workspace ? name(workspace) : "No folder open"}
-                </span>
-              </div>
-              {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
-                <button aria-pressed={sidebarView === "files"} onClick={() => setSidebarView("files")}>Files</button>
-                <button aria-pressed={sidebarView === "outline"} onClick={() => setSidebarView("outline")}>Outline</button>
-                <button aria-pressed={sidebarView === "changed"} onClick={() => setSidebarView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>
-                {requestHistory.length > 0 && <button className="views-late" title="Requests" aria-pressed={sidebarView === "requests"} onClick={() => setSidebarView("requests")}>Requests</button>}
-              </div>}
-              {nothingOpen ? null : sidebarView === "requests" && requestHistory.length > 0 ? (
-                <RequestsPanel store={requests} path={doc?.path} url={serverUrl || undefined} details={shown["request-details"]}
-                  note={!requestsNoted.current} onNoted={noteRequests}
-                  onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }} onError={report}
-                  onReveal={revealFeedback} onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)} />
-              ) : sidebarView === "outline" ? (
-                doc && !serverUrl ? <Outline items={outline} onPick={pickHeading} /> : <div className="tree-empty">Open a document to see its headings</div>
-              ) : sidebarView === "changed" ? (
-                gitFiles.length ? <ul className="tree-list">
-                  {gitFiles.map((file) => <li key={file.path}>
-                    <button className={`tree-row ${active === file.path ? "selected" : ""}`} title={file.path} onClick={() => void openChanged(file.path).catch(report)}>
-                      <Icon type="file" />
-                      <span className="tree-name">{workspace && file.path.startsWith(workspace + "/") ? file.path.slice(workspace.length + 1) : name(file.path)}</span>
-                      <GitMark status={file.status} />
-                    </button>
-                  </li>)}
-                </ul> : <div className="tree-empty">No documents changed since the last commit</div>
-              ) : workspace ? (
-                <Folder
-                  key={workspace}
-                  path={workspace}
-                  refresh={refresh}
-                  active={active}
-                  open={(p) => void open(p).catch(report)}
-                  git={gitMarks}
-                  marks={documentMarks}
-                />
-              ) : (
-                <div className="sidebar-empty">
-                  <button onClick={() => void api.choose(true).catch(report)}>
-                    Open Folder…
-                  </button>
-                </div>
-              )}
-            </aside>
-            <div
-              className="resize-handle"
-              role="separator"
-              aria-label="Sidebar width"
-              aria-orientation="vertical"
-              aria-valuemin={170}
-              aria-valuemax={440}
-              aria-valuenow={width}
-              tabIndex={0}
-              onPointerDown={resize}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                  e.preventDefault();
-                  setWidth(
-                    Math.max(
-                      170,
-                      Math.min(
-                        440,
-                        width + (e.key === "ArrowRight" ? 10 : -10),
-                      ),
-                    ),
-                  );
-                }
-              }}
-            />
-          </>
+          <Sidebar
+            asideRef={sidebarRef}
+            width={width}
+            setWidth={setWidth}
+            workspace={workspace}
+            nothingOpen={nothingOpen}
+            view={sidebarView}
+            setView={setSidebarView}
+            gitFiles={gitFiles}
+            requestCount={requestHistory.length}
+            requests={requests}
+            docPath={doc?.path}
+            hasDoc={!!doc}
+            serverUrl={serverUrl}
+            outline={outline}
+            onPickHeading={pickHeading}
+            details={shown["request-details"]}
+            requestsNote={!requestsNoted.current}
+            onRequestsNoted={noteRequests}
+            onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }}
+            report={report}
+            onReveal={revealFeedback}
+            onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
+            onOpenChanged={openChanged}
+            active={active}
+            refresh={refresh}
+            open={open}
+            gitMarks={gitMarks}
+            documentMarks={documentMarks}
+          />
         )}
         <main className="main">
           {docs.length > 0 && (
@@ -1594,28 +1251,7 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <section className="empty">
-              <picture className="empty-mark" aria-hidden="true">
-                <source srcSet={darkIcon} media="(prefers-color-scheme: dark)" />
-                <img src={lightIcon} width="48" height="48" alt="" />
-              </picture>
-              <h1>Open a Markdown, HTML, or MDX document.</h1>
-              <div className="empty-actions">
-                <button
-                  className="primary"
-                  onClick={() => void api.choose(false).catch(report)}
-                >
-                  Open a document
-                </button>
-                <button onClick={() => void api.choose(true).catch(report)}>
-                  Open Folder…
-                </button>
-                <button onClick={() => void newFile()}>New Markdown file</button>
-              </div>
-              <div className="cli-hint">
-                Or, from your terminal<code>sidelit path/to/notes.md</code>
-              </div>
-            </section>
+            <Welcome report={report} onNew={() => void newFile()} />
           )}
           <div className="messages-anchor">
           <MessageBar messages={messages}
@@ -1629,11 +1265,6 @@ export default function App() {
             width never remounts them. */}
         <div ref={setPanelSlot} className={"panel-slot" + (column ? " is-column" : "")} style={column ? { width: column } : undefined} />
       </div>
-      {installingUpdate && <Dialog title="Installing update" onClose={() => {}}>
-        <p role="status">Downloading, checking the signature, and installing. Sidelit will restart when finished.</p>
-        <p>Keep Sidelit open. The download can take up to two minutes. macOS may ask for permission to replace the app.</p>
-      </Dialog>}
-      {serverDialog && <DevServerDialog value={serverUrl} onOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }} onClose={() => setServerDialog(false)} />}
       {panelSlot && feedback && createPortal(<FeedbackComposer
         column={!!column}
         key={feedback.id}
@@ -1678,34 +1309,48 @@ export default function App() {
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} />, panelSlot)}
-      {selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
-      {palette && <CommandPalette entries={buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown)}
-        run={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }} close={() => setPalette(false)} />}
-      {quick && <QuickOpen workspace={workspace} open={open} initialContents={quick === "contents"} close={() => setQuick(false)}
-        find={async (path, text) => { await open(path); pointTo(path, { text }); }} />}
-      {tool === "shortcuts" && <ShortcutsDialog close={() => setTool(undefined)} />}
-      {tool === "compare" && doc && <CompareDialog doc={doc} close={() => setTool(undefined)} compare={async (revision) => {
-        const committed = await api.gitCommitted(doc.path, revision);
-        if (!committed) throw new Problem(`${name(doc.path)} is not in ${revision}.`);
-        if (committed.text === documents.get(doc.path)?.text) throw new Problem(`No changes since ${revision}.`);
-        if (!documents.compareWithCommit(doc.path, committed, revision)) throw new Problem("This document changed. Try again.");
-        setCompare(null);
-        goToChange(0);
-      }} />}
-      {tool === "links" && doc && <LinkCheckDialog doc={doc} close={() => setTool(undefined)}
-        go={(problem) => pointTo(doc.path, { text: doc.mode === "source" ? problem.reference : problem.label || problem.reference })} />}
-      {sessionDialog && <SessionDialog status={recovery} stored={recoveryStored} startup={!initialized} restore={restore}
-        change={changeRecovery} close={() => setSessionDialog(false)} quit={api.quit} />}
-      {prompt && (
-        <PromptDialog
-          prompt={prompt}
-          done={(choice) => {
-            const resolve = prompt.resolve;
-            setPrompt(undefined);
-            resolve(choice);
-          }}
-        />
-      )}
+      <Dialogs
+        installingUpdate={installingUpdate}
+        serverDialog={serverDialog}
+        serverUrl={serverUrl}
+        onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
+        onServerClose={() => setServerDialog(false)}
+        selectionActions={selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
+        paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown) : undefined}
+        onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
+        onPaletteClose={() => setPalette(false)}
+        quick={quick}
+        workspace={workspace}
+        open={open}
+        onQuickFind={async (path, text) => { await open(path); pointTo(path, { text }); }}
+        onQuickClose={() => setQuick(false)}
+        tool={tool}
+        doc={doc}
+        onToolClose={() => setTool(undefined)}
+        onCompare={async (revision) => {
+          if (!doc) return;
+          const committed = await api.gitCommitted(doc.path, revision);
+          if (!committed) throw new Problem(`${name(doc.path)} is not in ${revision}.`);
+          if (committed.text === documents.get(doc.path)?.text) throw new Problem(`No changes since ${revision}.`);
+          if (!documents.compareWithCommit(doc.path, committed, revision)) throw new Problem("This document changed. Try again.");
+          setCompare(null);
+          goToChange(0);
+        }}
+        onLinkGo={(problem) => { if (doc) pointTo(doc.path, { text: doc.mode === "source" ? problem.reference : problem.label || problem.reference }); }}
+        sessionDialog={sessionDialog}
+        recovery={recovery}
+        recoveryStored={recoveryStored}
+        startup={!initialized}
+        restore={restore}
+        changeRecovery={changeRecovery}
+        onSessionClose={() => setSessionDialog(false)}
+        prompt={prompt}
+        onPromptDone={(choice) => {
+          const resolve = prompt!.resolve;
+          setPrompt(undefined);
+          resolve(choice);
+        }}
+      />
     </div>
   );
 }
