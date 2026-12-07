@@ -5,6 +5,7 @@ import { batchMessage, MAX_REVIEW_NOTES, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
+import { Waiting } from './marks';
 import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
 import { notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
@@ -126,7 +127,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {ready && record.notes.length > 0 && <details className="review-details"><summary>Details</summary>
         <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to Pi sends only the notes you tick.</p>
       </details>}
-      {!ready && !error && <p role="status">Loading saved notes…</p>}
+      {!ready && !error && <Waiting word="Loading saved notes…" />}
       {ready && !record.notes.length && <p>Select text, then choose <strong>Save as note</strong> in the request to keep it here.</p>}
       {(() => { let n = 0; return groups.map(([root, notes]) => <div key={root} role="group" aria-label={root ? `Notes for ${root}` : 'Notes for live pages'}>
         {root && showProjectHeadings(groups) && <p className="review-project" title={root}><strong>{root.split('/').filter(Boolean).pop() ?? root}</strong><span>{root}</span></p>}

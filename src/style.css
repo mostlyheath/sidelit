@@ -1206,13 +1206,12 @@ button.tree-row.selected {
 .compare-labels span {
   flex: 1;
 }
+/* A pane that is waiting: the line sits where the first line of content will be. */
 .loading {
   flex: 1;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: var(--text-row);
+  padding: var(--space-5) var(--space-4) 0;
 }
+.waiting { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--text-label); }
 .empty {
   flex: 1;
   display: flex;
@@ -1340,6 +1339,7 @@ button.tree-row.selected {
   margin-bottom: 8px;
 }
 .quick-open .search-status {
+  min-height: 1lh;
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   margin: 8px 0;

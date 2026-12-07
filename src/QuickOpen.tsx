@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { api, type ContentMatch } from "./api";
 import Dialog from "./Dialog";
+import { Waiting } from "./marks";
 import { ErrorText } from "./MessageView";
 
 interface Result { path: string; match?: ContentMatch }
@@ -74,7 +75,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
           }
           if (e.key === "Enter" && results.items[selected]) { e.preventDefault(); void choose(results.items[selected]); }
         }} />
-      <div className="search-status" role="status">{waiting ? "Type text to find in this folder’s documents." : loading ? "Searching…" : error ? <ErrorText error={error} doing="search" /> : (count ? `${count} ${noun}${results.incomplete ? " · Results limited; refine the search. Some files or folders were skipped." : ""}` : "No matching documents.")}</div>
+      <div className="search-status" role="status">{waiting ? "Type text to find in this folder’s documents." : loading ? <Waiting word="Searching…" live={false} /> : error ? <ErrorText error={error} doing="search" /> : (count ? `${count} ${noun}${results.incomplete ? " · Results limited; refine the search. Some files or folders were skipped." : ""}` : "No matching documents.")}</div>
       <ul id={`${id}-results`} className="quick-results" data-contents={contents || undefined} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} role="listbox" aria-label={contents ? "Matching lines" : "Matching files"} aria-busy={loading}>
         {results.items.map((result, index) => <li key={result.match ? `${result.path}:${result.match.line}` : result.path} role="none">
           <button id={`${id}-${index}`} role="option" aria-selected={selected === index} tabIndex={-1}

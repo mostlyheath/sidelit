@@ -1,6 +1,7 @@
 import { FRAME_KEYS } from './shortcuts';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { Waiting } from './marks';
 import { preparePreview } from './preview-html';
 import { lineForText, parseSelection, parseRect, type SelectionContext } from './inspection';
 import { localServerUrl } from './preview-security';
@@ -150,6 +151,6 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
       : src ? <div className={'preview-viewport' + (!width ? ' viewport-fluid' : '')}>
         <iframe key={remote ? src + ':' + reload + ':' + refresh : src} ref={frame} className="preview-frame" title="Sidelit preview" sandbox={remote ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts'} src={src}
           style={{ width: width ? Math.max(240, width) : '100%', height: height ? Math.max(240, height) : '100%', minHeight: height ? Math.max(240, height) : '100%' }} onLoad={connect} />
-      </div> : <div className="loading">Preparing preview…</div>}
+      </div> : <div className="loading"><Waiting word="Preparing preview…" /></div>}
   </section>;
 }

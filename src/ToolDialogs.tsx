@@ -3,6 +3,7 @@ import { api } from "./api";
 import Dialog from "./Dialog";
 import type { Document } from "./documents";
 import { documentLinks, linkProblems, localLink, type LinkProblem } from "./links";
+import { Waiting } from "./marks";
 import { ErrorText } from "./MessageView";
 
 export function CompareDialog({ doc, compare, close }: {
@@ -64,7 +65,7 @@ export function LinkCheckDialog({ doc, go, close }: {
   }, [doc.path, doc.text, doc.format]);
   const { problems, checked, error, loading } = state;
   return <Dialog title="Check Links" onClose={close} className="tool-dialog quick-open">
-    <div className="search-status" role="status">{loading ? "Checking links…" : error ? <ErrorText error={error} doing="check the links" /> : (checked
+    <div className="search-status" role="status">{loading ? <Waiting word="Checking links…" live={false} /> : error ? <ErrorText error={error} doing="check the links" /> : (checked
       ? problems.length ? `${problems.length} of ${checked} local ${checked === 1 ? "link needs" : "links need"} attention.` : `All ${checked} local ${checked === 1 ? "link works" : "links work"}.`
       : "This document has no local links. Web and email links are not checked.")}</div>
     {problems.length > 0 && <ul className="quick-results link-problems" aria-label="Links that need attention">

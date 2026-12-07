@@ -37,7 +37,7 @@ import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
-import StatusFooter from "./StatusFooter";
+import StatusFooter, { CHECKING_UPDATES } from "./StatusFooter";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
 import { useKeyHandler } from "./key-handler";
@@ -48,7 +48,7 @@ import { EditEntry, closesComparison, readApplies, shownChoice } from "./mode-sw
 import { stepIndex } from "./stepping";
 import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShown, sidebarToggled } from "./layout";
 import { createPortal } from "react-dom";
-import { Mark, documentKind, type DocumentKind } from "./marks";
+import { Mark, Waiting, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RecoveryWriter, sessionSnapshot } from "./recovery";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
@@ -233,7 +233,7 @@ export default function App() {
     if (checkingUpdateRef.current || quitting.current || !initializedRef.current) return;
     checkingUpdateRef.current = true;
     setCheckingUpdate(true);
-    if (manual) setUpdateNotice("Checking for updates…");
+    if (manual) setUpdateNotice(CHECKING_UPDATES);
     try {
       const available = await api.checkUpdate();
       setUpdate(available);
@@ -1097,7 +1097,7 @@ export default function App() {
                   </div>
                   <Suspense
                     fallback={
-                      <div className="loading">Loading comparison…</div>
+                      <div className="loading"><Waiting word="Loading comparison…" /></div>
                     }
                   >
                     <Source
@@ -1131,7 +1131,7 @@ export default function App() {
               ) : mode === "source" ? (
                 <Suspense
                   fallback={
-                    <div className="loading">Loading source editor…</div>
+                    <div className="loading"><Waiting word="Loading source editor…" /></div>
                   }
                 >
                   <Source
@@ -1152,7 +1152,7 @@ export default function App() {
                 </Suspense>
               ) : doc.format === "mdx" ? (
                 <div className="mdx-split">
-                  <Suspense fallback={<div className="loading">Loading source editor…</div>}>
+                  <Suspense fallback={<div className="loading"><Waiting word="Loading source editor…" /></div>}>
                     <Source
                       key={doc.path}
                       path={doc.path}
