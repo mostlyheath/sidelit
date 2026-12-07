@@ -20,6 +20,14 @@ fn verify(public_key: &str, signature: &str, bytes: &[u8], version: &str) -> Res
     Ok(())
 }
 
+// Apple Silicon only. An Intel Mac finds no entry for its platform and gets no update.
+fn manifest(version: &str, artifact: serde_json::Value) -> serde_json::Value {
+    json!({
+        "version": version,
+        "platforms": { "darwin-aarch64": artifact },
+    })
+}
+
 fn main() -> Result<()> {
     let bundle = PathBuf::from(
         std::env::args()
@@ -42,10 +50,7 @@ fn main() -> Result<()> {
         "url": format!("https://github.com/heath0xFF/sidelit/releases/download/v{version}/Sidelit.app.tar.gz"),
         "signature": signature.trim(),
     });
-    let manifest = json!({
-        "version": version,
-        "platforms": { "darwin-aarch64": artifact, "darwin-x86_64": artifact },
-    });
+    let manifest = manifest(version, artifact);
     fs::write(
         bundle.join("latest.json"),
         serde_json::to_vec_pretty(&manifest)?,
@@ -70,6 +75,14 @@ mod tests {
     fn rejects_changed_bytes_or_advertised_version() {
         assert!(verify(KEY, SIGNATURE, b"changed", "1.2.3").is_err());
         assert!(verify(KEY, SIGNATURE, CONTENT, "9.9.9").is_err());
+    }
+
+    #[test]
+    fn lists_only_apple_silicon() {
+        let m = manifest("1.2.3", json!({ "url": "u", "signature": "s" }));
+        let platforms = m["platforms"].as_object().unwrap();
+        assert_eq!(platforms.keys().collect::<Vec<_>>(), ["darwin-aarch64"]);
+        assert_eq!(m["version"], "1.2.3");
     }
 
     #[test]

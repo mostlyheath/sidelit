@@ -12,7 +12,7 @@ How to install Sidelit, run it from a terminal, and add the agent skill.
 2. Open the DMG and drag Sidelit into Applications.
 3. Eject the disk image, then open Sidelit from Applications.
 
-No Node, pnpm, Rust, or terminal command is needed. The universal app includes Apple Silicon and Intel binaries and requires macOS 13 or later. Intel runtime checks are still pending.
+No Node, pnpm, Rust, or terminal command is needed. Sidelit is for Apple Silicon Macs only and requires macOS 15 or later. Intel Macs are not supported; the last release with an Intel binary was 0.10.3, which was built but never run on Intel hardware.
 
 Releases after 0.10.1 are signed with a Developer ID and notarized by Apple, so they open without a warning. 0.10.1 and earlier are ad-hoc signed: if macOS blocks the first launch of one of those, use System Settings → Privacy & Security → Open Anyway for Sidelit, only if you trust this download. Do not disable Gatekeeper.
 

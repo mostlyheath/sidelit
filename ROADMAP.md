@@ -9,7 +9,7 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 ### Decided
 
 - **The name is Sidelit.** The repository and the update feed are `mostlyheath/sidelit`. Installed copies still fetch updates from the old owner's address, which redirects.
-- **Apple Silicon only.** The oldest supported macOS is the oldest one a CI runner offers. Intel has been built for every release and run on none.
+- **Apple Silicon only.** The oldest supported macOS is the oldest one a CI runner offers: 15, on `macos-15`. Intel was built for every release up to 0.10.3 and run on none.
 - **Plait stepped back; Rex and Sidelit are the focus** (2026-12-07). Opening a file in Sidelit from Plait and sending a request to a thread in Plait are after 1.0.
 - **Send reaches Pi, Claude Code, and Codex.** An agent in a Rex pane is reached through Rex first. Each agent's own route (Codex's queue, a Claude Code channel) is second, for a session outside Rex or for a stronger receipt. Pi keeps its own bridge. Typing into a Rex pane happens only into a pane known to be idle, never into one waiting on a permission prompt, never over half-typed text, and is shown as typed, not confirmed. This replaces the rule that delivery never types into a terminal.
 - **Files and agents on another machine are part of 1.0.** Agents often run on a remote host, and Sidelit opens only local files today.
@@ -63,7 +63,7 @@ Goal: a machine opens the real app on every change.
 - Developer ID signing and notarization are in the release workflow (pull requests 3 and 4). What remains is seeing the first notarized build open without a warning.
 - The browser suite makes the checks from "Checking a view" that a machine can make (SID-74).
 - Theme values come from Stillwater's `palette.js` (SID-72).
-- Apple Silicon only builds, and the oldest macOS runner in CI.
+- Done (SID-23): Apple Silicon only builds, and the oldest macOS runner in CI. The release builds `aarch64-apple-darwin`, the minimum macOS is 15, and CI runs on `macos-15`. The release workflow has not run since.
 
 Done when: a release cannot publish unless the packaged smoke tests pass, the first notarized build opens without a warning, and the benchmarks have recorded numbers.
 

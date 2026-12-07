@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
         def check_update(version=None):
             if version:
                 artifact = {'url': url + '/Sidelit.app.tar.gz', 'signature': signature}
-                (web / 'latest.json').write_text(json.dumps({'version': version, 'platforms': {'darwin-aarch64': artifact, 'darwin-x86_64': artifact}}))
+                (web / 'latest.json').write_text(json.dumps({'version': version, 'platforms': {'darwin-aarch64': artifact}}))
             expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Sidelit could not check for updates'
             # The menu ignores the event while the startup check is still running, and the page shows nothing
             # to wait on, so ask again until the result appears instead of trusting the first event.
