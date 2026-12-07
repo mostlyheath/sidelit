@@ -42,6 +42,14 @@ jobs:
 
       - name: Set up Rust
         run: |
+          # This Mac is kept between runs. If rustup is missing from it, put it back; the toolchains
+          # in ~/.rustup stay as they are.
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 --silent --show-error --fail --output "$RUNNER_TEMP/rustup-init.sh" https://sh.rustup.rs
+            sh "$RUNNER_TEMP/rustup-init.sh" -y --no-modify-path --default-toolchain none
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           rustup toolchain install stable --profile minimal --component rustfmt
           rustup default stable
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -70,10 +78,8 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`);
           NODE
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: src-tauri -> target
-          cache-on-failure: true
+      # No Rust cache on this Mac. The cache action tidies ~/.cargo after a run, and on a machine that
+      # is kept that removes rustup, cargo, and anything else in ~/.cargo/bin.
 
       - name: Install and test
         run: |
