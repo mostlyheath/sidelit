@@ -230,7 +230,7 @@ Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMo
 
 ## Layout
 
-The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (28px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Gaps, padding, and margins are 4, 8, 12, 16, 24, or 32px; inside a control, 2 and 6px are also allowed, and `tests/spacing.test.ts` holds the chrome to this. The document's own page padding and gutters belong to the reading text and are not on the scale. Buttons and fields are 28px high, or 24px in a bar or list row; the status bar's buttons and the bar's switch are 24.
+The native title bar is the frame color of the theme in use, with the window buttons and no title text, so the frame reads as one surface from the top of the window down. The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (28px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Gaps, padding, and margins are 4, 8, 12, 16, 24, or 32px; inside a control, 2 and 6px are also allowed, and `tests/spacing.test.ts` holds the chrome to this. The document's own page padding and gutters belong to the reading text and are not on the scale. Buttons and fields are 28px high, or 24px in a bar or list row; the status bar's buttons and the bar's switch are 24.
 
 Markdown's horizontal gutters are `max(32px, 10%)`, with 40px top and 96px bottom padding. Headings have more space above than below; the first document block has no top margin, even after a cursor widget. Lists align markers to the first paragraph at every text size. Tables use compact cells and a neutral header.
 
@@ -336,6 +336,8 @@ Recorded so a step can be built without asking again. Changing one changes only 
 | D15 | The original Stillwater theme's grounds | Agreed 2026-12-07: it follows the two grounds, with the shared page's Stillwater column | SID-77 |
 | D16 | Field outlines | Agreed 2026-12-07: they keep 3:1, and the shared page now asks this of both apps | Nothing |
 | D17 | Where Stillwater theme values come from | Agreed 2026-12-07: Stillwater's `palette.js`, once the color roles hold the shared values | SID-72 |
+| D18 | A third of the display with the sidebar open | Agreed 2026-12-07: the request and Notes float over the page there (“float is fine”). At 1003 wide there is no room for the sidebar, the document, and a column; with the sidebar closed they are a column | SID-81 |
+| D19 | Bars in a very wide window | Agreed 2026-12-07, for now: a bar's controls stay at the two ends of the pane, as the toolbar's and the status bar's do | SID-81 |
 
 ## Where Sidelit differs
 
@@ -590,10 +592,9 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 
 ## Needs agreement
 
-Two questions from the tiled-width check (SID-81, 2026-12-07). Each has a default that stands until it is answered.
+One question from the title bar (SID-63, 2026-12-07). Its default stands until it is answered.
 
-- **A third of the display with the sidebar open.** At 1003 wide there is no room for the sidebar (240), the document (420), and a column (360), so the request and Notes float over the page; with the sidebar closed they are a column. Default: leave it. The other choice is to close the sidebar while a request or Notes is open at this width, so that a third of the display always gets the column.
-- **Bars in a very wide window.** At 3008 the bar at the bottom of the document has its switch and field at the pane's left edge and its arrows and Close at the right, about 2,600 points apart, with the text a 730-point column between them. Default: leave it, as the toolbar and the status bar also span the window. The other choice is to hold the bar's contents to the page's width.
+- **The window's title.** The title bar is the frame color, and the word “Sidelit” is no longer drawn in it. macOS colors a title for the system's light or dark, not for the theme, so a light theme on a dark system would have a pale title on a pale bar. Default: no title text; the window keeps its name for Mission Control and the Window menu. The other choice is to make the whole app's appearance (menus and dialogs too) follow the theme, and draw the title.
 
 ## Direction
 

@@ -148,4 +148,5 @@ export const api = {
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
+  setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
 };
