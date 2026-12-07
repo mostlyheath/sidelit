@@ -234,6 +234,16 @@ pub fn contents(root: &Path, query: &str) -> Result<ContentMatches> {
             skipped = true;
             return Visit::Continue;
         };
+        // Most files hold no match. Folding the whole file once, as each line is folded below, finds those
+        // without folding line by line.
+        let folded: String = if text.is_ascii() {
+            text.to_ascii_lowercase()
+        } else {
+            text.chars().flat_map(char::to_lowercase).collect()
+        };
+        if !folded.contains(&needle) {
+            return Visit::Continue;
+        }
         let mut in_file = 0;
         for (index, line) in text.lines().enumerate() {
             // One result per line is enough to find it.
@@ -345,4 +355,38 @@ mod tests {
         assert!(text.starts_with('…') && text.ends_with('…') && text.contains("needle"));
     }
 
+    #[test]
+    fn files_are_folded_as_lines_are_so_none_with_a_match_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = files::canonical(dir.path()).unwrap();
+        // Σ lowercases to ς at the end of a word in a whole string, but to σ on its own, as each line folds it.
+        fs::write(root.join("greek.md"), "ΟΔΟΣ\n").unwrap();
+        fs::write(root.join("accents.md"), "plain\nÉCOLE İstanbul\n").unwrap();
+        fs::write(root.join("ascii.md"), "Release PLAN\n").unwrap();
+        let lines = |query: &str| {
+            contents(&root, query)
+                .unwrap()
+                .matches
+                .into_iter()
+                .map(|m| {
+                    (
+                        m.path.file_name().unwrap().to_string_lossy().into_owned(),
+                        m.line,
+                        m.text,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lines("οδοσ"), [("greek.md".into(), 1, "ΟΔΟΣ".into())]);
+        assert_eq!(lines("école"), [("accents.md".into(), 2, "ÉCOLE".into())]);
+        assert_eq!(
+            lines("i̇stanbul"),
+            [("accents.md".into(), 2, "İstanbul".into())]
+        );
+        assert_eq!(
+            lines("release plan"),
+            [("ascii.md".into(), 1, "Release PLAN".into())]
+        );
+        assert!(lines("absent").is_empty());
+    }
 }
