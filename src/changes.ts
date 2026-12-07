@@ -206,6 +206,10 @@ export function blocksFit(richCount: number, doc: { childCount: number; lastChil
   return doc.childCount === richCount + 1 && doc.lastChild?.type.name === "paragraph" && doc.lastChild.content.size === 0;
 }
 
+/** Whether two results describe the same passage, so one worked out from older text can be found in newer. */
+export const sameChange = (a: Change | undefined, b: Change | undefined) =>
+  !!a && !!b && a.kind === b.kind && a.oldText === b.oldText && a.newText === b.newText;
+
 export const revertChange = (text: string, change: Change) =>
   text.slice(0, change.revert.from) + change.revert.text + text.slice(change.revert.to);
 

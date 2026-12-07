@@ -21,7 +21,7 @@ export const documentName = (context: Pick<FeedbackMessage, 'document'>) => cont
 // Save as note's hover text and accessible description in the More menu; the menu also shows a short note under it.
 const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It does not send to Pi.';
 
-export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, onOpenChange, details = false, here = false, pathInStatus = false }: {
+export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false }: {
   column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
@@ -29,6 +29,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   candidate: FeedbackMessage | null; onReplace: () => void; onReveal: () => void; anchor?: SelectionRect;
   onCollect?: (includeDraft: boolean) => Promise<void>; savedNote?: boolean; collectionBusy?: boolean;
   draft?: { text: string; bytes: number }; onOpenChange?: (id: string, path: string) => void;
+  // The unsaved changes as they are now; `draft` is what was last shown and may be behind while the person types.
+  currentDraft?: () => { text: string; bytes: number } | undefined;
   // Request Details: the technical lines about the selection stand in view.
   details?: boolean;
   // The request's document is the one on screen, so a passage's file name is not said again.
@@ -118,7 +120,12 @@ export default function FeedbackComposer({ column = false, context, open, target
     uncoverPassage(anchor, panel.current.getBoundingClientRect());
   }, [open, column, anchor, context.id]);
   // The same message Send to Pi would deliver, for any other agent.
-  const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft!.text : undefined }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
+  // Attached only if the person was offered them, and as they are when the request leaves.
+  const attached = () => {
+    const now = includeDraft && draftFits ? currentDraft?.() ?? draft : undefined;
+    return now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined;
+  };
+  const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: attached() }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
   const copyPrompt = async () => {
     if (intent === 'edit' && !context.instruction.trim()) { setError(new Problem('Add a change instruction before copying.')); return; }
     setError('');
