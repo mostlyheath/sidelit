@@ -127,7 +127,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
         <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to Pi sends only the notes you tick.</p>
       </details>}
       {!ready && !error && <p role="status">Loading saved notes…</p>}
-      {ready && !record.notes.length && <p>Select text or inspect an element, then choose <strong>Save as note</strong> in the request. You can also add a note for the whole document.</p>}
+      {ready && !record.notes.length && <p>Select text, then choose <strong>Save as note</strong> in the request to keep it here.</p>}
       {(() => { let n = 0; return groups.map(([root, notes]) => <div key={root} role="group" aria-label={root ? `Notes for ${root}` : 'Notes for live pages'}>
         {root && showProjectHeadings(groups) && <p className="review-project" title={root}><strong>{root.split('/').filter(Boolean).pop() ?? root}</strong><span>{root}</span></p>}
         <ol className="review-list">
@@ -179,7 +179,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
         {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(e))}>Show in Rex</button>}
       </div>}
       {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="reach Pi" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}
-      {!loading && ready && !targets.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps. Batch delivery needs the updated Sidelit Pi extension.</p>}
+      {!loading && ready && !targets.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</p>}
       {copied && <p className="feedback-status" role="status">{copied}</p>}
     </div>
   </section>;

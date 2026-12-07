@@ -15,12 +15,12 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, se
 afterEach(async () => { store.clear(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 const note = (id: string): FeedbackMessage => ({ id, source: 'sidelit', intent: 'explain', projectRoot: '/repo', document: { path: `/repo/${id}.md`, format: 'markdown', revision: 0 }, selection: { type: 'text', text: `Quote ${id}` }, instruction: '' });
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => b.textContent === text)!;
-async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], failSend = false) {
+async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], failSend = false, saved = true) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(api.agentTargets).mockResolvedValue(sessions);
   const send = vi.fn(async (_target: string, message: { id: string }) => ({ id: message.id, status: 'accepted' as const, delivery: 'consumed' as const }));
   const store = new ReviewNotes({ loadReview: async () => emptyReview(), storeReview: async () => {}, sendReview: failSend ? async () => { throw Error('Receipt lost'); } : send, feedbackStatus: async () => { throw Error('unused'); } });
-  await store.load(); await store.save(note('one')); await store.save(note('two'));
+  await store.load(); if (saved) { await store.save(note('one')); await store.save(note('two')); }
   const onEdit = vi.fn(), onReveal = vi.fn(), onClose = vi.fn(), confirm = vi.fn(async (_title: string, _detail: string) => true), onExport = vi.fn();
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   const render = (open: boolean) => act(async () => root!.render(<ReviewPanel store={store} open={open} onClose={onClose} onEdit={onEdit} onReveal={onReveal} isStale={() => stale} confirm={confirm} onExport={onExport} />));
@@ -200,9 +200,15 @@ describe('Notes layout and sessions', () => {
     await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     expect(localStorage.getItem('sidelit.target:/repo')).toBe('b');
   });
+  it('says what belongs in empty Notes in one sentence, and draws no empty groups', async () => {
+    await fixture(false, [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], false, false);
+    const empty = [...document.querySelectorAll('.review-panel p')].map(p => p.textContent);
+    expect(empty).toContain('Select text, then choose Save as note in the request to keep it here.');
+    expect(document.querySelectorAll('.review-panel .review-project, .review-panel .review-list li')).toHaveLength(0);
+  });
   it('offers Refresh, and the setup sentence, when no session is connected, and Refresh looks again', async () => {
     const { send } = await fixture(false, []);
-    expect(document.body.textContent).toContain('No connected Pi session');
+    expect(document.body.textContent).toContain('No connected Pi session. Run sidelit doctor --project . for setup steps.');
     const before = vi.mocked(api.agentTargets).mock.calls.length;
     await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!.click());
     expect(vi.mocked(api.agentTargets).mock.calls.length).toBe(before + 1);
