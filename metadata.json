@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M99BMQNJMH4YHNW8PXY6F5SZ",
+  "strategy": "manual-commit",
+  "branch": "heath/sid-20-error-screen",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "AGENTS.md",
+    "DESIGN.md",
+    "ROADMAP.md",
+    "VERIFICATION.md",
+    "docs/interface.md",
+    "docs/safety.md",
+    "docs/user-guide.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 3956,
+    "cache_read_tokens": 667637,
+    "output_tokens": 1448,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 10,
+      "cache_creation_tokens": 9502,
+      "cache_read_tokens": 1460130,
+      "output_tokens": 6523,
+      "api_call_count": 5
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 226,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 236,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
