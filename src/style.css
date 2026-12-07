@@ -1663,7 +1663,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   min-width: 0;
   min-height: var(--compact-height);
   height: var(--compact-height);
-  padding: 0 2px;
+  padding: 0 var(--space-1);
   border-radius: var(--radius-chip);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
