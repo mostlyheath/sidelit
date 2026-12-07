@@ -1,7 +1,7 @@
 // The app on the mocked backend, and what a spec needs to drive it and ask what it did.
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import type { AgentTarget, OpenRequest } from "../src/api";
-import { installMock, type Call, type MockConfig } from "./mock";
+import { PREVIEW_ORIGIN, installMock, type Call, type MockConfig } from "./mock";
 
 export const ROOT = "/work/notes";
 export const PLAN = `${ROOT}/plan.md`;
@@ -88,19 +88,29 @@ export class Mock {
 // diff is being computed. VERIFICATION.md reports it, and a fixme test in conflict.spec.ts pins it.
 const KNOWN_PAGE_ERRORS = [/no diff result available/];
 
-export const test = base.extend<{ config: MockConfig; mock: Mock }>({
+export const test = base.extend<{ config: MockConfig; clock: boolean; mock: Mock }>({
   config: [BASE, { option: true }],
+  // Fake timers that run at real speed until a test moves them on (`page.clock.runFor`).
+  clock: [false, { option: true }],
   // Automatic, so every test starts on the running app whether or not it asks for the mock.
-  mock: [async ({ page, config }, use) => {
+  mock: [async ({ page, config, clock }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => { if (!KNOWN_PAGE_ERRORS.some((known) => known.test(String(error)))) errors.push(String(error)); });
+    if (clock) await page.clock.install();
     await page.addInitScript(installMock, config);
+    // Published previews, served from the mock's memory. The frame's sandbox gives the page an opaque origin, as the app's own scheme does.
+    await page.route(`${PREVIEW_ORIGIN}/**`, async (route) => {
+      const id = new URL(route.request().url()).pathname.slice(1);
+      const html = await page.evaluate((id) => window.__mock.previews[id], id).catch(() => undefined);
+      await (html === undefined ? route.fulfill({ status: 404, body: "" }) : route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
+    });
     await page.goto("/");
     // The app is inert until startup has drained the open requests.
     await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
-    if (config.open?.length) {
-      await expect(tabButton(page, config.open.at(-1)!.split("/").pop()!)).toBeVisible();
-      await expect(editor(page)).toBeVisible();
+    const last = config.open?.at(-1);
+    if (last) {
+      await expect(tabButton(page, last.split("/").pop()!)).toBeVisible();
+      if (/\.(md|markdown)$/.test(last)) await expect(editor(page)).toBeVisible();
     }
     const mock = new Mock(page);
     await use(mock);
