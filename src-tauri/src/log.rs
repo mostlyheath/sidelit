@@ -179,6 +179,14 @@ fn private_directory(dir: &Path) -> Result<()> {
             .mode(0o700)
             .create(dir)
             .map_err(|e| e.to_string())?;
+        // A symlink here would send the log, and the permission change, somewhere else.
+        if !fs::symlink_metadata(dir)
+            .map_err(|e| e.to_string())?
+            .file_type()
+            .is_dir()
+        {
+            return Err("The log folder is not a folder; nothing was written".into());
+        }
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())
     }
     #[cfg(not(unix))]
@@ -247,7 +255,7 @@ impl Writer {
             "time": time,
             "level": "error",
             "source": source,
-            "part": prose(part, MAX_PART, home),
+            "part": prose(&part.chars().filter(|c| c.is_alphabetic() || *c == ' ').collect::<String>(), MAX_PART, home),
             "name": prose(name, MAX_NAME, home),
             "message": prose(message, MAX_MESSAGE, home),
             "frames": frames.iter().take(MAX_FRAMES).map(|f| clean(f, MAX_FRAME, home)).filter(|f| !f.is_empty()).collect::<Vec<_>>(),
@@ -258,20 +266,31 @@ impl Writer {
     fn write_line(&mut self, line: &str) -> Result<()> {
         private_directory(&self.dir)?;
         let path = self.path();
-        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        // Only a regular file, or none: never through a symlink, into a pipe, or onto a device.
+        let size = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_file() => meta.len(),
+            Ok(_) => return Err("The log is not a regular file; nothing was written".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => return Err(e.to_string()),
+        };
         let bytes = line.len() as u64 + 1;
         if bytes > self.max {
             return Err("Log entry is larger than the log".into());
         }
         if size + bytes > self.max {
-            fs::rename(&path, self.dir.join(PREVIOUS)).map_err(|e| e.to_string())?;
+            // A file already past the bound (from elsewhere) is not kept as the previous one.
+            if size > self.max {
+                fs::remove_file(&path).map_err(|e| e.to_string())?;
+            } else {
+                fs::rename(&path, self.dir.join(PREVIOUS)).map_err(|e| e.to_string())?;
+            }
         }
         let mut options = fs::OpenOptions::new();
         options.create(true).append(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
         }
         let mut file = options.open(&path).map_err(|e| e.to_string())?;
         file.write_all(format!("{line}\n").as_bytes())
@@ -535,6 +554,54 @@ mod tests {
         let text = fs::read_to_string(log.path()).unwrap();
         assert!(!text.contains("secret") && !text.contains("work"), "{text}");
         assert!(text.contains("src/main.rs:1:2"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_log_writes_only_to_a_regular_file_in_a_real_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir(&logs).unwrap();
+        let elsewhere = dir.path().join("elsewhere.txt");
+        fs::write(&elsewhere, "kept").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, logs.join(NAME)).unwrap();
+        let mut log = writer(dir.path());
+        assert!(log.append("rust", "panic", "panic", "boom", &[]).is_err());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "kept");
+        fs::remove_file(logs.join(NAME)).unwrap();
+        let fifo = std::ffi::CString::new(logs.join(NAME).to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(log.append("rust", "panic", "panic", "boom", &[]).is_err());
+        // A log folder that is a symlink is refused, and its target's permissions are left alone.
+        let target = dir.path().join("target");
+        fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("linked")).unwrap();
+        let mut linked = Writer::new(dir.path().join("linked"), None);
+        assert!(linked
+            .append("rust", "panic", "panic", "boom", &[])
+            .is_err());
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_oversized_old_log_is_deleted_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir(&logs).unwrap();
+        fs::write(logs.join(NAME), "x".repeat(MAX_BYTES as usize * 3)).unwrap();
+        let mut log = writer(dir.path());
+        log.append("rust", "panic", "panic", "boom", &[]).unwrap();
+        assert!(!logs.join(PREVIOUS).exists());
+        assert!(fs::metadata(log.path()).unwrap().len() < 1024);
+    }
+
+    #[test]
+    fn a_part_is_letters_and_spaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = writer(dir.path());
+        log.append("frontend", "the sidebar <script>/x 42", "E", "m", &[])
+            .unwrap();
+        assert_eq!(log.tail(1)[0]["part"], "the sidebar scriptx");
     }
 
     #[test]
