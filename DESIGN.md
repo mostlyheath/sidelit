@@ -97,6 +97,8 @@ spacing:
   space-2: "8px"
   space-3: "12px"
   space-4: "16px"
+  space-5: "24px"
+  space-6: "32px"
 components:
   button-primary:
     backgroundColor: "{colors.strong}"
@@ -109,12 +111,12 @@ components:
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
     height: "28px"
-    padding: "6px 10px"
+    padding: "6px 12px"
   button-quiet:
     textColor: "{colors.muted}"
     rounded: "{rounded.control}"
     height: "28px"
-    padding: "6px 10px"
+    padding: "6px 12px"
   tab-active:
     backgroundColor: "{colors.active}"
     textColor: "{colors.strong}"
@@ -208,7 +210,7 @@ Standalone MDX uses the same bundled fonts through `SidelitProse` and `SidelitMo
 
 ## Layout
 
-The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. The shared scale is 4, 8, 12, 16, 24, and 32px, with 2 and 6 inside a control; the chrome is not yet on it (SID-65). Buttons and fields are 28px high, or 24px in a bar or list row.
+The shell fills the window: toolbar (48px), horizontal tabs (40px minimum), flexible work area, and status bar (26px). The explorer starts at 240px and resizes by pointer or keyboard within 170–440px. The main pane has an 8px horizontal/bottom inset. Gaps, padding, and margins are 4, 8, 12, 16, 24, or 32px; inside a control, 2 and 6px are also allowed, and `tests/spacing.test.ts` holds the chrome to this. The document's own page padding and gutters belong to the reading text and are not on the scale. Buttons and fields are 28px high, or 24px in a bar or list row.
 
 Markdown has no maximum reading width: horizontal gutters are `max(32px, 10%)`, with 40px top and 96px bottom padding. Headings have more space above than below; the first document block has no top margin, even after a cursor widget. Lists align markers to the first paragraph at every text size. Tables use compact cells and a neutral header.
 
@@ -315,7 +317,6 @@ Each difference from the shared page, and the issue that removes it.
 
 | Difference | Removed by |
 | --- | --- |
-| Spacing is off the shared scale: the chrome uses 1, 3, 5, 9, 10, 14, 18, 20, 28, and 30 | SID-65 |
 | The focus ring is 2 inset where the shared ring is 1.5 and 1 outside; the palette's corners are 12 where the shared value is 14; and buttons in the status bar and the bar's switch are 20 high | SID-66 |
 | A 2-point line under the active tab and pressed segments (rule 11) | SID-67 |
 | The welcome page has type sizes and spacing of its own | SID-68 |

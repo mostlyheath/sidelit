@@ -38,6 +38,8 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
   --radius-chip: 6px;
   --radius-control: 7px;
   --radius-surface: 12px;
@@ -225,7 +227,7 @@ button {
   border-radius: var(--radius-control);
   cursor: pointer;
   min-height: var(--control-height);
-  padding: 6px 10px;
+  padding: 6px 12px;
   white-space: nowrap;
 }
 button:hover:not(:disabled, [aria-disabled="true"]) {
@@ -285,7 +287,7 @@ button:is(:disabled, [aria-disabled="true"]) {
 .primary:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
-.doc-bar button, .compact { min-height: var(--compact-height); padding: 2px 10px; }
+.doc-bar button, .compact { min-height: var(--compact-height); padding: 2px 8px; }
 .statusbar button { min-height: 20px; padding: 0 8px; }
 button:focus-visible,
 summary:focus-visible,
@@ -387,7 +389,7 @@ textarea {
 }
 .mode-switch button {
   min-height: 24px;
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: var(--radius-chip);
 }
 .mode-switch [aria-pressed="true"],
@@ -463,12 +465,12 @@ textarea {
   align-items: center;
   gap: 6px;
   text-align: left;
-  width: calc(100% - 12px);
-  margin: 1px 6px;
+  width: calc(100% - 8px);
+  margin: 2px 4px;
   border-radius: var(--radius-control);
-  min-height: 30px;
-  height: 30px;
-  padding-right: 10px;
+  min-height: 28px;
+  height: 28px;
+  padding-right: 8px;
   font-size: var(--text-row);
   font-weight: 400;
   color: var(--text);
@@ -507,7 +509,7 @@ button.tree-row.selected {
 }
 .tree-error,
 .tree-empty {
-  padding: 10px 20px;
+  padding: 8px 16px;
   color: var(--muted);
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -561,7 +563,7 @@ button.tree-row.selected {
   min-height: var(--tabs-height);
   background: var(--paper);
   gap: var(--space-1);
-  padding: 5px 6px;
+  padding: 4px 8px;
   font-size: var(--text-label);
 }
 /* A clipped edge of the strip fades, so it is clear there is more. */
@@ -588,7 +590,7 @@ button.tree-row.selected {
   align-items: center;
   min-width: 0;
   min-height: 30px;
-  padding: 5px var(--space-2) 5px var(--space-3);
+  padding: 4px var(--space-2) 4px var(--space-3);
   border-radius: var(--radius-control);
   color: inherit;
   overflow: hidden;
@@ -716,7 +718,7 @@ button.tree-row.selected {
   overflow: auto;
   display: flex;
   justify-content: flex-start;
-  padding: 18px;
+  padding: 16px;
 }
 .preview-viewport.viewport-fluid {
   padding: 0;
@@ -760,7 +762,7 @@ button.tree-row.selected {
   display: flex;
   flex-direction: column;
   width: min(420px, calc(100vw - 32px));
-  gap: 10px;
+  gap: 8px;
   padding: 12px;
   font-size: var(--text-label);
   /* The composer and Notes float over the document: raised fill, outline, and the floating shadow. */
@@ -825,7 +827,7 @@ button.tree-row.selected {
    change list or message cannot push a control out of reach, and the foot with its primary button stays in view. */
 .feedback-delivery { flex: 0 1 auto; min-height: 96px; overflow: auto; }
 .feedback-delivery > .feedback-footer { position: sticky; bottom: 0; z-index: 1; background: var(--panel-fill, var(--raised)); padding-block: 2px; }
-.feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .feedback-body > * { flex-shrink: 0; }
 .feedback-delivery { display: flex; flex-direction: column; gap: 8px; }
 .feedback-heading, .feedback-target-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -841,8 +843,8 @@ button.tree-row.selected {
 .feedback-notice { font-size: var(--text-label); line-height: 1.5; margin: 0; padding: 8px; background: var(--warning); color: var(--text); }
 .feedback-notice label { display: flex; gap: 6px; margin-top: 6px; }
 .feedback-context .reveal-selection { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; }
-.selection-actions { position: fixed; z-index: 35; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--outline); border-radius: var(--radius-control); background: var(--raised); box-shadow: var(--shadow-floating); font-size: var(--text-label); }
-.selection-actions button { padding: 4px 10px; color: var(--text); }
+.selection-actions { position: fixed; z-index: 35; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--outline); border-radius: var(--radius-control); background: var(--raised); box-shadow: var(--shadow-floating); font-size: var(--text-label); }
+.selection-actions button { padding: 4px 8px; color: var(--text); }
 .selection-highlight { pointer-events: none; position: fixed; inset: 0; z-index: 20; }
 .selection-highlight i { position: fixed; background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px solid var(--accent); }
 .reading .milkdown-toolbar { display: none; }
@@ -895,7 +897,7 @@ button.tree-row.selected {
   width: 100%;
   resize: vertical;
   min-height: 70px;
-  padding: 9px 10px;
+  padding: 8px 12px;
   line-height: 1.5;
 }
 .feedback-footer {
@@ -915,7 +917,7 @@ button.tree-row.selected {
 .feedback-context .feedback-lines { display: flex; flex-direction: column; gap: 2px; color: var(--hint); font-family: var(--font-mono); font-size: var(--text-small); overflow-wrap: anywhere; }
 .feedback-context .feedback-lines span { color: var(--hint); }
 /* The sent request keeps the room the text box had, so sending resizes nothing. */
-.feedback-sent-instruction { margin: 0; height: 70px; overflow: auto; padding: 9px 10px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.feedback-sent-instruction { margin: 0; height: 70px; overflow: auto; padding: 8px 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .feedback-sent { display: flex; flex-direction: column; gap: 6px; }
 .feedback-sent > .feedback-session { flex: none; }
 .feedback-session, .feedback-session-line { color: var(--muted); }
@@ -1120,7 +1122,7 @@ button.tree-row.selected {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 0 18px;
+  padding: 0 16px;
   background: var(--chrome);
   color: var(--muted);
   font-size: var(--text-small);
@@ -1135,7 +1137,7 @@ button.tree-row.selected {
   white-space: nowrap;
 }
 .fidelity-note {
-  padding: 9px 20px;
+  padding: 8px 16px;
   font-size: var(--text-label);
   color: var(--muted);
   background: var(--chrome);
@@ -1168,16 +1170,16 @@ button.tree-row.selected {
 .message-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .message-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); flex: none; max-width: 52%; }
 .message-count { color: var(--hint); font-variant-numeric: tabular-nums; }
-.messages button { min-height: var(--compact-height); padding: 2px 10px; }
+.messages button { min-height: var(--compact-height); padding: 2px 8px; }
 .message-details { margin-top: var(--space-1); }
 .message-details summary { cursor: pointer; color: var(--muted); }
 .message-details pre { margin: var(--space-1) 0 0; font-family: var(--mono, monospace); font-size: var(--text-small); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .preview-error div { max-width: 680px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
 .comparison-help {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
-  padding: 9px 20px;
+  padding: 8px 16px;
   background: var(--chrome);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-label);
@@ -1188,12 +1190,12 @@ button.tree-row.selected {
 }
 .comparison-help button {
   min-height: var(--compact-height);
-  padding: 2px 10px;
+  padding: 2px 8px;
 }
 .compare-labels {
   display: flex;
-  gap: 20px;
-  padding: 8px 30px;
+  gap: 16px;
+  padding: 8px 32px;
   font-size: var(--text-label);
   color: var(--muted);
   background: var(--chrome);
@@ -1273,7 +1275,7 @@ button.tree-row.selected {
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
   overflow: auto;
-  padding: 28px;
+  padding: 24px;
   box-shadow: var(--shadow-floating);
 }
 .prompt::backdrop {
@@ -1283,7 +1285,7 @@ button.tree-row.selected {
   font-size: var(--text-title);
   font-weight: 600;
   color: var(--strong);
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   overflow-wrap: anywhere;
 }
 .prompt p {
@@ -1314,7 +1316,7 @@ button.tree-row.selected {
 }
 .quick-mode button {
   min-height: 24px;
-  padding: 2px 10px;
+  padding: 2px 8px;
   border-radius: var(--radius-chip);
 }
 .prompt .field {
@@ -1323,7 +1325,7 @@ button.tree-row.selected {
 }
 .tool-dialog .search-status {
   font-size: var(--text-label);
-  margin: 10px 0;
+  margin: 8px 0;
   color: var(--muted);
 }
 .link-problems strong span {
@@ -1338,7 +1340,7 @@ button.tree-row.selected {
 }
 .quick-open .search-status {
   font-size: var(--text-label);
-  margin: 10px 0;
+  margin: 8px 0;
 }
 .quick-results {
   --quick-row: 56px;
@@ -1394,7 +1396,7 @@ button.tree-row.selected {
 }
 .command-palette .search-status {
   font-size: var(--text-label);
-  margin: 10px 0;
+  margin: 8px 0;
   color: var(--muted);
 }
 .palette-list {
@@ -1459,7 +1461,7 @@ button.tree-row.selected {
   display: flex;
   align-items: stretch;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-top: 24px;
 }
 .prompt .dialog-error {
@@ -1588,11 +1590,11 @@ button.tree-row.selected {
 .rich-editor .sidelit-removed::before { content: attr(data-removed); }
 .source-change { background: var(--hover); }
 .source-change.active { background: var(--active); }
-.source-change-bar { background: var(--muted); width: 3px !important; margin-left: 3px; }
+.source-change-bar { background: var(--muted); width: 3px !important; margin-left: 4px; }
 .source-change-bar.active { background: var(--accent); }
-.source-change-removed { border-top: 2px solid var(--error); width: 12px !important; margin-left: 3px; }
+.source-change-removed { border-top: 2px solid var(--error); width: 12px !important; margin-left: 4px; }
 /* One bar below the document, above the footer. It is absent when none is active. */
-.doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); flex-shrink: 0; box-sizing: border-box; min-height: var(--bar-height); padding: 6px 20px; background: var(--chrome); border-top: 1px solid var(--line); font-size: var(--text-label); line-height: 1.5; }
+.doc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); flex-shrink: 0; box-sizing: border-box; min-height: var(--bar-height); padding: 6px 16px; background: var(--chrome); border-top: 1px solid var(--line); font-size: var(--text-label); line-height: 1.5; }
 .doc-bar-body { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
 .doc-bar-step, .doc-bar-actions, .doc-bar-switch { display: flex; align-items: center; gap: var(--space-1); }
 .doc-bar-switch { padding: 2px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line); }
@@ -1647,13 +1649,13 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .math-drawn { user-select: none; }
 .rich-editor .math-display { display: block; overflow-x: auto; }
 
-.sidebar-views { display: flex; flex-wrap: nowrap; gap: 1px; padding: 0 var(--space-2) var(--space-2); }
+.sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
 .sidebar-views button {
   flex: 0 0 auto;
   min-width: 0;
   min-height: var(--compact-height);
   height: var(--compact-height);
-  padding: 0 var(--space-1);
+  padding: 0 2px;
   border-radius: var(--radius-chip);
   white-space: nowrap;
 }
@@ -1665,7 +1667,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .git-mark.folder { width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid currentColor; }
 .outline-list .tree-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feedback-draft { display: flex; gap: var(--space-2); align-items: flex-start; }
-.feedback-draft input { flex: none; margin-top: 3px; }
+.feedback-draft input { flex: none; margin-top: 4px; }
 
 .request-history { padding: 0 var(--space-2) var(--space-3); font-size: var(--text-label); overflow-wrap: anywhere; }
 .request-history-note, .request-history-status { color: var(--muted); }
@@ -1727,7 +1729,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .shortcut-sections { display: grid; gap: var(--space-4); max-height: calc(100vh - 280px); overflow: auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
 .shortcut-sections h3 { margin: 0 0 var(--space-2); font-size: var(--text-label); font-weight: 600; color: var(--muted); }
 .shortcut-sections dl { margin: 0; display: grid; }
-.shortcut-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: 3px 0; border-bottom: 1px solid var(--rule); }
+.shortcut-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .shortcut-row dt { color: var(--text); }
 .shortcut-row dd { margin: 0; display: flex; gap: var(--space-2); flex-shrink: 0; }
 .shortcut-row kbd { font-family: var(--font-mono); font-size: var(--text-small); color: var(--muted); }
@@ -1736,3 +1738,6 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 
 /* An item's note is a second, smaller line in the menu itself, drawn from its data-note so the label's text stays whole. */
 .menu-popup button[data-note]::after { content: attr(data-note); display: block; max-width: 220px; margin-top: 2px; color: var(--hint); font-size: var(--text-small); line-height: 1.4; white-space: normal; text-align: left; }
+
+/* Footer and preview-action rows hold their last control at the narrowest widths, so their buttons take the compact side padding. */
+.feedback-footer > button:not(.primary), .preview-actions button:not(.primary) { padding-left: var(--space-2); padding-right: var(--space-2); }
