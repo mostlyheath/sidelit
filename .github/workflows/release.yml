@@ -52,7 +52,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           rustup toolchain install stable --profile minimal --component rustfmt
           rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target add aarch64-apple-darwin
 
       - name: Check release version and source
         id: version
@@ -102,7 +102,7 @@ jobs:
           security unlock-keychain -p "$BUILD_KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/build.keychain-db"
           security find-identity -v -p codesigning | grep -q "Developer ID Application: William Blandford (6CG345X79S)"
 
-      - name: Build universal DMG and signed update
+      - name: Build Apple Silicon DMG and signed update
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
@@ -116,22 +116,23 @@ jobs:
           export APPLE_API_KEY_PATH="$HOME/.private_keys/AuthKey_${APPLE_API_KEY}.p8"
           test -f "$APPLE_API_KEY_PATH"
           # Old installers in the Rust cache must not enter a new release.
-          rm -rf src-tauri/target/universal-apple-darwin/release/bundle
-          pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg --config "{\"bundle\":{\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}" -- --locked
+          rm -rf src-tauri/target/aarch64-apple-darwin/release/bundle
+          pnpm tauri build --ci --target aarch64-apple-darwin --bundles app,dmg --config "{\"bundle\":{\"createUpdaterArtifacts\":true,\"macOS\":{\"signingIdentity\":\"$APPLE_SIGNING_IDENTITY\"}}}" -- --locked
 
       - name: Verify installer
         run: |
-          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Sidelit.app
+          app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Sidelit.app
           codesign --verify --deep --strict "$app"
           codesign -dv "$app" 2>&1 | grep -q 'TeamIdentifier=6CG345X79S'
           xcrun stapler validate "$app"
           spctl --assess --type execute -vv "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID'
           # Separate checks work across Xcode lipo versions.
           lipo "$app/Contents/MacOS/sidelit" -verify_arch arm64
-          lipo "$app/Contents/MacOS/sidelit" -verify_arch x86_64
+          # The app is Apple Silicon only. A universal binary would list x86_64 as well.
+          test "$(lipo -archs "$app/Contents/MacOS/sidelit")" = arm64
           "$app/Contents/MacOS/sidelit" --version
           git diff --exit-code
-          cd src-tauri/target/universal-apple-darwin/release/bundle/dmg
+          cd src-tauri/target/aarch64-apple-darwin/release/bundle/dmg
           images=(*.dmg)
           test "${#images[@]}" -eq 1
           hdiutil verify "${images[0]}"
@@ -147,7 +148,7 @@ jobs:
         run: |
           # From a shell the binary is the launcher: it starts the app and returns once the window is
           # built and the menus are installed. --version returns before any of that.
-          bin=src-tauri/target/universal-apple-darwin/release/bundle/macos/Sidelit.app/Contents/MacOS/sidelit
+          bin=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Sidelit.app/Contents/MacOS/sidelit
           if ! "$bin"; then
             echo '::error::Sidelit did not start.'
             exit 1
@@ -161,7 +162,7 @@ jobs:
 
       - name: Verify signed update and create manifest
         run: |
-          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          bundle=src-tauri/target/aarch64-apple-darwin/release/bundle
           cargo run --manifest-path src-tauri/Cargo.toml --locked --example update-manifest -- "$bundle"
           mkdir -p "$RUNNER_TEMP/update-archive"
           tar -xzf "$bundle/macos/Sidelit.app.tar.gz" -C "$RUNNER_TEMP/update-archive"
@@ -217,7 +218,7 @@ jobs:
           ## Install Sidelit
           Download the `.dmg` below, open it, and drag **Sidelit** into **Applications**. Eject the disk image, then open Sidelit from Applications. No Node, pnpm, or Rust is needed.
 
-          Requires macOS 13 or later. The universal app includes Apple Silicon and Intel binaries. Intel runtime checks are still pending.
+          Sidelit is for Apple Silicon Macs only. It requires macOS 15 or later. The last release with an Intel binary was 0.10.3; it was built but never run on Intel hardware.
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
@@ -363,7 +364,7 @@ jobs:
 
           **Pi users coming from before 0.4.0:** after updating, run `sidelit setup --pi --skill`, then `/reload` in each intended Pi session. Batch delivery needs the updated extension; older extensions still support quick requests. Setup preserves custom installations.
 
-          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0, 0.10.1, 0.10.2, or 0.10.3. Live system Light/Dark switching, VoiceOver, Intel runtime, and older macOS versions remain unverified.
+          Packaged macOS feedback, review, and real-Pi companion smoke tests last passed on an earlier version and were not run for 0.10.0, 0.10.1, 0.10.2, or 0.10.3. Live system Light/Dark switching, VoiceOver, and older macOS versions remain unverified.
 
           Saved notes use private OS permissions, not encryption. Force-quit or a crash can still lose an unsaved quick draft. Receipt, acceptance, and a finished turn do not mean the work succeeded; answers stay in Pi. Standalone MDX imports require your development server; server inspection requires the opt-in preview bridge. Explain/Review express intent to Pi, not an edit-permission boundary. See the README for setup and security details.
 

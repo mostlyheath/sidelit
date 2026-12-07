@@ -21,17 +21,17 @@ The macOS workflow:
 - Uses no Rust cache. The cache action tidies `~/.cargo` after a run; on the release Mac, which is kept between runs, that removed `rustup`, `cargo`, and everything else in `~/.cargo/bin` (2026-12-07). The job installs `rustup` again if it is missing.
 - Runs type checks, frontend and Rust tests, and Rust formatting.
 - Rejects desktop-test runtime dependencies, insecure updater settings, and downgrade settings.
-- Builds a universal Apple Silicon + Intel `.app` and `.dmg`, without `desktop-test`.
+- Builds an Apple Silicon (`aarch64-apple-darwin`) `.app` and `.dmg`, without `desktop-test`. There is no Intel build.
 - Creates and signs `Sidelit.app.tar.gz` with the version in its trusted signature comment.
 - Signs the app with the Developer ID, then notarizes and staples it.
-- Checks both architectures, the app signature, the team ID, the stapled notarization ticket, Gatekeeper's `Notarized Developer ID` verdict, the DMG, and its Applications shortcut.
+- Checks that the binary is `arm64` and only `arm64` (so a universal binary fails), the app signature, the team ID, the stapled notarization ticket, Gatekeeper's `Notarized Developer ID` verdict, the DMG, and its Applications shortcut.
 - Starts the built app through its launcher, which returns only once the window is built and the menus are installed, and requires the app to still be running 10 seconds later. It does not look at the window.
 - Runs `src-tauri/examples/update-manifest.rs` to verify the archive with the public update key and confirm its signed version before writing `latest.json`.
-- Hands the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt` to a second job on a GitHub runner, which checks them against the checksums and publishes them. The release Mac needs no GitHub CLI, and the job that holds the signing keys has no token that can write to the repository. Both Mac architectures use the same universal archive.
+- Hands the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt` to a second job on a GitHub runner, which checks them against the checksums and publishes them. The release Mac needs no GitHub CLI, and the job that holds the signing keys has no token that can write to the repository.
 
 GitHub supplies the release token. No personal token is required. Protect changes to the release workflow: a workflow that can access the signing secrets can sign app updates, and one that runs on the release Mac can use the Developer ID.
 
-These checks do not replace packaged desktop smoke tests or native-dialog checks in `VERIFICATION.md`. Intel is cross-built, not run on Intel hardware here. Windows and Linux installers are not published.
+These checks do not replace packaged desktop smoke tests or native-dialog checks in `VERIFICATION.md`. Windows and Linux installers are not published.
 
 ## Update signing key
 
@@ -62,6 +62,12 @@ The credentials stay on the release Mac, never in Git:
 
 `tauri.conf.json` keeps `signingIdentity: "-"`, so local builds stay ad-hoc; the workflow passes the Developer ID through `APPLE_SIGNING_IDENTITY` and `--config`. Apple asks for fewer than 75 notarizations a day, so notarize releases only, not every push. The certificate expires on 2 January 2028; renew it before then.
 
+## Apple Silicon only
+
+Releases after 0.10.3 have no Intel binary. The oldest supported macOS is the oldest macOS image that a GitHub-hosted runner offers on Apple Silicon: `macos-15`, macOS 15 (checked 2026-12-07 against the runner-images README and GitHub's runner reference). CI runs on that runner, and `bundle.macOS.minimumSystemVersion` in `src-tauri/tauri.conf.json` is the same version. If GitHub adds an older image or retires `macos-15`, change both together.
+
+`latest.json` lists only `darwin-aarch64`. An Intel Mac running an older universal Sidelit finds no update for its platform, so it stays on 0.10.3 and is not told why. The release notes say so. A universal binary still passes `lipo -verify_arch arm64`, so the workflow also requires `lipo -archs` to print exactly `arm64`.
+
 ## Local builds and tests
 
 Ordinary local builds do not create update archives, so they do not need a private signing key:
@@ -70,16 +76,16 @@ Ordinary local builds do not create update archives, so they do not need a priva
 CI=true pnpm tauri build --ci --bundles app,dmg -- --locked
 ```
 
-The release workflow explicitly enables `bundle.createUpdaterArtifacts`. To reproduce a signed universal release locally, use the protected key, never a test key:
+The release workflow explicitly enables `bundle.createUpdaterArtifacts`. To reproduce a signed release locally, use the protected key, never a test key:
 
 ```sh
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+rustup target add aarch64-apple-darwin
 TAURI_SIGNING_PRIVATE_KEY="$HOME/.config/sidelit/release-signing/updater.key" \
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD='' CI=true \
-pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg \
+pnpm tauri build --ci --target aarch64-apple-darwin --bundles app,dmg \
   --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
 cargo run --manifest-path src-tauri/Cargo.toml --locked --example update-manifest -- \
-  src-tauri/target/universal-apple-darwin/release/bundle
+  src-tauri/target/aarch64-apple-darwin/release/bundle
 ```
 
 The real install/restart check is `python3 scripts/updater-smoke.py`. It builds only its own `Sidelit Update Check.app`, uses a temporary local feed, and removes the test bundle when finished. Do not put real work in that window. Native administrator approval and browser quarantine still need manual checks.

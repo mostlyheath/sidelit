@@ -8,7 +8,7 @@ Run the commands below from the repository root. These instructions are for buil
 
 Build-tool requirements:
 
-- macOS 13 or later. Apple Silicon is the primary target.
+- An Apple Silicon Mac with macOS 15 or later. Sidelit has no Intel build.
 - Xcode Command Line Tools: `xcode-select --install`. A current Xcode also works.
 - Stable Rust from [rustup](https://rustup.rs/), with the host target installed.
 - Node 22.12+ (or a newer supported release) and pnpm 10.33.2. Install pnpm with your preferred package manager.
@@ -54,7 +54,7 @@ rustup target add aarch64-apple-darwin
 pnpm tauri build --target aarch64-apple-darwin
 ```
 
-That build goes under `src-tauri/target/aarch64-apple-darwin/release/bundle/`. GitHub builds both Mac architectures into one universal DMG. Local builds keep the default ad-hoc signature (`-`). Release builds are Developer ID signed and notarized on the release Mac; see [RELEASING.md](../RELEASING.md).
+That build goes under `src-tauri/target/aarch64-apple-darwin/release/bundle/`. Releases are built for Apple Silicon only. Local builds keep the default ad-hoc signature (`-`). Release builds are Developer ID signed and notarized on the release Mac; see [RELEASING.md](../RELEASING.md).
 
 ## Linux
 

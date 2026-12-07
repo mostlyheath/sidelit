@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   test:
+    # macos-15 is the oldest macOS image GitHub offers on Apple Silicon (checked 2026-12-07), so it is
+    # the oldest macOS Sidelit supports. When GitHub adds an older one or retires this one, change
+    # the entry here and `minimumSystemVersion` in src-tauri/tauri.conf.json together.
     runs-on: macos-15
     timeout-minutes: 30
     defaults:

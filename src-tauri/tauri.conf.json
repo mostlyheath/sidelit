@@ -46,7 +46,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Visual previews and feedback beside your terminal.",
-    "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-" },
+    "macOS": { "minimumSystemVersion": "15.0", "signingIdentity": "-" },
     "fileAssociations": [
       {
         "ext": ["md", "markdown"],

@@ -1,5 +1,15 @@
 # Verification
 
+## Apple Silicon only builds (after 0.10.3)
+
+Changed on 2026-12-07 on a headless Linux host (SID-23). The release build, the packaged app, and the release workflow were not run.
+
+What changed: the release builds `aarch64-apple-darwin` instead of `universal-apple-darwin`, and checks that the binary is `arm64` and nothing else. `latest.json` lists only `darwin-aarch64`. The minimum macOS is 15, the oldest image GitHub offers on Apple Silicon (`macos-15`), and CI runs on that runner. The README, install page, development page, `RELEASING.md`, and the release notes text say so. The notes name 0.10.3 as the last release with an Intel binary.
+
+Checked on Linux: `pnpm check`, `pnpm test`, `cargo fmt`, `cargo check`, `cargo clippy`, `cargo test` (including a new test that the manifest lists only `darwin-aarch64`), and that both workflow files parse as YAML. I read every `src-tauri/target/` path in `release.yml` from where it is set to where it is used.
+
+Not checked: that `pnpm tauri build --target aarch64-apple-darwin` writes the bundle where the workflow looks (it should, as the old universal target did), that the DMG name from the bundler matches `*.dmg` (the workflow does not name it), that `lipo -archs` prints exactly `arm64` on the release Mac, that the app runs on macOS 15 (older versions were never checked either), and that `latest.json` is accepted by an installed copy. The changed workflow has not run yet; the next release is its first run.
+
 ## Stillwater theme values from palette.js (after 0.10.3)
 
 Built on 2026-12-07 on a headless Linux host (SID-72), with a matching change in the Stillwater repository (`palette.js` holds the app roles; `themes/apps/` is their export; a test there holds the tables in `APPS.md` to them).
