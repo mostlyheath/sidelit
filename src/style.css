@@ -828,7 +828,9 @@ button.tree-row.selected {
 .feedback-heading { flex-shrink: 0; }
 /* In a short window the panel is half the window high. The body and the delivery section both scroll, so a long
    change list or message cannot push a control out of reach, and the foot with its primary button stays in view. */
-.feedback-delivery { flex: 0 1 auto; min-height: 96px; overflow: auto; }
+/* The scrolling box is 8 wider than its content on each side, so the session line's fill and a focus ring
+   at its edge are not cut. */
+.feedback-delivery { flex: 0 1 auto; min-height: 96px; overflow: auto; padding-inline: 8px; margin-inline: -8px; }
 .feedback-delivery > .feedback-footer { position: sticky; bottom: 0; z-index: 1; background: var(--panel-fill, var(--raised)); padding-block: 2px; }
 .feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .feedback-body > * { flex-shrink: 0; }
@@ -927,7 +929,8 @@ button.tree-row.selected {
 .feedback-session { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What hover shows in full, keyboard focus shows too: the clipped line opens out while it has focus. */
 .feedback-session:focus-visible, .walk-stop p:focus-visible { overflow: visible; white-space: normal; text-overflow: clip; }
-.feedback-session-line { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; margin-left: -8px; }
+/* A long session name ends in an ellipsis inside the panel. */
+.feedback-session-line { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; margin-left: -8px; max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .feedback-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--text); }
 .feedback-state > span:last-child { color: var(--hint); }
 .feedback-target {
