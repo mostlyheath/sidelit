@@ -91,12 +91,16 @@ describe('marks', () => {
     expect(shell).not.toMatch(/\.sidelit-find \{[^}]*background/);
     expect(shell).toMatch(/\.sidelit-find\.active \{ background: var\(--accent\)/);
   });
-  it('gives selected rows a fill and no edge, tabs and segments an underline, and non-current change bars the secondary tone', () => {
+  it('gives selected rows a fill and no edge, tabs and pressed segments the same fill and no line, and non-current change bars the secondary tone', () => {
     expect(shell).toMatch(/button\.tree-row\.selected \{[^}]*background: var\(--row-selected\)/);
     expect(shell).not.toMatch(/inset [1-9]px 0 0/);
     expect(shell).not.toMatch(/border-left: [2-9]px/);
-    expect(shell).toMatch(/\.tab\.active \{[^}]*box-shadow: inset 0 -2px 0/);
-    expect(shell).toMatch(/\.mode-switch \[aria-pressed="true"\],[^{]*\{[^}]*box-shadow: inset 0 -2px 0/);
+    expect(shell).not.toMatch(/inset 0 -\d+px 0/);
+    expect(shell).toMatch(/\.tab\.active \{[^}]*background: var\(--row-selected\)/);
+    expect(shell).toMatch(/\.mode-switch \[aria-pressed="true"\],[^{]*\{[^}]*background: var\(--row-selected\)/);
+    expect(shell).toMatch(/\.tool-active \{[^}]*background: var\(--row-selected\)/);
+    expect(shell).toMatch(/\.feedback-heading \[aria-pressed="true"\] \{[^}]*background: var\(--row-selected\)/);
+    expect(shell).toMatch(/\.doc-bar-switch button\[aria-pressed="true"\] \{[^}]*background: var\(--row-selected\)/);
     expect(shell).toMatch(/\.sidelit-change::before \{[^}]*background: var\(--muted\)/);
     expect(shell).toMatch(/\.source-change-bar \{ background: var\(--muted\)/);
   });

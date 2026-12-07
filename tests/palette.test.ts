@@ -27,7 +27,8 @@ describe('theme contrast', () => {
     });
     // A selected row has no edge, so its fill alone must read against the ground it sits on and the hover fill.
     it(`keeps ${theme} selected rows readable without an edge`, () => {
-      for (const ground of ['sidebar', 'raised']) expect(contrast(colors['row-selected'], colors[ground]), `${theme}: row-selected on ${ground}`).toBeGreaterThanOrEqual(1.3);
+      // Grounds: sidebar and chrome (toolbar, tab strip, doc bar), paper (tabs, the composer in its column, the doc bar's switch track), raised (Quick Open, the floating composer), hover (the mode switch and quick-mode tracks).
+      for (const ground of ['sidebar', 'chrome', 'paper', 'raised']) expect(contrast(colors['row-selected'], colors[ground]), `${theme}: row-selected on ${ground}`).toBeGreaterThanOrEqual(1.3);
       expect(contrast(colors['row-selected'], colors.hover), `${theme}: row-selected beside hover`).toBeGreaterThanOrEqual(1.25);
       expect(contrast(colors.strong, colors['row-selected']), `${theme}: strong on row-selected`).toBeGreaterThanOrEqual(7);
       expect(contrast(colors.text, colors['row-selected']), `${theme}: text on row-selected`).toBeGreaterThanOrEqual(4.5);
