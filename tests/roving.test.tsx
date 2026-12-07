@@ -190,8 +190,8 @@ describe('focus stays visible', () => {
   it('gives a focused row, tab, and list stop the shared accent ring', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync('src/style.css', 'utf8');
-    expect(css).toMatch(/button:focus-visible,[^{]*\[tabindex\]:focus-visible \{\s*outline: 2px solid var\(--accent\)/);
-    // The tab label clips its overflow; the ring is inset, so it is not cut off.
-    expect(css).toMatch(/outline-offset: -2px/);
+    expect(css).toMatch(/button:focus-visible,[^{]*\[tabindex\]:focus-visible \{\s*outline: 1\.5px solid var\(--accent\);\s*outline-offset: 1px/);
+    // A tree row touches the scrolling sidebar's edge, so its ring is inset to not be cut off.
+    expect(css).toMatch(/\.tree-row:focus-visible,[^{]*\{\s*outline-offset: -1\.5px/);
   });
 });
