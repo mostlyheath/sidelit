@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_019qsZHrppzyLTu7VawiuBYN",
+  "agent_id": "a7675b3f4015c3e6e",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-70 waiting views",
+  "token_usage": {
+    "input_tokens": 48,
+    "cache_creation_tokens": 76805,
+    "cache_read_tokens": 1756340,
+    "output_tokens": 13504,
+    "api_call_count": 24
+  },
+  "started_at": "2026-12-07T19:38:29.043263065Z",
+  "completed_at": "2026-12-07T19:44:28.896558408Z"
+}
