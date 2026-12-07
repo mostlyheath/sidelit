@@ -236,6 +236,8 @@ Markdown's horizontal gutters are `max(32px, 10%)`, with 40px top and 96px botto
 
 At 1000px and below, toolbar action labels collapse to accessible icons, and the toolbar's request button keeps its width: its state is a mark in a slot that is always reserved, a dot at the button's corner when the label is hidden. At 900px and below, the toolbar and change notices wrap, Markdown vertical padding becomes 32px/80px, and status gaps narrow. The desktop minimum is 720×480; this is not a mobile navigation system.
 
+Layouts are checked at the widths a tiled window takes on a 32-inch 6K display: 752 (a quarter), 1003 (a third), 1504 (a half), and 3008 (all of it), as well as at 1180 and the 720 minimum. What a wide window changes is the empty margin around the page, not the page: the reading width stays capped, the sidebar keeps the width the person gave it, the request column stays 420 and Notes 480, the page is centered in the pane that is left beside a column, and the palette, Quick Open, and the dialogs keep their widths and sit in the middle of the window. In a standalone MDX preview a callout, a card, and a stack are held like prose, and a diagram sits on the same axis as a table.
+
 Standalone MDX uses 32px vertical padding and `max(24px, 8%)` horizontal gutters. The preview toolbar wraps its controls; fluid frames have no outer padding, while a fixed-width preview has 18px around it.
 
 Selection actions sit above the captured text when there is room, and below it when there is not, near the top of the pane. They never cover the text. The compact request composer is a single column, 420px wide (Notes 480px). At 1000px or more it opens as a column at the right of the document pane, and the document reflows beside it; the column is never under 360px and never leaves the document under 420px. When the sidebar leaves no room for both, and below 1000px, it overlays the document instead: at 1000px or more it uses the captured selection anchor when there is room, otherwise it docks at the lower right above the status area, at most half the window high. Its height is bounded, with the intent/Hide header and Pi target, delivery actions, and status outside the scrolling context/instruction body. Preserve this split when attached context expands.
@@ -588,7 +590,10 @@ Documentation only: D10 to D12, this section, the table of what is replaced, and
 
 ## Needs agreement
 
-Nothing is waiting. D15 and D17 decided the two questions that were here.
+Two questions from the tiled-width check (SID-81, 2026-12-07). Each has a default that stands until it is answered.
+
+- **A third of the display with the sidebar open.** At 1003 wide there is no room for the sidebar (240), the document (420), and a column (360), so the request and Notes float over the page; with the sidebar closed they are a column. Default: leave it. The other choice is to close the sidebar while a request or Notes is open at this width, so that a third of the display always gets the column.
+- **Bars in a very wide window.** At 3008 the bar at the bottom of the document has its switch and field at the pane's left edge and its arrows and Close at the right, about 2,600 points apart, with the text a 730-point column between them. Default: leave it, as the toolbar and the status bar also span the window. The other choice is to hold the bar's contents to the page's width.
 
 ## Direction
 

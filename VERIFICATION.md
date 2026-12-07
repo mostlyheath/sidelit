@@ -1,5 +1,25 @@
 # Verification
 
+## Views at tiled window widths (after 0.10.2)
+
+Checked on 2026-12-07 on a headless Linux host (SID-81), in headless Chromium with the real frontend and a mocked Tauri backend, in Stillwater Deep, at 752, 1003, 1504, and 3008 wide and 1100 high: a quarter, a third, a half, and all of a 32-inch 6K display.
+
+Views captured at each width: the welcome page; a document; changes; a selection, the request composer (empty, filled, sent, with a long request, with no session), and a request about the whole document; Notes; the changed-on-disk bar and its comparison; Quick Open and Search in Files; Source; an HTML preview with Inspect; the MDX split; the session and close dialogs; the bottom bar with changes and Find, a walkthrough, a conflict, and an update; messages; Keyboard Shortcuts; the request and Notes columns with the sidebar open and closed; diagrams.
+
+Each capture was also checked by a script for a control outside the window, a control cut by its container, text cut without an ellipsis, a page that scrolls sideways, and a bar taller than one row. About a dozen pictures at each width were read by eye; the rest were checked by the script only.
+
+Found and fixed:
+
+- A long session name in the request panel was cut at the panel's edge with no ellipsis, at every width.
+- The session line's hover fill and focus ring were cut on the left by the scrolling box around it.
+- In the MDX preview, a callout, a card, and a diagram did not share the prose's left edge in a wide pane.
+
+Found and left as questions in `DESIGN.md` under “Needs agreement”: what a third of the display does when the sidebar is open, and how far apart a bar's controls sit in a very wide window.
+
+Not a fault: at 3008 the page is a 730-point column with about 1,000 points of margin on each side, by decision D5; Source runs each line the width of the pane, as a code editor does.
+
+Not checked: the packaged WKWebView app, tiled beside Rex; hover states; themes other than Stillwater Deep; the scenes the harness could not drive (`82-compare-switch` and `30-dirty` are stale, and `07-selection` needs the sidebar at 752).
+
 ## Tables and code blocks on the prose axis (after 0.10.2)
 
 Built on 2026-12-07 on a headless Linux host (SID-80). `pnpm check` and `pnpm test` pass.

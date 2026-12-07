@@ -64,6 +64,8 @@ describe('tables and code blocks on the prose axis', () => {
   });
 
   it('applies the same rule in the MDX preview, outside lists, quotes, and components', () => {
-    expect(mdxStyle).toContain('html:not([data-reading-width=full]) #sidelit-root :is(table,pre):not(:is(li,blockquote,table,.sidelit-callout,.sidelit-card,.sidelit-stack,.sidelit-diagram) *){width:fit-content;min-width:min(var(--measure),100%);max-width:100%;margin-inline:auto;box-sizing:border-box}');
+    // A callout, a card, and a stack are held like prose, so everything in the preview shares one left edge.
+    expect(mdxStyle).toContain('#sidelit-root :is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.sidelit-callout,.sidelit-card,.sidelit-stack):not(');
+    expect(mdxStyle).toContain('html:not([data-reading-width=full]) #sidelit-root :is(table,pre,.sidelit-diagram):not(:is(li,blockquote,table,.sidelit-callout,.sidelit-card,.sidelit-stack,.sidelit-diagram) *){width:fit-content;min-width:min(var(--measure),100%);max-width:100%;margin-inline:auto;box-sizing:border-box}');
   });
 });
