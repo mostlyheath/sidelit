@@ -1,4 +1,6 @@
-import { PLAN, PLAN_TEXT, editor, expect, modeButton, tabs, test, toolbar } from "./fixtures";
+import { BASE, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabs, test, toolbar } from "./fixtures";
+
+const KEYS = `${ROOT}/keys.md`;
 
 // Invariant 1: mount, focus, mode switch, and no-op Save must not change canonical text or file bytes.
 test("Read, Edit, Source, and back to Read leave a clean document clean", async ({ page, mock }) => {
@@ -40,4 +42,25 @@ test("a no-op Save writes no bytes", async ({ page, mock }) => {
   expect(await mock.writes()).toEqual([]);
   await expect(tabs(page).getByRole("img")).toHaveCount(0);
   await expect(toolbar(page).getByRole("button", { name: /^Save/ })).toHaveCount(0);
+});
+
+// Read is the rich editor made read-only. Nothing a person does in it may reach the draft. Keys inside a code
+// block go to that block's own editor, whose keymap changes the page, so they are tried there too.
+const KEYS_TEXT = "# Keys\n\nA paragraph to click.\n\n```js\nx\n```\n\n* [ ] a task\n\n| a | b |\n| - | - |\n| c | d |\n";
+test.describe("keys and clicks in Read", () => {
+  test.use({ config: { ...BASE, files: { ...BASE.files, [KEYS]: KEYS_TEXT }, open: [KEYS] } });
+  test("change neither the draft nor the file", async ({ page, mock }) => {
+    await expect(modeButton(page, "Read")).toHaveAttribute("aria-pressed", "true");
+    await editor(page).getByText("A paragraph to click.").click();
+    for (const key of ["x", "Enter", "Backspace", "Delete", "Control+Enter", "Meta+Enter", "Tab"]) await page.keyboard.press(key);
+    await page.locator(".rich-editor .cm-content").first().click();
+    for (const key of ["Home", "Backspace", "End", "Control+Enter", "Meta+Enter", "Delete", "y", "Enter", "ArrowDown", "Backspace"]) await page.keyboard.press(key);
+    await editor(page).getByText("c", { exact: true }).click();
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(400);
+    await expect(tabs(page).getByRole("img")).toHaveCount(0);
+    await expect(toolbar(page).getByRole("button", { name: /^Save/ })).toHaveCount(0);
+    expect(await mock.documentWrites()).toEqual([]);
+    expect(await mock.disk(KEYS)).toBe(KEYS_TEXT);
+  });
 });

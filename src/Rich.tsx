@@ -58,6 +58,11 @@ function removedWidget(text: string) {
   dom.contentEditable = "false";
   return dom;
 }
+type ProseNode = import("@milkdown/kit/prose/model").Node;
+/** Whether `doc` is `before` with only Crepe's automatic empty paragraph added at the end. */
+const trailingParagraph = (before: ProseNode, doc: ProseNode) =>
+  doc.childCount === before.childCount + 1 && doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size
+  && doc.cut(0, doc.content.size - doc.lastChild.nodeSize).eq(before);
 export function disposeRich(path: string) {
   positions.delete(path);
 }
@@ -194,7 +199,11 @@ export default function Rich({
             // Disk content may already hold such links, as at load; refusing it would leave
             // the editor showing stale text that the next edit writes back over the file.
             filterTransaction(tr) {
-              return !tr.docChanged || changing.current || !addsUnsafeLink(tr.before, tr.doc);
+              if (!tr.docChanged || changing.current) return true;
+              // Read changes nothing. A code block's own keymap (Backspace at its start, Mod-Enter) dispatches
+              // even in a read-only page; only Crepe's automatic paragraph, which never reaches the draft, passes.
+              if (!canEdit.current && !trailingParagraph(tr.before, tr.doc)) return false;
+              return !addsUnsafeLink(tr.before, tr.doc);
             },
             view: (initial) => {
               // Returning to the loaded document must restore its original Markdown bytes.
@@ -211,8 +220,7 @@ export default function Rich({
                   if (view.state.doc.eq(previous.doc)) return;
                   // Crepe's automatic paragraph after a final code block or table is not an edit.
                   const { doc } = view.state;
-                  if (doc.childCount === previous.doc.childCount + 1 && doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size
-                    && doc.cut(0, doc.content.size - doc.lastChild.nodeSize).eq(previous.doc)) {
+                  if (trailingParagraph(previous.doc, doc)) {
                     if (previous.doc.eq(baselineDoc)) baselineDoc = doc;
                     return;
                   }
