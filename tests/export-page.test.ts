@@ -3,6 +3,7 @@
 // the network for nothing. happy-dom's DOMPurify keeps a <script> and never calls its hooks (tests/html-allow.test.ts),
 // so here it stands in for a sanitizer that fails, and the check after it must still refuse. browser/export.spec.ts
 // runs the real one, on the real page.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import katex from 'katex';
 import { render } from 'pele';
@@ -210,6 +211,13 @@ describe('Pele and KaTeX keep their drawing', () => {
 });
 
 describe('the file', () => {
+  it('begins with the policy, exactly as export_html in service.rs requires before it writes anything', () => {
+    const rust = readFileSync('src-tauri/src/service.rs', 'utf8');
+    const literal = /pub const EXPORT_PREFIX: &str =\s*"((?:[^"\\]|\\.)*)";/.exec(rust)![1];
+    const prefix = literal.replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
+    expect(prefix).toContain(EXPORT_CSP);
+    expect(exportFile('<p>x</p>', 'Page', STYLE, '#f4f5fb').startsWith(prefix)).toBe(true);
+  });
   it('carries a policy that allows only inline style and data: images and fonts, and an escaped title', () => {
     const html = exportFile('<p>x</p>', '</title><script>alert(1)</script>', STYLE, '#f4f5fb');
     expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}">`);
