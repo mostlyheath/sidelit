@@ -122,7 +122,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   // The same message Send to Pi would deliver, for any other agent.
   // Attached only if the person was offered them, and as they are when the request leaves.
   const attached = () => {
-    const now = includeDraft && draftFits ? currentDraft?.() ?? draft : undefined;
+    // When the current changes are given, they stand, even as none: the draft may be back at the saved text.
+    const now = includeDraft && draftFits ? (currentDraft ? currentDraft() : draft) : undefined;
     return now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined;
   };
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: attached() }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });

@@ -27,7 +27,9 @@ export function useSettled<T>(inputs: readonly unknown[] | undefined, text: stri
     return { value: held.current.value, fresh: true };
   }, []);
   let value: T | undefined;
-  if (inputs) {
+  // With no work to do, nothing is kept: a result from before would be stale when the work starts again.
+  if (!inputs) held.current = undefined;
+  else {
     const last = held.current;
     value = last && same(last.inputs, inputs) && (last.text === text || typing) ? last.value : result(text).value;
   }

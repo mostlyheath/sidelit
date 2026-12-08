@@ -430,6 +430,12 @@ describe('attached unsaved changes', () => {
     await sendNow();
     expect(attached(send)).toBeUndefined();
   });
+  it('are not attached when the draft is back at the saved text, though changes were offered', async () => {
+    const send = await mount(undefined, { draft: { text: '+ shown', bytes: 7 }, currentDraft: () => undefined });
+    expect(document.querySelector('.feedback-draft')).not.toBeNull();
+    await sendNow();
+    expect(attached(send)).toBeUndefined();
+  });
   it('are not attached when the person was never offered them', async () => {
     const send = await mount(undefined, { currentDraft: () => ({ text: '+ typed', bytes: 7 }) });
     expect(document.querySelector('.feedback-draft')).toBeNull();
