@@ -14,6 +14,20 @@ Tests: `tests/app-mount.test.tsx` opens a 300 KiB document in Source, reads it, 
 
 Not checked: any of it on a Mac or in WKWebView, where drawing times differ. The limits count characters, not bytes, so a document of 180,000 CJK characters (about 527 KiB on disk) counts as 176 KiB. Two changes far apart in a large document are marked as one, by lines as by passages, because the comparison between them is bounded. In Source past 256 KiB a rewritten line is marked even when it means the same, and the outline leaves out setext headings and headings in quotes or lists. A conflict comparison that is typed into past 256 KiB while the page is rendered still parses after a pause.
 
+## Markdown written block by block (after 0.11.0)
+
+Built and measured on 2026-12-08 on arthur, headless Linux, shared (SID-87). [docs/performance.md](docs/performance.md#writing-markdown-block-by-block) says how it works.
+
+Changed: the rich editor keeps each top-level block's Markdown by its node and writes only the blocks a transaction made (`src/markdown-blocks.ts`). The draft still comes only from a real editor transaction. A list, quote, or footnote right after a list is written with the blocks before it; a document holding any other kind of block is written in full. Before Save or Save a Copy, and when the editor closes, the last draft written block by block is compared once with a full write. If they differ, the full write becomes the draft as an edit, that editor writes in full from then on, and one line with no text goes to the error log. A review found that pressing Enter twice at the end of a document lost the second empty line on Save, on main as well; that is fixed, with a browser test.
+
+Tests: 4,020 random real-editor transactions over the Crepe round-trip corpus and 36 generated documents, each compared with a full write byte for byte (about 20 s in two files, run in parallel); removing either exception fails them. Unit tests cover the fall-backs, idle warming, a changed serializer, the check finding a difference, and Save reading the corrected draft.
+
+Measured: `pnpm bench:browser`, taken in turns three times each at a load average of 2.2 to 2.8: the key press in 256 KiB with changes marked went from a median of 211 ms to 70 ms, over 60 keys each (budget 33 ms). A profile puts Markdown at 1 ms of the key.
+
+Checked: `pnpm check`, `pnpm test` (728; `tests/tab-strip.test.tsx` failed once under load, as before, and passed when rerun), `pnpm test:browser` (132), `pnpm test:views` (96), and `pnpm bench:browser`.
+
+Not checked: no Mac numbers, and none in WKWebView or a release build. The check before Save has never found a difference outside the test that forces one, so the correction path has run only in unit tests. Idle warming uses `setTimeout` slices, not timed in WebKit. Under happy-dom, each replacement of the editor's state (`replaceText`, and milkdown's `replaceAll` before it) keeps about 5 MB that garbage collection does not free; whether a browser keeps it is not known.
+
 ## What a key press costs in a large document (after 0.11.0)
 
 Profiled and measured on 2026-12-08 on a headless Linux host, arthur (AMD EPYC-Milan, 4 cores), shared, at a load average of 1 to 5 (SID-87). [docs/performance.md](docs/performance.md#where-a-key-press-goes) has where the time goes.
