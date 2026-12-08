@@ -25,6 +25,7 @@ import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
 import { drawGithub, keepGithubSyntax } from "./github-draw";
+import { closedAround, disclosureAt, drawHtml, htmlLinkAt, htmlStructure } from "./html-draw";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -60,6 +61,13 @@ const codeHighlight = syntaxHighlighting(
 const positions = new Map<string, { selection: number; scroll: number }>();
 // Images arrive over IPC; reserving their last known size stops recreated views from collapsing and shifting the page.
 const imageSizes = new Map<string, { width: number; height: number }>();
+// Which disclosures drawn from `<details>` the reader opened or closed, by document; the document never holds it.
+const disclosed = new Map<string, Map<string, boolean>>();
+const disclosedIn = (path: string) => {
+  let states = disclosed.get(path);
+  if (!states) disclosed.set(path, states = new Map());
+  return states;
+};
 let mathRenderer: Promise<typeof import("./math-render")> | undefined;
 let renderMath: typeof import("./math-render").renderMath | undefined;
 function mathWidget(source: string, display: boolean) {
@@ -125,6 +133,7 @@ export const replaceText = (markdown: string) => (ctx: Ctx) => {
 };
 export function disposeRich(path: string) {
   positions.delete(path);
+  disclosed.delete(path);
 }
 export default function Rich({
   path,
@@ -183,7 +192,7 @@ export default function Rich({
   // The passage a walkthrough last pointed at.
   const pointed = useRef<Element | null>(null);
   const instance = useRef<Crepe | null>(null);
-  const marks = useRef({ changes, active: changeNav?.index ?? 0, version: 0, search });
+  const marks = useRef({ changes, active: changeNav?.index ?? 0, nonce: changeNav?.nonce ?? 0, version: 0, search });
   const searched = useRef(onSearchCount);
   searched.current = onSearchCount;
   const unmapped = useRef(onChangesUnmapped);
@@ -244,6 +253,7 @@ export default function Rich({
   useEffect(() => {
     let stopped = false;
     let drawn: { doc: unknown; version: number; editing: boolean; set: DecorationSet } | undefined;
+    const stepped = { find: "", change: "" };
     const previous = new Map<string, import("@milkdown/kit/prose/model").Node | null>();
     let blocks: BlockWriter | undefined;
     // The draft last written block by block, and the text it replaced the body of.
@@ -261,6 +271,20 @@ export default function Rich({
       callback.current(next);
     };
     const unregister = checkBeforeWrite(path, check);
+    // An image in drawn HTML loads as a Markdown image does: through `image_data`, which checks the path and returns a
+    // data: URL. The document's own `src` is never given to the element.
+    const htmlImage = (image: HTMLImageElement, source: string) => {
+      const alt = image.alt;
+      let read = 0;
+      const reload = () => {
+        if (read && !image.isConnected) { images.current.delete(reload); return; }
+        const token = ++read;
+        void api.image(path, source)
+          .then((url) => { if (token === read) { image.src = url; image.alt = alt; } })
+          .catch(() => { if (token === read) { image.removeAttribute("src"); image.alt = alt + " (image unavailable or outside allowed folders)"; } });
+      };
+      images.current.add(reload); reload();
+    };
     const crepe = new Crepe({
       root: root.current!,
       defaultValue: frontmatter(text).body.replaceAll("\r\n", "\n"),
@@ -321,9 +345,15 @@ export default function Rich({
             props: {
               // Crepe changes view props; a decoration update also refreshes nested CodeMirror read-only state.
               decorations(state) {
-                const editing = canEdit.current, { version, changes, active, search } = marks.current;
+                const editing = canEdit.current, { version, changes, active, nonce, search } = marks.current;
                 if (drawn?.doc === state.doc && drawn.version === version && drawn.editing === editing) return drawn.set;
                 const items: Decoration[] = [];
+                // Where Find's current match and the change just gone to are: a closed disclosure around either opens,
+                // once for each step, so the reader can close it again.
+                const opens: number[] = [];
+                const step = (kind: "find" | "change", at: number, signature: string) => {
+                  if (!editing && stepped[kind] !== signature) { stepped[kind] = signature; opens.push(at); }
+                };
                 let drawnMath = 0;
                 const hidden: [number, number][] = [];
                 let sources: ReturnType<typeof mathSources> | undefined;
@@ -371,6 +401,7 @@ export default function Rich({
                     state.doc.forEach((node, pos) => { tops.push({ node, pos }); });
                     changes.changes.forEach((change, index) => {
                       const className = 'sidelit-change' + (index === active ? ' active' : '');
+                      if (index === active && nonce && tops[change.richFrom]) step("change", tops[change.richFrom].pos, `${index}\n${nonce}`);
                       for (let at = change.richFrom; at < change.richTo; at++) {
                         const { node, pos } = tops[at];
                         items.push(Decoration.node(pos, pos + node.nodeSize, { class: className, 'data-sidelit-change': String(index) }));
@@ -402,12 +433,20 @@ export default function Rich({
                   const found = findInDocument(state.doc, search.query, hidden);
                   queueMicrotask(() => searched.current?.(found.length));
                   const focused = found[Math.min(search.index, found.length - 1)];
+                  if (focused) step("find", focused.from, `${search.query}\n${search.index}\n${search.nonce}\n${focused.from}`);
                   const blocks = new Set<number>();
                   for (const match of found) {
                     if (!match.code) items.push(Decoration.inline(match.from, match.to, { class: 'sidelit-find' + (match === focused ? ' active' : '') }));
                     else if (match === focused) items.push(Decoration.node(match.code.from, match.code.to, { class: 'sidelit-find-block active', 'data-sidelit-find-nth': String(match.code.nth) }));
                     else if (!blocks.has(match.code.from) && match.code.from !== focused?.code?.from) { blocks.add(match.code.from); items.push(Decoration.node(match.code.from, match.code.to, { class: 'sidelit-find-block' })); }
                   }
+                }
+                // The allowed part of raw HTML is drawn over the text while reading (html-draw.ts, html-allow.ts).
+                if (!editing) {
+                  const html = htmlStructure(state.doc), states = disclosedIn(path);
+                  const isOpen = (key: string, initial: boolean) => states.get(key) ?? initial;
+                  for (const at of opens) for (const key of closedAround(html, at, isOpen)) states.set(key, true);
+                  for (const item of drawHtml(html, { isOpen, image: htmlImage })) items.push(item);
                 }
                 const set = DecorationSet.create(state.doc, items);
                 drawn = { doc: state.doc, version, editing, set };
@@ -579,9 +618,10 @@ export default function Rich({
   useEffect(() => {
     marks.current.changes = changes;
     marks.current.active = changeNav?.index ?? 0;
+    marks.current.nonce = changeNav?.nonce ?? 0;
     if (!changes) unmapped.current?.(false);
     if (ready) redraw();
-  }, [changes, changeNav?.index, ready]);
+  }, [changes, changeNav?.index, changeNav?.nonce, ready]);
   useEffect(() => {
     marks.current.search = search;
     if (!ready) return;
@@ -613,6 +653,27 @@ export default function Rich({
     to?.focus({ preventScroll: true });
     return true;
   };
+  // A disclosure drawn from `<details>` opens and closes for the reader alone (html-draw.ts). It is a button, so Enter
+  // and Space reach it as a click.
+  const toggleDisclosure = (target: Element) => {
+    const found = disclosureAt(target);
+    if (!found) return false;
+    const open = found.button.getAttribute("aria-expanded") !== "true";
+    disclosedIn(path).set(found.key, open);
+    found.button.setAttribute("aria-expanded", String(open));
+    if (found.body) { found.body.hidden = !open; return true; }
+    const focused = document.activeElement === found.button;
+    redraw();
+    if (focused) [...root.current?.querySelectorAll<HTMLElement>(".sidelit-disclosure") ?? []].find((button) => disclosureAt(button)?.key === found.key)?.focus();
+    return true;
+  };
+  // A link drawn from HTML has no `href`; its target goes to the same command a Markdown link's does.
+  const followHtmlLink = (target: Element) => {
+    const reference = htmlLinkAt(target);
+    if (reference === undefined) return false;
+    void api.link(path, reference).catch(errors.current);
+    return true;
+  };
   return (
     <div
       className={'rich-editor' + (!editable ? ' reading' : '')}
@@ -620,7 +681,7 @@ export default function Rich({
       onMouseUp={captureText}
       onKeyUp={event => { if (event.shiftKey && event.key.startsWith('Arrow')) captureText(); }}
       onKeyDownCapture={event => {
-        if ((event.key === "Enter" || event.key === " ") && !inspection.current && followNote(event.target as Element)) { event.preventDefault(); event.stopPropagation(); }
+        if ((event.key === "Enter" || event.key === " ") && !inspection.current && (followNote(event.target as Element) || followHtmlLink(event.target as Element))) { event.preventDefault(); event.stopPropagation(); }
       }}
       onPointerDownCapture={event => { if (inspection.current) event.preventDefault(); }}
       onMouseMove={(event) => {
@@ -645,7 +706,7 @@ export default function Rich({
           }
           return;
         }
-        if (followNote(event.target as Element)) { event.preventDefault(); event.stopPropagation(); return; }
+        if (followNote(event.target as Element) || toggleDisclosure(event.target as Element) || followHtmlLink(event.target as Element)) { event.preventDefault(); event.stopPropagation(); return; }
         const link = (event.target as Element).closest("a");
         if (!link) return;
         event.preventDefault();
