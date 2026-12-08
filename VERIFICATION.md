@@ -22,7 +22,6 @@ What each check measures, and what it cannot:
 
 Known findings (`browser/views/known.ts`), by kind; each is to fix or decide:
 
-- Gaps, 6: the browser's 1em paragraph margin in three dialogs (the close prompt, Session & Recovery, Dev Server); the browser's 3px checkbox margin in the preview's Details and on Notes; and the tree indent of 12px plus 16px a level, which puts a nested row at 28px.
 - Empty, 1: welcome has three text blocks, its sentence and then the terminal hint and command.
 - Slow, 6: Quick Open, Search in Files, and Check Links are centred, so they move up as results make them taller, and what is under the results moves down; the composer's footer moves 5px when the Pi sessions arrive.
 - Left alone, 1: in changed on disk the rich editor has focus and its drawn caret blinks.

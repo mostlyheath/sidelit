@@ -69,11 +69,20 @@ export async function checkTextSizes(page: Page): Promise<Finding[]> {
   return unique(samples.filter((s) => !allowed.some((px) => near(px, s.size))).map((s) => ({ check: "text-size", element: s.element, measured: `${s.size}px`, expected })));
 }
 
+/**
+ * A tree row's left padding is a base plus whole steps, one step a level (`Sidebar.tsx`). Base and step are on the
+ * scale; a deep level cannot be, since the scale ends at 32. Nothing else gets this.
+ */
+export const TREE_INDENT = { base: 12, step: 16 };
+const treeIndent = (s: { element: string; property: string; px: number }) =>
+  /\bul\.tree-list button\.tree-row\b/.test(s.element) && s.property === "padding-left"
+  && s.px >= TREE_INDENT.base && near(((s.px - TREE_INDENT.base) / TREE_INDENT.step) % 1, 0);
+
 /** Check 3. Every gap, padding, and margin drawn in the chrome is on the spacing scale. */
 export async function checkGaps(page: Page): Promise<Finding[]> {
   const samples = await page.evaluate(() => window.__probe.gaps());
   const expected = `on the scale: ${[...SCALE].join(", ")}`;
-  return unique(samples.filter((s) => s.px > 0 && ![...SCALE].some((step) => near(step, s.px))).map((s) => ({ check: "gap", element: s.element, measured: `${s.property} ${s.px}px`, expected })));
+  return unique(samples.filter((s) => s.px > 0 && ![...SCALE].some((step) => near(step, s.px)) && !treeIndent(s)).map((s) => ({ check: "gap", element: s.element, measured: `${s.property} ${s.px}px`, expected })));
 }
 
 /**

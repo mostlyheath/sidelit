@@ -19,37 +19,6 @@ export interface Known {
 const ARRIVED = /^moved from \d+,\d+ \d+ wide to \d+,\d+ \d+ wide when the content arrived$/;
 
 export const KNOWN: Known[] = [
-  // Gaps
-  {
-    check: "gap", element: 'dialog.prompt p "Your unsaved changes will be los"', measured: /^margin-(top|bottom) 13\.5px$/,
-    views: ["close with unsaved changes"],
-    reason: "A dialog's paragraph keeps the browser's 1em margin; nothing in style.css sets it.",
-  },
-  {
-    check: "gap", element: 'dialog.prompt.session-dialog p "Recovery is off. Turn it on and "', measured: /^margin-(top|bottom) 13\.5px$/,
-    views: ["Session & Recovery"],
-    reason: "As in the close prompt: the browser's 1em paragraph margin.",
-  },
-  {
-    check: "gap", element: 'dialog.prompt.server-dialog p "Show a page from a development s"', measured: /^margin-(top|bottom) 13\.5px$/,
-    views: ["Dev Server"],
-    reason: "As in the close prompt: the browser's 1em paragraph margin.",
-  },
-  {
-    check: "gap", element: "div.preview-actions label input[type=checkbox]", measured: /^margin-(top|right|bottom) 3px$/,
-    views: ["HTML preview"],
-    reason: "The browser's 3px checkbox margin; style.css does not reset it. WebKit's is different, so the Mac may differ.",
-  },
-  {
-    check: "gap", element: 'label.review-note-choice input[type=checkbox] "Select note #"', measured: /^margin-(top|right|bottom) 3px$/,
-    views: ["Notes", "Notes, all shown"],
-    reason: "The browser's 3px checkbox margin, as in the preview's Details.",
-  },
-  {
-    check: "gap", element: 'ul.tree-list button.tree-row "guide.md"', measured: "padding-left 28px",
-    views: ["sidebar Files"],
-    reason: "Tree indent is 12px plus 16px a level, set inline in Sidebar.tsx; a nested row lands off the scale.",
-  },
   // Empty
   {
     check: "empty", element: "main.main", measured: /^3 text blocks: /,
