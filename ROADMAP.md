@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.11 under way. 0.10.3 is the current release; 0.10.1 is the last one used daily on a Mac. Its packaged smoke tests have not been run.
+Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.11 under way. 0.11.0 is the current release; 0.10.1 is the last one used daily on a Mac. Its packaged smoke tests have not been run.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
