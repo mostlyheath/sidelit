@@ -1,0 +1,52 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9BMYA50YPPEE9F3JJK82CS0",
+  "strategy": "manual-commit",
+  "branch": "sid-30-recovery-default",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "AGENTS.md",
+    "VERIFICATION.md",
+    "docs/development.md",
+    "docs/install-and-how-it-works.md",
+    "skills/sidelit/SKILL.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 3049,
+    "cache_read_tokens": 476521,
+    "output_tokens": 2926,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 42,
+      "cache_creation_tokens": 51225,
+      "cache_read_tokens": 5858663,
+      "output_tokens": 29921,
+      "api_call_count": 21
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1312,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1320,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
