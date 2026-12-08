@@ -209,6 +209,8 @@
   }, true);
   addEventListener('message', event => {
     if (event.source !== parent || event.data?.source !== 'sidelit-host') return;
+    // No `v` is format 1. A message from a newer Sidelit is not acted on; that Sidelit sees this copy's own `v`.
+    if (event.data.v !== undefined && !(Number.isInteger(event.data.v) && event.data.v <= FORMAT)) return;
     if (!['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost', 'http://127.0.0.1:1420'].includes(event.origin)) return;
     if (typeof event.data.token !== 'string' || event.data.token.length > 80) return;
     if (event.data.enabled === false) { token = ''; inspect = false; selected = undefined; attachment = undefined; drawAttachment(); clear(); stopRestoring(); return; }

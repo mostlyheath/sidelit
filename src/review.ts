@@ -1,6 +1,7 @@
 import type { DeliveryAck } from './api';
 import { feedbackSelection, INTENT_LABEL, type FeedbackMessage } from './inspection';
 import { Problem, errorPair } from './messages';
+import { refusedForProtocol } from './agent-targets';
 
 export const MAX_REVIEW_NOTES = 20;
 export const MAX_BATCH_BYTES = 30 * 1024;
@@ -38,7 +39,7 @@ interface ReviewTransport {
   /** `newer` is the format of notes from a newer Sidelit, which were not read. */
   loadReview(): Promise<ReviewRecord & { newer?: number }>;
   storeReview(record: ReviewRecord): Promise<void>;
-  sendReview(target: string, message: FeedbackBatch): Promise<DeliveryAck>;
+  sendReview(target: string, message: FeedbackBatch, first?: boolean): Promise<DeliveryAck>;
   feedbackStatus(target: string, id: string): Promise<DeliveryAck>;
 }
 
@@ -94,6 +95,7 @@ export class ReviewNotes {
   send(target: string, message: FeedbackBatch, approve: () => boolean) {
     return this.run(async () => {
       if (!approve()) throw new Problem('The document changed. Review the captured version before sending.');
+      const created = !this.state.record.attempt;
       if (!this.state.record.attempt) {
         const current = this.state.record.notes.filter(note => message.notes.some(sent => sent.id === note.id));
         if (JSON.stringify(batchMessage(current, message.id)) !== JSON.stringify(message)) throw new Problem('The notes changed. Review the payload again.');
@@ -105,7 +107,17 @@ export class ReviewNotes {
       // Keep failed writes frozen too; retries must persist the same attempt before sending.
       await this.commit(this.state.record);
       if (!approve()) throw new Problem('The document changed. Review the captured version before retrying.');
-      const ack = await this.io.sendReview(attempt.target, attempt.message);
+      let ack;
+      try { ack = await this.io.sendReview(attempt.target, attempt.message, created); }
+      catch (error) {
+        // Nothing reached a session whose extension this app cannot use, so a batch first sent now is not an attempt.
+        // Rust took the saved attempt back before refusing; the window does the same.
+        if (created && refusedForProtocol(error)) {
+          const { attempt: _attempt, ...record } = this.state.record;
+          this.update({ record });
+        }
+        throw error;
+      }
       if (ack.id !== attempt.message.id) throw new Problem('Pi acknowledged a different batch.');
       await this.commit({ ...this.state.record, attempt: { ...attempt, ack } });
     });
@@ -118,7 +130,8 @@ export class ReviewNotes {
       if (ack.id !== attempt.message.id) throw new Problem('Pi acknowledged a different batch.');
       if (ack.status === 'failed') {
         // Keep the frozen target and payload; dropping the receipt re-enables retry.
-        await this.commit({ ...this.state.record, attempt: { target: attempt.target, message: attempt.message } });
+        const { ack: _ack, ...kept } = attempt;
+        await this.commit({ ...this.state.record, attempt: kept });
         throw new Problem(NOT_STARTED);
       }
       if (attempt.ack?.status === ack.status && attempt.ack?.delivery === ack.delivery) return;
@@ -129,7 +142,8 @@ export class ReviewNotes {
     return this.run(async () => {
       const { record } = this.state;
       const sent = new Set(record.attempt?.message.notes.map(note => note.id));
-      await this.commit({ version: 1, notes: record.notes.filter(note => !sent.has(note.id)) });
+      const { attempt: _attempt, ...rest } = record;
+      await this.commit({ ...rest, notes: record.notes.filter(note => !sent.has(note.id)) });
     });
   }
   async clear() {

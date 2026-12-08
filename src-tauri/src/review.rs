@@ -102,8 +102,16 @@ fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
     }
     let unreadable =
         |e: String| format!("Cannot read review notes: {e}. The saved file was not changed.");
-    let value: serde_json::Value = serde_json::from_slice(&files::read_bytes(path, MAX_BYTES)?)
-        .map_err(|e| unreadable(e.to_string()))?;
+    // A newer version's notes may be past this version's bound, or written in a way it cannot parse.
+    let newer = || files::newer_file(path, "version", FORMAT);
+    let bytes = match files::read_bytes(path, MAX_BYTES) {
+        Ok(bytes) => bytes,
+        Err(e) => return newer().map(Err).ok_or(e),
+    };
+    let value: serde_json::Value = match serde_json::from_slice(&bytes) {
+        Ok(value) => value,
+        Err(e) => return newer().map(Err).ok_or_else(|| unreadable(e.to_string())),
+    };
     if let Some(version) = files::newer_format(&value, "version", FORMAT) {
         return Ok(Err(version));
     }
@@ -124,11 +132,6 @@ fn save(path: &Path, record: &Record) -> Result<()> {
     if matches!(read(path), Ok(Err(_))) {
         return Err(LEFT_ALONE.into());
     }
-    let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("Notes exceed 512 KiB; the previous notes were kept".into());
-    }
-    let parent = path.parent().ok_or("Missing review directory")?;
     // Only an explicit empty record can replace unreadable saved notes.
     if !record.notes.is_empty() {
         let old = load(path)?;
@@ -155,6 +158,32 @@ fn save(path: &Path, record: &Record) -> Result<()> {
             }
         }
     }
+    write(path, record)
+}
+/// Takes back the attempt to send batch `id`, when Rust refused it before anything reached the session: its
+/// extension speaks no protocol this app can use. Only an attempt with that ID and no receipt; its notes stay.
+pub fn withdraw(app: &AppHandle, review: &Review, id: &str) -> Result<()> {
+    let _guard = review.0.lock().unwrap();
+    take_back(&path(app)?, id)
+}
+fn take_back(path: &Path, id: &str) -> Result<()> {
+    let mut record = load(path)?;
+    if record
+        .attempt
+        .as_ref()
+        .is_some_and(|attempt| attempt.message.id == id && attempt.ack.is_none())
+    {
+        record.attempt = None;
+        write(path, &record)?;
+    }
+    Ok(())
+}
+fn write(path: &Path, record: &Record) -> Result<()> {
+    let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Notes exceed 512 KiB; the previous notes were kept".into());
+    }
+    let parent = path.parent().ok_or("Missing review directory")?;
     if record.notes.is_empty() {
         match fs::remove_file(path) {
             Ok(()) => {
@@ -302,6 +331,22 @@ mod tests {
         assert!(save(&path, &restored).is_err());
         restored.attempt = None;
         assert!(save(&path, &restored).is_err());
+        // Only Rust takes an attempt back, when nothing reached the session: that batch, with no receipt.
+        take_back(&path, "batch-2").unwrap();
+        assert!(load(&path).unwrap().attempt.is_some());
+        take_back(&path, "batch-1").unwrap();
+        let back = load(&path).unwrap();
+        assert!(back.attempt.is_none());
+        assert_eq!(back.notes.len(), 1);
+        r.attempt.as_mut().unwrap().ack = Some(DeliveryAck {
+            id: "batch-1".into(),
+            status: "received".into(),
+            delivery: "queued".into(),
+        });
+        save(&path, &Record::default()).unwrap();
+        save(&path, &r).unwrap();
+        take_back(&path, "batch-1").unwrap();
+        assert!(load(&path).unwrap().attempt.is_some());
         save(&path, &Record::default()).unwrap();
     }
 
@@ -363,5 +408,18 @@ mod tests {
         assert_eq!(save(&path, &record()).unwrap_err(), LEFT_ALONE);
         assert_eq!(save(&path, &Record::default()).unwrap_err(), LEFT_ALONE);
         assert_eq!(fs::read(&path).unwrap(), newer);
+        // Past this version's bound, so read only for its version: Delete all still leaves it.
+        let large = format!(
+            r#"{{"version":2,"notes":[],"pad":"{}"}}"#,
+            "x".repeat(MAX_BYTES as usize)
+        );
+        fs::write(&path, &large).unwrap();
+        assert_eq!(load(&path).unwrap_err(), LEFT_ALONE);
+        assert_eq!(save(&path, &Record::default()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(fs::read(&path).unwrap().len(), large.len());
+        // A damaged file of this version can still be replaced by Delete all, as before.
+        fs::write(&path, b"{not json").unwrap();
+        assert!(load(&path).is_err());
+        save(&path, &Record::default()).unwrap();
     }
 }

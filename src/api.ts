@@ -288,7 +288,8 @@ export const api = {
   // Notes from a newer Sidelit are not read: the record is empty, and `newer` is their format.
   loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
   storeReview: (record: ReviewRecord) => onThisMac(record.notes.flatMap(messagePaths), () => invoke<void>('store_review', { record })),
-  sendReview: (targetId: string, message: FeedbackBatch) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message })),
+  // `first`: the attempt was saved just now, not by an earlier try that may have reached Pi.
+  sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message, first })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),

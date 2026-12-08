@@ -70,7 +70,7 @@ describe('review notes', () => {
     await expect(store.remove('note-1')).rejects.toThrow('delivery record');
     const restarted = new ReviewNotes(io); await restarted.load();
     await restarted.send('pi-2', { ...message, id: 'changed' }, () => true);
-    expect(io.sendReview).toHaveBeenLastCalledWith('pi-1', message);
+    expect(io.sendReview).toHaveBeenLastCalledWith('pi-1', message, false);
     expect(disk().attempt?.ack?.status).toBe('received');
     await restarted.checkStatus(); expect(disk().attempt?.ack?.status).toBe('accepted');
     const writes = io.storeReview.mock.calls.length;
@@ -88,7 +88,7 @@ describe('review notes', () => {
     expect(disk().attempt).toEqual({ target: 'pi-1', message });
     await store.send('pi-2', { ...message, id: 'changed' }, () => true);
     expect(io.sendReview).toHaveBeenCalledTimes(2);
-    expect(io.sendReview).toHaveBeenLastCalledWith('pi-1', message);
+    expect(io.sendReview).toHaveBeenLastCalledWith('pi-1', message, false);
     expect(disk().attempt?.ack?.status).toBe('received');
   });
   it('never sends after a failed checkpoint or a stale capture and freezes failed checkpoints for retry', async () => {
@@ -103,7 +103,7 @@ describe('review notes', () => {
     await expect(store.send('other', message, () => ++checks === 1)).rejects.toThrow('changed');
     expect(io.sendReview).not.toHaveBeenCalled();
     await store.send('other', message, () => true);
-    expect(io.sendReview).toHaveBeenCalledWith('pi', message);
+    expect(io.sendReview).toHaveBeenCalledWith('pi', message, false);
   });
   it('blocks concurrent operations and refuses payloads made before a note changed', async () => {
     const { io, store } = setup(); await store.load(); await store.save(note());
