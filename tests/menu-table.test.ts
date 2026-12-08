@@ -26,7 +26,7 @@ describe('the native menu and the shortcut table are one list', () => {
   });
   it('checks the same items the window can mark', () => {
     const checks = native.filter(n => n.check).map(n => n.id).sort();
-    expect(checks).toEqual(['full-width', 'inspect', ...SWITCHES.map(w => switchId(w.name)), 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
+    expect(checks).toEqual(['full-width', 'inspect', 'notify', ...SWITCHES.map(w => switchId(w.name)), 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
   });
   it('gives no two actions the same key', () => {
     const seen = new Map<string, string>();
@@ -167,6 +167,16 @@ describe('which menu items apply', () => {
     const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
     expect(menuState(ids, facts(), now).checked).not.toContain('full-width');
     expect(menuState(ids, facts(), { ...now, fullWidth: true }).checked).toContain('full-width');
+  });
+  it('keeps the notification switch in the Sidelit menu, always available, and checked while it is on', () => {
+    expect(BY_ID.get('notify')).toMatchObject({ label: 'Notify When a Document Arrives', menu: 'Sidelit', keys: [], composing: true });
+    expect(why('notify', facts({ doc: false, target: false }))).toBeUndefined();
+    const ids = NATIVE.map(c => c.id);
+    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
+    expect(menuState(ids, facts(), now).checked).not.toContain('notify');
+    expect(menuState(ids, facts(), { ...now, notify: false }).checked).not.toContain('notify');
+    expect(menuState(ids, facts(), { ...now, notify: true }).checked).toContain('notify');
+    expect(menuState(ids, facts(), { ...now, notify: true }, { dialog: false, panel: true, busy: false }).disabled).not.toContain('notify');
   });
   it('stops the size items at the ends', () => {
     expect(why('size-up', facts({ size: 28 }))).toMatch(/largest/);

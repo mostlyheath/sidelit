@@ -42,6 +42,8 @@ const secondary = (key: string): Key => ({ key, cmd: true, ctrl: true });
 export const COMMANDS: Command[] = [
   c("updates", "Check for Updates…", "Sidelit"),
   c("command-line", "Install Command Line Tool…", "Sidelit"),
+  // A preference, not a dialog: it works while a request or Notes panel is open.
+  c("notify", "Notify When a Document Arrives", "Sidelit", [], { composing: true }),
   c("quit", "Quit Sidelit", "Sidelit", [cmd("q")]),
 
   c("new", "New File…", "File", [cmd("n")]),

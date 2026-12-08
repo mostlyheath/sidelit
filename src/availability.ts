@@ -202,6 +202,8 @@ export interface Choices {
   inspecting: boolean;
   // The reading-width cap is off.
   fullWidth: boolean;
+  // A notification when a document arrives while the window is not focused.
+  notify?: boolean;
   // The Show switches that are on.
   shown?: Shown;
 }
@@ -217,6 +219,7 @@ export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surfa
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
   if (now.fullWidth) checked.push("full-width");
+  if (now.notify) checked.push("notify");
   for (const id of ids) { const name = switchOf(id); if (name && now.shown?.[name]) checked.push(id); }
   if (f.doc && !f.serverUrl && now.mode) {
     checked.push(now.mode === "source" ? "mode-source" : now.editing ? "mode-edit" : "mode-read");

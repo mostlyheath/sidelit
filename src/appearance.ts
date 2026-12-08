@@ -31,6 +31,13 @@ export const readingWidthName = (full: boolean) => (full ? "full" : "capped");
 export function savedFullWidth(value: string | null): boolean {
   return value === "true";
 }
+// A system notification when an agent hands over a document while the window is not focused. On unless turned off;
+// Rust posts it and decides when, and the window only tells it this switch (`setNotify`).
+export const NOTIFY_KEY = "notifyArrivals";
+/** Only the saved word "false" turns notifications off; anything else, or nothing, keeps them on. */
+export function savedNotify(value: string | null): boolean {
+  return value !== "false";
+}
 export const DEFAULT_FONT_SIZE = 16;
 export const MIN_FONT_SIZE = 12;
 export const MAX_FONT_SIZE = 28;
