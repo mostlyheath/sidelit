@@ -17,6 +17,9 @@ pub struct Request {
     pub stops: Vec<Stop>,
     pub append: bool,
     pub anchor: Option<String>,
+    /// The machine a request from a Sidelit host came from; `path` is then a remote identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 const MAX_FIND_CHARS: usize = 300;
@@ -101,6 +104,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Option<Request>> {
             stops: stops.clone(),
             append,
             anchor: None,
+            machine: None,
         })
     })
     .transpose()

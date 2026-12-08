@@ -90,6 +90,11 @@ pub fn canonical(path: &Path) -> Result<PathBuf> {
 
 // Resolve the parent even when a watched file has been deleted.
 pub fn identity(path: &Path) -> Result<PathBuf> {
+    // A relative path would resolve against the app's working folder, and a remote identity
+    // (`remote://machine/path`) is relative, so neither reaches the disk.
+    if !path.is_absolute() {
+        return Err("Not an absolute path".into());
+    }
     if path.exists() {
         return canonical(path);
     }

@@ -178,6 +178,34 @@ pub fn enqueue(app: &AppHandle, request: Request) {
     bring_forward(app);
 }
 
+/// Requests from Sidelit hosts on other machines wait here too, but in bounded number, since an
+/// agent there can send them faster than anyone reads them.
+pub const MAX_REMOTE_QUEUED: usize = 64;
+
+impl Inner {
+    fn queue_remote(&mut self, request: Request) -> bool {
+        let waiting = self.requests.iter().filter(|r| r.machine.is_some()).count();
+        if request.machine.is_none() || waiting >= MAX_REMOTE_QUEUED {
+            return false;
+        }
+        // No local grant: the path is a remote identity, which only remote.rs's grants cover.
+        self.requests.push_back(request);
+        true
+    }
+}
+
+/// Queues a request from a Sidelit host for the window, as `enqueue` does a command-line one.
+/// True once it is queued, which is when the host is told so.
+pub fn enqueue_remote(app: &AppHandle, request: Request) -> bool {
+    let service = app.state::<Service>();
+    if !service.0.lock().unwrap().queue_remote(request) {
+        return false;
+    }
+    let _ = app.emit("open-requests", ());
+    bring_forward(app);
+    true
+}
+
 pub fn bring_forward(app: &AppHandle) {
     #[cfg(feature = "desktop-test")]
     if crate::test_window::background() {
@@ -876,6 +904,59 @@ mod tests {
             active: None,
         };
         assert!(inner.validate_session(&session).is_err());
+    }
+
+    #[test]
+    fn remote_identities_never_reach_local_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = files::canonical(dir.path()).unwrap();
+        // Even a folder on disk named like one, inside a granted root, is not reached.
+        fs::create_dir_all(root.join("remote:/arthur/home")).unwrap();
+        fs::write(root.join("remote:/arthur/home/a.md"), "local").unwrap();
+        let service = Service::default();
+        let id = "remote://arthur/home/a.md";
+        {
+            let mut inner = service.0.lock().unwrap();
+            inner.roots.insert(root.clone());
+            inner.open.insert(PathBuf::from(id));
+            inner.grants.insert(PathBuf::from(id));
+        }
+        // Relative paths resolve against the working folder, which could be that root; they are
+        // refused before any resolving.
+        assert!(service.allowed(Path::new(id)).is_err());
+        assert!(service.document(Path::new(id)).is_err());
+        assert!(service
+            .allowed(Path::new("remote:/arthur/home/a.md"))
+            .is_err());
+        assert!(files::identity(Path::new(id)).is_err());
+        assert!(service
+            .allowed(&root.join("remote:/arthur/home/a.md"))
+            .is_ok());
+    }
+
+    #[test]
+    fn remote_requests_queue_in_bounded_number_without_a_local_grant() {
+        let mut inner = Inner::default();
+        let request = |machine: Option<&str>| Request {
+            path: PathBuf::from("remote://arthur/home/a.md"),
+            directory: false,
+            source: false,
+            stops: vec![],
+            append: false,
+            anchor: None,
+            machine: machine.map(str::to_string),
+        };
+        assert!(!inner.queue_remote(request(None)));
+        for _ in 0..MAX_REMOTE_QUEUED {
+            assert!(inner.queue_remote(request(Some("arthur"))));
+        }
+        assert!(!inner.queue_remote(request(Some("arthur"))));
+        assert!(inner.grants.is_empty() && inner.roots.is_empty());
+        inner.requests.clear();
+        assert!(inner.queue_remote(request(Some("arthur"))));
+        let queued = serde_json::to_value(&inner.requests[0]).unwrap();
+        assert_eq!(queued["machine"], "arthur");
+        assert_eq!(queued["path"], "remote://arthur/home/a.md");
     }
 
     #[test]
