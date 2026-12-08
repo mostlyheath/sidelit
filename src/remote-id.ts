@@ -1,7 +1,7 @@
 // Documents on another machine, as the window names them: `remote://MACHINE/ABSOLUTE/PATH`, the machine's Rex
 // label and the path the Sidelit host there returned. Pure, so it can be imported anywhere, including where a test
 // replaces `api`. The stores key a remote document by this string; nothing here treats it as a path on this Mac.
-import type { RemoteStatus } from "./api";
+import type { RemoteStatus, WaitingEntry } from "./api";
 
 export const REMOTE_PREFIX = "remote://";
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -127,4 +127,42 @@ export function stateWords(status: RemoteStatus | undefined, machine: string): S
     default:
       return { short: "Not connected", text: `Not connected to ${machine}.` };
   }
+}
+
+// Documents an agent handed over while no Sidelit took them. The host keeps them; the window lists them and says
+// how many wait, and nothing opens until the person chooses one.
+
+/** One entry's key in the window: the host's id is unique on its machine only. */
+export const waitingKey = (machine: string, id: string) => `${machine}\n${id}`;
+
+export interface WaitingNotice {
+  count: number;
+  /** The machines with documents waiting, in the order the person remembered them. */
+  machines: string[];
+}
+
+/**
+ * The notice to show, if any: while a machine the person uses has documents waiting that the notice has not
+ * announced yet. It counts every document waiting there, announced or not.
+ */
+export function waitingNotice(waiting: Record<string, WaitingEntry[]>, remembered: string[], announced: ReadonlySet<string>): WaitingNotice | undefined {
+  const machines = remembered.filter((m) => waiting[m]?.length);
+  const fresh = machines.some((m) => waiting[m].some((e) => !announced.has(waitingKey(m, e.id))));
+  if (!fresh) return undefined;
+  return { count: machines.reduce((n, m) => n + waiting[m].length, 0), machines };
+}
+
+/** "3 documents from arthur are waiting", "1 document from arthur is waiting", "5 documents from 2 machines are waiting". */
+export function waitingWords({ count, machines }: WaitingNotice): string {
+  const from = machines.length === 1 ? machines[0] : `${machines.length} machines`;
+  return count === 1 ? `1 document from ${from} is waiting` : `${count} documents from ${from} are waiting`;
+}
+
+/** When an entry was handed over, in words, from seconds since 1970. A clock ahead of this Mac's reads as just now. */
+export function whenWords(at: number, now: number): string {
+  const ago = now - at;
+  if (ago < 60) return "just now";
+  if (ago < 3600) { const m = Math.floor(ago / 60); return `${m} minute${m === 1 ? "" : "s"} ago`; }
+  if (ago < 86400) { const h = Math.floor(ago / 3600); return `${h} hour${h === 1 ? "" : "s"} ago`; }
+  return new Date(at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

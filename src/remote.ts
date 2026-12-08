@@ -1,14 +1,18 @@
 // What the window knows about other machines: each one's state as Rust last reported it, the machines the person
 // connected to (remembered by label so the app reconnects at start), and the documents a replaced host no longer
 // serves. It holds no document text and no grants: Rust keeps those. Nothing here calls Rust.
-import type { RemoteStatus } from "./api";
-import { MAX_REMEMBERED, REMEMBERED_KEY, labelOk, readRemembered } from "./remote-id";
+import type { RemoteStatus, WaitingEntry } from "./api";
+import { MAX_REMEMBERED, REMEMBERED_KEY, labelOk, readRemembered, waitingKey, waitingNotice, type WaitingNotice } from "./remote-id";
 
 export interface RemoteView {
   states: Record<string, RemoteStatus>;
   remembered: string[];
   /** Documents whose host was replaced under the same label. Rust dropped them; the page is what was last read. */
   lost: string[];
+  /** Each connected machine's documents waiting, newest first, as its host last listed them. */
+  waiting: Record<string, WaitingEntry[]>;
+  /** What the notice says, while documents wait that it has not announced. */
+  notice?: WaitingNotice;
 }
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -16,8 +20,10 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 export class Machines {
   private view: RemoteView;
   private listeners = new Set<() => void>();
+  /** Entries the notice has announced, in this run only. */
+  private announced = new Set<string>();
   constructor(private storage: Storage) {
-    this.view = { states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [] };
+    this.view = { states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {} };
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -25,8 +31,24 @@ export class Machines {
   };
   snapshot = () => this.view;
   private set(change: Partial<RemoteView>) {
-    this.view = { ...this.view, ...change };
+    const view = { ...this.view, ...change };
+    this.view = { ...view, notice: waitingNotice(view.waiting, view.remembered, this.announced) };
     this.listeners.forEach((fn) => fn());
+  }
+  /** A machine's list as Rust last gave it. An empty one, or a machine away, lists nothing. */
+  waitingList(machine: string, entries: WaitingEntry[]) {
+    const waiting = { ...this.view.waiting };
+    if (entries.length) waiting[machine] = entries; else delete waiting[machine];
+    // Keys of entries gone from every list are forgotten, so the set is never larger than the lists.
+    const present = new Set(Object.entries(waiting).flatMap(([m, list]) => list.map((e) => waitingKey(m, e.id))));
+    for (const key of this.announced) if (!present.has(key)) this.announced.delete(key);
+    this.set({ waiting });
+  }
+  /** The person saw the notice or the list: it comes back only for entries that arrive after this. */
+  announce() {
+    const before = this.announced.size;
+    for (const [machine, list] of Object.entries(this.view.waiting)) for (const e of list) this.announced.add(waitingKey(machine, e.id));
+    if (this.announced.size !== before) this.set({});
   }
   /** Returns the state the machine was in before. */
   status(status: RemoteStatus): RemoteStatus | undefined {

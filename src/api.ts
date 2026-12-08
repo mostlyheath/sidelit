@@ -146,6 +146,22 @@ export interface RemoteMachines {
   rex: boolean;
   machines: RemoteStatus[];
 }
+/** A document an agent on another machine handed over while no Sidelit took it. Never its text. */
+export interface WaitingEntry {
+  /** The host's id for it, for `remoteTake` and `remoteDismiss`. */
+  id: string;
+  /** Its remote identity. */
+  path: string;
+  /** When the host kept it, in seconds since 1970 on that machine's clock. */
+  at: number;
+  /** It comes with a walkthrough. */
+  walk: boolean;
+}
+export interface MachineWaiting {
+  machine: string;
+  /** Newest first; empty when there are none, or none can be shown. */
+  entries: WaitingEntry[];
+}
 export interface RemoteListing {
   path: string;
   entries: Entry[];
@@ -229,4 +245,10 @@ export const api = {
   remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
   remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),
   remoteClose: (id: string) => invoke<void>("remote_close", { id }),
+  /** Every connected machine's list of documents waiting. */
+  remoteWaiting: () => invoke<MachineWaiting[]>("remote_waiting"),
+  /** Takes a document off the list and queues it as the agent's request; the queue opens it. Its identity. */
+  remoteTake: (machine: string, entry: string) => invoke<string>("remote_take", { machine, entry }),
+  /** How many of these were still waiting. */
+  remoteDismiss: (machine: string, entries: string[]) => invoke<number>("remote_dismiss", { machine, entries }),
 };
