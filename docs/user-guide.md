@@ -126,7 +126,7 @@ More: [Document safety, recovery, and boundaries](safety.md).
 
 The Sidelit host lets Sidelit on your Mac read Markdown that lives on another machine, such as a Linux server where an agent writes its reports. It is one small program, `sidelit-host`, that runs on that machine and serves the Markdown in one folder, your home folder unless you choose another. Sidelit on your Mac starts it when it connects; you do not start it yourself.
 
-In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files are served: no HTML, MDX, or images.
+In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files open: no HTML or MDX. Images a document names (PNG, JPEG, GIF, WebP, and SVG, up to 16 MiB) are drawn when they are in the document's own folder or below it, or in a folder you allowed; any other image, and every image from a host too old to serve them, shows a line of text saying where it is. An image is read again when its document is, not when only the image changes.
 
 ### Install the host
 
