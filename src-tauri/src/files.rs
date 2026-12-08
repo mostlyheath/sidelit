@@ -28,6 +28,10 @@ pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = options
         .open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    read_file(&file, limit)
+}
+
+pub fn read_file(file: &fs::File, limit: u64) -> Result<Vec<u8>> {
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > limit {
         return Err(format!(
@@ -57,7 +61,10 @@ pub fn text_snapshot(text: &str) -> Snapshot {
 }
 
 pub fn snapshot(path: &Path) -> Result<Snapshot> {
-    let bytes = read_bytes(path, MAX_BYTES)?;
+    snapshot_of(read_bytes(path, MAX_BYTES)?)
+}
+
+pub fn snapshot_of(bytes: Vec<u8>) -> Result<Snapshot> {
     let hash = hash(&bytes);
     let text = String::from_utf8(bytes).map_err(|_| "Only UTF-8 documents are supported")?;
     Ok(Snapshot { text, hash })
