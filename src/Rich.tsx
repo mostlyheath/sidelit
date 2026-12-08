@@ -24,7 +24,7 @@ import { editAddsUnsafeLink } from "./links";
 import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
-import { keepGithubSyntax } from "./github-draw";
+import { drawGithub, keepGithubSyntax } from "./github-draw";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -334,6 +334,12 @@ export default function Rich({
                   items.push(Decoration.inline(from, to, { class: 'math-source' }));
                   items.push(Decoration.widget(at, () => mathWidget(source, display), { key: `math:${display}:${source}`, side: -1, ignoreSelection: true }));
                 };
+                // Alerts and footnotes are drawn over the text while reading, as math is (github-draw.ts).
+                if (!editing) {
+                  const github = drawGithub(state.doc);
+                  items.push(...github.items);
+                  hidden.push(...github.hidden);
+                }
                 state.doc.descendants((node, pos, parent) => {
                   if (node.type.name === 'code_block') {
                     items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing), style: `--code-columns: ${columnsOf(node)}` }));
@@ -593,12 +599,28 @@ export default function Rich({
     });
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); clear?.(); };
   }, [ready, search?.query, search?.index, search?.nonce]);
+  // A footnote reference leads to its note, and a note's way back to the first reference to it. Both are drawn only while
+  // reading (github-draw.ts), from numbers the page set, not from document text.
+  const followNote = (target: Element) => {
+    const reference = target.closest?.<HTMLElement>("[data-sidelit-note-ref]"), back = target.closest?.<HTMLElement>("[data-sidelit-note-back]");
+    const page = root.current;
+    if (!page || (!reference && !back)) return false;
+    const to = reference
+      ? page.querySelector<HTMLElement>(`[data-sidelit-note-back="${Number(reference.dataset.sidelitNoteRef)}"]`)
+      : page.querySelector<HTMLElement>(`[data-sidelit-note-ref="${Number(back!.dataset.sidelitNoteBack)}"]`);
+    to?.scrollIntoView({ block: "center" });
+    to?.focus({ preventScroll: true });
+    return true;
+  };
   return (
     <div
       className={'rich-editor' + (!editable ? ' reading' : '')}
       ref={root}
       onMouseUp={captureText}
       onKeyUp={event => { if (event.shiftKey && event.key.startsWith('Arrow')) captureText(); }}
+      onKeyDownCapture={event => {
+        if ((event.key === "Enter" || event.key === " ") && !inspection.current && followNote(event.target as Element)) { event.preventDefault(); event.stopPropagation(); }
+      }}
       onPointerDownCapture={event => { if (inspection.current) event.preventDefault(); }}
       onMouseMove={(event) => {
         const target = (event.target as Element).closest?.(".ProseMirror > *, .ProseMirror > * *");
@@ -622,6 +644,7 @@ export default function Rich({
           }
           return;
         }
+        if (followNote(event.target as Element)) { event.preventDefault(); event.stopPropagation(); return; }
         const link = (event.target as Element).closest("a");
         if (!link) return;
         event.preventDefault();
