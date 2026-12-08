@@ -590,13 +590,20 @@ impl Inner {
             return Err(GONE.into());
         }
         self.listed(machine)?;
-        let request = self.link(machine)?.take(entry).map_err(|e| {
+        let link = self.link(machine)?;
+        let host = link.host();
+        let request = link.take(entry).map_err(|e| {
             if e == link::refusal(Some("not_found")) {
                 GONE.into()
             } else {
                 e
             }
         })?;
+        // The answer came from the host the label reached when it was asked; grant nothing if the
+        // label has since reached another.
+        if link.host() != host {
+            return Err("That machine changed while Sidelit was opening it.".into());
+        }
         let id = identity(machine, &request.path);
         if !self.open_request(machine, request) {
             return Err("Sidelit could not open it. It is no longer on the list.".into());

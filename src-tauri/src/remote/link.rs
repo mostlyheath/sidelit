@@ -251,6 +251,8 @@ pub struct Link {
     shared: Mutex<Shared>,
     /// Held while the list of documents waiting is asked for and told, so lists arrive in order.
     listing: Mutex<()>,
+    /// A refresh is asked for and has not started: later events need no thread of their own.
+    refresh_asked: std::sync::atomic::AtomicBool,
     wake: Condvar,
     reach: Arc<dyn Reach>,
     events: Arc<dyn Events>,
@@ -262,6 +264,7 @@ impl Link {
             machine: machine.to_string(),
             shared: Mutex::default(),
             listing: Mutex::default(),
+            refresh_asked: Default::default(),
             wake: Condvar::new(),
             reach,
             events,
@@ -608,8 +611,16 @@ impl Link {
                     }
                     Some("waitingChanged") => {
                         // Asked on a thread of its own: this one must read the answer.
+                        // At most one thread waits to ask, however fast the events come.
                         if let Some(link) = link.upgrade() {
-                            thread::spawn(move || link.refresh_waiting());
+                            if !link.refresh_asked.swap(true, Ordering::SeqCst) {
+                                thread::spawn(move || {
+                                    let _order = link.listing.lock().unwrap();
+                                    link.refresh_asked.store(false, Ordering::SeqCst);
+                                    drop(_order);
+                                    link.refresh_waiting();
+                                });
+                            }
                         }
                     }
                     Some("openRequest") => {

@@ -673,3 +673,71 @@ fn a_host_without_the_list_means_no_list() {
     assert!(window.queued.lock().unwrap().is_empty());
     remote.shutdown();
 }
+
+#[test]
+fn a_flood_of_changes_asks_for_the_list_a_few_times_not_once_each() {
+    use std::io::{BufRead, Write};
+    use std::sync::atomic::AtomicUsize;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let counting = Arc::clone(&asked);
+    thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let writer = Arc::new(Mutex::new(stream.try_clone().unwrap()));
+        for line in std::io::BufReader::new(stream).lines() {
+            let Ok(line) = line else { break };
+            let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            let id = message["id"].clone();
+            let answer = match message["op"].as_str() {
+                Some("hello") => json!({"v": 1, "id": id, "version": "0.11.1", "protocols": [1],
+                    "root": "/home/me", "machine": "arthur", "maxBytes": 16777216}),
+                Some("waiting") => {
+                    let n = counting.fetch_add(1, Ordering::SeqCst);
+                    if n == 1 {
+                        // The second ask: a burst of changes arrives while it is answered slowly.
+                        let mut out = writer.lock().unwrap();
+                        for _ in 0..500 {
+                            writeln!(out, "{}", json!({"v": 1, "op": "waitingChanged"})).unwrap();
+                        }
+                        thread::sleep(Duration::from_millis(200));
+                    }
+                    json!({"v": 1, "id": id, "entries": [{"id": format!("e{n}"),
+                        "path": "/home/me/a.md", "at": 1, "stopCount": 0}]})
+                }
+                Some("ping") => json!({"v": 1, "id": id, "pong": true}),
+                Some(_) => json!({"v": 1, "id": id, "error": {"code": "unknown_op"}}),
+                None => continue,
+            };
+            if writeln!(writer.lock().unwrap(), "{answer}").is_err() {
+                break;
+            }
+            if message["op"] == "waiting" && message["id"] == json!(2) {
+                // After the first list, one change starts the burst.
+                writeln!(
+                    writer.lock().unwrap(),
+                    "{}",
+                    json!({"v": 1, "op": "waitingChanged"})
+                )
+                .unwrap();
+            }
+        }
+    });
+    let direct = Arc::new(Direct::default());
+    direct.set(port, "token");
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    window.waiting_reaches("arthur", |l| {
+        l.first().is_some_and(|e| e.id != "e0" && e.id != "e1")
+    });
+    thread::sleep(Duration::from_millis(500));
+    let asks = asked.load(Ordering::SeqCst);
+    assert!(
+        (3..=5).contains(&asks),
+        "asked {asks} times for 501 changes"
+    );
+    remote.shutdown();
+}
