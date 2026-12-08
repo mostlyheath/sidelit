@@ -1,9 +1,5 @@
 use crate::files::Result;
-use quick_xml::{
-    events::Event,
-    name::{Namespace, ResolveResult},
-    reader::NsReader,
-};
+use quick_xml::{events::Event, reader::Reader};
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const NOT_SVG: &str = "Not an SVG image";
@@ -16,32 +12,40 @@ const NOT_SVG: &str = "Not an SVG image";
 /// to fit its container does; an image has no container to fit, and would otherwise draw at 300 by 150 or less.
 pub fn check(bytes: &[u8]) -> Result<Option<(f64, f64)>> {
     let text = std::str::from_utf8(bytes).map_err(|_| NOT_SVG)?;
-    let mut reader = NsReader::from_str(text.strip_prefix('\u{feff}').unwrap_or(text));
+    let mut reader = Reader::from_str(text.strip_prefix('\u{feff}').unwrap_or(text));
     reader.config_mut().enable_all_checks(true);
     let mut depth = 0usize;
     let mut root = false;
     let mut sized = false;
     let mut view_box = None;
     loop {
-        let (namespace, event) = reader.read_resolved_event().map_err(|_| NOT_SVG)?;
+        let event = reader.read_event().map_err(|_| NOT_SVG)?;
         match event {
             // A DTD can define entities, and an external one names a file or URL; an SVG needs neither.
             Event::DocType(_) => return Err(NOT_SVG.into()),
             Event::Start(ref element) | Event::Empty(ref element) => {
                 if depth == 0 {
-                    let svg = matches!(namespace, ResolveResult::Bound(Namespace(n)) if n == SVG_NAMESPACE)
-                        && element.local_name().as_ref() == "svg";
-                    if root || !svg {
+                    if root || element.local_name().as_ref() != "svg" {
                         return Err(NOT_SVG.into());
                     }
                     root = true;
                 }
+                // The root is the first element, so the only namespace bindings in scope are its own. Only the root's
+                // namespace is resolved: resolving every element's scans each binding in scope, for each element.
+                let binding = match element.name().prefix() {
+                    Some(prefix) => format!("xmlns:{}", prefix.as_ref()),
+                    None => "xmlns".into(),
+                };
+                let mut svg_namespace = depth > 0;
                 for attribute in element.attributes().with_checks(true) {
                     let attribute = attribute.map_err(|_| NOT_SVG)?;
                     let value = attribute
                         .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                         .map_err(|_| NOT_SVG)?;
                     if depth == 0 {
+                        if attribute.key.as_ref() == binding {
+                            svg_namespace = value == SVG_NAMESPACE;
+                        }
                         match attribute.key.as_ref() {
                             "width" | "height"
                                 if !value.trim().is_empty() && !value.contains('%') =>
@@ -52,6 +56,9 @@ pub fn check(bytes: &[u8]) -> Result<Option<(f64, f64)>> {
                             _ => {}
                         }
                     }
+                }
+                if !svg_namespace {
+                    return Err(NOT_SVG.into());
                 }
                 if matches!(event, Event::Start(_)) {
                     depth += 1;
@@ -106,6 +113,30 @@ fn view_box_size(value: &str) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::check;
+
+    // Resolving each element's prefix scanned every binding in scope: 29 seconds for this file in a debug build.
+    #[test]
+    fn many_namespace_bindings_are_read_in_linear_time() {
+        let open = |count: usize| {
+            let mut svg = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg""#);
+            for i in 0..count {
+                svg.push_str(&format!(r#" xmlns:p{i}="urn:{i}""#));
+            }
+            svg + ">"
+        };
+        assert!(check(format!("{}</svg>", open(20_000)).as_bytes()).is_ok());
+        let mut svg = open(120);
+        svg.push_str(&"<p0:g/>".repeat((crate::files::MAX_BYTES as usize - svg.len() - 6) / 7));
+        svg.push_str("</svg>");
+        assert!(svg.len() as u64 <= crate::files::MAX_BYTES);
+        let start = std::time::Instant::now();
+        assert!(check(svg.as_bytes()).is_ok());
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 
     #[test]
     fn a_view_box_sizes_only_an_svg_without_a_size_of_its_own() {
