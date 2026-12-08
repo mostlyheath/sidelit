@@ -18,7 +18,7 @@ import { claimJump, claimReveal, type Jump } from "./jump";
 import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MATH_SOURCE } from "./math";
 import { findInDocument } from "./find";
 import { codeColumns } from "./block-width";
-import { addsUnsafeLink } from "./links";
+import { editAddsUnsafeLink } from "./links";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -218,7 +218,7 @@ export default function Rich({
               // Read changes nothing. A code block's own keymap (Backspace at its start, Mod-Enter) dispatches
               // even in a read-only page; only Crepe's automatic paragraph, which never reaches the draft, passes.
               if (!canEdit.current && !trailingParagraph(tr.before, tr.doc)) return false;
-              return !addsUnsafeLink(tr.before, tr.doc);
+              return !editAddsUnsafeLink(tr.before, tr.doc);
             },
             view: (initial) => {
               // Returning to the loaded document must restore its original Markdown bytes.
