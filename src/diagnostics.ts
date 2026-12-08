@@ -61,6 +61,8 @@ export function diagnosticsText(native: NativeDiagnostics | null, app: AppFacts,
   if (app.recovery !== undefined) lines.push(`Recovery: ${yes(app.recovery, "on", "off")}`);
   if (native) {
     lines.push(`${integration("Pi extension", native.pi)}; ${integration("agent skill", native.skill)}; Rex: ${yes(native.rex, "found", "not found")}`);
+    const folder = native.agentFolder;
+    if (folder) lines.push(`Pi agent folder: ${folder.from}${folder.rememberedMissing ? " (the remembered folder is gone)" : ""}`);
     if (native.log) {
       lines.push(`Log: ${native.log.path}`);
       lines.push(native.log.entries.length ? "Last log entries:" : "Last log entries: none");

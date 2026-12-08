@@ -41,10 +41,17 @@ export interface WaitingFooter {
   onDismiss: () => void;
 }
 
+/** Something setup installed is from an older Sidelit: Update opens Set Up Agents, which installs only when asked. */
+export interface SetupFooter {
+  words: string;
+  onUpdate: () => void;
+  onDismiss: () => void;
+}
+
 export const CHECKING_UPDATES = "Checking for updates…";
 
 export default function StatusFooter({
-  status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, remote, waiting, onInstall, onDismissUpdate,
+  status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, remote, waiting, setup, onInstall, onDismissUpdate,
 }: {
   status: ReturnType<typeof statusBar>;
   doc: Document | undefined;
@@ -57,6 +64,7 @@ export default function StatusFooter({
   mark: DocumentKind | undefined;
   remote?: RemoteFooter;
   waiting?: WaitingFooter;
+  setup?: SetupFooter;
   onInstall: (version: string) => void;
   onDismissUpdate: () => void;
 }) {
@@ -76,6 +84,11 @@ export default function StatusFooter({
             <span className="status-text" title={`${waiting.words}.`}>{waiting.words}.</span>
             <button onClick={waiting.onShow}>Show</button>
             <button aria-label="Dismiss the documents waiting notice" onClick={waiting.onDismiss}>Dismiss</button>
+          </span>}
+          {setup && <span className="status-notice" role="status">
+            <span className="status-text" title={setup.words}>{setup.words}</span>
+            <button onClick={setup.onUpdate}>Update…</button>
+            <button aria-label="Dismiss the agent setup notice" onClick={setup.onDismiss}>Dismiss</button>
           </span>}
           {notes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
         </span>

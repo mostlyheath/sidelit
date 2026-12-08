@@ -529,6 +529,39 @@ export const VIEWS: View[] = [
     go: async (page) => { await expect(waitingNotice(page)).toContainText("3 documents from arthur are waiting."); },
   },
   {
+    name: "Install Command Line Tool",
+    go: async (page, mock) => {
+      await menu(mock, "command-line");
+      await expect(page.getByRole("dialog", { name: "Install Command Line Tool" }).getByRole("button", { name: "Install", exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "Install Command Line Tool, another Sidelit there",
+    config: { setup: { commandLine: { state: "otherApp", existing: "/Users/me/Downloads/Sidelit.app/Contents/MacOS/sidelit" } } },
+    go: async (page, mock) => {
+      await menu(mock, "command-line");
+      await expect(page.getByRole("dialog", { name: "Install Command Line Tool" }).getByRole("button", { name: "Replace" })).toBeVisible();
+    },
+  },
+  {
+    name: "Set Up Agents",
+    config: { setup: { claude: true, places: { pi: "missing", skill: "older", claude: "yours" } } },
+    go: async (page, mock) => {
+      await menu(mock, "agents");
+      await expect(page.getByRole("dialog", { name: "Set Up Agents" }).getByRole("button", { name: "Install and Update" })).toBeVisible();
+    },
+  },
+  {
+    name: "Set Up Agents, installed",
+    config: { setup: { places: { pi: "missing", skill: "older" } } },
+    go: async (page, mock) => {
+      await menu(mock, "agents");
+      const dialog = page.getByRole("dialog", { name: "Set Up Agents" });
+      await dialog.getByRole("button", { name: "Install and Update" }).click();
+      await expect(dialog.getByText("In your Pi session, run /reload")).toBeVisible();
+    },
+  },
+  {
     name: "Open on Another Machine, documents waiting",
     config: HANDED,
     go: async (page) => {
