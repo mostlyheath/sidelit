@@ -193,15 +193,25 @@ struct App {
     out: Outbox,
 }
 
-// openRequests that went unanswered and were kept, so a late `queued` can take them off the list.
+// openRequests that went unanswered, so a late `queued` can take the entry kept for one off the list.
 const MAX_LATE: usize = 64;
+
+/// An openRequest the host stopped waiting for: the app it went to, the entry kept for it once
+/// there is one, and whether the app has since queued it.
+struct Late {
+    id: String,
+    conn: u64,
+    entry: Option<String>,
+    queued: bool,
+}
 
 #[derive(Default)]
 pub struct Hub {
     apps: Mutex<Vec<App>>,
     pending: Mutex<HashMap<String, (u64, Sender<Value>)>>,
-    /// Request id, the app it went to, and the id of the entry kept for it.
-    late: Mutex<VecDeque<(String, u64, String)>>,
+    /// Locked after `pending` when both are held, so an answer finds its request in one or the
+    /// other, never in neither.
+    late: Mutex<VecDeque<Late>>,
     sequence: AtomicU64,
 }
 
@@ -255,22 +265,52 @@ impl Hub {
             let _ = waiter.send(message);
             return None;
         }
-        drop(pending);
         let mut late = self.late.lock().unwrap();
+        drop(pending);
         let at = late
             .iter()
-            .position(|(request, owner, _)| request == id && *owner == conn)?;
-        let (_, _, entry) = late.remove(at)?;
-        (message.get("queued") == Some(&json!(true))).then_some(entry)
+            .position(|l| l.id == id && l.conn == conn && !l.queued)?;
+        if message.get("queued") != Some(&json!(true)) {
+            late.remove(at);
+            return None;
+        }
+        match late[at].entry.clone() {
+            Some(entry) => {
+                late.remove(at);
+                Some(entry)
+            }
+            // Not kept yet: `kept_late` takes it off as soon as it is.
+            None => {
+                late[at].queued = true;
+                None
+            }
+        }
     }
 
-    /// Remembers that a request the app did not answer was kept as `entry`.
-    pub fn kept_late(&self, sent: Sent, entry: &str) {
+    /// Records the entry kept for a request the app did not answer. True when the app queued it
+    /// meanwhile, so the entry should come off the list again.
+    pub fn kept_late(&self, sent: &Sent, entry: &str) -> bool {
         let mut late = self.late.lock().unwrap();
-        if late.len() >= MAX_LATE {
-            late.pop_front();
+        let Some(at) = late
+            .iter()
+            .position(|l| l.id == sent.id && l.conn == sent.conn)
+        else {
+            return false;
+        };
+        if late[at].queued {
+            late.remove(at);
+            return true;
         }
-        late.push_back((sent.id, sent.conn, entry.to_string()));
+        late[at].entry = Some(entry.to_string());
+        false
+    }
+
+    /// Forgets a request whose entry could not be kept.
+    pub fn not_kept(&self, sent: &Sent) {
+        self.late
+            .lock()
+            .unwrap()
+            .retain(|l| !(l.id == sent.id && l.conn == sent.conn));
     }
 
     /// Sends an event to every app that has said hello.
@@ -308,10 +348,35 @@ impl Hub {
             match receive.recv_timeout(ACK_WAIT) {
                 Ok(answer) if answer.get("queued") == Some(&json!(true)) => Delivery::Queued,
                 Ok(_) => Delivery::Refused,
-                Err(RecvTimeoutError::Timeout) => Delivery::NoAnswer(Sent {
-                    id: id.clone(),
-                    conn,
-                }),
+                Err(RecvTimeoutError::Timeout) => {
+                    let mut pending = self.pending.lock().unwrap();
+                    if pending.remove(&id).is_some() {
+                        // From here a late answer finds it in `late` instead.
+                        let mut late = self.late.lock().unwrap();
+                        if late.len() >= MAX_LATE {
+                            late.pop_front();
+                        }
+                        late.push_back(Late {
+                            id: id.clone(),
+                            conn,
+                            entry: None,
+                            queued: false,
+                        });
+                        Delivery::NoAnswer(Sent {
+                            id: id.clone(),
+                            conn,
+                        })
+                    } else {
+                        // Answered as the wait ran out.
+                        match receive.try_recv() {
+                            Ok(answer) if answer.get("queued") == Some(&json!(true)) => {
+                                Delivery::Queued
+                            }
+                            Ok(_) => Delivery::Refused,
+                            Err(_) => Delivery::NotConnected,
+                        }
+                    }
+                }
                 Err(RecvTimeoutError::Disconnected) => Delivery::NotConnected,
             }
         };
@@ -657,6 +722,46 @@ mod tests {
         hub.leave(1);
         assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
         drop(first);
+    }
+
+    #[test]
+    fn a_late_queued_answer_is_never_lost_between_waiting_and_keeping() {
+        let hub = Hub::default();
+        let out = Outbox::default();
+        hub.join(1, out.clone());
+        let unanswered = |hub: &Hub| {
+            let Delivery::NoAnswer(sent) = hub.open_request(Map::new()) else {
+                panic!("expected no answer");
+            };
+            out.0 .0.lock().unwrap().lines.clear();
+            sent
+        };
+        // Queued after the wait ran out but before the entry was kept.
+        let sent = unanswered(&hub);
+        let id = json!(sent.id.clone());
+        assert_eq!(hub.answer(1, &id, json!({"queued": true})), None);
+        assert!(hub.kept_late(&sent, "e1"), "kept, then taken off again");
+        // Queued after the entry was kept.
+        let sent = unanswered(&hub);
+        assert!(!hub.kept_late(&sent, "e2"));
+        let id = json!(sent.id.clone());
+        assert_eq!(
+            hub.answer(2, &id, json!({"queued": true})),
+            None,
+            "another app"
+        );
+        assert_eq!(
+            hub.answer(1, &id, json!({"queued": true})),
+            Some("e2".into())
+        );
+        assert_eq!(hub.answer(1, &id, json!({"queued": true})), None, "once");
+        // Refused late: the entry stays.
+        let sent = unanswered(&hub);
+        assert!(!hub.kept_late(&sent, "e3"));
+        assert_eq!(
+            hub.answer(1, &json!(sent.id), json!({"queued": false})),
+            None
+        );
     }
 
     #[test]

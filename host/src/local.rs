@@ -220,18 +220,25 @@ fn request(host: &Host, stream: &UnixStream) -> Value {
         Delivery::NoAnswer(sent) => ("no_answer", Some(sent)),
     };
     let stops: Vec<Stop> = serde_json::from_value(stops).unwrap_or_default();
-    match host
-        .waiting
-        .keep(&path.to_string_lossy(), source, stops, append)
-    {
+    let path = path.to_string_lossy();
+    match host.waiting.keep(&path, source, stops, append) {
         Ok(entry) => {
-            if let Some(sent) = sent {
-                host.hub.kept_late(sent, &entry);
+            // An app that queued it while it was being kept has it open: not waiting after all.
+            if sent
+                .as_ref()
+                .is_some_and(|sent| host.hub.kept_late(sent, &entry))
+            {
+                let _ = host.waiting.take(host.root.path(), &entry);
             }
             host.hub.broadcast(&waiting_changed());
             json!({"v": VERSION, "kept": true, "because": code})
         }
-        Err(_) => failed(code),
+        Err(_) => {
+            if let Some(sent) = &sent {
+                host.hub.not_kept(sent);
+            }
+            failed(code)
+        }
     }
 }
 

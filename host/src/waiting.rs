@@ -235,10 +235,20 @@ impl Store {
                 let opened = fs::OpenOptions::new()
                     .read(true)
                     .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                    .open(&path)
-                    .and_then(|f| f.take(MAX_READ + 1).read_to_end(&mut bytes));
-                match opened {
-                    Ok(_) => parse(&bytes),
+                    .open(&path);
+                let Ok(file) = opened else {
+                    return Err(Problem::Unavailable);
+                };
+                // Only a file this user wrote and no one else can write is believed: its entries
+                // become grants in the app when the person opens them.
+                match file.metadata() {
+                    Ok(meta) if meta.uid() != uid() || meta.mode() & 0o002 != 0 => {
+                        Found::Unreadable
+                    }
+                    Ok(_) => match file.take(MAX_READ + 1).read_to_end(&mut bytes) {
+                        Ok(_) => parse(&bytes),
+                        Err(_) => return Err(Problem::Unavailable),
+                    },
                     Err(_) => return Err(Problem::Unavailable),
                 }
             }
@@ -269,6 +279,15 @@ impl Store {
 
     fn write(dir: &Path, entries: &[Entry]) -> Result<(), Problem> {
         let fail = |_| Problem::Unavailable;
+        // A host killed between writing and renaming leaves its temporary copy. Under the lock no
+        // other write is under way, so any found now is such a leftover.
+        if let Ok(names) = fs::read_dir(dir) {
+            for name in names.flatten() {
+                if name.file_name().to_string_lossy().starts_with(".waiting-") {
+                    let _ = fs::remove_file(name.path());
+                }
+            }
+        }
         let mut temp = tempfile::Builder::new()
             .prefix(".waiting-")
             .permissions(fs::Permissions::from_mode(0o600))
@@ -560,6 +579,18 @@ mod tests {
             ["d1", "a1"]
         );
         assert!(listed[1].source);
+    }
+
+    #[test]
+    fn a_file_others_could_write_is_set_aside_and_leftovers_go() {
+        let (_base, store, dir) = store();
+        store.keep("/r/a.md", false, vec![], false).unwrap();
+        fs::set_permissions(dir.join(FILE), fs::Permissions::from_mode(0o666)).unwrap();
+        fs::write(dir.join(".waiting-leftover"), "old copy").unwrap();
+        assert_eq!(store.list(Path::new("/r")).unwrap(), vec![], "not believed");
+        store.keep("/r/b.md", false, vec![], false).unwrap();
+        assert!(!dir.join(".waiting-leftover").exists());
+        assert_eq!(store.list(Path::new("/r")).unwrap().len(), 1);
     }
 
     #[test]
