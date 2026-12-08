@@ -153,7 +153,7 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.4
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.5
 ```
 
 To remove the host, delete its folder and the two links:
