@@ -28,9 +28,12 @@ test.describe("hostile SVG images", () => {
     page.on("popup", (popup) => popups.push(popup.url()));
     page.on("request", (request) => { if (!request.url().startsWith(baseURL!) && !request.url().startsWith("data:")) away.push(request.url()); });
     await page.route("**/*attacker.invalid*/**", (route) => { away.push(route.request().url()); return route.abort(); });
+    // The fixture drew the page before these were watching; draw it again from the start under them.
+    await page.reload();
     const url = page.url();
     const page_ = editor(page);
     await expect(page_.getByText("The end.")).toBeVisible();
+    await mock.waitForCall("image_data", NAMES.length + 1);
 
     for (const mode of ["Read", "Edit"] as const) {
       await modeButton(page, mode).click();

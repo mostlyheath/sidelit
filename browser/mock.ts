@@ -26,7 +26,7 @@ export interface MockConfig {
   storage?: Record<string, string>;
   /** What `image_data` returns for an image on the fake disk, as a data: URL, by absolute path; others get one clear pixel.
    * An SVG's viewBox size, which service.rs sends when the file gives no size of its own, can be given alongside. */
-  images?: Record<string, string | { url: string; size: [number, number] }>;
+  images?: Record<string, string | { url: string; size: [number, number] | null }>;
   /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
   hold?: string[];
   /** Machines Rex lists and the files their Sidelit hosts serve. Defaults to `arthur` with one document. */
