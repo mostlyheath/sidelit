@@ -49,6 +49,9 @@ const BARE = `${ROOT}/bare.md`;
 // transform it, which on a loaded host takes longer than the default ten seconds.
 const LAZY = { timeout: 30_000 };
 const LINKS = `${ROOT}/links.md`;
+const LARGE = `${ROOT}/large.md`;
+// Just over the size limit for Edit, in few long paragraphs, so it draws quickly.
+const LARGE_TEXT = "# Large\n\n" + Array.from({ length: 260 }, (_, i) => `Paragraph ${i}. ${"A sentence of plain words. ".repeat(38)}\n\n`).join("");
 
 const LANDING_TEXT = `<!doctype html><html><head><style>body{font:16px sans-serif;margin:48px;max-width:640px}</style></head>
 <body><h1>Ship calmer reviews</h1><p>A page an agent is drafting.</p><button id="cta">Get started</button></body></html>
@@ -156,6 +159,19 @@ export const VIEWS: View[] = [
   {
     name: "document in Source",
     go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan"); },
+  },
+  {
+    // Over 256 KiB: it opens in Source, Read draws it on request, and Edit is off with its reason.
+    name: "document over 256 KiB in Read",
+    config: { files: { ...BASE.files, [LARGE]: LARGE_TEXT } },
+    go: async (page, mock) => {
+      await mock.queue([{ path: LARGE, directory: false, source: false, stops: [], append: false }]);
+      await expect(tabButton(page, "large.md")).toBeVisible();
+      await expect(modeButton(page, "Source")).toHaveAttribute("aria-pressed", "true", LAZY);
+      await modeButton(page, "Read").click();
+      await expect(editor(page).getByRole("heading", { name: "Large" })).toBeVisible(LAZY);
+      await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");
+    },
   },
   {
     name: "sidebar Files",
