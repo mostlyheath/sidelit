@@ -80,6 +80,9 @@ import { themeRoles } from './themes';
 import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
 import MessageBar from "./MessageView";
 
+// Why a Markdown document's size keeps it out of Read or Edit; other formats have no size limit here.
+const sizeOff = (doc: Document, action: "read" | "edit") => doc.format === "markdown" ? sizeReason(doc.text.length, action) : undefined;
+
 const NO_HEADINGS: Heading[] = [];
 let sourceModule: typeof import("./Source") | undefined;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
@@ -365,8 +368,11 @@ export default function App() {
   };
   useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
   // Edit is off past the size limit. A paste or a reload from disk can take the page being edited past it; it then reads.
-  const editTooLarge = doc?.format === "markdown" && !!sizeReason(doc.text.length, "edit");
+  const editTooLarge = !!doc && !!sizeOff(doc, "edit");
   useEffect(() => { if (editing && editTooLarge) setEditing(false); }, [editing, editTooLarge]);
+  // Past the limit for Read, a page shown rendered goes to Source; only its mode changes.
+  const readTooLarge = !!doc && mode === "rendered" && !!sizeOff(doc, "read");
+  useEffect(() => { if (readTooLarge && doc) { documents.setMode(doc.path, "source"); } }, [readTooLarge]);
   // A new request starts without a choice; refreshing the list for the same request keeps the person's.
   useEffect(() => { targetChosen.current = false; setTargetId(''); setTargets([]); }, [feedback?.id]);
   useEffect(() => {
@@ -913,16 +919,17 @@ export default function App() {
   // Read, from the button or the key. The fidelity gate can keep the file in Source;
   // then nothing changed, and an open comparison stays.
   const showRead = () => {
-    if (!doc || whyOff("mode-read", facts)) return;
+    if (!doc || reason || sizeOff(doc, "read")) return;
     if (mode === "rendered") setEditing(false);
     else {
       documents.setMode(doc.path, "rendered", true);
-      if (!readApplies(documents.get(doc.path)?.mode)) return;
+      // A document over the size limit opened without the gate: say why it stays in Source.
+      if (!readApplies(documents.get(doc.path)?.mode)) { const why = documents.get(doc.path)?.reason; if (why) say(why); return; }
     }
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
   const showEdit = () => {
-    if (!doc || whyOff("mode-edit", facts)) return;
+    if (!doc || sizeOff(doc, "edit")) return;
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);

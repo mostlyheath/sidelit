@@ -33,7 +33,8 @@ function lineHeadings(text: string, found: Omit<Heading, "index" | "slug">[]) {
     if (found.length === MAX_HEADINGS) return;
     const open = /^ {0,3}(`{3,}|~{3,})/.exec(row);
     if (fence) { if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !row.slice(open[0].length).trim()) fence = ""; continue; }
-    if (open) { fence = open[1]; continue; }
+    // A backtick fence's info string has no backtick; such a line is not a fence.
+    if (open && !(open[1][0] === "`" && row.slice(open[0].length).includes("`"))) { fence = open[1]; continue; }
     const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*\r?$/.exec(row);
     if (heading) found.push({ level: heading[1].length, text: (heading[2] ?? "").trim(), line });
   }

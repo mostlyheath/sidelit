@@ -37,6 +37,11 @@ describe('headings', () => {
     expect(parse).not.toHaveBeenCalled();
     parse.mockRestore();
   });
+  it('does not take a backtick line with a backtick in its info string for a fence', () => {
+    const text = '```bad`info\n\n# Next heading\n';
+    expect(headings(text, 'lines').map(h => h.text)).toEqual(headings(text, 'markdown').map(h => h.text));
+    expect(headings(text, 'lines').map(h => h.text)).toEqual(['Next heading']);
+  });
   it('reads MDX headings beside JSX', () => {
     expect(headings('export const a = 1\n\n# Title\n\n<Box />\n\n## Next\n', 'mdx').map(h => h.text)).toEqual(['Title', 'Next']);
   });
