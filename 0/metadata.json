@@ -1,0 +1,68 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9BTS9RYSYEHFS815HYPNQXA",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-08T22:01:19.986464728Z",
+  "branch": "rex-found",
+  "checkpoints_count": 2,
+  "save_step_count": 3,
+  "files_touched": [
+    "AGENTS.md",
+    "COMPATIBILITY.md",
+    "browser/remote.spec.ts",
+    "docs/getting-started.md",
+    "docs/install-and-how-it-works.md",
+    "docs/requests.md",
+    "src-tauri/src/integrations.rs",
+    "src-tauri/src/main.rs",
+    "src-tauri/src/remote/rex.rs",
+    "src-tauri/src/remote/rex/tests.rs",
+    "src/RemoteDialog.tsx"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "4f73dbc0a1c4",
+  "checkpoint_transcript_start": 19196,
+  "transcript_lines_at_start": 19196,
+  "compact_transcript_start": 1346,
+  "token_usage": {
+    "input_tokens": 64,
+    "cache_creation_tokens": 52664,
+    "cache_read_tokens": 4956697,
+    "output_tokens": 28826,
+    "api_call_count": 30
+  },
+  "session_token_usage": {
+    "input_tokens": 2568,
+    "cache_creation_tokens": 3892895,
+    "cache_read_tokens": 266980992,
+    "output_tokens": 1053864,
+    "api_call_count": 1151,
+    "subagent_tokens": {
+      "input_tokens": 9058,
+      "cache_creation_tokens": 13577123,
+      "cache_read_tokens": 893631278,
+      "output_tokens": 3556468,
+      "api_call_count": 4467
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1472,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1480,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 120
+  }
+}
