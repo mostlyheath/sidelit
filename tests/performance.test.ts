@@ -37,8 +37,8 @@ describe('scaling', { retry: 2, timeout: 30_000 }, () => {
   it('the outline of a Markdown document', () => {
     expect(scaling((text) => headings(text(), 'markdown'))).toBeLessThan(SCALING);
   });
-  it('the outline of an HTML page, whose lines were once counted from the start for every heading', () => {
-    expect(scaling((page) => headings(page(), 'html'), htmlDocument(1000, 30), htmlDocument(4000, 30))).toBeLessThan(SCALING);
+  it('the outline of an HTML page, whose lines were once counted from the start for every heading (both under the 500-heading limit)', () => {
+    expect(scaling((page) => headings(page(), 'html'), htmlDocument(120, 250), htmlDocument(480, 250))).toBeLessThan(SCALING);
   });
   it('change detection after typing pauses, against a kept baseline', () => {
     const edited = new Map([small, large].map((text) => [text, fresh(oneLineEdit(text))]));
