@@ -293,6 +293,12 @@ pub fn setup(args: &[String]) -> i32 {
                         item["status"].as_str().unwrap_or(""),
                         item["path"].as_str().unwrap_or("")
                     );
+                    if let (Some(files), "installed") = (
+                        item["resource"].as_str(),
+                        item["status"].as_str().unwrap_or(""),
+                    ) {
+                        println!("  Its files are kept in {files}");
+                    }
                     if let Some(error) = item["error"].as_str() {
                         println!("  {error}");
                     }
