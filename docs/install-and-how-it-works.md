@@ -50,16 +50,23 @@ If `~/.local/bin` is not on your PATH, add `export PATH="$HOME/.local/bin:$PATH"
 sidelit setup --pi --skill
 ```
 
-This installs the Pi extension and the agent skill from the app itself, with no checkout. It links them into `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit`, where Pi and Codex look. A skill or extension of your own in either place is kept, and setup says so. Add `--dry-run` to see what it would do.
+This installs the Pi extension and the agent skill from the app itself, with no checkout. It links them into `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit`, where Pi and Codex look, and, when `~/.claude` exists, into `~/.claude/skills/sidelit` for Claude Code. A skill or extension of your own in any of those places is kept, and setup says so. Add `--dry-run` to see what it would do.
 
 Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`.
 
-Claude Code looks in a different folder, and setup on the Mac does not link the skill there yet. Link it yourself:
+**A Pi that keeps its files somewhere else.** Some tools start Pi with their own agent folder instead of `~/.pi/agent`. Pi loads extensions only from that folder, so name it:
 
 ```sh
-mkdir -p "$HOME/.claude/skills"
-ln -s "$HOME/.agents/skills/sidelit" "$HOME/.claude/skills/sidelit"
+sidelit setup --pi --skill --agent-dir "/path/to/that/.pi/agent"
 ```
+
+The extension then goes in that folder's `extensions/sidelit`. `--agent-dir` is Pi's own name for the option, and setting `PI_CODING_AGENT_DIR` does the same. The skill still goes in `~/.agents/skills/sidelit`, which Pi reads whatever its agent folder is. Check with `/skill:sidelit` in that Pi. If it is not found there, link it into the agent folder's `skills`:
+
+```sh
+ln -s "$HOME/.agents/skills/sidelit" "/path/to/that/.pi/agent/skills/sidelit"
+```
+
+Give `sidelit doctor` the same `--agent-dir`, and run the same setup line again after each Sidelit update.
 
 **Check:** `sidelit doctor --project .` in a project folder says what is installed and which Pi sessions it can reach.
 
@@ -244,7 +251,7 @@ On your Mac:
 | --- | --- |
 | The app | `/Applications/Sidelit.app` |
 | The command | A link you made, `~/.local/bin/sidelit` |
-| The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit` |
+| The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you named), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
 | Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
 | Recovery data, only if you turn it on | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
 | The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
@@ -272,7 +279,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 ## Update and remove
 
-**The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, run `sidelit setup --pi --skill` again, then `/reload` in Pi, so the extension and skill match the app.
+**The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, run `sidelit setup --pi --skill` again (with the same `--agent-dir`, if you used one), then `/reload` in Pi, so the extension and skill match the app.
 
 **The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `pkill -x sidelit-host`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
 
