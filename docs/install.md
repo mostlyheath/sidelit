@@ -2,7 +2,7 @@
 
 [Guide](user-guide.md) · [Overview](../README.md)
 
-How to install Sidelit, run it from a terminal, and add the agent skill.
+The details of installing Sidelit, running it from a terminal, and adding the agent skill. For every piece in order, the other machine included, start with [Install Sidelit, and how it works](install-and-how-it-works.md).
 
 ## Download and install
 

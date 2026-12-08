@@ -6,11 +6,22 @@ Sidelit is a desktop app for reading and editing the documents a terminal agent 
 
 ## Get it
 
-[Download Sidelit for macOS](https://github.com/mostlyheath/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications. To connect Pi, run `sidelit setup --pi --skill`. [Install](docs/install.md) has the first-launch note and the terminal command.
+[Download Sidelit for macOS](https://github.com/mostlyheath/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications.
+
+That is enough to read and edit documents. Each further step is optional:
+
+| To | Do this |
+| --- | --- |
+| Open documents from a terminal | Link the `sidelit` command onto your PATH |
+| Send requests to Pi, and teach agents the command | `sidelit setup --pi --skill` on your Mac |
+| Read documents on another machine | Run the one-line host install there, then **File → Open on Another Machine…** |
+
+**[Install Sidelit, and how it works](docs/install-and-how-it-works.md)** has every step with a way to check it, then what each piece does, what it keeps, and what it never does.
 
 ## Read more
 
-- [User guide](docs/user-guide.md)
+- [Install, and how it works](docs/install-and-how-it-works.md)
+- [User guide](docs/user-guide.md) · [Install details](docs/install.md)
 - [Menus and keys](docs/shortcuts.md) · [Limits](docs/limits.md) · [Safety](docs/safety.md)
 - [Development](docs/development.md) · [Verification](VERIFICATION.md) · [Release process](RELEASING.md) · [Roadmap](ROADMAP.md)
 - [Agent skill](skills/sidelit/SKILL.md) · [Pi extension](extensions/pi-sidelit/README.md)
