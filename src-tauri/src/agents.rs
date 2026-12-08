@@ -13,6 +13,10 @@ use crate::service::Service;
 use tauri::{command, State};
 
 const MAX_REGISTRY_BYTES: u64 = 64 * 1024;
+/// The Pi link's protocol, newest and oldest this app speaks. A registration or reply with no `protocol` is from the
+/// 0.12 extension, which speaks 1. The number changes only when an older side could misread a message.
+pub const PROTOCOL: u64 = 1;
+pub const OLDEST_PROTOCOL: u64 = 1;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +29,8 @@ pub struct AgentTarget {
     pub process: Option<String>,
     pub busy: bool,
     pub connected: bool,
+    /// The session's extension speaks no protocol this app can use: `older` or `newer` than this app.
+    pub protocol_problem: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -39,10 +45,44 @@ struct Registration {
     process: Option<String>,
     busy: Option<bool>,
     pid: u32,
+    /// The newest and oldest protocol the extension speaks; both absent from the 0.12 extension.
+    protocol: Option<u64>,
+    oldest_protocol: Option<u64>,
 }
 
+impl Registration {
+    fn protocol_problem(&self) -> Option<&'static str> {
+        protocol_problem(self.protocol, self.oldest_protocol)
+    }
+}
+
+/// Whether an extension that speaks `newest` back to `oldest` can be used: `older` when all it speaks is older than
+/// this app's oldest, `newer` when all it speaks is newer than this app's newest.
+fn protocol_problem(newest: Option<u64>, oldest: Option<u64>) -> Option<&'static str> {
+    let newest = newest.unwrap_or(1);
+    let oldest = oldest.unwrap_or(newest).min(newest);
+    if newest < OLDEST_PROTOCOL {
+        Some("older")
+    } else if oldest > PROTOCOL {
+        Some("newer")
+    } else {
+        None
+    }
+}
+
+/// What the window and doctor say when a session's extension speaks no protocol this app can use.
+pub(crate) fn protocol_words(problem: &str) -> &'static str {
+    if problem == "older" {
+        "The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi."
+    } else {
+        "The Pi extension in this session is newer than this Sidelit can use, so nothing was sent. Update Sidelit with Sidelit → Check for Updates…."
+    }
+}
+
+/// A note or request as the window builds it and notes keep it. Fields this version does not know are kept, so a note
+/// saved by a later 1.x is written back whole.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct FeedbackMessage {
     pub id: String,
     pub source: String,
@@ -53,20 +93,25 @@ pub struct FeedbackMessage {
     pub instruction: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct FeedbackBatch {
     pub id: String,
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_root: Option<String>,
     pub notes: Vec<FeedbackMessage>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
+/// A receipt as the extension gives it. Fields this version does not know are passed over.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct DeliveryAck {
     pub id: String,
     pub status: String,
@@ -166,6 +211,7 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
         .into_iter()
         .filter(|registration| compatible(project_root, &registration.project_root))
         .map(|registration| AgentTarget {
+            protocol_problem: registration.protocol_problem(),
             id: registration.id,
             label: registration.label.unwrap_or_else(|| "Pi".to_string()),
             project_root: registration.project_root,
@@ -302,6 +348,7 @@ fn rex_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
                         process: process_name,
                         busy: false,
                         connected: false,
+                        protocol_problem: None,
                     });
                 }
             }
@@ -484,8 +531,10 @@ pub(crate) fn bridge_health(target_id: &str) -> Result<Value, String> {
         stream
             .set_write_timeout(Some(Duration::from_millis(800)))
             .map_err(|e| e.to_string())?;
+        // The 0.12 extension answers a ping and passes over the `v` it does not know.
+        let ping = serde_json::json!({"v": PROTOCOL, "op": "ping", "id": "sidelit-doctor"});
         stream
-            .write_all(b"{\"op\":\"ping\",\"id\":\"sidelit-doctor\"}\n")
+            .write_all(format!("{ping}\n").as_bytes())
             .map_err(|e| e.to_string())?;
         let mut line = String::new();
         BufReader::new(stream.take(8193))
@@ -495,9 +544,15 @@ pub(crate) fn bridge_health(target_id: &str) -> Result<Value, String> {
         if line.len() > 8192
             || response["id"] != "sidelit-doctor"
             || response["status"] != "ready"
-            || response["protocol"] != 1
+            || !response["protocol"].is_u64()
         {
             return Err("Bridge needs an update or /reload in Pi".into());
+        }
+        if let Some(problem) = protocol_problem(
+            response["protocol"].as_u64(),
+            response["oldestProtocol"].as_u64(),
+        ) {
+            return Err(protocol_words(problem).into());
         }
         Ok(response)
     }
@@ -542,11 +597,15 @@ pub async fn focus_agent(target_id: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-fn delivery(target_id: String, message: Value, id: &str) -> Result<DeliveryAck, String> {
+fn delivery(target_id: String, mut message: Value, id: &str) -> Result<DeliveryAck, String> {
     let registration = registrations()
         .into_iter()
         .find(|registration| registration.id == target_id)
         .ok_or_else(|| "That Pi session is no longer connected".to_string())?;
+    // Checked again here, against the session as it is now, and refused before anything is sent.
+    if let Some(problem) = registration.protocol_problem() {
+        return Err(protocol_words(problem).into());
+    }
     if message.get("op").and_then(Value::as_str) != Some("status") {
         let project = if message.get("notes").is_some() {
             let batch: FeedbackBatch = serde_json::from_value(message.clone())
@@ -563,6 +622,7 @@ fn delivery(target_id: String, message: Value, id: &str) -> Result<DeliveryAck, 
             return Err("The selected Pi session belongs to a different project".into());
         }
     }
+    versioned(&mut message, registration.protocol);
     #[cfg(not(unix))]
     return Err("Pi delivery currently requires a Unix-like desktop".into());
     #[cfg(unix)]
@@ -589,6 +649,14 @@ fn delivery(target_id: String, message: Value, id: &str) -> Result<DeliveryAck, 
             .read_line(&mut response)
             .map_err(|e| format!("Pi did not acknowledge feedback: {e}"))?;
         parse_ack(&response, id)
+    }
+}
+
+/// An extension that names its protocol is told which one each message is in. The 0.12 extension names none and is
+/// sent exactly what 0.12 sent: it knows a resent request by its bytes, so a new field would make it a stranger.
+fn versioned(message: &mut Value, extension: Option<u64>) {
+    if let (Some(newest), Some(object)) = (extension, message.as_object_mut()) {
+        object.insert("v".into(), Value::from(newest.min(PROTOCOL)));
     }
 }
 
@@ -784,75 +852,207 @@ mod tests {
         .is_err());
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 sends to the Pi extension:
-    // `cargo test -- --ignored write_0_12`. A stand-in extension answers and records each line.
+    fn fixture(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12/wire")
+            .join(name);
+        fs::read_to_string(path).unwrap()
+    }
+
+    /// A stand-in extension in the real registry folder: its registration holds `fields`, and it answers each line
+    /// as the extension would, keeping what it was sent.
+    #[cfg(unix)]
+    struct StandIn {
+        id: String,
+        socket: PathBuf,
+        record: PathBuf,
+        lines: Option<std::thread::JoinHandle<Vec<String>>>,
+    }
+    #[cfg(unix)]
+    impl StandIn {
+        fn start(name: &str, fields: Value, answers: usize) -> StandIn {
+            use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+            let dir = registry_dir();
+            fs::create_dir_all(&dir).unwrap();
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+            let id = format!("{name}{}", std::process::id());
+            let socket = dir.join(format!("{id}.sock"));
+            let _ = fs::remove_file(&socket);
+            let listener = UnixListener::bind(&socket).unwrap();
+            fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+            let record = dir.join(format!("{id}.sock.json"));
+            let mut registration = serde_json::json!({"id":id,"socketPath":socket,"projectRoot":"/repo","label":"Pi · repo","process":"pi","pid":std::process::id(),"piSessionId":"session","busy":false});
+            for (key, value) in fields.as_object().unwrap() {
+                registration[key] = value.clone();
+            }
+            fs::write(&record, registration.to_string()).unwrap();
+            fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+            let lines = std::thread::spawn(move || {
+                let mut lines = Vec::new();
+                for stream in listener.incoming().take(answers) {
+                    let mut stream = stream.unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&stream).read_line(&mut line).unwrap();
+                    let value: Value = serde_json::from_str(&line).unwrap();
+                    let reply = if value["op"] == "ping" {
+                        serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"busy":false,"pid":1})
+                    } else {
+                        serde_json::json!({"id":value["id"],"status":"received","delivery":"queued"})
+                    };
+                    stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+                    lines.push(line);
+                }
+                lines
+            });
+            StandIn {
+                id,
+                socket,
+                record,
+                lines: Some(lines),
+            }
+        }
+        fn lines(mut self) -> Vec<String> {
+            self.lines.take().unwrap().join().unwrap()
+        }
+    }
+    #[cfg(unix)]
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.socket);
+            let _ = fs::remove_file(&self.record);
+        }
+    }
+
+    fn sample_note() -> FeedbackMessage {
+        serde_json::from_str(&fixture("app-note.json")).unwrap()
+    }
+
+    #[test]
+    fn what_0_12_sent_is_still_read_and_sent_unchanged() {
+        let note = sample_note();
+        validate_note(&note, false).unwrap();
+        let sent_by_0_12: Value = serde_json::from_str(&fixture("app-note.json")).unwrap();
+        assert_eq!(serde_json::to_value(&note).unwrap(), sent_by_0_12);
+        let batch: FeedbackBatch = serde_json::from_str(&fixture("app-batch.json")).unwrap();
+        validate_batch(&batch).unwrap();
+        // To an extension that names no protocol, nothing is added.
+        let mut sent = serde_json::to_value(&note).unwrap();
+        versioned(&mut sent, None);
+        assert_eq!(sent, sent_by_0_12);
+        versioned(&mut sent, Some(1));
+        assert_eq!(sent["v"], 1);
+        let mut newer = serde_json::to_value(&note).unwrap();
+        versioned(&mut newer, Some(3));
+        assert_eq!(newer["v"], PROTOCOL, "the newest both speak");
+    }
+
+    #[test]
+    fn what_the_0_12_extension_wrote_and_answered_is_read() {
+        let registration: Registration =
+            serde_json::from_str(&fixture("extension-registration.json")).unwrap();
+        assert_eq!(registration.protocol, None);
+        assert_eq!(registration.protocol_problem(), None);
+        for (name, id) in [
+            ("extension-note.json", "note-1"),
+            ("extension-batch.json", "batch-1"),
+            ("extension-status.json", "note-1"),
+        ] {
+            assert!(parse_ack(&fixture(name), id).is_ok(), "{name}");
+        }
+        assert!(parse_ack(&fixture("extension-error.json"), "note-1")
+            .unwrap_err()
+            .contains("different content"));
+        let ping: Value = serde_json::from_str(&fixture("extension-ping.json")).unwrap();
+        assert_eq!(protocol_problem(ping["protocol"].as_u64(), None), None);
+    }
+
+    #[test]
+    fn unknown_fields_are_passed_over_or_kept() {
+        let ack = parse_ack(
+            "{\"v\":1,\"id\":\"one\",\"status\":\"received\",\"delivery\":\"queued\",\"later\":[1]}\n",
+            "one",
+        )
+        .unwrap();
+        assert_eq!(ack.status, "received");
+        let mut value: Value = serde_json::from_str(&fixture("app-note.json")).unwrap();
+        value["later"] = serde_json::json!({"kept": true});
+        let note: FeedbackMessage = serde_json::from_value(value.clone()).unwrap();
+        validate_note(&note, false).unwrap();
+        assert_eq!(serde_json::to_value(&note).unwrap(), value);
+        let mut registration: Value =
+            serde_json::from_str(&fixture("extension-registration.json")).unwrap();
+        registration["later"] = Value::from("x");
+        registration["protocol"] = Value::from(1);
+        assert!(serde_json::from_value::<Registration>(registration).is_ok());
+    }
+
+    #[test]
+    fn an_extension_speaks_a_protocol_this_app_can_use_or_says_which_to_update() {
+        assert_eq!(protocol_problem(None, None), None);
+        assert_eq!(protocol_problem(Some(1), Some(1)), None);
+        assert_eq!(protocol_problem(Some(4), Some(1)), None);
+        assert_eq!(protocol_problem(Some(4), None), Some("newer"));
+        assert_eq!(protocol_problem(Some(2), Some(2)), Some("newer"));
+        assert_eq!(protocol_problem(Some(0), None), Some("older"));
+        assert!(protocol_words("older").contains("Set Up Agents"));
+        assert!(protocol_words("newer").contains("Update Sidelit"));
+    }
+
     #[cfg(unix)]
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/fixtures/compat/0.12/wire");
-        fs::create_dir_all(&fixtures).unwrap();
-        let dir = registry_dir();
-        fs::create_dir_all(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-        let id = format!("fixture{}", std::process::id());
-        let socket = dir.join(format!("{id}.sock"));
-        let _ = fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).unwrap();
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-        let record = dir.join(format!("{id}.sock.json"));
-        fs::write(&record, serde_json::json!({"id":id,"socketPath":socket,"projectRoot":"/repo","label":"Pi · repo","process":"pi","pid":std::process::id(),"piSessionId":"session","busy":false}).to_string()).unwrap();
-        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
-        let lines = std::thread::spawn(move || {
-            let mut lines = Vec::new();
-            for stream in listener.incoming().take(4) {
-                let mut stream = stream.unwrap();
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).unwrap();
-                let value: Value = serde_json::from_str(&line).unwrap();
-                let reply = if value["op"] == "ping" {
-                    serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"busy":false,"pid":1})
-                } else {
-                    serde_json::json!({"id":value["id"],"status":"received","delivery":"queued"})
-                };
-                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
-                lines.push(line);
-            }
-            lines
-        });
-        let note = serde_json::json!({"id":"note-1","source":"sidelit","projectRoot":"/repo","intent":"edit",
-            "document":{"path":"/repo/doc.md","format":"markdown","diskHash":"abc","revision":3,"capturedAt":"2026-12-01T10:00:00.000Z","unsaved":false},
-            "selection":{"type":"text","text":"Keep this","prefix":"We ","suffix":" short.","sourceLine":4,"truncated":false},
-            "instruction":"Make the requested edit.\n\nShorter."});
-        let note: FeedbackMessage = serde_json::from_value(note).unwrap();
-        let mut second = note.clone();
-        second.id = "note-2".into();
-        second.intent = Some("explain".into());
-        let batch = FeedbackBatch {
-            id: "batch-1".into(),
-            source: "sidelit".into(),
-            project_root: Some("/repo".into()),
-            notes: vec![note.clone(), second],
-        };
-        bridge_health(&id).unwrap();
-        delivery(id.clone(), serde_json::to_value(&note).unwrap(), "note-1").unwrap();
-        delivery(id.clone(), serde_json::to_value(&batch).unwrap(), "batch-1").unwrap();
+    fn a_session_whose_extension_cannot_be_used_is_sent_nothing() {
+        let stand_in = StandIn::start(
+            "newer",
+            serde_json::json!({"protocol":2,"oldestProtocol":2}),
+            0,
+        );
+        let target = registered_targets(Some("/repo"))
+            .into_iter()
+            .find(|t| t.id == stand_in.id)
+            .unwrap();
+        assert_eq!(target.protocol_problem, Some("newer"));
+        let error = delivery(
+            stand_in.id.clone(),
+            serde_json::to_value(sample_note()).unwrap(),
+            "note-1",
+        )
+        .unwrap_err();
+        assert_eq!(error, protocol_words("newer"));
+        assert!(stand_in.lines().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn each_extension_is_sent_its_own_dialect() {
+        let old = StandIn::start("old", serde_json::json!({}), 3);
+        bridge_health(&old.id).unwrap();
         delivery(
-            id.clone(),
+            old.id.clone(),
+            serde_json::to_value(sample_note()).unwrap(),
+            "note-1",
+        )
+        .unwrap();
+        delivery(
+            old.id.clone(),
             serde_json::json!({"op": "status", "id": "note-1"}),
             "note-1",
         )
         .unwrap();
-        let lines = lines.join().unwrap();
-        for (name, line) in ["app-ping", "app-note", "app-batch", "app-status"]
-            .iter()
-            .zip(lines)
-        {
-            fs::write(fixtures.join(format!("{name}.json")), line).unwrap();
-        }
-        let _ = fs::remove_file(&socket);
-        let _ = fs::remove_file(&record);
+        let lines = old.lines();
+        assert_eq!(lines[1], fixture("app-note.json"), "as 0.12 sent it");
+        assert_eq!(lines[2], fixture("app-status.json"));
+        let current = StandIn::start(
+            "current",
+            serde_json::json!({"protocol":1,"oldestProtocol":1}),
+            1,
+        );
+        delivery(
+            current.id.clone(),
+            serde_json::to_value(sample_note()).unwrap(),
+            "note-1",
+        )
+        .unwrap();
+        let sent: Value = serde_json::from_str(&current.lines()[0]).unwrap();
+        assert_eq!(sent["v"], 1);
     }
 }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnection } from 'node:net';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { validFeedback, promptFor } from '../extensions/pi-sidelit/protocol';
 
 let shutdown: (() => Promise<void>) | undefined;
@@ -170,5 +171,78 @@ describe.skipIf(!process.env.WRITE_COMPAT_FIXTURES)('0.12 extension fixture', ()
     mkdirSync('tests/fixtures/compat/0.12/pi-sidelit', { recursive: true });
     for (const file of ['index.ts', 'protocol.ts']) copyFileSync(`extensions/pi-sidelit/${file}`, `tests/fixtures/compat/0.12/pi-sidelit/${file}`);
     copyFileSync('extensions/preview-bridge/sidelit.js', 'tests/fixtures/compat/0.12/sidelit.js');
+  });
+});
+
+// What the 0.12 app sent and the 0.12 extension wrote and answered, made by their own code in the commit that added
+// tests/fixtures/compat; the 0.12 extension itself is kept there as it shipped.
+describe('versions on the Pi link', async () => {
+  // Loaded by name, as above, so the type check does not need Pi's own types.
+  const extensionModule = '../extensions/pi-sidelit/index.ts';
+  const { OLDEST_PROTOCOL, PROTOCOL, protocolOf } = await import(/* @vite-ignore */ extensionModule);
+  const wire = (name: string) => JSON.parse(readFileSync(`tests/fixtures/compat/0.12/wire/${name}.json`, 'utf8'));
+  const start = async (module: string) => {
+    const { default: extension, registryDirectory } = await import(/* @vite-ignore */ module);
+    const hooks = new Map<string, Function>(), entries: any[] = [], sent: any[] = [], session = randomUUID();
+    const ctx = { cwd: '/tmp', isIdle: () => true, hasPendingMessages: () => false, ui: { notify: (text: string) => { throw Error(text); } }, sessionManager: { getSessionId: () => session, getEntries: () => entries } };
+    extension({ on: (name: string, fn: Function) => hooks.set(name, fn), registerCommand: () => {}, sendUserMessage: (...args: any[]) => sent.push(args), appendEntry: (customType: string, data: unknown) => entries.push({ type: 'custom', customType, data }) });
+    await hooks.get('session_start')!({}, ctx);
+    shutdown = async () => { await hooks.get('session_shutdown')!(); };
+    const path = `${registryDirectory()}/${createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32)}.sock`;
+    const registration = JSON.parse(await readFile(path + '.json', 'utf8'));
+    // The fixtures name /repo; this session's project is the canonical /tmp.
+    const app = (name: string) => JSON.parse(JSON.stringify(wire(`app-${name}`)).replaceAll('"/repo', JSON.stringify(registration.projectRoot).slice(0, -1)));
+    return { path, registration, sent, app };
+  };
+  const keys = (value: object) => Object.keys(value).sort();
+
+  it('answers what the 0.12 app sends exactly as the 0.12 extension did', async () => {
+    const { path, registration, sent, app } = await start('../extensions/pi-sidelit/index.ts');
+    expect(registration).toMatchObject({ protocol: PROTOCOL, oldestProtocol: OLDEST_PROTOCOL });
+    // Every field the 0.12 extension wrote is still there, so a 0.12 app reads the registration as before.
+    expect(keys(registration)).toEqual(expect.arrayContaining(keys(wire('extension-registration'))));
+    const ping = await exchange(path, app('ping'));
+    expect(ping).toMatchObject({ id: 'sidelit-doctor', status: 'ready', protocol: 1 });
+    expect(ping.v).toBeUndefined();
+    // The 0.12 app read a receipt into a struct that refused fields it did not know.
+    for (const name of ['note', 'batch', 'status'] as const) {
+      const answer = await exchange(path, app(name));
+      expect(keys(answer), name).toEqual(keys(wire(`extension-${name}`)));
+    }
+    const error = await exchange(path, { ...app('note'), instruction: 'Different' });
+    expect(keys(error)).toEqual(keys(wire('extension-error')));
+    expect(sent).toHaveLength(2);
+  });
+
+  it('names its protocol to a Sidelit that names one, and knows a resent request without it', async () => {
+    const { path, sent, app } = await start('../extensions/pi-sidelit/index.ts');
+    expect(await exchange(path, { ...app('ping'), v: 1 })).toMatchObject({ v: 1, status: 'ready', protocol: 1, oldestProtocol: 1 });
+    expect(await exchange(path, app('note'))).toEqual({ id: 'note-1', status: 'received', delivery: 'submitted' });
+    // The same request, now in protocol 1, is the same request.
+    expect(await exchange(path, { ...app('note'), v: 1 })).toMatchObject({ v: 1, id: 'note-1', status: 'received' });
+    expect(sent).toHaveLength(1);
+    expect(await exchange(path, { ...app('status'), v: 1 })).toMatchObject({ v: 1, id: 'note-1' });
+    expect(protocolOf({})).toBeUndefined();
+    expect(protocolOf({ v: 1 })).toBe(1);
+    expect(() => protocolOf({ v: 'one' })).toThrow('Invalid protocol');
+  });
+
+  it('refuses a request in a protocol it does not speak, says which to update, and sends Pi nothing', async () => {
+    const { path, sent, app } = await start('../extensions/pi-sidelit/index.ts');
+    const answer = await exchange(path, { ...app('note'), v: PROTOCOL + 1 });
+    expect(answer).toMatchObject({ v: PROTOCOL, id: 'note-1', status: 'error', error: expect.stringContaining('Set Up Agents') });
+    expect(sent).toHaveLength(0);
+    // Nothing was recorded either, so the request can be sent again once both sides agree.
+    expect(await exchange(path, app('note'))).toMatchObject({ status: 'received' });
+  });
+
+  it('runs the 0.12 extension against what this app sends it', async () => {
+    const { path, registration, sent, app } = await start('./fixtures/compat/0.12/pi-sidelit/index.ts');
+    // It names no protocol, so this app sends requests as 0.12 did, and only pings and status checks carry `v`.
+    expect(registration.protocol).toBeUndefined();
+    expect(await exchange(path, { ...app('ping'), v: 1 })).toMatchObject({ status: 'ready', protocol: 1 });
+    expect(await exchange(path, app('note'))).toMatchObject({ status: 'received' });
+    expect(await exchange(path, { ...app('status'), v: 1 })).toMatchObject({ id: 'note-1', status: 'received' });
+    expect(sent).toHaveLength(1);
   });
 });

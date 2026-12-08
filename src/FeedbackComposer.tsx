@@ -12,6 +12,7 @@ import Menu from './Menu';
 import { targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
+import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
 import { contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
 
@@ -21,7 +22,7 @@ export const documentName = (context: Pick<FeedbackMessage, 'document'>) => cont
 // Save as note's hover text and accessible description in the More menu; the menu also shows a short note under it.
 const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It does not send to Pi.';
 
-export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false }: {
+export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false, onSetUpAgents }: {
   column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
@@ -37,6 +38,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   here?: boolean;
   // The status bar already shows the open document's path, so this panel does not say it again.
   pathInStatus?: boolean;
+  // Tools → Set Up Agents…, offered when the session's extension is too old for this app.
+  onSetUpAgents?: () => void;
 }) {
   const history = useSyncExternalStore(requests.subscribe, requests.snapshot);
   const attempt = history.find(item => item.context.id === context.id);
@@ -215,6 +218,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</div>}
     {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
+    {!savedNote && !ack && <ProtocolNotice target={live} onSetUpAgents={onSetUpAgents} />}
     <div className="feedback-footer"><button className={!savedNote && !attempt ? 'quiet' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
       {!savedNote && !attempt && <Menu items={[
         { label: 'Copy as prompt', onSelect: () => void copyPrompt(), why: collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : undefined, title: 'Copy this request as a prompt for Claude Code, Codex, or another agent' },

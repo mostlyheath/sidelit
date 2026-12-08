@@ -63,7 +63,8 @@ import { columnWidth, initialSidebar, sidebarOpened, sidebarResized, sidebarShow
 import { createPortal } from "react-dom";
 import { Mark, Waiting, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
-import { RecoveryWriter, sessionSnapshot } from "./recovery";
+import { RECOVERY_LEFT_ALONE, RecoveryWriter, sessionSnapshot } from "./recovery";
+import { windowStore } from "./storage";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
 import { requestHere } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
@@ -142,7 +143,7 @@ export default function App() {
   // Open on Another Machine, at the machine list or, from the notice of documents waiting, at one machine.
   const [remoteDialog, setRemoteDialog] = useState<false | { at?: string }>(false);
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
-  const machines = useMemo(() => new Machines(localStorage), []);
+  const machines = useMemo(() => new Machines(windowStore), []);
   const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
   const [initialized, setInitialized] = useState(false);
   const initializedRef = useRef(false);
@@ -265,18 +266,18 @@ export default function App() {
   useEffect(() => { if (initialized) api.agentSetupStatus().then(setAgentSetup, () => {}); }, [initialized]);
   // The old theme key stored the resolved OS color, not an explicit preference.
   const [theme, setTheme] = useState(() =>
-    themePreference(localStorage.getItem("themePreference")),
+    themePreference(windowStore.getItem("themePreference")),
   );
   const [systemDark, setSystemDark] = useState(
     () => matchMedia("(prefers-color-scheme: dark)").matches,
   );
   const [size, setSize] = useState(() =>
-    savedFontSize(localStorage.getItem("fontSize")),
+    savedFontSize(windowStore.getItem("fontSize")),
   );
   const [uiFont, setUiFont] = useState(() =>
-    interfaceFont(localStorage.getItem("interfaceFont")),
+    interfaceFont(windowStore.getItem("interfaceFont")),
   );
-  const [fullWidth, setFullWidth] = useState(() => savedFullWidth(localStorage.getItem(READING_WIDTH_KEY)));
+  const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
   // The Show switches change only what is drawn; `shown` is read where each one applies.
   const [shown, setShown] = useState(readShown);
   // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
@@ -302,7 +303,8 @@ export default function App() {
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
   // A failed write is reported and does not stop the request: recovery must never keep a person from sending.
   beforeDelivery.current = () => journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current)).catch(report);
-  const baselines = useMemo(() => new Baselines(documents, api, report), [report]);
+  const baselines = useMemo(() => new Baselines(documents, api, report,
+    (path) => say(`Marks a newer Sidelit saved for ${path.split("/").pop()} were left alone: this version cannot read them.`)), [report, say]);
   useEffect(() => { baselines.sync(); }, [baselines, docs]);
   const checkUpdates = useCallback(async (manual = false) => {
     if (checkingUpdateRef.current || quitting.current || !initializedRef.current) return;
@@ -678,11 +680,14 @@ export default function App() {
       if (!valid) return;
       setRecovery(status);
       noteRecovery(nextRecoveryNotice(readRecoveryNotice(), status));
+      // Where a restore would have been offered. Recovery is off while it is there, so the footer's notice that
+      // recovery is on does not show with it.
+      if (status.newer) say(RECOVERY_LEFT_ALONE);
       if (status.available) setSessionDialog(true);
       else finishStartup(status.enabled);
     }).catch((e) => { if (valid) { report(e); finishStartup(false); } });
     return () => { valid = false; void journal.stop(); };
-  }, [journal, report, noteRecovery]);
+  }, [journal, report, noteRecovery, say]);
   useEffect(() => {
     if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active, [], savedUnsent));
   }, [docs, workspace, active, initialized, journal, savedUnsent]);
@@ -842,16 +847,16 @@ export default function App() {
   // The title bar shows the window's own background. Only that native color changes.
   useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
   useEffect(() => {
-    localStorage.setItem("themePreference", theme);
+    windowStore.setItem("themePreference", theme);
   }, [theme]);
   useEffect(() => {
-    localStorage.setItem("fontSize", String(size));
+    windowStore.setItem("fontSize", String(size));
   }, [size]);
   useEffect(() => {
-    localStorage.setItem(READING_WIDTH_KEY, String(fullWidth));
+    windowStore.setItem(READING_WIDTH_KEY, String(fullWidth));
   }, [fullWidth]);
   useEffect(() => {
-    localStorage.setItem("interfaceFont", uiFont);
+    windowStore.setItem("interfaceFont", uiFont);
   }, [uiFont]);
   useEffect(() => { writeShown(shown); }, [shown]);
   // What the error screen needs if App fails: the request or note edit not yet saved, and where the window was.
@@ -1659,6 +1664,7 @@ export default function App() {
         draft={feedbackDraft}
         currentDraft={draftNow}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
+        onSetUpAgents={() => setSetupDialog("agents")}
         onCollect={async (includeDraft) => {
           const now = includeDraft ? draftNow() : undefined;
           await reviews.save({ ...feedback, id: reviewEditingId ?? feedback.id, document: { ...feedback.document, unsavedChanges: now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined } });
@@ -1679,6 +1685,7 @@ export default function App() {
       {panelSlot && createPortal(<Contained name="Notes" note="Saved notes are kept." hidden={!(reviewOpen && !locked)} box="review-panel"><ReviewPanel store={reviews} details={shown["request-details"]} open={reviewOpen && !locked} onClose={() => setReviewOpen(false)} isStale={isFeedbackStale}
         onExport={(notes) => void exportNotes(notes)}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
+        onSetUpAgents={() => setSetupDialog("agents")}
         confirm={async (title, detail) => (await ask(title, detail, ['Cancel', 'Remove'])) === 'Remove'}
         onReveal={revealFeedback} onEdit={note => {
           if (feedback && reviewEditingId === note.id) { setReviewOpen(false); setFeedbackOpen(true); return; }
