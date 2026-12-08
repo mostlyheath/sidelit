@@ -58,6 +58,7 @@ pub const MENUS: &[Top] = &[
         entries: &[
             Entry::About,
             item("updates", "Check for Updates…", None),
+            item("command-line", "Install Command Line Tool…", None),
             item("quit", "Quit Sidelit", Some("CmdOrCtrl+Q")),
         ],
     },
@@ -167,6 +168,8 @@ pub const MENUS: &[Top] = &[
             item("change-prev", "Previous Change", Some("Shift+F8")),
             item("stop-next", "Next Walkthrough Stop", Some("F9")),
             item("stop-prev", "Previous Walkthrough Stop", Some("Shift+F9")),
+            Entry::Separator,
+            item("agents", "Set Up Agents…", None),
         ],
     },
     Top {

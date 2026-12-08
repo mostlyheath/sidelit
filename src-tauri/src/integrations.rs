@@ -26,7 +26,7 @@ const SKILL: &[(&str, &str)] = &[("SKILL.md", include_str!("../../skills/sidelit
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn home() -> Result<PathBuf> {
+pub(crate) fn home() -> Result<PathBuf> {
     env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or("HOME is unavailable".into())
@@ -38,10 +38,107 @@ fn base(home: &Path) -> PathBuf {
         home.join(".local/share/sidelit")
     }
 }
-fn pi_directory(home: &Path) -> PathBuf {
-    env::var_os("PI_CODING_AGENT_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".pi/agent"))
+/// How Pi's agent folder was decided, in this order: `--agent-dir` for one run, `PI_CODING_AGENT_DIR`, the folder
+/// setup remembers, then `~/.pi/agent`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    Given,
+    Environment,
+    Remembered,
+    Default,
+}
+impl Origin {
+    fn words(self) -> &'static str {
+        match self {
+            Origin::Given => "named for this run",
+            Origin::Environment => "from PI_CODING_AGENT_DIR",
+            Origin::Remembered => "remembered",
+            Origin::Default => "the default",
+        }
+    }
+}
+/// What `--agent-dir` said: a folder, or `default`, which sets the remembered folder aside.
+pub enum Choice {
+    Folder(PathBuf),
+    Default,
+}
+pub struct AgentFolder {
+    pub path: PathBuf,
+    pub from: Origin,
+    /// A remembered folder that is no longer there, so it was passed over.
+    pub missing: Option<PathBuf>,
+}
+// The one remembered path is plain text; anything longer is not ours.
+const REMEMBERED_LIMIT: u64 = 4096;
+fn remembered_file(home: &Path) -> PathBuf {
+    base(home).join("integrations/pi-agent-folder")
+}
+fn remembered(home: &Path) -> Option<PathBuf> {
+    let bytes = crate::files::read_bytes(&remembered_file(home), REMEMBERED_LIMIT).ok()?;
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
+    path.is_absolute().then_some(path)
+}
+fn agent_folder_in(
+    home: &Path,
+    choice: Option<&Choice>,
+    environment: Option<std::ffi::OsString>,
+) -> AgentFolder {
+    let folder = |path, from, missing| AgentFolder {
+        path,
+        from,
+        missing,
+    };
+    if let Some(Choice::Folder(path)) = choice {
+        return folder(path.clone(), Origin::Given, None);
+    }
+    if let Some(path) = environment.filter(|p| !p.is_empty()) {
+        return folder(PathBuf::from(path), Origin::Environment, None);
+    }
+    let mut missing = None;
+    if choice.is_none() {
+        if let Some(path) = remembered(home) {
+            if fs::metadata(&path).is_ok_and(|m| m.is_dir()) {
+                return folder(path, Origin::Remembered, None);
+            }
+            missing = Some(path);
+        }
+    }
+    folder(home.join(".pi/agent"), Origin::Default, missing)
+}
+/// Pi's agent folder, decided the same way for setup, doctor, the Set Up Agents dialog, and Copy Diagnostics.
+pub fn agent_folder(home: &Path, choice: Option<&Choice>) -> AgentFolder {
+    agent_folder_in(home, choice, env::var_os("PI_CODING_AGENT_DIR"))
+}
+/// Remembers Pi's agent folder for later runs, or forgets it with `None`. The file is private and holds only the path.
+pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
+    let file = remembered_file(home);
+    let Some(folder) = folder else {
+        return match fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    };
+    let text = folder
+        .to_str()
+        .filter(|t| folder.is_absolute() && (t.len() as u64) < REMEMBERED_LIMIT)
+        .ok_or("Sidelit can remember only a full folder path in plain text")?;
+    let directory = file.parent().ok_or("Invalid folder")?;
+    private_directory(directory)?;
+    // A named temporary file is readable only by its owner, and the rename replaces the old one whole.
+    let mut temp = tempfile::NamedTempFile::new_in(directory).map_err(|e| e.to_string())?;
+    temp.write_all(text.as_bytes())
+        .and_then(|_| temp.as_file().sync_all())
+        .map_err(|e| e.to_string())?;
+    temp.persist(&file).map_err(|e| e.to_string())?;
+    Ok(())
+}
+/// A path as the person reads it, with their home folder as `~`.
+pub fn shown(home: &Path, path: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
 }
 /// Claude Code reads `~/.claude/skills` and not `~/.agents/skills`, so it gets its own link, only
 /// where `~/.claude` already exists. The host's setup has the same rule.
@@ -212,6 +309,132 @@ fn install(
     Ok(json!({"component":name,"status":"installed","path":destination,"resource":package}))
 }
 
+/// What is at a place setup installs to, by `install`'s own rules: `current`; `missing`; `older`, a link to a package
+/// setup made and nobody changed, which setup replaces; or `yours`, anything else, which setup keeps.
+fn state(home: &Path, destination: &Path, files: &[(&str, &str)]) -> &'static str {
+    if same_files(destination, files) {
+        return "current";
+    }
+    if fs::symlink_metadata(destination).is_err() {
+        return "missing";
+    }
+    let packages = base(home).join("integrations");
+    match fs::read_link(destination) {
+        Ok(p) if p.parent() == Some(packages.as_path()) && unmodified_package(&p) => "older",
+        _ => "yours",
+    }
+}
+fn state_words(state: &str) -> &'static str {
+    match state {
+        "current" => "current",
+        "missing" => "not installed",
+        "older" => "from an older Sidelit; setup updates it",
+        _ => "yours; setup keeps it",
+    }
+}
+
+/// One place Set Up Agents writes to, as the dialog shows it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    id: &'static str,
+    path: String,
+    state: &'static str,
+    /// After Install: `installed` or `updated`.
+    outcome: Option<&'static str>,
+    error: Option<String>,
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    path: String,
+    from: Origin,
+    missing: Option<String>,
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSetup {
+    version: &'static str,
+    folder: Folder,
+    places: Vec<Place>,
+    /// `~/.claude` exists, so Claude Code gets the skill too.
+    claude: bool,
+}
+type Target = (
+    &'static str,
+    &'static str,
+    PathBuf,
+    &'static [(&'static str, &'static str)],
+);
+fn targets(home: &Path, folder: &Path) -> Vec<Target> {
+    let mut out: Vec<Target> = vec![
+        ("pi", "pi", folder.join("extensions/sidelit"), PI),
+        ("skill", "skill", home.join(".agents/skills/sidelit"), SKILL),
+    ];
+    if let Some(path) = claude_skill(home) {
+        out.push(("claude", "skill", path, SKILL));
+    }
+    out
+}
+/// What Set Up Agents shows: Pi's agent folder and each place setup would write, with its state.
+pub fn agent_setup(home: &Path) -> AgentSetup {
+    let folder = agent_folder(home, None);
+    let places = targets(home, &folder.path)
+        .into_iter()
+        .map(|(id, _, path, files)| Place {
+            id,
+            state: state(home, &path, files),
+            path: shown(home, &path),
+            outcome: None,
+            error: None,
+        })
+        .collect();
+    AgentSetup {
+        version: env!("CARGO_PKG_VERSION"),
+        folder: Folder {
+            path: shown(home, &folder.path),
+            from: folder.from,
+            missing: folder.missing.as_deref().map(|p| shown(home, p)),
+        },
+        places,
+        claude: claude_skill(home).is_some(),
+    }
+}
+/// Installs or updates every place that is missing or older, as `sidelit setup` does, and keeps the person's own.
+pub fn install_agents(home: &Path) -> AgentSetup {
+    let folder = agent_folder(home, None);
+    let mut done = vec![];
+    for (id, name, path, files) in targets(home, &folder.path) {
+        let before = state(home, &path, files);
+        if before != "missing" && before != "older" {
+            continue;
+        }
+        let result = match install(home, &path, name, files, false) {
+            Ok(value) if value["status"] == "installed" => Ok(if before == "older" {
+                "updated"
+            } else {
+                "installed"
+            }),
+            Ok(value) => Err(value["error"]
+                .as_str()
+                .unwrap_or("It changed while setup ran, so it was kept.")
+                .to_string()),
+            Err(error) => Err(error),
+        };
+        done.push((id, result));
+    }
+    let mut setup = agent_setup(home);
+    for place in &mut setup.places {
+        if let Some((_, result)) = done.iter().find(|(id, _)| *id == place.id) {
+            match result {
+                Ok(outcome) => place.outcome = Some(outcome),
+                Err(error) => place.error = Some(error.clone()),
+            }
+        }
+    }
+    setup
+}
+
 pub fn build_info() -> Value {
     json!({"version":env!("CARGO_PKG_VERSION"),"buildId":env!("SIDELIT_BUILD_ID"),"desktopTest":cfg!(feature="desktop-test"),"executable":env::current_exe().ok()})
 }
@@ -232,20 +455,21 @@ fn system_version() -> Option<String> {
 /// No paths, so nothing names the person or their projects.
 pub fn diagnostics() -> Value {
     let installed = |path: &Path, files: &[(&str, &str)], entry: &str| json!({"installed":path.join(entry).is_file(),"current":same_files(path,files)});
-    let (pi, skill) = match home() {
-        Ok(home) => (
-            installed(
-                &pi_directory(&home).join("extensions/sidelit"),
-                PI,
-                "index.ts",
-            ),
-            installed(&home.join(".agents/skills/sidelit"), SKILL, "SKILL.md"),
-        ),
-        Err(_) => (Value::Null, Value::Null),
+    let (pi, skill, folder) = match home() {
+        Ok(home) => {
+            let folder = agent_folder(&home, None);
+            (
+                installed(&folder.path.join("extensions/sidelit"), PI, "index.ts"),
+                installed(&home.join(".agents/skills/sidelit"), SKILL, "SKILL.md"),
+                // Where Pi's agent folder came from, never the path.
+                json!({"from":folder.from,"rememberedMissing":folder.missing.is_some()}),
+            )
+        }
+        Err(_) => (Value::Null, Value::Null, Value::Null),
     };
     json!({"version":env!("CARGO_PKG_VERSION"),"buildId":env!("SIDELIT_BUILD_ID"),"desktopTest":cfg!(feature="desktop-test"),
         "os":env::consts::OS,"osVersion":system_version(),"arch":env::consts::ARCH,
-        "pi":pi,"skill":skill,"rex":crate::agents::rex_available()})
+        "pi":pi,"skill":skill,"agentFolder":folder,"rex":crate::agents::rex_available()})
 }
 pub struct Instance(PathBuf);
 impl Drop for Instance {
@@ -299,12 +523,32 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
                 println!("{}", serde_json::to_string_pretty(&value).unwrap());
             } else {
                 println!("Sidelit {} · {}", args[0], env!("SIDELIT_BUILD_ID"));
+                let folder = &value["agentDir"];
+                if let Some(missing) = folder["rememberedMissing"].as_str() {
+                    println!("The remembered Pi agent folder is gone: {missing}");
+                }
+                if let Some(path) = folder["path"].as_str() {
+                    println!(
+                        "Pi agent folder: {path} ({})",
+                        folder["words"].as_str().unwrap_or("")
+                    );
+                }
+                if folder["remembered"] == true {
+                    println!("Setup remembers this folder. --agent-dir default forgets it.");
+                }
+                if folder["forgotten"] == true {
+                    println!("Setup no longer remembers a Pi agent folder.");
+                }
                 if let Some(items) = value["results"].as_array() {
                     for item in items {
+                        let status = item["status"].as_str().unwrap_or("");
                         println!(
                             "{}: {} — {}",
                             item["component"].as_str().unwrap_or(""),
-                            item["status"].as_str().unwrap_or(""),
+                            match item["state"].as_str() {
+                                Some(state) => format!("{status} ({})", state_words(state)),
+                                None => status.to_string(),
+                            },
                             item["path"].as_str().unwrap_or("")
                         );
                         if let Some(error) = item["error"].as_str() {
@@ -363,13 +607,20 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
             // Pi's own name for it: a Pi started with another agent folder finds extensions there.
             "--agent-dir" if command != "sessions" => {
                 index += 1;
-                let dir = cwd.join(args.get(index).ok_or("--agent-dir needs a folder")?);
-                if !dir.is_dir() {
-                    return Err(
-                        "--agent-dir must name Pi's agent folder, which was not found".into(),
-                    );
+                let named = args.get(index).ok_or("--agent-dir needs a folder")?;
+                // `default` sets the remembered folder aside; setup forgets it.
+                if named == "default" {
+                    agent_dir = Some(Choice::Default);
+                } else {
+                    let dir = cwd.join(named);
+                    if !dir.is_dir() {
+                        return Err(
+                            "--agent-dir must name Pi's agent folder, which was not found".into(),
+                        );
+                    }
+                    let dir = fs::canonicalize(&dir).map_err(|e| e.to_string())?;
+                    agent_dir = Some(Choice::Folder(dir));
                 }
-                agent_dir = Some(dir);
             }
             "--project" if command != "setup" => {
                 index += 1;
@@ -383,25 +634,48 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
         }
         index += 1;
     }
-    let pi_path = agent_dir
-        .unwrap_or_else(|| pi_directory(home))
-        .join("extensions/sidelit");
+    let folder = agent_folder(home, agent_dir.as_ref());
+    let pi_path = folder.path.join("extensions/sidelit");
     let skill_path = home.join(".agents/skills/sidelit");
     let claude_path = claude_skill(home);
+    let mut folder_value = json!({"path":folder.path,"from":folder.from,"words":folder.from.words(),"rememberedMissing":folder.missing});
     if command == "setup" {
         if !pi && !skill {
             pi = true;
             skill = true;
         }
         let mut results = vec![];
+        let mut run = |name: &str, path: &Path, files: &[(&str, &str)]| -> Result<()> {
+            // What --dry-run says of each place, in the words the Set Up Agents dialog uses.
+            let before = state(home, path, files);
+            let mut result = install(home, path, name, files, dry)?;
+            if dry {
+                result["state"] = json!(before);
+            }
+            results.push(result);
+            Ok(())
+        };
         if pi {
-            results.push(install(home, &pi_path, "pi", PI, dry)?);
+            run("pi", &pi_path, PI)?;
         }
         if skill {
-            results.push(install(home, &skill_path, "skill", SKILL, dry)?);
+            run("skill", &skill_path, SKILL)?;
             // The same name, so both links point to the one package.
             if let Some(path) = &claude_path {
-                results.push(install(home, path, "skill", SKILL, dry)?);
+                run("skill", path, SKILL)?;
+            }
+        }
+        if !dry {
+            match &agent_dir {
+                Some(Choice::Folder(dir)) => {
+                    remember(home, Some(dir))?;
+                    folder_value["remembered"] = json!(true);
+                }
+                Some(Choice::Default) => {
+                    remember(home, None)?;
+                    folder_value["forgotten"] = json!(true);
+                }
+                None => {}
             }
         }
         let code = if results.iter().any(|r| r["status"] == "conflict") {
@@ -410,7 +684,7 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
             0
         };
         return Ok((
-            json!({"schemaVersion":1,"build":build_info(),"dryRun":dry,"results":results,"nextSteps":["In the intended existing Pi session run /reload, then /sidelit-status. Setup never types into a terminal.","Run sidelit doctor --project /absolute/project/path to verify a live bridge. No Rex plugin is required."]}),
+            json!({"schemaVersion":1,"build":build_info(),"dryRun":dry,"agentDir":folder_value,"results":results,"nextSteps":["In the intended existing Pi session run /reload, then /sidelit-status. Setup never types into a terminal.","Run sidelit doctor --project /absolute/project/path to verify a live bridge. No Rex plugin is required."]}),
             code,
         ));
     }
@@ -444,7 +718,7 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
         vec!["Run sidelit setup --pi --skill, then /reload and /sidelit-status in the intended existing Pi session."]
     };
     Ok((
-        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path}))},"sessions":sessions,"nextSteps":steps}),
+        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"agentDir":folder_value,"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path}))},"sessions":sessions,"nextSteps":steps}),
         if command == "doctor" && !ready { 1 } else { 0 },
     ))
 }
@@ -562,6 +836,176 @@ mod tests {
                 "conflict"
             );
         }
+    }
+    #[test]
+    fn the_agent_folder_is_given_then_environment_then_remembered_then_the_default() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let given = h.join("given");
+        let other = h.join("other tool/.pi/agent");
+        fs::create_dir_all(&given).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let env = Some(std::ffi::OsString::from("/from/environment"));
+        let at = |choice: Option<&Choice>, env: Option<std::ffi::OsString>| {
+            let f = agent_folder_in(h, choice, env);
+            (f.path, f.from, f.missing)
+        };
+        assert_eq!(at(None, None), (h.join(".pi/agent"), Origin::Default, None));
+        remember(h, Some(&other)).unwrap();
+        assert_eq!(at(None, None), (other.clone(), Origin::Remembered, None));
+        assert_eq!(
+            at(None, env.clone()),
+            (
+                PathBuf::from("/from/environment"),
+                Origin::Environment,
+                None
+            )
+        );
+        let folder = Choice::Folder(given.clone());
+        assert_eq!(
+            at(Some(&folder), env.clone()),
+            (given.clone(), Origin::Given, None)
+        );
+        // `default` sets the remembered folder aside but not the environment.
+        assert_eq!(
+            at(Some(&Choice::Default), None),
+            (h.join(".pi/agent"), Origin::Default, None)
+        );
+        assert_eq!(at(Some(&Choice::Default), env).1, Origin::Environment);
+        // A remembered folder that is gone is passed over, and said.
+        fs::remove_dir_all(h.join("other tool")).unwrap();
+        assert_eq!(
+            at(None, None),
+            (h.join(".pi/agent"), Origin::Default, Some(other.clone()))
+        );
+        remember(h, None).unwrap();
+        assert_eq!(at(None, None), (h.join(".pi/agent"), Origin::Default, None));
+        // Forgetting twice is not an error.
+        remember(h, None).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn the_remembered_folder_is_one_private_bounded_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let folder = h.join("agent");
+        fs::create_dir(&folder).unwrap();
+        remember(h, Some(&folder)).unwrap();
+        let file = remembered_file(h);
+        assert_eq!(fs::read_to_string(&file).unwrap(), folder.to_str().unwrap());
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(file.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        // Only the file is in the folder, beside what setup installs.
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
+        assert!(remember(h, Some(Path::new("relative/agent"))).is_err());
+        assert!(remember(h, Some(&h.join("x".repeat(5000)))).is_err());
+        // What is there is not read past the bound, or when it is not a full path.
+        fs::write(&file, "/".repeat(5000)).unwrap();
+        assert_eq!(remembered(h), None);
+        fs::write(&file, "relative").unwrap();
+        assert_eq!(remembered(h), None);
+    }
+    #[test]
+    fn setup_remembers_the_folder_named_and_forgets_it_with_default() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let agent = h.join("other/.pi/agent");
+        fs::create_dir_all(&agent).unwrap();
+        let dir = agent.to_str().unwrap();
+        // A dry run remembers nothing.
+        setup(h, &["setup", "--pi", "--dry-run", "--agent-dir", dir]).unwrap();
+        assert_eq!(remembered(h), None);
+        setup(h, &["setup", "--pi", "--agent-dir", dir]).unwrap();
+        assert_eq!(remembered(h), Some(fs::canonicalize(&agent).unwrap()));
+        // The next run, and doctor, find it without being told.
+        let (value, _) = setup(h, &["setup", "--pi", "--dry-run"]).unwrap();
+        assert_eq!(value["agentDir"]["from"], "remembered");
+        assert_eq!(value["results"][0]["state"], "current");
+        assert_eq!(agent_setup(h).folder.from, Origin::Remembered);
+        let (value, _) = setup(h, &["setup", "--pi", "--agent-dir", "default"]).unwrap();
+        assert_eq!(value["agentDir"]["forgotten"], true);
+        assert_eq!(remembered(h), None);
+        assert!(same_files(&h.join(".pi/agent/extensions/sidelit"), PI));
+        // The extension in the other folder is left where it is.
+        assert!(same_files(&agent.join("extensions/sidelit"), PI));
+    }
+    #[test]
+    fn set_up_agents_says_each_state_and_installs_only_what_is_missing_or_older() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let state_of = |id: &str| {
+            agent_setup(h)
+                .places
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.state)
+        };
+        let setup_now = agent_setup(h);
+        assert_eq!(
+            setup_now.places.iter().map(|p| p.id).collect::<Vec<_>>(),
+            ["pi", "skill"]
+        );
+        assert!(!setup_now.claude);
+        assert_eq!(setup_now.places[0].path, "~/.pi/agent/extensions/sidelit");
+        assert_eq!(setup_now.folder.path, "~/.pi/agent");
+        assert_eq!(state_of("pi"), Some("missing"));
+        // Claude Code gets a row once ~/.claude exists.
+        fs::create_dir(h.join(".claude")).unwrap();
+        assert!(agent_setup(h).claude);
+        assert_eq!(state_of("claude"), Some("missing"));
+        // A skill of the person's own for Claude Code.
+        let claude = h.join(".claude/skills/sidelit");
+        fs::create_dir_all(&claude).unwrap();
+        fs::write(claude.join("SKILL.md"), "mine").unwrap();
+        assert_eq!(state_of("claude"), Some("yours"));
+        let done = install_agents(h);
+        let by = |id: &str| done.places.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(
+            (by("pi").state, by("pi").outcome),
+            ("current", Some("installed"))
+        );
+        assert_eq!(
+            (by("skill").state, by("skill").outcome),
+            ("current", Some("installed"))
+        );
+        assert_eq!((by("claude").state, by("claude").outcome), ("yours", None));
+        assert_eq!(fs::read_to_string(claude.join("SKILL.md")).unwrap(), "mine");
+        // An older Sidelit's package: setup's own link to a package nobody changed, which is updated.
+        let pi = h.join(".pi/agent/extensions/sidelit");
+        fs::remove_file(&pi).unwrap();
+        install(h, &pi, "pi", &[("index.ts", "older")], false).unwrap();
+        assert_eq!(state_of("pi"), Some("older"));
+        let done = install_agents(h);
+        let pi_place = done.places.iter().find(|p| p.id == "pi").unwrap();
+        assert_eq!(
+            (pi_place.state, pi_place.outcome),
+            ("current", Some("updated"))
+        );
+        // An older package someone changed is theirs.
+        fs::remove_file(&pi).unwrap();
+        install(h, &pi, "pi", &[("index.ts", "older")], false).unwrap();
+        fs::write(pi.join("index.ts"), "changed").unwrap();
+        assert_eq!(state_of("pi"), Some("yours"));
+        let done = install_agents(h);
+        assert_eq!(done.places[0].outcome, None);
+        assert_eq!(fs::read_to_string(pi.join("index.ts")).unwrap(), "changed");
+        // Nothing to do changes nothing.
+        let again = install_agents(h);
+        assert!(again
+            .places
+            .iter()
+            .all(|p| p.outcome.is_none() && p.error.is_none()));
     }
     #[test]
     fn setup_preserves_extra_files_in_managed_installations() {
