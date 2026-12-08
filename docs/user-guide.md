@@ -20,7 +20,7 @@ More: [Interface in detail](interface.md), [Menus and keys](shortcuts.md).
 
 ## Read
 
-Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images, code, Mermaid diagrams, and math are drawn in place. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.
+Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images, code, Mermaid diagrams, math, GitHub alerts, and footnotes are drawn in place. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.
 
 A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it rendered; drawing it can take a few seconds. **Edit** is off for it; change it in Source. A page already in Edit stays in Edit if it grows past 256 KiB. Over 512 KiB, Read is off too.
 
@@ -28,7 +28,7 @@ More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 
 ## Edit and save
 
-- **Edit** changes the rendered page. **Source** shows the exact text. Frontmatter, raw HTML, comments, and math stay unchanged when you edit around them.
+- **Edit** changes the rendered page. **Source** shows the exact text. Frontmatter, raw HTML, comments, math, alert markers, and footnotes stay unchanged when you edit around them.
 - A rich edit can rewrite list markers, whitespace, tables, and fences. Use Source when you need exact syntax.
 - The **Save** button shows when there is something to save, or when the file changed on disk. Cmd/Ctrl+S on a clean document does nothing to the file.
 - Sidelit re-reads the file before every save and never overwrites a change it has not shown you.

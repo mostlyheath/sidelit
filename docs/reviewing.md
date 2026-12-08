@@ -2,7 +2,7 @@
 
 [Guide](user-guide.md) · [Overview](../README.md)
 
-How changed passages are marked, how to find your way around a workspace, and how math is drawn.
+How changed passages are marked, how to find your way around a workspace, and how math, alerts, and footnotes are drawn.
 
 ## Reviewing changes
 
@@ -44,3 +44,11 @@ Changes, a walkthrough, and Find share one bar below the document, with one pair
 ## Math
 
 While reading Markdown, `$E=mc^2$`, `$$x+y$$`, and paragraphs that are only `$$ … $$` are drawn as math. Edit shows the source again, and the file never changes. Money and shell variables such as `$5` and `$HOME` stay text, because an opening `$` cannot be followed by a space or digit and a closing `$` cannot be preceded by a space or followed by a letter or digit. Math is drawn from the Markdown source, so `\{`, `\\`, and `\,` work, and `\$x\$` stays text. Text like `$HOME$` still looks like math and is drawn as it. Markdown formatting inside math, such as `$a*b*c$`, is read as emphasis first, so that math stays text.
+
+## Alerts and footnotes
+
+While reading Markdown, a quote whose first line is only `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, or `[!CAUTION]`, in any case, is drawn as a GitHub alert: the marker is replaced by the kind's word and icon. A quote with more on the marker's line, an unknown kind, the marker after other text, nothing after the marker, or one inside a list or another quote, stays a plain quote, as on GitHub.
+
+A footnote reference `[^label]` is drawn as a small raised number. Notes are numbered in the order they are first referred to, not by their labels. Select a number to go to its note; the arrow beside a note's number goes back to the first reference to it. A note stays where it stands in the file. A note nothing refers to keeps its label and has no number, and `[^label]` with no note stays as written, in a quieter color.
+
+Edit shows the marker and the labels again, so they can be changed, and the file never changes from drawing. Find does not see a hidden marker.
