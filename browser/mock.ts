@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentTarget, DeliveryAck, Entry, GitFile, OpenRequest, PreviewAsset, RequestReport, SaveResult, Snapshot } from "../src/api";
+import type { AgentTarget, DeliveryAck, Entry, GitFile, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -26,6 +26,18 @@ export interface MockConfig {
   storage?: Record<string, string>;
   /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
   hold?: string[];
+  /** Machines Rex lists and the files their Sidelit hosts serve. Defaults to `arthur` with one document. */
+  remote?: {
+    /** False as when the rex command is not found. */
+    rex?: boolean;
+    machines?: string[];
+    /** Every file on the machines' fake disks, by remote identity (`remote://MACHINE/PATH`). */
+    files?: Record<string, string>;
+    /** Each host's root folder. Defaults to /home/me. */
+    root?: string;
+    /** Whether the person declines the native dialog `remote_choose` shows. */
+    decline?: boolean;
+  };
 }
 
 export interface Call {
@@ -50,6 +62,10 @@ export interface MockState {
   hash(text: string): string;
   emit(event: string, payload?: unknown): void;
   queue(requests: OpenRequest[]): void;
+  /** The machines' fake disks, their states, and what Rust has granted, as remote.rs keeps them. */
+  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[] };
+  /** Changes a file on a machine's fake disk, as an editor there would, and reports it if it is watched. */
+  changeRemote(id: string, text: string): void;
   /** The next calls of `cmd` wait until `release(cmd)`. */
   hold(cmd: string): void;
   release(cmd: string): void;
@@ -100,6 +116,23 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.root ? [{ path: cfg.root, directory: true, source: false, stops: [], append: false }] : []),
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
+  const remoteCfg = cfg.remote ?? {};
+  const remoteRoot = remoteCfg.root ?? "/home/me";
+  const machines = remoteCfg.machines ?? ["arthur"];
+  const remote: MockState["remote"] = {
+    disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
+    states: {}, grants: [], open: [], watched: [],
+  };
+  const machineOf = (id: string) => {
+    const match = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
+    if (!match) throw "Not a document on another machine.";
+    if (!machines.includes(match[1])) throw "Rex does not list that machine.";
+    if (remote.states[match[1]]?.state !== "connected") throw "The Sidelit host on that machine is not connected.";
+    return match[1];
+  };
+  const granted = (id: string) => remote.grants.some((g) => id === g || id.startsWith(g + "/"));
+  const remoteStatus = (machine: string): RemoteStatus => remote.states[machine] ?? { machine, state: "notConnected", reason: "Not connected." };
+  const setRemote = (status: RemoteStatus) => { remote.states[status.machine] = status; state.emit("remote-state", status); return status; };
   const callbacks = new Map<number, (event: unknown) => void>();
   const listeners = new Map<number, string>();
   let nextCallback = 0;
@@ -174,12 +207,68 @@ export function installMock(cfg: MockConfig) {
     publish_preview: ({ id, html }: { id: string; html: string }) => { state.previews[id] = html; return `http://preview.invalid/${id}`; },
     release_preview: ({ id }: { id: string }) => { delete state.previews[id]; return null; },
     preview_asset: ({ reference }: { reference: string }): PreviewAsset => { throw `The browser mock has no asset ${reference}.`; },
+    remote_machines: () => ({ rex: remoteCfg.rex ?? true, machines: (remoteCfg.rex ?? true) ? machines.map(remoteStatus) : [] }),
+    remote_status: () => Object.values(remote.states),
+    remote_connect: ({ machine }: { machine: string }) => {
+      if (!machines.includes(machine)) throw "Rex does not list that machine.";
+      return setRemote({ machine, state: "connected", version: "0.11.1" });
+    },
+    remote_disconnect: ({ machine }: { machine: string }) => { if (remote.states[machine]) setRemote({ machine, state: "notConnected", reason: "Disconnected." }); return null; },
+    remote_root: ({ machine }: { machine: string }) => { machineOf(`remote://${machine}/`); return `remote://${machine}${remoteRoot}`; },
+    remote_choose: ({ id }: { id: string }) => {
+      machineOf(id);
+      if (remoteCfg.decline) return null;
+      remote.grants.push(id);
+      return id;
+    },
+    remote_open: ({ id }: { id: string }) => {
+      machineOf(id);
+      if (!granted(id)) throw "Sidelit has not been allowed to read that on that machine.";
+      if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
+      if (!remote.open.includes(id)) remote.open.push(id);
+      return { path: id, parent: parent(id), snapshot: { text: remote.disk[id], hash: hash(remote.disk[id]) } };
+    },
+    remote_read: ({ id, ifHash }: { id: string; ifHash: string | null }): Snapshot | null => {
+      machineOf(id);
+      if (!remote.open.includes(id)) throw "That document is not open.";
+      if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
+      const current = { text: remote.disk[id], hash: hash(remote.disk[id]) };
+      return current.hash === ifHash ? null : current;
+    },
+    remote_list: ({ id }: { id: string }): RemoteListing => {
+      machineOf(id);
+      if (!granted(id)) throw "Sidelit has not been allowed to read that on that machine.";
+      const seen = new Map<string, Entry>();
+      for (const file of Object.keys(remote.disk)) {
+        if (!file.startsWith(id + "/")) continue;
+        const rest = file.slice(id.length + 1);
+        const name = rest.split("/")[0];
+        seen.set(name, { path: `${id}/${name}`, name, directory: rest.includes("/") });
+      }
+      return { path: id, entries: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)), truncated: false };
+    },
+    remote_watch: ({ id }: { id: string }) => {
+      machineOf(id);
+      if (!remote.open.includes(id)) throw "That document is not open.";
+      if (!remote.watched.includes(id)) remote.watched.push(id);
+      return null;
+    },
+    remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
+    remote_close: ({ id }: { id: string }) => {
+      remote.open = remote.open.filter((w) => w !== id);
+      remote.watched = remote.watched.filter((w) => w !== id);
+      return null;
+    },
     "plugin:event|listen": ({ event, handler }: { event: string; handler: number }) => { listeners.set(handler, event); return handler; },
     "plugin:event|unlisten": ({ eventId }: { eventId: number }) => { listeners.delete(eventId); return null; },
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], settled: false, previews: {}, handlers, hash,
+    disk, calls: [], writes: [], unhandled: [], settled: false, previews: {}, handlers, hash, remote,
+    changeRemote(id, text) {
+      remote.disk[id] = text;
+      if (remote.watched.includes(id)) this.emit("remote-changed", { id });
+    },
     emit(event, payload) {
       for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
     },
