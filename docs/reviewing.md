@@ -2,7 +2,7 @@
 
 [Guide](user-guide.md) · [Overview](../README.md)
 
-How changed passages are marked, how to find your way around a workspace, and how math, alerts, and footnotes are drawn.
+How changed passages are marked, how to find your way around a workspace, and how math, alerts, footnotes, and HTML in Markdown are drawn.
 
 ## Reviewing changes
 
@@ -35,7 +35,7 @@ An agent or script can point you at a passage with `sidelit --find "some text" p
 
 Adding `--note`, or several `--find`s, starts a walkthrough: the bar below the document shows each stop's note, with the arrows (**Previous stop**, **Next stop**; ⇧F9 and F9, or ⌃⌘← and ⌃⌘→ on a keyboard without function keys), and **Done**. `--then` adds stops to the current walkthrough, including from another document, without moving you. A request holds up to 20 stops, and a walkthrough up to 50. A new walkthrough replaces the old one, and a walkthrough is not saved across restarts. Notes are shown as plain text.
 
-⌘F opens Find in the rich editor. It ignores case and finds text across bold and italics. Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, and Esc closes it. Selected text fills the field. It also searches code blocks, which it outlines. Find does not see drawn math or raw HTML, and it stops counting at 1,000. Source has its own ⌘F. An HTML preview has no Find, so use Source.
+⌘F opens Find in the rich editor. It ignores case and finds text across bold and italics. Enter or ⌘G goes to the next match, ⇧Enter or ⇧⌘G to the previous, and Esc closes it. Selected text fills the field. It also searches code blocks, which it outlines. Find does not see drawn math or the text of an HTML block; it sees text between inline tags such as `<kbd>`, and text inside a closed `<details>`, which it opens. It stops counting at 1,000. Source has its own ⌘F. An HTML preview has no Find, so use Source.
 
 A failure is shown as a plain sentence and what to do next, with the system's own text under **Details**. Something that is not a failure, such as a missed `--find` or a copy saved while your draft was kept, appears as a quiet notice, not an error. Messages float above the status bar; when several wait, the bar says how many, steps through them with **Previous** and **Next**, and has **Dismiss** and **Dismiss all**.
 
@@ -52,3 +52,14 @@ While reading Markdown, a quote whose first line is only `[!NOTE]`, `[!TIP]`, `[
 A footnote reference `[^label]` is drawn as a small raised number. Notes are numbered in the order they are first referred to, not by their labels. Select a number to go to its note; the arrow beside a note's number goes back to the first reference to it. A note stays where it stands in the file. A note nothing refers to keeps its label and has no number, and `[^label]` with no note stays as written, in a quieter color.
 
 Edit shows the marker again, so it can be changed there, and shows each footnote by its label instead of a number; the rich editor cannot change a label, so change one in Source. Drawing never changes the file. Find does not see a hidden marker.
+
+## HTML in Markdown
+
+Agents often put a little HTML in Markdown. While reading, the safe part of it is drawn and its tags are hidden:
+
+- `<kbd>`, `<sub>`, `<sup>`, `<mark>`, `<u>`, `<ins>`, `<del>`, `<s>`, `<small>`, `<b>`, `<i>`, `<em>`, `<strong>`, and `<code>`, when the opening and closing tag are written without attributes in the same paragraph, and `<br>` as a line break. `<kbd>` looks like a key and `<mark>` like a highlight.
+- `<details>` with a `<summary>`, standing as blocks around Markdown, as a disclosure: select the summary, or press Enter or Space on it, to show or hide what it holds. `<details open>` starts open. Which ones are open is yours, kept while the document is open and when it is read again from disk, and never written to the file. Find looks inside a closed one and opens it at the current match, and so does going to a change inside one.
+- `<div align="center">` around Markdown blocks centers them.
+- An HTML block complete in itself, such as a `<table>`, a `<p align="center">` with an image and links, or a `<dl>`, is drawn from a cleaned copy: only a short list of tags is kept, with only `align`, `colspan`, `rowspan`, `start`, `open`, `title`, and, for links and images, the address, `alt`, `width`, and `height`. A link opens as a Markdown link does. An image loads as a Markdown image does, so only local PNG, JPEG, GIF, and WebP files in the allowed folders show; a remote image shows its description.
+
+Everything else stays as written: a tag with attributes inside a paragraph, a tag that is not closed or is closed out of order, `<details>` that is never closed, and any block with a tag outside the list, such as a script, a style, a form, a frame, or SVG. A style, class, or id on an allowed tag is left out of the drawing. Text inside an HTML block that is drawn whole cannot be found with Find, as before. Edit shows every tag as text, so it can be changed there, and drawing never changes the file.
