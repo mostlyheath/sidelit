@@ -5,7 +5,7 @@ import type { RemoteStatus } from "./api";
 
 export const REMOTE_PREFIX = "remote://";
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const IDENTITY = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})(\/.*)$/;
+const IDENTITY = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})(\/[\s\S]*)$/;
 
 export const isRemote = (path: string | null | undefined): path is string => !!path && path.startsWith(REMOTE_PREFIX);
 export const labelOk = (label: string) => LABEL.test(label);

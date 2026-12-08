@@ -11,7 +11,7 @@ import { Baselines } from "../src/baselines";
 import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { statusBar, toolbarItems } from "../src/frame";
 import { readShown } from "../src/shown";
-import { Machines, notGranted } from "../src/remote";
+import { Machines, notGranted, offline } from "../src/remote";
 import { INSTALL_COMMAND, MAX_REMEMBERED, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
 import { NATIVE } from "../src/shortcuts";
 
@@ -27,6 +27,9 @@ describe("remote identities", () => {
     expect(machineOf("remote://-bad/x.md")).toBeUndefined();
     expect(remotePath(ID)).toBe("/home/me/notes.md");
     expect(whereOn(ID)).toBe("/home/me/notes.md on arthur");
+    // Rust takes any character but NUL in a path, a line break too; so must the window, or the guards would miss it.
+    expect(machineOf("remote://arthur/home/me/two\nlines.md")).toBe("arthur");
+    expect(remotePath("remote://arthur/home/me/two\nlines.md")).toBe("/home/me/two\nlines.md");
   });
 
   it("cleans a path as Rust does, refusing one that climbs out of the root", () => {
@@ -94,6 +97,11 @@ describe("remembered machines", () => {
     expect(notGranted("That document is not open.")).toBe(true);
     expect(notGranted("Sidelit has not been allowed to read that on that machine.")).toBe(true);
     expect(notGranted("The Sidelit host on that machine is not connected.")).toBe(false);
+    // Away, not gone: the document is read again when the machine returns.
+    expect(offline("The Sidelit host on that machine is not connected.")).toBe(true);
+    expect(offline("Rex does not list that machine.")).toBe(true);
+    expect(offline("That file or folder does not exist on that machine.")).toBe(false);
+    expect(offline("That document is not open.")).toBe(false);
   });
 });
 
@@ -170,6 +178,18 @@ describe("the store with a document on another machine", () => {
     const doc = store.get(ID)!;
     expect(doc.text).toBe("# Report\n\nFirst.\n");
     expect(doc.pending).toBeUndefined();
+  });
+
+  it("ignores a failed read that a later one overtook", async () => {
+    const { store, io, change } = setup();
+    let failFirst!: (e: unknown) => void;
+    (io.read as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((_, reject) => { failFirst = reject; }));
+    const first = store.refresh(ID);
+    change("# Report\n\nNewer.\n");
+    await store.refresh(ID);
+    failFirst("That document is not open.");
+    await expect(first).resolves.toBeUndefined();
+    expect(store.get(ID)!.text).toBe("# Report\n\nNewer.\n");
   });
 
   it("is never checkpointed, restored, or given a saved baseline", async () => {

@@ -13,7 +13,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type RemoteStatus } from "./api";
 import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, whereOn } from "./remote-id";
-import { Machines, notGranted } from "./remote";
+import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import type { RemoteFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
@@ -288,7 +288,7 @@ export default function App() {
   activeRef.current = active;
   const doc = docs.find((d) => d.path === active);
   // The machine the document on screen lives on, when it is on another machine. It is read only there.
-  const docMachine = serverUrl ? undefined : machineOf(doc?.path);
+  const docMachine = serverUrl ? undefined : (isRemote(doc?.path) ? machineOf(doc.path) ?? "another machine" : undefined);
   const column =(feedback && feedbackOpen) || (reviewOpen && !locked)
     ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
   const reason = doc?.reason;
@@ -436,14 +436,21 @@ export default function App() {
   };
   // What Rust says of a machine. When it comes back, each open document from it is read again: a change made while it
   // was away shows, and one a replaced host no longer serves is shown as unavailable.
+  // Reads a remote document again. One its machine no longer serves (gone, or not granted by a replaced host) is shown
+  // as unavailable; while the machine is away, its state says so instead.
+  const catchUp = useCallback((path: string) => documents.refresh(path).then(
+    () => true,
+    (e) => { if (!offline(e)) machines.lose(path); return false; },
+  ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
     const before = machines.status(status);
     if (status.state !== "connected" || before?.state === "connected") return;
     for (const d of documents.docs) {
       if (machineOf(d.path) !== status.machine || machines.snapshot().lost.includes(d.path)) continue;
-      void documents.refresh(d.path).catch((e) => { if (notGranted(e)) machines.lose(d.path); });
+      // Armed again too: a watch asked for while the link was dropping never reached Rust, so it has none to re-arm.
+      void catchUp(d.path).then((read) => { if (read) void api.remoteWatch(d.path, documents.get(d.path)?.disk.hash).catch(() => {}); });
     }
-  }, [machines]);
+  }, [machines, catchUp]);
   const open = useCallback(async (path: string, source = false) => {
     if (isRemote(path)) {
       // From the Sidelit host on that machine, never the local disk. It becomes a tab like any other, read only,
@@ -453,6 +460,8 @@ export default function App() {
       const known = documents.get(file.path);
       documents.open(file, source ? "source" : "rendered");
       if (source) documents.setMode(file.path, "source");
+      // A tab already open (Open Again, or a second request) takes the text just read, marked against what it showed.
+      if (known && known.disk.hash !== file.snapshot.hash) await documents.refresh(file.path);
       machines.found(file.path);
       // A request can arrive from a host before this window has heard its state.
       if (!machines.snapshot().states[machineOf(file.path)!]) void api.remoteStatus().then((all) => all.forEach(applyStatus)).catch(() => {});
@@ -700,7 +709,7 @@ export default function App() {
       // A watched document changed on its machine. The page reads it again and marks what changed.
       off.push(await listen<{ id: string }>("remote-changed", (event) => {
         const id = event.payload?.id;
-        if (id && isRemote(id) && documents.get(id)) void documents.refresh(id).catch((e) => { if (notGranted(e)) machines.lose(id); });
+        if (id && isRemote(id) && documents.get(id)) void catchUp(id);
       }));
       off.push(
         await listen<string>("service-error", (event) => report(event.payload, "finish that")),
@@ -713,7 +722,7 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, goToStop, applyStatus, machines]);
+  }, [open, report, pointTo, goToStop, applyStatus, catchUp]);
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {

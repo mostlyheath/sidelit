@@ -10,7 +10,7 @@ import { formatForPath } from './formats';
 import { sourceSelection, type SelectionContext } from "./inspection";
 import type { ChangeSet } from "./changes";
 import { claimJump, type Jump } from "./jump";
-import { isRemote } from "./remote-id";
+import { isRemote, REMOTE_PREFIX } from "./remote-id";
 import "monaco-editor/features/register.all.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 
@@ -154,7 +154,8 @@ export default function Source({
     code.trigger("sidelit", action, null);
   }, [readOnly]);
   useEffect(() => {
-    const uri = monaco.Uri.file(path);
+    // A remote identity is not a file on this Mac; its model gets a scheme of its own.
+    const uri = isRemote(path) ? monaco.Uri.from({ scheme: "sidelit-remote", path: path.slice(REMOTE_PREFIX.length - 1) }) : monaco.Uri.file(path);
     const language = formatForPath(path) === 'html' ? 'html' : 'markdown';
     let model = models.get(path);
     if (!model) {

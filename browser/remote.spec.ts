@@ -140,6 +140,41 @@ test("a replaced host leaves its documents marked unavailable, and Open Again as
   await expect(tabButton(page, "notes.md").getByRole("img")).toHaveCount(0);
 });
 
+test("Open Again shows what the new host serves, not what the old one did", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host closed." });
+  await mock.replaceRemote("arthur");
+  await expect(footer(page)).toContainText("No longer available from arthur.");
+  // The new host serves other text, and Rust's watch reports nothing (its first report can be lost as it is armed).
+  await page.evaluate((id) => {
+    window.__mock.remote.disk[id] = "# Notes on the new arthur\n\nOther text.\n";
+    window.__mock.handlers.remote_watch = () => undefined;
+  }, NOTES);
+  await footer(page).getByRole("button", { name: "Open Again" }).click();
+  await expect(editor(page)).toContainText("Other text.");
+  await expect(page.locator(".changes-summary")).toContainText("since you last reviewed");
+});
+
+test("a document deleted there is shown as no longer available", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await page.evaluate((id) => { delete window.__mock.remote.disk[id]; window.__mock.emit("remote-changed", { id }); }, NOTES);
+  await expect(footer(page)).toContainText("No longer available from arthur. Showing what Sidelit last read.");
+  await expect(editor(page)).toContainText("First finding, written overnight.");
+});
+
+test("a watch the drop kept from Rust is armed again when the machine returns", async ({ page, mock }) => {
+  await page.evaluate(() => {
+    const mock = window.__mock, real = mock.handlers.remote_watch;
+    mock.handlers.remote_watch = () => { mock.handlers.remote_watch = real; throw "The Sidelit host on that machine is not connected."; };
+  });
+  await handedOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host closed." });
+  await mock.setRemote({ machine: "arthur", state: "connected", version: "0.11.1" });
+  await expect.poll(async () => (await mock.calls("remote_watch")).length).toBe(2);
+  await mock.changeRemote(NOTES, NOTES_TEXT.replace("Last finding.", "Written after the return."));
+  await expect(editor(page)).toContainText("Written after the return.");
+});
+
 test("closing the tab releases its watch", async ({ page, mock }) => {
   await handedOver(page, mock);
   await page.keyboard.press("Control+w");
