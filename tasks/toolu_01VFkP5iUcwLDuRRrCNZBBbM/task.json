@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01VFkP5iUcwLDuRRrCNZBBbM",
+  "agent_id": "a29cb92c7127aaa6f",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-94 one-page layout",
+  "files": [
+    "browser/shoot.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 109,
+    "cache_creation_tokens": 149255,
+    "cache_read_tokens": 5857670,
+    "output_tokens": 25908,
+    "api_call_count": 53
+  },
+  "started_at": "2026-12-08T16:45:44.595923032Z",
+  "completed_at": "2026-12-08T17:25:57.962480098Z"
+}
