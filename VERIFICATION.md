@@ -14,7 +14,7 @@ A review by Codex found six things. Fixed with tests: a draft discarded at Quit 
 
 Checked, at a load of 10 to 13 on 4 cores: `pnpm check`; `pnpm test` with Node's web storage off (892; 3 timed out while the views ran and passed alone); `cargo fmt --check` and `cargo test` for `src-tauri` (130, 1 ignored, and 4); for `host` (the skill text changed), fmt, clippy with `-D warnings`, and tests (36 and 26); `pnpm test:browser` (249 passed, 2 failed: `document in Source` in two views, Monaco timeouts that passed run alone); `pnpm test:views` (130).
 
-Not checked: any of it on a Mac. Whether the startup restore dialog can be clicked in WKWebView: it sits in the window while the window is `inert`, and Chromium keeps a modal dialog under an inert ancestor inert, so `browser/recovery.spec.ts` dispatches the click, as `scripts/desktop-smoke.py` does. A real update download and the restart that follows.
+Not checked: any of it on a Mac. The startup restore dialog under a real click in WKWebView: it sits in the window while the window is `inert`. In Chromium a modal dialog there takes a real mouse click (`browser/recovery.spec.ts` forces one past Playwright's own inert check), and the Quit question has always been shown the same way, but nobody has clicked this one on a Mac. A real update download and the restart that follows.
 
 ## Set-up from inside the app (after 0.12.2)
 

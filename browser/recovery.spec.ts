@@ -8,10 +8,10 @@ const footer = (page: Page) => page.getByRole("region", { name: "Status" });
 const NOTICE = "Recovery is on, so unsaved work comes back after a crash.";
 const FIRST = "The first paragraph says what this plan is for and who reads it.";
 const offer = (page: Page) => page.getByRole("dialog", { name: "Restore your last session?" });
-// The startup dialog sits in the window, which stays inert until startup finishes; Chromium keeps a modal dialog
-// under an inert ancestor inert, so the click is dispatched to the button, as scripts/desktop-smoke.py clicks.
+// The startup dialog sits in the window, which stays inert until startup finishes. A modal dialog there still takes a
+// real mouse click in Chromium; Playwright's own check for an inert ancestor refuses to try, so the click is forced.
 async function restoreSession(page: Page) {
-  await offer(page).getByRole("button", { name: "Restore session" }).dispatchEvent("click");
+  await offer(page).getByRole("button", { name: "Restore session" }).click({ force: true });
   await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
 }
 
