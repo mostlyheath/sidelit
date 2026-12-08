@@ -71,7 +71,7 @@ End-to-end example: run `cd ~/code/site && pi` in Rex, open `src/pages/index.mdx
 
 Rex discovery is read-only. When Sidelit is launched from an environment with Rex available, it uses Rex's documented session inspection and terminal process APIs to find Pi blocks, their working directories, and project association. A Rex-only target is shown as unavailable until the Pi extension is installed. Sidelit never writes into an active terminal as a delivery mechanism.
 
-If Sidelit was launched from Finder and cannot find Rex on PATH, start it from a Rex terminal or make the Rex executable available in PATH. Session discovery is best-effort; select a target explicitly when more than one Pi session matches.
+If Sidelit was launched from Finder and cannot find Rex, run `sidelit --version` in a Rex terminal once: Sidelit remembers where Rex keeps its `rex` command. Session discovery is best-effort; select a target explicitly when more than one Pi session matches.
 
 Pi registration works independently of Rex CLI availability. It advertises the inherited `REX_SESSION` / `REX_BLOCK`, Pi session ID, canonical working directory, and busy state. Discovery prefers related project paths, remembers an explicitly selected target per project, and never chooses the first of several matches. No Rex plugin or terminal typing is involved. Verified API baseline: Pi 1.4.0 (`@earendil-works/pi-coding-agent`); older Pi packages may require upgrading.
 

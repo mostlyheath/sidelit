@@ -55,31 +55,89 @@ fn id_ok(id: &str, kind: &str) -> bool {
         })
 }
 
-/// Where `rex` may be: `REX_BIN_DIR`, as agents.rs has always looked, then `PATH`, then the usual
-/// install locations, since an app started from Finder gets a bare `PATH`.
+/// Where `rex` may be. Rex puts its command's folder in `REX_BIN_DIR` and at the front of `PATH`
+/// in every terminal it opens, and nowhere else, so an app started from Finder has neither. It
+/// has the folder a `sidelit` run in a Rex terminal remembered (`remember_folder`), then `PATH`,
+/// then the usual install locations.
 pub fn candidates() -> Vec<PathBuf> {
-    let mut list = Vec::new();
-    if let Some(dir) = env::var_os("REX_BIN_DIR") {
-        list.push(PathBuf::from(dir).join("rex"));
+    // A home that is not a full path would make the current folder a source of programs.
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute());
+    candidates_from(
+        env::var_os("REX_BIN_DIR").map(PathBuf::from),
+        home.as_deref().and_then(crate::integrations::rex_folder),
+        env::var_os("PATH"),
+        home.as_deref(),
+    )
+}
+
+fn candidates_from(
+    bin_dir: Option<PathBuf>,
+    remembered: Option<PathBuf>,
+    path: Option<std::ffi::OsString>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut list: Vec<PathBuf> = bin_dir.into_iter().chain(remembered).collect();
+    if let Some(path) = path {
+        list.extend(env::split_paths(&path));
     }
-    if let Some(path) = env::var_os("PATH") {
-        list.extend(env::split_paths(&path).map(|dir| dir.join("rex")));
-    }
-    list.extend(
-        [
-            "/opt/homebrew/bin/rex",
-            "/usr/local/bin/rex",
-            "/usr/bin/rex",
-        ]
-        .iter()
-        .map(PathBuf::from),
-    );
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+    let mut list: Vec<PathBuf> = list.into_iter().map(|dir| dir.join("rex")).collect();
+    list.extend(usual(home));
+    list.retain(|p| p.is_absolute());
+    list
+}
+
+fn usual(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut list: Vec<PathBuf> = [
+        "/opt/homebrew/bin/rex",
+        "/usr/local/bin/rex",
+        "/usr/bin/rex",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    if let Some(home) = home {
         list.push(home.join(".local/bin/rex"));
         list.push(home.join("bin/rex"));
     }
-    list.retain(|p| p.is_absolute());
     list
+}
+
+/// Called when `sidelit` opens something or prints its version, never by `doctor`, `sessions`,
+/// or `setup`, which have their own promises about what they write. Remembers the folder in
+/// `REX_BIN_DIR` when it holds `rex` and an app started from Finder would not reach that same
+/// `rex` by the usual locations, and forgets a remembered folder when it would. Nothing is
+/// written otherwise, and a failure to write changes nothing else.
+pub fn remember_folder() {
+    // A test build leaves the person's own Sidelit folder alone.
+    if cfg!(feature = "desktop-test") {
+        return;
+    }
+    let (Some(folder), Ok(home)) = (env::var_os("REX_BIN_DIR"), crate::integrations::home()) else {
+        return;
+    };
+    if home.is_absolute() {
+        remember_folder_in(&home, Path::new(&folder), &usual(Some(&home)));
+    }
+}
+
+fn remember_folder_in(home: &Path, folder: &Path, usual: &[PathBuf]) {
+    let rex = folder.join("rex");
+    if !folder.is_absolute() || !executable(&rex) {
+        return;
+    }
+    let remembered = crate::integrations::rex_folder(home);
+    // Compared as files, since a package manager's link in a usual location names the same one.
+    let found = usual.iter().find(|p| executable(p));
+    let wanted = if found.and_then(|p| p.canonicalize().ok()) == rex.canonicalize().ok() {
+        None
+    } else {
+        Some(folder)
+    };
+    if remembered.as_deref() != wanted {
+        let _ = crate::integrations::remember_rex(home, wanted);
+    }
 }
 
 fn executable(path: &Path) -> bool {
@@ -92,7 +150,7 @@ pub fn program() -> Option<PathBuf> {
     candidates().into_iter().find(|p| executable(p))
 }
 
-pub const NOT_FOUND: &str = "Rex was not found on this Mac. Sidelit looks for the rex command in REX_BIN_DIR, on PATH, in /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin.";
+pub const NOT_FOUND: &str = "Rex was not found on this Mac. If Rex is installed, run sidelit --version in a Rex terminal, and Sidelit remembers where Rex keeps its rex command. Sidelit also looks on PATH and in /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin.";
 
 /// What a remote host told the app through `sidelit-host listening`.
 #[derive(Debug, Clone, PartialEq)]

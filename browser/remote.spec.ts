@@ -407,7 +407,7 @@ test.describe("the dialog", () => {
 
 test.describe("the dialog's states", () => {
   const states: [string, MockConfig["remote"], RegExp, RegExp][] = [
-    ["Rex not found", { ...REMOTE, rex: false }, /Sidelit could not find Rex on this Mac/, /Install Rex, or put the rex command on your PATH/],
+    ["Rex not found", { ...REMOTE, rex: false }, /Sidelit could not find Rex on this Mac/, /run sidelit --version in a Rex terminal, then try again/],
     ["no machines", { ...REMOTE, machines: [] }, /Rex lists no machines/, /Add the machine to Rex on this Mac/],
   ];
   for (const [name, remote, said, next] of states) {

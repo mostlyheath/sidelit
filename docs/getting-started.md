@@ -144,6 +144,7 @@ What works there today: Markdown, with the images it names, read only. Editing, 
 | `sidelit: command not found` | **Sidelit → Install Command Line Tool…** says whether the link is there, and shows the line to add to your shell profile. |
 | The agent does not know about Sidelit | Start a new agent session after **Set Up Agents**. In Pi, `/skill:sidelit` shows whether the skill loaded. |
 | No Pi session to send to | `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` |
+| The dialog says it could not find Rex | Run `sidelit --version` in a Rex terminal, then **Try Again**. Sidelit remembers where Rex keeps its command. |
 | The other machine is not in the list | Add it to Rex on your Mac; `rex hosts` must show it. |
 | The dialog says the host is missing or too old | Run the install line on that machine, then **Try Again**. |
 | The agent on the server says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
