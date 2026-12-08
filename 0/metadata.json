@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9BCDQFMSB6194M9VTN9CVNP",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-08T17:50:08.807291406Z",
+  "branch": "sid-95-remote-images",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "docs/install-and-how-it-works.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "173160248cfc",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 7002,
+    "cache_read_tokens": 2656743,
+    "output_tokens": 3272,
+    "api_call_count": 10
+  },
+  "session_token_usage": {
+    "input_tokens": 2026,
+    "cache_creation_tokens": 3285952,
+    "cache_read_tokens": 209652634,
+    "output_tokens": 873490,
+    "api_call_count": 911,
+    "subagent_tokens": {
+      "input_tokens": 6535,
+      "cache_creation_tokens": 10009192,
+      "cache_read_tokens": 620588540,
+      "output_tokens": 2721335,
+      "api_call_count": 3219
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1128,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1136,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 88
+  }
+}
