@@ -75,7 +75,7 @@ export interface Run { steps: number; cached: number; checked: number }
 export function drive(ctx: Ctx, original: string, rng: Rng, steps: number, run: Run) {
   const view = ctx.get(editorViewCtx) as EditorView;
   const serialize = ctx.get(serializerCtx);
-  const writer = blockWriter(serialize, (work) => work());
+  const writer = blockWriter(() => serialize, (work) => work());
   const { schema } = view.state;
   const nodes = schema.nodes as Record<string, NodeType>;
   const compare = (what: string) => {
