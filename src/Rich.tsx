@@ -283,6 +283,8 @@ export default function Rich({
     const htmlImage = (image: HTMLImageElement, source: string) => {
       const alt = image.alt;
       const authored = image.hasAttribute("width") || image.hasAttribute("height");
+      // As a Markdown image there: nothing is read from another machine, and the words say where the image is.
+      if (isRemote(path)) { image.removeAttribute("src"); image.alt = `Image on ${machineOf(path)}${alt ? `: ${alt}` : ""}`; return; }
       let read = 0;
       const reload = () => {
         if (read && !image.isConnected) { images.current.delete(reload); return; }
@@ -695,7 +697,8 @@ export default function Rich({
   const followHtmlLink = (target: Element) => {
     const reference = htmlLinkAt(target);
     if (reference === undefined) return false;
-    void api.link(path, reference).catch(errors.current);
+    if (isRemote(path)) linkTo.current?.(reference);
+    else void api.link(path, reference).catch(errors.current);
     return true;
   };
   return (

@@ -236,6 +236,25 @@ test("links: Markdown there opens there, a web address goes to the browser, anyt
   expect(await mock.calls("open_link")).toEqual([]);
 });
 
+// Raw HTML drawn while reading meets the same rules as Markdown there: nothing local is asked about the document.
+test.describe("raw HTML in a document there", () => {
+  const HTML_TEXT = "# Report\n\n<p align=\"center\"><img src=\"chart.png\" alt=\"chart in HTML\"> See <a href=\"reports/plan.md\">the plan in HTML</a> and <a href=\"https://example.com/pr/2\">the second pull request</a>.</p>\n";
+  test.use({ config: { ...CONFIG, remote: { ...REMOTE, files: { ...REMOTE!.files, [NOTES]: HTML_TEXT } } } });
+
+  test("an image says where it is and is not read, and links open as Markdown links there do", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    const drawn = (text: string) => page.locator(".sidelit-html [data-sidelit-href]", { hasText: text });
+    await expect(page.locator(".sidelit-html img")).toHaveAttribute("alt", "Image on arthur: chart in HTML");
+    expect(await page.locator(".sidelit-html img").getAttribute("src")).toBeNull();
+    await drawn("the second pull request").click();
+    await expect.poll(async () => (await mock.calls("open_web_link")).map((call) => call.args)).toEqual([{ url: "https://example.com/pr/2" }]);
+    await drawn("the plan in HTML").click();
+    await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
+    await expect(editor(page)).toContainText("Run it again.");
+    for (const cmd of ["image_data", "open_link"]) expect(await mock.calls(cmd), cmd).toEqual([]);
+  });
+});
+
 test.describe("a remembered machine", () => {
   test.use({ config: { ...CONFIG, storage: { remoteMachines: JSON.stringify(["arthur"]) } } });
   test("is reconnected at start without holding up the window, and can be forgotten", async ({ page, mock }) => {
