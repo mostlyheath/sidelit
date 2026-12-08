@@ -4,9 +4,7 @@ import { api } from "./api";
 import { MONOSPACE_FONT, isLightTheme, isStillwater, type ResolvedTheme } from "./appearance";
 import type { EditorHistory } from "./history";
 import * as monaco from "monaco-editor/editor/editor.api.js";
-import "monaco-editor/languages/definitions/markdown/register.js";
-import "monaco-editor/languages/definitions/html/register.js";
-import { formatForPath } from './formats';
+import { languageFor } from "./source-languages";
 import { sourceSelection, type SelectionContext } from "./inspection";
 import type { ChangeSet } from "./changes";
 import { claimJump, type Jump } from "./jump";
@@ -163,7 +161,7 @@ export default function Source({
   useEffect(() => {
     // A remote identity is not a file on this Mac; its model gets a scheme of its own.
     const uri = isRemote(path) ? monaco.Uri.from({ scheme: "sidelit-remote", path: path.slice(REMOTE_PREFIX.length - 1) }) : monaco.Uri.file(path);
-    const language = formatForPath(path) === 'html' ? 'html' : 'markdown';
+    const language = languageFor(path);
     let model = models.get(path);
     if (!model) {
       model = monaco.editor.createModel(text, language, uri);
