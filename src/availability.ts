@@ -49,6 +49,8 @@ export interface Facts {
   reason?: string;
   // The document's length in characters: past one limit Edit is off, past a larger one Read too (`sizeReason`).
   length?: number;
+  // Edit is chosen already; its size limit applies only to choosing it.
+  editing?: boolean;
   findable: boolean;
   findOpen: boolean;
   walk: boolean;
@@ -96,7 +98,7 @@ export function why(id: string, f: Facts): string | undefined {
     case "mode-read":
       return document ?? f.reason ?? tooLarge(f, "read");
     case "mode-edit":
-      return document ?? editReason(f);
+      return document ?? (f.editing && f.mode === "rendered" ? undefined : editReason(f));
     case "find":
       return f.findable ? undefined : "Find is for a rendered Markdown page. Source has its own.";
     case "find-next":

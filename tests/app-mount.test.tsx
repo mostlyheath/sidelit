@@ -525,13 +525,22 @@ describe('a document over the size limit for Edit', { timeout: 30_000 }, () => {
     parse.mockRestore();
   });
 
-  it('turns Edit off when the page being edited grows past the limit', async () => {
+  // A rich edit can lengthen the whole text (it pads tables): one keystroke must not end editing.
+  it('keeps editing a page that grows past the limit for Edit, which applies to choosing Edit', async () => {
+    const { TOO_LARGE_TO_EDIT } = await fidelity();
     await opened('# Small\n\nText.\n');
     await run('mode-edit');
     expect(stubs.__props.rich.editable).toBe(true);
     await fromDisk(LARGE, 'h3');
-    expect(stubs.__props.rich).toMatchObject({ text: LARGE, editable: false });
-    expect(modeButton('Read').getAttribute('aria-pressed')).toBe('true');
+    expect(stubs.__props.rich).toMatchObject({ text: LARGE, editable: true });
+    expect(modeButton('Edit').getAttribute('aria-pressed')).toBe('true');
+    expect(modeButton('Edit').getAttribute('aria-disabled')).toBeNull();
+    // Once out of Edit, the limit applies again.
+    await run('mode-read');
+    expect(stubs.__props.rich.editable).toBe(false);
+    expect(modeButton('Edit').title).toBe(TOO_LARGE_TO_EDIT);
+    await run('mode-edit');
+    expect(stubs.__props.rich.editable).toBe(false);
   });
 
   it('goes to Source when the page shown rendered grows past the limit for Read', async () => {

@@ -144,6 +144,9 @@ describe('which menu items apply', () => {
     expect(why('mode-edit', facts({ length: EDIT_LIMIT + 1, reason: 'A byte-order mark is preserved in Source mode.' }))).toContain('byte-order');
     expect(why('mode-read', facts({ length: READ_LIMIT + 1, format: 'html' }))).toBeUndefined();
     expect(why('mode-edit', facts({ length: EDIT_LIMIT }))).toBeUndefined();
+    // The limit is for choosing Edit: a page already in Edit stays there as it grows.
+    expect(why('mode-edit', facts({ length: EDIT_LIMIT + 1, mode: 'rendered', editing: true }))).toBeUndefined();
+    expect(why('mode-edit', facts({ length: EDIT_LIMIT + 1, mode: 'rendered', editing: false }))).toBe(TOO_LARGE_TO_EDIT);
     for (const reason of [TOO_LARGE_TO_EDIT, TOO_LARGE_TO_READ]) expect(reason.match(/[.!?](\s|$)/g)).toHaveLength(1);
     // The native menu greys out the same items.
     expect(menuState(['mode-read', 'mode-edit'], editing, { theme: 'system', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled).toEqual(['mode-edit']);

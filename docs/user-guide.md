@@ -22,7 +22,7 @@ More: [Interface in detail](interface.md), [Menus and keys](shortcuts.md).
 
 Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images, code, Mermaid diagrams, and math are drawn in place. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.
 
-A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it rendered; drawing it can take a few seconds. **Edit** is off for it; change it in Source. Over 512 KiB, Read is off too.
+A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it rendered; drawing it can take a few seconds. **Edit** is off for it; change it in Source. A page already in Edit stays in Edit if it grows past 256 KiB. Over 512 KiB, Read is off too.
 
 More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 

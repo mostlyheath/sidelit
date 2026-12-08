@@ -367,9 +367,8 @@ export default function App() {
     if (id) actionRef.current(id);
   };
   useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
-  // Edit is off past the size limit. A paste or a reload from disk can take the page being edited past it; it then reads.
-  const editTooLarge = !!doc && !!sizeOff(doc, "edit");
-  useEffect(() => { if (editing && editTooLarge) setEditing(false); }, [editing, editTooLarge]);
+  // The limit for Edit is checked when Edit is chosen. A page being edited stays in Edit past it: a rich edit can
+  // lengthen the whole text (it pads tables), and one keystroke must not end editing.
   // Past the limit for Read, a page shown rendered goes to Source; only its mode changes.
   const readTooLarge = !!doc && mode === "rendered" && !!sizeOff(doc, "read");
   useEffect(() => { if (readTooLarge && doc) { documents.setMode(doc.path, "source"); } }, [readTooLarge]);
@@ -929,7 +928,7 @@ export default function App() {
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
   const showEdit = () => {
-    if (!doc || sizeOff(doc, "edit")) return;
+    if (!doc || (!editing && sizeOff(doc, "edit"))) return;
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);
@@ -962,7 +961,7 @@ export default function App() {
   const barKind = pickKind(barActive, barSelected);
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, findable: !!findable, findOpen: find.open,
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
   useKeyHandler({
@@ -1283,7 +1282,7 @@ export default function App() {
                   inspect={inspect}
                   onTextSelection={captureSelection}
                   onElementInspect={openFeedback}
-                  editable={editing && !editTooLarge}
+                  editable={editing}
                   attachment={attachment}
                   reveal={reveal}
                   changes={changeSet}
