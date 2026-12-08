@@ -257,20 +257,64 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.11.1: faster typing in long documents, and Read for documents over 256 KiB.**
+          **New in 0.12.0: more of the page is drawn while you read, and Sidelit reads documents on another machine.**
 
-          Typing in a long document in Edit is about three times faster. A document over 256 KiB can be read rendered. Read can no longer change a document. Nothing was removed. Your documents, saved notes, and review marks are untouched.
+          Read now draws GitHub alerts, footnotes, the safe part of HTML in Markdown, and local SVG images. Sidelit can read Markdown that lives on another machine through Rex, and an agent there can hand you a document, which waits for you if your Mac is away. Nothing was removed. Your documents, saved notes, and review marks are untouched.
 
-          **This version was not opened on a Mac before release, and neither was 0.11.0.** It passed 744 frontend tests and 70 Rust tests, 136 tests of the real interface in headless Chromium with design checks on 49 views, and the release build starts and stays running on the release Mac. Nobody has used the packaged app. 0.11.0 stays available on the releases page.
+          **This version was not opened on a Mac before release, and neither were 0.11.0 and 0.11.1.** It passed 859 frontend tests, 111 Rust tests of the app and 57 of the new host, and 207 tests of the real interface in headless Chromium with design checks on 51 views; the release build starts and stays running on the release Mac. Nobody has used the packaged app. Reading from another machine has not been tried from a Mac at all: the app's side ran on Linux against a real host through Rex, and the window ran against a stand-in. The drawing of HTML and SVG was attacked in Chromium, not in the WebKit the app uses. 0.11.1 stays available on the releases page.
+
+          *While reading*
+
+          - **GitHub alerts.** A quote whose first line is only `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, or `[!CAUTION]` is drawn as an alert: an icon and the kind's word stand in place of the marker. The kind is never shown by color alone. Anything GitHub would leave a plain quote stays one.
+          - **Footnotes.** A reference such as `[^1]` is a small raised number, numbered in the order references first appear. Select it to go to the note; the arrow beside the note goes back. A reference with no note stays as written, in a quieter color.
+          - **HTML in Markdown.** Agents write `<details>`, `<kbd>`, `<br>`, centered paragraphs, and HTML tables all the time, and Sidelit showed them as tags. Read now draws the safe part:
+            - Inline pairs that only style text: `<kbd>`, `<sub>`, `<sup>`, `<mark>`, `<u>`, `<ins>`, `<del>`, `<s>`, `<small>`, `<b>`, `<i>`, `<em>`, `<strong>`, `<code>`, and `<br>`.
+            - `<details>` with a `<summary>` as a disclosure. Select the summary, or press Return or Space on it. Which ones are open is yours and is never written to the file. Find looks inside a closed one and opens it.
+            - A block complete in itself, such as a `<table>`, a `<p align="center">`, or a `<dl>`, with an HTML table looking like a Markdown one.
+            - A link inside HTML opens as a Markdown link does, and an image loads as a Markdown image does. A remote image never loads.
+            - Everything else stays as written: scripts, styles, forms, frames, event handlers, a tag that is not closed, and any block with a tag outside the list. A `style`, `class`, or `id` is left out of the drawing.
+          - **Local SVG images.** A Markdown image, or an `<img>` in HTML, that names a local `.svg` now draws, under the same folder permissions and 16 MiB limit as PNG and JPEG. It is shown as a picture only, so a script, link, or outside reference inside it does nothing, and it keeps its own colors in every theme. A file named `.svg` that is not an SVG document shows its description instead.
+          - **Drawn, never written.** All of this is drawing over the text. Read still changes nothing, Edit shows the markers and tags so you can change them, and Save writes the same bytes.
+
+          *Documents on another machine*
+
+          - **The Sidelit host.** A small program, `sidelit-host`, runs on a machine that holds documents, such as a Linux server where agents write reports, and serves the Markdown under one folder (your home folder unless you choose another). Install it there with one line, as your own user, with no sudo:
+
+            ```sh
+            curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
+            ```
+
+            It runs on Linux, x86_64 or arm64. The script checks the download's SHA-256 against this release's `SHA256SUMS.txt`, prints each thing it does, and stops rather than replace a `sidelit` it did not install. `sidelit-host doctor` says what is in place.
+          - **File → Open on Another Machine…**, also in the ⌘K palette. Sidelit reaches the machine through Rex, so Rex on your Mac must list it. The dialog lists those machines with each one's state in words, connects, and lists the folders and Markdown there; arrow keys move, Return opens, and you can paste a path. If the host is missing or too old, the dialog shows the install line with **Copy**; Sidelit never runs it for you. The first time you list a folder or open a document there, macOS shows a confirmation that names the machine and the path.
+          - **A document there** opens in a normal tab that says **on arthur** (the machine's name), in Read. Find, the outline, math, diagrams, zoom, and copying work. It is read only in this version: Edit and Save are off with the reason, and Source shows the text without letting you type. **Save As…** keeps a copy on your Mac. An image there shows a short line naming it instead of the picture.
+          - **When it changes there**, the page shows the new text with the changes marked against what you last marked reviewed. **Mark reviewed** clears the marks.
+          - **When the connection drops**, the page stays, and the footer says once that Sidelit is not connected and is showing what it last read, with **Reconnect**. Sidelit keeps trying, and each open document catches up when it returns. A machine you connected to is remembered by its Rex name and reconnected at startup; **Forget** in the dialog stops that.
+          - **An agent there can hand you a document.** It runs `sidelit -- report.md`, as it would on your Mac, and the document opens in a tab with any walkthrough it gave. The installer sets up the agent skill on that machine for Codex, Pi, and Claude Code, and the skill tells the agent what to say: that it sent the document, never that you read it.
+          - **Documents waiting.** If your Mac is asleep or Sidelit is not connected when the agent hands a document over, the host keeps the request and tells the agent it was kept. When Sidelit next connects, the footer says **3 documents from arthur are waiting** with **Show** and **Dismiss**, and the dialog lists them under **Handed over while Sidelit was away**, newest first. Nothing ever opens by itself. The host keeps which file, when, and the walkthrough, never the document's text: the 200 most recent, in a file only you can read on that machine.
+
+          *Fixed*
+
+          - The first edit anywhere in the rich editor rewrote `> [!NOTE]` as `> \[!NOTE]`, which GitHub no longer draws as an alert. Alert markers and footnote references now stay as written.
+          - An image or link written as `//server/share/…` is refused before Sidelit looks at the file system. On Windows, which Sidelit does not ship for, looking could have reached a network share.
+          - Download links, the host's install line, and the update address now use this repository's current address. The old one still redirects, so 0.11.1 and earlier keep finding updates.
+
+          **Known in 0.12.0:**
+
+          - In a very wide window, a table or code block wider than the text sticks out on both sides, so several in a row do not share an edge. A fix is being chosen now.
+          - Documents on another machine: read only; `.md` and `.markdown` files only; images there are not shown; requests to agents, review notes, Compare with Commit, and Check Links are off for them. The host is for Linux, and its download is checked against this release's checksums but is not signed yet. A different machine given the same Rex name, host name, and folder keeps the permissions you gave the first.
+          - If a request reaches Sidelit while your Mac is going to sleep, it may open when the Mac wakes instead of waiting in the list.
+          - `sidelit setup --skill` on the Mac installs the skill where Codex and Pi look, not where Claude Code looks. The host's installer does both.
+          - HTML and SVG drawing was checked against 47 hostile pieces of HTML and 6 hostile SVG files in Chromium. Sidelit runs on WebKit, where a second, independent check stands behind the sanitizer, but the same attacks were not run there.
+          - Carried over: a document near 256 KiB takes two to three seconds to open in Read or Edit; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
+
+          **Updating from 0.11.x or 0.10.x:** update Sidelit. The agent skill changed, so run `sidelit setup --pi --skill` once to refresh it; a skill you edited yourself is kept. The Pi extension and the delivery protocol did not change. To read documents on another machine, run the install line above on that machine. An Intel Mac stays on 0.10.3.
+
+          **Included from 0.11.1: faster typing in long documents, and Read for documents over 256 KiB.**
 
           - **Typing in a long document.** In Edit, each key press wrote the whole document out as Markdown. It now writes only the block you typed in. In a 256 KiB document a key press went from about 210 ms to 70 ms on a Linux server, and to about 40 ms on a hosted Apple Silicon runner. Before Save, the text written this way is checked once against a full write; if they ever differ, the full write is saved and the editor goes back to writing in full.
           - **Read never changes a document.** In Read, Backspace at the start of a one-line code block turned it into a paragraph and marked the document unsaved. Read now refuses every change.
           - **Documents over 256 KiB.** Such a document still opens in Source. You can now choose **Read** to see it rendered, which takes a few seconds. **Edit** is off for it, and the toolbar, menu, and palette say why. A page you are already editing stays in Edit as it grows. Over 512 KiB, Read is off too. In Source, change marks and the outline for these documents no longer wait on a Markdown parse after each pause.
           - **Fixed.** Pressing Enter twice at the end of a document lost the second empty line on Save.
-
-          **Known in 0.11.1:** a document near 256 KiB still takes two to three seconds to open in Read or Edit, and change marks in it lag about a third of a second behind a pause in typing; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
-
-          **Updating from 0.11.0 or 0.10.x:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change. An Intel Mac stays on 0.10.3.
 
           **Included from 0.11.0: an error screen, Copy Diagnostics, and lighter typing in long documents.**
 
