@@ -1,5 +1,19 @@
 # Verification
 
+## The safe part of raw HTML drawn (after 0.11.1)
+
+Built on 2026-12-08 on a headless Linux host, arthur, against the browser mock in Chromium only (SID-47). Nobody has seen it in the packaged app on a Mac, or in WKWebView.
+
+Changed: in Read, a bare pair of `kbd`, `sub`, `sup`, `mark`, `u`, `ins`, `del`, `s`, `small`, `b`, `i`, `em`, `strong`, or `code` in one paragraph hides its tags and wraps the text between in that element by a decoration, and `<br>` is a line break. `<details>` and `</details>` standing as blocks around Markdown become a disclosure button with `aria-expanded`, opened by pointer, Enter, or Space; `<details open>` starts open, and which are open is the reader's, held by document path outside the document, kept across a read from disk. Find, and stepping to a change, open the closed ones around where they go, once per step. `<div align>` around blocks aligns them. A block complete in itself is checked by a tokenizer, sanitized by DOMPurify with the tags and per-tag attribute checks in `src/html-allow.ts`, read again node by node, and built with `createElement` from the list's own names; its links have no `href` and go to `open_link`, its images load through `image_data`. Unpaired, misnested, attribute-carrying, unclosed, or unlisted HTML stays text. `<kbd>` is a key on the raised fill, `<mark>` the warning fill, and an HTML table looks like a Markdown one.
+
+Found on the way: Crepe already keeps every tag byte for byte through edits around and between them; nothing needed the gate. A Markdown table cell with `<br>` is re-padded on an edit in the table, as any table is. Text in a one-block HTML element cannot be found with Find.
+
+Tests: the Crepe round-trip corpus gains each drawn form and `samples/Readme.md`, kept exactly through an edit elsewhere, through text typed inside each form, and through random transactions by the block-by-block writer. `tests/html-allow.test.ts` and `tests/html-draw.test.ts` hold the list, the checks, the limits, and what is drawn; `tests/html-cases.ts` lists about fifty unsafe inputs (script, handlers, `javascript:` and `data:` URLs, frames, objects, forms, style, SVG and MathML, base, meta refresh, link, remote images, clobbering, malformed and deep markup, noscript, template and namespace mutation, split inline pieces). `browser/html.spec.ts` reads them all as one page in Chromium, clicks and hovers what is drawn, and finds no script run, dialog, request off the page, navigation, or element or attribute off the list; it runs the real sanitizer on each case. It also holds that no tag of the sample shows in Read, the disclosures by pointer and key, Find inside a closed one, keys in Read changing nothing, and Edit showing the source. A review by Codex found five defects, fixed with tests: a `//host` image or link became a UNC path on Windows before the folder check (Markdown images too; fixed in Rust), nested disclosures marked each block once per level, images from HTML had no count limit, the opening-tag pattern tried overlapping whitespace runs, and the check before the sanitizer used JavaScript's whitespace rather than HTML's.
+
+Checked: `pnpm check`, `pnpm test` (824), `cargo test`, `pnpm test:browser` (150, one skipped as on main), and the new view in `pnpm test:views`.
+
+Not checked: any of it on a Mac or in WKWebView, whose parser DOMPurify runs on there, VoiceOver on the disclosures, and the Rust host check on Windows.
+
 ## GitHub alerts and footnotes drawn (after 0.11.1)
 
 Built on 2026-12-08 on a headless Linux host, arthur, against the browser mock in Chromium only (SID-49). Nobody has seen it in the packaged app on a Mac, or in WKWebView.
