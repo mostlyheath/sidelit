@@ -337,8 +337,9 @@ export default function Rich({
                 // Alerts and footnotes are drawn over the text while reading, as math is (github-draw.ts).
                 if (!editing) {
                   const github = drawGithub(state.doc);
-                  items.push(...github.items);
-                  hidden.push(...github.hidden);
+                  // One at a time: a page may hold more than a call can take as arguments.
+                  for (const item of github.items) items.push(item);
+                  for (const range of github.hidden) hidden.push(range);
                 }
                 state.doc.descendants((node, pos, parent) => {
                   if (node.type.name === 'code_block') {

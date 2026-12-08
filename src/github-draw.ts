@@ -1,10 +1,10 @@
 // GitHub alerts and footnotes drawn over the page while reading, as math is: decorations and widgets built from fixed
-// strings, never part of the document. While editing nothing here is drawn, so the marker and labels show as Crepe
-// draws them and can be edited.
+// strings, never part of the document. While editing nothing here is drawn, as with math: the marker shows as text and
+// can be edited, and footnotes show their labels as Crepe draws them (Crepe cannot edit a label; Source can).
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Decoration } from "@milkdown/kit/prose/view";
 import { $remark } from "@milkdown/kit/utils";
-import { ALERT_WORDS, alertKind, bareBrackets, keepSyntax, type AlertKind } from "./github-syntax";
+import { ALERT_WORDS, alertKind, bareBrackets, keepSyntax, noteKey, type AlertKind } from "./github-syntax";
 import { iconElement } from "./Icon";
 
 /** Crepe's writer, told to keep alert markers and references with no note as they are written. */
@@ -86,34 +86,37 @@ export function drawGithub(doc: ProseNode): Drawn {
   });
 
   // Notes are numbered in the order they are first referred to, as GitHub numbers them; the first note with a label wins.
-  const notes = new Map<string, { pos: number; node: ProseNode; number?: number; first?: number }>();
-  const references: { pos: number; label: string }[] = [], unmatched: [number, number][] = [];
+  // `[^x]` as text is a reference too when a note has that label: it was typed in Edit, and the draft writes it bare.
+  const notes = new Map<string, { pos: number; node: ProseNode; number?: number }>();
+  const references: { from: number; to: number; key: string; text: boolean }[] = [];
   doc.descendants((node, pos, parent) => {
     const name = node.type.name;
     if (name === "code_block") return false;
     if (name === "footnote_definition") {
-      const label = String(node.attrs.label).toLowerCase();
-      if (!notes.has(label)) notes.set(label, { pos, node });
+      const key = noteKey(String(node.attrs.label));
+      if (!notes.has(key)) notes.set(key, { pos, node });
       else items.push(Decoration.node(pos, pos + node.nodeSize, { class: "sidelit-note unreferenced", title: "An earlier note has the same label." }));
     } else if (name === "footnote_reference") {
-      references.push({ pos, label: String(node.attrs.label).toLowerCase() });
+      references.push({ from: pos, to: pos + 1, key: noteKey(String(node.attrs.label)), text: false });
     } else if (node.isText && parent?.type.name !== "code_block" && !node.marks.some((mark) => mark.type.name === "inlineCode")) {
-      // `[^x]` with no note is text; it stays text, marked as a reference that leads nowhere.
-      for (const text of bareBrackets(node.text!)) if (text.note) unmatched.push([pos + text.from, pos + text.to]);
+      for (const text of bareBrackets(node.text!)) if (text.note) references.push({ from: pos + text.from, to: pos + text.to, key: noteKey(text.label), text: true });
     }
     return true;
   });
   let count = 0;
-  for (const { pos, label } of references) {
-    const note = notes.get(label);
+  for (const { from, to, key, text } of references) {
+    const note = notes.get(key);
     if (!note) {
-      items.push(Decoration.node(pos, pos + 1, { class: "sidelit-note-missing", title: "No note has this label." }));
+      // A reference that leads nowhere keeps what it shows, marked.
+      items.push(text ? Decoration.inline(from, to, { class: "sidelit-note-missing", title: "No note has this label." })
+        : Decoration.node(from, to, { class: "sidelit-note-missing", title: "No note has this label." }));
       continue;
     }
-    if (note.number === undefined) { note.number = ++count; note.first = pos; }
+    note.number ??= ++count;
     const number = note.number;
-    items.push(Decoration.node(pos, pos + 1, { class: "sidelit-note-source" }));
-    items.push(Decoration.widget(pos, () => noteReference(number), { key: `note-ref:${number}`, side: -1, ignoreSelection: true }));
+    items.push(text ? Decoration.inline(from, to, { class: "sidelit-note-source" }) : Decoration.node(from, to, { class: "sidelit-note-source" }));
+    if (text) hidden.push([from, to]);
+    items.push(Decoration.widget(from, () => noteReference(number), { key: `note-ref:${number}`, side: -1, ignoreSelection: true }));
   }
   for (const note of notes.values()) {
     const { pos, node, number } = note;
@@ -123,10 +126,6 @@ export function drawGithub(doc: ProseNode): Drawn {
     }
     items.push(Decoration.node(pos, pos + node.nodeSize, { class: "sidelit-note", "data-sidelit-note": String(number) }));
     items.push(Decoration.widget(pos + 1, () => noteNumber(number), { key: `note:${number}`, side: -1, ignoreSelection: true }));
-  }
-  for (const [from, to] of unmatched) {
-    const label = doc.textBetween(from + 2, to - 1).toLowerCase();
-    if (!notes.has(label)) items.push(Decoration.inline(from, to, { class: "sidelit-note-missing", title: "No note has this label." }));
   }
   const drawn = { items, hidden };
   drawnFor.set(doc, drawn);

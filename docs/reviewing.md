@@ -51,4 +51,4 @@ While reading Markdown, a quote whose first line is only `[!NOTE]`, `[!TIP]`, `[
 
 A footnote reference `[^label]` is drawn as a small raised number. Notes are numbered in the order they are first referred to, not by their labels. Select a number to go to its note; the arrow beside a note's number goes back to the first reference to it. A note stays where it stands in the file. A note nothing refers to keeps its label and has no number, and `[^label]` with no note stays as written, in a quieter color.
 
-Edit shows the marker and the labels again, so they can be changed, and the file never changes from drawing. Find does not see a hidden marker.
+Edit shows the marker again, so it can be changed there, and shows each footnote by its label instead of a number; the rich editor cannot change a label, so change one in Source. Drawing never changes the file. Find does not see a hidden marker.

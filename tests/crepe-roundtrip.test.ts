@@ -8,7 +8,8 @@ import { undoDepth } from '@milkdown/kit/prose/history';
 import { replaceAll } from '@milkdown/kit/utils';
 import { replaceText } from '../src/Rich';
 import { keepGithubSyntax } from '../src/github-draw';
-import { sourceReason } from '../src/fidelity';
+import { parseMarkdown, sourceReason } from '../src/fidelity';
+import { escapedSyntax } from '../src/github-syntax';
 import { blocksFit, computeChanges } from '../src/changes';
 import { BLOCK_CASES, EXACT_CASES } from './crepe-corpus';
 
@@ -106,10 +107,17 @@ describe('Crepe round trip', () => {
       }
     });
     it('holds back a source that escaped a marker or a reference to a note, since writing it bare would change it', async () => {
-      for (const markdown of ['> \\[!NOTE]\n> Escaped.\n', '> &#91;!NOTE]\n> Entity.\n'])
+      for (const markdown of ['> \\[!NOTE]\n> Escaped.\n', '> &#91;!NOTE]\n> Entity.\n', '> &#91;!NOTE&#93;\n> Entities only.\n'])
         expect(sourceReason(markdown)).toBe('An escaped alert marker is preserved in Source mode.');
       expect(sourceReason('A[^1] and \\[^1].\n\n[^1]: Note\n')).toBe('An escaped footnote reference is preserved in Source mode.');
       expect(sourceReason('A[^1] and [\\^1].\n\n[^1]: Note\n')).toBe('An escaped footnote reference is preserved in Source mode.');
+      // Labels match as GFM matches them, and a source with many escapes is read once.
+      expect(sourceReason('A \\[^ς].\n\n[^σ]: Note\n')).toBe('An escaped footnote reference is preserved in Source mode.');
+      expect(sourceReason('A[^1] and [^1].\n\n[^1]: Note\n')).toBeUndefined();
+      const many = 'A[^n] ' + '\\[^n] '.repeat(3000) + '\n\n[^n]: N\n';
+      const tree = parseMarkdown(many), started = performance.now();
+      expect(escapedSyntax(tree as Parameters<typeof escapedSyntax>[0], many)).toBe('An escaped footnote reference is preserved in Source mode.');
+      expect(performance.now() - started).toBeLessThan(200);
       // With no note of that label it is text either way, so it is written bare, as a reference with no note is.
       expect(sourceReason('A \\[^x] only.\n')).toBeUndefined();
       expect(await roundTrip('A \\[^x] only.\n')).toBe('A [^x] only.\n');
