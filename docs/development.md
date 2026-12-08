@@ -178,6 +178,8 @@ pnpm bench:browser          # opening and typing in a 256 KiB document, and the 
 cargo run --release --locked --manifest-path src-tauri/Cargo.toml --example folder-bench -- src-tauri/target
 ```
 
+The **Benchmarks** workflow (`.github/workflows/bench.yml`, run by hand: `gh workflow run Benchmarks --ref main`) runs all three on a hosted Apple Silicon runner and puts the tables in the run's summary.
+
 `pnpm bench` runs `bench/*.bench.ts` in Vitest on a 256 KiB Markdown document that `bench/document.ts` generates the same way each time. It prints the median and the fastest of several runs. `pnpm bench:browser` runs `browser/*.perf.ts` with `playwright.perf.config.ts`: one test at a time, tracing off (it snapshots the page on every action), against the same mocked backend. `folder-bench` makes 50,000 documents in nested folders under the folder it is given, times listing, file-name search, content search, and opening a 256 KiB file through the real `search.rs` and `files.rs`, and removes the folder. Give it a folder on disk: on Linux the default temporary folder is often in memory.
 
 Timing on a shared machine is noisy. Check the load (`uptime`) and run again when it is high; record the median, the fastest run, and the load. `tests/performance.test.ts`, part of `pnpm test`, holds the budgets loosely: it fails when four times the input takes more than eight times as long, or on a miss of five times a budget that is met today.
