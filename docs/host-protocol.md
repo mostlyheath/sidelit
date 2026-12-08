@@ -164,7 +164,7 @@ The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared,
 {"v":1,"op":"open","path":"/home/me/reports/today.md","source":false,"stops":[],"append":false}
 ```
 
-The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
+The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N}`, the host's version and how many apps are connected. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
 
 Exit codes are the app's: 0 when a client has queued the request (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. With no host running or no client connected:
 
