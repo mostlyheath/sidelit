@@ -10,6 +10,7 @@ import { formatForPath } from './formats';
 import { sourceSelection, type SelectionContext } from "./inspection";
 import type { ChangeSet } from "./changes";
 import { claimJump, type Jump } from "./jump";
+import { isRemote } from "./remote-id";
 import "monaco-editor/features/register.all.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 
@@ -98,6 +99,7 @@ export default function Source({
   jump,
   onJumpMissed,
   follow,
+  onLink,
 }: {
   path: string;
   text: string;
@@ -114,6 +116,8 @@ export default function Source({
   onJumpMissed?: (jump: Jump) => void;
   // A walkthrough is up: when the pane's height changes, the selected passage stays in view.
   follow?: boolean;
+  // A link opened in a document on another machine. The app resolves it there; local links go to Rust.
+  onLink?: (href: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const selecting = useRef(onTextSelection);
@@ -138,6 +142,8 @@ export default function Source({
   >(null);
   const callback = useRef(onChange);
   callback.current = onChange;
+  const linkTo = useRef(onLink);
+  linkTo.current = onLink;
   const changing = useRef(false);
   useImperativeHandle(history, () => (action) => {
     const current = editor.current;
@@ -193,7 +199,8 @@ export default function Source({
     window.addEventListener(SCROLL_BY, scrollBy);
     const links = monaco.editor.registerLinkOpener({
       open: (resource) => {
-        void api.link(path, resource.toString()).catch(console.error);
+        if (isRemote(path)) linkTo.current?.(resource.toString());
+        else void api.link(path, resource.toString()).catch(console.error);
         return true;
       },
     });
