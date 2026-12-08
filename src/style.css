@@ -1343,6 +1343,8 @@ button.tree-row.selected {
   background: var(--chrome);
   border-radius: var(--radius-chip);
 }
+/* The browser's 3px checkbox margin differs between engines; the label's gap does the spacing. */
+input[type="checkbox"] { margin: 0; }
 .prompt {
   border: 0;
   border-radius: var(--radius-surface);
@@ -1366,7 +1368,8 @@ button.tree-row.selected {
   margin: 0 0 12px;
   overflow-wrap: anywhere;
 }
-.prompt p {
+.prompt :where(p) {
+  margin: 12px 0;
   font-size: var(--text-row);
   line-height: 1.6;
   color: var(--text);

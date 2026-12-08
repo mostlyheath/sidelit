@@ -33,6 +33,15 @@ test("gaps: a gap off the scale is named, and a negative margin is not a gap", a
   expect(about(findings, "palette-field")).toEqual([]);
 });
 
+test("gaps: a tree row's indent of base plus whole steps passes, and another is named", async ({ page, mock }) => {
+  const view = VIEWS.find((v) => v.name === "sidebar Files")!;
+  await view.go!(page, mock);
+  await prepare(page);
+  expect(about(await checkGaps(page), "button.tree-row")).toEqual([]);
+  await page.addStyleTag({ content: "ul.tree-list ul.tree-list button.tree-row { padding-left: 30px !important; }" });
+  expect(about(await checkGaps(page), "button.tree-row")).toContainEqual(expect.objectContaining({ check: "gap", measured: "padding-left 30px" }));
+});
+
 test("contrast: text too dim for its ground is named with both colors", async ({ page }) => {
   await prepare(page);
   expect(about(await checkContrast(page), "palette-field")).toEqual([]);

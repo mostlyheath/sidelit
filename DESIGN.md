@@ -239,6 +239,8 @@ Markdown's horizontal gutters are `max(32px, 10%)`, with 40px top and 96px botto
 
 At 1000px and below, toolbar action labels collapse to accessible icons, and the toolbar's request button keeps its width: its state is a mark in a slot that is always reserved, a dot at the button's corner when the label is hidden. At 900px and below, the toolbar and change notices wrap, Markdown vertical padding becomes 32px/80px, and status gaps narrow. The desktop minimum is 720×480; this is not a mobile navigation system.
 
+A file-tree row indents 12px plus 16px a level, set inline, so the hover and selection fill stay full width and the icons keep their line; both numbers are on the spacing scale, a deep level cannot be (it ends at 32), and the view check allows this one indent and nothing else.
+
 Layouts are checked at the widths a tiled window takes on a 32-inch 6K display: 752 (a quarter), 1003 (a third), 1504 (a half), and 3008 (all of it), as well as at 1180 and the 720 minimum. What a wide window changes is the empty margin around the page, not the page: the reading width stays capped, the sidebar keeps the width the person gave it, the request column stays 420 and Notes 480, the page is centered in the pane that is left beside a column, and the palette, Quick Open, and the dialogs keep their widths and sit in the middle of the window. In a standalone MDX preview a callout, a card, and a stack are held like prose, and a diagram sits on the same axis as a table.
 
 Standalone MDX uses 32px vertical padding and `max(24px, 8%)` horizontal gutters. The preview toolbar wraps its controls; fluid frames have no outer padding, while a fixed-width preview has 18px around it.
