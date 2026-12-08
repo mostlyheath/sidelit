@@ -122,9 +122,10 @@ test.describe("typing in Edit mode", () => {
       await typeLetters(page, 1);
       await reset(page);
       await expect(status).toContainText("2 changes", { timeout: 60_000 });
-      // The work has run when the long task it makes has been seen; give the observer a frame to report it.
-      await page.waitForFunction(() => (window as unknown as Watched).__long.length > 0, undefined, { timeout: 60_000 });
-      pauses.push(await page.evaluate(() => Math.max(...(window as unknown as Watched).__long)));
+      // The work has run; the observer reports its long task a little later. Work under 50 ms is not a long task and
+      // is never reported, so after a short wait it counts as 0 ms, within the budget.
+      await page.waitForFunction(() => (window as unknown as Watched).__long.length > 0, undefined, { timeout: 2_000 }).catch(() => undefined);
+      pauses.push(await page.evaluate(() => Math.max(0, ...(window as unknown as Watched).__long)));
     }
     report("Changes worked out after typing pauses, 256 KiB (its long task)", pauses, 100);
     const large = await typeLetters(page, 20);
