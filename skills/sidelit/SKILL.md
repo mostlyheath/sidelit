@@ -30,7 +30,7 @@ sidelit --source -- 'report.md'
 
 What is different in this version:
 
-- Only `.md` and `.markdown` files open, and only inside the folder the host serves (the person's home folder unless they chose another). Write the report there. Folders, HTML, MDX, images, and other files are not served.
+- Only `.md` and `.markdown` files open, and only inside the folder the host serves (the person's home folder unless they chose another). Write the report there. Folders, HTML, MDX, and other files do not open. Images a report names (relative PNG, JPEG, GIF, WebP, or SVG paths, up to 16 MiB) are drawn when they sit in the report's folder or below it; put charts there. Anything else shows a line of text where the image would be.
 - The person can read the file but cannot edit or save it from their Mac. They have no draft of it and there are no conflicts from their side, so you may rewrite the file; re-read it before each write all the same.
 - Explain, Review, and Change requests from the app, and Notes, do not reach an agent on this machine. Ask the person to reply to you here.
 - `sidelit setup`, `sidelit doctor`, and `sidelit sessions` do not exist here; they exit 2.

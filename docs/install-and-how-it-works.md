@@ -200,7 +200,7 @@ Connecting, step by step:
 
 After that the app asks the host to list folders, read documents, and watch the ones you have open. When a watched document changes, the host says so and the app reads it again, with the changes marked.
 
-The host serves one folder, your home folder unless you start it with another. It serves only `.md` and `.markdown` files, read only. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
+The host serves one folder, your home folder unless you start it with another. It serves only `.md` and `.markdown` documents, and the PNG, JPEG, GIF, WebP, and SVG images they name, read only. The app asks for an image only when it is in the document's folder or below it, or in a folder you allowed, and checks the bytes itself. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
 
 A document there has the name `remote://MACHINE/PATH`. The app refuses that name in every command that touches your Mac's disk, so a remote document cannot be saved, checkpointed, or given a saved baseline. You can read it, search it, copy from it, and use **Save As…** to keep a copy on your Mac.
 
@@ -309,6 +309,6 @@ To remove the app, quit it and delete it from Applications, with the `~/.local/b
 | On the other machine, `sidelit` runs something else | `sidelit-host doctor` names which `sidelit` is first on your PATH. |
 | The agent says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
 | The agent says nothing was opened | No host is running there. It starts when Sidelit connects, so connect once from your Mac. |
-| An image in a remote document shows a line of text | Expected. The host serves Markdown only in this version. |
+| An image in a remote document shows a line of text | The image is outside the document's folder and every folder you allowed, missing, not a PNG, JPEG, GIF, WebP, or SVG image, over 16 MiB, or the host is from before it served images (0.12.0 and earlier). Update the host with the install line, or move the image beside the document. |
 
 For more: the [user guide](user-guide.md) has every feature, [Safety](safety.md) has the rules for your files, [Requests](requests.md) has Pi in detail, and [the host protocol](host-protocol.md) has every message between the app and the host.
