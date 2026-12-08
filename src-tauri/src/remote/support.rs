@@ -2,7 +2,7 @@
 //! window that records what it is told.
 use super::{
     link::{Endpoint, Failure, Reach, State, Status},
-    Sink,
+    MachineWaiting, Sink,
 };
 use crate::cli;
 use serde_json::Value;
@@ -50,6 +50,24 @@ pub struct Place {
     pub opener: PathBuf,
 }
 
+impl Place {
+    /// The host's state folder for this place, so no test writes to the real one.
+    pub fn state(&self) -> PathBuf {
+        self.runtime.with_file_name("state")
+    }
+
+    /// Runs the machine's `sidelit` command, as an agent there would.
+    pub fn hand_over(&self, args: &[&str]) -> std::process::Output {
+        Command::new(&self.opener)
+            .args(args)
+            .current_dir(&self.root)
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_STATE_HOME", self.state())
+            .output()
+            .unwrap()
+    }
+}
+
 pub fn place() -> Place {
     let dir = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(dir.path()).unwrap();
@@ -87,6 +105,7 @@ impl Host {
             .arg(&place.root)
             .args(["--listen", "127.0.0.1:0"])
             .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", place.state())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -151,6 +170,7 @@ pub struct Window {
     pub statuses: Mutex<Vec<Status>>,
     pub changed: Mutex<Vec<String>>,
     pub queued: Mutex<Vec<cli::Request>>,
+    pub waiting: Mutex<Vec<MachineWaiting>>,
     pub accept: AtomicBool,
 }
 
@@ -160,6 +180,7 @@ impl Default for Window {
             statuses: Mutex::default(),
             changed: Mutex::default(),
             queued: Mutex::default(),
+            waiting: Mutex::default(),
             accept: AtomicBool::new(true),
         }
     }
@@ -178,6 +199,9 @@ impl Sink for Window {
         }
         self.queued.lock().unwrap().push(request);
         true
+    }
+    fn waiting(&self, list: &MachineWaiting) {
+        self.waiting.lock().unwrap().push(list.clone());
     }
 }
 

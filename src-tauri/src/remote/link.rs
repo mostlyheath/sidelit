@@ -87,6 +87,24 @@ pub trait Reach: Send + Sync {
     fn reach(&self, machine: &str, previous: Option<Endpoint>) -> Result<Endpoint, Failure>;
 }
 
+/// A request the host kept while no app took it, as `waiting` lists it: no stops, no text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Waiting {
+    pub id: String,
+    pub path: PathBuf,
+    pub at: u64,
+    pub walk: bool,
+}
+
+/// The most entries a host lists, and the longest entry id it makes.
+pub const MAX_WAITING: usize = 200;
+pub const MAX_ENTRY_ID: usize = 64;
+
+/// An entry id as the host makes them: short, letters and digits.
+pub fn entry_ok(id: &str) -> bool {
+    (1..=MAX_ENTRY_ID).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 #[derive(Debug, Clone)]
 pub struct OpenRequest {
     pub path: PathBuf,
@@ -102,6 +120,9 @@ pub trait Events: Send + Sync {
     fn open_request(&self, machine: &str, request: OpenRequest) -> bool;
     /// The label now reaches a different host than before: what was granted there is void.
     fn replaced(&self, machine: &str);
+    /// The host's list of documents waiting, newest first, or `None` when there is none to show:
+    /// not connected, or a host that does not keep one.
+    fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>);
 }
 
 struct Conn {
@@ -197,9 +218,39 @@ struct Shared {
     host: Option<String>,
 }
 
+/// The host's answer to `waiting`, held to the protocol's bounds. Any failure, an older host's
+/// `unknown_op` included, is no list.
+fn waiting_reply(reply: Result<Map<String, Value>, String>) -> Option<Vec<Waiting>> {
+    let reply = reply.ok()?;
+    let list = reply.get("entries")?.as_array()?;
+    Some(
+        list.iter()
+            .take(MAX_WAITING)
+            .filter_map(|entry| {
+                let id = entry.get("id")?.as_str().filter(|id| entry_ok(id))?;
+                let path = clean(entry.get("path")?.as_str()?)?;
+                if !crate::files::markdown(&path) {
+                    return None;
+                }
+                Some(Waiting {
+                    id: id.to_string(),
+                    path,
+                    at: entry.get("at").and_then(Value::as_u64).unwrap_or(0),
+                    walk: entry
+                        .get("stopCount")
+                        .and_then(Value::as_u64)
+                        .is_some_and(|n| n > 0),
+                })
+            })
+            .collect(),
+    )
+}
+
 pub struct Link {
     pub machine: String,
     shared: Mutex<Shared>,
+    /// Held while the list of documents waiting is asked for and told, so lists arrive in order.
+    listing: Mutex<()>,
     wake: Condvar,
     reach: Arc<dyn Reach>,
     events: Arc<dyn Events>,
@@ -210,6 +261,7 @@ impl Link {
         Arc::new(Link {
             machine: machine.to_string(),
             shared: Mutex::default(),
+            listing: Mutex::default(),
             wake: Condvar::new(),
             reach,
             events,
@@ -313,6 +365,43 @@ impl Link {
             shared.watches.insert(path.to_path_buf(), hash);
         }
         Ok(())
+    }
+
+    /// Asks the host for its list again and tells the window, unless the connection it asked on
+    /// has since been replaced.
+    fn refresh_waiting(&self) {
+        let _order = self.listing.lock().unwrap();
+        let Some(conn) = self.shared.lock().unwrap().conn.clone() else {
+            return;
+        };
+        let entries = waiting_reply(conn.call("waiting", Map::new(), CALL_WAIT));
+        let current = self
+            .shared
+            .lock()
+            .unwrap()
+            .conn
+            .as_ref()
+            .is_some_and(|c| Arc::ptr_eq(c, &conn));
+        if current {
+            self.events.waiting(&self.machine, entries);
+        }
+    }
+
+    /// Takes an entry off the host's list for every client, and returns its request with stops.
+    /// A kept request opens as its own: `--then` meant the walkthrough on screen when it was sent.
+    pub fn take(&self, entry: &str) -> Result<OpenRequest, String> {
+        let reply = self.call("take", object(json!({"entry": entry})))?;
+        let Some(Value::Object(taken)) = reply.get("entry") else {
+            return Err(UNREADABLE.into());
+        };
+        let mut taken = taken.clone();
+        taken.insert("append".into(), json!(false));
+        open_request(&taken).ok_or_else(|| UNREADABLE.into())
+    }
+
+    pub fn dismiss(&self, entries: &[String]) -> Result<u64, String> {
+        let reply = self.call("dismiss", object(json!({"entries": entries})))?;
+        Ok(reply.get("dismissed").and_then(Value::as_u64).unwrap_or(0))
     }
 
     pub fn unwatch(&self, path: &Path) {
@@ -477,6 +566,8 @@ impl Link {
             self.events.replaced(&self.machine);
         }
         self.reader(Arc::clone(&conn), reader);
+        // The list before the state: a window that hears `connected` and asks finds it here.
+        self.refresh_waiting();
         self.set(generation, State::Connected { version });
         Ok(conn)
     }
@@ -487,7 +578,8 @@ impl Link {
         let machine = self.machine.clone();
         // The reader may outlive the link's supervisor, so it holds the link weakly.
         let link = Arc::downgrade(self);
-        let watched = move |path: &Path| link.upgrade().is_some_and(|link| link.watching(path));
+        let watching = link.clone();
+        let watched = move |path: &Path| watching.upgrade().is_some_and(|link| link.watching(path));
         thread::spawn(move || {
             while let Ok(Line::Text(text)) = read_line(&mut reader, MAX_LINE) {
                 let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(&text) else {
@@ -512,6 +604,12 @@ impl Link {
                         let path = message.get("path").and_then(Value::as_str).and_then(clean);
                         if let Some(path) = path.filter(|p| watched(p)) {
                             events.changed(&machine, &path);
+                        }
+                    }
+                    Some("waitingChanged") => {
+                        // Asked on a thread of its own: this one must read the answer.
+                        if let Some(link) = link.upgrade() {
+                            thread::spawn(move || link.refresh_waiting());
                         }
                     }
                     Some("openRequest") => {
@@ -571,11 +669,16 @@ impl Link {
             }
         }
         conn.close();
-        let mut shared = self.shared.lock().unwrap();
-        if shared.generation == generation {
-            shared.conn = None;
-            shared.root = None;
+        {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.generation == generation {
+                shared.conn = None;
+                shared.root = None;
+            }
         }
+        // Entries cannot be opened while away; the list comes again with the next hello.
+        let _order = self.listing.lock().unwrap();
+        self.events.waiting(&self.machine, None);
     }
 }
 
