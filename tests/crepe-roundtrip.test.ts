@@ -11,7 +11,7 @@ import { keepGithubSyntax } from '../src/github-draw';
 import { parseMarkdown, sourceReason } from '../src/fidelity';
 import { escapedSyntax } from '../src/github-syntax';
 import { blocksFit, computeChanges } from '../src/changes';
-import { BLOCK_CASES, EXACT_CASES } from './crepe-corpus';
+import { BLOCK_CASES, EXACT_CASES, HTML_CASES } from './crepe-corpus';
 
 // Whether documents may enter the rich editor rests on what Crepe writes back, so test the real editor.
 // `edit` types `Edited ` at the start, or `typed` straight after the first text `after` in the page.
@@ -124,6 +124,33 @@ describe('Crepe round trip', () => {
       // Inline code and link text are not text the writer changes.
       expect(sourceReason('`\\[^1]` and [x \\[^1\\] y](https://a.b)[^1]\n\n[^1]: Note\n')).toBeUndefined();
     });
+  });
+  // Raw HTML drawn while reading (src/html-draw.ts) is each tag's own node; an edit between the tags or in the blocks a
+  // `<details>` holds keeps every tag as written. The corpus above holds an edit elsewhere for each form; a form whose
+  // text is all inside one HTML block has no text the rich editor can edit.
+  it('keeps every tag through text typed inside each form of raw HTML that is drawn', async () => {
+    const typedIn: Record<string, [string, string]> = {
+      'inline HTML tags': ['Ctrl', '+Shift'],
+      'inline HTML around Markdown': ['bold ', 'very '],
+      'line breaks in HTML': ['three', ' and'],
+      // A wider cell pads its column again, as any table edit does.
+      'line break in a table cell': ['<kbd>K', ''],
+      'details around Markdown': ['Body', ' and'],
+      'details open, with its summary in a block of its own': ['Shown', ' here'],
+      'nested details': ['Deep', 'er'],
+      'details in a list': ['One', ' more'],
+      'centered Markdown': ['Title', ' here'],
+    };
+    for (const [name, markdown] of HTML_CASES) {
+      const edit = typedIn[name];
+      if (!edit) continue;
+      const [after, typed] = edit;
+      if (!typed) continue;
+      expect(await roundTrip(markdown, { after, typed }), name).toBe(markdown.replace(after, after + typed));
+    }
+    expect(await roundTrip(HTML_CASES.find(([name]) => name === 'line break in a table cell')![1], { after: 'y', typed: 'z' }))
+      .toBe('| a       | b            |\n| ------- | ------------ |\n| x<br>yz | <kbd>K</kbd> |\n');
+    expect(Object.keys(typedIn).every((name) => HTML_CASES.some(([known]) => known === name))).toBe(true);
   });
   it('keeps link targets when it inlines reference links', async () => {
     expect(await roundTrip('See [docs][d].\n\n[d]: https://a.b\n')).toBe('See [docs](https://a.b).\n');
