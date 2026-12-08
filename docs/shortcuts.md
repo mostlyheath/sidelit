@@ -4,7 +4,7 @@
 
 Every action is in a menu. This table is checked against the code by the test suite.
 
-Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page or a Markdown document over 256 KiB, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
 
 | Action | Menu | Key |
 | --- | --- | --- |
