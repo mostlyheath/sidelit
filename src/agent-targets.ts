@@ -1,4 +1,5 @@
 import type { AgentTarget } from './api';
+import { windowStore } from './storage';
 
 const segments = (path: string) => path.split('/').filter(Boolean);
 /** The same project, as the Rust side decides it: equal, or one inside the other. */
@@ -31,12 +32,21 @@ export function nextTarget(current: string, chosenByPerson: boolean, targets: Ag
 
 // One place for how a Pi session is remembered and preselected, shared by the composer and Notes.
 export const targetKey = (projectRoot?: string, url?: string) => 'sidelit.target:' + (projectRoot || url || 'default');
-export const rememberedTarget = (key: string) => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
-export const rememberTarget = (key: string, id: string) => { try { localStorage.setItem(key, id); } catch { /* the choice just is not kept */ } };
+export const rememberedTarget = (key: string) => { try { return windowStore.getItem(key) ?? ''; } catch { return ''; } };
+export const rememberTarget = (key: string, id: string) => { try { windowStore.setItem(key, id); } catch { /* the choice just is not kept */ } };
 
 /** Why sending is off for the destination, or nothing when it can go. */
 export function targetBlocked(id: string, target: AgentTarget | undefined): string | undefined {
+  if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem).text;
   if (target?.connected) return undefined;
   if (target) return 'This session needs setup. Run sidelit doctor';
   return id ? 'The session you chose is no longer connected. Choose a session again' : 'Choose a connected Pi session first';
+}
+
+/** What to say when a session's extension speaks no protocol this app can use, and what to do: the extension is updated
+ * by Set Up Agents, and Sidelit by Check for Updates. The words are Rust's, which refuses the same send. */
+export function protocolWords(problem: 'older' | 'newer') {
+  return problem === 'older'
+    ? { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: 'Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi.', setUp: true }
+    : { text: 'The Pi extension in this session is newer than this Sidelit can use, so nothing was sent', next: 'Update Sidelit with Sidelit → Check for Updates….', setUp: false };
 }

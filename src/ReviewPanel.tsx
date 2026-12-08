@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type AgentTarget } from './api';
 import { selectionSummary, INTENT_LABEL, type FeedbackMessage } from './inspection';
-import { batchMessage, MAX_REVIEW_NOTES, type ReviewNotes } from './review';
+import { batchMessage, MAX_REVIEW_NOTES, NOTES_LEFT_ALONE, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
@@ -10,8 +10,9 @@ import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
 import { notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
 import { nextTarget, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
+import ProtocolNotice from './ProtocolNotice';
 
-export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport, details = false }: {
+export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport, details = false, onSetUpAgents }: {
   store: ReviewNotes; open: boolean; onClose: () => void;
   onEdit: (note: FeedbackMessage) => void; onReveal: (note: FeedbackMessage) => void;
   isStale: (note: FeedbackMessage) => boolean;
@@ -20,8 +21,10 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   onExport?: (notes: FeedbackMessage[]) => void;
   // Request Details: a session's Rex id shows in its name.
   details?: boolean;
+  // Tools → Set Up Agents…, offered when the session's extension is too old for this app.
+  onSetUpAgents?: () => void;
 }) {
-  const { record, ready, busy, error, errorDetails } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { record, ready, busy, error, errorDetails, newer } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [selected, setSelected] = useState<string[]>([]);
   const [targetId, setTargetId] = useState('');
   const chosenByPerson = useRef(false);
@@ -98,7 +101,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     : stale && !acknowledged ? 'Tick Send the captured versions first'
     : undefined;
   const send = () => {
-    if (!prepared.message || !target?.connected || loading || busy || (stale && !acknowledged)) return;
+    if (!prepared.message || !target?.connected || target.protocolProblem || loading || busy || (stale && !acknowledged)) return;
     void store.send(attempt?.target ?? targetId, prepared.message, () => acknowledged || !chosen.some(isStale)).catch(() => {});
   };
   const copyPrompt = async () => {
@@ -128,7 +131,8 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
         <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to Pi sends only the notes you tick.</p>
       </details>}
       {!ready && !error && <Waiting word="Loading saved notes…" />}
-      {ready && !record.notes.length && <p>Select text, then choose <strong>Save as note</strong> in the request to keep it here.</p>}
+      {ready && !!newer && <p role="status">{NOTES_LEFT_ALONE}</p>}
+      {ready && !newer && !record.notes.length && <p>Select text, then choose <strong>Save as note</strong> in the request to keep it here.</p>}
       {(() => { let n = 0; return groups.map(([root, notes]) => <div key={root} role="group" aria-label={root ? `Notes for ${root}` : 'Notes for live pages'}>
         {root && showProjectHeadings(groups) && <p className="review-project" title={root}><strong>{root.split('/').filter(Boolean).pop() ?? root}</strong><span>{root}</span></p>}
         <ol className="review-list">
@@ -164,6 +168,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
         {targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
         {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{sessionName(target, targets, details)} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
       </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>}
+      {!attempt?.ack && <ProtocolNotice target={target} onSetUpAgents={onSetUpAgents} />}
       <div className="feedback-footer">
         {attempt && <button className="destructive" disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void clearAttempt().catch(() => {})}>Remove attempted notes</button>}
         <span className="toolbar-space" />

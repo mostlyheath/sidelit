@@ -20,8 +20,16 @@ limits. Startup/reload registration and shutdown cleanup are awaited. Active
 connections are closed on shutdown; stale registrations are ignored by Sidelit.
 
 One bounded UTF-8 JSONL request per connection (32 KiB), three-second idle limit.
-`{"op":"ping","id":"..."}` returns `status: ready`, protocol version 1,
-PID and busy state without recording a receipt or prompting Pi.
+`{"op":"ping","id":"..."}` returns `status: ready`, `protocol` (the newest
+protocol it speaks, 1) and `oldestProtocol` (1), PID and busy state without
+recording a receipt or prompting Pi. The registration file names `protocol` and
+`oldestProtocol` too; one without them is the 0.12 extension, protocol 1.
+
+A request may carry `v`, the protocol it is written in. Sidelit sends it only to
+an extension whose registration names a protocol. The receiver refuses a `v` it
+does not speak, with an error that says which side to update, and records
+nothing. `v` is not part of the request: a request resent with or without it is
+the same request. A reply carries `v` only when the request did.
 Messages include an ID, project, document, selection, and instruction. The bridge
 validates context and project ancestry, persists a receipt with `appendEntry`,
 and calls `sendUserMessage(prompt, { deliverAs: 'followUp' })`. Busy sessions use

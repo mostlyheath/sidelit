@@ -1,12 +1,14 @@
 // Include only in a local development build. No native APIs are exposed.
 (() => {
   if (window.parent === window) return;
+  // The message format, sent as `v` with each message. Sidelit says when a page's copy is older or newer than it reads.
+  const FORMAT = 1;
   let token = '', hostOrigin = '', inspect = false, overlay, selected;
   const pendingErrors = [];
   const bound = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
   const send = (type, context) => {
     if ((type === 'text' || type === 'element') && context) context.url = location.href.slice(0, 4096);
-    if (token) parent.postMessage({ source: 'sidelit-preview', token, type, context }, hostOrigin);
+    if (token) parent.postMessage({ source: 'sidelit-preview', v: FORMAT, token, type, context }, hostOrigin);
     else if (type === 'error' && pendingErrors.length < 8) pendingErrors.push(context);
   };
   const clear = () => { overlay?.remove(); overlay = undefined; };

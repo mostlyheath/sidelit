@@ -9,12 +9,26 @@ import { validFeedback, promptFor, type Feedback } from './protocol';
 export type Receipt = { id: string; status: 'received' | 'accepted' | 'duplicate' | 'settled'; delivery: 'submitted' | 'queued' | 'consumed' };
 type Record = { digest: string; receipt: Receipt; sentAt?: number };
 export const registryDirectory = () => `/tmp/sidelit-pi-${process.getuid?.()}`;
+// The link's protocol, newest and oldest this extension speaks. The registration names both. A message with no `v` is
+// from a Sidelit that names no protocol (0.12), which speaks 1, and gets its answer without one, as 0.12 expects.
+export const PROTOCOL = 1;
+export const OLDEST_PROTOCOL = 1;
+type Versioned = { v?: unknown };
+// Which protocol a message is in, or why it cannot be read: Sidelit is too old or too new for this extension.
+export function protocolOf(value: unknown): number | undefined {
+  if (!value || typeof value !== 'object' || !('v' in value)) return undefined;
+  const v = (value as Versioned).v;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) throw new Error('Invalid protocol version');
+  if (v > PROTOCOL) throw new Error(`Sidelit sent protocol ${v}, newer than this Pi extension speaks. Update the extension with Tools → Set Up Agents… in Sidelit (or sidelit setup), then run /reload in Pi.`);
+  if (v < OLDEST_PROTOCOL) throw new Error(`Sidelit sent protocol ${v}, older than this Pi extension speaks. Update Sidelit.`);
+  return v;
+}
 // Long enough for Pi's pre-run checks; a request cannot be called lost while they run.
 export const NOT_STARTED_AFTER_MS = 10_000;
 
 export default function sidelit(pi: ExtensionAPI) {
   let server: ReturnType<typeof createServer> | undefined;
-  let registration: { id: string; socketPath: string; projectRoot: string; sessionId?: string; blockId?: string; label: string; process: string; busy: boolean; pid: number; piSessionId: string } | undefined;
+  let registration: { id: string; socketPath: string; projectRoot: string; sessionId?: string; blockId?: string; label: string; process: string; busy: boolean; pid: number; piSessionId: string; protocol: number; oldestProtocol: number } | undefined;
   let context: ExtensionContext;
   let seen = new Map<string, Record>();
   const sockets = new Set<Socket>();
@@ -53,9 +67,12 @@ export default function sidelit(pi: ExtensionAPI) {
     saveRecord(message.id, { digest, receipt, sentAt: Date.now() });
     return receipt;
   };
-  const accept = (value: unknown) => {
+  const accept = (received: unknown) => {
     if (!context || !registration) throw new Error('Pi session is closing');
-    if (value && typeof value === 'object' && 'op' in value && value.op === 'ping') return { id: (value as { id?: string }).id, status: 'ready', protocol: 1, busy: !context.isIdle(), pid: process.pid };
+    // `v` names the protocol and is not part of the request: a resent request is known by the rest.
+    let value = received;
+    if (protocolOf(received) !== undefined) { const { v: _v, ...rest } = received as Versioned; value = rest; }
+    if (value && typeof value === 'object' && 'op' in value && value.op === 'ping') return { id: (value as { id?: string }).id, status: 'ready', protocol: PROTOCOL, oldestProtocol: OLDEST_PROTOCOL, busy: !context.isIdle(), pid: process.pid };
     if (value && typeof value === 'object' && 'op' in value && value.op === 'status') {
       const record = seen.get(String((value as { id?: string }).id));
       if (!record) throw new Error('No receipt for that message in this Pi session');
@@ -82,7 +99,7 @@ export default function sidelit(pi: ExtensionAPI) {
     if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid() || (metadata.mode & 0o077)) throw new Error('Unsafe Sidelit registry directory');
     const session = ctx.sessionManager.getSessionId();
     const id = createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32);
-    registration = { id, socketPath: join(directory, id + '.sock'), projectRoot: await realpath(ctx.cwd), sessionId: process.env.REX_SESSION, blockId: process.env.REX_BLOCK, label: `Pi · ${basename(ctx.cwd)} · ${session.slice(0, 8)}`, process: 'pi', pid: process.pid, piSessionId: session, busy: !ctx.isIdle() };
+    registration = { id, socketPath: join(directory, id + '.sock'), projectRoot: await realpath(ctx.cwd), sessionId: process.env.REX_SESSION, blockId: process.env.REX_BLOCK, label: `Pi · ${basename(ctx.cwd)} · ${session.slice(0, 8)}`, process: 'pi', pid: process.pid, piSessionId: session, busy: !ctx.isIdle(), protocol: PROTOCOL, oldestProtocol: OLDEST_PROTOCOL };
     for (const entry of ctx.sessionManager.getEntries()) {
       if (entry.type === 'custom' && entry.customType === 'sidelit_feedback_receipt') {
         const data = entry.data as { id?: string; digest?: string; receipt?: Receipt; sentAt?: number };
@@ -99,11 +116,14 @@ export default function sidelit(pi: ExtensionAPI) {
         buffer += decoder.write(chunk);
         const newline = buffer.indexOf('\n'); if (newline < 0) return;
         handled = true;
-        let id = '';
+        let id = '', versioned = false;
+        // An answer names its protocol only to a Sidelit that named one.
+        const answer = (reply: object) => socket.end(JSON.stringify(versioned ? { v: PROTOCOL, ...reply } : reply) + '\n');
         try {
           const value = JSON.parse(buffer.slice(0, newline)); id = typeof value.id === 'string' ? value.id.slice(0, 128) : '';
-          socket.end(JSON.stringify(accept(value)) + '\n');
-        } catch (error) { socket.end(JSON.stringify({ id, status: 'error', error: String(error) }) + '\n'); }
+          versioned = !!value && typeof value === 'object' && 'v' in value;
+          answer(accept(value));
+        } catch (error) { answer({ id, status: 'error', error: String(error) }); }
       });
     });
     await new Promise<void>((resolve, reject) => { server!.once('error', reject); server!.listen(registration!.socketPath, resolve); });
