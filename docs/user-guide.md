@@ -126,7 +126,9 @@ More: [Document safety, recovery, and boundaries](safety.md).
 
 The Sidelit host lets Sidelit on your Mac read Markdown that lives on another machine, such as a Linux server where an agent writes its reports. It is one small program, `sidelit-host`, that runs on that machine and serves the Markdown in one folder, your home folder unless you choose another. Sidelit on your Mac starts it when it connects; you do not start it yourself.
 
-In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files are served: no folders, HTML, MDX, or images.
+In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files are served: no HTML, MDX, or images.
+
+### Install the host
 
 Install it on the other machine, as your own user. It runs on Linux on x86_64 or arm64:
 
@@ -138,7 +140,7 @@ The script prints each thing it does. It installs the host in `~/.local/share/si
 
 It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub release, over HTTPS. The host is not signed yet, so this catches a damaged download, not a changed release.
 
-On that machine an agent runs `sidelit -- report.md`, as it would on your Mac, and the document opens in Sidelit on your Mac. If Sidelit is not connected to that machine, nothing opens and the agent is told so. `sidelit-host doctor` says whether a host is running, whether Sidelit is connected, where the links point, and whether the skill is installed.
+`sidelit-host doctor` says whether a host is running, whether Sidelit is connected, where the links point, and whether the skill is installed.
 
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
 
@@ -158,6 +160,42 @@ If setup installed the skill (doctor says `current` for it), remove its links to
 ```sh
 rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
 ```
+
+### Connect and open
+
+Sidelit reaches the other machine through Rex, so Rex on your Mac must list it. Choose **File → Open on Another Machine…**, also in the ⌘K palette. The dialog lists the machines Rex knows, each with its state in words. Choose one and Sidelit connects; the first time, it may take a few seconds while it starts the host there. If something is in the way, the dialog says what and what to do next:
+
+- **Rex not found** or **no machines**: install Rex on this Mac, or add the machine to it, then **Try Again**.
+- **The host is not installed** or **too old**: the dialog shows the install line above with a **Copy** button. Run it on that machine yourself; Sidelit does not run it. Then **Try Again**.
+- **The host is newer than this Sidelit**: update Sidelit with **Sidelit → Check for Updates…**.
+- **Not connected**, with the reason Rex or the host gave.
+
+Once connected, the dialog lists the folders and Markdown documents the host serves, starting at its folder. Arrow keys move through the list, Return opens, and Left arrow or Backspace goes up a folder; you can also paste a path. The first time you list a folder, or open a document outside a folder you have allowed, macOS shows a Sidelit confirmation that names the machine and the path. Your answer lasts until Sidelit quits.
+
+An agent on that machine can also open a document for you: it runs `sidelit -- report.md`, as it would on your Mac, and the document opens in a tab with any walkthrough it gave. That means the agent asked for it to be opened, not that anyone approved or reviewed it. If Sidelit is not connected to that machine, nothing opens and the agent is told so.
+
+Sidelit remembers each machine you connected to, by its Rex name only, and connects again when it starts, without holding anything up. To stop that, open the dialog and choose **Forget** beside the machine; it also disconnects. Documents from it that are open keep what Sidelit last read.
+
+### What a document there does
+
+It opens in a normal tab that says **on** and the machine's name; the status footer, which shows for these documents, says it too. It opens in Read. Find, the outline, math, diagrams, appearance, zoom, and copying all work. Source shows the text, read only. Edit is off with the reason **On arthur: read only** (with the machine's name).
+
+When the document changes on that machine, the page shows the new text with the changes marked against the text you last marked reviewed, or as it was when you opened it. **Mark reviewed** clears the marks. **Revert this** is not offered: there is no draft to revert. That baseline is kept in memory only, never on disk, and goes when the tab closes or Sidelit quits.
+
+These are off, and refused if reached some other way:
+
+- **Save**, **Edit**, recovery checkpoints, session restore, and saved review baselines: nothing of the document is written on your Mac or on that machine.
+- **Save As…** saves a copy of the text as Sidelit last read it on your Mac, where you choose in the Save dialog, and opens the copy. The copy is a separate local document; it does not follow changes on the other machine.
+- **Compare with Commit**, **Check Links**, Git status, review notes, and Explain, Review, Change, and **Request**: these need the document on this Mac.
+- **Images** show a short line naming the image and the machine instead of the picture.
+
+Links: a link to another Markdown document on the same machine opens it there, asking first if you have not allowed it; a link to a heading moves to it; a web or mail link opens in your browser. Any other link, such as to an image or a file that is not Markdown, does nothing but say so.
+
+### Not connected
+
+If the connection drops, the page stays as it is and the footer says once that Sidelit is not connected and is showing what it last read, with **Reconnect**. Sidelit also keeps trying on its own. When it connects again, each open document catches up with any change made meanwhile, marked as above. Closing the tab stops Sidelit watching the document.
+
+If the machine's host is replaced, by another machine under the same Rex name or by a host serving another folder, its open documents say they are no longer available and show what was last read; **Open Again** asks you, as at first, before reading it from the new host.
 
 ## Set up
 
