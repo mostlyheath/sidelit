@@ -2,6 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { Crepe } from '@milkdown/crepe';
 import { editorViewCtx, serializerCtx } from '@milkdown/kit/core';
+import type { Ctx } from '@milkdown/kit/ctx';
+import type { Node } from '@milkdown/kit/prose/model';
+import { undoDepth } from '@milkdown/kit/prose/history';
+import { replaceAll } from '@milkdown/kit/utils';
+import { replaceText } from '../src/Rich';
 import { sourceReason } from '../src/fidelity';
 import { blocksFit, computeChanges } from '../src/changes';
 
@@ -71,5 +76,44 @@ describe('Crepe round trip', () => {
     const markdown = '```js title="a"\nx\n```\n';
     expect(await roundTrip(markdown)).not.toContain('title');
     expect(sourceReason(markdown)).toContain('metadata');
+  });
+});
+
+// Rich.tsx replaces the document with text from disk without milkdown's replaceAll; the result must be the same.
+describe('replacing the text from disk', () => {
+  const before = '# Title\n\nFirst paragraph.\n\n* one\n* two\n\nSecond paragraph.\n\n```js\nx\n```\n\nSecond paragraph.\n';
+  const after = 'Inserted paragraph.\n\n# Title\n\nFirst paragraph, changed.\n\n* one\n* two\n\nSecond paragraph.\n\n```js\nx\n```\n\nSecond paragraph.\n\nAdded.\n';
+  async function editor(replace: (markdown: string) => (ctx: Ctx) => void) {
+    const root = document.createElement('div'); document.body.append(root);
+    const crepe = new Crepe({ root, defaultValue: before, features: { [Crepe.Feature.Latex]: false, [Crepe.Feature.ImageBlock]: false } });
+    await crepe.create();
+    try {
+      return crepe.editor.action(ctx => {
+        const view = ctx.get(editorViewCtx);
+        // An edit Undo could reach, in the paragraph the disk changes.
+        view.dispatch(view.state.tr.insertText('Typed ', view.state.doc.child(0).nodeSize + 1));
+        expect(undoDepth(view.state)).toBe(1);
+        const old = view.state.doc;
+        replace(after)(ctx);
+        const { doc } = view.state;
+        return { doc, old, markdown: ctx.get(serializerCtx)(doc), undo: undoDepth(view.state), drawn: view.dom.textContent };
+      });
+    } finally { await crepe.destroy(); root.remove(); }
+  }
+  it('gives the document, text, and empty history milkdown does, keeping the nodes of unchanged blocks', async () => {
+    const ours = await editor(replaceText), milkdown = await editor((markdown) => replaceAll(markdown, true));
+    // Each editor has its own schema, so the documents compare as JSON.
+    expect(ours.doc.toJSON()).toEqual(milkdown.doc.toJSON());
+    expect(ours.markdown).toBe(milkdown.markdown);
+    expect(ours.markdown).toBe(after);
+    expect(ours.drawn).toBe(milkdown.drawn);
+    expect(ours.undo).toBe(0);
+    expect(milkdown.undo).toBe(0);
+    const old: Node[] = [], kept: boolean[] = [];
+    ours.old.forEach((node) => { old.push(node); });
+    ours.doc.forEach((node) => { kept.push(old.includes(node)); });
+    // Inserted, heading, changed paragraph, list, paragraph, code, the same paragraph again, added. The heading's id is
+    // set by Crepe after parsing, so a parsed heading never equals the one in the editor.
+    expect(kept).toEqual([false, false, false, true, true, true, true, false]);
   });
 });
