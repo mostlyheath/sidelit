@@ -43,11 +43,11 @@ The command waits at most 5 seconds. Exit 0 means one of two things, and the out
   - `sidelit: no Sidelit app is connected to MACHINE; kept for when one connects`
   - `sidelit: the Sidelit app did not answer in time; kept in case it was not opened`
 
-A kept request keeps its `--find` stops and notes, and `--source`. The list holds each file once: handing the same file over again replaces its entry with the newer request, so do not hand a file over twice to make sure. With `--then`, a kept file is still listed on its own: when the person opens it from the list, its stops start a walkthrough of their own instead of joining one, because the walkthrough you meant to extend may be long gone. If the order of several files matters, say it in your message. The list holds the 200 most recent requests; older ones fall off.
+A kept request keeps its `--find` stops and notes, and `--source`. The list holds each file once: handing the same file over again replaces its entry with the newer request, so do not hand a file over twice to make sure. With `--then`, a kept file is still listed on its own: when the person opens it from the list, its stops start a walkthrough of their own instead of joining one, because the walkthrough you meant to extend may be long gone. If the order of several files matters, say it in your message. The list holds at most the 200 most recent requests, fewer when their stops are very long; older ones fall off.
 
 Exit 1 means nothing was opened or kept, or it is not known whether it was opened. The messages, on standard error:
 
-- `sidelit: no Sidelit app is connected to MACHINE; nothing was opened`: no Sidelit host is running on this machine, so there was no one to keep it (or the host's list cannot be used; `sidelit-host doctor` says why).
+- `sidelit: no Sidelit app is connected to MACHINE; nothing was opened`: no Sidelit host is running on this machine, so there was no one to keep it, or the host's list cannot be used (the host says why on its own standard error).
 - `sidelit: the Sidelit app did not accept the request; nothing was opened`: the app was there and refused it; it is not kept.
 - `sidelit: the Sidelit app did not answer in time; the request may not have been opened`: as with the line above that says `kept`, but the host's list could not be used, so it is not kept; it may or may not be open.
 - `sidelit: the Sidelit host did not answer in time; the request may not have been opened`: it may or may not be open, and it is not known whether it was kept.
