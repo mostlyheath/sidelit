@@ -126,7 +126,7 @@ def main():
     feed = json.loads((REPO / "src-tauri/tauri.conf.json").read_text())["plugins"]["updater"]["endpoints"][0]
     releases = feed.removesuffix("/latest/download/latest.json")
     check(f"base=${{SIDELIT_HOST_BASE_URL:-{releases}}}" in SCRIPT.read_text(), f"default base is {releases}")
-    check(SCRIPT.read_text().rstrip().endswith('\nsidelit_install_host "$@"'), "the last line calls the body")
+    check(SCRIPT.read_text().endswith('\nsidelit_install_host "$@" end\n'), "the last line calls the body")
     if "dash" not in SHELLS or "bash" not in SHELLS:
         sys.exit("dash and bash are both needed")
     with tempfile.TemporaryDirectory() as tmp:
@@ -237,14 +237,18 @@ def main():
 
             case("a script cut short runs nothing")
             text = SCRIPT.read_text()
-            cuts = sorted({i + 1 for i, c in enumerate(text) if c == "\n"} | set(range(0, len(text), 97)))
+            # Every line end, every 97th byte, and every byte of the last two lines.
+            tail = text.rstrip("\n").rfind("\n", 0, text.rstrip("\n").rfind("\n"))
+            cuts = sorted({i + 1 for i, c in enumerate(text) if c == "\n"} | set(range(0, len(text), 97))
+                          | set(range(tail, len(text))))
             cut_home = place / "cut"
             cut_home.mkdir()
             count = len(server.requests)
             for cut in cuts[:-1]:
-                if text[:cut].rstrip().endswith('sidelit_install_host "$@"'):
+                if text[:cut].rstrip().endswith('sidelit_install_host "$@" end'):
                     continue
-                run(shell, cut_home, server, path, script=text[:cut])
+                # With a version given, as `sh -s -- 0.12.0` does.
+                run(shell, cut_home, server, path, ["0.12.0"], script=text[:cut])
                 if files(cut_home) or len(server.requests) != count:
                     check(False, f"{shell} cut at {cut} ran: {files(cut_home)}")
                     break
