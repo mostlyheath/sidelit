@@ -195,6 +195,8 @@ fn main() {
             service::list_directory,
             service::collapse_directory,
             service::save_copy,
+            service::export_html,
+            service::print_page,
             service::image_data,
             service::open_link,
             service::open_web_link,

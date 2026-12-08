@@ -427,6 +427,91 @@ fn create_selected(state: &Service, selected: &Path, text: &str) -> Result<Opene
     })
 }
 
+/// Writes a page that Export as HTML made (src/export-page.ts) where the person chooses in a native Save dialog. The
+/// window gives the page and a file name to suggest, never a path. Nothing is granted or opened, and a document open in
+/// Sidelit is never the target. False when the person cancels.
+#[tauri::command]
+pub async fn export_html(
+    app: AppHandle,
+    state: State<'_, Service>,
+    html: String,
+    name: Option<String>,
+) -> Result<bool> {
+    if html.len() as u64 > files::MAX_BYTES {
+        return Err(TOO_LARGE_TO_EXPORT.into());
+    }
+    let suggested = name
+        .as_deref()
+        .and_then(exported_name)
+        .unwrap_or_else(|| "Page.html".into());
+    let selected = app
+        .dialog()
+        .file()
+        .set_file_name(suggested)
+        .add_filter("Web page", &["html", "htm"])
+        .blocking_save_file();
+    let Some(selected) = selected else {
+        return Ok(false);
+    };
+    write_export(
+        &state,
+        &selected.into_path().map_err(|e| e.to_string())?,
+        &html,
+    )?;
+    Ok(true)
+}
+
+const TOO_LARGE_TO_EXPORT: &str =
+    "This page is too large to export: with its images inside, the file would pass 16 MiB.";
+
+fn is_html(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "html" | "htm"))
+}
+
+// The document's own file name with `.html`; the person still chooses the folder in the dialog.
+fn exported_name(name: &str) -> Option<String> {
+    let file = Path::new(name).file_name()?.to_str()?;
+    let stem = Path::new(file).file_stem()?.to_str()?;
+    (file == name
+        && stem.chars().count() <= 120
+        && !stem.is_empty()
+        && !stem.starts_with('.')
+        && !stem.chars().any(char::is_control))
+    .then(|| format!("{stem}.html"))
+}
+
+fn write_export(state: &Service, selected: &Path, html: &str) -> Result<()> {
+    if html.len() as u64 > files::MAX_BYTES {
+        return Err(TOO_LARGE_TO_EXPORT.into());
+    }
+    if std::fs::symlink_metadata(selected).is_ok_and(|m| !m.is_file()) {
+        return Err("Choose a file that is not a link or a folder; nothing was written.".into());
+    }
+    let target = files::identity(selected)?;
+    if !is_html(&target) {
+        return Err("Use a .html or .htm extension; nothing was written.".into());
+    }
+    {
+        let inner = state.0.lock().unwrap();
+        if inner.open.contains(&target) || inner.grants.contains(&target) {
+            return Err(
+                "That file is open in Sidelit. Choose another name; nothing was written.".into(),
+            );
+        }
+    }
+    // The Save dialog asked before replacing a file already there.
+    files::atomic_write(&target, html, !target.exists())
+}
+
+/// Opens the system's print dialog for the window. Print put the page in the one part of the window that prints
+/// (style.css); the window names nothing here.
+#[tauri::command]
+pub fn print_page(window: tauri::WebviewWindow) -> Result<()> {
+    window.print().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn image_data(
     app: AppHandle,
@@ -914,6 +999,50 @@ mod tests {
 
     use super::*;
     use std::fs;
+    #[test]
+    fn export_suggests_the_documents_name_and_writes_only_a_new_or_closed_html_file() {
+        assert_eq!(exported_name("Report.md").as_deref(), Some("Report.html"));
+        assert_eq!(exported_name("plan.markdown").as_deref(), Some("plan.html"));
+        for bad in [
+            "../Report.md",
+            "/abs/Report.md",
+            ".hidden.md",
+            "a\u{7}.md",
+            "",
+        ] {
+            assert_eq!(exported_name(bad), None, "{bad:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = files::canonical(dir.path()).unwrap();
+        let service = Service::default();
+        let page = root.join("page.html");
+        write_export(&service, &page, "<p>one</p>").unwrap();
+        assert_eq!(fs::read_to_string(&page).unwrap(), "<p>one</p>");
+        // Writing a page grants nothing.
+        assert!(service.allowed(&page).is_err());
+        // The dialog asked before replacing it.
+        write_export(&service, &page, "<p>two</p>").unwrap();
+        assert_eq!(fs::read_to_string(&page).unwrap(), "<p>two</p>");
+        assert!(write_export(&service, &root.join("page.md"), "<p>x</p>").is_err());
+        assert!(!root.join("page.md").exists());
+        assert!(write_export(&service, &root.join("absent/page.html"), "<p>x</p>").is_err());
+        // A document open in Sidelit is never replaced, even when it is HTML.
+        let open = root.join("open.html");
+        create_selected(&service, &open, "<h1>Open</h1>").unwrap();
+        assert!(write_export(&service, &open, "<p>x</p>").is_err());
+        assert_eq!(fs::read_to_string(&open).unwrap(), "<h1>Open</h1>");
+        // Nor what a link points to, nor a folder.
+        let elsewhere = root.join("elsewhere.html");
+        fs::write(&elsewhere, "kept").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, root.join("link.html")).unwrap();
+        assert!(write_export(&service, &root.join("link.html"), "<p>x</p>").is_err());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "kept");
+        fs::create_dir(root.join("folder.html")).unwrap();
+        assert!(write_export(&service, &root.join("folder.html"), "<p>x</p>").is_err());
+        let large = "x".repeat(files::MAX_BYTES as usize + 1);
+        assert!(write_export(&service, &root.join("large.html"), &large).is_err());
+        assert!(!root.join("large.html").exists());
+    }
     #[test]
     fn new_and_save_as_grant_only_native_selected_new_paths() {
         let dir = tempfile::tempdir().unwrap();
