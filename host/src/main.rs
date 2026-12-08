@@ -60,13 +60,15 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host --help
        sidelit-host --version
 
-serve   serves documents. The Sidelit app starts it; you do not need to.
-setup   installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
-        ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), keeping a custom one in either.
-        It changes nothing else. Exit 1 when a custom skill was kept.
-doctor  says whether a host is running, whether an app is connected, where the sidelit links
-        point, and whether the skill is installed. Read only. Exit 0 when an app is connected.
-listening prints the port and token of the host this machine's sidelit command reaches.
+serve      serves documents. The Sidelit app starts it; you do not need to.
+listening  prints the port and token of the host this machine's sidelit command reaches.
+           The Sidelit app asks this when it connects.
+setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
+           ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), keeping a custom one in
+           either. It changes nothing else. Exit 1 when a custom skill was kept.
+doctor     says whether a host is running, whether an app is connected, where the sidelit
+           links point, and whether the skill is installed. Read only. Exit 0 when an app is
+           connected.
 
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
