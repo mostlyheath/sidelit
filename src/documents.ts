@@ -162,7 +162,8 @@ export class Documents {
       }
     } catch (e) {
       // A document on another machine keeps the page it last read; its machine's state says why it is not newer.
-      if (isRemote(path)) throw e;
+      // A later read decides it; this stale failure says nothing about the document now.
+      if (isRemote(path)) { if (token === this.reads.get(path)) throw e; return; }
       if (token === this.reads.get(path) && this.get(path))
         this.update(path, {
           pending: {

@@ -56,3 +56,5 @@ export class Machines {
 
 /** Errors Rust gives for a document or folder it no longer lets the window read: the host was replaced, or never asked. */
 export const notGranted = (error: unknown) => /not open|not been allowed/i.test(String(error instanceof Error ? error.message : error));
+/** Errors Rust gives while a machine is away: its state says why, and the document is read again when it returns. */
+export const offline = (error: unknown) => /not connected|does not list/i.test(String(error instanceof Error ? error.message : error));
