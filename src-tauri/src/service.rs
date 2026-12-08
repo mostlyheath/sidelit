@@ -2,7 +2,7 @@ use crate::{
     cli::{self, Request},
     files::{self, Result, SaveResult, Snapshot},
     recovery::{Recovery, Session, Status},
-    search,
+    search, svg,
 };
 use base64::Engine;
 use notify_debouncer_full::{
@@ -415,8 +415,19 @@ pub async fn image_data(
     state: State<'_, Service>,
     document: PathBuf,
     reference: String,
-) -> Result<String> {
-    let (doc, target) = local_asset(&state, &document, &reference)?;
+) -> Result<Image> {
+    let (doc, target, mime) = image_target(&state, &document, &reference)?;
+    watch_asset(&app, &state, doc, &target)?;
+    image_url(&target, mime)
+}
+
+/// A granted local image and its type, by extension; its bytes are checked when read.
+fn image_target(
+    state: &Service,
+    document: &Path,
+    reference: &str,
+) -> Result<(PathBuf, PathBuf, &'static str)> {
+    let (doc, target) = local_asset(state, document, reference)?;
     let ext = target
         .extension()
         .unwrap_or_default()
@@ -427,14 +438,33 @@ pub async fn image_data(
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
-        _ => return Err("Only PNG, JPEG, GIF and WebP images are allowed".into()),
+        "svg" => "image/svg+xml",
+        _ => return Err("Only PNG, JPEG, GIF, WebP and SVG images are allowed".into()),
     };
-    watch_asset(&app, &state, doc, &target)?;
-    let bytes = files::read_bytes(&target, files::MAX_BYTES)?;
-    Ok(format!(
-        "data:{mime};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    ))
+    Ok((doc, target, mime))
+}
+
+#[derive(Debug, Serialize)]
+pub struct Image {
+    url: String,
+    /// The size to draw an SVG at that gives none of its own; see `svg::check`.
+    size: Option<(f64, f64)>,
+}
+
+fn image_url(target: &Path, mime: &str) -> Result<Image> {
+    let bytes = files::read_bytes(target, files::MAX_BYTES)?;
+    let size = if mime == "image/svg+xml" {
+        svg::check(&bytes)?
+    } else {
+        None
+    };
+    Ok(Image {
+        url: format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ),
+        size,
+    })
 }
 
 #[derive(Serialize)]
@@ -1076,6 +1106,78 @@ mod tests {
         {
             std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
             assert!(local_asset(&service, &doc, "escape/secret.css").is_err());
+        }
+    }
+
+    #[test]
+    fn svg_images_load_under_image_grants_only_as_svg_documents() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let root = files::canonical(a.path()).unwrap();
+        let outside = files::canonical(b.path()).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><script>alert(1)</script></svg>"#;
+        fs::create_dir(root.join("assets")).unwrap();
+        fs::write(root.join("assets/diagram.svg"), svg).unwrap();
+        fs::write(root.join("assets/upper.SVG"), svg).unwrap();
+        fs::write(outside.join("secret.svg"), svg).unwrap();
+        fs::write(root.join("assets/png.svg"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(root.join("assets/page.svg"), "<html><body>x</body></html>").unwrap();
+        fs::write(
+            root.join("assets/entities.svg"),
+            r#"<!DOCTYPE svg [<!ENTITY a "aa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>"#,
+        )
+        .unwrap();
+        fs::write(root.join("assets/drawing.svgz"), svg).unwrap();
+        let large = fs::File::create(root.join("assets/large.svg")).unwrap();
+        large.set_len(files::MAX_BYTES + 1).unwrap();
+        let service = Service::default();
+        let doc = root.join("index.md");
+        create_selected(&service, &doc, "draft").unwrap();
+        let load = |reference: &str| {
+            image_target(&service, &doc, reference)
+                .and_then(|(_, target, mime)| image_url(&target, mime))
+        };
+
+        let image = load("assets/diagram.svg").unwrap();
+        assert_eq!(image.size, Some((4.0, 4.0)));
+        // The bytes are passed through unchanged; an image context is what keeps the script from running.
+        assert_eq!(
+            image.url,
+            format!(
+                "data:image/svg+xml;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(svg)
+            )
+        );
+        assert!(load("assets/upper.SVG")
+            .unwrap()
+            .url
+            .starts_with("data:image/svg+xml;base64,"));
+        let secret = url::Url::from_file_path(outside.join("secret.svg")).unwrap();
+        assert!(load(secret.as_str()).is_err());
+        assert!(load("https://attacker.invalid/badge.svg").is_err());
+        assert!(load("//attacker.invalid/share/badge.svg").is_err());
+        for refused in [
+            "assets/png.svg",
+            "assets/page.svg",
+            "assets/entities.svg",
+            "assets/drawing.svgz",
+            "assets/large.svg",
+            "assets/missing.svg",
+        ] {
+            assert!(load(refused).is_err(), "{refused}");
+        }
+        assert_eq!(
+            load("assets/large.svg").unwrap_err(),
+            "Not a regular file, or larger than 16 MiB"
+        );
+        // A document whose path was never opened grants nothing.
+        assert!(image_target(&service, &root.join("unopened.md"), "assets/diagram.svg").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("escape")).unwrap();
+            assert!(load("escape/secret.svg").is_err());
+            std::os::unix::fs::symlink(outside.join("secret.svg"), root.join("link.svg")).unwrap();
+            assert!(load("link.svg").is_err());
         }
     }
 }

@@ -16,6 +16,7 @@ mod requests;
 mod review;
 mod search;
 mod service;
+mod svg;
 #[cfg(feature = "desktop-test")]
 mod test_window;
 mod updates;
