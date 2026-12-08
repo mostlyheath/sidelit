@@ -4,7 +4,7 @@
 
 Sidelit is a host and a client. The host is a headless process that serves the documents on its machine; the client is the app, which streams documents from a host. In this document "host" always means the Sidelit host process, and "machine" means the computer it runs on (Rex calls machines hosts).
 
-The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. The one thing it writes is its own state: the list of documents waiting (see [What a host keeps](#what-a-host-keeps)). This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
+The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. It can pass a request from the app to a Pi session of the same user on its machine, about a document it serves (see [Requests to Pi](#requests-to-pi)); Pi there may then change files, as it would for a request from the app on its own Mac. The one thing the host writes is its own state: the list of documents waiting (see [What a host keeps](#what-a-host-keeps)), and the one line of each request to the Pi session's socket. This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
 
 ## One binary, two names
 
@@ -56,10 +56,10 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi). A host from before it (0.12.6 and earlier) sends no `capabilities`, and the app takes that as none. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
@@ -158,6 +158,35 @@ Newest first, at most 200. `id` is the entry's, made by the host from the system
 
 Two hosts of the same user, such as an older one that kept its clients after a newer one took the socket, share the one file and never undo each other's changes, but each tells only its own clients that the list changed.
 
+### Requests to Pi
+
+Explain, Review, Change, and a general request about a document the app read from this host go to a Pi session on this machine, through the host. The host finds the sessions the Pi extension (`extensions/pi-sidelit/`) registered, under the same rules the app uses on its own Mac (`src-tauri/src/pi_link.rs`, compiled into both): each registration is a file in `/tmp/sidelit-pi-UID`, a real folder of this user's closed to everyone else, read without following a link, owned by this user and closed to others, at most 64 KiB, at most 64 of them from the first 1000 entries; its socket must be a socket of this user's directly in that folder, not a link, and its process must be running; and when the host connects, the process at the other end must be this user's. A session's `protocol` and `oldestProtocol` are checked as the app checks them. Sessions are listed and sent to only when their project (the folder Pi runs in, made canonical by the extension) holds the document.
+
+```json
+{"v":1,"id":20,"op":"piSessions","path":"/home/me/reports/today.md"}
+{"v":1,"id":20,"sessions":[{"id":"3be0…","label":"Pi · reports · 0193f1aa","projectRoot":"/home/me/reports","busy":false,"protocolProblem":null}]}
+```
+
+`path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to.
+
+```json
+{"v":1,"id":21,"op":"piSend","session":"3be0…","message":{"id":"7c2e…","source":"sidelit","document":{"path":"/home/me/reports/today.md","format":"markdown","revision":4,"diskHash":"<sha-256 hex>","unsaved":false,"capturedAt":"2026-12-08T10:00:00.000Z"},"selection":{"type":"text","text":"Results"},"instruction":"Explain the selected material. Answer in Pi without editing files.","intent":"explain"}}
+{"v":1,"id":21,"reply":{"v":1,"id":"7c2e…","status":"received","delivery":"submitted"}}
+```
+
+`message` is the request the app builds for a document on its own Mac, the Pi link's own message (`extensions/pi-sidelit/protocol.ts`), with the document named by its path on this machine. The host takes only one request about one Markdown document: no batch, no `projectRoot`, no `unsavedChanges` (a document read from a host has no draft), no web page, and no `op` or `v` of its own. Its path is checked as `piSessions`' is, and the session must be one `piSessions` would list for it. The host adds `v` for an extension that names a protocol, as the app does, writes the request as one line to the session's socket, and reads one answer line of at most 8 KiB, waiting at most 2 seconds each way. `reply` is that answer, passed on whole when it is a JSON object about the same request; the app reads it as it reads an answer from a session on its own Mac: received, accepted by Pi, or Pi's turn ended, which is not success.
+
+```json
+{"v":1,"id":22,"op":"piStatus","session":"3be0…","request":"7c2e…"}
+{"v":1,"id":22,"reply":{"v":1,"id":"7c2e…","status":"accepted","delivery":"consumed"}}
+```
+
+The session's receipt for a request, as the Pi link's `status` gives it.
+
+Errors besides the table's: `no_session` when no running session with that id holds the document (nothing was sent); `extension_older` or `extension_newer` when its extension speaks no protocol the host can use (nothing was sent); `pi_unreachable` when its socket could not be reached or is not a private one of this user's (nothing was sent); `pi_no_answer` when the request was written, or may have been, and no whole answer came back. Only `pi_no_answer`, and a connection that drops while the app waits, leave a request uncertain; the app then keeps its ID and payload for Retry, and the extension knows a resent request by them.
+
+The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests`; the app says the host is older than this needs before asking.
+
 ### Slow readers
 
 Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone, such as a large snapshot or image. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
@@ -180,6 +209,10 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `bad_request` | Not JSON, not an object, a missing `id` or field, a relative path, or a second `hello`. |
 | `unknown_op` | An `op` this host does not know. |
 | `unavailable` | The list of documents waiting cannot be used: its file is from a newer host, or the state folder is not a private folder of this user's. |
+| `no_session` | No running Pi session with that id holds the document. Nothing was sent. |
+| `extension_older`, `extension_newer` | The session's Pi extension speaks no protocol this host can use. Nothing was sent. |
+| `pi_unreachable` | The session's socket could not be reached, or is not a private one of this user's. Nothing was sent. |
+| `pi_no_answer` | The request was written, or may have been, and no whole answer came back. It may have reached Pi. |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
 | `too_long` | The line passed 64 KiB. The connection is closed. |
 
@@ -232,11 +265,11 @@ The list of documents waiting is the first state a host owns, and the only one. 
 
 ## Deliberately absent
 
-- Writing: no save, create, rename, or delete. A remote document is read only in this version.
+- Writing: no save, create, rename, or delete. A remote document is read only in the app. A request passed to Pi may lead Pi to change files, as on the Mac; the host itself writes none.
 - Any listener other than loopback, and any network access besides it. The host never makes a connection.
 - HTML, MDX, and assets other than the images `image` serves. Images are not watched: the app reads them again when it reads their document again or reconnects.
-- Search, Git, and agent delivery.
+- Search and Git. Delivery to any agent but a Pi session of the same user on this machine, and saved Notes sent as a batch.
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
-- Logging. Nothing is written but the socket and the list of documents waiting.
+- Logging. Nothing is written but the socket, the list of documents waiting, and the one line of each request to a Pi session's socket.
 - Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.

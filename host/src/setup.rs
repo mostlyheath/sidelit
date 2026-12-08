@@ -15,9 +15,92 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, String>;
+const PI: &[(&str, &str)] = &[
+    (
+        "index.ts",
+        include_str!("../../extensions/pi-sidelit/index.ts"),
+    ),
+    (
+        "protocol.ts",
+        include_str!("../../extensions/pi-sidelit/protocol.ts"),
+    ),
+    (
+        "README.md",
+        include_str!("../../extensions/pi-sidelit/README.md"),
+    ),
+];
 const SKILL: &[(&str, &str)] = &[("SKILL.md", include_str!("../../skills/sidelit/SKILL.md"))];
 
+/// How Pi's agent folder was decided, as the app says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Given,
+    Environment,
+    Remembered,
+    Default,
+}
+impl Origin {
+    fn words(self) -> &'static str {
+        match self {
+            Origin::Given => "named for this run",
+            Origin::Environment => "from PI_CODING_AGENT_DIR",
+            Origin::Remembered => "remembered",
+            Origin::Default => "the default",
+        }
+    }
+}
+/// The host's setup takes no `--agent-dir`; the type is the app's, so the copied rule below reads the same.
+#[allow(dead_code)]
+pub enum Choice {
+    Folder(PathBuf),
+    Default,
+}
+pub struct AgentFolder {
+    pub path: PathBuf,
+    pub from: Origin,
+    pub missing: Option<PathBuf>,
+}
+const REMEMBERED_LIMIT: u64 = 4096;
+
 // Copied from src-tauri/src/integrations.rs; keep identical.
+fn remembered_file(home: &Path) -> PathBuf {
+    base(home).join("integrations/pi-agent-folder")
+}
+fn remembered_in(file: &Path) -> Option<PathBuf> {
+    let bytes = crate::files::read_bytes(file, REMEMBERED_LIMIT).ok()?;
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
+    path.is_absolute().then_some(path)
+}
+fn remembered(home: &Path) -> Option<PathBuf> {
+    remembered_in(&remembered_file(home))
+}
+fn agent_folder_in(
+    home: &Path,
+    choice: Option<&Choice>,
+    environment: Option<std::ffi::OsString>,
+) -> AgentFolder {
+    let folder = |path, from, missing| AgentFolder {
+        path,
+        from,
+        missing,
+    };
+    if let Some(Choice::Folder(path)) = choice {
+        return folder(path.clone(), Origin::Given, None);
+    }
+    if let Some(path) = environment.filter(|p| !p.is_empty()) {
+        return folder(PathBuf::from(path), Origin::Environment, None);
+    }
+    let mut missing = None;
+    if choice.is_none() {
+        if let Some(path) = remembered(home) {
+            if fs::metadata(&path).is_ok_and(|m| m.is_dir()) {
+                return folder(path, Origin::Remembered, None);
+            }
+            missing = Some(path);
+        }
+    }
+    folder(home.join(".pi/agent"), Origin::Default, missing)
+}
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -210,6 +293,21 @@ fn skill_path(home: &Path) -> PathBuf {
     home.join(".agents/skills/sidelit")
 }
 
+/// Pi's agent folder, by the app's rule: `PI_CODING_AGENT_DIR`, the folder the app's setup remembers, then
+/// `~/.pi/agent`, which is Pi's own default on Linux as on macOS.
+fn agent_folder(home: &Path, environment: Option<std::ffi::OsString>) -> AgentFolder {
+    agent_folder_in(home, None, environment)
+}
+
+/// Where the Pi extension goes in that folder, as the app puts it, and whether to install it there: only when the
+/// folder exists, so a machine without Pi gets no `~/.pi`.
+fn pi_place(folder: &AgentFolder) -> (PathBuf, bool) {
+    (
+        folder.path.join("extensions/sidelit"),
+        fs::metadata(&folder.path).is_ok_and(|m| m.is_dir()),
+    )
+}
+
 /// Where each agent finds the skill: one link per place, all to the same package. Codex and Pi read
 /// `~/.agents/skills` (Codex's binary names it as its user skills folder; Pi's docs/skills.md says
 /// so). Claude Code reads `~/.claude/skills` and not `~/.agents/skills`, so it gets its own link,
@@ -273,7 +371,12 @@ fn flags(args: &[String], allowed: &[&str]) -> Result<Vec<String>> {
     Ok(args.to_vec())
 }
 
-fn setup_report(home: &Path, dry: bool, status: &Value) -> Result<(Value, i32)> {
+fn setup_report(
+    home: &Path,
+    dry: bool,
+    status: &Value,
+    pi_dir: Option<std::ffi::OsString>,
+) -> Result<(Value, i32)> {
     let mut results = vec![];
     let mut notes = vec![];
     for (agents, path, present) in skill_places(home) {
@@ -289,14 +392,31 @@ fn setup_report(home: &Path, dry: bool, status: &Value) -> Result<(Value, i32)> 
         result["agents"] = json!(agents);
         results.push(result);
     }
+    // The extension that lets the app's requests reach Pi here, through this host.
+    let folder = agent_folder(home, pi_dir);
+    let (pi_path, pi_present) = pi_place(&folder);
+    if pi_present {
+        let mut result = install(home, &pi_path, "pi", PI, dry)?;
+        result["agents"] = json!("Pi");
+        result["agentDir"] = json!({"path": folder.path, "from": folder.from.words()});
+        results.push(result);
+    } else {
+        notes.push(format!(
+            "Pi: no agent folder at {}, so the Pi extension was not installed. If Pi keeps it elsewhere, set PI_CODING_AGENT_DIR to that folder and run setup again.",
+            folder.path.display()
+        ));
+    }
     let code = if results.iter().any(|r| r["status"] == "conflict") {
         1
     } else {
         0
     };
+    if pi_present {
+        notes.push("In each Pi session already running on this machine, run /reload so it loads the extension, then /sidelit-status. Setup never types into a terminal.".to_string());
+    }
     notes.extend([
-        "The Pi extension was not installed: Sidelit's requests to Pi on this machine are not available in this version.".to_string(),
-        "Nothing else was changed. Agents find the skill the next time they load their skills.".to_string(),
+        "Nothing else was changed. Agents find the skill the next time they load their skills."
+            .to_string(),
     ]);
     notes.extend(running_note(status));
     Ok((
@@ -313,7 +433,8 @@ pub fn setup(args: &[String]) -> i32 {
     };
     let as_json = args.iter().any(|a| a == "--json");
     let dry = args.iter().any(|a| a == "--dry-run");
-    let report = home().and_then(|home| setup_report(&home, dry, &status()));
+    let report = home()
+        .and_then(|home| setup_report(&home, dry, &status(), env::var_os("PI_CODING_AGENT_DIR")));
     match report {
         Ok((value, code)) => {
             if as_json {
@@ -329,9 +450,13 @@ pub fn setup(args: &[String]) -> i32 {
                     }
                 );
                 for item in value["results"].as_array().into_iter().flatten() {
+                    let what = if item["component"] == "pi" {
+                        "Pi extension".to_string()
+                    } else {
+                        format!("skill for {}", item["agents"].as_str().unwrap_or(""))
+                    };
                     println!(
-                        "skill for {}: {} — {}",
-                        item["agents"].as_str().unwrap_or(""),
+                        "{what}: {} — {}",
                         item["status"].as_str().unwrap_or(""),
                         item["path"].as_str().unwrap_or("")
                     );
@@ -423,7 +548,22 @@ fn skill_status(home: &Path) -> Value {
 }
 
 fn skill_state(home: &Path, path: PathBuf) -> Value {
-    let status = if same_files(&path, SKILL) {
+    installed_state(home, path, SKILL)
+}
+
+/// The Pi extension's state in Pi's agent folder, and how many Pi sessions of this user are running here: a count,
+/// with nothing about them.
+fn pi_status(home: &Path, folder: &AgentFolder, sessions: usize) -> Value {
+    let (path, present) = pi_place(folder);
+    let mut state = installed_state(home, path, PI);
+    if !present {
+        state["status"] = json!("no_agent");
+    }
+    json!({"agentDir": {"path": folder.path, "from": folder.from.words(), "rememberedMissing": folder.missing}, "extension": state, "sessions": sessions})
+}
+
+fn installed_state(home: &Path, path: PathBuf, files: &[(&str, &str)]) -> Value {
+    let status = if same_files(&path, files) {
         "current"
     } else if fs::symlink_metadata(&path).is_err() {
         "missing"
@@ -544,6 +684,27 @@ fn doctor_text(value: &Value) {
             ),
         }
     }
+    let pi = &value["pi"];
+    if pi.is_object() {
+        let path = pi["extension"]["path"].as_str().unwrap_or("");
+        let folder = pi["agentDir"]["path"].as_str().unwrap_or("");
+        match pi["extension"]["status"].as_str().unwrap_or("") {
+            "current" => println!("Pi extension: current, {path}"),
+            "missing" => println!("Pi extension: not installed; run sidelit-host setup, then /reload in Pi."),
+            "no_agent" => println!("Pi extension: no Pi agent folder at {folder}."),
+            "other_version" => println!(
+                "Pi extension: from another Sidelit version, {path}; run sidelit-host setup, then /reload in Pi."
+            ),
+            _ => println!(
+                "Pi extension: a custom installation, {path}; setup leaves it as it is."
+            ),
+        }
+        match pi["sessions"].as_u64() {
+            Some(1) => println!("Pi sessions: 1 running with the extension loaded."),
+            Some(n) => println!("Pi sessions: {n} running with the extension loaded."),
+            None => {}
+        }
+    }
 }
 
 /// `sidelit-host doctor [--json]`: read only. Exit 0 when a host runs and an app is connected.
@@ -564,6 +725,11 @@ pub fn doctor(args: &[String]) -> i32 {
         Ok(count) => json!({"count": count}),
         Err(problem) => json!({"count": null, "problem": problem}),
     };
+    value["pi"] = pi_status(
+        &home,
+        &agent_folder(&home, env::var_os("PI_CODING_AGENT_DIR")),
+        crate::pi::Sessions::default().count(),
+    );
     if as_json {
         println!("{}", serde_json::to_string_pretty(&value).unwrap());
     } else {
@@ -599,6 +765,10 @@ mod tests {
             "same_files",
             "unmodified_package",
             "install",
+            "remembered_file",
+            "remembered_in",
+            "remembered",
+            "agent_folder_in",
         ] {
             assert_eq!(
                 function(ours, name),
@@ -610,6 +780,75 @@ mod tests {
             r#"const SKILL: &[(&str, &str)] = &[("SKILL.md", include_str!("../../skills/sidelit/SKILL.md"))];"#
         ));
         assert!(app.contains(r#"let skill_path = home.join(".agents/skills/sidelit");"#));
+        // The same extension files, under the same names, in the same place in Pi's agent folder.
+        let pi = |source: &'static str| {
+            let start = source.find("const PI: &[(&str, &str)] = &[").unwrap();
+            &source[start..start + source[start..].find("\n];\n").unwrap()]
+        };
+        assert_eq!(pi(ours), pi(app));
+        assert!(app.contains(r#"("pi", "pi", folder.join("extensions/sidelit"), PI)"#));
+    }
+
+    #[test]
+    fn setup_installs_the_pi_extension_where_pi_keeps_its_agent_folder() {
+        let none = json!({"running": false});
+        // No Pi here: nothing is made for it.
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let (value, _) = setup_report(home, false, &none, None).unwrap();
+        assert!(value["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["component"] != "pi"));
+        assert!(
+            fs::symlink_metadata(home.join(".pi")).is_err(),
+            "never makes ~/.pi"
+        );
+        assert!(value["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().starts_with("Pi: no agent folder")));
+        // Pi's default folder.
+        fs::create_dir_all(home.join(".pi/agent")).unwrap();
+        let (dry, _) = setup_report(home, true, &none, None).unwrap();
+        assert_eq!(dry["results"][1]["status"], "planned");
+        assert!(fs::symlink_metadata(home.join(".pi/agent/extensions")).is_err());
+        let (value, code) = setup_report(home, false, &none, None).unwrap();
+        assert_eq!(code, 0);
+        let pi = &value["results"][1];
+        assert_eq!(
+            (pi["component"].as_str(), pi["status"].as_str()),
+            (Some("pi"), Some("installed"))
+        );
+        for (name, content) in PI {
+            assert_eq!(
+                fs::read_to_string(home.join(".pi/agent/extensions/sidelit").join(name)).unwrap(),
+                *content
+            );
+        }
+        let folder = agent_folder(home, None);
+        assert_eq!(
+            pi_status(home, &folder, 2)["extension"]["status"],
+            "current"
+        );
+        assert_eq!(pi_status(home, &folder, 2)["sessions"], 2);
+        // PI_CODING_AGENT_DIR is honoured, and a custom extension there is kept.
+        let elsewhere = home.join("pi-agent");
+        fs::create_dir_all(elsewhere.join("extensions/sidelit")).unwrap();
+        fs::write(elsewhere.join("extensions/sidelit/index.ts"), "mine").unwrap();
+        let (kept, code) =
+            setup_report(home, false, &none, Some(elsewhere.clone().into())).unwrap();
+        assert_eq!(code, 1);
+        assert_eq!(kept["results"][1]["status"], "conflict");
+        assert_eq!(
+            fs::read_to_string(elsewhere.join("extensions/sidelit/index.ts")).unwrap(),
+            "mine"
+        );
+        let there = agent_folder(home, Some(elsewhere.into()));
+        assert_eq!(there.from, Origin::Environment);
+        assert_eq!(pi_status(home, &there, 0)["extension"]["status"], "custom");
     }
 
     fn walk(root: &Path) -> Vec<String> {
@@ -637,13 +876,13 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         let none = json!({"running": false});
-        let (dry, code) = setup_report(home, true, &none).unwrap();
+        let (dry, code) = setup_report(home, true, &none, None).unwrap();
         assert_eq!(
             (dry["results"][0]["status"].as_str(), code),
             (Some("planned"), 0)
         );
         assert!(walk(home).is_empty(), "a dry run changes nothing");
-        let (first, code) = setup_report(home, false, &none).unwrap();
+        let (first, code) = setup_report(home, false, &none, None).unwrap();
         assert_eq!(
             (first["results"][0]["status"].as_str(), code),
             (Some("installed"), 0)
@@ -653,7 +892,7 @@ mod tests {
             SKILL[0].1
         );
         assert_eq!(skill_status(home)[0]["status"], "current");
-        let (again, _) = setup_report(home, false, &none).unwrap();
+        let (again, _) = setup_report(home, false, &none, None).unwrap();
         assert_eq!(again["results"][0]["status"], "current");
         // The skill's link and its package, and nothing else in the home folder.
         // The package's folder differs by system (see `base`), so name it from there.
@@ -676,7 +915,7 @@ mod tests {
         let custom = custom.path();
         fs::create_dir_all(skill_path(custom)).unwrap();
         fs::write(skill_path(custom).join("SKILL.md"), "mine").unwrap();
-        let (kept, code) = setup_report(custom, false, &none).unwrap();
+        let (kept, code) = setup_report(custom, false, &none, None).unwrap();
         assert_eq!(
             (kept["results"][0]["status"].as_str(), code),
             (Some("conflict"), 1)
@@ -702,7 +941,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(skill_status(home)[0]["status"], "other_version");
-        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        let (value, code) = setup_report(home, false, &json!({"running": false}), None).unwrap();
         assert_eq!(
             (value["results"][0]["status"].as_str(), code),
             (Some("installed"), 0)
@@ -719,7 +958,7 @@ mod tests {
         let none = json!({"running": false});
         let without = tempfile::tempdir().unwrap();
         let without = without.path();
-        let (value, code) = setup_report(without, false, &none).unwrap();
+        let (value, code) = setup_report(without, false, &none, None).unwrap();
         assert_eq!(code, 0);
         assert_eq!(value["results"].as_array().unwrap().len(), 1);
         assert!(value["notes"][0]
@@ -735,11 +974,11 @@ mod tests {
         let with = tempfile::tempdir().unwrap();
         let with = with.path();
         fs::create_dir(with.join(".claude")).unwrap();
-        let (dry, _) = setup_report(with, true, &none).unwrap();
+        let (dry, _) = setup_report(with, true, &none, None).unwrap();
         assert_eq!(dry["results"][1]["status"], "planned");
         assert_eq!(dry["results"][1]["agents"], "Claude Code");
         assert!(fs::symlink_metadata(with.join(".claude/skills")).is_err());
-        let (value, code) = setup_report(with, false, &none).unwrap();
+        let (value, code) = setup_report(with, false, &none, None).unwrap();
         assert_eq!(code, 0);
         for result in value["results"].as_array().unwrap() {
             assert_eq!(result["status"], "installed", "{result}");
@@ -761,7 +1000,7 @@ mod tests {
         fs::create_dir(&theirs).unwrap();
         fs::write(theirs.join("SKILL.md"), "theirs").unwrap();
         symlink(&theirs, claude(home)).unwrap();
-        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        let (value, code) = setup_report(home, false, &json!({"running": false}), None).unwrap();
         assert_eq!(code, 1);
         assert_eq!(value["results"][0]["status"], "installed");
         assert_eq!(value["results"][1]["status"], "conflict");
@@ -780,7 +1019,7 @@ mod tests {
         for place in skill_status(home).as_array().unwrap() {
             assert_eq!(place["status"], "other_version");
         }
-        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        let (value, code) = setup_report(home, false, &json!({"running": false}), None).unwrap();
         assert_eq!(code, 0, "{value}");
         for place in skill_status(home).as_array().unwrap() {
             assert_eq!(place["status"], "current");
@@ -798,6 +1037,7 @@ mod tests {
             home.path(),
             true,
             &json!({"running": true, "version": "0.0.1", "apps": 1}),
+            None,
         )
         .unwrap();
         assert!(value["notes"]

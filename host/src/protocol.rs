@@ -1,6 +1,7 @@
 use crate::{
     files::MAX_BYTES,
     paths::{Code, Root},
+    pi,
     waiting::{self, Store},
     watch::Watches,
 };
@@ -115,6 +116,8 @@ pub struct Host {
     pub hub: Hub,
     /// Requests kept while no app took them.
     pub waiting: Store,
+    /// The Pi sessions of this user on this machine, for requests from the app.
+    pub pi: pi::Sessions,
 }
 
 pub fn line(value: Value) -> String {
@@ -509,6 +512,19 @@ impl<F: FnOnce()> Session<'_, F> {
             "waiting" => self.waiting(),
             "take" => self.take(message.get("entry")),
             "dismiss" => self.dismiss(message.get("entries")),
+            "piSessions" => self
+                .host
+                .pi
+                .list(&self.host.root, message.get("path").and_then(Value::as_str)),
+            "piSend" => self.host.pi.send(
+                &self.host.root,
+                message.get("session").and_then(Value::as_str),
+                message.get("message"),
+            ),
+            "piStatus" => self.host.pi.status(
+                message.get("session").and_then(Value::as_str),
+                message.get("request").and_then(Value::as_str),
+            ),
             _ => Err("unknown_op"),
         };
         self.send(match result {
@@ -538,6 +554,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
+                "capabilities": [pi::CAPABILITY],
             })),
         ));
         true

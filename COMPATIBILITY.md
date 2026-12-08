@@ -393,8 +393,8 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 | --- | --- |
 | `serve [--root DIR] (--listen 127.0.0.1:0 \| --stdio)` | Serves documents under `DIR` (`HOME` if not given). The app starts it through Rex. |
 | `listening` | Prints the port and token of the host this machine's `sidelit` reaches. The app asks this when it connects. |
-| `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists. Nothing else. |
-| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, and the skill's state. Read only. |
+| `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
+| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, and how many Pi sessions run here. Read only. |
 
 <!-- exit: sidelit-host serve -->
 | Code | When |
@@ -422,8 +422,8 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 <!-- exit: sidelit-host setup -->
 | Code | When |
 | --- | --- |
-| 0 | The skill is installed or current everywhere it was asked for. |
-| 1 | A custom skill was kept. |
+| 0 | The skill, and the Pi extension where Pi is set up, are installed or current. |
+| 1 | A custom skill or extension was kept. |
 | 2 | An invalid request or an error. |
 
 <!-- json: sidelit-host setup -->
@@ -431,7 +431,7 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 {
   "dryRun": false,
   "notes": [
-    "The Pi extension was not installed: Sidelit's requests to Pi on this machine are not available in this version.",
+    "In each Pi session already running on this machine, run /reload so it loads the extension, then /sidelit-status. Setup never types into a terminal.",
     "Nothing else was changed. Agents find the skill the next time they load their skills."
   ],
   "results": [
@@ -448,12 +448,25 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
       "path": "/home/you/.claude/skills/sidelit",
       "resource": "/home/you/.local/share/sidelit/integrations/skill-567d59206ae1992d",
       "status": "installed"
+    },
+    {
+      "agentDir": {
+        "from": "the default",
+        "path": "/home/you/.pi/agent"
+      },
+      "agents": "Pi",
+      "component": "pi",
+      "path": "/home/you/.pi/agent/extensions/sidelit",
+      "resource": "/home/you/.local/share/sidelit/integrations/pi-0d6a3f6e2c1b9a47",
+      "status": "installed"
     }
   ],
   "schemaVersion": 1,
   "version": "0.12.2"
 }
 ```
+
+The Pi extension is installed only where Pi's agent folder exists: `PI_CODING_AGENT_DIR`, the folder the app's setup remembers, or `~/.pi/agent`, decided as the app decides it. Without one, there is no `pi` result, and a note says where setup looked.
 
 <!-- exit: sidelit-host doctor -->
 | Code | When |
@@ -490,6 +503,18 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
     "isLink": false,
     "sidelit": null
   },
+  "pi": {
+    "agentDir": {
+      "from": "the default",
+      "path": "/home/you/.pi/agent",
+      "rememberedMissing": null
+    },
+    "extension": {
+      "path": "/home/you/.pi/agent/extensions/sidelit",
+      "status": "current"
+    },
+    "sessions": 1
+  },
   "schemaVersion": 1,
   "skill": [
     {
@@ -504,6 +529,8 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
   }
 }
 ```
+
+`pi.extension.status` is `current`, `missing`, `other_version`, `custom`, or `no_agent` (no agent folder there). `pi.sessions` is how many Pi sessions of this user are running on this machine with the extension loaded, whatever their project: a count, nothing about them.
 
 When the host's socket folder is open to others, a link is someone else's, and the list cannot be read:
 
@@ -532,6 +559,18 @@ When the host's socket folder is open to others, a link is someone else's, and t
     "binOnPath": false,
     "isLink": false,
     "sidelit": null
+  },
+  "pi": {
+    "agentDir": {
+      "from": "the default",
+      "path": "/home/you/.pi/agent",
+      "rememberedMissing": null
+    },
+    "extension": {
+      "path": "/home/you/.pi/agent/extensions/sidelit",
+      "status": "no_agent"
+    },
+    "sessions": 0
   },
   "schemaVersion": 1,
   "skill": [

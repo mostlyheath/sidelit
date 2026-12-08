@@ -935,6 +935,7 @@ fn host_command(place: &Place, home: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
         .args(args)
         .env("HOME", home)
+        .env_remove("PI_CODING_AGENT_DIR")
         .env("XDG_RUNTIME_DIR", &place.runtime)
         .env("XDG_STATE_HOME", state_of(&place.runtime))
         .env("PATH", "/usr/bin:/bin")
@@ -1011,7 +1012,7 @@ fn setup_installs_the_skill_and_keeps_a_custom_one() {
     assert_eq!(done.status.code(), Some(0), "{}", stderr(&done));
     let text = String::from_utf8(done.stdout).unwrap();
     assert!(text.contains("skill for Codex and Pi: installed"), "{text}");
-    assert!(text.contains("Pi extension was not installed"), "{text}");
+    assert!(text.contains("Pi: no agent folder"), "{text}");
     assert_eq!(
         fs::read_to_string(&skill).unwrap(),
         include_str!("../../skills/sidelit/SKILL.md")
@@ -1396,6 +1397,8 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
     let place = place();
     let home = place.root.parent().unwrap().join("home");
     fs::create_dir_all(home.join(".claude")).unwrap();
+    // Pi is set up there, so setup installs its extension and doctor reads it.
+    fs::create_dir_all(home.join(".pi/agent")).unwrap();
     let host_cmd = |args: &[&str], home: Option<&Path>| -> Output {
         let mut command = Command::new(BIN);
         command
@@ -1404,7 +1407,8 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
             .env("XDG_RUNTIME_DIR", &place.runtime)
             .env("XDG_STATE_HOME", state_of(&place.runtime))
             .env("PATH", "/usr/bin:/bin")
-            .env_remove("HOME");
+            .env_remove("HOME")
+            .env_remove("PI_CODING_AGENT_DIR");
         if let Some(home) = home {
             command.env("HOME", home);
         }
@@ -1526,4 +1530,227 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
             "the exit codes of {page}"
         );
     }
+}
+
+/// A stand-in Pi session in the real registry folder, as the extension makes one: a registration and a socket that
+/// answers each line as the extension would, keeping what it was sent. Named uniquely, and removed when dropped.
+struct FakePi {
+    id: String,
+    socket: PathBuf,
+    record: PathBuf,
+    lines: Option<std::thread::JoinHandle<Vec<String>>>,
+}
+
+impl FakePi {
+    fn start(name: &str, project: &Path, answers: usize) -> FakePi {
+        use std::os::unix::net::UnixListener;
+        let dir = PathBuf::from(format!("/tmp/sidelit-pi-{}", unsafe { libc::geteuid() }));
+        if fs::create_dir(&dir).is_ok() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let id = format!(
+            "{name}{}x{}",
+            std::process::id(),
+            &sha(project.to_string_lossy().as_bytes())[..8]
+        );
+        let socket = dir.join(format!("{id}.sock"));
+        let _ = fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let record = dir.join(format!("{id}.sock.json"));
+        let registration = json!({"id": id, "socketPath": socket, "projectRoot": project, "label": "Pi · test",
+            "process": "pi", "pid": std::process::id(), "busy": false, "protocol": 1, "oldestProtocol": 1,
+            "sessionId": "session:rex", "blockId": "block:rex"});
+        fs::write(&record, registration.to_string()).unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+        let lines = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            for stream in listener.incoming().take(answers) {
+                let mut stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let value: Value = serde_json::from_str(&line).unwrap();
+                let reply = if value["op"] == "status" {
+                    json!({"v": 1, "id": value["id"], "status": "accepted", "delivery": "consumed"})
+                } else {
+                    json!({"v": 1, "id": value["id"], "status": "received", "delivery": "submitted"})
+                };
+                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+                lines.push(line);
+            }
+            lines
+        });
+        FakePi {
+            id,
+            socket,
+            record,
+            lines: Some(lines),
+        }
+    }
+
+    fn lines(mut self) -> Vec<String> {
+        self.lines.take().unwrap().join().unwrap()
+    }
+}
+
+impl Drop for FakePi {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.socket);
+        let _ = fs::remove_file(&self.record);
+    }
+}
+
+/// One host on standard input and output, whose standard error is kept to be read at the end.
+struct OnStdio {
+    child: Child,
+    reader: BufReader<ChildStdout>,
+    next: u64,
+}
+
+impl OnStdio {
+    fn start(place: &Place) -> OnStdio {
+        let mut child = Command::new(BIN)
+            .args(["serve", "--stdio", "--root"])
+            .arg(&place.root)
+            .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let reader = BufReader::new(child.stdout.take().unwrap());
+        let mut host = OnStdio {
+            child,
+            reader,
+            next: 0,
+        };
+        let hello = host.call(json!({"op": "hello", "client": "test"}));
+        assert_eq!(hello["capabilities"], json!(["piRequests"]), "{hello}");
+        host
+    }
+
+    fn call(&mut self, mut message: Value) -> Value {
+        self.next += 1;
+        message["v"] = json!(1);
+        message["id"] = json!(self.next);
+        let stdin = self.child.stdin.as_mut().unwrap();
+        stdin.write_all(format!("{message}\n").as_bytes()).unwrap();
+        loop {
+            let mut line = String::new();
+            self.reader.read_line(&mut line).unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            if reply["id"] == json!(self.next) {
+                return reply;
+            }
+        }
+    }
+
+    /// Ends the host and returns everything it wrote to standard error.
+    fn finish(mut self) -> String {
+        drop(self.child.stdin.take());
+        let mut err = String::new();
+        self.child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut err)
+            .unwrap();
+        let _ = self.child.wait();
+        err
+    }
+}
+
+fn pi_request(path: &str, instruction: &str) -> Value {
+    json!({"id": "remote-req-1", "source": "sidelit",
+        "document": {"path": path, "format": "markdown", "revision": 3, "diskHash": "h", "unsaved": false, "capturedAt": "2026-12-08T00:00:00.000Z"},
+        "selection": {"type": "text", "text": "SECRET-SELECTION"}, "instruction": instruction, "intent": "review"})
+}
+
+#[test]
+fn a_request_reaches_only_a_pi_session_whose_project_holds_a_served_document() {
+    let place = place();
+    let project = place.root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("report.md"), "# Report\n").unwrap();
+    let report = canonical(&project.join("report.md"));
+    let pi = FakePi::start("near", &project, 2);
+    // A session of a project outside the served folder, and one of a project beside the document's.
+    let away = FakePi::start("away", &place.outside, 0);
+    let beside = place.root.join("project-other");
+    fs::create_dir(&beside).unwrap();
+    let other = FakePi::start("beside", &beside, 0);
+    let mut host = OnStdio::start(&place);
+
+    let listed = host.call(json!({"op": "piSessions", "path": report}));
+    let sessions = listed["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"));
+    let ids: Vec<&str> = sessions.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&pi.id.as_str()), "{listed}");
+    assert!(
+        !ids.contains(&away.id.as_str()) && !ids.contains(&other.id.as_str()),
+        "{listed}"
+    );
+    // The host's list names no Rex pane: the app would reach for one on its own Mac.
+    let entry = sessions.iter().find(|s| s["id"] == json!(pi.id)).unwrap();
+    assert_eq!(entry.get("blockId"), None);
+
+    // Outside the root, through a link, or a session of another project: nothing is sent.
+    let secret = canonical(&place.outside.join("secret.md"));
+    assert_eq!(
+        host.call(json!({"op": "piSessions", "path": secret}))["error"]["code"],
+        "denied"
+    );
+    let send = |host: &mut OnStdio, session: &str, path: &str| {
+        host.call(json!({"op": "piSend", "session": session, "message": pi_request(path, "SECRET-INSTRUCTION")}))
+    };
+    assert_eq!(
+        send(&mut host, &away.id, &secret)["error"]["code"],
+        "denied"
+    );
+    symlink(place.outside.join("secret.md"), project.join("link.md")).unwrap();
+    let link = project.join("link.md").to_string_lossy().into_owned();
+    assert_eq!(send(&mut host, &pi.id, &link)["error"]["code"], "denied");
+    assert_eq!(
+        send(&mut host, &other.id, &report)["error"]["code"],
+        "no_session"
+    );
+    assert_eq!(
+        send(&mut host, "not a session", &report)["error"]["code"],
+        "bad_request"
+    );
+
+    let sent = send(&mut host, &pi.id, &report);
+    assert_eq!(
+        sent["reply"],
+        json!({"v": 1, "id": "remote-req-1", "status": "received", "delivery": "submitted"}),
+        "{sent}"
+    );
+    let status = host.call(json!({"op": "piStatus", "session": pi.id, "request": "remote-req-1"}));
+    assert_eq!(status["reply"]["status"], "accepted", "{status}");
+    let err = host.finish();
+    // Nothing about the request, the selection, or the document reaches standard error.
+    for secret in [
+        "SECRET-INSTRUCTION",
+        "SECRET-SELECTION",
+        "report.md",
+        "secret.md",
+        place.root.to_str().unwrap(),
+    ] {
+        assert!(!err.contains(secret), "{err}");
+    }
+    let lines = pi.lines();
+    let first: Value = serde_json::from_str(&lines[0]).unwrap();
+    let mut expected = pi_request(&report, "SECRET-INSTRUCTION");
+    expected["v"] = json!(1);
+    assert_eq!(
+        first, expected,
+        "the request as the app built it, and the path on this machine"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&lines[1]).unwrap(),
+        json!({"v": 1, "op": "status", "id": "remote-req-1"})
+    );
+    drop((away, other));
 }
