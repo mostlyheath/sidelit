@@ -9,7 +9,7 @@ import { sourceReason } from "../src/fidelity";
 import { headings } from "../src/headings";
 import { documentLinks, linkProblems, localLink } from "../src/links";
 import { stepIndex } from "../src/stepping";
-import { heavyRewrite, htmlDocument, markdownDocument, oneLineEdit, spreadEdits } from "./document";
+import { KIB, heavyRewrite, htmlDocument, markdownDocument, oneLineEdit, spreadEdits } from "./document";
 import { measure, table, type Timing } from "./timing";
 
 const text = markdownDocument();
@@ -42,6 +42,21 @@ it("the outline", () => {
   record("Outline", () => headings(typed(), "markdown"), 100);
   const html = htmlDocument(500, 60);
   record(`Outline of an HTML page, 500 headings (${Math.round(html.length / 1024)} KiB)`, () => headings(html, "html"), 100);
+});
+
+// Over the size limit for Edit, Source reads lines for the marks and the outline (`readAs` in src/documents.ts).
+it("documents in Source over the size limit for Edit", () => {
+  const mib = markdownDocument(1024 * KIB, 1024);
+  const parsed = fresh(mib);
+  record("Outline, 1 MiB, parsed (what Source would cost without lines)", () => headings(parsed(), "markdown"), 100, 3);
+  const outline = fresh(mib);
+  record("Outline, 1 MiB, by lines", () => headings(outline(), "lines"), 100);
+  for (const size of [1024, 8192]) {
+    const big = size === 1024 ? mib : markdownDocument(size * KIB, size);
+    const typed = fresh(oneLineEdit(big));
+    expect(computeChanges(big, oneLineEdit(big), "lines").changes).toHaveLength(1);
+    record(`Changes after typing pauses by lines, ${size / 1024} MiB`, () => computeChanges(big, typed(), "lines"), 100);
+  }
 });
 
 it("stepping through 200 changes", () => {

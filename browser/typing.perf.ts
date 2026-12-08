@@ -4,10 +4,12 @@
 // Opening and typing in 256 KiB miss their budgets today (docs/performance.md), so they record numbers only.
 import type { Page } from "@playwright/test";
 import { KIB, markdownDocument } from "../bench/document";
+import { READ_LIMIT } from "../src/fidelity";
 import { BASE, PLAN, ROOT, editor, expect, modeButton, tabButton, test } from "./fixtures";
 
 const LARGE = `${ROOT}/large.md`;
-const TEXT = markdownDocument(256 * KIB);
+// 1 KiB under the limit for Edit, so the change from disk and the letters typed below keep it within Edit.
+const TEXT = markdownDocument(256 * KIB - KIB);
 // Paragraphs whose opening words have no inline marks, so the drawn text holds them as written.
 const PLAIN = TEXT.split("\n\n").filter((block) => /^[A-Z][^*_[\]`]{40}/.test(block)).map((block) => block.slice(0, 40));
 // The first such paragraph is on screen once the document is drawn.
@@ -130,6 +132,109 @@ test.describe("typing in Edit mode", () => {
     report("Changes worked out after typing pauses, 256 KiB (its long task)", pauses, 100);
     const large = await typeLetters(page, 20);
     report("Key press to next frame, 256 KiB with changes marked", large, 33);
+    // Still editing: past the limit for Edit, keys would land in Read and time nothing.
+    await expect(editor(page)).toHaveAttribute("contenteditable", "true");
     expect(median(small)).toBeLessThan(33 * WIDE);
   });
 });
+
+// Over the size limit for Edit (256 KiB) a document opens in Source, and marks its changes by lines.
+for (const size of [1024, 8192]) {
+  const path = `${ROOT}/source-${size}.md`, name = `source-${size}.md`, label = size >= 1024 ? `${size / 1024} MiB` : `${size} KiB`;
+  const text = markdownDocument(size * KIB, size);
+  const lines = text.split("\n");
+  test.describe(`a ${label} document in Source`, () => {
+    test.use({ config: { ...BASE, files: { ...BASE.files, [path]: text }, open: [] } });
+
+    test(`opens, takes keys, and marks changes after a pause`, async ({ page, mock }) => {
+      test.slow();
+      const source = page.locator(".monaco-editor .view-lines");
+      const opening: number[] = [];
+      for (let run = 0; run < 5; run++) {
+        if (run) {
+          await page.reload();
+          await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+        }
+        const sidebar = page.getByRole("complementary", { name: "Document sidebar" });
+        await expect(sidebar.getByRole("button", { name })).toBeVisible();
+        await page.evaluate((first) => {
+          const w = window as unknown as { __opened?: number; __clicked?: number };
+          delete w.__opened;
+          addEventListener("click", () => { w.__clicked = performance.now(); }, { capture: true, once: true });
+          const look = () => {
+            if (document.querySelector(".monaco-editor .view-lines")?.textContent?.replaceAll("\u00a0", " ").includes(first)) w.__opened = performance.now() - w.__clicked!;
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, lines[0].slice(3));
+        await sidebar.getByRole("button", { name }).click();
+        const opened = await page.waitForFunction(() => (window as unknown as { __opened?: number }).__opened, undefined, { timeout: 120_000 });
+        opening.push((await opened.jsonValue()) as number);
+      }
+      await expect(modeButton(page, "Source")).toHaveAttribute("aria-pressed", "true");
+      report(`Open ${label} in Source, click to first frame with its text`, opening, 1000);
+
+      // Another program changes a paragraph near the top; the person types a few lines below it.
+      const changed = lines.findIndex((line) => /^[A-Z]/.test(line));
+      await mock.changeOnDisk(path, text.replace(lines[changed], "Changed by another program. " + lines[changed]));
+      const status = page.getByRole("region", { name: "Changes bar" }).getByRole("status");
+      await expect(status).toContainText("1 change");
+      await watchKeys(page);
+      await source.click();
+      await page.keyboard.press("Control+Home");
+      for (let i = 0; i < changed + 6; i++) await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      const pauses: number[] = [];
+      for (let run = 0; run < 3; run++) {
+        await typeLetters(page, 1);
+        await reset(page);
+        await expect(status).toContainText("2 changes", { timeout: 60_000 });
+        await page.waitForFunction(() => (window as unknown as Watched).__long.length > 0, undefined, { timeout: 2_000 }).catch(() => undefined);
+        pauses.push(await page.evaluate(() => Math.max(0, ...(window as unknown as Watched).__long)));
+      }
+      report(`Changes worked out after typing pauses, ${label} in Source (its long task)`, pauses, 100);
+      const keys = await typeLetters(page, 20);
+      report(`Key press to next frame, ${label} in Source with changes marked`, keys, 33);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+  });
+}
+
+// Read draws a document too large to edit only when asked. How long that takes sets the limit for Read.
+for (const size of [300, READ_LIMIT / KIB]) {
+  const path = `${ROOT}/read-${size}.md`, name = `read-${size}.md`, label = size >= 1024 ? `${size / 1024} MiB` : `${size} KiB`;
+  const text = markdownDocument(size * KIB, size);
+  const first = text.split("\n\n").filter((block) => /^[A-Z][^*_[\]`]{40}/.test(block))[0].slice(0, 40);
+  test.describe(`Read of a ${label} document`, () => {
+    test.use({ config: { ...BASE, files: { ...BASE.files, [path]: text }, open: [] } });
+
+    test(`from a click on Read to the first frame with its text`, async ({ page }) => {
+      test.slow();
+      const times: number[] = [];
+      for (let run = 0; run < 3; run++) {
+        if (run) {
+          await page.reload();
+          await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+        }
+        await page.getByRole("complementary", { name: "Document sidebar" }).getByRole("button", { name }).click();
+        await expect(modeButton(page, "Source")).toHaveAttribute("aria-pressed", "true");
+        await expect(page.locator(".monaco-editor .view-lines")).toBeVisible();
+        await page.evaluate((first) => {
+          const w = window as unknown as { __opened?: number; __clicked?: number };
+          delete w.__opened;
+          addEventListener("click", () => { w.__clicked = performance.now(); }, { capture: true, once: true });
+          const look = () => {
+            if (document.querySelector(".rich-editor .ProseMirror")?.textContent?.includes(first)) w.__opened = performance.now() - w.__clicked!;
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, first);
+        await modeButton(page, "Read").click();
+        const opened = await page.waitForFunction(() => (window as unknown as { __opened?: number }).__opened, undefined, { timeout: 120_000 });
+        times.push((await opened.jsonValue()) as number);
+        await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+      }
+      report(`Read ${label}, click to first frame with its text`, times, 5000);
+    });
+  });
+}

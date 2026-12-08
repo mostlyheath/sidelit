@@ -174,7 +174,7 @@ The companion smoke test additionally requires an installed Pi. It starts an iso
 
 ```sh
 pnpm bench                  # change detection, the outline, stepping, the fidelity gate, Check Links
-pnpm bench:browser          # opening and typing in a 256 KiB document, and the largest diagrams, in Chromium
+pnpm bench:browser          # opening and typing in a 256 KiB document, 1 and 8 MiB in Source, Read on request, and the largest diagrams, in Chromium
 cargo run --release --locked --manifest-path src-tauri/Cargo.toml --example folder-bench -- src-tauri/target
 ```
 

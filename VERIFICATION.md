@@ -1,5 +1,19 @@
 # Verification
 
+## Read past 256 KiB, and line marks in Source (after 0.11.0)
+
+Built on 2026-12-08 on a headless Linux host, arthur (AMD EPYC-Milan, 4 cores), shared with another agent's benchmarks; load averages of 1.4 to 11 (SID-88). Nobody has seen any of this in the packaged app on a Mac, or in WKWebView.
+
+Changed: a Markdown document over 256 KiB still opens in Source, without a parse. Read now draws it on request, after the fidelity gate, which keeps its reasons; Edit is off, and the toolbar, the native menu, the palette, and the keys say why in one sentence. The limit for Edit is checked when Edit is chosen; a page already in Edit stays there as it grows. Past 512 KiB Read is off too, and a page shown rendered that grows past it goes to Source. In Source past 256 KiB, change marks, the outline, and the unsaved-changes text read lines; no Markdown parse follows typing there. Read parses, since its marks sit on rendered blocks. Choosing Read on a large document the gate keeps in Source says why.
+
+Found and fixed on the way: in Read (at any size), a code block's own editor kept its keymap, so Backspace at the start of a one-line code block turned it into a paragraph, and the draft changed. The rich editor now refuses every document change while it is not editable, except its own replacement from the draft and Crepe's automatic trailing paragraph. `browser/read.spec.ts` presses keys in Read in a paragraph, a code block, and a table, and failed before the fix.
+
+Measured (docs/performance.md, "Past 256 KiB"): in Source, opening 1 MiB took 648 ms and 8 MiB 848 ms; a key press 20 and 31 ms; the work after a pause none over 50 ms at 1 MiB and 85 ms at 8 MiB. Read drew 300 KiB in 2.7 s and 512 KiB in 4.1 s (5.3 s at a load of 10); 1 MiB took 9.6 s and 2 MiB 21 s, measured once each with the limit raised, which set the limit for Read at 512 KiB.
+
+Tests: `tests/app-mount.test.tsx` opens a 300 KiB document in Source, reads it, holds Edit off by button, key, and menu, switches Source, Read, Source with a clean and a dirty draft, changes appearance without a remount, and shows marks and the outline in Source with no call to the Markdown parser (it fails when Source parses). `tests/documents.test.ts`, `tests/menu-table.test.ts`, and `tests/headings.test.ts` hold the store, the reasons, and the line outline. `browser/large.spec.ts` opens a 300 KiB document in Source, reads it rendered, and finds Edit off with its reason in the toolbar and the palette. The view checks visit it in Read. A review by Codex found four defects that are fixed with tests that failed before: Switch Between Read and Source did nothing behind a server preview, a page pasted past 512 KiB stayed rendered, Read on a large gated document said nothing, and the line outline took a backtick line with a backtick in its info string for a fence.
+
+Not checked: any of it on a Mac or in WKWebView, where drawing times differ. The limits count characters, not bytes, so a document of 180,000 CJK characters (about 527 KiB on disk) counts as 176 KiB. Two changes far apart in a large document are marked as one, by lines as by passages, because the comparison between them is bounded. In Source past 256 KiB a rewritten line is marked even when it means the same, and the outline leaves out setext headings and headings in quotes or lists. A conflict comparison that is typed into past 256 KiB while the page is rendered still parses after a pause.
+
 ## A performance budget (after 0.10.3)
 
 Built on 2026-12-07 and 2026-12-08 on a headless Linux host, arthur (AMD EPYC-Milan, 4 cores), shared and loaded: the load average was 7 to 16 throughout (SID-21). [docs/performance.md](docs/performance.md) has the budgets and the full table.
