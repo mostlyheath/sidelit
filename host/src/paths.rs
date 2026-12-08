@@ -172,6 +172,15 @@ impl Root {
         Ok(p)
     }
 
+    /// An image beside a document: its canonical path inside the root, its type by extension, and
+    /// its bytes, read through `open_beneath`. The app judges the bytes itself.
+    pub fn image(&self, path: &Path) -> Result<(PathBuf, &'static str, Vec<u8>), Code> {
+        let p = self.resolve(path)?;
+        let kind = image_type(&p).ok_or(Code::NotSupported)?;
+        let bytes = self.bytes(&p)?;
+        Ok((p, kind, bytes))
+    }
+
     /// A document named by the canonical path `open` returned. A path that now resolves elsewhere,
     /// such as a file replaced by a link, is refused rather than followed.
     pub fn opened(&self, path: &Path) -> Result<PathBuf, Code> {
@@ -260,6 +269,19 @@ impl Root {
             truncated,
         })
     }
+}
+
+/// The image types the app draws, by extension: the same list as the app's `image_type`.
+pub fn image_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
 }
 
 // Lists the folder already opened, not whatever its path names by now.
@@ -374,6 +396,17 @@ mod tests {
         assert_eq!(root.snapshot(&checked), Err(Code::Denied));
         assert_eq!(root.fingerprint(&checked), None);
         assert!(root.open_beneath(&root_dir.join("sub"), true).is_err());
+        // An image read after its folder became a link is refused the same way.
+        fs::write(outer.join("outside/chart.png"), "secret").unwrap();
+        assert_eq!(
+            root.bytes(&root_dir.join("sub/chart.png")),
+            Err(Code::Denied)
+        );
+        assert_eq!(
+            root.image(&root_dir.join("sub/chart.png")),
+            Err(Code::Denied),
+            "resolved outside the root"
+        );
         assert!(root
             .open_beneath(&outer.join("outside/a.md"), false)
             .is_err());

@@ -405,6 +405,67 @@ fn messages_answer_and_refuse() {
 }
 
 #[test]
+fn images_are_served_as_base64_only_inside_the_root() {
+    let place = place();
+    let root = &place.root;
+    fs::create_dir(root.join("charts")).unwrap();
+    fs::write(root.join("charts/run.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    fs::write(root.join("charts/Diagram.SVG"), "<svg/>").unwrap();
+    fs::write(root.join("charts/data.csv"), "a,b").unwrap();
+    fs::write(root.join("charts/odd.png"), "not a png").unwrap();
+    fs::create_dir(root.join("charts/folder.png")).unwrap();
+    fs::File::create(root.join("charts/big.png"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    fs::write(place.outside.join("secret.png"), b"\x89PNG").unwrap();
+    symlink(place.outside.join("secret.png"), root.join("escape.png")).unwrap();
+    symlink(&place.outside, root.join("away")).unwrap();
+    symlink(root.join("charts/run.png"), root.join("alias.png")).unwrap();
+    let host = start(root, &place.runtime);
+    let (mut app, _) = Conn::hello(&host);
+
+    let run = root.join("charts/run.png");
+    let served = app.call(json!({"op": "image", "path": run}));
+    assert_eq!(served["path"], json!(canonical(&run)));
+    assert_eq!(served["type"], "image/png");
+    assert_eq!(served["data"], "iVBORw0KGgo=");
+    // A link inside the root is answered with where it leads; the app checks that path again.
+    let alias = app.call(json!({"op": "image", "path": root.join("alias.png")}));
+    assert_eq!(alias["path"], json!(canonical(&run)));
+    let svg = app.call(json!({"op": "image", "path": root.join("charts/Diagram.SVG")}));
+    assert_eq!(svg["type"], "image/svg+xml");
+    assert_eq!(svg["data"], "PHN2Zy8+");
+    // The host does not judge the bytes; the app does.
+    assert_eq!(
+        app.call(json!({"op": "image", "path": root.join("charts/odd.png")}))["data"],
+        "bm90IGEgcG5n"
+    );
+
+    for (path, code) in [
+        (root.join("escape.png"), "denied"),
+        (root.join("away/secret.png"), "denied"),
+        (root.join("charts/../../outside/secret.png"), "denied"),
+        (place.outside.join("secret.png"), "denied"),
+        (root.join("charts/absent.png"), "not_found"),
+        (root.join("charts/data.csv"), "not_supported"),
+        (root.join("a.md"), "not_supported"),
+        (root.join("charts/folder.png"), "not_supported"),
+        (root.join("charts/big.png"), "too_large"),
+        (PathBuf::from("charts/run.png"), "bad_request"),
+    ] {
+        let reply = app.call(json!({"op": "image", "path": path}));
+        assert_eq!(reply["error"]["code"], code, "{path:?}");
+        assert_eq!(
+            reply["error"].as_object().unwrap().len(),
+            1,
+            "no path in an error"
+        );
+    }
+    assert_eq!(app.code(json!({"op": "image"})), "bad_request");
+}
+
+#[test]
 fn listings_are_bounded_and_say_so() {
     let place = place();
     let many = place.root.join("many");

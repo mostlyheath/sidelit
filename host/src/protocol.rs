@@ -502,6 +502,7 @@ impl<F: FnOnce()> Session<'_, F> {
             "hello" => Err(Code::BadRequest.as_str()),
             "open" => self.open(path),
             "read" => self.read(path, message.get("ifHash").and_then(Value::as_str)),
+            "image" => self.image(path),
             "list" => self.list(message.get("dir").and_then(Value::as_str)),
             "watch" => self.watch(path, message.get("ifHash").and_then(Value::as_str)),
             "unwatch" => self.unwatch(path),
@@ -569,6 +570,20 @@ impl<F: FnOnce()> Session<'_, F> {
             return Ok(object(json!({"unchanged": true})));
         }
         Ok(object(json!({"snapshot": snapshot})))
+    }
+
+    /// An image's bytes in base64, in one answer line: at most about 22 MiB for `maxBytes`.
+    fn image(&self, path: Option<PathBuf>) -> Result<Map<String, Value>, &'static str> {
+        let (path, kind, bytes) = self
+            .host
+            .root
+            .image(&path.ok_or("bad_request")?)
+            .map_err(Code::as_str)?;
+        Ok(object(json!({
+            "path": path.to_string_lossy(),
+            "type": kind,
+            "data": base64(&bytes),
+        })))
     }
 
     fn list(&self, dir: Option<&str>) -> Result<Map<String, Value>, &'static str> {
@@ -656,6 +671,26 @@ impl<F: FnOnce()> Session<'_, F> {
     }
 }
 
+/// Standard base64 with padding, as the app decodes it.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (u32::from(b) << (16 - 8 * i)));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                ALPHABET[((n >> (18 - 6 * i)) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
 /// An entry's id as a client names it: the host made it, so it is short and plain.
 fn entry_id(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|id| {
@@ -678,6 +713,20 @@ mod tests {
         assert!(matches!(read_line(&mut long, 8).unwrap(), Line::TooLong));
         let mut exact = io::Cursor::new(b"01234567\n".to_vec());
         assert!(matches!(read_line(&mut exact, 8).unwrap(), Line::Text(t) if t.len() == 8));
+    }
+
+    #[test]
+    fn base64_is_standard_and_padded() {
+        for (bytes, text) in [
+            (&b""[..], ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"\xff\xfe\xfd\x00", "//79AA=="),
+        ] {
+            assert_eq!(base64(bytes), text);
+        }
     }
 
     #[test]
