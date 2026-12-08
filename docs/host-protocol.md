@@ -1,0 +1,171 @@
+# Host protocol
+
+[Overview](../README.md) · [Development](development.md) · [Roadmap](../ROADMAP.md)
+
+Sidelit is a host and a client. The host is a headless process that serves the documents on its machine; the client is the app, which streams documents from a host. In this document "host" always means the Sidelit host process, and "machine" means the computer it runs on (Rex calls machines hosts).
+
+The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
+
+## One binary, two names
+
+The host is one static binary, `sidelit-host`. Started under the name `sidelit`, through a link to the same file, it is the machine's command for agents, with the app's own flags. There is one file to ship.
+
+## Serving
+
+```sh
+sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
+```
+
+- `--root` is the one folder the host serves. It defaults to the home folder. Every path is resolved, links and `..` included, and must end up inside it. The host holds the root folder open from the start, and reads each document by opening one name at a time beneath it, refusing any link on the way, so a folder replaced by a link after a path was checked cannot lead outside. Paths that are not UTF-8 are not served, since the protocol names paths in JSON strings.
+- `--listen` binds a loopback address only; any other address is refused. With port 0 the system picks one. The host then writes exactly one line to standard output, and nothing more there:
+
+  ```json
+  {"v":1,"port":40213,"token":"<64 hex characters>"}
+  ```
+
+  The token is 32 bytes from the operating system's random generator, made at start and never written anywhere else. The client reads the line and reaches the port through a Rex port forward.
+- `--stdio` speaks the protocol on standard input and output, for a connection the client opens itself, such as over SSH. It needs no token, since only the process that started the host can write to it. The host exits when its input ends.
+
+The host writes nothing about documents to standard error: no text, names, or paths. It keeps no log.
+
+## Messages
+
+Newline-delimited JSON, UTF-8, one message per line. Every message carries `"v":1`. Every request carries an `id`, a string or number, and its reply carries the same `id`. A message with an `op` is a request or an event; a message without one is a reply.
+
+Readers ignore fields they do not know. A request line may be at most 64 KiB; a longer one is answered with `too_long` and the connection is closed, without reading the rest of it.
+
+### hello
+
+The first message on a connection. Until a good `hello`, nothing else is answered: any other first message, a blank line included, closes the connection without a reply.
+
+```json
+{"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216}
+```
+
+`version` is the host's own version and `machine` the machine's name. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+
+### open
+
+```json
+{"v":1,"id":2,"op":"open","path":"/home/me/reports/today.md"}
+{"v":1,"id":2,"path":"/home/me/reports/today.md","snapshot":{"text":"# Today\n","hash":"<sha-256 hex>"}}
+```
+
+`path` must be absolute. The reply's `path` is canonical: links resolved. Use it for every later message about the document. The snapshot is the app's own (`files.rs`): the bytes must be UTF-8, at most `maxBytes`, and `hash` is the SHA-256 of the bytes. Only `.md` and `.markdown` files are served in this version.
+
+### read
+
+```json
+{"v":1,"id":3,"op":"read","path":"/home/me/reports/today.md","ifHash":"<sha-256 hex>"}
+{"v":1,"id":3,"unchanged":true}
+```
+
+When the file's hash is not `ifHash`, or `ifHash` is absent, the reply is `{"snapshot":{…}}`. `path` must be the canonical path `open` returned. If it now resolves anywhere else, such as a file replaced by a link, the answer is `denied`, wherever the link points.
+
+### list
+
+```json
+{"v":1,"id":4,"op":"list","dir":"/home/me/reports"}
+{"v":1,"id":4,"dir":"/home/me/reports","entries":[{"name":"old","kind":"folder"},{"name":"today.md","kind":"document"}],"truncated":false}
+```
+
+The folders and servable documents directly inside `dir`, names only, sorted. Left out: names starting with `.`, names that are not UTF-8, other kinds of file, and links that resolve outside the root. At most 1000 entries are returned, and at most 20,000 are looked at; when either bound cuts the listing short, `truncated` is `true` and the entries are an arbitrary subset.
+
+### watch and unwatch
+
+```json
+{"v":1,"id":5,"op":"watch","path":"/home/me/reports/today.md","ifHash":"<hash from open>"}
+{"v":1,"id":5,"watching":true}
+{"v":1,"op":"changed","path":"/home/me/reports/today.md"}
+{"v":1,"id":6,"op":"unwatch","path":"/home/me/reports/today.md"}
+{"v":1,"id":6,"watching":false}
+```
+
+After a watched document is edited, replaced by a rename (how editors and atomic writers save), deleted, or created again, the host sends `changed` once its folder has been quiet for 350 ms. The client answers with `read`. The host watches the document's folder, never the file, and after each quiet period reads each watched document in that folder again: `changed` is sent only when the hash, or whether the file can be read at all, differs from the last one. Writing the same bytes again is not a change.
+
+Give `ifHash`, the hash the client last read: if the document changed between that read and the watch, `changed` is sent at once instead of being lost. A document that does not exist yet can be watched, to see it arrive. Each connection may watch up to 256 documents; watches end with the connection. A watched folder that is itself renamed or replaced is not followed to its new place in this version.
+
+### ping
+
+```json
+{"v":1,"id":7,"op":"ping"}
+{"v":1,"id":7,"pong":true}
+```
+
+The client sends one every 15 seconds to notice a dead connection.
+
+### openRequest
+
+Sent by the host to the client when an agent on the machine runs `sidelit`:
+
+```json
+{"v":1,"id":"h12","op":"openRequest","path":"/home/me/reports/today.md","source":false,"stops":[{"find":"Results","note":"Check this"}],"append":false}
+{"v":1,"id":"h12","queued":true}
+```
+
+`path` is canonical and inside the root. `stops`, `source`, and `append` mean what `--find`/`--note`, `--source`, and `--then` mean in the app's own command. The client answers `{"queued":true}` once it has queued the request; any other answer is a refusal. The host waits 3 seconds for the answer.
+
+When more than one client is connected, the request goes to the one whose `hello` came last: the most recently connected one is the one the person is most likely at.
+
+### Slow readers
+
+Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
+
+## Errors
+
+```json
+{"v":1,"id":2,"error":{"code":"not_found"}}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `denied` | The path is outside the root after links are resolved, passes through a link to somewhere missing, now resolves somewhere other than the path given, cannot be read, or the token is wrong. A missing path outside the root is `denied`, never `not_found`, so the answer says nothing about what exists there. |
+| `not_found` | The path does not exist, nothing on the way to it is a link, and its nearest existing folder is inside the root. |
+| `not_supported` | A folder where a document was asked for, a document where a folder was, a file type this version does not serve, or a path that is not UTF-8. |
+| `not_text` | The file is not UTF-8. |
+| `too_large` | The file is larger than `maxBytes`. |
+| `too_many` | The connection already watches 256 documents. |
+| `unwatchable` | The folder could not be watched, such as past the system's watch limit. Once making a watcher has failed on a connection, it is not tried again there. |
+| `bad_request` | Not JSON, not an object, a missing `id` or field, a relative path, or a second `hello`. |
+| `unknown_op` | An `op` this host does not know. |
+| `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
+| `too_long` | The line passed 64 KiB. The connection is closed. |
+
+## Versions
+
+Each message's `v` is the protocol version. `hello` lists the versions the host speaks in `protocols` and its own version in `version`. A change that an older reader would misread gets a new `v`; new fields and new `op`s within a version are allowed, because readers ignore unknown fields and answer an unknown `op` with an error instead of failing. A client refuses a host that does not list a version it speaks, and says which command updates it.
+
+## The command on the machine
+
+```sh
+sidelit [--source] [--find TEXT [--note TEXT]]... [--then] -- PATH
+```
+
+The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared, not copied). It checks the path, then hands the request to the running host over a private Unix socket: `$XDG_RUNTIME_DIR/sidelit/host.sock`, or `sidelit-<uid>/host.sock` in the temporary folder when `XDG_RUNTIME_DIR` is not set. The folder is mode 0700 and the socket 0600. Both sides check that the other end belongs to the same user, and both refuse a folder that is not a real folder owned by the user and closed to everyone else. The request is one line:
+
+```json
+{"v":1,"op":"open","path":"/home/me/reports/today.md","source":false,"stops":[],"append":false}
+```
+
+The host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
+
+Exit codes are the app's: 0 when a client has queued the request (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. With no host running or no client connected:
+
+```text
+sidelit: no Sidelit app is connected to arthur; nothing was opened
+```
+
+The request is never kept for later, and the command never waits more than 5 seconds. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
+
+A host that starts while another holds the socket takes it over once it is listening, so the command reaches the newest host; the older one keeps its clients but receives no more requests from the command. A host that cannot listen leaves the socket alone. A host removes its socket when it exits normally, if the socket is still its own.
+
+## Deliberately absent
+
+- Writing: no save, create, rename, or delete. A remote document is read only in this version.
+- Any listener other than loopback, and any network access besides it. The host never makes a connection.
+- HTML, MDX, images, and other assets.
+- Search, Git, and agent delivery.
+- Queuing a request for a client that is not connected.
+- Logging. Nothing is written but the socket.
+- Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.

@@ -16,6 +16,7 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 - **Drafts survive a crash by default.** Recovery is on for new installations, said on the first-run page, and can be turned off in Settings. This changes invariant 12.
 - **1.0 is a public release.** The release candidate holds for seven days of daily use with no lost work and no interface change.
 - **Windows comes after 1.0.**
+- **Sidelit is a host and a client** (2026-12-08). A host process runs on every machine that holds documents, headless ones included, and a client streams from it. The first host is the one on a remote machine, read only (SID-89). The Mac's own host stays inside the app until the protocol covers what the app does locally; when it is split out is not decided. The protocol is kept apart from how it is carried, a Rex forward today, so another kind of client can reach a host later. In these documents "host" is the Sidelit process and "machine" the computer, since Rex calls machines hosts.
 - **Packaged smoke tests do not gate a release** (2026-12-08). The scripts stay in the repository as tools. Every pull request runs the browser suite and its view checks on Linux, and the release workflow checks that the signed, notarized build starts and stays running.
 
 ### What 1.0 promises
@@ -84,19 +85,21 @@ Done when: the old-against-new test passes both ways, `COMPATIBILITY.md` matches
 
 Goal: open a folder on another host and work in it as if it were local.
 
-- A headless Sidelit helper on the remote host: the Rust core without the window. It reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
-- One protocol between app and helper that does not depend on how the bytes travel.
-- Rex first, where Rex on the Mac is connected to the host: the app starts the helper through Rex. A helper started through Rex keeps running when the connection drops.
-- SSH second, for a host with no Rex: the app starts the helper over an SSH login the person already has and talks to it on standard input and output, so nothing listens on the remote host.
-- A Tailscale listener, opt-in, is needed only for a host with no Rex, so that the helper keeps running when the connection drops. Whether to build it is open.
-- Installing the helper from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
+- A headless Sidelit host on the remote machine: the Rust core without the window. It reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
+- One protocol between app and host that does not depend on how the bytes travel.
+- Rex first, where Rex on the Mac is connected to the machine: the app starts the host through Rex. A host started through Rex keeps running when the connection drops.
+- SSH second, for a machine with no Rex: the app starts the host over an SSH login the person already has and talks to it on standard input and output, so nothing listens on the remote machine.
+- A Tailscale listener, opt-in, is needed only for a machine with no Rex, so that the host keeps running when the connection drops. Whether to build it is open.
+- Installing the host from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
 - Every document, note, mark, and request records which machine it belongs to.
-- Agent discovery and delivery run in the helper, so the next milestone's routes work on either side.
-- Linux: the helper is tested on a headless host. The desktop package is checked in CI under a virtual display, because no Linux machine with a screen is at hand.
+- Agent discovery and delivery run in the host, so the next milestone's routes work on either side.
+- Linux: the host is tested on a headless machine. The desktop package is checked in CI under a virtual display, because no Linux machine with a screen is at hand.
 
-Decided on 2026-12-03: Sidelit ships its own helper. The helper still needs neither Plait nor Rex on the host to run, and the protocol does not depend on the transport. On 2026-12-07 the order changed: Rex is the first way to start and reach the helper, and SSH is second. A Plait host can be added later as another way to start it. Not chosen: files over SFTP alone or a mounted folder (changes are found late and delivery cannot reach the agent), a port of Sidelit's own with a pairing code, a relay service, and the interface served to a browser.
+Decided on 2026-12-03: Sidelit ships its own host. The host still needs neither Plait nor Rex on the machine to run, and the protocol does not depend on the transport. On 2026-12-07 the order changed: Rex is the first way to start and reach the host, and SSH is second. A Plait host can be added later as another way to start it. Not chosen: files over SFTP alone or a mounted folder (changes are found late and delivery cannot reach the agent), a port of Sidelit's own with a pairing code, a relay service, and the interface served to a browser.
 
-Done when: a document on a remote host opens, saves with the same conflict checks, refreshes when an agent there edits it, and survives the connection dropping with its draft intact; and a host with no helper can be set up from the app.
+Spike, 2026-12-08 (SID-89): the app reaches the host through a Rex port forward, a plain byte stream between machines, and calls Rex by running the `rex` command, as it already does for agents. Rex's own data connection is not documented, and reading a file through a terminal pane changes its bytes. Run on arthur against its own Rex: a forward carried newline-delimited JSON both ways, `forward open` found a pane's listening port, a killed forward stayed listed as `away`, and Rex's own download call read any file the user could read, with no path limit. The host is built first: `host/`, one static binary, `sidelit-host`, that serves Markdown read only under a root (`docs/host-protocol.md`) and, under the name `sidelit`, is the machine's command for agents. It is built and tested on Linux; its tests also run on macOS in CI. Still needs the Mac: the name zaphod's Rex gives arthur, finding `rex` from an app started in Finder, forwards across a network drop or sleep, and whether a host pane outlives the Mac disconnecting.
+
+Done when: a document on a remote machine opens, saves with the same conflict checks, refreshes when an agent there edits it, and survives the connection dropping with its draft intact; and a machine with no host can be set up from the app.
 
 ### 0.14: any agent
 

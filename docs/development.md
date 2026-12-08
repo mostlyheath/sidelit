@@ -70,6 +70,17 @@ Without them, `cargo check` and `cargo test` fail in `glib-sys` before any Sidel
 
 A headless host needs the same packages to compile, but cannot run the app. Run `pnpm check`, `pnpm test`, and the `cargo` commands there; `pnpm desktop`, `desktop-test` bundles, and `scripts/desktop-smoke.py` need a Mac.
 
+The Sidelit host in `host/` needs none of these packages: it has no Tauri, GTK, or WebKit, and builds and tests on any Linux machine, or a Mac, with stable Rust alone. Its tests drive the real binary over real sockets in temporary folders. For a static binary:
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --locked --manifest-path host/Cargo.toml --target x86_64-unknown-linux-musl
+```
+
+For arm64, `rustup target add aarch64-unknown-linux-musl`, then the same build with `--target aarch64-unknown-linux-musl` and `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld`, links on an x86_64 machine.
+
+To try it by hand, run `host/target/debug/sidelit-host serve --root DIR --listen 127.0.0.1:0`; it prints its port and token, and speaks the protocol in [host-protocol.md](host-protocol.md) to anything that connects with that token. A link to the binary named `sidelit` is the command agents run.
+
 On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bundles deb,appimage` instead of the macOS `app,dmg` targets. The Linux app itself and its desktop integration have **not** been verified.
 
 ## Architecture
@@ -79,6 +90,7 @@ On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bund
 - **Editors:** `Rich.tsx` publishes synchronous document transactions. `Source.tsx` owns stable file-URI Monaco models and local worker setup. Models/listeners are released when tabs close. Both retain cursor/scroll state where practical.
 - **Preview:** `formats.ts` classifies documents; `preview-html.ts` resolves assets and applies CSP, `mdx.ts` compiles without execution, and `preview-runtime.tsx` is built as an iframe-only bundle. `preview.rs` serves bounded in-memory publications. `Preview.tsx` owns viewport/trust/bridge lifecycle. `inspection.ts` bounds and validates context; `extensions/preview-bridge/` is shared with development pages.
 - **Feedback:** `SelectionActions.tsx` offers Explain/Review/Change (the `edit` intent); `selection-dom.ts` reattaches verified selections. `App.tsx` retains a versioned draft snapshot; `FeedbackComposer.tsx` composes requests. `requests.ts` keeps bounded, in-memory delivery attempts and polls receipts independently of the composer; `RequestsPanel.tsx` shows the current document's history. `agents.rs` matches project-aware Rex/Pi targets and delivers JSONL over a user-only Unix socket. `extensions/pi-sidelit/` uses Pi's native `sendUserMessage` and follow-up delivery for busy sessions.
+- **Sidelit host:** `host/` builds `sidelit-host`, the headless process that serves a machine's documents, which is also that machine's `sidelit` command when started under that name. It shares `files.rs` and `cli.rs` with the app through `#[path]`. `paths.rs` resolves every path inside the root and reads beneath the held root without following links; `protocol.rs` serves the newline-delimited JSON messages and hands requests from the command to the most recently connected app; `watch.rs` watches each document's folder and reports changes by hash; `local.rs` owns the private Unix socket the command uses. See [host-protocol.md](host-protocol.md).
 - **Setup:** `integrations.rs` installs embedded, versioned Pi/skill resources without a checkout or package manager. Doctor uses a read-only socket ping and build registrations; it distinguishes installation from a loaded receiver.
 
 The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See [AGENTS.md](../AGENTS.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
@@ -92,6 +104,9 @@ pnpm test:browser
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo check --manifest-path src-tauri/Cargo.toml
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path host/Cargo.toml --check
+cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path host/Cargo.toml --locked
 pnpm tauri build
 ```
 
