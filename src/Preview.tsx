@@ -11,6 +11,7 @@ import { claimJump, claimReveal, type Jump } from './jump';
 import type { ResolvedTheme } from './appearance';
 import { ErrorText, MessageText } from './MessageView';
 import { rawText } from './messages';
+import { BRIDGE_FORMAT, BRIDGE_WORDS, bridgeProblem, type BridgeProblem } from './bridge';
 
 // Preparing the page worked and handing it to the preview did not, so the document is not at fault.
 export class PublishFailure extends Error {
@@ -34,6 +35,8 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   const [height, setHeight] = useState(0);
   const [bridgeEnabled, setBridgeEnabled] = useState(false);
   const [ready, setReady] = useState(false);
+  // The page's bridge speaks a format this app does not read.
+  const [bridgeOff, setBridgeOff] = useState<BridgeProblem>();
   const compiled = useRef<string | undefined>(undefined);
   const callbacks = useRef({ onText, onElement, onError, onDismiss, onShortcut });
   callbacks.current = { onText, onElement, onError, onDismiss, onShortcut };
@@ -44,10 +47,10 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   const allowScripts = !!path && trustedPath === path;
   const connect = () => {
     const enabled = !remote || bridgeEnabled;
-    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', token: id, enabled, inspect: enabled && inspect, attachment: attachment ?? null, position: enabled ? previewPosition(positionKey) : undefined, appearance: format === 'mdx' ? { theme, fontSize, fullWidth } : undefined }, remote && url ? new URL(url).origin : '*');
+    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, enabled, inspect: enabled && inspect, attachment: attachment ?? null, position: enabled ? previewPosition(positionKey) : undefined, appearance: format === 'mdx' ? { theme, fontSize, fullWidth } : undefined }, remote && url ? new URL(url).origin : '*');
   };
   useEffect(() => {
-    let alive = true; setReady(false); setWarnings([]);
+    let alive = true; setReady(false); setWarnings([]); setBridgeOff(undefined);
     // While typing MDX, wait for a pause and keep the last good render through syntax errors.
     if (format !== 'mdx') setError('');
     const typing = format === 'mdx' && compiled.current !== undefined && compiled.current !== source;
@@ -72,7 +75,7 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   useEffect(() => { connect(); }, [inspect, src, bridgeEnabled, theme, fontSize, fullWidth, attachment]);
   useEffect(() => {
     if (ready && attachment && (!remote || bridgeEnabled) && claimReveal(reveal)) {
-      frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', token: id, reveal: true }, remote && url ? new URL(url).origin : '*');
+      frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, reveal: true }, remote && url ? new URL(url).origin : '*');
     }
   }, [reveal, ready, attachment, remote, bridgeEnabled, url, id]);
   // Kept until a frame answers: a file watcher can replace the frame while a request is on its way.
@@ -81,13 +84,15 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
     if (!remote && claimJump(jump, 'preview')) pendingJump.current = jump;
     const pending = pendingJump.current;
     if (!ready || !pending) return;
-    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', token: id, ...(pending.heading ? { heading: pending.heading.index } : { find: pending.text }) }, '*');
+    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, ...(pending.heading ? { heading: pending.heading.index } : { find: pending.text }) }, '*');
   }, [jump?.nonce, ready, remote, id]);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.data?.source !== 'sidelit-preview' || event.data.token !== id) return;
       if (remote && (!bridgeEnabled || event.origin !== new URL(url!).origin)) return;
       if (!remote && event.origin !== 'null') return;
+      const problem = bridgeProblem(event.data);
+      if (problem) { setBridgeOff(problem); return; }
       if (event.data.type === 'position') {
         const position = parsePreviewPosition(event.data.context);
         if (position) rememberPreviewPosition(positionKey, position);
@@ -142,7 +147,8 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
         <ul><li>hide the open request composer (Escape in the page);</li><li>clear the current selection;</li><li>remember the page's scroll position;</li><li>say it is ready, or that a search found or missed its text;</li><li>show a warning.</li></ul></div>
       </>}
     </div>
-    {remote && bridgeEnabled && !ready && <div className="fidelity-note">Waiting for the page’s inspection bridge. Include extensions/preview-bridge/sidelit.js in your development app. If the page is blank, check that the server is running and allows embedding.</div>}
+    {bridgeOff && <div className="fidelity-note" role="status">{BRIDGE_WORDS[bridgeOff]}</div>}
+    {remote && bridgeEnabled && !ready && !bridgeOff && <div className="fidelity-note">Waiting for the page’s inspection bridge. Include extensions/preview-bridge/sidelit.js in your development app. If the page is blank, check that the server is running and allows embedding.</div>}
     {warnings.length > 0 && <details className="preview-warnings"><summary>{warnings.length} preview warning{warnings.length === 1 ? '' : 's'}</summary>{warnings.map((warning, i) => <p key={i}>{warning}</p>)}</details>}
     {!!error && src && format === 'mdx' && <div className="fidelity-note" role="status"><MessageText message={error instanceof PublishFailure
       ? { text: 'Showing the last good render.', next: 'Sidelit could not show the new version. Use Refresh to try again.', details: rawText(error.cause) }
