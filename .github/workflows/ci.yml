@@ -43,7 +43,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: src-tauri -> target
+          workspaces: |
+            src-tauri -> target
+            host -> target
 
       - name: Frontend
         run: |
@@ -56,6 +58,37 @@ jobs:
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml --locked
+          # The Sidelit host will run on the Mac too, so its tests run here as well as on Linux.
+          cargo test --manifest-path host/Cargo.toml --locked
+
+  # The Sidelit host builds without Tauri. Its first machines are Linux ones.
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: host -> target
+
+      - name: Host
+        run: |
+          cargo fmt --manifest-path host/Cargo.toml --check
+          cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path host/Cargo.toml --locked
+          host=$(cargo metadata --no-deps --locked --format-version 1 --manifest-path host/Cargo.toml | jq -r '.packages[0].version')
+          test "$host" = "$(jq -r .version package.json)" || { echo "host/Cargo.toml and package.json versions differ"; exit 1; }
 
   browser:
     runs-on: ubuntu-latest
