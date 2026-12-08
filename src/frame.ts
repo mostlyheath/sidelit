@@ -17,6 +17,8 @@ export interface ToolbarFacts {
   notesOpen: boolean;
   // The Save button's label, or nothing when there is no document.
   saveLabel?: string;
+  // The document is on another machine: nothing there can be asked of Pi or inspected.
+  remote?: boolean;
 }
 
 export interface ToolbarItems {
@@ -35,11 +37,13 @@ export const hasElements = (f: Pick<ToolbarFacts, "doc" | "serverUrl" | "format"
 
 export function toolbarItems(f: ToolbarFacts, shown: Shown): ToolbarItems {
   const open = f.doc || f.serverUrl || f.request;
+  const remote = f.doc && !f.serverUrl && !!f.remote;
   return {
     openFile: shown["toolbar-open-file"],
     devServer: shown["toolbar-dev-server"],
-    inspect: open && (shown["toolbar-inspect"] || hasElements(f) || f.inspecting),
-    request: open,
+    inspect: open && !remote && (shown["toolbar-inspect"] || hasElements(f) || f.inspecting),
+    // A request in hand about another document is still reached from here.
+    request: remote ? f.request : open,
     // A failed notes store or an open panel is something to reach, whatever the count.
     notes: shown["toolbar-notes"] || f.notes > 0 || f.notesError || f.notesOpen,
     // Saved leaves the toolbar; Saving, Save, and Save Merged stay while there is something to do.
@@ -62,6 +66,8 @@ export interface StatusFacts {
   update: boolean;
   notes: number;
   crlf: boolean;
+  // The document is on another machine: the footer always says which, and whether Sidelit is connected to it.
+  remote?: boolean;
 }
 
 export interface StatusBar {
@@ -84,7 +90,7 @@ export function statusBar(f: StatusFacts, shown: Shown): StatusBar {
   // A finished save is the Save button leaving, not a notice.
   const notice = file && !!f.notice && f.notice !== "Saved";
   const crlf = file && f.crlf;
-  const visible = on || f.update || f.notes > 0 || mark || notice || crlf;
+  const visible = on || f.update || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
   const state = f.serverUrl ? (on ? "server" : "none") : !f.doc ? "none" : mark ? "mark" : notice ? "notice" : on ? "saved" : "none";
   return { visible: visible && (f.doc || f.serverUrl || f.update), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
 }

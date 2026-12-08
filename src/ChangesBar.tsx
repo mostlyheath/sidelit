@@ -18,7 +18,9 @@ export function plainLabel(label: string): string {
 
 interface Props {
   changes: Change[]; index: number; source: "disk" | "commit" | "request" | undefined; label?: string; unmapped: boolean; canUndo: boolean; notice?: string; onShowAll?: () => void;
-  onGo: (index: number) => void; onRevert: () => void; onUndo: () => void; onCompare: () => void; onDone: () => void;
+  onGo: (index: number) => void;
+  // Left out where the text cannot be changed, such as a document on another machine.
+  onRevert?: () => void; onUndo: () => void; onCompare: () => void; onDone: () => void;
 }
 
 /** Changes, as the body and actions of the shared bar, and the steps its Previous and Next take. */
@@ -47,7 +49,7 @@ export function changesBar({ changes, index, source, label, unmapped, canUndo, n
   const actions = <>
     {canUndo
       ? <button onClick={onUndo}>Undo revert</button>
-      : <Btn why={revertWhy} title={revertTitle} onClick={onRevert}>Revert this</Btn>}
+      : onRevert && <Btn why={revertWhy} title={revertTitle} onClick={onRevert}>Revert this</Btn>}
     <Menu items={more} />
     <button className="primary" onClick={onDone}>Mark reviewed</button>
   </>;

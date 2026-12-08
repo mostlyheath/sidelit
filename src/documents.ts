@@ -3,6 +3,7 @@ import { EDIT_LIMIT, sourceReason } from "./fidelity";
 import { formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
 import { checkDraft } from "./markdown-blocks";
+import { isRemote, machineOf, readOnlyOn } from "./remote-id";
 export type Mode = "rendered" | "source";
 export interface Document {
   path: string;
@@ -91,15 +92,16 @@ export class Documents {
     if (doc) this.update(path, rendering(path, doc.text, mode, read));
   }
   restore(saved: SavedDocument) {
-    if (this.get(saved.path)) return;
+    if (this.get(saved.path) || isRemote(saved.path)) return;
     this.open({ path: saved.path, parent: "", snapshot: saved.disk }, "source");
     this.edit(saved.path, saved.text);
     this.setMode(saved.path, saved.mode);
     this.update(saved.path, { notice: "Restored session" });
   }
+  // A document on another machine is read only: its text is only ever what was read.
   edit(path: string, text: string) {
     const doc = this.get(path);
-    if (!doc || doc.text === text) return;
+    if (!doc || doc.text === text || isRemote(path)) return;
     this.update(path, { text, revision: doc.revision + 1, notice: "", reason: undefined });
   }
   // Never replaces marks the person has not reviewed yet. Returns whether marks were set.
@@ -150,7 +152,7 @@ export class Documents {
             : {}),
           pending: undefined,
           revision: doc.revision + (doc.text === disk.text ? 0 : 1),
-          notice: disk.hash !== doc.disk.hash ? "Updated from disk" : "",
+          notice: disk.hash !== doc.disk.hash ? (isRemote(path) ? `Updated from ${machineOf(path)}` : "Updated from disk") : "",
         });
       } else {
         this.update(path, {
@@ -159,6 +161,8 @@ export class Documents {
         });
       }
     } catch (e) {
+      // A document on another machine keeps the page it last read; its machine's state says why it is not newer.
+      if (isRemote(path)) throw e;
       if (token === this.reads.get(path) && this.get(path))
         this.update(path, {
           pending: {
@@ -171,6 +175,7 @@ export class Documents {
     }
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
+    if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
     if (!this.get(path) || this.get(path)!.saving) return false;
     // The rich editor's check can correct the draft, as an edit, before it is read for writing.
     checkDraft(path);

@@ -1,5 +1,6 @@
 import type { Snapshot } from "./api";
 import type { Documents } from "./documents";
+import { isRemote } from "./remote-id";
 
 export interface BaselineStore {
   loadBaseline(path: string): Promise<Snapshot | null>;
@@ -15,6 +16,8 @@ export class Baselines {
   sync() {
     const open = new Set<string>();
     for (const doc of this.documents.docs) {
+      // A document on another machine keeps its marks in memory only, for as long as its tab is open.
+      if (isRemote(doc.path)) continue;
       open.add(doc.path);
       const known = this.known.get(doc.path);
       if (known === LOADING) continue;
