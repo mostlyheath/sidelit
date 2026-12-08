@@ -50,8 +50,8 @@ PATH is a .md or .markdown file inside the Sidelit host's root, relative to your
 The command returns once the app has queued the request, not after anyone reads it.
 With no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
-Exit codes: 0 queued or kept, 1 not opened (no Sidelit host running, or the app refused it),
-2 invalid request.";
+Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the app refused
+it, or no answer), 2 invalid request.";
 
 const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only.

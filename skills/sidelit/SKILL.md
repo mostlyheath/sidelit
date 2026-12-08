@@ -35,13 +35,22 @@ What is different in this version:
 - Explain, Review, and Change requests from the app, and Notes, do not reach an agent on this machine. Ask the person to reply to you here.
 - `sidelit setup`, `sidelit doctor`, and `sidelit sessions` do not exist here; they exit 2.
 
-The command waits at most 5 seconds. Exit 0, with no output, means the person's app queued the request. It does not mean they read it, or that it is open in front of them. Say "I sent report.md to Sidelit", never that they reviewed it.
+The command waits at most 5 seconds. Exit 0 means one of two things, and the output says which:
 
-Exit 1 means nothing was opened, or it is not known whether it was. The messages, on standard error:
+- **No output:** the person's app queued the request. It does not mean they read it, or that it is open in front of them. Say "I sent report.md to Sidelit".
+- **One line on standard error that ends in `kept for when one connects` or `kept in case it was not opened`:** no app took it, so the Sidelit host on this machine kept it. The person will see it listed in Sidelit, under the documents waiting from this machine, the next time their app connects here (or at once, if it is connected but was slow to answer). Kept does not mean anyone has seen it, and it never opens by itself: the person opens it from that list when they choose. Say so in those words, for example "I left report.md for you in Sidelit; it will be listed when your Sidelit connects to MACHINE", never that you sent it, opened it, or that they have it.
 
-- `sidelit: no Sidelit app is connected to MACHINE; nothing was opened`: no Sidelit app is connected to this machine now, or no host is running here. Requests are never kept for later.
-- `sidelit: the Sidelit app did not accept the request; nothing was opened`
-- `sidelit: the Sidelit app did not answer in time; the request may not have been opened` and `sidelit: the Sidelit host did not answer in time; the request may not have been opened`: it may or may not be open.
+  - `sidelit: no Sidelit app is connected to MACHINE; kept for when one connects`
+  - `sidelit: the Sidelit app did not answer in time; kept in case it was not opened`
+
+A kept request keeps its `--find` stops and notes, and `--source`. The list holds each file once: handing the same file over again replaces its entry with the newer request, so do not hand a file over twice to make sure. With `--then`, a kept file is still listed on its own: when the person opens it from the list, its stops start a walkthrough of their own instead of joining one, because the walkthrough you meant to extend may be long gone. If the order of several files matters, say it in your message. The list holds the 200 most recent requests; older ones fall off.
+
+Exit 1 means nothing was opened or kept, or it is not known whether it was opened. The messages, on standard error:
+
+- `sidelit: no Sidelit app is connected to MACHINE; nothing was opened`: no Sidelit host is running on this machine, so there was no one to keep it (or the host's list cannot be used; `sidelit-host doctor` says why).
+- `sidelit: the Sidelit app did not accept the request; nothing was opened`: the app was there and refused it; it is not kept.
+- `sidelit: the Sidelit app did not answer in time; the request may not have been opened`: as with the line above that says `kept`, but the host's list could not be used, so it is not kept; it may or may not be open.
+- `sidelit: the Sidelit host did not answer in time; the request may not have been opened`: it may or may not be open, and it is not known whether it was kept.
 - `sidelit: the Sidelit host's socket folder is not private to you; nothing was opened`: something on this machine is wrong; tell the person this message.
 
 Exit 2 means the request was invalid and nothing was sent:
@@ -55,16 +64,16 @@ Exit 2 means the request was invalid and nothing was sent:
 - `sidelit: unknown option; put -- before a file name that starts with a dash. Use --help.`
 - a message about `--find`, `--note`, or `--then` from the shared parser, such as `sidelit: --then adds --find stops to a walkthrough`.
 
-Messages never name the file. When the command exits 1 with nothing opened, or exits 2 for a reason you cannot fix, tell the person the file's full path on this machine and the message, once. Do not run the command again in a loop, wait and retry later, or ask anything to queue it: the person opens Sidelit and connects to this machine when they choose, then you can run it once more if they ask.
+Messages never name the file. A kept request needs nothing more from you. When the command exits 1 with nothing opened or kept, or exits 2 for a reason you cannot fix, tell the person the file's full path on this machine and the message, once. Whatever the exit code, run the command once per file: do not run it again in a loop, wait and retry later, hand the same file over again, or ask anything else to queue it. The person opens Sidelit and connects to this machine when they choose; run it once more only if they ask.
 
-`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, where the links point, and whether this skill is installed. Exit 0 means the host that `sidelit` reaches has at least one connected client, normally the person's app; it is not a promise that the next request will be queued.
+`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, how many documents are waiting, where the links point, and whether this skill is installed. Exit 0 means the host that `sidelit` reaches has at least one connected client, normally the person's app; it is not a promise that the next request will be queued rather than kept.
 
 Do not:
 
 - Start the host yourself (`sidelit-host serve`). The person's Sidelit app starts it on this machine and reads what it prints when it starts. A host started by anything else takes over the command's socket, so your requests would reach a host no app is connected to.
 - Install, update, or set up anything: not the host, the install script, the DMG, Node, or build tools. If `sidelit` is missing here, or `--version` does not print `host`, tell the person; installing the host is their decision, described in Sidelit's user guide.
 - Send the person to the Sidelit download page. They already have the app on their Mac.
-- Read or change the files in `~/.local/share/sidelit` or the host's socket folder.
+- Read or change the files in `~/.local/share/sidelit`, `~/.local/state/sidelit` (the list of documents waiting), or the host's socket folder.
 
 ## Open a document
 
