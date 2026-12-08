@@ -1,0 +1,101 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9C0VGJR00M3RM8QCR1BE98B",
+  "session_id": "ca6c35b7-1a41-445f-8b17-c31f16905e14",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-08T23:47:14.059771085Z",
+  "branch": "sid-37-remote-pi",
+  "checkpoints_count": 4,
+  "save_step_count": 1,
+  "files_touched": [
+    "host/tests/host.rs",
+    "src-tauri/src/agents.rs"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-fable-5-2",
+  "turn_id": "6a743e857a40",
+  "checkpoint_transcript_start": 20511,
+  "transcript_lines_at_start": 20511,
+  "compact_transcript_start": 1470,
+  "token_usage": {
+    "input_tokens": 34,
+    "cache_creation_tokens": 18064,
+    "cache_read_tokens": 4592731,
+    "output_tokens": 10110,
+    "api_call_count": 14,
+    "subagent_tokens": {
+      "input_tokens": 151,
+      "cache_creation_tokens": 360206,
+      "cache_read_tokens": 21035272,
+      "output_tokens": 69419,
+      "api_call_count": 76
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 2788,
+    "cache_creation_tokens": 4040896,
+    "cache_read_tokens": 290847767,
+    "output_tokens": 1127610,
+    "api_call_count": 1242,
+    "subagent_tokens": {
+      "input_tokens": 9420,
+      "cache_creation_tokens": 14169803,
+      "cache_read_tokens": 931421335,
+      "output_tokens": 3694309,
+      "api_call_count": 4648
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1542,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1550,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_013QTJkX4eZ65ZqJuRCwDFV5",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "sidelit"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "a8c4c10ca904",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 19905,
+        "end": 19906,
+        "entry_ids": [
+          "eaec16e6-6fcf-4447-aad9-aed164f223dd"
+        ],
+        "tool_use_id": "toolu_013QTJkX4eZ65ZqJuRCwDFV5"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_013QTJkX4eZ65ZqJuRCwDFV5"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: sidelit",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 137
+  }
+}
