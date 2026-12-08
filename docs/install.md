@@ -27,7 +27,9 @@ For maintainers, [RELEASING.md](../RELEASING.md) explains the GitHub build and r
 
 ## Install the command on PATH
 
-Copy `Sidelit.app` to `/Applications`, then:
+Copy `Sidelit.app` to `/Applications`, open it, and choose **Sidelit → Install Command Line Tool…**. It links `~/.local/bin/sidelit` to the app, never with sudo and never by changing your shell profile. It replaces only a link to another Sidelit app, after naming it, and keeps anything else there. If a new terminal cannot find `sidelit`, add the line the dialog shows, `export PATH="$HOME/.local/bin:$PATH"`, to your shell profile.
+
+Or, from a terminal:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
