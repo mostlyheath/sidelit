@@ -22,7 +22,7 @@ arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load
 | --- | --- | --- | --- |
 | **Typing** (`pnpm bench:browser`, Chromium) | | | |
 | Key press to next frame, small document | 33 ms | 15 ms (10) | |
-| Key press to next frame, 256 KiB with changes marked | 33 ms | **232 ms (206), missed ×7** | |
+| Key press to next frame, 256 KiB with changes marked | 33 ms | **70 ms (55), missed ×2.1** | |
 | Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **370 ms (328), missed ×4** | |
 | **Opening** (`pnpm bench:browser`, Chromium) | | | |
 | Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **2,381 ms (2,290), missed ×2.4** | |
@@ -68,7 +68,7 @@ Missed numbers are in bold. Load moves them: with a load average of 8 to 11 the 
 ## What the misses come from
 
 - Parsing Markdown with remark and GFM runs at about 0.4 MB/s here, so one parse of 256 KiB takes 500 to 600 ms. Change detection, the outline, the fidelity gate, the unsaved-changes text, and Check Links each need a parse. The last two parsed trees and a baseline's blocks are now kept, so work on the same text parses it once.
-- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile under the heavier load put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms a key took then; [Where a key press goes](#where-a-key-press-goes) has the rest. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
+- While typing, Crepe wrote the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2): about 130 ms of a key in a 256 KiB document. It now writes only the blocks a transaction made ([Writing Markdown block by block](#writing-markdown-block-by-block)), and a key takes 70 ms; [Where a key press goes](#where-a-key-press-goes) has the rest. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
 - After the pause the work still runs on the main thread, once, for a third to half a second at 256 KiB. Moving the parse to a worker is the next step.
 - Opening a 256 KiB document in the rich editor is mostly Crepe building and drawing the document.
 - Content search reads every file. Each file is now folded once and passed over when the query is not in it, which halved the time; the rest is reading 50,000 files.
@@ -98,11 +98,19 @@ Profiled on arthur on 2026-12-08 (SID-87) with Chromium's CPU profiler and a tra
 | Crepe's other plugins: heading ids 2, list labels 1, the cursor 7 before (it forced layout) and 0.7 after; scrolling to the selection 3 | 13 | 7 |
 | The browser: layout 9, paint 10, compositor commit 11, garbage collection 6 | 36 | 36 |
 
-With changes not marked, and so no reload before typing, the key cost about 32 ms less before these fixes: the style work and the full comparison came from the marks scenario. After them, writing Markdown is about 70% of the work.
+With changes not marked, and so no reload before typing, the key cost about 32 ms less before these fixes: the style work and the full comparison came from the marks scenario. After them, writing Markdown was about 70% of the work.
+
+The same profile after Markdown was written block by block (below), at a load average of 6 to 7: main-thread JavaScript went from about 192 ms a key to about 50, and writing Markdown from about 130 ms to 1.0. What is left: ProseMirror setting the selection, which forces layout, about 14; React's commit about 8.5, most of it walking the editor's DOM to save the selection, and rendering about 8; Crepe's plugin views about 4.5 and scrolling to the selection about 3; and the browser's layout 10.5, paint 5, prepaint 5, and compositor commit 10.7.
 
 `pnpm bench:browser`, run three times each before and after these fixes, taken in turns at a load average of 2.4 to 5.4: the key press in 256 KiB went from a median of 239 ms (the runs' medians 243, 235, 238) to 218 ms (210, 213, 232), over 60 keys each. The table above keeps the earlier number, as this load was at the edge of the one it was recorded at.
 
-Writing the document out is what is left. It could be cut by keeping each top-level block's Markdown, keyed by its node, and writing out only blocks that changed: on the generated document, blocks written one by one and joined with a blank line give the same bytes as the whole document, and one block takes under half a millisecond. Two lists in a row are the exception, since the second takes the other bullet or delimiter, and so is Crepe's empty trailing paragraph. Not done yet.
+## Writing Markdown block by block
+
+`src/markdown-blocks.ts` keeps each top-level block's Markdown by its node, so a transaction writes only the blocks it made, and joins them with a blank line, as remark does at the top level. The draft still comes only from a real editor transaction (invariant 2); only how that transaction's Markdown is worked out changed. remark writes a top-level block the same wherever it stands with two exceptions, both handled: a list, or a quote or footnote that can hold one, straight after a list takes the other bullet or delimiter, so such blocks are written together with the ones before them; and Milkdown leaves out one empty paragraph at the end. A document holding a block of a kind the tests do not drive is written in full. When more than 16 blocks are not yet known, as on the first key after opening, that transaction is written in full and the rest are written in 8 ms slices while the window is idle; in Node that took about 250 ms in 30 slices for the bench document.
+
+In the bench document (942 blocks, 7 places where a list follows a list) only the first key after opening falls back to a full write; typing in a paragraph after that writes one block, about 1.2 ms a key in Node against about 200 ms for a full write. `tests/markdown-blocks.test.ts` and `tests/markdown-blocks-generated.test.ts` drive the real editor through 4,020 random transactions (typing, deletions, splits and joins, list toggles, lifts and sinks, quotes, block types, marks, task toggles, deleting a block between two others, adding and removing a last block, undo and redo, paste, and replacing the text from disk) over the Crepe round-trip corpus and 36 generated documents with lists of every bullet and delimiter side by side, task and nested lists, tables, raw HTML, footnotes, code after lists, both heading styles, rules, frontmatter, and CRLF, and compare with a full write, byte for byte, after each one. About 99% were written block by block. Removing either exception, or treating a quote after a list as independent, fails them. Before Save, Save a Copy, or the editor closing, the last draft written block by block is compared once with a full write; if they differ, the full write becomes the draft as an edit, the editor writes in full from then on, and the error log gets one line with no text.
+
+`pnpm bench:browser`, three times each before and after, taken in turns at a load average of 2.2 to 2.8: the key press in 256 KiB with changes marked went from a median of 211 ms (the runs' medians 217, 205, 209) to 70 ms (77, 67, 69), over 60 keys each.
 
 ## The diagram limit
 
