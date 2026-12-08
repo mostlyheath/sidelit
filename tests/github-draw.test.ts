@@ -72,11 +72,24 @@ describe('GitHub alerts and footnotes on the page', () => {
   it('marks a reference with no note and a note nobody refers to, and keeps their text', () => {
     const items = drawn('Claim[^gone] and `[^code]`.\n\n[^orphan]: Alone.\n\n```\n[^fence]\n```\n');
     expect(items.map((item) => [item.type.attrs?.class, item.type.attrs?.title])).toEqual([
-      ['sidelit-note unreferenced', 'Nothing in the text refers to this note.'],
       ['sidelit-note-missing', 'No note has this label.'],
+      ['sidelit-note unreferenced', 'Nothing in the text refers to this note.'],
     ]);
-    expect(items[1].from).toBe(6);
-    expect(items[1].to).toBe(13);
+    expect(items[0].from).toBe(6);
+    expect(items[0].to).toBe(13);
+  });
+
+  it('matches labels as GFM does, and numbers a reference typed in Edit as the draft will read it', () => {
+    // GFM folds case fully, so final sigma matches sigma.
+    expect(widgets(drawn('A[^Σ].\n\n[^ς]: Note.\n')).map((dom) => dom.textContent)).toEqual(['1', '1']);
+    // Typed text in a document with that note: the draft writes it bare, so it is the second reference here.
+    const doc = docOf('A[^b] then B[^a].\n\n[^a]: A.\n\n[^b]: B.\n');
+    const typed = doc.type.schema.text('Typed [^a] and [^none].');
+    const edited = doc.copy(doc.content.replaceChild(0, doc.firstChild!.copy(doc.firstChild!.content.addToStart(typed))));
+    const drawnEdited = drawGithub(edited);
+    expect(widgets(drawnEdited.items as Drawn[]).filter((dom) => dom.className === 'sidelit-note-ref').map((dom) => dom.textContent)).toEqual(['1', '2', '1']);
+    expect(drawnEdited.hidden).toEqual([[7, 11]]);
+    expect(write(edited)).toBe('Typed [^a] and [^none].A[^b] then B[^a].\n\n[^a]: A.\n\n[^b]: B.\n');
   });
 
   it('draws without changing the document or what it writes', () => {

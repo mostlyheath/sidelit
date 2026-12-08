@@ -72,22 +72,21 @@ function keep(node: Syntax, inLink: boolean) {
     }
   }
   const link = inLink || node.type === "link" || node.type === "linkReference";
-  for (let at = 0; at < children.length; at++) {
-    const child = children[at];
-    if (child.type !== "text") { keep(child, link); continue; }
+  // Built anew rather than spliced, so a paragraph of many references costs one pass.
+  const next: Syntax[] = [];
+  children.forEach((child, at) => {
+    if (child.type !== "text") { keep(child, link); next.push(child); return; }
     const notes = link ? [] : bareBrackets(child.value ?? "", children[at + 1]);
-    if (!notes.length) continue;
-    const parts: Syntax[] = [];
+    if (!notes.length) { next.push(child); return; }
     let from = 0;
     for (const note of notes) {
-      if (note.from > from) parts.push({ type: "text", value: child.value!.slice(from, note.from) });
-      parts.push(raw(child.value!.slice(note.from, note.to)));
+      if (note.from > from) next.push({ type: "text", value: child.value!.slice(from, note.from) });
+      next.push(raw(child.value!.slice(note.from, note.to)));
       from = note.to;
     }
-    if (from < child.value!.length) parts.push({ type: "text", value: child.value!.slice(from) });
-    children.splice(at, 1, ...parts);
-    at += parts.length - 1;
-  }
+    if (from < child.value!.length) next.push({ type: "text", value: child.value!.slice(from) });
+  });
+  node.children = next;
 }
 
 type Processor = { compiler?: (tree: unknown, file: unknown) => unknown; data(): Record<string, unknown> };
@@ -101,12 +100,18 @@ export function keepSyntax(this: Processor) {
   this.compiler = (tree, file) => { keep(tree as Syntax, false); return compile(tree, file); };
 }
 
+/** A footnote label as GFM matches it: case folded, runs of whitespace as one space (micromark's normalizeIdentifier). */
+export function noteKey(label: string) {
+  return label.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "").toLowerCase().toUpperCase();
+}
+
+const UNESCAPED_NOTE = /(?<!\\)\[\^([^\s[\]\\*_`<>&|!^]+)\]/g;
 /** Why a parsed document cannot enter the rich editor, if writing these bare would change what its source says. */
 export function escapedSyntax(tree: Syntax, body: string): string | undefined {
   const source = (node: Syntax) => body.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0);
   const defined = new Set<string>();
   const definitions = (node: Syntax) => {
-    if (node.type === "footnoteDefinition" && node.identifier) defined.add(node.identifier.toLowerCase());
+    if (node.type === "footnoteDefinition" && node.identifier) defined.add(noteKey(node.identifier));
     node.children?.forEach(definitions);
   };
   definitions(tree);
@@ -115,19 +120,24 @@ export function escapedSyntax(tree: Syntax, body: string): string | undefined {
     if (reason || !node.children) return;
     if (node.type === "blockquote") {
       const found = markerOf(node.children[0]);
-      if (found && !source(found.first).startsWith(found.marker)) reason = "An escaped alert marker is preserved in Source mode.";
+      if (found && !source(found.first).startsWith(found.marker)) { reason = "An escaped alert marker is preserved in Source mode."; return; }
     }
     const link = inLink || node.type === "link" || node.type === "linkReference";
     node.children.forEach((child, at) => {
+      if (reason) return;
       if (child.type !== "text" || link) { visit(child, link); return; }
-      const text = source(child);
+      // References to a note that would be written bare, against those already bare in the source.
+      const written = new Map<string, number>();
       for (const note of bareBrackets(child.value ?? "", node.children![at + 1])) {
-        if (!note.note || !defined.has(note.label.toLowerCase())) continue;
-        const written = child.value!.slice(note.from, note.to);
-        // Occurrences in the source not after a backslash, against those in the text.
-        const unescaped = text.split(written).slice(0, -1).filter((part) => !part.endsWith("\\")).length;
-        if (unescaped < child.value!.split(written).length - 1) reason = "An escaped footnote reference is preserved in Source mode.";
+        const key = noteKey(note.label);
+        if (note.note && defined.has(key)) written.set(key, (written.get(key) ?? 0) + 1);
       }
+      if (!written.size) return;
+      for (const match of source(child).matchAll(UNESCAPED_NOTE)) {
+        const key = noteKey(match[1]);
+        if (written.has(key)) written.set(key, written.get(key)! - 1);
+      }
+      if ([...written.values()].some((count) => count > 0)) reason = "An escaped footnote reference is preserved in Source mode.";
     });
   };
   visit(tree, false);
