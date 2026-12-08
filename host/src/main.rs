@@ -1,0 +1,371 @@
+//! The Sidelit host: a headless process that serves the documents on its machine to a Sidelit
+//! client, read only in this version. One binary under two names. Run as `sidelit-host serve`, it
+//! serves Markdown under a root; run as `sidelit` (a link to the same file), it is the machine's
+//! command for agents and hands a document to the connected app, as the app's own command does.
+//! The protocol is in docs/host-protocol.md. Nothing here writes a document, and nothing writes
+//! document text, names, or paths to standard error.
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/cli.rs"]
+mod cli;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/files.rs"]
+mod files;
+mod local;
+mod paths;
+mod protocol;
+mod watch;
+
+use protocol::{Host, Hub};
+use serde_json::{json, Value};
+use std::{
+    env,
+    io::{self, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
+
+// The app's command uses 2 for an invalid request and 1 when the app did not take it.
+const USAGE: i32 = 2;
+const NOT_OPENED: i32 = 1;
+const MAX_CONNECTIONS: usize = 8;
+const HELLO_WAIT: Duration = Duration::from_secs(10);
+const WRITE_WAIT: Duration = Duration::from_secs(30);
+
+const COMMAND_HELP: &str =
+    "Sidelit: opens a Markdown file on this machine in a connected Sidelit app, read only.
+
+Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
+       sidelit --help
+       sidelit --version
+
+PATH is a .md or .markdown file inside the Sidelit host's root, relative to your current directory.
+The command returns once the app has queued the request, not after anyone reads it.
+Requests are never kept for later: with no app connected, nothing is opened.
+Exit codes: 0 queued, 1 not opened (no app connected, or no answer), 2 invalid request.";
+
+const HOST_HELP: &str =
+    "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only.
+
+Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
+       sidelit-host --help
+       sidelit-host --version
+
+The same file, run under the name sidelit, is the command that opens a document.
+The protocol is described in docs/host-protocol.md in Sidelit's repository.";
+
+fn main() {
+    // env::args would panic on an argument that is not UTF-8, and print it.
+    let Some(args) = env::args_os()
+        .skip(1)
+        .map(|a| a.into_string().ok())
+        .collect::<Option<Vec<String>>>()
+    else {
+        eprintln!("sidelit: arguments must be UTF-8");
+        std::process::exit(USAGE);
+    };
+    // The name it was started with decides what it is.
+    let opener = env::args_os()
+        .next()
+        .map(PathBuf::from)
+        .and_then(|p| p.file_name().map(|n| n == "sidelit"))
+        .unwrap_or(false);
+    let first = args.first().map(String::as_str);
+    let code = match first {
+        Some("--version") if args.len() == 1 => {
+            println!("Sidelit {} host", env!("CARGO_PKG_VERSION"));
+            0
+        }
+        Some("--help" | "-h") if args.len() == 1 => {
+            println!("{}", if opener { COMMAND_HELP } else { HOST_HELP });
+            0
+        }
+        _ if opener => match first {
+            Some(name @ ("setup" | "doctor" | "sessions")) => {
+                eprintln!("sidelit: {name} is not available on this machine. Use -- before a path named {name}.");
+                USAGE
+            }
+            _ => command(&args),
+        },
+        Some("serve") => serve(&args[1..]),
+        _ => usage("use sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio), or run it as sidelit to open a document"),
+    };
+    std::process::exit(code);
+}
+
+fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
+        return "this machine".into();
+    }
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).into_owned()
+}
+
+fn command(args: &[String]) -> i32 {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let request = match cli::parse(args, &cwd) {
+        Ok(Some(request)) => request,
+        Ok(None) => {
+            eprintln!("sidelit: give the Markdown file to open, after --. Use --help.");
+            return USAGE;
+        }
+        // The parser's own messages are fixed text, except when the path cannot be resolved,
+        // where it names the path. Paths always start with `/` here, since cwd is absolute.
+        Err(error) if error.starts_with('/') => {
+            eprintln!("sidelit: the file does not exist or cannot be read");
+            return USAGE;
+        }
+        // It also repeats an unknown option, which may be a file name that starts with a dash.
+        Err(error) if error.starts_with("Unknown option") => {
+            eprintln!("sidelit: unknown option; put -- before a file name that starts with a dash. Use --help.");
+            return USAGE;
+        }
+        Err(error) => {
+            eprintln!("sidelit: {error}");
+            return USAGE;
+        }
+    };
+    if request.directory {
+        eprintln!("sidelit: opening a folder from this machine is not supported yet; give a Markdown file");
+        return USAGE;
+    }
+    if !files::markdown(&request.path) || request.path.to_str().is_none() {
+        eprintln!("sidelit: only .md and .markdown files open from this machine for now");
+        return USAGE;
+    }
+    let message = json!({
+        "v": protocol::VERSION,
+        "op": "open",
+        "path": request.path.to_string_lossy(),
+        "source": request.source,
+        "stops": request.stops,
+        "append": request.append,
+    });
+    let not_connected = || {
+        eprintln!(
+            "sidelit: no Sidelit app is connected to {}; nothing was opened",
+            hostname()
+        );
+        NOT_OPENED
+    };
+    let answer = match local::send(&message) {
+        local::Outcome::Answer(answer) => answer,
+        local::Outcome::NoHost => return not_connected(),
+        local::Outcome::NotPrivate => {
+            eprintln!(
+                "sidelit: the Sidelit host's socket folder is not private to you; nothing was opened"
+            );
+            return NOT_OPENED;
+        }
+        local::Outcome::NoAnswer => {
+            eprintln!(
+                "sidelit: the Sidelit host did not answer in time; the request may not have been opened"
+            );
+            return NOT_OPENED;
+        }
+    };
+    if answer.get("queued") == Some(&Value::Bool(true)) {
+        return 0;
+    }
+    match answer["error"]["code"].as_str().unwrap_or("") {
+        "not_connected" => not_connected(),
+        "denied" => {
+            eprintln!(
+                "sidelit: the file is outside the folder the Sidelit host serves; nothing was opened"
+            );
+            USAGE
+        }
+        "not_found" => {
+            eprintln!("sidelit: the file does not exist or cannot be read");
+            USAGE
+        }
+        "not_supported" | "bad_request" => {
+            eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
+            USAGE
+        }
+        "refused" => {
+            eprintln!("sidelit: the Sidelit app did not accept the request; nothing was opened");
+            NOT_OPENED
+        }
+        _ => {
+            eprintln!("sidelit: the Sidelit app did not answer in time; the request may not have been opened");
+            NOT_OPENED
+        }
+    }
+}
+
+enum Transport {
+    Listen(SocketAddr),
+    Stdio,
+}
+
+fn serve(args: &[String]) -> i32 {
+    let mut root = None;
+    let mut transport = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--root" if root.is_none() => match args.next() {
+                Some(dir) => root = Some(PathBuf::from(dir)),
+                None => return usage("--root needs a folder"),
+            },
+            "--listen" if transport.is_none() => {
+                let Some(address) = args.next().and_then(|a| a.parse::<SocketAddr>().ok()) else {
+                    return usage("--listen needs an address such as 127.0.0.1:0");
+                };
+                if !address.ip().is_loopback() {
+                    return usage("the Sidelit host listens only on a loopback address");
+                }
+                transport = Some(Transport::Listen(address));
+            }
+            "--stdio" if transport.is_none() => transport = Some(Transport::Stdio),
+            _ => {
+                return usage(
+                    "use sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)",
+                )
+            }
+        }
+    }
+    let Some(transport) = transport else {
+        return usage("choose --listen 127.0.0.1:0 or --stdio");
+    };
+    let Some(root) = root.or_else(|| env::var_os("HOME").map(PathBuf::from)) else {
+        return usage("give --root, since HOME is not set");
+    };
+    let root = match paths::Root::new(&root) {
+        Ok(root) => root,
+        Err(error) => return usage(&error),
+    };
+    let token = match transport {
+        Transport::Listen(_) => {
+            let mut bytes = [0u8; 32];
+            if getrandom::fill(&mut bytes).is_err() {
+                eprintln!("sidelit-host: the system's random generator is not available");
+                return NOT_OPENED;
+            }
+            Some(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        }
+        Transport::Stdio => None,
+    };
+    let host = Arc::new(Host {
+        root: Arc::new(root),
+        token,
+        machine: hostname(),
+        hub: Hub::default(),
+    });
+    // Listen before taking the socket over, so a host that cannot start leaves the last one be.
+    let listener = match transport {
+        Transport::Listen(address) => match TcpListener::bind(address) {
+            Ok(listener) => Some(listener),
+            Err(_) => {
+                eprintln!("sidelit-host: cannot listen on that address");
+                return NOT_OPENED;
+            }
+        },
+        Transport::Stdio => None,
+    };
+    // Without its socket the host still serves the app; only the command cannot reach it.
+    let bound = match local::bind() {
+        Ok(bound) => {
+            let bound = Arc::new(bound);
+            let serving = Arc::clone(&bound);
+            let shared = Arc::clone(&host);
+            thread::spawn(move || local::serve(&serving, shared));
+            Some(bound)
+        }
+        Err(reason) => {
+            eprintln!(
+                "sidelit-host: {reason}; the sidelit command on this machine cannot reach this host"
+            );
+            None
+        }
+    };
+    match listener {
+        None => {
+            protocol::serve(&host, io::stdin(), io::stdout(), || {});
+            if let Some(bound) = bound {
+                bound.remove();
+            }
+            0
+        }
+        Some(listener) => listen(&host, listener),
+    }
+}
+
+fn usage(reason: &str) -> i32 {
+    eprintln!("sidelit-host: {reason}");
+    USAGE
+}
+
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn listen(host: &Arc<Host>, listener: TcpListener) -> i32 {
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    // The only line ever written to standard output in this mode.
+    let mut out = io::stdout().lock();
+    let started = json!({"v": protocol::VERSION, "port": port, "token": host.token});
+    if writeln!(out, "{started}")
+        .and_then(|()| out.flush())
+        .is_err()
+    {
+        return NOT_OPENED;
+    }
+    drop(out);
+    let active = Arc::new(AtomicUsize::new(0));
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else {
+            // Such as out of file descriptors: do not spin.
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        let slot = Slot(Arc::clone(&active));
+        if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+            continue;
+        }
+        let host = Arc::clone(host);
+        thread::spawn(move || {
+            let _slot = slot;
+            connection(&host, stream);
+        });
+    }
+    0
+}
+
+fn connection(host: &Host, stream: TcpStream) {
+    let _ = stream.set_nodelay(true);
+    // A connection that has not said hello within HELLO_WAIT is closed, however it trickles bytes.
+    let greeted = Arc::new(AtomicBool::new(false));
+    if let Ok(watchdog) = stream.try_clone() {
+        let greeted = Arc::clone(&greeted);
+        thread::spawn(move || {
+            thread::sleep(HELLO_WAIT);
+            if !greeted.load(Ordering::SeqCst) {
+                let _ = watchdog.shutdown(std::net::Shutdown::Both);
+            }
+        });
+    }
+    let _ = stream.set_read_timeout(Some(HELLO_WAIT));
+    // A peer that stops reading cannot hold the connection's writer forever.
+    let _ = stream.set_write_timeout(Some(WRITE_WAIT));
+    let (Ok(input), Ok(output)) = (stream.try_clone(), stream.try_clone()) else {
+        return;
+    };
+    let waiting = &stream;
+    protocol::serve(host, input, output, || {
+        greeted.store(true, Ordering::SeqCst);
+        let _ = waiting.set_read_timeout(None);
+    });
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}

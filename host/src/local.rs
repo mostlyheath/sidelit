@@ -1,0 +1,319 @@
+//! The private Unix socket between the host's `sidelit` command and the running host.
+use crate::protocol::{line, read_line, Delivery, Host, Line, VERSION};
+use serde_json::{json, Map, Value};
+use std::{
+    env, fs, io,
+    io::{BufReader, Write},
+    os::unix::{
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+        io::AsRawFd,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
+
+// Twenty stops of 300 and 500 characters, each up to four bytes, with room for JSON.
+pub const MAX_REQUEST: usize = 256 * 1024;
+const MAX_CLIENTS: usize = 8;
+// The command never waits longer than this for the host, which itself waits at most ACK_WAIT.
+pub const COMMAND_WAIT: Duration = Duration::from_secs(5);
+
+fn uid() -> u32 {
+    unsafe { libc::getuid() }
+}
+
+/// `$XDG_RUNTIME_DIR/sidelit`, or `sidelit-<uid>` in the temporary folder when there is none.
+pub fn folder() -> PathBuf {
+    match env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => dir.join("sidelit"),
+        _ => env::temp_dir().join(format!("sidelit-{}", uid())),
+    }
+}
+
+pub fn socket() -> PathBuf {
+    folder().join("host.sock")
+}
+
+/// The folder must be a real folder, ours, and closed to everyone else. The fallback lives in a
+/// shared temporary folder, where someone else could have made it first.
+pub fn private(dir: &Path) -> Result<(), &'static str> {
+    let meta = fs::symlink_metadata(dir).map_err(|_| "missing")?;
+    if !meta.file_type().is_dir() || meta.uid() != uid() || meta.mode() & 0o077 != 0 {
+        return Err("not private");
+    }
+    Ok(())
+}
+
+pub struct Bound {
+    pub listener: UnixListener,
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl Bound {
+    /// Removes the socket, unless a newer host has taken its place.
+    pub fn remove(&self) {
+        if fs::symlink_metadata(&self.path).is_ok_and(|m| (m.dev(), m.ino()) == self.identity) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Binds the socket. A host that starts later takes the socket over, so the command reaches the
+/// newest host; an older one keeps its app connections but no longer receives requests.
+pub fn bind() -> Result<Bound, &'static str> {
+    let path = socket();
+    let dir = path.parent().ok_or("no folder")?;
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err("cannot make the socket folder"),
+    }
+    private(dir).map_err(|_| "the socket folder is not private")?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_socket() => {
+            fs::remove_file(&path).map_err(|_| "cannot replace the old socket")?
+        }
+        Ok(_) => return Err("something other than a socket is in the socket's place"),
+        Err(_) => {}
+    }
+    let listener = UnixListener::bind(&path).map_err(|_| "cannot open the socket")?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+        .map_err(|_| "cannot set the socket's permissions")?;
+    let meta = fs::symlink_metadata(&path).map_err(|_| "cannot open the socket")?;
+    Ok(Bound {
+        listener,
+        path,
+        identity: (meta.dev(), meta.ino()),
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.uid)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    let mut uid: libc::uid_t = 0;
+    let mut gid: libc::gid_t = 0;
+    if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(uid)
+}
+
+pub fn serve(bound: &Bound, host: Arc<Host>) {
+    let clients = Arc::new(AtomicUsize::new(0));
+    for stream in bound.listener.incoming() {
+        let Ok(stream) = stream else {
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        if !peer_uid(&stream).is_ok_and(|peer| peer == uid()) {
+            continue;
+        }
+        if clients.fetch_add(1, Ordering::SeqCst) >= MAX_CLIENTS {
+            clients.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
+        let host = Arc::clone(&host);
+        let clients = Arc::clone(&clients);
+        thread::spawn(move || {
+            struct Slot(Arc<AtomicUsize>);
+            impl Drop for Slot {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::SeqCst);
+                }
+            }
+            let _slot = Slot(clients);
+            // The whole exchange ends by COMMAND_WAIT, however slowly the request arrives.
+            if let Ok(watchdog) = stream.try_clone() {
+                thread::spawn(move || {
+                    thread::sleep(COMMAND_WAIT);
+                    let _ = watchdog.shutdown(std::net::Shutdown::Both);
+                });
+            }
+            let _ = stream.set_read_timeout(Some(COMMAND_WAIT));
+            let _ = stream.set_write_timeout(Some(COMMAND_WAIT));
+            let answer = request(&host, &stream);
+            let _ = (&stream).write_all(line(answer).as_bytes());
+        });
+    }
+}
+
+fn request(host: &Host, stream: &UnixStream) -> Value {
+    let failed = |code: &str| json!({"v": VERSION, "error": {"code": code}});
+    let text = match read_line(&mut BufReader::new(stream), MAX_REQUEST) {
+        Ok(Line::Text(text)) => text,
+        _ => return failed("bad_request"),
+    };
+    let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(&text) else {
+        return failed("bad_request");
+    };
+    if message.get("v") != Some(&json!(VERSION)) || message.get("op") != Some(&json!("open")) {
+        return failed("bad_request");
+    }
+    let Some(path) = message.get("path").and_then(Value::as_str) else {
+        return failed("bad_request");
+    };
+    // The command checked the path as its own user sees it; check again against this host's root.
+    let path = match host.root.document(Path::new(path)) {
+        Ok(path) => path,
+        Err(code) => return failed(code.as_str()),
+    };
+    let Some(stops) = stops(message.get("stops")) else {
+        return failed("bad_request");
+    };
+    let mut request = Map::new();
+    request.insert("path".into(), json!(path.to_string_lossy()));
+    request.insert(
+        "source".into(),
+        json!(message.get("source") == Some(&json!(true))),
+    );
+    request.insert("stops".into(), stops);
+    request.insert(
+        "append".into(),
+        json!(message.get("append") == Some(&json!(true))),
+    );
+    match host.hub.open_request(request) {
+        Delivery::Queued => json!({"v": VERSION, "queued": true}),
+        Delivery::NotConnected => failed("not_connected"),
+        Delivery::Refused => failed("refused"),
+        Delivery::NoAnswer => failed("no_answer"),
+    }
+}
+
+// The same limits as the command's parser, held again here since anything of this user's can
+// write to the socket.
+fn stops(value: Option<&Value>) -> Option<Value> {
+    let Some(value) = value else {
+        return Some(json!([]));
+    };
+    let list = value.as_array()?;
+    if list.len() > 20 {
+        return None;
+    }
+    let mut stops = Vec::new();
+    for stop in list {
+        let find = stop.get("find")?.as_str()?;
+        if find.trim().is_empty() || find.chars().count() > 300 {
+            return None;
+        }
+        let note = match stop.get("note") {
+            None | Some(Value::Null) => None,
+            Some(note) => {
+                let note = note.as_str()?;
+                if note.trim().is_empty() || note.chars().count() > 500 {
+                    return None;
+                }
+                Some(note)
+            }
+        };
+        stops.push(json!({"find": find, "note": note}));
+    }
+    Some(Value::Array(stops))
+}
+
+/// What the command learned from the host.
+pub enum Outcome {
+    Answer(Value),
+    NoHost,
+    NotPrivate,
+    NoAnswer,
+}
+
+/// Sends one request to the running host and reads its one answer.
+pub fn send(request: &Value) -> Outcome {
+    let path = socket();
+    let Some(dir) = path.parent() else {
+        return Outcome::NoHost;
+    };
+    match private(dir) {
+        Ok(()) => {}
+        Err("missing") => return Outcome::NoHost,
+        Err(_) => return Outcome::NotPrivate,
+    }
+    let Ok(stream) = UnixStream::connect(&path) else {
+        return Outcome::NoHost;
+    };
+    // A socket of someone else's is never sent a path.
+    if !peer_uid(&stream).is_ok_and(|peer| peer == uid()) {
+        return Outcome::NotPrivate;
+    }
+    let _ = stream.set_read_timeout(Some(COMMAND_WAIT));
+    let _ = stream.set_write_timeout(Some(COMMAND_WAIT));
+    if (&stream)
+        .write_all(line(request.clone()).as_bytes())
+        .is_err()
+    {
+        return Outcome::NoHost;
+    }
+    match read_line(&mut BufReader::new(&stream), MAX_REQUEST) {
+        Ok(Line::Text(text)) => match serde_json::from_slice(&text) {
+            Ok(value) => Outcome::Answer(value),
+            Err(_) => Outcome::NoAnswer,
+        },
+        Ok(Line::End) => Outcome::NoHost,
+        _ => Outcome::NoAnswer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stops_keep_the_parser_limits() {
+        assert_eq!(stops(None), Some(json!([])));
+        assert_eq!(
+            stops(Some(&json!([{"find": "a", "note": "b"}, {"find": "c"}]))),
+            Some(json!([{"find": "a", "note": "b"}, {"find": "c", "note": null}]))
+        );
+        for bad in [
+            json!("x"),
+            json!([{"note": "b"}]),
+            json!([{"find": " "}]),
+            json!([{"find": "x".repeat(301)}]),
+            json!([{"find": "a", "note": "x".repeat(501)}]),
+            json!([{"find": "a", "note": 3}]),
+            Value::Array(vec![json!({"find": "a"}); 21]),
+        ] {
+            assert_eq!(stops(Some(&bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_shared_folder_is_not_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = dir.path().join("open");
+        fs::create_dir(&open).unwrap();
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(private(&open), Err("not private"));
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(private(&open), Ok(()));
+        std::os::unix::fs::symlink(&open, dir.path().join("link")).unwrap();
+        assert_eq!(private(&dir.path().join("link")), Err("not private"));
+        assert_eq!(private(&dir.path().join("none")), Err("missing"));
+    }
+}

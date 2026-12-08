@@ -2,6 +2,7 @@ node_modules/
 dist/
 public/preview-runtime/
 src-tauri/target/
+host/target/
 src-tauri/gen/schemas/
 .firecrawl/
 .impeccable/
