@@ -20,7 +20,7 @@ More: [Interface in detail](interface.md), [Menus and keys](shortcuts.md).
 
 ## Read
 
-Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images, code, Mermaid diagrams, math, GitHub alerts, footnotes, and a safe part of HTML in Markdown (keys, highlights, line breaks, disclosures, tables, centered blocks) are drawn in place. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.
+Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images (local PNG, JPEG, GIF, WebP, and SVG files; an SVG draws as a picture only, with its own colors), code, Mermaid diagrams, math, GitHub alerts, footnotes, and a safe part of HTML in Markdown (keys, highlights, line breaks, disclosures, tables, centered blocks) are drawn in place. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.
 
 A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it rendered; drawing it can take a few seconds. **Edit** is off for it; change it in Source. A page already in Edit stays in Edit if it grows past 256 KiB. Over 512 KiB, Read is off too.
 

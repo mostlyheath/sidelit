@@ -117,7 +117,7 @@ Done when: a request to each agent shows working, finished, and what changed; no
 Goal: agent-written documents read as they will appear, and the editor forgives.
 
 - Done (SID-47): the safe part of raw HTML drawn while reading: a short allow-list, sanitized, drawn over the text as math is, never entering the draft; `samples/Readme.md` draws without source showing.
-- Local SVG images in Markdown, as inert image data.
+- Done (SID-48): local SVG images in Markdown and drawn HTML, as inert image data: only an `<img>`'s source, under the same grants and size bound as other images.
 - Done (SID-49): footnotes and GitHub alerts drawn; the source stays byte for byte.
 - Undo that survives a tab switch.
 - A VoiceOver pass over open, read, select, request, review changes, and save.
