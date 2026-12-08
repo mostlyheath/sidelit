@@ -626,13 +626,18 @@ mod tests {
         let (again, _) = setup_report(home, false, &none).unwrap();
         assert_eq!(again["results"][0]["status"], "current");
         // The skill's link and its package, and nothing else in the home folder.
+        // The package's folder differs by system (see `base`), so name it from there.
+        let packages = base(home).join("integrations");
+        let packages = packages.strip_prefix(home).unwrap();
         for made in walk(home) {
+            let made = Path::new(&made);
             assert!(
-                [".agents", ".local", ".local/share", ".local/share/sidelit"]
-                    .contains(&made.as_str())
-                    || made.starts_with(".agents/skills")
-                    || made.starts_with(".local/share/sidelit/integrations"),
-                "{made}"
+                made.starts_with(".agents/skills")
+                    || made.starts_with(packages)
+                    || Path::new(".agents").starts_with(made)
+                    || packages.starts_with(made),
+                "{}",
+                made.display()
             );
         }
 
