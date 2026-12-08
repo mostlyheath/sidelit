@@ -15,44 +15,44 @@ How long Sidelit's work takes on a large document and a large folder, against bu
 
 The document is 256 KiB of generated Markdown (`bench/document.ts`: 4,765 lines of headings, paragraphs with links and marks, lists, tables, and code). The folder holds 50,000 documents of about 1 KiB in 1,000 nested directories, with one directory of 5,000.
 
-arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load average of 8 to 11 during every run. Each number is the median; the fastest run is in brackets. The Mac column is empty until someone runs the benchmarks there.
+arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load average of 2 to 5 during these runs. Each number is the median; the fastest run is in brackets. The Mac column is empty until someone runs the benchmarks there.
 
 | Measure | Budget | arthur | Mac |
 | --- | --- | --- | --- |
 | **Typing** (`pnpm bench:browser`, Chromium) | | | |
-| Key press to next frame, small document | 33 ms | 22 ms (14) | |
-| Key press to next frame, 256 KiB with changes marked | 33 ms | **311 ms (246), missed ×9** | |
-| Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **533 ms (511), missed ×5** | |
+| Key press to next frame, small document | 33 ms | 15 ms (10) | |
+| Key press to next frame, 256 KiB with changes marked | 33 ms | **232 ms (206), missed ×7** | |
+| Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **370 ms (328), missed ×4** | |
 | **Opening** (`pnpm bench:browser`, Chromium) | | | |
-| Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **4,067 ms (3,980), missed ×4** | |
+| Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **2,381 ms (2,290), missed ×2.4** | |
 | **Document work** (`pnpm bench`, Node) | | | |
-| Changes after typing pauses, one-line edit | 100 ms | **791 ms (717), missed ×8** | |
-| Changes against a new baseline, one-line edit | 250 ms | **1,810 ms (1,510), missed ×7** | |
-| Changes against a new baseline, heavily rewritten | 250 ms | **1,569 ms (1,478), missed ×6** | |
-| Unsaved-changes text for a request | 100 ms | **868 ms (740), missed ×9** | |
-| Outline | 100 ms | **661 ms (599), missed ×7** | |
-| Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 29 ms (10) | |
-| Step through 200 changes, all 200 steps | 16 ms a step | 6.3 ms in all (2.5) | |
-| Fidelity gate | 100 ms | **826 ms (695), missed ×8** | |
-| Check Links, its own work | 1,000 ms | 927 ms (782) | |
+| Changes after typing pauses, one-line edit | 100 ms | **587 ms (532), missed ×6** | |
+| Changes against a new baseline, one-line edit | 250 ms | **1,144 ms (1,005), missed ×5** | |
+| Changes against a new baseline, heavily rewritten | 250 ms | **1,054 ms (980), missed ×4** | |
+| Unsaved-changes text for a request | 100 ms | **582 ms (531), missed ×6** | |
+| Outline | 100 ms | **548 ms (460), missed ×5** | |
+| Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 20 ms (11) | |
+| Step through 200 changes, all 200 steps | 16 ms a step | 3.0 ms in all (2.3) | |
+| Fidelity gate | 100 ms | **559 ms (520), missed ×6** | |
+| Check Links, its own work | 1,000 ms | 602 ms (535) | |
 | **Folder** (`folder-bench`, release build, ext4) | | | |
 | List a directory of 50 documents | 100 ms | 0.0 ms | |
-| List a directory of 5,000 documents | 100 ms | 6.8 ms (5.8) | |
-| File-name search, no match, the whole walk | 300 ms | 93 ms (85) | |
-| File-name search, 50 matches | 300 ms | 101 ms (80) | |
-| Content search, 200 matches (its limit) | 300 ms | **330 ms (296), missed ×1.1** | |
-| Content search, no match, until the 50,000-entry bound stops it | 300 ms | **881 ms (788), missed ×2.9** | |
+| List a directory of 5,000 documents | 100 ms | 7.0 ms (6.2) | |
+| File-name search, no match, the whole walk | 300 ms | 88 ms (76) | |
+| File-name search, 50 matches | 300 ms | 83 ms (76) | |
+| Content search, 200 matches (its limit) | 300 ms | 295 ms (279) | |
+| Content search, no match, until the 50,000-entry bound stops it | 300 ms | **731 ms (721), missed ×2.4** | |
 | Open a 256 KiB file with its hash | 50 ms | 0.2 ms | |
 | **Diagrams** (`pnpm bench:browser`, Chromium) | | | |
-| Slowest of the largest diagrams within the limit | 100 ms | **121 ms (73), missed ×1.2** | |
+| Slowest of the largest diagrams within the limit | 100 ms | 55 ms (49) | |
 
-Missed numbers are in bold. With this load the numbers moved by up to a third from run to run; the open time went from 2.4 s to 5.3 s on one earlier day as the load went from 10 to 16.
+Missed numbers are in bold. Load moves them: with a load average of 8 to 11 the same benchmarks ran about a third slower (a key press in the 256 KiB document took 311 ms, opening it 4.1 s, and the slowest diagram 121 ms).
 
 ## What the misses come from
 
-- Parsing Markdown with remark and GFM runs at about 0.4 MB/s here, so one parse of 256 KiB takes about 600 ms. Change detection, the outline, the fidelity gate, the unsaved-changes text, and Check Links each need a parse. The last two parsed trees and a baseline's blocks are now kept, so work on the same text parses it once.
-- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
-- After the pause the work still runs on the main thread, once, for about half a second at 256 KiB. Moving the parse to a worker is the next step.
+- Parsing Markdown with remark and GFM runs at about 0.4 MB/s here, so one parse of 256 KiB takes 500 to 600 ms. Change detection, the outline, the fidelity gate, the unsaved-changes text, and Check Links each need a parse. The last two parsed trees and a baseline's blocks are now kept, so work on the same text parses it once.
+- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile under the heavier load put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms a key took then. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
+- After the pause the work still runs on the main thread, once, for a third to half a second at 256 KiB. Moving the parse to a worker is the next step.
 - Opening a 256 KiB document in the rich editor is mostly Crepe building and drawing the document.
 - Content search reads every file. Each file is now folded once and passed over when the query is not in it, which halved the time; the rest is reading 50,000 files.
 
