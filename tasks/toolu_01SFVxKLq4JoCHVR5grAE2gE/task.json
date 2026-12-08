@@ -1,0 +1,25 @@
+{
+  "tool_use_id": "toolu_01SFVxKLq4JoCHVR5grAE2gE",
+  "agent_id": "a1edec122f777ba82",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-89 helper crate",
+  "files": [
+    "docs/remote-protocol.md",
+    "helper/Cargo.toml",
+    "helper/src/local.rs",
+    "helper/src/main.rs",
+    "helper/src/paths.rs",
+    "helper/src/protocol.rs",
+    "helper/src/watch.rs",
+    "helper/tests/helper.rs"
+  ],
+  "token_usage": {
+    "input_tokens": 187,
+    "cache_creation_tokens": 251719,
+    "cache_read_tokens": 16439661,
+    "output_tokens": 136897,
+    "api_call_count": 93
+  },
+  "started_at": "2026-12-08T11:35:34.067300915Z",
+  "completed_at": "2026-12-08T12:05:20.520359113Z"
+}
