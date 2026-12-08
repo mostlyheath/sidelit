@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01BVvv7wpoVW1xPUUh1CMSCJ",
+  "agent_id": "af68065e213c6fcd4",
+  "subagent_type": "general-purpose",
+  "task_description": "View checks in browser suite SID-74",
+  "files": [
+    "browser/zz-probe.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 370,
+    "cache_creation_tokens": 488685,
+    "cache_read_tokens": 41282492,
+    "output_tokens": 170081,
+    "api_call_count": 185
+  },
+  "started_at": "2026-12-07T23:00:42.313986124Z",
+  "completed_at": "2026-12-08T00:05:15.780518083Z"
+}
