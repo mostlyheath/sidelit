@@ -42,7 +42,10 @@ sidelit_install_host() (
 	*) fail "the Sidelit host is built for Linux on x86_64 and arm64 only; this is $system on $machine. On a Mac, the Sidelit app has its own sidelit command." ;;
 	esac
 
-	[ -n "${HOME:-}" ] && [ "${HOME#/}" != "$HOME" ] || fail "HOME is not set to an absolute folder"
+	case "${HOME:-}" in
+	/*) ;;
+	*) fail "HOME is not set to an absolute folder" ;;
+	esac
 
 	if command -v curl >/dev/null 2>&1; then
 		fetch() {
@@ -125,11 +128,15 @@ sidelit_install_host() (
 	# Lines read "HASH  NAME". The release names the version in the archive's name.
 	pattern="sidelit-host-*-linux-$arch.tar.gz"
 	archive=
-	while read -r hash name; do
+	while read -r sum name; do
 		name=${name#\*}
 		# shellcheck disable=SC2254
 		case "$name" in
-		$pattern) [ -z "$archive" ] || fail "the release lists more than one host archive for $arch"; archive=$name expected=$hash ;;
+		$pattern)
+			[ -z "$archive" ] || fail "the release lists more than one host archive for $arch"
+			archive=$name
+			expected=$sum
+			;;
 		esac
 	done <"$work/SHA256SUMS.txt"
 	[ -n "$archive" ] || fail "the release at $release has no Sidelit host for Linux on $arch"
@@ -156,7 +163,9 @@ sidelit_install_host() (
 	mkdir "$work/unpacked"
 	tar -xzf "$work/$archive" -C "$work/unpacked"
 	binary="$work/unpacked/sidelit-host"
-	[ -f "$binary" ] && [ ! -L "$binary" ] || fail "$archive does not hold just sidelit-host"
+	if [ ! -f "$binary" ] || [ -L "$binary" ]; then
+		fail "$archive does not hold just sidelit-host"
+	fi
 	chmod 755 "$binary"
 	printed=$("$binary" --version) || fail "the downloaded sidelit-host does not run on this machine"
 	[ "$printed" = "Sidelit $version host" ] || fail "the downloaded sidelit-host says it is \"$printed\", not Sidelit $version host"
