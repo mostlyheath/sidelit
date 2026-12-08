@@ -27,6 +27,13 @@ A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it 
 
 More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 
+## Export and print
+
+- **File → Export as HTML…** saves the page as Read draws it in one `.html` file you can send or open in any browser: tables, code, diagrams, math, alerts, footnotes, the HTML Read draws, and local images inside the file. It is always the light theme at page width. It exports the draft as it stands, from Read, Edit, or Source; nothing is saved to the document. The Save dialog chooses where it goes; it will not replace a document that is open.
+- The file runs nothing and loads nothing when opened: no scripts, and a rule inside it that lets the browser show only its own images, fonts, and styles. Web and email links stay links. A link to another file reads as its words, since the other file is not in it. A web image is not fetched; it reads as its description, as in Read. Other alphabets than the Latin one draw in the browser's own font.
+- **File → Print…** (Cmd/Ctrl+Shift+P) prints the same page, light, without the window around it, keeping code, table rows, diagrams, and pictures whole on a page where it can.
+- Both work for a document on another machine, with its images read from there. They are off for HTML, MDX, code and other text files, and a Markdown document over 512 KiB, with the reason in the command palette. A page whose file, with its images inside, would pass 16 MiB is not exported.
+
 ## Edit and save
 
 - **Edit** changes the rendered page. **Source** shows the exact text. Frontmatter, raw HTML, comments, math, alert markers, and footnotes stay unchanged when you edit around them.
