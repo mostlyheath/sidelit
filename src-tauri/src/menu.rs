@@ -59,6 +59,7 @@ pub const MENUS: &[Top] = &[
             Entry::About,
             item("updates", "Check for Updates…", None),
             item("command-line", "Install Command Line Tool…", None),
+            check("notify", "Notify When a Document Arrives", None),
             item("quit", "Quit Sidelit", Some("CmdOrCtrl+Q")),
         ],
     },

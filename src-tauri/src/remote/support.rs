@@ -171,6 +171,7 @@ pub struct Window {
     pub changed: Mutex<Vec<String>>,
     pub queued: Mutex<Vec<cli::Request>>,
     pub waiting: Mutex<Vec<MachineWaiting>>,
+    pub arrived: Mutex<Vec<String>>,
     pub accept: AtomicBool,
 }
 
@@ -181,6 +182,7 @@ impl Default for Window {
             changed: Mutex::default(),
             queued: Mutex::default(),
             waiting: Mutex::default(),
+            arrived: Mutex::default(),
             accept: AtomicBool::new(true),
         }
     }
@@ -202,6 +204,9 @@ impl Sink for Window {
     }
     fn waiting(&self, list: &MachineWaiting) {
         self.waiting.lock().unwrap().push(list.clone());
+    }
+    fn arrived(&self, machine: &str) {
+        self.arrived.lock().unwrap().push(machine.to_string());
     }
 }
 

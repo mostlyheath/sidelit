@@ -183,12 +183,19 @@ fn an_open_request_is_queued_then_acknowledged() {
     }
     // The request is the grant: the window opens it without asking again.
     assert_eq!(remote.0.open(&a).unwrap().path, a);
+    // An agent there handed it over, so it may be announced, by machine only.
+    assert_eq!(*window.arrived.lock().unwrap(), ["arthur"]);
 
     window.accept.store(false, Ordering::SeqCst);
     fs::write(place.root.join("b.md"), "# B\n").unwrap();
     let refused = run(&["b.md"]);
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("did not accept"));
+    assert_eq!(
+        window.arrived.lock().unwrap().len(),
+        1,
+        "a refused request is not announced"
+    );
     assert_eq!(
         remote.0.open(&id(&place.root.join("b.md"))).unwrap_err(),
         NOT_GRANTED,
@@ -581,6 +588,10 @@ fn documents_waiting_are_listed_taken_with_their_stops_and_dismissed() {
         );
     }
     assert_eq!(r.open(&a).unwrap().path, a);
+    assert!(
+        window.arrived.lock().unwrap().is_empty(),
+        "one the person took from the list is not announced"
+    );
     window.waiting_reaches("arthur", |l| l.len() == 2);
     assert!(r
         .take("arthur", &entry(&a))

@@ -1,4 +1,5 @@
 mod agents;
+mod arrivals;
 mod baselines;
 mod cli;
 mod clipboard;
@@ -167,10 +168,13 @@ fn main() {
         .manage(preview::Previews::default())
         .manage(log::Log::default())
         .manage(remote::Remote::default())
+        .manage(arrivals::Arrivals::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let (args, ack) = split_ack(args.into_iter().skip(1).collect());
             let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
                 if let Some(r) = r {
+                    // Before the request brings the window forward: whether it was focused when it came.
+                    arrivals::arrived(app, arrivals::Arrival::Local);
                     service::enqueue(app, r);
                 }
                 service::bring_forward(app);
@@ -213,6 +217,7 @@ fn main() {
             service::search_contents,
             service::link_targets,
             agents::agent_targets,
+            arrivals::set_notify,
             agents::send_feedback,
             agents::send_review,
             review::load_review,
@@ -301,6 +306,7 @@ fn main() {
             remote::attach(app.handle(), &app.state::<remote::Remote>());
             menu::install(app.handle())?;
             if let Some(request) = request {
+                arrivals::arrived(app.handle(), arrivals::Arrival::Local);
                 service::enqueue(app.handle(), request);
             }
             acknowledge(ack.as_deref(), Ok(()));

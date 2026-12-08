@@ -110,6 +110,9 @@ pub trait Sink: Send + Sync {
     fn queue(&self, request: cli::Request) -> bool;
     /// A machine's list of documents waiting changed.
     fn waiting(&self, list: &MachineWaiting);
+    /// A host's `openRequest` was queued: an agent there handed over a document. Not called for one the person
+    /// took from the list.
+    fn arrived(&self, machine: &str);
 }
 
 /// A document an agent on another machine handed over while no app took it, as the window sees
@@ -227,20 +230,10 @@ impl Remote {
     }
 }
 
-impl Events for Inner {
-    fn status(&self, status: &Status) {
-        if let Some(sink) = self.sink.get() {
-            sink.status(status);
-        }
-    }
-
-    fn changed(&self, machine: &str, path: &Path) {
-        if let Some(sink) = self.sink.get() {
-            sink.changed(&identity(machine, path));
-        }
-    }
-
-    fn open_request(&self, machine: &str, request: OpenRequest) -> bool {
+impl Inner {
+    /// Grants the document an `openRequest` or the person's choice from the list names, and queues it for the
+    /// window. True once it is queued.
+    fn grant_and_queue(&self, machine: &str, request: OpenRequest) -> bool {
         let Some(sink) = self.sink.get() else {
             return false;
         };
@@ -265,6 +258,30 @@ impl Events for Inner {
         if !queued && new {
             if let Some(docs) = self.grants.lock().unwrap().documents.get_mut(machine) {
                 docs.remove(&request.path);
+            }
+        }
+        queued
+    }
+}
+
+impl Events for Inner {
+    fn status(&self, status: &Status) {
+        if let Some(sink) = self.sink.get() {
+            sink.status(status);
+        }
+    }
+
+    fn changed(&self, machine: &str, path: &Path) {
+        if let Some(sink) = self.sink.get() {
+            sink.changed(&identity(machine, path));
+        }
+    }
+
+    fn open_request(&self, machine: &str, request: OpenRequest) -> bool {
+        let queued = self.grant_and_queue(machine, request);
+        if queued {
+            if let Some(sink) = self.sink.get() {
+                sink.arrived(machine);
             }
         }
         queued
@@ -677,7 +694,8 @@ impl Inner {
             return Err("That machine changed while Sidelit was opening it.".into());
         }
         let id = identity(machine, &request.path);
-        if !self.open_request(machine, request) {
+        // The person chose it, so it is not announced.
+        if !self.grant_and_queue(machine, request) {
             return Err("Sidelit could not open it. It is no longer on the list.".into());
         }
         Ok(id)
@@ -796,6 +814,14 @@ impl Sink for AppSink {
     }
     fn waiting(&self, list: &MachineWaiting) {
         let _ = self.0.emit("remote-waiting", list);
+        let ids: Vec<&str> = list.entries.iter().map(|e| e.id.as_str()).collect();
+        crate::arrivals::waiting(&self.0, &list.machine, &ids);
+    }
+    fn arrived(&self, machine: &str) {
+        crate::arrivals::arrived(
+            &self.0,
+            crate::arrivals::Arrival::Remote(machine.to_string()),
+        );
     }
 }
 
