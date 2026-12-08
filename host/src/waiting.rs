@@ -9,7 +9,8 @@
 //! The file is the state: every change takes the lock, reads the file, changes it, and writes it,
 //! so two hosts of the same user (an older one keeps its clients after a newer one starts) never
 //! undo each other's changes. A file from a newer host is left as it is and nothing more is kept;
-//! a file that cannot be read is set aside, never deleted, and a new list started.
+//! a file that cannot be read is set aside, never deleted, and a new list started. Fields this host does not
+//! know, in the file, an entry, or a stop, are kept when it writes the list again.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -33,14 +34,18 @@ pub const MAX_ID: usize = 64;
 const FILE: &str = "waiting.json";
 const LOCK: &str = "waiting.lock";
 
+type Extra = serde_json::Map<String, Value>;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stop {
     pub find: String,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
-/// One request kept for later. Unknown fields in the file are ignored.
+/// One request kept for later. Unknown fields in the file are kept, and not sent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: String,
@@ -53,6 +58,8 @@ pub struct Entry {
     pub stops: Vec<Stop>,
     #[serde(default)]
     pub append: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 impl Entry {
@@ -115,13 +122,13 @@ fn new_id() -> Option<String> {
 
 /// What reading the file found.
 enum Found {
-    Entries(Vec<Entry>),
+    Entries(Vec<Entry>, Extra),
     Newer,
     Unreadable,
 }
 
 fn parse(bytes: &[u8]) -> Found {
-    let Ok(Value::Object(file)) = serde_json::from_slice::<Value>(bytes) else {
+    let Ok(Value::Object(mut file)) = serde_json::from_slice::<Value>(bytes) else {
         return Found::Unreadable;
     };
     match file.get("version").and_then(Value::as_u64) {
@@ -140,11 +147,16 @@ fn parse(bytes: &[u8]) -> Found {
         .collect();
     let excess = entries.len().saturating_sub(MAX_ENTRIES);
     entries.drain(..excess);
-    Found::Entries(entries)
+    file.remove("version");
+    file.remove("entries");
+    Found::Entries(entries, file)
 }
 
-fn render(entries: &[Entry]) -> String {
-    json!({"version": FORMAT, "entries": entries}).to_string()
+fn render(entries: &[Entry], extra: &Extra) -> String {
+    let mut file = extra.clone();
+    file.insert("version".into(), json!(FORMAT));
+    file.insert("entries".into(), json!(entries));
+    Value::Object(file).to_string()
 }
 
 /// The list in one folder. Every call takes the folder's lock for its whole read and write.
@@ -224,10 +236,10 @@ impl Store {
 
     /// Reads the list under the lock. A file that cannot be read is set aside and the list starts
     /// empty; one from a newer host is left alone.
-    fn read(&self, dir: &Path) -> Result<Vec<Entry>, Problem> {
+    fn read(&self, dir: &Path) -> Result<(Vec<Entry>, Extra), Problem> {
         let path = dir.join(FILE);
         let found = match fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Default::default()),
             Err(_) => return Err(Problem::Unavailable),
             Ok(meta) if !meta.file_type().is_file() || meta.len() > MAX_READ => Found::Unreadable,
             Ok(_) => {
@@ -254,7 +266,7 @@ impl Store {
             }
         };
         match found {
-            Found::Entries(entries) => Ok(entries),
+            Found::Entries(entries, extra) => Ok((entries, extra)),
             Found::Newer => {
                 self.say(&format!(
                     "{} was written by a newer Sidelit host; it is left as it is, and no request is kept until that host runs again",
@@ -272,12 +284,12 @@ impl Store {
                     path.display(),
                     aside.display()
                 );
-                Ok(Vec::new())
+                Ok(Default::default())
             }
         }
     }
 
-    fn write(dir: &Path, entries: &[Entry]) -> Result<(), Problem> {
+    fn write(dir: &Path, entries: &[Entry], extra: &Extra) -> Result<(), Problem> {
         let fail = |_| Problem::Unavailable;
         // A host killed between writing and renaming leaves its temporary copy. Under the lock no
         // other write is under way, so any found now is such a leftover.
@@ -293,7 +305,12 @@ impl Store {
             .permissions(fs::Permissions::from_mode(0o600))
             .tempfile_in(dir)
             .map_err(fail)?;
-        temp.write_all(render(entries).as_bytes()).map_err(fail)?;
+        // The bound holds whatever the fields beside the list hold: past it, they are not kept.
+        let mut text = render(entries, extra);
+        if text.len() > MAX_BYTES {
+            text = render(entries, &Extra::new());
+        }
+        temp.write_all(text.as_bytes()).map_err(fail)?;
         temp.as_file().sync_all().map_err(fail)?;
         temp.persist(dir.join(FILE))
             .map_err(|_| Problem::Unavailable)?;
@@ -313,10 +330,10 @@ impl Store {
             return Ok(None);
         };
         let _lock = Self::lock(dir)?;
-        let mut entries = self.read(dir)?;
+        let (mut entries, extra) = self.read(dir)?;
         let (result, changed) = change(&mut entries);
         if changed {
-            Self::write(dir, &entries)?;
+            Self::write(dir, &entries, &extra)?;
         }
         Ok(Some(result))
     }
@@ -338,13 +355,14 @@ impl Store {
             source,
             stops,
             append,
+            extra: Extra::new(),
         };
         self.change(true, |entries| {
             entries.retain(|e| e.path != entry.path);
             entries.push(entry);
             let excess = entries.len().saturating_sub(MAX_ENTRIES);
             entries.drain(..excess);
-            while entries.len() > 1 && render(entries).len() > MAX_BYTES {
+            while entries.len() > 1 && render(entries, &Extra::new()).len() > MAX_BYTES {
                 entries.remove(0);
             }
             ((), true)
@@ -408,7 +426,7 @@ pub fn count(dir: Option<&Path>) -> Result<usize, &'static str> {
     }
     let bytes = fs::read(&path).map_err(|_| "the list cannot be read")?;
     match parse(&bytes) {
-        Found::Entries(entries) => Ok(entries.len()),
+        Found::Entries(entries, _) => Ok(entries.len()),
         Found::Newer => Err("the list was written by a newer Sidelit host"),
         Found::Unreadable => {
             Err("the list cannot be read; the host sets it aside when it next changes it")
@@ -449,6 +467,7 @@ mod tests {
         let stops = vec![Stop {
             find: "Results".into(),
             note: Some("why".into()),
+            extra: Default::default(),
         }];
         let first = store.keep("/r/a.md", false, vec![], false).unwrap();
         store.keep("/r/b.md", true, stops.clone(), true).unwrap();
@@ -486,6 +505,7 @@ mod tests {
             .map(|_| Stop {
                 find: "\u{1}".repeat(300),
                 note: Some("\u{1}".repeat(500)),
+                extra: Default::default(),
             })
             .collect();
         for i in 0..MAX_ENTRIES {
@@ -611,22 +631,55 @@ mod tests {
         );
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `keep`, in the commit that added tests/fixtures/compat.
+    fn fixture() -> Vec<u8> {
+        fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/compat/0.12/host/waiting.json"),
+        )
+        .unwrap()
+    }
+
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12/host");
-        let store = Store::new(Some(dir.clone()));
-        let stops = vec![Stop {
-            find: "Results".into(),
-            note: Some("Start here".into()),
-        }];
+    fn the_list_0_12_kept_is_read_and_written_back_the_same() {
+        let (_base, store, dir) = store();
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(dir.join(FILE), fixture()).unwrap();
+        fs::set_permissions(dir.join(FILE), fs::Permissions::from_mode(0o600)).unwrap();
+        let listed = store.list(Path::new("/home/someone")).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].stops[0].note.as_deref(), Some("Start here"));
+        assert_eq!(store.dismiss(Path::new("/"), &["none".into()]).unwrap(), 0);
+        // Taking nothing writes nothing; dismissing one writes the rest as 0.12 wrote them.
+        assert_eq!(fs::read(dir.join(FILE)).unwrap(), fixture());
+        let id = listed[1].id.clone();
+        store.dismiss(Path::new("/"), &[id]).unwrap();
+        let written: Value = serde_json::from_slice(&fs::read(dir.join(FILE)).unwrap()).unwrap();
+        let mut expected: Value = serde_json::from_slice(&fixture()).unwrap();
+        expected["entries"].as_array_mut().unwrap().remove(0);
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn unknown_fields_are_kept_when_the_list_is_written_again_and_never_sent() {
+        let (_base, store, dir) = store();
+        fs::create_dir_all(&dir).unwrap();
+        let mut value: Value = serde_json::from_slice(&fixture()).unwrap();
+        value["later"] = json!({"a": 1});
+        value["entries"][1]["colour"] = json!("blue");
+        value["entries"][1]["stops"][0]["at"] = json!(3);
+        fs::write(dir.join(FILE), value.to_string()).unwrap();
+        let listed = store.list(Path::new("/")).unwrap();
+        assert!(listed[0].listed().get("colour").is_none());
+        assert!(listed[0].whole().get("colour").is_none());
         store
-            .keep("/home/someone/notes/a.md", false, vec![], false)
+            .keep("/home/someone/notes/c.md", false, vec![], false)
             .unwrap();
-        store
-            .keep("/home/someone/notes/b.md", true, stops, true)
-            .unwrap();
-        let _ = fs::remove_file(dir.join(LOCK));
+        let written: Value = serde_json::from_slice(&fs::read(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(written["later"]["a"], 1);
+        assert_eq!(written["entries"][1]["colour"], "blue");
+        assert_eq!(written["entries"][1]["stops"][0]["at"], 3);
+        assert_eq!(written["version"], FORMAT);
     }
 }

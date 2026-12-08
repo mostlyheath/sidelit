@@ -202,12 +202,20 @@ fn unmodified_package(path: &Path) -> bool {
     let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else {
         return false;
     };
-    let Some(files) = manifest
+    let Some(mut files) = manifest
         .as_object()
         .filter(|m| !m.is_empty() && m.len() <= 32)
+        .cloned()
     else {
         return false;
     };
+    // `.format` is the manifest's own version; 0.12's has none and is 1. A later one is a newer Sidelit's package,
+    // which this one leaves alone as it would the person's own. No file's name starts with a dot, so any other such
+    // name is a field this version does not know, and is passed over.
+    if files.get(".format").is_some_and(|format| format != 1) {
+        return false;
+    }
+    files.retain(|name, _| !name.starts_with('.'));
     let Ok(entries) = fs::read_dir(path) else {
         return false;
     };
@@ -280,6 +288,7 @@ fn install(
             .tempdir_in(&packages)
             .map_err(|e| e.to_string())?;
         let mut manifest = serde_json::Map::new();
+        manifest.insert(".format".into(), json!(1));
         for (file, content) in files {
             let mut output =
                 fs::File::create(staging.path().join(file)).map_err(|e| e.to_string())?;
@@ -504,6 +513,9 @@ pub fn register_instance() -> Result<Instance> {
     let mut file = tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
     let mut info = build_info();
     info["pid"] = json!(std::process::id());
+    // The record's format. `doctor` passes a record through as it finds it, so one with no `v` (0.12's) or a later
+    // one is shown as it is.
+    info["v"] = json!(1);
     file.write_all(serde_json::to_string(&info).unwrap().as_bytes())
         .map_err(|e| e.to_string())?;
     file.persist(&path).map_err(|e| e.to_string())?;
@@ -1058,30 +1070,61 @@ mod tests {
         assert!(dest.join("custom/config.json").is_file());
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12/integrations")
+            .join(name)
+    }
+
+    // Written by 0.12's own `remember`, in the commit that added tests/fixtures/compat. Format 1 is the whole file
+    // being one absolute path; it has no room for a version, so a later format would use a file of another name.
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12");
+    fn the_agent_folder_0_12_remembered_is_read() {
         let home = tempfile::tempdir().unwrap();
-        let folder = home.path().join("work/pi-agent");
-        fs::create_dir_all(&folder).unwrap();
-        remember(home.path(), Some(&folder)).unwrap();
-        fs::create_dir_all(fixtures.join("integrations")).unwrap();
-        let text = fs::read_to_string(remembered_file(home.path())).unwrap();
-        fs::write(
-            fixtures.join("integrations/pi-agent-folder"),
-            text.replace(&home.path().display().to_string(), "/Users/someone"),
-        )
-        .unwrap();
-        let dest = home.path().join("extensions/sidelit");
-        let done = install(home.path(), &dest, "pi", PI, false).unwrap();
-        let package = PathBuf::from(done["resource"].as_str().unwrap());
-        fs::copy(
-            package.join(".sidelit.json"),
-            fixtures.join("integrations/package-manifest.json"),
-        )
-        .unwrap();
+        let file = remembered_file(home.path());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::copy(fixture("pi-agent-folder"), &file).unwrap();
+        assert_eq!(
+            remembered(home.path()),
+            Some(PathBuf::from("/Users/someone/work/pi-agent"))
+        );
+    }
+
+    // A package installed by 0.12 has a manifest with no `.format`, and setup still knows it as its own.
+    #[test]
+    fn a_package_0_12_installed_is_still_setups_and_a_newer_ones_is_left_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let pi = h.join(".pi/agent/extensions/sidelit");
+        install(h, &pi, "pi", &[("index.ts", "older")], false).unwrap();
+        let package = fs::read_link(&pi).unwrap();
+        let manifest = package.join(".sidelit.json");
+        let written: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        assert_eq!(written[".format"], 1);
+        let mut old = written.clone();
+        old.as_object_mut().unwrap().remove(".format");
+        fs::write(&manifest, old.to_string()).unwrap();
+        assert!(unmodified_package(&package));
+        assert_eq!(state(h, &pi, PI), "older");
+        // The real 0.12 manifest names exactly the files 0.12 shipped.
+        let shipped: Value =
+            serde_json::from_slice(&fs::read(fixture("package-manifest.json")).unwrap()).unwrap();
+        assert!(shipped.get(".format").is_none());
+        assert_eq!(
+            shipped.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["README.md", "index.ts", "protocol.ts"]
+        );
+        let mut newer = written.clone();
+        newer[".format"] = 2.into();
+        fs::write(&manifest, newer.to_string()).unwrap();
+        assert!(!unmodified_package(&package));
+        assert_eq!(state(h, &pi, PI), "yours");
+        let mut later = written;
+        later[".later"] = true.into();
+        fs::write(&manifest, later.to_string()).unwrap();
+        assert!(
+            unmodified_package(&package),
+            "a field it does not know is passed over"
+        );
     }
 }
