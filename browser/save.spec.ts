@@ -29,6 +29,17 @@ test("typing marks the tab dirty, and Save sends the baseline hash and clears it
   expect(await mock.writes()).toEqual([{ path: PLAN, text: expectedText }]);
 });
 
+test("two empty lines typed at the end are saved, though one alone writes nothing", async ({ page, mock }) => {
+  const last = "The last paragraph is a short summary.";
+  await typeAtEnd(page, editor(page).getByText(last), " Done.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(editor(page).locator("p")).toHaveCount(7);
+  await page.keyboard.press("Control+s");
+  await expect(unsaved(page)).toHaveCount(0);
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT.replace(last, `${last} Done.\n\n<br />`));
+});
+
 test("an edit made while Save is in flight stays dirty", async ({ page, mock }) => {
   await typeAtEnd(page, editor(page).getByText(FIRST), " One.");
   await mock.hold("save_document");
