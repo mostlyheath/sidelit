@@ -1,6 +1,6 @@
 # Using Sidelit
 
-[Overview](../README.md) · [Development](development.md)
+[Overview](../README.md) · [Install, and how it works](install-and-how-it-works.md) · [Development](development.md)
 
 This guide follows what you do, in the order you meet it. Rules, limits, and every key are on the pages linked from each part.
 

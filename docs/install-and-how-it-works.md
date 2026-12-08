@@ -1,0 +1,307 @@
+# Install Sidelit, and how it works
+
+[Overview](../README.md) · [User guide](user-guide.md) · [Install details](install.md)
+
+This page takes you from nothing to an agent on another machine handing you a report in Sidelit on your Mac. The first half is the steps. The second half says what each piece does, what it keeps, and what it never does.
+
+Two words are used carefully here. A **machine** is a computer. The **host** is the program `sidelit-host`, which runs on a machine and serves its documents.
+
+## The pieces
+
+| Piece | Where it runs | What it is for |
+| --- | --- | --- |
+| **Sidelit**, the app | Your Mac | Reads and edits documents. Everything you look at is here. |
+| `sidelit`, the command | Your Mac, and any machine with the host | How an agent, or you in a terminal, opens a document in the app. |
+| The **agent skill** | Wherever an agent runs | Tells an agent how to use the command and how to edit a file you may have open. |
+| The **Pi extension** | Your Mac, inside Pi | Lets the app send Explain, Review, and Change requests to a Pi session. |
+| `sidelit-host`, the host | Another machine, such as a Linux server | Serves that machine's Markdown to the app on your Mac, read only. |
+| **Rex** | Your Mac and the other machine | The connection between them. Sidelit opens no network port of its own. |
+
+You need only the app to read and edit documents on your Mac. Each other piece adds one thing, and you can stop after any step.
+
+## Set it up
+
+### 1. Install the app on your Mac
+
+Sidelit runs on Apple Silicon Macs with macOS 15 or later.
+
+1. Download the `.dmg` from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest).
+2. Open it and drag Sidelit into Applications.
+3. Open Sidelit.
+
+The app is signed and notarized, so it opens without a warning. It checks for updates when it starts and once a day, and never installs one without asking.
+
+**Check:** choose **File → Open…** and open any Markdown file.
+
+### 2. Put the command on your PATH
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s /Applications/Sidelit.app/Contents/MacOS/sidelit "$HOME/.local/bin/sidelit"
+```
+
+If `~/.local/bin` is not on your PATH, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. If a `sidelit` is already there, look at it before replacing it.
+
+**Check:** `sidelit --version` prints the version, and `sidelit -- README.md` opens that file in the app.
+
+### 3. Set up agents on your Mac
+
+```sh
+sidelit setup --pi --skill
+```
+
+This installs the Pi extension and the agent skill from the app itself, with no checkout. It links them into `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit`, where Pi and Codex look. A skill or extension of your own in either place is kept, and setup says so. Add `--dry-run` to see what it would do.
+
+Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`.
+
+Claude Code looks in a different folder, and setup on the Mac does not link the skill there yet. Link it yourself:
+
+```sh
+mkdir -p "$HOME/.claude/skills"
+ln -s "$HOME/.agents/skills/sidelit" "$HOME/.claude/skills/sidelit"
+```
+
+**Check:** `sidelit doctor --project .` in a project folder says what is installed and which Pi sessions it can reach.
+
+### 4. Install the host on the other machine
+
+Skip this step and the next if your documents are all on your Mac.
+
+On the other machine, as your own user (Linux, x86_64 or arm64):
+
+```sh
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
+```
+
+The script prints each thing it does. It:
+
+- installs the host in `~/.local/share/sidelit/host/VERSION`;
+- links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it;
+- installs the agent skill for Codex and Pi (`~/.agents/skills/sidelit`) and, when `~/.claude` exists, for Claude Code (`~/.claude/skills/sidelit`).
+
+It never uses sudo and never edits your shell profile. If a `sidelit` it did not install is already in `~/.local/bin`, it stops without changing anything. It checks the download against the release's `SHA256SUMS.txt`. The host is not signed yet, so that check catches a damaged download, not a changed release.
+
+You do not start the host. The app starts it when it connects.
+
+**Check:** `sidelit-host doctor` says where the links point and whether the skill is installed. Before the app has connected, it says the host is not running, which is expected.
+
+### 5. Connect from your Mac
+
+Sidelit reaches the other machine through Rex, so Rex on your Mac must list it. `rex hosts` shows the machines it knows.
+
+1. In Sidelit, choose **File → Open on Another Machine…** (also in the ⌘K palette).
+2. Choose the machine. The first connection takes a few seconds while the host starts there.
+3. Choose a folder or a document. The first time, macOS asks you to confirm the machine and the path. Your answer lasts until Sidelit quits.
+
+If something is in the way, the dialog says what it is and what to do: Rex not found, the host not installed (it shows the install line with a Copy button), the host too old or too new, or not connected with the reason.
+
+Sidelit remembers the machine and connects again each time it starts. **Forget**, beside the machine in the dialog, stops that.
+
+**Check:** on the other machine, `sidelit-host doctor` now says the host is running and one Sidelit app is connected.
+
+### 6. Have an agent hand you a document
+
+On the other machine, an agent (or you) runs:
+
+```sh
+sidelit -- report.md
+sidelit --find 'the number that matters' --note 'Check this against last week' -- report.md
+```
+
+The document opens in a tab on your Mac, marked **on** and the machine's name. With `--find`, it opens at that passage with the note beside it, and several `--find` stops make a walkthrough.
+
+If your Mac is asleep or Sidelit is not connected, the host keeps the request and the command says so. When Sidelit next connects, the footer says how many documents are waiting, and **Show** lists them. Nothing opens by itself.
+
+**Check:** run the first line with Sidelit open, then quit Sidelit, run it for another file, and open Sidelit again. The first opens at once. The second is listed as waiting.
+
+## How it works
+
+### A document on your Mac
+
+The app's Rust side reads and writes files. The window never touches the disk itself, and it can only name a path you opened, an agent's command opened, or a link you confirmed.
+
+- **Opening** takes a snapshot of the text and its SHA-256.
+- **Reading** changes nothing. Alerts, footnotes, math, diagrams, and the allowed part of HTML are drawn over the text and never enter the document.
+- **Editing** changes a draft in memory. Nothing is written until you save.
+- **Saving** reads the file again first. If it changed since you opened it, Sidelit stops and shows you both versions instead of overwriting. Otherwise it writes a temporary file beside the original, syncs it, and replaces the original in one step.
+- **A change on disk** to a file with no unsaved edits shows at once, with the changed passages marked until you choose **Mark reviewed**. A file you have unsaved edits in is never reloaded without your say.
+
+### The command on your Mac
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or you
+    participant C as sidelit command
+    participant S as Sidelit app
+    A->>C: sidelit --find 'text' -- plan.md
+    C->>S: Hand over the request (starting the app if needed)
+    S-->>C: Queued
+    C-->>A: Exit 0
+```
+
+The command is the app's own program under another name. It checks the path and the options, starts the app if it is not running, and waits up to 15 seconds for the app to say the request is queued. The app then opens the tab at the passage. Exit 0 means queued. It does not mean anyone read the document.
+
+### Requests to Pi
+
+```mermaid
+sequenceDiagram
+    participant Y as You
+    participant S as Sidelit app
+    participant X as Pi extension
+    participant P as Pi session
+    Y->>S: Select a passage, choose Change, write an instruction
+    S->>X: The request, over a private socket
+    X->>P: A follow-up message, through Pi's own API
+    P-->>S: Turn ended
+    S->>Y: Which documents differ now
+```
+
+The extension runs inside your Pi session and listens on a socket only your user can reach (`/tmp/sidelit-pi-<uid>/`). Sidelit sends it the passage, the document, and your instruction, and the extension passes that to Pi as a message. Sidelit never types into a terminal.
+
+Pi finishing its turn is not success, and Sidelit says so wherever it shows it. Afterwards it lists the documents that differ from when you sent the request. They changed during the request, not necessarily because of it.
+
+Rex is optional here. When Sidelit can find it, it uses Rex to see which Pi sessions belong to which project. It only reads.
+
+### A document on another machine
+
+```mermaid
+flowchart LR
+    subgraph mac[Your Mac]
+        app[Sidelit app]
+        rexm[Rex]
+    end
+    subgraph other[The other machine]
+        rexo[Rex]
+        host[sidelit-host]
+        cmd[sidelit command]
+        files[(Markdown under one folder)]
+    end
+    app -- "localhost port" --> rexm
+    rexm -- "Rex connection" --> rexo
+    rexo -- "localhost port" --> host
+    host -- "reads only" --> files
+    cmd -- "private socket" --> host
+```
+
+Connecting, step by step:
+
+1. The app checks that Rex lists the machine.
+2. Through Rex, it asks that machine `sidelit-host listening`: is a host running, and on which port? If none is, it starts one in a Rex session there named **Sidelit**, and asks again.
+3. The host listens on localhost only, on a port the system picks, and makes a random token each time it starts. The answer carries the port and the token.
+4. The app asks Rex for a port forward from your Mac to that port, then connects through it and presents the token.
+5. The app and the host compare versions. Then the app asks for the list of documents waiting.
+
+After that the app asks the host to list folders, read documents, and watch the ones you have open. When a watched document changes, the host says so and the app reads it again, with the changes marked.
+
+The host serves one folder, your home folder unless you start it with another. It serves only `.md` and `.markdown` files, read only. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
+
+A document there has the name `remote://MACHINE/PATH`. The app refuses that name in every command that touches your Mac's disk, so a remote document cannot be saved, checkpointed, or given a saved baseline. You can read it, search it, copy from it, and use **Save As…** to keep a copy on your Mac.
+
+If the connection drops, the page stays, the footer says Sidelit is showing what it last read, and the app keeps trying. When it reconnects, each open document catches up.
+
+### An agent on the other machine hands over a document
+
+With Sidelit connected:
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant C as sidelit command
+    participant H as sidelit-host
+    participant S as Sidelit app on your Mac
+    A->>C: sidelit -- report.md
+    C->>H: Open this path (private socket)
+    H->>S: openRequest
+    S-->>H: Queued
+    H-->>C: Queued
+    C-->>A: Exit 0, no output
+```
+
+With no app connected, or none that answers within 3 seconds:
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant C as sidelit command
+    participant H as sidelit-host
+    A->>C: sidelit -- report.md
+    C->>H: Open this path (private socket)
+    H-->>C: Kept in the list of documents waiting
+    C-->>A: Exit 0, one line saying it was kept
+```
+
+On that machine `sidelit` is the host's own program under another name. It reaches the running host over a Unix socket only your user can open. A request from the host is also what lets the app read that one document without asking you first: the agent's machine vouched for the path, and you chose to connect to that machine.
+
+The list of documents waiting is the one thing a host keeps. It holds the path, the time, and the walkthrough the agent gave, never the document's text. It keeps the 200 most recent, each file once. Opening or dismissing an entry removes it for every app that connects. With no host running at all, nothing is kept, and the command says so and exits 1.
+
+The skill tells the agent what these answers mean. Queued or kept means the request was delivered or stored. Neither means you have seen the document.
+
+### Where things are kept
+
+On your Mac:
+
+| What | Where |
+| --- | --- |
+| The app | `/Applications/Sidelit.app` |
+| The command | A link you made, `~/.local/bin/sidelit` |
+| The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit` |
+| Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
+| Recovery data, only if you turn it on | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
+| The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
+
+Your documents stay where they are. Sidelit keeps no copy of them unless recovery is on.
+
+On the other machine:
+
+| What | Where |
+| --- | --- |
+| The host | `~/.local/share/sidelit/host/VERSION/`, linked from `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` |
+| The skill | `~/.local/share/sidelit/integrations`, linked from `~/.agents/skills/sidelit` and `~/.claude/skills/sidelit` |
+| Documents waiting | `~/.local/state/sidelit/waiting.json`, readable only by you |
+| The command's socket | `$XDG_RUNTIME_DIR/sidelit/host.sock`, readable only by you |
+
+The host keeps no log and writes nothing about your documents to its output.
+
+### What Sidelit does not do
+
+- It listens on no network address. The host listens on localhost only, and the only way to it from your Mac is Rex.
+- It does not run a document's HTML or MDX in the app's own window. A preview runs in an isolated frame with no access to the app or its file commands, and its scripts stay off unless you trust that document.
+- It sends document text to one place only: the Pi session you chose, when you press Send. Update checks contact GitHub and carry no document text or paths.
+- It does not overwrite a file that changed under you, and it does not reload over unsaved edits.
+- The host does not write, move, or delete documents.
+
+## Update and remove
+
+**The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, run `sidelit setup --pi --skill` again, then `/reload` in Pi, so the extension and skill match the app.
+
+**The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `pkill -x sidelit-host`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
+
+To remove the host and its skill from a machine:
+
+```sh
+rm -r ~/.local/share/sidelit/host
+rm ~/.local/bin/sidelit-host ~/.local/bin/sidelit
+rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
+```
+
+Remove the skill links only if `sidelit-host doctor` said `current` for them before you removed the host. Otherwise they are yours.
+
+To remove the app, quit it and delete it from Applications, with the `~/.local/bin/sidelit` link and the two `Application Support` folders in the table above.
+
+## When something is wrong
+
+| What you see | What to do |
+| --- | --- |
+| `sidelit: command not found` on the Mac | Step 2. Check that `~/.local/bin` is on your PATH. |
+| No Pi session appears in the request panel | Run `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` in the project folder. |
+| The dialog says Rex was not found | Sidelit looks for `rex` on PATH and in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. Install Rex in one of those, then **Try Again**. |
+| The dialog lists no machines | Add the machine to Rex on your Mac. `rex hosts` must show it. |
+| The host is not installed, or too old | Run the install line on that machine, then **Try Again**. |
+| The host is newer than this Sidelit | **Sidelit → Check for Updates…** |
+| Not connected, with a reason | Sidelit retries on its own. `sidelit-host doctor` on that machine says whether a host is running. |
+| On the other machine, `sidelit` runs something else | `sidelit-host doctor` names which `sidelit` is first on your PATH. |
+| The agent says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
+| The agent says nothing was opened | No host is running there. It starts when Sidelit connects, so connect once from your Mac. |
+| An image in a remote document shows a line of text | Expected. The host serves Markdown only in this version. |
+
+For more: the [user guide](user-guide.md) has every feature, [Safety](safety.md) has the rules for your files, [Requests](requests.md) has Pi in detail, and [the host protocol](host-protocol.md) has every message between the app and the host.
