@@ -183,6 +183,10 @@ fn request(host: &Host, stream: &UnixStream) -> Value {
             _ => failed("not_listening"),
         };
     }
+    // For `sidelit-host doctor`: whether a host runs here, its version, and how many apps it has.
+    if message.get("op") == Some(&json!("status")) {
+        return json!({"v": VERSION, "version": env!("CARGO_PKG_VERSION"), "apps": host.hub.apps()});
+    }
     if message.get("op") != Some(&json!("open")) {
         return failed("bad_request");
     }

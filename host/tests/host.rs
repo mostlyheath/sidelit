@@ -786,6 +786,16 @@ fn listening(place: &Place) -> Output {
         .unwrap()
 }
 
+fn host_command(place: &Place, home: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .args(args)
+        .env("HOME", home)
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap()
+}
+
 #[test]
 fn listening_names_the_host_the_command_reaches() {
     let place = place();
@@ -840,4 +850,66 @@ fn a_host_on_standard_input_is_not_listening() {
     assert!(out.stdout.is_empty());
     drop(child.stdin.take());
     let _ = child.wait();
+}
+
+#[test]
+fn setup_installs_the_skill_and_keeps_a_custom_one() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let skill = home.path().join(".agents/skills/sidelit/SKILL.md");
+    let dry = host_command(&place, home.path(), &["setup", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0), "{}", stderr(&dry));
+    assert!(!skill.exists());
+    let done = host_command(&place, home.path(), &["setup"]);
+    assert_eq!(done.status.code(), Some(0), "{}", stderr(&done));
+    let text = String::from_utf8(done.stdout).unwrap();
+    assert!(text.contains("skill: installed"), "{text}");
+    assert!(text.contains("Pi extension was not installed"), "{text}");
+    assert_eq!(
+        fs::read_to_string(&skill).unwrap(),
+        include_str!("../../skills/sidelit/SKILL.md")
+    );
+    let again = host_command(&place, home.path(), &["setup", "--json"]);
+    let again: Value = serde_json::from_slice(&again.stdout).unwrap();
+    assert_eq!(again["results"][0]["status"], "current");
+
+    let custom = tempfile::tempdir().unwrap();
+    let mine = custom.path().join(".agents/skills/sidelit");
+    fs::create_dir_all(&mine).unwrap();
+    fs::write(mine.join("SKILL.md"), "mine").unwrap();
+    let kept = host_command(&place, custom.path(), &["setup"]);
+    assert_eq!(kept.status.code(), Some(1));
+    assert!(String::from_utf8(kept.stdout)
+        .unwrap()
+        .contains("skill: conflict"));
+    assert_eq!(fs::read_to_string(mine.join("SKILL.md")).unwrap(), "mine");
+
+    let bad = host_command(&place, home.path(), &["setup", "--pi"]);
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn doctor_says_whether_a_host_runs_and_an_app_is_connected() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let alone = host_command(&place, home.path(), &["doctor"]);
+    assert_eq!(alone.status.code(), Some(1));
+    let text = String::from_utf8(alone.stdout).unwrap();
+    assert!(text.contains("Host: not running"), "{text}");
+    assert!(text.contains("Skill: not installed"), "{text}");
+
+    let host = start_and(&place);
+    let unconnected = host_command(&place, home.path(), &["doctor", "--json"]);
+    assert_eq!(unconnected.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&unconnected.stdout).unwrap();
+    assert_eq!(value["host"]["running"], true);
+    assert_eq!(value["host"]["apps"], 0);
+    assert_eq!(value["host"]["version"], env!("CARGO_PKG_VERSION"));
+
+    let (_app, _) = Conn::hello(&host);
+    let connected = host_command(&place, home.path(), &["doctor"]);
+    assert_eq!(connected.status.code(), Some(0));
+    let text = String::from_utf8(connected.stdout).unwrap();
+    assert!(text.contains("1 Sidelit app is connected"), "{text}");
+    assert!(!text.contains(place.root.to_str().unwrap()), "{text}");
 }

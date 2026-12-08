@@ -1,0 +1,690 @@
+//! `sidelit-host setup` installs the agent skill on this machine, and `sidelit-host doctor` says
+//! what is in place. Setup follows the app's own rules (`src-tauri/src/integrations.rs`): the
+//! functions between the markers below are copied from there unchanged, and a test holds them to
+//! it, so a skill installed by either one is recognized by the other and a custom installation is
+//! never replaced. Neither command names a document.
+use crate::local;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    ffi::OsStr,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+type Result<T> = std::result::Result<T, String>;
+const SKILL: &[(&str, &str)] = &[("SKILL.md", include_str!("../../skills/sidelit/SKILL.md"))];
+
+// Copied from src-tauri/src/integrations.rs; keep identical.
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn base(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Sidelit")
+    } else {
+        home.join(".local/share/sidelit")
+    }
+}
+fn private_directory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .map_err(|e| e.to_string())?;
+        let m = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+        if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
+            return Err(format!(
+                "Expected a private, owned directory: {}",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err("Integration setup currently requires macOS or Linux".into())
+    }
+}
+fn same_files(path: &Path, files: &[(&str, &str)]) -> bool {
+    files.iter().all(|(name, content)| {
+        fs::symlink_metadata(path.join(name)).is_ok_and(|m| m.is_file())
+            && crate::files::read_bytes(&path.join(name), 256 * 1024)
+                .is_ok_and(|b| b == content.as_bytes())
+    })
+}
+fn unmodified_package(path: &Path) -> bool {
+    if !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        return false;
+    }
+    let Ok(bytes) = crate::files::read_bytes(&path.join(".sidelit.json"), 16000) else {
+        return false;
+    };
+    let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else {
+        return false;
+    };
+    let Some(files) = manifest
+        .as_object()
+        .filter(|m| !m.is_empty() && m.len() <= 32)
+    else {
+        return false;
+    };
+    let Ok(entries) = fs::read_dir(path) else {
+        return false;
+    };
+    if entries.into_iter().any(|entry| {
+        !entry.is_ok_and(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name == ".sidelit.json" || files.contains_key(name))
+        })
+    }) {
+        return false;
+    }
+    files.iter().all(|(name, hash)| {
+        Path::new(name).components().count() == 1
+            && !name.starts_with('.')
+            && fs::symlink_metadata(path.join(name)).is_ok_and(|m| m.is_file())
+            && crate::files::read_bytes(&path.join(name), 256 * 1024)
+                .is_ok_and(|b| hash.as_str() == Some(digest(&b).as_str()))
+    })
+}
+fn install(
+    home: &Path,
+    destination: &Path,
+    name: &str,
+    files: &[(&str, &str)],
+    dry: bool,
+) -> Result<Value> {
+    let version = digest(
+        files
+            .iter()
+            .flat_map(|(name, content)| name.bytes().chain(content.bytes()))
+            .collect::<Vec<_>>()
+            .as_slice(),
+    );
+    let packages = base(home).join("integrations");
+    let package = packages.join(format!("{name}-{}", &version[..16]));
+    if same_files(destination, files) {
+        return Ok(json!({"component":name,"status":"current","path":destination}));
+    }
+    let existing = fs::symlink_metadata(destination).ok();
+    let previous = fs::read_link(destination).ok();
+    if existing.is_some() {
+        let managed = previous
+            .as_ref()
+            .is_some_and(|p| p.parent() == Some(packages.as_path()) && unmodified_package(p));
+        if !managed {
+            return Ok(
+                json!({"component":name,"status":"conflict","path":destination,"error":"Existing custom or modified installation was preserved. Move it aside deliberately before installing."}),
+            );
+        }
+    }
+    if dry {
+        return Ok(
+            json!({"component":name,"status":"planned","path":destination,"resource":package}),
+        );
+    }
+    private_directory(&packages)?;
+    if package.exists() {
+        if !same_files(&package, files) {
+            return Err(format!(
+                "Bundled installation was modified: {}",
+                package.display()
+            ));
+        }
+    } else {
+        let staging = tempfile::Builder::new()
+            .prefix("install-")
+            .tempdir_in(&packages)
+            .map_err(|e| e.to_string())?;
+        let mut manifest = serde_json::Map::new();
+        for (file, content) in files {
+            let mut output =
+                fs::File::create(staging.path().join(file)).map_err(|e| e.to_string())?;
+            output
+                .write_all(content.as_bytes())
+                .and_then(|_| output.sync_all())
+                .map_err(|e| e.to_string())?;
+            manifest.insert(file.to_string(), json!(digest(content.as_bytes())));
+        }
+        fs::write(
+            staging.path().join(".sidelit.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .map_err(|e| e.to_string())?;
+        fs::rename(staging.path(), &package).map_err(|e| e.to_string())?;
+    }
+    let parent = destination
+        .parent()
+        .ok_or("Invalid installation destination")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        if existing.is_none() {
+            std::os::unix::fs::symlink(&package, destination)
+                .map_err(|e| format!("Could not install {}: {e}", destination.display()))?;
+        } else {
+            let staging = tempfile::Builder::new()
+                .prefix(".sidelit-link-")
+                .tempdir_in(parent)
+                .map_err(|e| e.to_string())?;
+            let link = staging.path().join("link");
+            std::os::unix::fs::symlink(&package, &link).map_err(|e| e.to_string())?;
+            if fs::read_link(destination).ok() != previous {
+                return Err("Installation changed during setup; retry after reviewing it".into());
+            }
+            fs::rename(link, destination).map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(not(unix))]
+    return Err("Integration setup requires macOS or Linux".into());
+    Ok(json!({"component":name,"status":"installed","path":destination,"resource":package}))
+}
+// End of the copy.
+
+fn home() -> Result<PathBuf> {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .ok_or("HOME is not set".into())
+}
+
+fn skill_path(home: &Path) -> PathBuf {
+    home.join(".agents/skills/sidelit")
+}
+
+/// Where the install script puts each version, and where it links them.
+fn versions(home: &Path) -> PathBuf {
+    home.join(".local/share/sidelit/host")
+}
+
+fn bin(home: &Path) -> PathBuf {
+    home.join(".local/bin")
+}
+
+const LINKS: [&str; 2] = ["sidelit-host", "sidelit"];
+
+/// Asks the running host, if any, for its version and how many apps it has. Read only.
+fn status() -> Value {
+    match local::send(&json!({"v": 1, "op": "status"})) {
+        local::Outcome::Answer(answer) if answer["apps"].is_u64() => {
+            json!({"running": true, "version": answer["version"], "apps": answer["apps"]})
+        }
+        // A host from before `status` answers bad_request: it runs, but cannot say more.
+        local::Outcome::Answer(_) => json!({"running": true, "version": null, "apps": null}),
+        local::Outcome::NoHost => json!({"running": false}),
+        local::Outcome::NotPrivate => {
+            json!({"running": null, "problem": "the host's socket folder is not private to you"})
+        }
+        local::Outcome::NoAnswer => {
+            json!({"running": null, "problem": "a host is listening but did not answer"})
+        }
+    }
+}
+
+fn running_note(status: &Value) -> Option<String> {
+    let version = status["version"].as_str()?;
+    (version != env!("CARGO_PKG_VERSION")).then(|| {
+        format!("The Sidelit host running now is version {version}. It keeps running that version until it is restarted.")
+    })
+}
+
+fn flags(args: &[String], allowed: &[&str]) -> Result<Vec<String>> {
+    for arg in args {
+        if !allowed.contains(&arg.as_str()) {
+            return Err(format!(
+                "unknown option for this command; it takes {}",
+                allowed.join(", ")
+            ));
+        }
+    }
+    Ok(args.to_vec())
+}
+
+fn setup_report(home: &Path, dry: bool, status: &Value) -> Result<(Value, i32)> {
+    let result = install(home, &skill_path(home), "skill", SKILL, dry)?;
+    let code = if result["status"] == "conflict" { 1 } else { 0 };
+    let mut notes = vec![
+        "The Pi extension was not installed: Sidelit's requests to Pi on this machine are not available in this version.".to_string(),
+        "Nothing else was changed. Agents that read ~/.agents/skills find the skill the next time they load their skills.".to_string(),
+    ];
+    notes.extend(running_note(status));
+    Ok((
+        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": notes}),
+        code,
+    ))
+}
+
+/// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else.
+pub fn setup(args: &[String]) -> i32 {
+    let args = match flags(args, &["--dry-run", "--json"]) {
+        Ok(args) => args,
+        Err(error) => return fail(&error, false),
+    };
+    let as_json = args.iter().any(|a| a == "--json");
+    let dry = args.iter().any(|a| a == "--dry-run");
+    let report = home().and_then(|home| setup_report(&home, dry, &status()));
+    match report {
+        Ok((value, code)) => {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            } else {
+                println!(
+                    "Sidelit host {} setup{}",
+                    env!("CARGO_PKG_VERSION"),
+                    if dry {
+                        " (dry run: nothing changed)"
+                    } else {
+                        ""
+                    }
+                );
+                for item in value["results"].as_array().into_iter().flatten() {
+                    println!(
+                        "{}: {} — {}",
+                        item["component"].as_str().unwrap_or(""),
+                        item["status"].as_str().unwrap_or(""),
+                        item["path"].as_str().unwrap_or("")
+                    );
+                    if let Some(error) = item["error"].as_str() {
+                        println!("  {error}");
+                    }
+                }
+                for note in value["notes"].as_array().into_iter().flatten() {
+                    println!("{}", note.as_str().unwrap_or(""));
+                }
+            }
+            code
+        }
+        Err(error) => fail(&error, as_json),
+    }
+}
+
+fn fail(error: &str, as_json: bool) -> i32 {
+    if as_json {
+        println!("{}", json!({"schemaVersion": 1, "error": error}));
+    } else {
+        eprintln!("sidelit-host: {error}");
+    }
+    2
+}
+
+fn link(home: &Path, name: &str, this: Option<&Path>) -> Value {
+    let path = bin(home).join(name);
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return json!({"path": path, "status": "missing"});
+    };
+    let Ok(target) = fs::read_link(&path) else {
+        let found = if meta.is_dir() { "a folder" } else { "a file" };
+        return json!({"path": path, "status": "foreign", "found": found});
+    };
+    let version = target
+        .strip_prefix(versions(home))
+        .ok()
+        .filter(|rest| rest.components().count() == 2 && rest.ends_with("sidelit-host"))
+        .and_then(|rest| rest.parent())
+        .map(|v| v.to_string_lossy().into_owned());
+    let Some(version) = version else {
+        return json!({"path": path, "status": "foreign", "found": "a link to somewhere else", "target": target});
+    };
+    let resolved = fs::canonicalize(&path).ok();
+    let status = if resolved.is_none() {
+        "broken"
+    } else if this.is_some() && resolved.as_deref() == this {
+        "this"
+    } else {
+        "other"
+    };
+    json!({"path": path, "status": status, "target": target, "version": version})
+}
+
+/// The first `sidelit` on PATH, as a shell would find it.
+fn on_path(path_var: Option<&OsStr>) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    env::split_paths(path_var?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("sidelit"))
+        .find(|candidate| {
+            fs::metadata(candidate)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+fn skill_status(home: &Path) -> Value {
+    let path = skill_path(home);
+    let status = if same_files(&path, SKILL) {
+        "current"
+    } else if fs::symlink_metadata(&path).is_err() {
+        "missing"
+    } else if fs::read_link(&path).is_ok_and(|p| {
+        p.parent() == Some(base(home).join("integrations").as_path()) && unmodified_package(&p)
+    }) {
+        "other_version"
+    } else {
+        "custom"
+    };
+    json!({"path": path, "status": status})
+}
+
+fn doctor_report(
+    home: &Path,
+    this: Option<&Path>,
+    path_var: Option<&OsStr>,
+    host: Value,
+) -> (Value, i32) {
+    let ready = host["running"] == true && host["apps"].as_u64().is_some_and(|n| n > 0);
+    let links: serde_json::Map<String, Value> = LINKS
+        .iter()
+        .map(|name| (name.to_string(), link(home, name, this)))
+        .collect();
+    let first = on_path(path_var);
+    let ours = bin(home).join("sidelit");
+    let path = json!({
+        "sidelit": first,
+        "isLink": first.as_deref() == Some(ours.as_path()),
+        "binOnPath": path_var.is_some_and(|p| env::split_paths(p).any(|d| d == bin(home))),
+    });
+    (
+        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "executable": this, "host": host, "links": links, "path": path, "skill": skill_status(home)}),
+        if ready { 0 } else { 1 },
+    )
+}
+
+fn doctor_text(value: &Value) {
+    println!("Sidelit host {} doctor", env!("CARGO_PKG_VERSION"));
+    let host = &value["host"];
+    if let Some(problem) = host["problem"].as_str() {
+        println!("Host: unknown; {problem}.");
+    } else if host["running"] != true {
+        println!("Host: not running on this machine. The Sidelit app starts it when it connects.");
+    } else {
+        let version = host["version"].as_str().unwrap_or("an older version");
+        match host["apps"].as_u64() {
+            None => println!("Host: running, {version}."),
+            Some(0) => println!("Host: running, version {version}; no Sidelit app is connected."),
+            Some(1) => println!("Host: running, version {version}; 1 Sidelit app is connected."),
+            Some(n) => {
+                println!("Host: running, version {version}; {n} Sidelit apps are connected.")
+            }
+        }
+    }
+    if let Some(note) = running_note(host) {
+        println!("  {note}");
+    }
+    for name in LINKS {
+        let link = &value["links"][name];
+        let path = link["path"].as_str().unwrap_or("");
+        let version = link["version"].as_str().unwrap_or("");
+        match link["status"].as_str().unwrap_or("") {
+            "this" => println!("{path}: version {version}, this binary"),
+            "other" => println!("{path}: version {version}, not this binary"),
+            "broken" => println!("{path}: links to version {version}, which is missing"),
+            "missing" => println!("{path}: missing"),
+            _ => println!(
+                "{path}: {}, not installed by Sidelit",
+                link["found"].as_str().unwrap_or("something else")
+            ),
+        }
+    }
+    let path = &value["path"];
+    let bin = Path::new(value["links"]["sidelit"]["path"].as_str().unwrap_or(""))
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    match path["sidelit"].as_str() {
+        _ if path["binOnPath"] != true => {
+            println!("PATH: {bin} is not on PATH; run the commands by their full paths above.")
+        }
+        Some(found) if path["isLink"] != true => {
+            println!("PATH: sidelit runs {found}, which comes before {bin}.")
+        }
+        Some(found) => println!("PATH: sidelit runs {found}."),
+        None => println!("PATH: no sidelit command found."),
+    }
+    let skill = &value["skill"];
+    let skill_path = skill["path"].as_str().unwrap_or("");
+    match skill["status"].as_str().unwrap_or("") {
+        "current" => println!("Skill: current, {skill_path}"),
+        "missing" => println!("Skill: not installed; run sidelit-host setup."),
+        "other_version" => println!(
+            "Skill: from another Sidelit version, {skill_path}; run sidelit-host setup to update it."
+        ),
+        _ => println!("Skill: a custom installation, {skill_path}; setup leaves it as it is."),
+    }
+}
+
+/// `sidelit-host doctor [--json]`: read only. Exit 0 when a host runs and an app is connected.
+pub fn doctor(args: &[String]) -> i32 {
+    let args = match flags(args, &["--json"]) {
+        Ok(args) => args,
+        Err(error) => return fail(&error, false),
+    };
+    let as_json = !args.is_empty();
+    let home = match home() {
+        Ok(home) => home,
+        Err(error) => return fail(&error, as_json),
+    };
+    let this = env::current_exe().and_then(fs::canonicalize).ok();
+    let path_var = env::var_os("PATH");
+    let (value, code) = doctor_report(&home, this.as_deref(), path_var.as_deref(), status());
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&value).unwrap());
+    } else {
+        doctor_text(&value);
+    }
+    code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    /// The top-level function `name` as written in `source`, from `fn name(` to its closing brace.
+    fn function<'a>(source: &'a str, name: &str) -> &'a str {
+        let start = source
+            .find(&format!("\nfn {name}("))
+            .unwrap_or_else(|| panic!("fn {name} is missing"))
+            + 1;
+        let end = start + source[start..].find("\n}\n").unwrap() + 2;
+        &source[start..end]
+    }
+
+    #[test]
+    fn the_install_rules_are_the_apps() {
+        let app = include_str!("../../src-tauri/src/integrations.rs");
+        let ours = include_str!("setup.rs");
+        for name in [
+            "digest",
+            "base",
+            "private_directory",
+            "same_files",
+            "unmodified_package",
+            "install",
+        ] {
+            assert_eq!(
+                function(ours, name),
+                function(app, name),
+                "fn {name} differs from src-tauri/src/integrations.rs; copy it again"
+            );
+        }
+        assert!(app.contains(
+            r#"const SKILL: &[(&str, &str)] = &[("SKILL.md", include_str!("../../skills/sidelit/SKILL.md"))];"#
+        ));
+        assert!(app.contains(r#"let skill_path = home.join(".agents/skills/sidelit");"#));
+    }
+
+    fn walk(root: &Path) -> Vec<String> {
+        let mut found = vec![];
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                found.push(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                if entry.file_type().unwrap().is_dir() {
+                    stack.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn setup_installs_the_skill_once_and_keeps_a_custom_one() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let none = json!({"running": false});
+        let (dry, code) = setup_report(home, true, &none).unwrap();
+        assert_eq!(
+            (dry["results"][0]["status"].as_str(), code),
+            (Some("planned"), 0)
+        );
+        assert!(walk(home).is_empty(), "a dry run changes nothing");
+        let (first, code) = setup_report(home, false, &none).unwrap();
+        assert_eq!(
+            (first["results"][0]["status"].as_str(), code),
+            (Some("installed"), 0)
+        );
+        assert_eq!(
+            fs::read_to_string(skill_path(home).join("SKILL.md")).unwrap(),
+            SKILL[0].1
+        );
+        assert_eq!(skill_status(home)["status"], "current");
+        let (again, _) = setup_report(home, false, &none).unwrap();
+        assert_eq!(again["results"][0]["status"], "current");
+        // The skill's link and its package, and nothing else in the home folder.
+        for made in walk(home) {
+            assert!(
+                [".agents", ".local", ".local/share", ".local/share/sidelit"]
+                    .contains(&made.as_str())
+                    || made.starts_with(".agents/skills")
+                    || made.starts_with(".local/share/sidelit/integrations"),
+                "{made}"
+            );
+        }
+
+        // An edited copy is a custom installation: reported, never replaced.
+        let custom = tempfile::tempdir().unwrap();
+        let custom = custom.path();
+        fs::create_dir_all(skill_path(custom)).unwrap();
+        fs::write(skill_path(custom).join("SKILL.md"), "mine").unwrap();
+        let (kept, code) = setup_report(custom, false, &none).unwrap();
+        assert_eq!(
+            (kept["results"][0]["status"].as_str(), code),
+            (Some("conflict"), 1)
+        );
+        assert_eq!(
+            fs::read_to_string(skill_path(custom).join("SKILL.md")).unwrap(),
+            "mine"
+        );
+        assert_eq!(skill_status(custom)["status"], "custom");
+        assert!(fs::symlink_metadata(base(custom)).is_err(), "made nothing");
+    }
+
+    #[test]
+    fn setup_updates_a_skill_it_installed_from_another_version() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        install(
+            home,
+            &skill_path(home),
+            "skill",
+            &[("SKILL.md", "older")],
+            false,
+        )
+        .unwrap();
+        assert_eq!(skill_status(home)["status"], "other_version");
+        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        assert_eq!(
+            (value["results"][0]["status"].as_str(), code),
+            (Some("installed"), 0)
+        );
+        assert_eq!(skill_status(home)["status"], "current");
+    }
+
+    #[test]
+    fn setup_says_when_an_older_host_is_running() {
+        let home = tempfile::tempdir().unwrap();
+        let (value, _) = setup_report(
+            home.path(),
+            true,
+            &json!({"running": true, "version": "0.0.1", "apps": 1}),
+        )
+        .unwrap();
+        assert!(value["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n.as_str().unwrap().contains("0.0.1. It keeps running")));
+    }
+
+    #[test]
+    fn doctor_reads_links_path_and_skill() {
+        let home = tempfile::tempdir().unwrap();
+        let home = &fs::canonicalize(home.path()).unwrap();
+        let none = json!({"running": false});
+        let (empty, code) = doctor_report(home, None, None, none.clone());
+        assert_eq!(code, 1);
+        assert_eq!(empty["links"]["sidelit"]["status"], "missing");
+        assert_eq!(empty["skill"]["status"], "missing");
+        assert_eq!(empty["path"]["binOnPath"], false);
+
+        let one = versions(home).join("0.1.0");
+        let two = versions(home).join("0.2.0");
+        for dir in [&one, &two] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("sidelit-host"), "").unwrap();
+            fs::set_permissions(dir.join("sidelit-host"), fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        fs::create_dir_all(bin(home)).unwrap();
+        symlink(two.join("sidelit-host"), bin(home).join("sidelit-host")).unwrap();
+        symlink(one.join("sidelit-host"), bin(home).join("sidelit")).unwrap();
+        let path_var = OsString::from(format!("{}:/usr/bin", bin(home).display()));
+        let this = two.join("sidelit-host");
+        let (value, code) = doctor_report(
+            home,
+            Some(&this),
+            Some(&path_var),
+            json!({"running": true, "version": "0.2.0", "apps": 1}),
+        );
+        assert_eq!(code, 0);
+        assert_eq!(value["links"]["sidelit-host"]["status"], "this");
+        assert_eq!(value["links"]["sidelit-host"]["version"], "0.2.0");
+        assert_eq!(value["links"]["sidelit"]["status"], "other");
+        assert_eq!(value["path"]["isLink"], true);
+        assert_eq!(value["path"]["binOnPath"], true);
+
+        fs::remove_file(bin(home).join("sidelit")).unwrap();
+        fs::write(bin(home).join("sidelit"), "#!/bin/sh\n").unwrap();
+        let (value, code) = doctor_report(
+            home,
+            Some(&this),
+            Some(&path_var),
+            json!({"running": true, "version": "0.2.0", "apps": 0}),
+        );
+        assert_eq!(code, 1);
+        assert_eq!(value["links"]["sidelit"]["status"], "foreign");
+        assert_eq!(value["links"]["sidelit"]["found"], "a file");
+
+        fs::remove_file(bin(home).join("sidelit")).unwrap();
+        fs::remove_dir_all(&one).unwrap();
+        symlink(one.join("sidelit-host"), bin(home).join("sidelit")).unwrap();
+        let (value, _) = doctor_report(home, Some(&this), Some(&path_var), none);
+        assert_eq!(value["links"]["sidelit"]["status"], "broken");
+        assert_eq!(value["path"]["isLink"], false);
+    }
+}
