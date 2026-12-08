@@ -77,7 +77,6 @@ function removedWidget(text: string) {
   dom.contentEditable = "false";
   return dom;
 }
-type ProseNode = import("@milkdown/kit/prose/model").Node;
 const emptyEnd = (node: ProseNode) => node.lastChild?.type.name === "paragraph" && !node.lastChild.content.size;
 /** Whether `doc` is `before` with only Crepe's automatic empty paragraph added at the end. An empty paragraph
  * after one already there is an edit: Markdown leaves out only the last. */
