@@ -68,7 +68,7 @@ Missed numbers are in bold. Load moves them: with a load average of 8 to 11 the 
 ## What the misses come from
 
 - Parsing Markdown with remark and GFM runs at about 0.4 MB/s here, so one parse of 256 KiB takes 500 to 600 ms. Change detection, the outline, the fidelity gate, the unsaved-changes text, and Check Links each need a parse. The last two parsed trees and a baseline's blocks are now kept, so work on the same text parses it once.
-- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile under the heavier load put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms a key took then. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
+- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile under the heavier load put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms a key took then; [Where a key press goes](#where-a-key-press-goes) has the rest. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
 - After the pause the work still runs on the main thread, once, for a third to half a second at 256 KiB. Moving the parse to a worker is the next step.
 - Opening a 256 KiB document in the rich editor is mostly Crepe building and drawing the document.
 - Content search reads every file. Each file is now folded once and passed over when the query is not in it, which halved the time; the rest is reading 50,000 files.
@@ -81,6 +81,28 @@ A Markdown document over 256 KiB (`EDIT_LIMIT` in `src/fidelity.ts`) opens in So
 - Read parses: its marks sit on rendered blocks. So does its outline, which is worked out once, since nothing is typed in Read.
 - Read takes as long as the fidelity gate's parse and Crepe building and drawing the page. Drawn on request, 512 KiB took 4.0 to 5.0 s by the median of a run and 5.3 s at a load of about 10; 1 MiB took 9.6 s and 2 MiB 21 s, in one run each with the limit raised for the measurement, at a load of 1.4 to 3.8. The limit for Read (`READ_LIMIT`) is therefore 512 KiB, the largest of the three that drew within about five seconds. Past it Read is off too, with its reason.
 - The limit for Edit applies when Edit is chosen. A rich edit writes the whole document out again and pads tables, so a document just under 256 KiB can pass it with one keystroke; it stays in Edit. The typing benchmark uses a document 1 KiB under the limit for that reason.
+
+## Where a key press goes
+
+Profiled on arthur on 2026-12-08 (SID-87) with Chromium's CPU profiler and a trace, typing 15 keys into the 256 KiB document in Edit with changes marked, as `browser/typing.perf.ts` does, at a load average of 1 to 3. This is the Vite development build the benchmarks run, so React costs more here than in a release build. Each number is milliseconds of main-thread work per key; the profiler adds some of its own.
+
+| Work | Before | After |
+| --- | --- | --- |
+| Crepe writing the whole document as Markdown (invariant 2): ProseMirror to a Markdown tree, about 63, of which 46 is Milkdown looking up each node's and mark's type in a list it rebuilds every time; the tree to text, about 69, of which 49 is escaping | 134 | 130 to 144 |
+| React: App and its children render for the new text (about 6), and the commit (about 12), of which about 9 is React walking the editor's whole DOM to save the selection, as it does on every commit while the editor has focus | 19 | 18 |
+| Style: Crepe's `:has()` toolbar rule and an `:nth-child(… of …)` rule restyled the document on each key | 29 | 1 |
+| ProseMirror setting the selection, which forces that style work and a layout | 30 | 12 |
+| ProseMirror comparing every block in full after a reload replaced all its nodes | 7 | 0.2 |
+| Sidelit's decorations, rebuilt over the whole document | 2.6 | 1.0 |
+| The unsafe-link filter, which walked the document twice | 1.6 to 2.5 | 0 |
+| Crepe's other plugins: heading ids 2, list labels 1, the cursor 7 before (it forced layout) and 0.7 after; scrolling to the selection 3 | 13 | 7 |
+| The browser: layout 9, paint 10, compositor commit 11, garbage collection 6 | 36 | 36 |
+
+With changes not marked, and so no reload before typing, the key cost about 32 ms less before these fixes: the style work and the full comparison came from the marks scenario. After them, writing Markdown is about 70% of the work.
+
+`pnpm bench:browser`, run three times each before and after these fixes, taken in turns at a load average of 2.4 to 5.4: the key press in 256 KiB went from a median of 239 ms (the runs' medians 243, 235, 238) to 218 ms (210, 213, 232), over 60 keys each. The table above keeps the earlier number, as this load was at the edge of the one it was recorded at.
+
+Writing the document out is what is left. It could be cut by keeping each top-level block's Markdown, keyed by its node, and writing out only blocks that changed: on the generated document, blocks written one by one and joined with a blank line give the same bytes as the whole document, and one block takes under half a millisecond. Two lists in a row are the exception, since the second takes the other bullet or delimiter, and so is Crepe's empty trailing paragraph. Not done yet.
 
 ## The diagram limit
 
