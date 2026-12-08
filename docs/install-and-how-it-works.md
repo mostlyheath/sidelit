@@ -309,6 +309,6 @@ To remove the app, quit it and delete it from Applications, with the `~/.local/b
 | On the other machine, `sidelit` runs something else | `sidelit-host doctor` names which `sidelit` is first on your PATH. |
 | The agent says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
 | The agent says nothing was opened | No host is running there. It starts when Sidelit connects, so connect once from your Mac. |
-| An image in a remote document shows a line of text | The image is outside the document's folder and every folder you allowed, missing, not a PNG, JPEG, GIF, WebP, or SVG image, over 16 MiB, or the host is from before it served images (0.12.0 and earlier). Update the host with the install line, or move the image beside the document. |
+| An image in a remote document shows a line of text | The image is outside the document's folder and every folder you allowed, missing, not a PNG, JPEG, GIF, WebP, or SVG image, over 16 MiB, or the host is from before it served images (0.12.1 and earlier). Update the host with the install line, or move the image beside the document. |
 
 For more: the [user guide](user-guide.md) has every feature, [Safety](safety.md) has the rules for your files, [Requests](requests.md) has Pi in detail, and [the host protocol](host-protocol.md) has every message between the app and the host.
