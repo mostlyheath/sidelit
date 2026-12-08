@@ -47,7 +47,7 @@ fn main() -> Result<()> {
         version,
     )?;
     let artifact = json!({
-        "url": format!("https://github.com/heath0xFF/sidelit/releases/download/v{version}/Sidelit.app.tar.gz"),
+        "url": format!("https://github.com/mostlyheath/sidelit/releases/download/v{version}/Sidelit.app.tar.gz"),
         "signature": signature.trim(),
     });
     let manifest = manifest(version, artifact);

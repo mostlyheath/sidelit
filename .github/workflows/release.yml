@@ -69,7 +69,7 @@ jobs:
           assert.equal(config.version, pkg.version, 'Tauri and package versions must match');
           assert.equal(rust.version, pkg.version, 'Rust and package versions must match');
           assert.equal(config.plugins.updater.requireSignedVersion, true);
-          assert.deepEqual(config.plugins.updater.endpoints, ['https://github.com/heath0xFF/sidelit/releases/latest/download/latest.json']);
+          assert.deepEqual(config.plugins.updater.endpoints, ['https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json']);
           for (const flag of ['dangerousInsecureTransportProtocol', 'dangerousAcceptInvalidCerts', 'dangerousAcceptInvalidHostnames', 'allowDowngrades']) assert.notEqual(config.plugins.updater[flag], true);
           const tag = `v${pkg.version}`;
           assert.equal(process.env.GITHUB_REF_NAME, process.env.GITHUB_REF_TYPE === 'tag' ? tag : 'main', 'Release from main or the matching version tag');
@@ -426,7 +426,7 @@ jobs:
 
           `SHA256SUMS.txt` contains the asset checksums. The `.app.tar.gz`, `.sig`, and `latest.json` files are for the updater. The “Source code” archives are not installers.
 
-          `install-host.sh` and the `sidelit-host-*-linux-*.tar.gz` archives are the Sidelit host, for reading documents on a Linux machine from Sidelit on your Mac: see [Reading documents on another machine](https://github.com/heath0xFF/sidelit/blob/main/docs/user-guide.md#read-documents-on-another-machine). They are checked against `SHA256SUMS.txt` from the same release, and are not signed.
+          `install-host.sh` and the `sidelit-host-*-linux-*.tar.gz` archives are the Sidelit host, for reading documents on a Linux machine from Sidelit on your Mac: see [Reading documents on another machine](https://github.com/mostlyheath/sidelit/blob/main/docs/user-guide.md#read-documents-on-another-machine). They are checked against `SHA256SUMS.txt` from the same release, and are not signed.
           NOTES
           gh release create "$RELEASE_TAG" "$RUNNER_TEMP/release-assets/"* \
             --target "$GITHUB_SHA" --title "Sidelit $RELEASE_TAG" \

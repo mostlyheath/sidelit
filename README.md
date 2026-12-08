@@ -6,7 +6,7 @@ Sidelit is a desktop app for reading and editing the documents a terminal agent 
 
 ## Get it
 
-[Download Sidelit for macOS](https://github.com/heath0xFF/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications. To connect Pi, run `sidelit setup --pi --skill`. [Install](docs/install.md) has the first-launch note and the terminal command.
+[Download Sidelit for macOS](https://github.com/mostlyheath/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications. To connect Pi, run `sidelit setup --pi --skill`. [Install](docs/install.md) has the first-launch note and the terminal command.
 
 ## Read more
 

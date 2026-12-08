@@ -6,7 +6,7 @@ How to install Sidelit, run it from a terminal, and add the agent skill.
 
 ## Download and install
 
-[Download the latest macOS release](https://github.com/heath0xFF/sidelit/releases/latest)
+[Download the latest macOS release](https://github.com/mostlyheath/sidelit/releases/latest)
 
 1. Download the `.dmg` under Assets, not the source-code archive. Downloads are public; no GitHub account is needed.
 2. Open the DMG and drag Sidelit into Applications.

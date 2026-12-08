@@ -83,7 +83,7 @@ To try it by hand, run `host/target/debug/sidelit-host serve --root DIR --listen
 
 `sidelit-host setup` installs the agent skill in `~/.agents/skills/sidelit` (Codex and Pi) and, when `~/.claude` exists, links the same package at `~/.claude/skills/sidelit` (Claude Code), with the app's own rules, and `sidelit-host doctor` reports what is in place; both work in any `HOME`, so try them with `HOME` set to an empty folder.
 
-`scripts/install-host.sh` is the one-command install a release publishes ([user guide](user-guide.md#read-documents-on-another-machine)). It downloads from `https://github.com/heath0xFF/sidelit/releases`; set `SIDELIT_HOST_BASE_URL` to another address with the same layout (`latest/download/FILE` and `download/vVERSION/FILE`) for a mirror or a test. Its tests run it under dash and bash, and busybox sh where present, against stand-in releases served from a temporary folder, each in an empty home folder:
+`scripts/install-host.sh` is the one-command install a release publishes ([user guide](user-guide.md#read-documents-on-another-machine)). It downloads from `https://github.com/mostlyheath/sidelit/releases`; set `SIDELIT_HOST_BASE_URL` to another address with the same layout (`latest/download/FILE` and `download/vVERSION/FILE`) for a mirror or a test. Its tests run it under dash and bash, and busybox sh where present, against stand-in releases served from a temporary folder, each in an empty home folder:
 
 ```sh
 python3 scripts/test-install-host.py
