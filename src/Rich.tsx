@@ -19,7 +19,22 @@ import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MA
 import { findInDocument } from "./find";
 import { codeColumns } from "./block-width";
 import { addsUnsafeLink } from "./links";
-import "@milkdown/crepe/theme/common/style.css";
+// Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
+import "@milkdown/crepe/theme/common/prosemirror.css";
+import "@milkdown/crepe/theme/common/reset.css";
+import "@milkdown/crepe/theme/common/block-edit.css";
+import "@milkdown/crepe/theme/common/code-mirror.css";
+import "@milkdown/crepe/theme/common/cursor.css";
+import "@milkdown/crepe/theme/common/image-block.css";
+import "@milkdown/crepe/theme/common/link-tooltip.css";
+import "@milkdown/crepe/theme/common/list-item.css";
+import "@milkdown/crepe/theme/common/placeholder.css";
+import "./crepe-toolbar.css";
+import "@milkdown/crepe/theme/common/table.css";
+import "@milkdown/crepe/theme/common/latex.css";
+import "@milkdown/crepe/theme/common/top-bar.css";
+import "@milkdown/crepe/theme/common/diff.css";
+import "@milkdown/crepe/theme/common/ai.css";
 import "@milkdown/crepe/theme/frame.css";
 
 const codeHighlight = syntaxHighlighting(
