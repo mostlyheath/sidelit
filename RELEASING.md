@@ -4,8 +4,8 @@ Users install the DMG from [GitHub Releases](https://github.com/heath0xFF/sideli
 
 ## Publish a version
 
-1. Set the same `MAJOR.MINOR.PATCH` version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`. Each release needs a new version.
-2. Run `cargo check --manifest-path src-tauri/Cargo.toml` to update the package version in `src-tauri/Cargo.lock`. Keep both lockfiles committed.
+1. Set the same `MAJOR.MINOR.PATCH` version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `host/Cargo.toml`. Each release needs a new version.
+2. Run `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo check --manifest-path host/Cargo.toml` to update the package versions in both `Cargo.lock` files. Keep every lockfile committed.
 3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit and push to `main`.
 4. Open **Actions → Release macOS → Run workflow**, select **main**, and run it. A pushed matching version tag also starts the workflow.
 5. Wait for both jobs to pass. The build runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). The publish job runs on a GitHub runner: it uploads all assets to a draft release, then publishes it as the latest release. If only the publish job fails, choose **Re-run failed jobs** within a day; the built files are kept that long and nothing is built or notarized again.
