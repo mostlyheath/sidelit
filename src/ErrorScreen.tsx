@@ -67,11 +67,19 @@ export function ErrorScreen({ error }: { error: unknown }) {
   };
   // The final checkpoint, as App's Quit writes it: without the drafts the person discarded. Only after startup
   // finished, so a session that was never restored is not replaced.
-  const go = async (kind: Leaving["kind"], approved: Leaving["approved"]) => {
+  // What is unsaved is still what was asked about: checked when asked, and again after every await before leaving.
+  const unchanged = (approved: Leaving["approved"], unsentId: string | undefined) => {
+    const current = documents.docs.filter(dirty);
+    return current.length === approved.length && unsentId === heldNow().unsent?.id
+      && current.every((d) => approved.some((a) => a.path === d.path && a.revision === d.revision));
+  };
+  const go = async (kind: Leaving["kind"], approved: Leaving["approved"], unsentId: string | undefined) => {
     setGoing(true);
     try {
       const place = heldNow();
       if (place.initialized && !checkpointFailed.current && (await api.recoveryStatus().then((s) => s.enabled, () => false))) {
+        // The checkpoint leaves out what was approved for discarding, so it is written only while that still holds.
+        if (!unchanged(approved, unsentId)) { setStatus("What is unsaved changed. Try again."); return; }
         try {
           await api.storeSession(sessionSnapshot(documents, place.workspace, place.active, approved.map((a) => ({ ...a, discard: true }))));
         } catch {
@@ -80,6 +88,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
           return;
         }
       }
+      if (!unchanged(approved, unsentId)) { setStatus("What is unsaved changed. Try again."); return; }
       if (kind === "quit") await api.quit();
       else location.reload();
     } catch (e) {
@@ -94,7 +103,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
     setStatus("");
     const current = documents.docs.filter(dirty);
     const approved = current.map((d) => ({ path: d.path, revision: d.revision }));
-    if (!current.length && !unsent) { void go(kind, []); return; }
+    if (!current.length && !unsent) { void go(kind, [], undefined); return; }
     setLeaving({ kind, approved, unsent: unsent?.id });
   };
   // Discarding is approved for what was asked about. A save or a change since then asks again.
@@ -103,11 +112,10 @@ export function ErrorScreen({ error }: { error: unknown }) {
     const wait = busy();
     if (wait) { setStatus(wait); return; }
     const current = documents.docs.filter(dirty);
-    const same = current.length === leaving.approved.length && leaving.unsent === heldNow().unsent?.id
-      && current.every((d) => leaving.approved.some((a) => a.path === d.path && a.revision === d.revision));
+    const same = unchanged(leaving.approved, leaving.unsent);
     setLeaving(undefined);
     if (!same) { setStatus("What is unsaved changed. Try again."); return; }
-    void go(leaving.kind, leaving.approved);
+    void go(leaving.kind, leaving.approved, leaving.unsent);
   };
   const copied = async () => {
     try { await copyDiagnostics(); setStatus("Diagnostics copied."); }
