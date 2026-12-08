@@ -78,6 +78,13 @@ type ProseNode = import("@milkdown/kit/prose/model").Node;
 const trailingParagraph = (before: ProseNode, doc: ProseNode) =>
   doc.childCount === before.childCount + 1 && doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size
   && doc.cut(0, doc.content.size - doc.lastChild.nodeSize).eq(before);
+// Each decoration redraw after a key press asks again of every code block; a node that did not change keeps its answer.
+const columns = new WeakMap<object, number>();
+function columnsOf(node: { textContent: string }) {
+  let count = columns.get(node);
+  if (count === undefined) columns.set(node, count = codeColumns(node.textContent));
+  return count;
+}
 export function disposeRich(path: string) {
   positions.delete(path);
 }
@@ -265,11 +272,12 @@ export default function Rich({
                 };
                 state.doc.descendants((node, pos, parent) => {
                   if (node.type.name === 'code_block') {
-                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing), style: `--code-columns: ${codeColumns(node.textContent)}` }));
+                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing), style: `--code-columns: ${columnsOf(node)}` }));
                     return false;
                   }
                   // Math is drawn over the text while reading; the document itself never holds it.
-                  if (editing || !renderMath) return;
+                  // While editing, only code blocks are drawn on, and none is inside a paragraph or heading.
+                  if (editing || !renderMath) return !node.isTextblock;
                   if (node.type.name === 'paragraph' && node.childCount) {
                     let plain = true;
                     node.forEach(child => { if (child.marks.length || !(child.isText || child.type.name === 'hardbreak')) plain = false; });
