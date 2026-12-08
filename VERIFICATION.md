@@ -14,6 +14,18 @@ Tests: `tests/app-mount.test.tsx` opens a 300 KiB document in Source, reads it, 
 
 Not checked: any of it on a Mac or in WKWebView, where drawing times differ. The limits count characters, not bytes, so a document of 180,000 CJK characters (about 527 KiB on disk) counts as 176 KiB. Two changes far apart in a large document are marked as one, by lines as by passages, because the comparison between them is bounded. In Source past 256 KiB a rewritten line is marked even when it means the same, and the outline leaves out setext headings and headings in quotes or lists. A conflict comparison that is typed into past 256 KiB while the page is rendered still parses after a pause.
 
+## What a key press costs in a large document (after 0.11.0)
+
+Profiled and measured on 2026-12-08 on a headless Linux host, arthur (AMD EPYC-Milan, 4 cores), shared, at a load average of 1 to 5 (SID-87). [docs/performance.md](docs/performance.md#where-a-key-press-goes) has where the time goes.
+
+Changed: two style rules no longer restyle the whole document on each key (an `:nth-child(… of …)` rule in `style.css`, and Crepe's `:has()` toolbar rule, which Rich.tsx now takes from `src/crepe-toolbar.css`); the unsafe-link filter looks only at the part an edit changed before comparing whole documents; code block decorations skip the inside of paragraphs while editing and keep each block's column count; and a reload from disk keeps the nodes of blocks that did not change, so ProseMirror no longer compares the whole document on each later key. Nothing changed in how the draft is updated. Tests: the filter against the full check over 400 random edits, the replacement against milkdown's `replaceAll` with the real editor, the theme files against Crepe's, and browser tests for the first block's margin with widgets before it, the toolbar hiding behind a link tooltip, and code block marks while editing.
+
+Measured: in `pnpm bench:browser`, taken in turns three times each, the key press in 256 KiB with changes marked went from a median of 239 ms to 218 ms (budget 33 ms). Writing the whole document as Markdown is now about 70% of a key.
+
+Checked: `pnpm check`, `pnpm test`, `pnpm test:browser`, `pnpm test:views`, `pnpm bench:browser`.
+
+Not checked: no Mac numbers, and none in WKWebView or a release build; the style costs are Chromium's, and WebKit's `:has()` and `:nth-child(of)` invalidation may differ.
+
 ## A performance budget (after 0.10.3)
 
 Built on 2026-12-07 and 2026-12-08 on a headless Linux host, arthur (AMD EPYC-Milan, 4 cores), shared and loaded: the load average was 7 to 16 throughout (SID-21). [docs/performance.md](docs/performance.md) has the budgets and the full table.
