@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CwmqF5HR1RBmymLKVHSmC2",
+  "agent_id": "ac169dc3a88ce40bc",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-90 and SID-82 bug fixes",
+  "token_usage": {
+    "input_tokens": 234,
+    "cache_creation_tokens": 188732,
+    "cache_read_tokens": 15243930,
+    "output_tokens": 49036,
+    "api_call_count": 117
+  },
+  "started_at": "2026-12-08T18:03:32.492290995Z",
+  "completed_at": "2026-12-08T19:23:30.633658626Z"
+}

@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01J85irPsbmmGmmPzVK18V4Y",
+  "agent_id": "aa05e5bdd0e4720d6",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-28 in-app setup",
+  "files": [
+    "browser/zz-shots.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 345,
+    "cache_creation_tokens": 338821,
+    "cache_read_tokens": 42490318,
+    "output_tokens": 119174,
+    "api_call_count": 173
+  },
+  "started_at": "2026-12-08T18:03:32.913023108Z",
+  "completed_at": "2026-12-08T19:18:09.992038306Z"
+}
