@@ -1,0 +1,7 @@
+<task-notification>
+<task-id>bxzvd6olx</task-id>
+<tool-use-id>toolu_01EAKQuCt5ph5ChME8S6Jqar</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/ca6c35b7-1a41-445f-8b17-c31f16905e14/tasks/bxzvd6olx.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for CI on the benchmark workflow pull request, merge it, run the benchmarks on the Apple Silicon runner, and wait for them" completed (exit code 0)</summary>
+</task-notification>
