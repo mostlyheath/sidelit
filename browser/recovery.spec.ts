@@ -85,6 +85,40 @@ test.describe("a copy that never chose", () => {
     expect(await mock.disk(PLAN)).not.toContain("Draft line.");
     await composer(page).getByRole("checkbox", { name: "Send the captured version" }).check();
     await expect(send).toBeEnabled();
+    // Before it goes, a checkpoint without it is written, so a crash during delivery cannot bring it back as unsent.
+    await send.click();
+    await mock.waitForCall("send_feedback");
+    const calls = await mock.calls();
+    const sent = calls.findIndex((c) => c.cmd === "send_feedback");
+    const before = calls.slice(0, sent).filter((c) => c.cmd === "save_session").at(-1)?.args.session as { unsent?: unknown; documents: unknown[] };
+    expect(before.documents).toHaveLength(1);
+    expect(before.unsent).toBeUndefined();
+  });
+});
+
+test.describe("an edit to a saved note", () => {
+  const NOTE = {
+    id: "note-1", source: "sidelit" as const, projectRoot: BASE.root, intent: "edit" as const, instruction: "Say who reads it first.",
+    document: { path: PLAN, format: "markdown" as const, revision: 0, diskHash: "x" }, selection: { type: "text" as const, text: FIRST },
+  };
+  test.use({ config: { ...BASE, recovery: "default", review: { version: 1, notes: [NOTE] } } });
+
+  test("comes back as an unsaved edit of that note, and the note itself is not changed", async ({ page, mock }) => {
+    await mock.emit("menu-action", "notes");
+    await page.locator(".review-panel").getByRole("button", { name: "Edit note" }).click();
+    await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Say who reads it, then why.");
+    await expect.poll(async () => {
+      const last = (await mock.calls("save_session")).at(-1)?.args.session as { unsent?: { kind: string; message: { id: string; instruction: string } } } | undefined;
+      return last?.unsent?.kind === "note" && last.unsent.message.id === "note-1" && last.unsent.message.instruction === "Say who reads it, then why.";
+    }).toBe(true);
+
+    await page.reload();
+    await expect(offer(page)).toContainText("and an edit to a saved note you had not saved.");
+    await restoreSession(page);
+    await expect(composer(page).getByRole("textbox", { name: "Request instruction" })).toHaveValue("Say who reads it, then why.");
+    await expect(composer(page).getByRole("button", { name: "Save note" })).toBeVisible();
+    expect(await mock.calls("store_review")).toEqual([]);
+    expect(await mock.calls("send_feedback")).toEqual([]);
   });
 });
 

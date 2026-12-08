@@ -249,6 +249,7 @@ describe('Quit during startup restore', () => {
 
   it('asks without waiting for ever when the restore does not finish', async () => {
     const { api } = await restoring();
+    api.storeSession.mockClear();
     vi.useFakeTimers();
     try {
       await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
@@ -258,7 +259,27 @@ describe('Quit during startup restore', () => {
       await act(async () => button('Discard')!.click());
       await act(async () => { await vi.advanceTimersByTimeAsync(100); });
       expect(api.quit).toHaveBeenCalledTimes(1);
+      // The final checkpoint replaces the saved session without the discarded draft, so it does not come back.
+      const last = api.storeSession.mock.calls.at(-1)?.[0];
+      expect(last).toBeDefined();
+      expect(last.documents).toEqual([]);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('brings back a restored request at once, though Notes has not loaded, and Quit asks about it', async () => {
+    (globalThis as any).__preset.restoreSession = {
+      ...(globalThis as any).__preset.restoreSession,
+      unsent: { kind: 'request', message: { id: 'request-1', source: 'sidelit', document: { path: '/work/notes.md', format: 'markdown', revision: 1 }, selection: { type: 'text', text: 'Some words.' }, instruction: 'Half writ', intent: 'edit' } },
+    };
+    const { api } = await restoring();
+    api.loadReview.mockImplementation(() => new Promise(() => {}));
+    await act(async () => release({ text: DISK, hash: 'h1' }));
+    await settle();
+    expect(stubs.__props.composer?.context?.instruction ?? stubs.__props.composer?.message?.instruction).toBe('Half writ');
+    await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
+    await settle();
+    expect(document.body.textContent).toContain('Save this unsent request before quitting?');
+    expect(api.quit).not.toHaveBeenCalled();
   });
 
   it('quits at once when nothing was restored yet: the saved session stays on disk', async () => {
@@ -266,6 +287,7 @@ describe('Quit during startup restore', () => {
     await boot(true);
     const { api } = await import('../src/api') as any;
     api.quit.mockReset();
+    api.storeSession.mockClear();
     expect(button('Restore session')).toBeDefined();
     await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
     await settle();
