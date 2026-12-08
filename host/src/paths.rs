@@ -65,7 +65,10 @@ impl Root {
         if dir.to_str().is_none() {
             return Err("the root's path is not UTF-8".into());
         }
-        let handle = fs::File::open(&dir).map_err(|_| "the root folder cannot be opened")?;
+        // Opened by the path just checked, refusing a link on the way, so a swap in between
+        // cannot hold some other folder under this name.
+        let handle =
+            files::open_canonical(&dir, true).map_err(|_| "the root folder cannot be opened")?;
         Ok(Root(dir, handle))
     }
 
