@@ -168,6 +168,23 @@ async function openThere(page: Page, mock: Mock) {
   await expect(editor(page)).toContainText("First finding");
 }
 
+// An agent on arthur handed three documents over while Sidelit was away; arthur is a machine the person uses.
+const HANDED_AT = Math.floor(Date.now() / 1000);
+const HANDED: Partial<MockConfig> = {
+  storage: { remoteMachines: JSON.stringify(["arthur"]) },
+  remote: {
+    ...REMOTE,
+    waiting: {
+      arthur: [
+        { id: "a1", path: THERE, at: HANDED_AT - 7 * 60, walk: true },
+        { id: "b2", path: "remote://arthur/home/me/reports/plan.md", at: HANDED_AT - 3 * 3600, walk: false },
+        { id: "c3", path: "remote://arthur/home/me/reports/2026-12-07-a-long-name-for-an-overnight-run.md", at: HANDED_AT - 2 * 86400, walk: false },
+      ],
+    },
+  },
+};
+const waitingNotice = (page: Page) => page.getByRole("region", { name: "Status" }).getByRole("status").filter({ hasText: "waiting" });
+
 /** All six Show switches on. */
 export const ALL_SHOWN = JSON.stringify(Object.fromEntries(SWITCHES.map((s) => [s.name, true])));
 
@@ -505,6 +522,20 @@ export const VIEWS: View[] = [
     name: "document on another machine",
     config: { remote: REMOTE },
     go: openThere,
+  },
+  {
+    name: "documents waiting, notice",
+    config: HANDED,
+    go: async (page) => { await expect(waitingNotice(page)).toContainText("3 documents from arthur are waiting."); },
+  },
+  {
+    name: "Open on Another Machine, documents waiting",
+    config: HANDED,
+    go: async (page) => {
+      await waitingNotice(page).getByRole("button", { name: "Show" }).click();
+      await expect(page.getByRole("dialog").getByRole("list", { name: "Documents waiting on arthur" }).locator("button.remote-row")).toHaveCount(3);
+      await expect(page.getByRole("dialog").getByRole("button", { name: "List the Folders" })).toBeVisible();
+    },
   },
   {
     name: "document on another machine, changed",
