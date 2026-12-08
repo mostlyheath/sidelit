@@ -123,7 +123,8 @@ describe('Crepe round trip', () => {
       expect(await roundTrip('A \\[^x] only.\n')).toBe('A [^x] only.\n');
       // Inline code and link text are not text the writer changes.
       expect(sourceReason('`\\[^1]` and [x \\[^1\\] y](https://a.b)[^1]\n\n[^1]: Note\n')).toBeUndefined();
-    });
+      // Parsing the 3,000 escapes takes about a second here and several on a busy CI machine; only the read after it is timed.
+    }, 30_000);
   });
   // Raw HTML drawn while reading (src/html-draw.ts) is each tag's own node; an edit between the tags or in the blocks a
   // `<details>` holds keeps every tag as written. The corpus above holds an edit elsewhere for each form; a form whose
