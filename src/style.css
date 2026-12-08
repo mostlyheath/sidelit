@@ -1875,6 +1875,14 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   font-size: var(--text-label);
   color: var(--muted);
 }
+/* One height whatever it shows, so a list arriving or a state changing moves neither the dialog nor its buttons. */
+.remote-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  height: min(480px, calc(100vh - 48px));
+}
+.remote-dialog > .dialog-actions { margin-top: auto; padding-top: var(--space-3); }
+.remote-dialog > button { align-self: flex-start; }
 .remote-dialog .remote-list .remote-item { display: flex; align-items: center; gap: var(--space-2); }
 .remote-dialog .remote-list .remote-item > .remote-row { flex: 1; min-width: 0; }
 .remote-dialog .remote-list .remote-forget { flex: none; width: auto; height: auto; min-height: var(--compact-height); padding: 0 var(--space-2); color: var(--muted); font-weight: 500; }

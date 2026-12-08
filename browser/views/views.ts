@@ -131,6 +131,24 @@ async function openDocument(page: Page, mock: Mock, path: string) {
 }
 const previewFrame = (page: Page) => page.frameLocator(".preview-frame");
 
+// A machine Rex lists, with the Sidelit host serving a report an agent wrote there.
+const THERE = "remote://arthur/home/me/report.md";
+const THERE_TEXT = `# Overnight report
+
+First finding, written by an agent on arthur.
+
+![chart of the run](chart.png)
+
+Last finding.
+`;
+const REMOTE: MockConfig["remote"] = { machines: ["arthur", "zaphod"], files: { [THERE]: THERE_TEXT, "remote://arthur/home/me/reports/plan.md": "# Plan\n" } };
+/** The agent on arthur hands the report over; Rust grants it and queues the request. */
+async function openThere(page: Page, mock: Mock) {
+  await mock.fromHost("arthur", [{ path: THERE, directory: false, source: false, stops: [], append: false }]);
+  await expect(tabs(page).getByRole("button", { name: "report.md on arthur" })).toHaveAttribute("aria-current", "page");
+  await expect(editor(page)).toContainText("First finding");
+}
+
 /** All six Show switches on. */
 export const ALL_SHOWN = JSON.stringify(Object.fromEntries(SWITCHES.map((s) => [s.name, true])));
 
@@ -421,6 +439,61 @@ export const VIEWS: View[] = [
     name: "status footer",
     config: { storage: { shown: JSON.stringify({ "status-bar": true }) } },
     go: async (page) => { await expect(page.getByRole("region", { name: "Status" })).toBeVisible(); },
+  },
+  {
+    name: "Open on Another Machine, machines",
+    config: { remote: REMOTE },
+    go: async (page, mock) => {
+      await menu(mock, "remote");
+      await expect(page.getByRole("dialog").getByRole("button", { name: /^arthur/ })).toBeVisible();
+    },
+    slow: {
+      hold: ["remote_machines"],
+      go: async (page, mock) => { await menu(mock, "remote"); },
+      waiting: (page) => page.getByRole("dialog").locator(".waiting"),
+      arrived: (page) => page.getByRole("dialog").getByRole("button", { name: /^arthur/ }),
+    },
+  },
+  {
+    name: "Open on Another Machine, host not installed",
+    config: { remote: { ...REMOTE, states: { arthur: { machine: "arthur", state: "notInstalled" } } } },
+    go: async (page, mock) => {
+      await menu(mock, "remote");
+      await page.getByRole("dialog").getByRole("button", { name: /^arthur/ }).click();
+      await expect(page.getByRole("dialog").getByText("The Sidelit host is not installed on arthur.")).toBeVisible();
+    },
+  },
+  {
+    name: "Open on Another Machine, folder",
+    config: { remote: REMOTE },
+    go: async (page, mock) => {
+      await menu(mock, "remote");
+      await page.getByRole("dialog").getByRole("button", { name: /^arthur/ }).click();
+      await expect(page.getByRole("dialog").getByRole("button", { name: /^report\.md/ })).toBeVisible();
+    },
+  },
+  {
+    name: "document on another machine",
+    config: { remote: REMOTE },
+    go: openThere,
+  },
+  {
+    name: "document on another machine, changed",
+    config: { remote: REMOTE },
+    go: async (page, mock) => {
+      await openThere(page, mock);
+      await mock.changeRemote(THERE, THERE_TEXT.replace("Last finding.", "Last finding, checked again."));
+      await expect(page.locator(".changes-summary")).toContainText("1 change");
+    },
+  },
+  {
+    name: "document on another machine, not connected",
+    config: { remote: REMOTE },
+    go: async (page, mock) => {
+      await openThere(page, mock);
+      await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host closed." });
+      await expect(page.getByRole("region", { name: "Status" }).getByRole("button", { name: "Reconnect" })).toBeVisible();
+    },
   },
 ];
 
