@@ -36,9 +36,12 @@ test("a request goes to the one Pi session and a finished turn is not called a s
   await expect(send).toBeDisabled();
   await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Make this one sentence.");
   await expect(composer(page).getByRole("button", { name: /^to pi · notes/ })).toBeVisible();
+  // The app asks Pi's status every 1.5 seconds. Held, so the first reply cannot replace the receipt before it is seen.
+  await mock.hold("feedback_status");
   await send.click();
 
   await expect(composer(page).getByRole("status").filter({ hasText: "Received, waiting for Pi to accept" })).toBeVisible();
+  await mock.release("feedback_status");
   const [call] = await mock.calls("send_feedback");
   const [opened] = await mock.calls("open_document");
   const message = call.args.message as { intent: string; instruction: string; selection: { type: string; text: string }; document: { path: string; diskHash: string; revision: number } };
