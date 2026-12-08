@@ -65,10 +65,22 @@ export function replaceBody(original: string, body: string) {
   return prefix + separator + lineEndings(body, original);
 }
 
+// Past EDIT_LIMIT a document opens in Source, Edit is off, and Read draws it on request. Past READ_LIMIT Read is
+// off too: drawing it takes too long (docs/performance.md). Both count characters, read before any parse.
+export const EDIT_LIMIT = 256 * 1024;
+export const READ_LIMIT = 512 * 1024;
+export const TOO_LARGE_TO_EDIT = "Edit works up to 256 KiB, so edit this document in Source.";
+export const TOO_LARGE_TO_READ = "Read and Edit work up to 512 KiB, so this document stays in Source.";
+/** Why a Markdown document of `length` characters is kept out of Read, or out of Edit. */
+export function sizeReason(length: number, action: "read" | "edit"): string | undefined {
+  if (length > READ_LIMIT) return TOO_LARGE_TO_READ;
+  return action === "edit" && length > EDIT_LIMIT ? TOO_LARGE_TO_EDIT : undefined;
+}
+
+/** Why the page cannot be drawn rendered at all. Over EDIT_LIMIT it may be read but not edited; see `sizeReason`. */
 export function sourceReason(text: string): string | undefined {
-  // Bound rich-editor work before parsing; Source can handle much larger files.
-  if (text.length > 256 * 1024)
-    return "Large documents use Source for responsive editing.";
+  // Bound rendered work before parsing; Source can handle much larger files.
+  if (text.length > READ_LIMIT) return TOO_LARGE_TO_READ;
   if (text.startsWith("\uFEFF"))
     return "A byte-order mark is preserved in Source mode.";
   const parts = frontmatter(text);

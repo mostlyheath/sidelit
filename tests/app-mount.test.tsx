@@ -417,3 +417,114 @@ describe('work on the whole document while typing', () => {
     expect(saved.notes.at(-1).document.unsavedChanges).toContain('Typed just now.');
   });
 });
+
+// Over the size limit for Edit a document opens in Source, Read draws it on request, and Edit stays off.
+describe('a document over the size limit for Edit', () => {
+  const LARGE = '# Large\n\n' + 'A paragraph of words.\n\n'.repeat(14_000);
+  const calls = () => (globalThis as any).__calls;
+  let SETTLE_MS = 0;
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }); });
+  afterEach(() => { vi.useRealTimers(); delete calls()?.read; if (calls()) calls().open = { path: '/work/notes.md', parent: '/work', snapshot: { text: '# Notes\n\nSome words.\n\nStays the same.\n', hash: 'h1' } }; });
+  const pause = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(SETTLE_MS + 100); }); await settle(); };
+  const modeButton = (name: string) => [...document.querySelectorAll('.mode-switch button')].find((el) => el.textContent === name) as HTMLElement;
+  const status = () => document.querySelector('.changes-summary')?.textContent ?? '';
+  const sidebar = () => document.querySelector('aside.sidebar')?.textContent ?? '';
+  const opened = async (text = LARGE) => {
+    // The mocked backend's replies exist once its module is first imported.
+    await import('../src/api');
+    calls().open = { path: '/work/notes.md', parent: '/work', snapshot: { text, hash: 'big' } };
+    await boot(false);
+    ({ SETTLE_MS } = await import('../src/settled'));
+  };
+  const fromDisk = async (text: string, hash: string) => {
+    calls().read = { text, hash };
+    await act(async () => stubs.__events['disk-changed']({}));
+    await settle();
+  };
+  const fidelity = () => import('../src/fidelity');
+
+  it('opens in Source, draws Read on request, and keeps Edit off with its reason', async () => {
+    await opened();
+    const { TOO_LARGE_TO_EDIT } = await fidelity();
+    expect(document.querySelector('.stub-source')).not.toBeNull();
+    expect(modeButton('Read').getAttribute('aria-disabled')).toBeNull();
+    expect(modeButton('Edit').getAttribute('aria-disabled')).toBe('true');
+    expect(modeButton('Edit').title).toBe(TOO_LARGE_TO_EDIT);
+    await run('mode-edit');
+    await click('.mode-switch button[aria-disabled="true"]');
+    expect(document.querySelector('.stub-source')).not.toBeNull();
+    await act(async () => modeButton('Read').click());
+    await settle();
+    expect(document.querySelector('.stub-rich')).not.toBeNull();
+    expect(stubs.__props.rich).toMatchObject({ text: LARGE, editable: false });
+    expect(modeButton('Read').getAttribute('aria-pressed')).toBe('true');
+    await run('mode-edit');
+    expect(stubs.__props.rich.editable).toBe(false);
+    expect(modeButton('Edit').title).toBe(TOO_LARGE_TO_EDIT);
+    // Appearance changes do not remount the editor (invariant 10).
+    await run('theme-light');
+    await run('size-up');
+    expect(stubs.__mounts.rich).toBe(1);
+    expect(stubs.__mounts.richGone).toBe(0);
+    await run('mode-toggle');
+    expect(stubs.__props.source.text).toBe(LARGE);
+    const { api } = await import('../src/api');
+    expect((api.save as any).mock.calls).toEqual([]);
+  });
+
+  it('keeps a dirty draft through Source, Read, and Source', async () => {
+    await opened();
+    const typed = LARGE + 'Typed in Source.\n';
+    await act(async () => stubs.__props.source.onChange(typed));
+    await run('mode-read');
+    expect(stubs.__props.rich).toMatchObject({ text: typed, editable: false });
+    await run('mode-source');
+    expect(stubs.__props.source.text).toBe(typed);
+    expect(document.querySelector('[aria-label="Save"], .save-button')).not.toBeNull();
+  });
+
+  it('marks changes and the outline by lines in Source, with no Markdown parse', async () => {
+    await opened();
+    const parse = vi.spyOn((await fidelity()).parser, 'parse');
+    const changed = LARGE.replace('# Large', '# Larger');
+    await fromDisk(changed, 'h2');
+    expect(status()).toContain('1 change');
+    if (!document.querySelector('aside.sidebar')) await click('button[aria-label="Toggle sidebar"]');
+    const outline = [...document.querySelectorAll('button')].find((el) => el.textContent === 'Outline')!;
+    await act(async () => outline.click());
+    await settle();
+    expect(sidebar()).toContain('Larger');
+    // Near the other change: lines between two changes far apart are past the comparison's bound, and are one change.
+    await act(async () => stubs.__props.source.onChange(changed.replace('words.\n\nA', 'words.\n\n## Typed\n\nA')));
+    await pause();
+    expect(status()).toContain('2 changes');
+    expect(sidebar()).toContain('Typed');
+    expect(parse).not.toHaveBeenCalled();
+    const { computeChanges } = await import('../src/changes');
+    expect((computeChanges as any).mock.calls.at(-1)[2]).toBe('lines');
+    // Read draws marks on its blocks, so it parses, once, when it is chosen.
+    await run('mode-read');
+    expect((computeChanges as any).mock.calls.at(-1)[2]).toBe('markdown');
+    expect(stubs.__props.rich.changes.changes.length).toBeGreaterThan(0);
+    parse.mockRestore();
+  });
+
+  it('turns Edit off when the page being edited grows past the limit', async () => {
+    await opened('# Small\n\nText.\n');
+    await run('mode-edit');
+    expect(stubs.__props.rich.editable).toBe(true);
+    await fromDisk(LARGE, 'h3');
+    expect(stubs.__props.rich).toMatchObject({ text: LARGE, editable: false });
+    expect(modeButton('Read').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('keeps Read off as well past the limit for Read', async () => {
+    const { READ_LIMIT, TOO_LARGE_TO_READ } = await fidelity();
+    await opened('x'.repeat(READ_LIMIT + 1));
+    expect(modeButton('Read').title).toBe(TOO_LARGE_TO_READ);
+    expect(modeButton('Edit').title).toBe(TOO_LARGE_TO_READ);
+    await run('mode-read');
+    await run('mode-toggle');
+    expect(document.querySelector('.stub-source')).not.toBeNull();
+  });
+});

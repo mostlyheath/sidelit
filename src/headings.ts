@@ -23,9 +23,27 @@ const plain = (node: Node): string =>
 const slugify = (text: string) =>
   text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
 
-export function headings(text: string, format: DocumentFormat): Heading[] {
+// Markdown read line by line, without a parse: `#` headings outside code fences and frontmatter. Setext
+// headings and headings inside quotes or lists are left out, and their text keeps its inline marks.
+function lineHeadings(text: string, found: Omit<Heading, "index" | "slug">[]) {
+  const { prefix } = frontmatter(text);
+  let line = prefix ? prefix.split("\n").length - 1 : 0, fence = "";
+  for (const row of text.slice(prefix.length).split("\n")) {
+    line++;
+    if (found.length === MAX_HEADINGS) return;
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(row);
+    if (fence) { if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !row.slice(open[0].length).trim()) fence = ""; continue; }
+    if (open) { fence = open[1]; continue; }
+    const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*\r?$/.exec(row);
+    if (heading) found.push({ level: heading[1].length, text: (heading[2] ?? "").trim(), line });
+  }
+}
+
+/** The outline. `lines` reads Markdown without parsing it, for a document too large to parse while typing. */
+export function headings(text: string, format: DocumentFormat | "lines"): Heading[] {
   const found: Omit<Heading, "index" | "slug">[] = [];
-  if (format === "html") {
+  if (format === "lines") lineHeadings(text, found);
+  else if (format === "html") {
     const page = new DOMParser().parseFromString(text, "text/html");
     // Each heading is found after the last, so lines are counted once, from one heading to the next.
     let from = 0, counted = 0, line = 1;

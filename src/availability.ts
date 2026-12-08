@@ -1,6 +1,7 @@
 // Why an action does not apply right now, from one place: the toolbar buttons, the Actions menu, and the
 // native menu's disabled items all ask here, so they agree. An action that applies has no reason.
 import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
+import { sizeReason } from "./fidelity";
 import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
 
@@ -46,6 +47,8 @@ export interface Facts {
   format?: string;
   // Why the page cannot be shown or edited rendered, from the fidelity gate.
   reason?: string;
+  // The document's length in characters: past one limit Edit is off, past a larger one Read too (`sizeReason`).
+  length?: number;
   findable: boolean;
   findOpen: boolean;
   walk: boolean;
@@ -66,8 +69,11 @@ export interface Facts {
 export const OPEN_FIRST = "Open a document first";
 const SERVER = "Close the server preview first";
 
-export function editReason(f: Pick<Facts, "format" | "reason">): string | undefined {
-  return f.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : f.reason;
+const tooLarge = (f: Pick<Facts, "format" | "length">, action: "read" | "edit") =>
+  f.format === "markdown" && f.length !== undefined ? sizeReason(f.length, action) : undefined;
+
+export function editReason(f: Pick<Facts, "format" | "reason" | "length">): string | undefined {
+  return f.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : f.reason ?? tooLarge(f, "edit");
 }
 
 export function why(id: string, f: Facts): string | undefined {
@@ -78,7 +84,7 @@ export function why(id: string, f: Facts): string | undefined {
       return f.doc ? undefined : OPEN_FIRST;
     case "mode-toggle":
       if (!f.doc) return OPEN_FIRST;
-      return f.mode === "source" && f.format === "markdown" && !f.serverUrl ? f.reason : undefined;
+      return f.mode === "source" && f.format === "markdown" && !f.serverUrl ? f.reason ?? tooLarge(f, "read") : undefined;
     case "mode-source":
       return document;
     case "save-as":
@@ -88,7 +94,7 @@ export function why(id: string, f: Facts): string | undefined {
     case "links":
       return document;
     case "mode-read":
-      return document ?? f.reason;
+      return document ?? f.reason ?? tooLarge(f, "read");
     case "mode-edit":
       return document ?? editReason(f);
     case "find":
