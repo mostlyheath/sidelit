@@ -183,8 +183,20 @@ fn an_open_request_is_queued_then_acknowledged() {
     }
     // The request is the grant: the window opens it without asking again.
     assert_eq!(remote.0.open(&a).unwrap().path, a);
-    // An agent there handed it over, so it may be announced, by machine only.
-    assert_eq!(*window.arrived.lock().unwrap(), ["arthur"]);
+    // An agent there handed it over, so it may be announced, by machine only, with whether the window was focused
+    // before the request brought it forward.
+    assert_eq!(
+        *window.arrived.lock().unwrap(),
+        [("arthur".to_string(), false)]
+    );
+    window.focused.store(true, Ordering::SeqCst);
+    fs::write(place.root.join("c.md"), "# C\n").unwrap();
+    assert_eq!(run(&["c.md"]).status.code(), Some(0));
+    assert_eq!(
+        window.arrived.lock().unwrap()[1],
+        ("arthur".to_string(), true)
+    );
+    window.focused.store(false, Ordering::SeqCst);
 
     window.accept.store(false, Ordering::SeqCst);
     fs::write(place.root.join("b.md"), "# B\n").unwrap();
@@ -193,7 +205,7 @@ fn an_open_request_is_queued_then_acknowledged() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("did not accept"));
     assert_eq!(
         window.arrived.lock().unwrap().len(),
-        1,
+        2,
         "a refused request is not announced"
     );
     assert_eq!(

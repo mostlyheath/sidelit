@@ -19,7 +19,8 @@ test("the switch is on by default, turns off from the menu, and stays off after 
   expect(await told()).toEqual([{ on: false }]);
   await expect.poll(checked).not.toContain("notify");
 
-  // The palette lists it with the menu's words, and runs it the same way.
+  // The palette lists it with the menu's words, and runs it the same way, once startup has finished.
+  await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
   await page.keyboard.press("Control+k");
   await page.keyboard.type("Notify When a Document Arrives");
   await expect(page.getByRole("option", { name: /Notify When a Document Arrives/ })).toBeVisible();

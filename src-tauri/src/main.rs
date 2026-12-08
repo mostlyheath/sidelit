@@ -174,8 +174,12 @@ fn main() {
             let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
                 if let Some(r) = r {
                     // Before the request brings the window forward: whether it was focused when it came.
-                    arrivals::arrived(app, arrivals::Arrival::Local);
+                    let was_focused = arrivals::focused(app);
+                    let document = !r.directory;
                     service::enqueue(app, r);
+                    if document {
+                        arrivals::arrived(app, arrivals::Arrival::Local, was_focused);
+                    }
                 }
                 service::bring_forward(app);
             });
@@ -306,8 +310,12 @@ fn main() {
             remote::attach(app.handle(), &app.state::<remote::Remote>());
             menu::install(app.handle())?;
             if let Some(request) = request {
-                arrivals::arrived(app.handle(), arrivals::Arrival::Local);
+                let was_focused = arrivals::focused(app.handle());
+                let document = !request.directory;
                 service::enqueue(app.handle(), request);
+                if document {
+                    arrivals::arrived(app.handle(), arrivals::Arrival::Local, was_focused);
+                }
             }
             acknowledge(ack.as_deref(), Ok(()));
             Ok(())
