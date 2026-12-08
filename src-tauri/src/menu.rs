@@ -74,6 +74,9 @@ pub const MENUS: &[Top] = &[
             item("save-as", "Save As…", Some("CmdOrCtrl+Shift+S")),
             item("close", "Close Tab", Some("CmdOrCtrl+W")),
             item("session", "Session & Recovery…", None),
+            Entry::Separator,
+            item("export-html", "Export as HTML…", None),
+            item("print", "Print…", Some("CmdOrCtrl+Shift+P")),
         ],
     },
     Top {

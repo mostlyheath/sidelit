@@ -243,6 +243,11 @@ export const api = {
     onThisMac([path], () => invoke<SaveResult>("save_document", { path, expected, text })),
   copy: (path: string | null, text: string, name?: string) =>
     onThisMac([path], () => invoke<Opened | null>("save_copy", { path, text, name: name ?? null })),
+  /** Writes a page Export as HTML made where the person chooses in a native Save dialog; `name` is only suggested.
+   * False when they cancel. */
+  exportHtml: (html: string, name: string) => invoke<boolean>("export_html", { html, name }),
+  /** The system's print dialog, for the page Print put in the window. */
+  printPage: () => invoke<void>("print_page"),
   close: (path: string) => onThisMac([path], () => invoke<void>("close_document", { path })),
   workspace: (path: string) => onThisMac([path], () => invoke<void>("set_workspace", { path })),
   list: (path: string) => onThisMac([path], () => invoke<Entry[]>("list_directory", { path })),

@@ -1009,6 +1009,7 @@ export default function App() {
     if (whyOff(action, facts)) return;
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
+    if (action === "export-html" || action === "print") void exportPage(action);
     if (action === "palette") { paletteFrom.current = document.activeElement; setPalette(true); }
     if (action === "quick") setQuick("names");
     if (action === "search") setQuick("contents");
@@ -1140,6 +1141,25 @@ export default function App() {
     } finally {
       modalBusy.current = false;
     }
+  };
+  // Export as HTML and Print take the draft as it stands and draw it as Read does, off screen (export-draw.tsx). They
+  // write nothing to the document: Export writes a new file the person chooses in a native dialog, and Print hands the
+  // window to the system's print dialog with only that page showing.
+  const exportPage = async (action: "export-html" | "print") => {
+    if (!doc || modalBusy.current || quitting.current) return;
+    modalBusy.current = true;
+    try {
+      const now = documents.get(doc.path) ?? doc;
+      const drawing = await import("./export-draw");
+      if (action === "print") {
+        await drawing.preparePrint(now.path, now.text);
+        await api.printPage();
+        return;
+      }
+      const html = await drawing.exportHtml(now.path, now.text, name(now.path).replace(/\.[^.]*$/, ""));
+      if (await api.exportHtml(html, name(now.path))) say("Exported the page as HTML.", "It is one file, with its images inside, and runs nothing when opened.");
+    } catch (e) { report(e, action === "print" ? "print the page" : "export the page"); }
+    finally { modalBusy.current = false; }
   };
   // Read, from the button or the key. The fidelity gate can keep the file in Source;
   // then nothing changed, and an open comparison stays.

@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { NATIVE, BY_ID } from '../src/shortcuts';
-import { historyReachable, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
+import { ONLY_MARKDOWN, OPEN_FIRST, TOO_LARGE_TO_PRINT, historyReachable, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
+import { NOT_TEXT } from '../src/formats';
+
+describe('Export as HTML and Print', () => {
+  const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: true, walk: true, changesShown: true, size: 16, checkingUpdate: false, target: true };
+  it('are on for a Markdown page from Read, Edit, or Source, and on another machine', () => {
+    for (const id of ['export-html', 'print']) {
+      for (const mode of ['rendered', 'source'] as const) expect(why(id, { ...open, mode }), id).toBeUndefined();
+      expect(why(id, { ...open, remote: 'arthur' }), id).toBeUndefined();
+      expect(why(id, { ...open, length: 300 * 1024 }), id).toBeUndefined();
+    }
+  });
+  it('say why they are off: nothing open, a server preview, HTML, MDX, code, a page Read will not draw, or one past the Read limit', () => {
+    for (const id of ['export-html', 'print']) {
+      expect(why(id, { ...open, doc: false })).toBe(OPEN_FIRST);
+      expect(why(id, { ...open, format: 'html' })).toBe(ONLY_MARKDOWN);
+      expect(why(id, { ...open, format: 'mdx' })).toBe(ONLY_MARKDOWN);
+      expect(why(id, { ...open, format: 'text' })).toBe(NOT_TEXT);
+      expect(why(id, { ...open, reason: 'Held back' })).toBe('Held back');
+      expect(why(id, { ...open, length: 600 * 1024 })).toBe(TOO_LARGE_TO_PRINT);
+      expect(why(id, { ...open, serverUrl: true })).toBeTruthy();
+    }
+  });
+});
 
 const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: true, walk: true, changesShown: true, size: 16, checkingUpdate: false, target: true };
 const none = { dialog: false, panel: false, busy: false };

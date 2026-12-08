@@ -2102,3 +2102,26 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .setup-dialog .setup-state.is-error { color: var(--error); }
 .setup-dialog .setup-folder { margin: var(--space-3) 0; }
 .setup-dialog .setup-folder-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); }
+
+/* Export as HTML and Print draw the page in a copy of the reader off screen (src/export-draw.tsx), at the page's width.
+   It is never seen, never focused, and takes no pointer. */
+.export-copy {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  width: calc(16px * 54 + 64px);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  pointer-events: none;
+  --document-font-size: 16px;
+}
+/* Print shows only the page Print put in the window (#sidelit-print), in the export's light page and the paper's width. */
+#sidelit-print { display: none; }
+@page { margin: 16mm 16mm 18mm; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > :not(#sidelit-print) { display: none !important; }
+  #sidelit-print { display: block; }
+}
