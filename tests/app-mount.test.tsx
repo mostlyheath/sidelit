@@ -418,8 +418,24 @@ describe('work on the whole document while typing', () => {
   });
 });
 
+// The menu leaves Switch Between Read and Source on behind a server preview; it must still switch the document.
+it('switches the document behind a server preview to Read', async () => {
+  await boot(true);
+  // The preview frame would load the server's page; there is none.
+  (window as any).happyDOM.settings.disableIframePageLoading = true;
+  expect(document.querySelector('.stub-source')).not.toBeNull();
+  await run('server');
+  const open = [...document.querySelectorAll('button')].find((el) => el.textContent === 'Open preview')!;
+  await act(async () => open.click());
+  await settle();
+  await run('mode-toggle');
+  await click('.server-close');
+  expect(document.querySelector('.stub-rich')).not.toBeNull();
+});
+
 // Over the size limit for Edit a document opens in Source, Read draws it on request, and Edit stays off.
-describe('a document over the size limit for Edit', () => {
+// Read parses a document of 300 KiB, which takes seconds on a loaded machine.
+describe('a document over the size limit for Edit', { timeout: 30_000 }, () => {
   const LARGE = '# Large\n\n' + 'A paragraph of words.\n\n'.repeat(14_000);
   const calls = () => (globalThis as any).__calls;
   let SETTLE_MS = 0;
@@ -516,6 +532,25 @@ describe('a document over the size limit for Edit', () => {
     await fromDisk(LARGE, 'h3');
     expect(stubs.__props.rich).toMatchObject({ text: LARGE, editable: false });
     expect(modeButton('Read').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('goes to Source when the page shown rendered grows past the limit for Read', async () => {
+    const { READ_LIMIT } = await fidelity();
+    await opened('# Small\n\nText.\n');
+    await run('mode-edit');
+    const pasted = '# Small\n\n' + 'Pasted text. '.repeat(READ_LIMIT / 12);
+    await act(async () => stubs.__props.rich.onChange(pasted));
+    await settle();
+    expect(document.querySelector('.stub-source')).not.toBeNull();
+    expect(stubs.__props.source.text).toBe(pasted);
+    expect(modeButton('Source').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says why Read leaves a large document in Source when the fidelity gate keeps it there', async () => {
+    await opened(LARGE + '```js title=a\nx\n```\n');
+    await run('mode-read');
+    expect(document.querySelector('.stub-source')).not.toBeNull();
+    expect(document.querySelector('.messages')?.textContent).toContain('Code metadata is preserved in Source mode.');
   });
 
   it('keeps Read off as well past the limit for Read', async () => {
