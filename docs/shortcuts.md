@@ -9,6 +9,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Action | Menu | Key |
 | --- | --- | --- |
 | Check for Updates… | Sidelit | None |
+| Install Command Line Tool… | Sidelit | None |
 | Quit Sidelit | Sidelit | Cmd/Ctrl+Q |
 | New File… | File | Cmd/Ctrl+N |
 | Open File… | File | Cmd/Ctrl+O |
@@ -60,6 +61,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Previous Change | Tools | Shift+F8 or Cmd+Ctrl+Up |
 | Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Right |
 | Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Left |
+| Set Up Agents… | Tools | None |
 | Keyboard Shortcuts | Help | None |
 | Copy Diagnostics | Help | None |
 | Send the request | In a request | Cmd/Ctrl+Enter |

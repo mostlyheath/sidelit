@@ -10,6 +10,9 @@ import QuickOpen from "./QuickOpen";
 import SessionDialog from "./SessionDialog";
 import ShortcutsDialog from "./ShortcutsDialog";
 import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
+import { AgentSetupDialog, CommandLineDialog } from "./SetupDialogs";
+import Contained from "./Contained";
+import type { AgentSetup } from "./api";
 
 export type Prompt = {
   title: string;
@@ -56,6 +59,7 @@ export default function Dialogs({
   quick, workspace, open, onQuickFind, onQuickClose,
   tool, doc, onToolClose, onCompare, onLinkGo,
   sessionDialog, recovery, recoveryStored, startup, restore, changeRecovery, onSessionClose,
+  setupDialog, onSetupClose, onAgentSetup,
   prompt, onPromptDone,
 }: {
   installingUpdate: boolean;
@@ -86,6 +90,10 @@ export default function Dialogs({
   restore: () => Promise<void>;
   changeRecovery: (enabled: boolean) => Promise<void>;
   onSessionClose: () => void;
+  // Install Command Line Tool or Set Up Agents, which hands on each state it reads.
+  setupDialog: "command-line" | "agents" | undefined;
+  onSetupClose: () => void;
+  onAgentSetup: (setup: AgentSetup) => void;
   prompt: Prompt | undefined;
   onPromptDone: (choice: string) => void;
 }) {
@@ -104,6 +112,9 @@ export default function Dialogs({
       {tool === "links" && doc && <LinkCheckDialog doc={doc} close={onToolClose} go={onLinkGo} />}
       {sessionDialog && <SessionDialog status={recovery} stored={recoveryStored} startup={startup} restore={restore}
         change={changeRecovery} close={onSessionClose} quit={api.quit} />}
+      {setupDialog && <Contained name={setupDialog === "agents" ? "Set Up Agents" : "Install Command Line Tool"} note="Open documents are not affected.">
+        {setupDialog === "agents" ? <AgentSetupDialog close={onSetupClose} onRead={onAgentSetup} /> : <CommandLineDialog close={onSetupClose} />}
+      </Contained>}
       {prompt && <PromptDialog prompt={prompt} done={onPromptDone} />}
     </>
   );

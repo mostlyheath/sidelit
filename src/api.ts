@@ -115,6 +115,36 @@ export interface ErrorReport {
   message: string;
   frames: string[];
 }
+/** What is at `~/.local/bin/sidelit`. Rust chooses the path and the app it links to. */
+export interface CommandLine {
+  /** The link, with the home folder as `~`. */
+  link: string;
+  /** `otherApp`: a link to another Sidelit app, which Install replaces; `other`: anything else, which is kept. */
+  state: "missing" | "installed" | "otherApp" | "other";
+  /** Where the link there points, when it is one. */
+  existing: string | null;
+  /** Why this app does not install its command, such as a test build. */
+  refused: string | null;
+}
+/** `older`: setup's own link from an older Sidelit, which Install updates; `yours`: anything else, which is kept. */
+export type PlaceState = "missing" | "current" | "older" | "yours";
+export interface SetupPlace {
+  id: "pi" | "skill" | "claude";
+  path: string;
+  state: PlaceState;
+  /** After Install. */
+  outcome: "installed" | "updated" | null;
+  error: string | null;
+}
+export interface AgentSetup {
+  /** This app's version, for the footer's notice once per version. */
+  version: string;
+  /** Pi's agent folder: an explicit folder, PI_CODING_AGENT_DIR, the remembered one, or ~/.pi/agent. `missing`: a remembered folder that is gone. */
+  folder: { path: string; from: "given" | "environment" | "remembered" | "default"; missing: string | null };
+  places: SetupPlace[];
+  /** `~/.claude` exists, so Claude Code gets the skill too. */
+  claude: boolean;
+}
 export interface NativeDiagnostics {
   version: string;
   buildId: string;
@@ -124,6 +154,8 @@ export interface NativeDiagnostics {
   arch: string;
   pi: { installed: boolean; current: boolean } | null;
   skill: { installed: boolean; current: boolean } | null;
+  /** Where Pi's agent folder came from, never its path. */
+  agentFolder?: { from: AgentSetup["folder"]["from"]; rememberedMissing: boolean } | null;
   rex: boolean;
   log?: { path: string; entries: string[] };
 }
@@ -241,6 +273,14 @@ export const api = {
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
   diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
+  commandLineStatus: () => invoke<CommandLine>("command_line_status"),
+  /** Links this app's command. `replacing` is the other Sidelit's link the person was shown; Rust replaces only that. */
+  installCommandLine: (replacing?: string | null) => invoke<CommandLine>("install_command_line", { replacing: replacing ?? null }),
+  agentSetupStatus: () => invoke<AgentSetup>("agent_setup_status"),
+  installAgentSetup: () => invoke<AgentSetup>("install_agent_setup"),
+  /** Asks for Pi's agent folder in a native dialog and remembers it; null if the person declined. */
+  chooseAgentFolder: () => invoke<AgentSetup | null>("choose_agent_folder"),
+  useDefaultAgentFolder: () => invoke<AgentSetup>("use_default_agent_folder"),
   remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
   remoteStatus: () => invoke<RemoteStatus[]>("remote_status"),
   remoteConnect: (machine: string) => invoke<RemoteStatus>("remote_connect", { machine }),

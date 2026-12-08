@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentTarget, DeliveryAck, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
+import type { AgentSetup, AgentTarget, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -53,6 +53,17 @@ export interface MockConfig {
   };
   /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
   copyTo?: string;
+  /** What set-up finds, as setup.rs and integrations.rs would. Defaults: nothing installed, no ~/.claude, version 0.0.0. */
+  setup?: {
+    commandLine?: Partial<CommandLine>;
+    places?: Partial<Record<"pi" | "skill" | "claude", PlaceState>>;
+    claude?: boolean;
+    version?: string;
+    /** Pi's agent folder as Rust decided it. Default: ~/.pi/agent, the default. */
+    folder?: AgentSetup["folder"];
+    /** The folder the native folder dialog returns. Left out: the person cancels it. */
+    chosen?: string;
+  };
 }
 
 /** An entry on a host's list of documents waiting, with the stops only `take` returns. */
@@ -172,7 +183,44 @@ export function installMock(cfg: MockConfig) {
   let nextCallback = 0;
   const gates = new Map<string, (() => void)[]>((cfg.hold ?? []).map((cmd) => [cmd, []]));
 
+  // Set-up: what is at ~/.local/bin/sidelit, and each place Set Up Agents writes, changed only by its commands.
+  const setupCfg = cfg.setup ?? {};
+  let commandLine: CommandLine = { link: "~/.local/bin/sidelit", state: "missing", existing: null, refused: null, ...setupCfg.commandLine };
+  let agentFolder: AgentSetup["folder"] = setupCfg.folder ?? { path: "~/.pi/agent", from: "default", missing: null };
+  const placeStates: Record<string, PlaceState> = { pi: "missing", skill: "missing", ...(setupCfg.claude ? { claude: "missing" as PlaceState } : {}), ...setupCfg.places };
+  const agentSetup = (outcomes: Record<string, "installed" | "updated"> = {}): AgentSetup => ({
+    version: setupCfg.version ?? "0.0.0",
+    folder: agentFolder,
+    claude: !!setupCfg.claude,
+    places: (["pi", "skill", "claude"] as const).filter((id) => id in placeStates).map((id) => ({
+      id, state: placeStates[id], outcome: outcomes[id] ?? null, error: null,
+      path: id === "pi" ? `${agentFolder.path}/extensions/sidelit` : id === "skill" ? "~/.agents/skills/sidelit" : "~/.claude/skills/sidelit",
+    })),
+  });
+
   const handlers: Record<string, (args: any) => unknown> = {
+    command_line_status: () => commandLine,
+    install_command_line: ({ replacing }: { replacing: string | null }) => {
+      if (commandLine.refused) throw commandLine.refused;
+      if (commandLine.state === "other" || (commandLine.state === "otherApp" && replacing !== commandLine.existing)) throw `${commandLine.link} is not a link to Sidelit, so it was kept. Move it aside yourself first.`;
+      commandLine = { ...commandLine, state: "installed", existing: "/Applications/Sidelit.app/Contents/MacOS/sidelit" };
+      return commandLine;
+    },
+    agent_setup_status: () => agentSetup(),
+    install_agent_setup: () => {
+      const outcomes: Record<string, "installed" | "updated"> = {};
+      for (const [id, state] of Object.entries(placeStates)) {
+        if (state === "missing" || state === "older") { outcomes[id] = state === "older" ? "updated" : "installed"; placeStates[id] = "current"; }
+      }
+      return agentSetup(outcomes);
+    },
+    choose_agent_folder: () => {
+      if (!setupCfg.chosen) return null;
+      agentFolder = { path: setupCfg.chosen, from: "remembered", missing: null };
+      placeStates.pi = "missing";
+      return agentSetup();
+    },
+    use_default_agent_folder: () => { agentFolder = { path: "~/.pi/agent", from: "default", missing: null }; return agentSetup(); },
     ready: () => { const out = pending; pending = []; return out; },
     check_update: () => null,
     recovery_status: () => ({ enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 }),

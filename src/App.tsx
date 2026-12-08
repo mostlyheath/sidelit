@@ -11,7 +11,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus } from "./api";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup } from "./api";
+import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
@@ -48,7 +49,7 @@ import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
-import StatusFooter, { CHECKING_UPDATES } from "./StatusFooter";
+import StatusFooter, { CHECKING_UPDATES, type SetupFooter } from "./StatusFooter";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
 import { useKeyHandler } from "./key-handler";
@@ -123,6 +124,11 @@ export default function App() {
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
   const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
+  const [setupDialog, setSetupDialog] = useState<"command-line" | "agents">();
+  // What Set Up Agents last read, for the footer's notice when something is from an older Sidelit.
+  const [agentSetup, setAgentSetup] = useState<AgentSetup>();
+  const [noticeSeen, setNoticeSeen] = useState(() => readNoticeSeen());
+  const [welcomeOffer, setWelcomeOffer] = useState(() => !readWelcomeOffered());
   // Open on Another Machine, at the machine list or, from the notice of documents waiting, at one machine.
   const [remoteDialog, setRemoteDialog] = useState<false | { at?: string }>(false);
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
@@ -225,6 +231,8 @@ export default function App() {
   // Asked of Rust each time the dialog opens or recovery changes, since an unreadable file shows up nowhere else.
   const checkStored = () => { void api.recoveryStored().then(setRecoveryStored).catch(() => setRecoveryStored(false)); };
   useEffect(() => { if (sessionDialog) checkStored(); }, [sessionDialog]);
+  // Only reads: nothing is installed until the person chooses to.
+  useEffect(() => { if (initialized) api.agentSetupStatus().then(setAgentSetup, () => {}); }, [initialized]);
   // The old theme key stored the resolved OS color, not an explicit preference.
   const [theme, setTheme] = useState(() =>
     themePreference(localStorage.getItem("themePreference")),
@@ -895,7 +903,7 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog || setupDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine,
   });
@@ -928,6 +936,7 @@ export default function App() {
     if (action === "search") setQuick("contents");
     if (action === "session") setSessionDialog(true);
     if (action === "updates") void checkUpdates(true);
+    if (action === "command-line" || action === "agents") setSetupDialog(action);
     if (action === "close" && doc) void close(doc);
     if (action === "save") void save();
     if (action === "open" || action === "folder")
@@ -1170,11 +1179,20 @@ export default function App() {
     savedFromButton.current = false;
     if (document.activeElement === document.body) document.querySelector<HTMLElement>(".tab.active > button")?.focus();
   }, [bar.save]);
+  // Said once per app version: dismissing it, or choosing Update, lets it go until the next version.
+  const setupWords = noticeWords(agentSetup, noticeSeen);
+  const seeNotice = (version: string) => { writeNoticeSeen(version); setNoticeSeen(version); };
+  const offered = () => { writeWelcomeOffered(); setWelcomeOffer(false); };
   const status = statusBar({
-    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice,
+    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice, setup: !!setupWords,
     notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
   }, shown);
   const docStatus = docMachine ? remote.states[docMachine] : undefined;
+  const setupFooter: SetupFooter | undefined = setupWords && agentSetup ? {
+    words: setupWords,
+    onUpdate: () => { seeNotice(agentSetup.version); setSetupDialog("agents"); },
+    onDismiss: () => seeNotice(agentSetup.version),
+  } : undefined;
   const waitingNotice = remote.notice;
   const waitingFooter: WaitingFooter | undefined = waitingNotice ? {
     words: waitingWords(waitingNotice),
@@ -1202,7 +1220,7 @@ export default function App() {
     : null;
   const footerBar = status.visible ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
-      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter}
+      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter}
       onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (
@@ -1493,7 +1511,11 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <Welcome report={report} onNew={() => void newFile()} />
+            <Welcome report={report} onNew={() => void newFile()} offer={welcomeOffer ? {
+              onCommandLine: () => { offered(); setSetupDialog("command-line"); },
+              onAgents: () => { offered(); setSetupDialog("agents"); },
+              onDismiss: offered,
+            } : undefined} />
           )}
           </Contained>
           <div className="messages-anchor">
@@ -1600,6 +1622,9 @@ export default function App() {
         restore={restore}
         changeRecovery={changeRecovery}
         onSessionClose={() => setSessionDialog(false)}
+        setupDialog={setupDialog}
+        onSetupClose={() => setSetupDialog(undefined)}
+        onAgentSetup={setAgentSetup}
         prompt={prompt}
         onPromptDone={(choice) => {
           const resolve = prompt!.resolve;

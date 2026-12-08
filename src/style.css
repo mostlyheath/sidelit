@@ -1342,6 +1342,18 @@ button.tree-row.selected {
   background: var(--chrome);
   border-radius: var(--radius-chip);
 }
+/* The first-run offer: one quiet line under the terminal hint, gone once used or dismissed. */
+.setup-offer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--hint);
+  font-size: var(--text-label);
+  margin-top: var(--space-3);
+}
+.setup-offer span { margin-right: var(--space-1); }
 /* The browser's 3px checkbox margin differs between engines; the label's gap does the spacing. */
 input[type="checkbox"] { margin: 0; }
 .prompt {
@@ -2049,3 +2061,45 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .remote-dialog .remote-path { margin-top: var(--space-4); }
 .remote-dialog .remote-path-row { display: flex; gap: var(--space-2); }
 .remote-dialog .remote-path-row .field { flex: 1; min-width: 0; }
+/* Install Command Line Tool and Set Up Agents: each place on a row of its own, its name, path, and state. */
+.setup-dialog code {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+}
+.setup-dialog .setup-quiet { color: var(--muted); font-size: var(--text-label); margin: var(--space-2) 0; }
+.setup-dialog .setup-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); }
+.setup-dialog .setup-line code {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  padding: var(--space-2);
+  background: var(--chrome);
+  border-radius: var(--radius-chip);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.setup-dialog .setup-copied { flex-basis: 100%; color: var(--muted); font-size: var(--text-label); }
+.setup-dialog .setup-places { list-style: none; margin: var(--space-3) 0; padding: 0; border-top: 1px solid var(--rule); }
+.setup-dialog .setup-places > li { border-bottom: 1px solid var(--rule); }
+.setup-dialog .setup-row {
+  display: grid;
+  grid-template-columns: 11em minmax(0, 1fr);
+  column-gap: var(--space-3);
+  row-gap: 2px;
+  padding: var(--space-2) 0;
+  font-size: var(--text-row);
+}
+.setup-dialog .setup-name { font-weight: 600; color: var(--strong); }
+.setup-dialog .setup-path {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  align-self: center;
+}
+.setup-dialog .setup-state { grid-column: 2; color: var(--muted); font-size: var(--text-label); }
+.setup-dialog .setup-state.is-error { color: var(--error); }
+.setup-dialog .setup-folder { margin: var(--space-3) 0; }
+.setup-dialog .setup-folder-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); }

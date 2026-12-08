@@ -41,6 +41,7 @@ const secondary = (key: string): Key => ({ key, cmd: true, ctrl: true });
 
 export const COMMANDS: Command[] = [
   c("updates", "Check for Updates…", "Sidelit"),
+  c("command-line", "Install Command Line Tool…", "Sidelit"),
   c("quit", "Quit Sidelit", "Sidelit", [cmd("q")]),
 
   c("new", "New File…", "File", [cmd("n")]),
@@ -87,6 +88,7 @@ export const COMMANDS: Command[] = [
   c("change-prev", "Previous Change", "Tools", [plain("F8", { shift: true }), secondary("ArrowUp")], { soft: true }),
   c("stop-next", "Next Walkthrough Stop", "Tools", [plain("F9"), secondary("ArrowRight")], { soft: true }),
   c("stop-prev", "Previous Walkthrough Stop", "Tools", [plain("F9", { shift: true }), secondary("ArrowLeft")], { soft: true }),
+  c("agents", "Set Up Agents…", "Tools"),
 
   c("shortcuts", "Keyboard Shortcuts", "Help"),
   // Copies text only; it works while a request or Notes is open.
