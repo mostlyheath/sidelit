@@ -41,6 +41,8 @@ export const EXACT_CASES: [string, string][] = [
     ['footnotes', 'Claim[^1]\n\n[^1]: Source note\n'],
     ['extension blocks', ':::note\nHi\n:::\n'],
     ['Mermaid', '```mermaid\ngraph LR\n A --> B\n```\n'],
+    // A local SVG draws as image data; the Markdown that names it is held to its bytes.
+    ['SVG images', '![Flow](assets/flow.svg)\n\nA badge ![build](badges/build.svg "Build status") inline, and <img src="assets/flow.svg" alt="Flow" width="280">.\n'],
     // GitHub alerts and footnotes (src/github-syntax.ts keeps the marker and unmatched references bare).
     ['alerts', '> [!NOTE]\n> Useful information.\n\n> [!TIP]\n> Helpful advice.\n\n> [!IMPORTANT]\n> Key information.\n\n> [!WARNING]\n> Urgent info.\n\n> [!CAUTION]\n> Risks.\n'],
     ['alert in lower case after a hard break', '> [!warning]  \n> Two spaces end the marker line.\n'],
