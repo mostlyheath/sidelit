@@ -8,7 +8,9 @@ Sidelit is a desktop app for reading and editing the documents a terminal agent 
 
 [Download Sidelit for macOS](https://github.com/mostlyheath/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications.
 
-That is enough to read and edit documents. Each further step is optional:
+**New here? [Getting started](docs/getting-started.md)** takes you from the download to an agent handing you a report, in four short parts.
+
+The app alone is enough to read and edit documents. Each further step is optional:
 
 | To | Do this |
 | --- | --- |
@@ -20,6 +22,7 @@ That is enough to read and edit documents. Each further step is optional:
 
 ## Read more
 
+- [Getting started](docs/getting-started.md)
 - [Install, and how it works](docs/install-and-how-it-works.md)
 - [User guide](docs/user-guide.md) · [Install details](docs/install.md)
 - [Menus and keys](docs/shortcuts.md) · [Limits](docs/limits.md) · [Safety](docs/safety.md)
