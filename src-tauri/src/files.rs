@@ -382,7 +382,8 @@ fn check(result: libc::c_int) -> io::Result<()> {
 }
 
 // Renames within one folder only when the new name is free, as tempfile's `persist_noclobber`
-// does: atomically where the system and volume can, otherwise by a hard link and an unlink.
+// does: atomically where the system and volume can, otherwise by a hard link and an unlink
+// (also where a macOS volume refuses `RENAME_EXCL`, which tempfile did not try).
 fn rename_new(dir: &fs::File, from: &CStr, to: &CStr) -> io::Result<()> {
     let fd = dir.as_raw_fd();
     #[cfg(target_os = "linux")]
@@ -402,7 +403,12 @@ fn rename_new(dir: &fs::File, from: &CStr, to: &CStr) -> io::Result<()> {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let renamed: io::Result<()> = Err(io::Error::from_raw_os_error(libc::ENOSYS));
     match renamed {
-        Err(e) if matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EINVAL)) => {
+        Err(e)
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::ENOSYS | libc::EINVAL | libc::ENOTSUP)
+            ) =>
+        {
             check(unsafe { libc::linkat(fd, from.as_ptr(), fd, to.as_ptr(), 0) })?;
             unsafe { libc::unlinkat(fd, from.as_ptr(), 0) };
             Ok(())
