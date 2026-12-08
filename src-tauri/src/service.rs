@@ -229,9 +229,8 @@ pub async fn choose(app: AppHandle, folder: bool) -> Result<()> {
     let selected = if folder {
         dialog.blocking_pick_folder()
     } else {
-        dialog
-            .add_filter("Documents", &["md", "markdown", "mdx", "html", "htm"])
-            .blocking_pick_file()
+        // Any file: what is not Markdown, HTML, or MDX opens read only, and one that is not UTF-8 is refused.
+        dialog.blocking_pick_file()
     };
     if let Some(path) = selected {
         let path = path.into_path().map_err(|e| e.to_string())?;
@@ -242,7 +241,7 @@ pub async fn choose(app: AppHandle, folder: bool) -> Result<()> {
     Ok(())
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Opened {
     path: PathBuf,
@@ -256,16 +255,20 @@ pub async fn open_document(
     state: State<'_, Service>,
     path: PathBuf,
 ) -> Result<Opened> {
-    let path = state.allowed(&path)?;
-    if !files::supported_document(&path) {
-        return Err("Not a supported Sidelit document".into());
-    }
-    let snapshot = files::snapshot(&path)?;
-    state.0.lock().unwrap().open.insert(path.clone());
+    let opened = open_granted(&state, &path)?;
     sync_watches(&app, &state);
+    Ok(opened)
+}
+
+/// Any granted UTF-8 file opens. One that is not Markdown, HTML, or MDX is read only (`save_document`).
+fn open_granted(state: &Service, path: &Path) -> Result<Opened> {
+    let path = state.allowed(path)?;
+    let snapshot = files::snapshot(&path)?;
     let parent = path.parent().ok_or("Missing parent")?.to_path_buf();
+    let mut inner = state.0.lock().unwrap();
+    inner.open.insert(path.clone());
     // A selected document grants browsing its parent, but not arbitrary ancestors.
-    state.0.lock().unwrap().roots.insert(parent.clone());
+    inner.roots.insert(parent.clone());
     Ok(Opened {
         path,
         snapshot,
@@ -284,9 +287,16 @@ pub async fn save_document(
     expected: String,
     text: String,
 ) -> Result<SaveResult> {
-    let path = state.document(&path)?;
+    save_granted(&state, &path, &expected, &text)
+}
+fn save_granted(state: &Service, path: &Path, expected: &str, text: &str) -> Result<SaveResult> {
+    let path = state.document(path)?;
+    // Code and other text files open read only; nothing writes them.
+    if !files::supported_document(&path) {
+        return Err("This file is read only in Sidelit".into());
+    }
     let _saving = state.1.lock().unwrap();
-    files::save(&path, &expected, &text)
+    files::save(&path, expected, text)
 }
 #[tauri::command]
 pub fn close_document(app: AppHandle, state: State<Service>, path: PathBuf) -> Result<()> {
@@ -1084,6 +1094,56 @@ mod tests {
             std::os::unix::fs::symlink(b.path(), a.path().join("escape")).unwrap();
             assert!(service.allowed(&a.path().join("escape/no.md")).is_err());
         }
+    }
+
+    #[test]
+    fn text_files_open_read_only_when_granted_utf8_and_small_enough() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let root = files::canonical(a.path()).unwrap();
+        let outside = files::canonical(b.path()).unwrap();
+        fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+        fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+        fs::write(root.join("image.png"), [0x89, b'P', b'N', b'G', 0xff, 0xfe]).unwrap();
+        fs::File::create(root.join("huge.log"))
+            .unwrap()
+            .set_len(files::MAX_BYTES + 1)
+            .unwrap();
+        fs::write(outside.join("secret.rs"), "fn secret() {}\n").unwrap();
+        let service = Service::default();
+        service.0.lock().unwrap().roots.insert(root.clone());
+
+        let opened = open_granted(&service, &root.join("main.rs")).unwrap();
+        assert_eq!(opened.snapshot.text, "fn main() {}\n");
+        assert!(service.document(&root.join("main.rs")).is_ok());
+        let refused = open_granted(&service, &root.join("image.png")).unwrap_err();
+        assert!(refused.contains("UTF-8"), "{refused}");
+        let refused = open_granted(&service, &root.join("huge.log")).unwrap_err();
+        assert!(refused.contains("larger than 16 MiB"), "{refused}");
+        assert!(open_granted(&service, &root).is_err());
+        assert!(open_granted(&service, &outside.join("secret.rs")).is_err());
+
+        // Open, granted, and its hash known: still never written.
+        let expected = opened.snapshot.hash.clone();
+        let refused =
+            save_granted(&service, &root.join("main.rs"), &expected, "changed").unwrap_err();
+        assert!(refused.contains("read only"), "{refused}");
+        assert_eq!(
+            fs::read_to_string(root.join("main.rs")).unwrap(),
+            "fn main() {}\n"
+        );
+        let notes = open_granted(&service, &root.join("notes.md")).unwrap();
+        assert!(save_granted(
+            &service,
+            &root.join("notes.md"),
+            &notes.snapshot.hash,
+            "# Saved\n"
+        )
+        .is_ok());
+        assert_eq!(
+            fs::read_to_string(root.join("notes.md")).unwrap(),
+            "# Saved\n"
+        );
     }
 
     #[test]

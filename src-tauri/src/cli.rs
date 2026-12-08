@@ -1,4 +1,4 @@
-use crate::files::{canonical, supported_document, Result};
+use crate::files::{canonical, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -83,19 +83,18 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Option<Request>> {
         return Err("--then adds --find stops to a walkthrough".into());
     }
     if path.is_none() && !stops.is_empty() {
-        return Err("--find requires a supported document file".into());
+        return Err("--find requires a file".into());
     }
+    // Any file: Markdown, HTML, and MDX as documents, and anything else as text, read only. Whether it
+    // is UTF-8 is checked when it is read. The Sidelit host's command takes Markdown only, and says so.
     path.map(|p| {
         let path = canonical(&p)?;
         let directory = path.is_dir();
-        if !directory && !supported_document(&path) {
-            return Err("Choose a .md, .markdown, .mdx, .html, or .htm file".into());
-        }
         if directory && source {
-            return Err("--source requires a supported document file".into());
+            return Err("--source requires a file".into());
         }
         if directory && !stops.is_empty() {
-            return Err("--find requires a supported document file".into());
+            return Err("--find requires a file".into());
         }
         Ok(Request {
             path,
@@ -196,8 +195,15 @@ mod tests {
         .is_err());
         assert!(parse(&["--find".into(), "x".into(), ".".into()], dir.path()).is_err());
 
-        for extension in ["html", "mdx"] {
-            let path = dir.path().join(format!("page.{extension}"));
+        // Any file is a request; the app opens what is not Markdown, HTML, or MDX read only.
+        for name in [
+            "page.html",
+            "page.mdx",
+            "main.rs",
+            "config.yaml",
+            "Makefile",
+        ] {
+            let path = dir.path().join(name);
             std::fs::write(&path, "<h1>Preview</h1>").unwrap();
             assert!(parse(
                 &[path
@@ -210,5 +216,19 @@ mod tests {
             )
             .is_ok());
         }
+        let found = parse(
+            &[
+                "--find".into(),
+                "fn main".into(),
+                "--".into(),
+                "main.rs".into(),
+            ],
+            dir.path(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(found.path, canonical(&dir.path().join("main.rs")).unwrap());
+        assert_eq!(found.stops[0].find, "fn main");
+        assert!(parse(&["absent.rs".into()], dir.path()).is_err());
     }
 }
