@@ -186,10 +186,18 @@ jobs:
         if: always()
         run: security lock-keychain "$HOME/Library/Keychains/build.keychain-db" || true
 
+  # The Sidelit host for Linux and its install script, built on GitHub's runners beside the Mac
+  # build. The same workflow runs in CI on every pull request. It has no secrets.
+  host:
+    if: github.repository == 'mostlyheath/sidelit' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/host-build.yml
+    permissions:
+      contents: read
+
   publish:
     # Publishing needs only the files and the GitHub CLI, which the release Mac does not have. Here the
     # job that holds the signing keys never gets a token that can write to the repository.
-    needs: release
+    needs: [release, host]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -205,6 +213,33 @@ jobs:
 
       - name: Check the files arrived whole
         run: |
+          cd "$RUNNER_TEMP/release-assets"
+          sha256sum --check --strict SHA256SUMS.txt
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: host-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/host-assets
+
+      - name: Add the Sidelit host to the release
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          cd "$RUNNER_TEMP/host-assets"
+          cat host-x86_64.sha256 host-arm64.sha256 > host-sums
+          sha256sum --check --strict host-sums
+          version=${RELEASE_TAG#v}
+          expected="install-host.sh sidelit-host-$version-linux-arm64.tar.gz sidelit-host-$version-linux-x86_64.tar.gz"
+          listed=$(awk '{print $2}' host-sums | sort | tr '\n' ' ')
+          arrived=$(ls | grep -v -e '^host-' | sort | tr '\n' ' ')
+          test "$listed" = "$expected " || { echo "::error::The host build listed $listed"; exit 1; }
+          test "$arrived" = "$expected " || { echo "::error::The host build sent $arrived"; exit 1; }
+          for name in $expected; do
+            test ! -e "$RUNNER_TEMP/release-assets/$name"
+            cp "$name" "$RUNNER_TEMP/release-assets/"
+          done
+          cat host-sums >> "$RUNNER_TEMP/release-assets/SHA256SUMS.txt"
           cd "$RUNNER_TEMP/release-assets"
           sha256sum --check --strict SHA256SUMS.txt
 
@@ -390,6 +425,8 @@ jobs:
           **Upgrading from 0.1.0:** install this DMG once. Save your work and quit Sidelit before replacing the app. From 0.1.1 onward, Sidelit checks for updates on startup and daily; use **Install & Restart** or **Sidelit → Check for Updates…**. Unsaved drafts use the normal Save/Discard/Cancel prompts. Failed updates keep drafts in memory. Your Markdown files and recovery data stay separate from the app.
 
           `SHA256SUMS.txt` contains the asset checksums. The `.app.tar.gz`, `.sig`, and `latest.json` files are for the updater. The “Source code” archives are not installers.
+
+          `install-host.sh` and the `sidelit-host-*-linux-*.tar.gz` archives are the Sidelit host, for reading documents on a Linux machine from Sidelit on your Mac: see [Reading documents on another machine](https://github.com/heath0xFF/sidelit/blob/main/docs/user-guide.md#read-documents-on-another-machine). They are checked against `SHA256SUMS.txt` from the same release, and are not signed.
           NOTES
           gh release create "$RELEASE_TAG" "$RUNNER_TEMP/release-assets/"* \
             --target "$GITHUB_SHA" --title "Sidelit $RELEASE_TAG" \
