@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Runs scripts/install-host.sh under dash and bash against stand-in releases served from a
+temporary folder, each in an empty home folder with a PATH made for the case.
+
+    python3 scripts/test-install-host.py [--binary PATH/TO/sidelit-host]
+
+Without --binary the releases hold a small stand-in program. With it, one more case installs that
+real binary and checks that its setup installed the skill.
+"""
+import argparse
+import hashlib
+import http.server
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPT = REPO / "scripts" / "install-host.sh"
+# dash is sh on Debian and Ubuntu; busybox sh, where present, stands in for Alpine's.
+SHELLS = {name: [shutil.which(cmd[0]), *cmd[1:]] for name, cmd in
+          {"dash": ["dash"], "bash": ["bash"], "busybox sh": ["busybox", "sh"]}.items() if shutil.which(cmd[0])}
+TOOLS = ["sh", "dash", "bash", "uname", "curl", "wget", "sha256sum", "tar", "gzip", "mktemp", "ln",
+         "mv", "cmp", "readlink", "cut", "mkdir", "rm", "chmod", "cat", "touch", "printf"]
+ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}[os.uname().machine]
+
+FAKE = """#!/bin/sh
+case "$1" in
+--version) echo "Sidelit {version} host" ;;
+setup) echo "stand-in setup {version}"; : > "$HOME/.setup-{version}" ;;
+*) exit 2 ;;
+esac
+"""
+
+failures = []
+
+
+def check(condition, what):
+    if not condition:
+        failures.append(what)
+        print(f"  FAIL {what}")
+
+
+class Server:
+    def __init__(self, root):
+        self.requests = []
+        log = self.requests
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k):
+                super().__init__(*a, directory=str(root), **k)
+
+            def log_message(self, *a):
+                log.append(self.path)
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+
+def archive_bytes(binary: bytes) -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        info = tarfile.TarInfo("sidelit-host")
+        info.size = len(binary)
+        info.mode = 0o755
+        tar.addfile(info, io.BytesIO(binary))
+    return out.getvalue()
+
+
+def release(root: Path, version: str, binary: bytes | None = None, latest=False, bad_sum=False):
+    name = f"sidelit-host-{version}-linux-{ARCH}.tar.gz"
+    data = archive_bytes(binary if binary is not None else FAKE.format(version=version).encode())
+    digest = hashlib.sha256(data).hexdigest()
+    if bad_sum:
+        digest = "0" * 64
+    other = "x86_64" if ARCH == "arm64" else "arm64"
+    sums = (f"{'1' * 64}  Sidelit_{version}_aarch64.dmg\n{digest}  {name}\n"
+            f"{'2' * 64}  sidelit-host-{version}-linux-{other}.tar.gz\n")
+    dirs = [root / "download" / f"v{version}"] + ([root / "latest" / "download"] if latest else [])
+    for d in dirs:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_bytes(data)
+        (d / "SHA256SUMS.txt").write_text(sums)
+
+
+def toolbox(place: Path, leave_out=(), uname=None) -> str:
+    tools = place / "tools"
+    tools.mkdir()
+    for tool in TOOLS:
+        found = shutil.which(tool)
+        if found and tool not in leave_out and not (uname and tool == "uname"):
+            (tools / tool).symlink_to(found)
+    if uname:
+        (tools / "uname").write_text(f"#!/bin/sh\ncase \"$1\" in -s) echo {uname[0]} ;; -m) echo {uname[1]} ;; esac\n")
+        (tools / "uname").chmod(0o755)
+    return str(tools)
+
+
+def run(shell, home, server, path, args=(), script=None):
+    env = {"HOME": str(home), "PATH": path, "SIDELIT_HOST_BASE_URL": server.url + "/"}
+    text = script if script is not None else SCRIPT.read_text()
+    return subprocess.run([*SHELLS[shell], "-s", "--", *args], input=text, env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+def files(home: Path):
+    return sorted(str(p.relative_to(home)) for p in home.rglob("*"))
+
+
+def case(title):
+    print(f"- {title}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path)
+    options = parser.parse_args()
+    if "dash" not in SHELLS or "bash" not in SHELLS:
+        sys.exit("dash and bash are both needed")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        root = tmp / "releases"
+        release(root, "0.12.0", latest=True)
+        server = Server(root)
+        for shell in SHELLS:
+            print(f"{shell}:")
+            place = tmp / shell.replace(" ", "-")
+            place.mkdir()
+            home = place / "home"
+            home.mkdir()
+            path = toolbox(place)
+            bin_ = home / ".local/bin"
+            versions = home / ".local/share/sidelit/host"
+
+            case("a good install")
+            result = run(shell, home, server, path)
+            check(result.returncode == 0, f"{shell} install exit {result.returncode}: {result.stderr}")
+            for name in ("sidelit", "sidelit-host"):
+                check(os.readlink(bin_ / name) == str(versions / "0.12.0/sidelit-host"), f"{shell} {name} link")
+            check((home / ".setup-0.12.0").exists(), f"{shell} setup ran")
+            check("Checked the SHA-256" in result.stdout, f"{shell} says it checked")
+            check(f"{bin_} is not on your PATH" in result.stdout, f"{shell} PATH advice")
+            check(not list(versions.glob(".install.*")), f"{shell} cleaned up")
+            check(subprocess.run([bin_ / "sidelit", "--version"], capture_output=True, text=True).stdout
+                  == "Sidelit 0.12.0 host\n", f"{shell} runs through the link")
+            on_path = run(shell, home, server, f"{bin_}:{path}")
+            check(on_path.returncode == 0 and "not on your PATH" not in on_path.stdout, f"{shell} on PATH")
+            check("already points to version 0.12.0" in on_path.stdout, f"{shell} second run of same version")
+            print("  " + result.stdout.strip().replace("\n", "\n  "))
+
+            case("a second version switches the links and keeps the first")
+            release(root, "0.13.0", latest=True)
+            result = run(shell, home, server, path)
+            check(result.returncode == 0, f"{shell} update exit {result.returncode}: {result.stderr}")
+            for name in ("sidelit", "sidelit-host"):
+                check(os.readlink(bin_ / name) == str(versions / "0.13.0/sidelit-host"), f"{shell} {name} switched")
+            check((versions / "0.12.0/sidelit-host").exists(), f"{shell} old version kept")
+            check("keeps running its old version until it is restarted" in result.stdout, f"{shell} restart note")
+
+            case("a version given as an argument")
+            result = run(shell, home, server, path, ["v0.12.0"])
+            check(result.returncode == 0, f"{shell} pinned exit {result.returncode}: {result.stderr}")
+            check(os.readlink(bin_ / "sidelit") == str(versions / "0.12.0/sidelit-host"), f"{shell} pinned link")
+            result = run(shell, home, server, path, ["0.12.0; rm -rf ~"])
+            check(result.returncode == 1 and "looks like" in result.stderr, f"{shell} odd version refused")
+            result = run(shell, home, server, path, ["9.9.9"])
+            check(result.returncode == 1 and "could not download" in result.stderr, f"{shell} missing version")
+            # Put the latest back for the cases below.
+            release(root, "0.12.0", latest=True)
+
+            case("a bad checksum installs nothing")
+            fresh = place / "fresh"
+            fresh.mkdir()
+            release(root, "0.14.0", bad_sum=True)
+            result = run(shell, fresh, server, path, ["0.14.0"])
+            check(result.returncode == 1 and "Nothing was installed" in result.stderr, f"{shell} bad sum: {result.stderr}")
+            check(files(fresh) == [".local", ".local/share", ".local/share/sidelit", ".local/share/sidelit/host"],
+                  f"{shell} bad sum left {files(fresh)}")
+            print("  " + result.stderr.strip())
+
+            # busybox sh runs its own uname and wget before anything on PATH, so a stand-in cannot
+            # replace them there.
+            standalone = shell.startswith("busybox")
+            case("an unsupported system changes nothing")
+            for system in () if standalone else (("Darwin", "arm64"), ("Linux", "armv7l"), ("FreeBSD", "amd64")):
+                other = place / f"other-{system[0]}-{system[1]}"
+                other.mkdir()
+                (other / "home").mkdir()
+                count = len(server.requests)
+                result = run(shell, other / "home", server, toolbox(other, uname=system))
+                check(result.returncode == 1 and "Linux on x86_64 and arm64 only" in result.stderr, f"{shell} {system}")
+                check(files(other / "home") == [] and len(server.requests) == count, f"{shell} {system} touched something")
+            print("  skipped under busybox sh" if standalone else "  " + result.stderr.strip())
+
+            case("an existing sidelit that is not ours stops it")
+            for kind in ("file", "link"):
+                foreign = place / f"foreign-{kind}"
+                (foreign / ".local/bin").mkdir(parents=True)
+                mine = foreign / ".local/bin/sidelit"
+                if kind == "file":
+                    mine.write_text("#!/bin/sh\necho mine\n")
+                else:
+                    mine.symlink_to("/Applications/Sidelit.app/Contents/MacOS/sidelit")
+                count = len(server.requests)
+                result = run(shell, foreign, server, path)
+                check(result.returncode == 1 and "Nothing was changed" in result.stderr, f"{shell} foreign {kind}")
+                check(files(foreign) == [".local", ".local/bin", ".local/bin/sidelit"], f"{shell} foreign {kind} left {files(foreign)}")
+                check(len(server.requests) == count, f"{shell} foreign {kind} downloaded")
+                check(mine.is_symlink() == (kind == "link"), f"{shell} foreign {kind} kept")
+                print("  " + result.stderr.strip())
+
+            case("wget when there is no curl")
+            plain = place / "wget"
+            plain.mkdir()
+            (plain / "home").mkdir()
+            result = run(shell, plain / "home", server, toolbox(plain, leave_out=("curl",)))
+            check(result.returncode == 0, f"{shell} wget exit {result.returncode}: {result.stderr}")
+            check(os.readlink(plain / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"), f"{shell} wget link")
+            if not standalone:
+                neither = place / "neither"
+                neither.mkdir()
+                (neither / "home").mkdir()
+                result = run(shell, neither / "home", server, toolbox(neither, leave_out=("curl", "wget")))
+                check(result.returncode == 1 and "neither curl nor wget" in result.stderr, f"{shell} no downloader")
+
+            case("a script cut short runs nothing")
+            text = SCRIPT.read_text()
+            cuts = sorted({i + 1 for i, c in enumerate(text) if c == "\n"} | set(range(0, len(text), 97)))
+            cut_home = place / "cut"
+            cut_home.mkdir()
+            count = len(server.requests)
+            for cut in cuts[:-1]:
+                if text[:cut].rstrip().endswith('sidelit_install_host "$@"'):
+                    continue
+                run(shell, cut_home, server, path, script=text[:cut])
+                if files(cut_home) or len(server.requests) != count:
+                    check(False, f"{shell} cut at {cut} ran: {files(cut_home)}")
+                    break
+            else:
+                print(f"  {len(cuts) - 1} cuts, nothing ran")
+
+        if options.binary:
+            print("real binary:")
+            version = subprocess.run([options.binary, "--version"], capture_output=True, text=True).stdout.split()[1]
+            real_root = tmp / "real-releases"
+            release(real_root, version, binary=options.binary.read_bytes(), latest=True)
+            real_server = Server(real_root)
+            home = tmp / "real-home"
+            home.mkdir()
+            (tmp / "real").mkdir()
+            result = run("dash", home, real_server, toolbox(tmp / "real"))
+            check(result.returncode == 0, f"real install exit {result.returncode}: {result.stderr}")
+            skill = home / ".agents/skills/sidelit/SKILL.md"
+            check(skill.exists() and skill.read_text() == (REPO / "skills/sidelit/SKILL.md").read_text(),
+                  "real setup installed the skill")
+            for name in ("sidelit", "sidelit-host"):
+                out = subprocess.run([home / ".local/bin" / name, "--version"], capture_output=True, text=True).stdout
+                check(out == f"Sidelit {version} host\n", f"real {name} --version: {out!r}")
+            print("  " + result.stdout.strip().replace("\n", "\n  "))
+
+    if failures:
+        print(f"{len(failures)} failed")
+        sys.exit(1)
+    print("All install-host.sh cases passed.")
+
+
+if __name__ == "__main__":
+    main()
