@@ -1,6 +1,7 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { escapedSyntax } from "./github-syntax";
 
 export const parser = unified().use(remarkParse).use(remarkGfm);
 type Tree = ReturnType<typeof parser.parse>;
@@ -108,7 +109,10 @@ export function sourceReason(text: string): string | undefined {
       visit(child as Parameters<typeof visit>[0]),
     );
   };
-  visit(parseMarkdown(parts.body));
+  const tree = parseMarkdown(parts.body);
+  visit(tree);
+  // Crepe's writer is told to keep alert markers and unmatched references bare (github-syntax.ts); a source that escaped one says otherwise.
+  if (!reason && parts.body.includes("]")) reason = escapedSyntax(tree as Parameters<typeof escapedSyntax>[0], parts.body);
   return reason;
 }
 export function lineEndings(text: string, original: string) {

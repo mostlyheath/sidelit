@@ -24,6 +24,7 @@ import { editAddsUnsafeLink } from "./links";
 import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
+import { keepGithubSyntax } from "./github-draw";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -273,6 +274,7 @@ export default function Rich({
       },
     });
     crepe.setReadonly(!editable || inspect);
+    crepe.editor.use(keepGithubSyntax);
     crepe.editor.use(
       $prose(
         (ctx) => (blocks = blockWriter(() => ctx.get(serializerCtx)),
