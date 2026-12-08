@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentSetup, AgentTarget, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
+import type { AgentSetup, AgentTarget, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -67,6 +67,11 @@ export interface MockConfig {
   /** The person confirms the native dialog a link to a local file shows: `open_link` queues the file on the fake disk,
    * with its anchor, as service.rs does. Left out: the call is only recorded. */
   confirmLinks?: boolean;
+  /** Where recovery stands when the profile starts, as recovery.rs reads it: `default` a copy that never chose (on),
+   * `on` turned on, `off` turned off (the default here, so other specs write no checkpoints). What the app then
+   * stores lives in sessionStorage, so it outlasts `page.reload()`, which stands for the app being killed and
+   * started again; the native question `restore_session` asks is answered OK. */
+  recovery?: "default" | "on" | "off";
 }
 
 /** An entry on a host's list of documents waiting, with the stops only `take` returns. */
@@ -201,6 +206,27 @@ export function installMock(cfg: MockConfig) {
     })),
   });
 
+  // Recovery as recovery.rs keeps it: a folder, and a file in it.
+  type Recovery = { folder: boolean; record: { enabled: boolean; savedAt: number; session: Session | null } | null };
+  const RECOVERY_KEY = "__mockRecovery";
+  const readRecovery = (): Recovery => {
+    const saved = sessionStorage.getItem(RECOVERY_KEY);
+    if (saved) return JSON.parse(saved);
+    const start = cfg.recovery ?? "off";
+    return start === "default" ? { folder: false, record: null } : { folder: true, record: start === "on" ? { enabled: true, savedAt: 0, session: null } : null };
+  };
+  const writeRecovery = (value: Recovery) => sessionStorage.setItem(RECOVERY_KEY, JSON.stringify(value));
+  const recoveryStatus = (): RecoveryStatus => {
+    const { folder, record } = readRecovery();
+    const docs = record?.session?.documents ?? [];
+    return {
+      enabled: record ? record.enabled : !folder,
+      available: !!record?.session && (docs.length > 0 || !!record.session.workspace || !!record.session.unsent),
+      savedAt: Math.floor((record?.savedAt ?? 0) / 1000), count: docs.length, dirty: docs.filter((d) => d.text !== d.disk.text).length,
+      byDefault: !record && !folder, unsent: record?.session?.unsent?.kind ?? null,
+    };
+  };
+
   const handlers: Record<string, (args: any) => unknown> = {
     command_line_status: () => commandLine,
     install_command_line: ({ replacing }: { replacing: string | null }) => {
@@ -227,11 +253,20 @@ export function installMock(cfg: MockConfig) {
     use_default_agent_folder: () => { agentFolder = { path: "~/.pi/agent", from: "default", missing: null }; return agentSetup(); },
     ready: () => { const out = pending; pending = []; return out; },
     check_update: () => null,
-    recovery_status: () => ({ enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 }),
-    recovery_stored: () => false,
-    set_recovery: ({ enabled }: { enabled: boolean }) => ({ enabled, available: false, savedAt: 0, count: 0, dirty: 0 }),
-    save_session: () => null,
-    restore_session: () => null,
+    recovery_status: () => recoveryStatus(),
+    recovery_stored: () => !!readRecovery().record,
+    // As recovery.rs: off deletes the file and keeps the folder, which says the person chose.
+    set_recovery: ({ enabled }: { enabled: boolean }) => {
+      const now = readRecovery();
+      writeRecovery({ folder: true, record: enabled ? { enabled: true, savedAt: Date.now(), session: now.record?.session ?? null } : null });
+      return { ...recoveryStatus(), byDefault: false };
+    },
+    save_session: ({ session }: { session: Session }) => {
+      if (!recoveryStatus().enabled) throw "Recovery is turned off";
+      writeRecovery({ folder: true, record: { enabled: true, savedAt: Date.now(), session } });
+      return null;
+    },
+    restore_session: () => readRecovery().record?.session ?? null,
     set_menu_state: () => null,
     set_frame_color: () => null,
     log_error: () => null,

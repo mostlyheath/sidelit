@@ -3,6 +3,9 @@ import type { RecoveryStatus } from "./api";
 import Dialog from "./Dialog";
 import { ErrorText } from "./MessageView";
 
+// What the saved session holds besides its tabs. It comes back as a draft in the composer; nothing is sent.
+const UNSENT: Record<string, string> = { request: ", and a request you had not sent", note: ", and an edit to a saved note you had not saved" };
+
 export default function SessionDialog({ status, stored, startup, restore, change, close, quit }: {
   status: RecoveryStatus;
   // A recovery file is on disk, even one that cannot be read, so it can still be deleted.
@@ -23,12 +26,12 @@ export default function SessionDialog({ status, stored, startup, restore, change
   };
   return <Dialog title={startup ? "Restore your last session?" : "Session & Recovery"}
     onClose={() => { if (!busy) { if (startup) void run(quit); else close(); } }} className="session-dialog">
-    {startup && <p>{status.count} open {status.count === 1 ? "tab" : "tabs"}, including {status.dirty} unsaved {status.dirty === 1 ? "draft" : "drafts"}. Saved {new Date(status.savedAt * 1000).toLocaleString()}.</p>}
+    {startup && <p>{status.count} open {status.count === 1 ? "tab" : "tabs"}, including {status.dirty} unsaved {status.dirty === 1 ? "draft" : "drafts"}{UNSENT[status.unsent ?? ""] ?? ""}. Saved {new Date(status.savedAt * 1000).toLocaleString()}.</p>}
     <p>{status.enabled
-      ? "Recovery is on: Sidelit keeps your open tabs and unsaved drafts on this computer, so they can come back after a crash."
-      : "Recovery is off. Turn it on and Sidelit keeps your open tabs and unsaved drafts on this computer, so they can come back after a crash."}</p>
+      ? "Recovery is on: Sidelit keeps your open tabs, unsaved drafts, and unsent request on this computer, so they can come back after a crash."
+      : "Recovery is off. Turn it on and Sidelit keeps your open tabs, unsaved drafts, and unsent request on this computer, so they can come back after a crash."}</p>
     <details className="session-details"><summary>Details</summary>
-      <p>Original files still need an explicit Save. Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
+      <p>Original files still need an explicit Save, and a restored request is not sent until you choose to send it. Only the latest session is kept, for 7 days after its last checkpoint. Limits: 100 tabs and 64 MiB. Recovery files use private OS permissions but are not encrypted. Edits after the last successful checkpoint can be lost in a crash. Checkpoints start every 500 ms; disk writes can delay them.</p>
     </details>
     {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="finish that" /></div>}
     {(() => {

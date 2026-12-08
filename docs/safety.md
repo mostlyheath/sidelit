@@ -25,12 +25,12 @@ Optimistic checks are **not a filesystem lock**. An arbitrary writer can still r
 
 ## Session and crash recovery
 
-Recovery is **off by default**. Turn it on in **File → Session & Recovery…**, which says in one sentence what recovery does and keeps the limits under **Details**. **Delete saved recovery data** appears whenever a recovery file is on disk, even one Sidelit cannot read. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines. Originals still require an explicit Save.
+Recovery is **on unless you turn it off** in **File → Session & Recovery…**, which says in one sentence what recovery does and keeps the limits under **Details**. The first time it is on without your having chosen, the footer says so once, with a button for that dialog. Turning it off deletes the saved session and is remembered; a copy that had turned it off before stays off. **Delete saved recovery data** appears whenever a recovery file is on disk, even one Sidelit cannot read. It keeps the latest tabs, active file, workspace, modes, drafts, and their disk baselines, and a request you had not sent or an edit to a saved note you had not saved. Originals still require an explicit Save. Documents on another machine and code or other text files are never kept.
 
 - Checkpoints start every 500 ms. Slow writes keep only the newest waiting checkpoint. Close and Quit also flush the final state. Edits after the last successful checkpoint can be lost in a crash; write failures show an error.
-- At the next launch, choose Restore session and approve folder access in the native dialog. Current disk contents are checked again. Changed or missing files do not replace recovered drafts.
+- At the next launch, choose Restore session and approve folder access in the native dialog. Current disk contents are checked again. Changed or missing files do not replace recovered drafts. A request comes back in the composer as a draft: nothing is sent, and **Send to Pi** waits until you tick **Send the captured version**. A note edit comes back the same way and is not saved until you save it.
 - Only the latest checkpoint is kept. It expires after seven days without an update; expired data is removed when the app next checks recovery. Limits are 100 tabs, 64 MiB of session data, and 16 MiB per document.
-- On macOS, data is under `~/Library/Application Support/app.sidelit.desktop/recovery/`. Files use private OS permissions but are **not encrypted**. Turn recovery off to delete saved data. An explicitly discarded draft is not included in the final checkpoint.
+- On macOS, data is under `~/Library/Application Support/app.sidelit.desktop/recovery/`. Files use private OS permissions but are **not encrypted**. Turn recovery off to delete saved data. An explicitly discarded draft is not included in the final checkpoint, nor is a request you discarded or saved to Notes when quitting.
 - Recovery is not version history or a backup. It does not retain undo stacks or comparison snapshots. Without recovery, unsaved drafts exist only in memory.
 
 ## When Sidelit fails

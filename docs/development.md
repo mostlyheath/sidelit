@@ -275,7 +275,7 @@ Timing on a shared machine is noisy. Check the load (`uptime`) and run again whe
 6. Quit, then open a file with Finder's Open With. Run repeated CLI requests from another directory, including a path with spaces. There should still be one application instance and one tab per file.
 7. Use New File and Save As. Cancel each dialog; try an existing name and an unwritable folder. No original or draft may be lost. Delete an original file and its parent directory, then recover its draft with Save Copy.
 8. Use Quick Open with a nested path and the keyboard. Edit a conflict, take one disk change with its arrow, then change disk again before Save Merged. The new disk version must block that save.
-9. Turn recovery on in a test workspace. Make an unsaved edit, wait for a checkpoint, and force-quit the test app. Change its file externally. Relaunch, cancel native restore approval, then approve it. Confirm the draft survives beside the new disk conflict. Turn recovery off and confirm the saved recovery file is removed.
+9. In a new test profile, confirm recovery is on and the footer says so once. Make an unsaved edit and a half-written request, wait for a checkpoint, and force-quit the test app. Change its file externally. Relaunch, cancel native restore approval, then approve it. Confirm the draft survives beside the new disk conflict and the request is back in the composer, unsent. Turn recovery off and confirm the saved recovery file is removed and recovery is still off after a relaunch.
 
 ## Stillwater theme values
 

@@ -1,0 +1,107 @@
+// Recovery on by default (SID-30). `page.reload()` stands for the app being killed and started again: the mock keeps
+// what recovery.rs would have on disk, and nothing in the page survives.
+import { BASE, PLAN, dragSelect, editor, expect, modeButton, test, typeAtEnd } from "./fixtures";
+import type { Page } from "@playwright/test";
+
+const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
+const footer = (page: Page) => page.getByRole("region", { name: "Status" });
+const NOTICE = "Recovery is on, so unsaved work comes back after a crash.";
+const FIRST = "The first paragraph says what this plan is for and who reads it.";
+const offer = (page: Page) => page.getByRole("dialog", { name: "Restore your last session?" });
+// The startup dialog sits in the window, which stays inert until startup finishes; Chromium keeps a modal dialog
+// under an inert ancestor inert, so the click is dispatched to the button, as scripts/desktop-smoke.py clicks.
+async function restoreSession(page: Page) {
+  await offer(page).getByRole("button", { name: "Restore session" }).dispatchEvent("click");
+  await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+}
+
+test.describe("a copy that never chose", () => {
+  test.use({ config: { ...BASE, recovery: "default" } });
+
+  test("has recovery on and says so once in the footer", async ({ page, mock }) => {
+    await expect(footer(page)).toContainText(NOTICE);
+    expect((await mock.calls("recovery_status"))[0].result).toMatchObject({ enabled: true, byDefault: true });
+    await footer(page).getByRole("button", { name: "Dismiss the recovery notice" }).click();
+    await expect(page.getByText(NOTICE)).toHaveCount(0);
+    // Once the first checkpoint is written Rust can no longer tell, so the window remembers that it was said.
+    await mock.waitForCall("save_session");
+    await page.reload();
+    await restoreSession(page);
+    await expect(editor(page)).toBeVisible();
+    expect((await mock.calls("recovery_status"))[0].result).toMatchObject({ enabled: true, byDefault: false });
+    await expect(page.getByText(NOTICE)).toHaveCount(0);
+  });
+
+  test("the notice opens Session & Recovery, which turns it off for good", async ({ page, mock }) => {
+    await footer(page).getByRole("button", { name: "Session & Recovery…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Session & Recovery" });
+    await expect(dialog).toContainText("Recovery is on");
+    await dialog.getByRole("button", { name: "Turn off and delete saved session" }).click();
+    await expect(dialog).toContainText("Recovery is off");
+    expect(await page.evaluate(() => window.__mock.handlers.recovery_stored({}))).toBe(false);
+    await dialog.getByRole("button", { name: "Close" }).click();
+
+    await page.reload();
+    await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+    await expect(editor(page)).toBeVisible();
+    expect((await mock.calls("recovery_status"))[0].result).toMatchObject({ enabled: false, byDefault: false });
+    await expect(page.getByText(NOTICE)).toHaveCount(0);
+    // Typing writes no checkpoint.
+    await modeButton(page, "Edit").click();
+    await typeAtEnd(page, editor(page).getByText(FIRST), " Typed.");
+    await page.waitForTimeout(800);
+    expect(await mock.calls("save_session")).toEqual([]);
+  });
+
+  test("an unsaved draft and a half-written request come back after a kill, and nothing is sent", async ({ page, mock }) => {
+    await modeButton(page, "Edit").click();
+    await typeAtEnd(page, editor(page).getByText(FIRST), " Draft line.");
+    await modeButton(page, "Read").click();
+    await dragSelect(page, editor(page).getByText("The second paragraph explains"), 4, 300);
+    await page.getByRole("group", { name: "Ask about selection" }).getByRole("button", { name: "Change" }).click();
+    await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Make this one sent");
+    // Wait for a checkpoint that holds both, as the 500 ms writer would have written before a crash.
+    await expect.poll(async () => {
+      const calls = await mock.calls("save_session");
+      const last = calls.at(-1)?.args.session as { documents: { text: string }[]; unsent?: { kind: string; message: { instruction: string } } } | undefined;
+      return !!last?.documents[0]?.text.includes("Draft line.") && last.unsent?.message.instruction === "Make this one sent";
+    }).toBe(true);
+
+    await page.reload();
+    await expect(offer(page)).toContainText("1 open tab, including 1 unsaved draft, and a request you had not sent.");
+    await restoreSession(page);
+
+    await expect(editor(page)).toContainText("Draft line.");
+    await expect(composer(page)).toBeVisible();
+    await expect(composer(page).getByRole("textbox", { name: "Request instruction" })).toHaveValue("Make this one sent");
+    await expect(composer(page).getByRole("group", { name: "Request intent" }).getByRole("button", { name: "Change" })).toHaveAttribute("aria-pressed", "true");
+    // The capture is from the run that crashed: it is sent only once the person says so.
+    const send = composer(page).getByRole("button", { name: "Send to Pi" });
+    await expect(send).toBeDisabled();
+    await expect(composer(page).getByRole("checkbox", { name: "Send the captured version" })).not.toBeChecked();
+    expect(await mock.calls("send_feedback")).toEqual([]);
+    expect(await mock.calls("store_review")).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+    expect(await mock.disk(PLAN)).not.toContain("Draft line.");
+    await composer(page).getByRole("checkbox", { name: "Send the captured version" }).check();
+    await expect(send).toBeEnabled();
+  });
+});
+
+test.describe("a copy that turned recovery on and then off", () => {
+  test.use({ config: { ...BASE, recovery: "on" } });
+
+  test("stays off across a restart and never says the notice", async ({ page, mock }) => {
+    await expect(page.getByText(NOTICE)).toHaveCount(0);
+    await mock.emit("menu-action", "session");
+    const dialog = page.getByRole("dialog", { name: "Session & Recovery" });
+    await dialog.getByRole("button", { name: "Turn off and delete saved session" }).click();
+    await expect(dialog).toContainText("Recovery is off");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.reload();
+    await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+    await expect(editor(page)).toBeVisible();
+    expect((await mock.calls("recovery_status"))[0].result).toMatchObject({ enabled: false });
+    await expect(page.getByText(NOTICE)).toHaveCount(0);
+  });
+});

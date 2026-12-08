@@ -268,10 +268,10 @@ On your Mac:
 | The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you chose), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
 | The Pi agent folder you chose | `~/Library/Application Support/Sidelit/integrations/pi-agent-folder`, readable only by you, holding that one path |
 | Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
-| Recovery data, only if you turn it on | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
+| Recovery data, unless you turn it off | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
 | The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
 
-Your documents stay where they are. Sidelit keeps no copy of them unless recovery is on.
+Your documents stay where they are. Sidelit keeps a copy of open documents and their drafts only while recovery is on, which it is unless you turn it off.
 
 On the other machine:
 

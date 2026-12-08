@@ -114,7 +114,7 @@ If Sidelit is not installed, direct the user to `https://github.com/mostlyheath/
 - When both of you need to edit the same document, ask the person to save their draft first, or offer your changes in a separate Markdown file. You have no CLI command to inspect unsaved drafts, merge them, or force a save.
 - The person resolves a conflict with Compare, Save Merged, Save Copy, or an explicitly confirmed Reload. Do not discard their draft or automate those choices.
 - Report which file you changed and opened. Do not treat a successful handoff as approval, a save, or a completed review.
-- Keep normal version control or backups. Optimistic save checks are not an interprocess lock. Recovery is opt-in, bounded, local, and not a backup. Do not read or modify its private checkpoint files.
+- Keep normal version control or backups. Optimistic save checks are not an interprocess lock. Recovery is bounded, local, and not a backup. Do not read or modify its private checkpoint files.
 
 ## Choose the right preview
 

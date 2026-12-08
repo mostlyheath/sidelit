@@ -1,4 +1,7 @@
-use crate::files::{self, Result, Snapshot};
+use crate::{
+    agents::{self, FeedbackMessage},
+    files::{self, Result, Snapshot},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -28,12 +31,24 @@ pub struct Draft {
     pub mode: Mode,
 }
 
+/// A request not yet sent, or an edit to a saved note not yet saved, as the composer held it. Restoring puts it back
+/// in the composer as a draft; nothing is sent or saved by restoring.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unsent {
+    pub kind: String,
+    pub message: FeedbackMessage,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
     pub documents: Vec<Draft>,
     pub workspace: Option<PathBuf>,
     pub active: Option<PathBuf>,
+    // Left out when there is none, so a checkpoint without one is the file an older Sidelit wrote and can read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsent: Option<Unsent>,
 }
 
 impl Session {
@@ -73,7 +88,36 @@ impl Session {
         {
             return Err("Invalid recovery workspace or active tab".into());
         }
+        if let Some(unsent) = &self.unsent {
+            self.check_unsent(unsent)?;
+        }
         Ok(())
+    }
+    fn check_unsent(&self, unsent: &Unsent) -> Result<()> {
+        agents::validate_note(&unsent.message, true)?;
+        let document = &unsent.message.document;
+        // A request about a document goes with that document's tab; one about a page has no path.
+        let path = document.get("path");
+        if !matches!(unsent.kind.as_str(), "request" | "note")
+            || document.get("unsavedChanges").is_some()
+            || path.is_some_and(|p| {
+                p.as_str()
+                    .is_none_or(|p| !self.documents.iter().any(|d| d.path == Path::new(p)))
+            })
+        {
+            return Err("Invalid unsent request in recovery".into());
+        }
+        Ok(())
+    }
+    /// Leaves out an unsent request that fails its checks, so it cannot cost the drafts their checkpoint.
+    pub fn drop_invalid_unsent(&mut self) {
+        if self
+            .unsent
+            .as_ref()
+            .is_some_and(|u| self.check_unsent(u).is_err())
+        {
+            self.unsent = None;
+        }
     }
 }
 
@@ -104,9 +148,13 @@ pub struct Status {
     saved_at: u64,
     count: usize,
     dirty: usize,
+    // On because this copy of Sidelit never chose, not because the person turned it on.
+    by_default: bool,
+    // "request" or "note" when the saved session holds one not yet sent or saved.
+    unsent: Option<String>,
 }
 impl Record {
-    pub fn status(&self) -> Status {
+    pub fn status(&self, by_default: bool) -> Status {
         let docs = self
             .session
             .as_ref()
@@ -114,13 +162,18 @@ impl Record {
             .unwrap_or_default();
         Status {
             enabled: self.enabled,
-            available: self
-                .session
-                .as_ref()
-                .is_some_and(|s| !s.documents.is_empty() || s.workspace.is_some()),
+            available: self.session.as_ref().is_some_and(|s| {
+                !s.documents.is_empty() || s.workspace.is_some() || s.unsent.is_some()
+            }),
             saved_at: self.saved_at,
             count: docs.len(),
             dirty: docs.iter().filter(|d| d.text != d.disk.text).count(),
+            by_default,
+            unsent: self
+                .session
+                .as_ref()
+                .and_then(|s| s.unsent.as_ref())
+                .map(|u| u.kind.clone()),
         }
     }
 }
@@ -130,6 +183,7 @@ pub struct Recovery(pub Mutex<Store>);
 #[derive(Default)]
 pub struct Store {
     record: Option<Record>,
+    by_default: bool,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -144,7 +198,18 @@ impl Store {
             let mut record: Record = if path.try_exists().map_err(|e| e.to_string())? {
                 serde_json::from_slice(&files::read_bytes(path, MAX_SESSION_BYTES)?).map_err(|e| format!("Cannot read recovery data: {e}. Delete it in Session & Recovery to start again."))?
             } else {
-                Record::default()
+                // On unless the person turned it off. Turning it off deletes the file and keeps its private folder,
+                // which nothing else makes: every Sidelit made it only on turning recovery on, and kept it on
+                // turning recovery off. So no folder means this copy never chose.
+                let chosen = path
+                    .parent()
+                    .map_or(Ok(false), Path::try_exists)
+                    .map_err(|e| e.to_string())?;
+                self.by_default = !chosen;
+                Record {
+                    enabled: !chosen,
+                    ..Record::default()
+                }
             };
             if record.version != 1 {
                 return Err("Unsupported recovery version; the saved data was not changed".into());
@@ -162,7 +227,11 @@ impl Store {
         }
         Ok(self.record.as_ref().unwrap())
     }
-    fn write(&mut self, path: &Path, mut record: Record) -> Result<()> {
+    /// The status of what `load` read, or None before it has.
+    pub fn status(&self) -> Option<Status> {
+        self.record.as_ref().map(|r| r.status(self.by_default))
+    }
+    fn private_folder(path: &Path) -> Result<&Path> {
         let parent = path.parent().ok_or("Missing recovery directory")?;
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         #[cfg(unix)]
@@ -171,6 +240,10 @@ impl Store {
             fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
+        Ok(parent)
+    }
+    fn write(&mut self, path: &Path, mut record: Record) -> Result<()> {
+        let parent = Self::private_folder(path)?;
         record.saved_at = now();
         let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_SESSION_BYTES {
@@ -187,6 +260,7 @@ impl Store {
             .and_then(|f| f.sync_all())
             .map_err(|e| e.to_string())?;
         self.record = Some(record);
+        self.by_default = false;
         Ok(())
     }
     pub fn enable(&mut self, path: &Path, enabled: bool) -> Result<Status> {
@@ -196,18 +270,19 @@ impl Store {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.to_string()),
             }
-            if let Some(parent) = path.parent().filter(|p| p.exists()) {
-                fs::File::open(parent)
-                    .and_then(|f| f.sync_all())
-                    .map_err(|e| e.to_string())?;
-            }
+            // The empty folder is what says the person chose off (see `load`).
+            let parent = Self::private_folder(path)?;
+            fs::File::open(parent)
+                .and_then(|f| f.sync_all())
+                .map_err(|e| e.to_string())?;
             self.record = Some(Record::default());
+            self.by_default = false;
         } else {
             let mut record = self.load(path)?.clone();
             record.enabled = true;
             self.write(path, record)?;
         }
-        Ok(self.record.as_ref().unwrap().status())
+        Ok(self.record.as_ref().unwrap().status(false))
     }
     pub fn checkpoint(&mut self, path: &Path, session: Session) -> Result<()> {
         if !self.load(path)?.enabled {
@@ -239,6 +314,27 @@ mod tests {
             }],
             workspace: Some("/notes".into()),
             active: Some("/notes/a.md".into()),
+            unsent: None,
+        }
+    }
+    fn request(path: Option<&str>) -> Unsent {
+        let mut document =
+            serde_json::json!({ "format": "markdown", "revision": 3, "diskHash": "h" });
+        match path {
+            Some(path) => document["path"] = path.into(),
+            None => document["url"] = "http://localhost:5173/".into(),
+        }
+        Unsent {
+            kind: "request".into(),
+            message: FeedbackMessage {
+                id: "request-1".into(),
+                source: "sidelit".into(),
+                project_root: None,
+                document,
+                selection: serde_json::json!({ "type": "text", "text": "Keep this" }),
+                instruction: "Half writ".into(),
+                intent: Some("edit".into()),
+            },
         }
     }
     #[test]
@@ -246,6 +342,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("private/session.json");
         let mut store = Store::default();
+        store.enable(&path, false).unwrap();
         assert!(!store.load(&path).unwrap().enabled);
         assert!(store.checkpoint(&path, session()).is_err());
         store.enable(&path, true).unwrap();
@@ -272,6 +369,116 @@ mod tests {
         }
         restarted.enable(&path, false).unwrap();
         assert!(!path.exists());
+        // Off stays off across a restart: the empty private folder says the person chose.
+        let mut again = Store::default();
+        assert!(!again.load(&path).unwrap().enabled);
+        assert!(!again.status().unwrap().by_default);
+        assert!(again.checkpoint(&path, session()).is_err());
+        assert!(!path.exists());
+    }
+    #[test]
+    fn a_copy_that_never_chose_has_recovery_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        let mut store = Store::default();
+        assert!(store.load(&path).unwrap().enabled);
+        assert!(store.status().unwrap().by_default);
+        // Nothing is written until there is something to keep.
+        assert!(!path.parent().unwrap().exists());
+        store.checkpoint(&path, session()).unwrap();
+        assert!(!store.status().unwrap().by_default);
+        let mut restarted = Store::default();
+        let loaded = restarted.load(&path).unwrap();
+        assert!(loaded.enabled && loaded.session.is_some());
+        assert!(!restarted.status().unwrap().by_default);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(path.parent().unwrap())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+    }
+    #[test]
+    fn turning_off_a_default_deletes_and_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        let mut store = Store::default();
+        store.checkpoint(&path, session()).unwrap();
+        store.enable(&path, false).unwrap();
+        assert!(!path.exists());
+        let mut restarted = Store::default();
+        assert!(!restarted.load(&path).unwrap().enabled);
+        // Turned off before anything was written: still remembered.
+        let fresh = dir.path().join("other/session.json");
+        let mut store = Store::default();
+        assert!(store.load(&fresh).unwrap().enabled);
+        store.enable(&fresh, false).unwrap();
+        assert!(!Store::default().load(&fresh).unwrap().enabled);
+    }
+    #[test]
+    fn an_earlier_sidelit_that_turned_recovery_on_then_off_stays_off() {
+        // What 0.11 and earlier left: the private folder, without the file.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut store = Store::default();
+        assert!(!store.load(&path).unwrap().enabled);
+        assert!(!store.status().unwrap().by_default);
+    }
+    #[test]
+    fn the_unsent_request_is_kept_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        let mut store = Store::default();
+        let mut with = session();
+        with.unsent = Some(request(Some("/notes/a.md")));
+        store.checkpoint(&path, with).unwrap();
+        let mut restarted = Store::default();
+        let loaded = restarted.load(&path).unwrap();
+        let unsent = loaded.session.as_ref().unwrap().unsent.as_ref().unwrap();
+        assert_eq!(unsent.message.instruction, "Half writ");
+        assert_eq!(
+            restarted.status().unwrap().unsent.as_deref(),
+            Some("request")
+        );
+        // A request about a page has no path.
+        let mut page = session();
+        page.unsent = Some(request(None));
+        assert!(page.validate().is_ok());
+        // One about a document that is not in the session, of an unknown kind, or carrying the draft's text is refused.
+        let mut elsewhere = session();
+        elsewhere.unsent = Some(request(Some("/elsewhere/b.md")));
+        assert!(elsewhere.validate().is_err());
+        // save_session leaves such a request out and keeps the drafts.
+        elsewhere.drop_invalid_unsent();
+        assert!(elsewhere.unsent.is_none() && elsewhere.validate().is_ok());
+        let mut kept = session();
+        kept.unsent = Some(request(Some("/notes/a.md")));
+        kept.drop_invalid_unsent();
+        assert!(kept.unsent.is_some());
+        let mut remote = session();
+        remote.unsent = Some(request(Some("remote://arthur/notes/a.md")));
+        assert!(remote.validate().is_err());
+        let mut kind = session();
+        kind.unsent = Some(Unsent {
+            kind: "sent".into(),
+            ..request(Some("/notes/a.md"))
+        });
+        assert!(kind.validate().is_err());
+        let mut carrying = session();
+        let mut message = request(Some("/notes/a.md"));
+        message.message.document["unsavedChanges"] = "draft".into();
+        carrying.unsent = Some(message);
+        assert!(carrying.validate().is_err());
+        // A checkpoint without one is written as before, so an older Sidelit still reads it.
+        let plain = serde_json::to_string(&session()).unwrap();
+        assert!(!plain.contains("unsent"));
     }
     #[test]
     fn malformed_sessions_are_rejected_without_replacing_the_checkpoint() {

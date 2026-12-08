@@ -1,13 +1,31 @@
-import type { Session } from "./api";
+import type { SavedUnsent, Session } from "./api";
 import { readOnly, type Documents } from "./documents";
 import type { CloseApproval } from "./closing";
+import type { FeedbackMessage } from "./inspection";
+import { isRemote } from "./remote-id";
+
+const bytes = (value: unknown) => new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value) ?? "").length;
+
+/** The request or note edit as a checkpoint keeps it, or nothing when it cannot go in one: it is about a document
+ * that is not in the checkpoint (on another machine, read only, or closed), or it is past what recovery.rs accepts,
+ * which would refuse the whole checkpoint and with it the drafts. Never the draft's text it may carry. */
+export function checkpointUnsent(unsent: SavedUnsent | undefined, saved: readonly string[]): SavedUnsent | undefined {
+  if (!unsent) return undefined;
+  const { unsavedChanges: _, ...document } = unsent.message.document;
+  const message: FeedbackMessage = { ...unsent.message, document };
+  if (document.path ? isRemote(document.path) || !saved.includes(document.path) : !document.url) return undefined;
+  if (bytes(message.instruction) > 8000 || bytes(message.selection) > 16000 || bytes(document) > 20000) return undefined;
+  return { kind: unsent.kind, message };
+}
 
 // A read-only document is never checkpointed or restored: it has no draft. A document on another machine's text
-// belongs to that machine, and a code or other text file is read again from disk.
-export function sessionSnapshot(documents: Documents, workspace: string, active: string, approvals: CloseApproval[] = []): Session {
+// belongs to that machine, and a code or other text file is read again from disk. The unsent request or note edit
+// goes in only while it is not discarded: Quit leaves it out once the person has answered for it.
+export function sessionSnapshot(documents: Documents, workspace: string, active: string, approvals: CloseApproval[] = [], unsent?: SavedUnsent): Session {
   const discarded = new Set(approvals.filter((a) => a.discard).map((a) => a.path));
   const saved = documents.docs.filter((d) => !discarded.has(d.path) && !readOnly(d)).map(({ path, text, disk, mode }) => ({ path, text, disk, mode }));
-  return { documents: saved, workspace: workspace || null, active: saved.some((d) => d.path === active) ? active : saved.at(-1)?.path ?? null };
+  const kept = checkpointUnsent(unsent, saved.map((d) => d.path));
+  return { documents: saved, workspace: workspace || null, active: saved.some((d) => d.path === active) ? active : saved.at(-1)?.path ?? null, ...(kept ? { unsent: kept } : {}) };
 }
 
 export class RecoveryWriter {
