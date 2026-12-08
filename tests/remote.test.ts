@@ -10,7 +10,7 @@ import { sessionSnapshot } from "../src/recovery";
 import { Baselines } from "../src/baselines";
 import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { statusBar, toolbarItems } from "../src/frame";
-import { readShown } from "../src/shown";
+import { allShown } from "../src/shown";
 import { Machines, notGranted, offline } from "../src/remote";
 import { INSTALL_COMMAND, MAX_REMEMBERED, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
 import { NATIVE } from "../src/shortcuts";
@@ -239,7 +239,7 @@ describe("what is off for a document on another machine", () => {
   });
 
   it("hides Inspect and Request from the toolbar, and keeps the footer, which names the machine", () => {
-    const shown = readShown();
+    const shown = allShown(false);
     const bar = toolbarItems({ doc: true, serverUrl: false, request: false, format: "markdown", inspecting: false, notes: 0, notesError: false, notesOpen: false, saveLabel: "Saved", remote: true }, { ...shown, "toolbar-inspect": true });
     expect(bar.inspect).toBe(false);
     expect(bar.request).toBe(false);
