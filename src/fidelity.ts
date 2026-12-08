@@ -78,6 +78,9 @@ export function sizeReason(length: number, action: "read" | "edit"): string | un
   return action === "edit" && length > EDIT_LIMIT ? TOO_LARGE_TO_EDIT : undefined;
 }
 
+/** Whether a link or image target names a scheme other than the web's or mail's; such a target keeps a page in Source. */
+export const unsupportedScheme = (url: string) => /^[a-z][a-z\d+.-]*:/i.test(url) && !/^(https?:|mailto:)/i.test(url);
+
 /** Why the page cannot be drawn rendered at all. Over EDIT_LIMIT it may be read but not edited; see `sizeReason`. */
 export function sourceReason(text: string): string | undefined {
   // Bound rendered work before parsing; Source can handle much larger files.
@@ -99,11 +102,7 @@ export function sourceReason(text: string): string | undefined {
     // Crepe drops fence metadata when it writes the document back.
     if (node.type === "code" && node.meta)
       reason = "Code metadata is preserved in Source mode.";
-    if (
-      node.url &&
-      /^[a-z][a-z\d+.-]*:/i.test(node.url) &&
-      !/^(https?:|mailto:)/i.test(node.url)
-    )
+    if (node.url && unsupportedScheme(node.url))
       reason = "This URL scheme cannot be used in rendered mode.";
     node.children?.forEach((child) =>
       visit(child as Parameters<typeof visit>[0]),
