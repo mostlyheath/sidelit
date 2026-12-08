@@ -90,6 +90,12 @@ jobs:
           host=$(cargo metadata --no-deps --locked --format-version 1 --manifest-path host/Cargo.toml | jq -r '.packages[0].version')
           test "$host" = "$(jq -r .version package.json)" || { echo "host/Cargo.toml and package.json versions differ"; exit 1; }
 
+  # The static Linux builds and the install script, exactly as a release makes them.
+  host-build:
+    uses: ./.github/workflows/host-build.yml
+    permissions:
+      contents: read
+
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20

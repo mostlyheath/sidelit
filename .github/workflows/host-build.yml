@@ -1,0 +1,109 @@
+name: Sidelit host build
+
+# The static Linux builds of the Sidelit host and the install script, as a release publishes them.
+# CI calls this on every pull request and the release workflow calls it for a release, so the
+# release path runs before a release does. It needs no secrets and writes nothing but its artifacts.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            describe: x86-64
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            describe: ARM aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No Rust cache: a release build starts clean.
+      - name: Set up Rust
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 --silent --show-error --fail --output "$RUNNER_TEMP/rustup-init.sh" https://sh.rustup.rs
+            sh "$RUNNER_TEMP/rustup-init.sh" -y --no-modify-path --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked --manifest-path host/Cargo.toml --target "$TARGET"
+
+      - name: Check the binary under both names
+        env:
+          TARGET: ${{ matrix.target }}
+          DESCRIBE: ${{ matrix.describe }}
+        run: |
+          bin="$PWD/host/target/$TARGET/release/sidelit-host"
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::The tag is not v$version."; exit 1; }
+          fi
+          file "$bin" | tee /dev/stderr | grep -q "$DESCRIBE"
+          file "$bin" | grep -Eq 'statically linked|static-pie linked'
+          test "$("$bin" --version)" = "Sidelit $version host"
+          mkdir -p "$RUNNER_TEMP/names"
+          ln -s "$bin" "$RUNNER_TEMP/names/sidelit"
+          test "$("$RUNNER_TEMP/names/sidelit" --version)" = "Sidelit $version host"
+          "$RUNNER_TEMP/names/sidelit" --help | grep -q '^Usage: sidelit '
+          "$bin" --help | grep -q '^Usage: sidelit-host serve'
+
+      - name: Check the install script
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [ "$ARCH" = x86_64 ]; then
+            shellcheck --shell=sh scripts/install-host.sh
+          fi
+          python3 scripts/test-install-host.py --binary "host/target/$TARGET/release/sidelit-host"
+
+      - name: Pack
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          out="$RUNNER_TEMP/host-assets"
+          mkdir -p "$out"
+          archive="sidelit-host-$version-linux-$ARCH.tar.gz"
+          tar --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "host/target/$TARGET/release" sidelit-host
+          test "$(tar -tzf "$out/$archive")" = sidelit-host
+          # One build carries the install script, so the release lists it once.
+          if [ "$ARCH" = x86_64 ]; then
+            cp scripts/install-host.sh "$out/"
+          fi
+          cd "$out"
+          sha256sum -- * > "host-$ARCH.sha256"
+          cat "host-$ARCH.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-${{ matrix.arch }}
+          path: ${{ runner.temp }}/host-assets/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
