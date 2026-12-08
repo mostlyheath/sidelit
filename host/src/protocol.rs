@@ -210,6 +210,11 @@ impl Hub {
         self.apps.lock().unwrap().push(App { conn, hello, out });
     }
 
+    /// How many apps have said hello and are still connected.
+    pub fn apps(&self) -> usize {
+        self.apps.lock().unwrap().len()
+    }
+
     fn leave(&self, conn: u64) {
         self.apps.lock().unwrap().retain(|app| app.conn != conn);
         // Dropping the senders wakes any request waiting on this app.

@@ -13,6 +13,7 @@ mod files;
 mod local;
 mod paths;
 mod protocol;
+mod setup;
 mod watch;
 
 use protocol::{Host, Hub};
@@ -54,10 +55,18 @@ const HOST_HELP: &str =
 
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host listening
+       sidelit-host setup [--dry-run] [--json]
+       sidelit-host doctor [--json]
        sidelit-host --help
        sidelit-host --version
 
+serve   serves documents. The Sidelit app starts it; you do not need to.
+setup   installs the Sidelit agent skill in ~/.agents/skills/sidelit, unless a custom one is
+        there. It changes nothing else. Exit 1 when a custom skill was kept.
+doctor  says whether a host is running, whether an app is connected, where the sidelit links
+        point, and whether the skill is installed. Read only. Exit 0 when an app is connected.
 listening prints the port and token of the host this machine's sidelit command reaches.
+
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
 
@@ -89,14 +98,16 @@ fn main() {
         }
         _ if opener => match first {
             Some(name @ ("setup" | "doctor" | "sessions")) => {
-                eprintln!("sidelit: {name} is not available on this machine. Use -- before a path named {name}.");
+                eprintln!("sidelit: {name} is not available on this machine; see sidelit-host --help. Use -- before a path named {name}.");
                 USAGE
             }
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
         Some("listening") if args.len() == 1 => listening(),
-        _ => usage("use sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio), or run it as sidelit to open a document"),
+        Some("setup") => setup::setup(&args[1..]),
+        Some("doctor") => setup::doctor(&args[1..]),
+        _ => usage("use sidelit-host serve, listening, setup, or doctor (see --help), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
 }
