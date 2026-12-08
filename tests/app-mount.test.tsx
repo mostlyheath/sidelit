@@ -204,6 +204,17 @@ describe('work on the whole document while typing', () => {
     expect(stubs.__mounts.richGone).toBe(0);
   });
 
+  it('does not say the changes cannot be marked while the marks are only behind the typing', async () => {
+    await changed();
+    await type(paragraphs(1));
+    // The editor has one more block than the marks it was last given, and says they do not fit.
+    await act(async () => stubs.__props.rich.onChangesUnmapped(true));
+    expect(document.body.textContent).not.toContain('can’t be marked');
+    await pause();
+    // Once the marks are current, the editor's word stands.
+    expect(document.body.textContent).toContain('can’t be marked');
+  });
+
   it('shows the marks at once for a change that is not typing', async () => {
     await changed();
     const before = await counted();

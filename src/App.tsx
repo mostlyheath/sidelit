@@ -959,7 +959,8 @@ export default function App() {
     notice: noticeInBar ? doc!.notice : undefined,
     changes: changeSet.changes, index: changeNav.index, source: scope ? "request" : doc!.reviewFrom, label: doc!.reviewLabel,
     onShowAll: scope && doc!.review && doc!.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined,
-    unmapped: changesUnmapped && doc!.format === "markdown" && mode === "rendered",
+    // While the marks are behind the text, a new paragraph has no place in them yet; that is not this notice.
+    unmapped: changesUnmapped && !changes.behind && doc!.format === "markdown" && mode === "rendered",
     canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
     onRevert: revertCurrent,
