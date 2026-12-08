@@ -13,6 +13,8 @@ export interface OpenRequest {
   stops: { find: string; note?: string | null }[];
   append: boolean;
   anchor?: string | null;
+  /** Set when a Sidelit host on another machine sent the request; `path` is then a remote identity. */
+  machine?: string | null;
 }
 export interface RequestFile {
   path: string;
@@ -118,6 +120,31 @@ export interface NativeDiagnostics {
   rex: boolean;
   log?: { path: string; entries: string[] };
 }
+/**
+ * A document or folder on another machine is named `remote://MACHINE/ABSOLUTE/PATH`. No local path
+ * equals one, so local commands refuse it, and the remote commands refuse anything else.
+ */
+export const REMOTE_PREFIX = "remote://";
+export const isRemote = (path: string) => path.startsWith(REMOTE_PREFIX);
+/** A machine Rex lists, and how far Sidelit got in reaching the Sidelit host there. */
+export type RemoteStatus = { machine: string } & (
+  | { state: "connecting" }
+  | { state: "connected"; version: string }
+  | { state: "notConnected"; reason: string }
+  | { state: "notInstalled" }
+  | { state: "tooOld"; version: string | null }
+  | { state: "tooNew"; version: string | null }
+);
+export interface RemoteMachines {
+  /** False when the rex command was not found on this Mac. */
+  rex: boolean;
+  machines: RemoteStatus[];
+}
+export interface RemoteListing {
+  path: string;
+  entries: Entry[];
+  truncated: boolean;
+}
 export const api = {
   checkUpdate: () => invoke<AvailableUpdate | null>("check_update"),
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
@@ -171,4 +198,18 @@ export const api = {
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
   diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
+  remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
+  remoteStatus: () => invoke<RemoteStatus[]>("remote_status"),
+  remoteConnect: (machine: string) => invoke<RemoteStatus>("remote_connect", { machine }),
+  remoteDisconnect: (machine: string) => invoke<void>("remote_disconnect", { machine }),
+  remoteRoot: (machine: string) => invoke<string>("remote_root", { machine }),
+  /** Asks the person in a native dialog; the identity it granted, or null if they declined. */
+  remoteChoose: (id: string, folder: boolean) => invoke<string | null>("remote_choose", { id, folder }),
+  remoteOpen: (id: string) => invoke<Opened>("remote_open", { id }),
+  /** Null when the document's hash is still `ifHash`. */
+  remoteRead: (id: string, ifHash?: string) => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null }),
+  remoteList: (id: string) => invoke<RemoteListing>("remote_list", { id }),
+  remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
+  remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),
+  remoteClose: (id: string) => invoke<void>("remote_close", { id }),
 };
