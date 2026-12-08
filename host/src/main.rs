@@ -14,6 +14,7 @@ mod local;
 mod paths;
 mod protocol;
 mod setup;
+mod waiting;
 mod watch;
 
 use protocol::{Host, Hub};
@@ -47,8 +48,10 @@ Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
 
 PATH is a .md or .markdown file inside the Sidelit host's root, relative to your current directory.
 The command returns once the app has queued the request, not after anyone reads it.
-Requests are never kept for later: with no app connected, nothing is opened.
-Exit codes: 0 queued, 1 not opened (no app connected, or no answer), 2 invalid request.";
+With no app connected, or none that answers, the running Sidelit host keeps the request and says
+so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
+Exit codes: 0 queued or kept, 1 not opened (no Sidelit host running, or the app refused it),
+2 invalid request.";
 
 const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only.
@@ -66,9 +69,9 @@ listening  prints the port and token of the host this machine's sidelit command 
 setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
            ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), keeping a custom one in
            either. It changes nothing else. Exit 1 when a custom skill was kept.
-doctor     says whether a host is running, whether an app is connected, where the sidelit
-           links point, and whether the skill is installed. Read only. Exit 0 when an app is
-           connected.
+doctor     says whether a host is running, whether an app is connected, how many documents
+           are waiting for one, where the sidelit links point, and whether the skill is
+           installed. Read only. Exit 0 when an app is connected.
 
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
@@ -190,6 +193,21 @@ fn command(args: &[String]) -> i32 {
     if answer.get("queued") == Some(&Value::Bool(true)) {
         return 0;
     }
+    // Kept by the host for the app's list. Said on standard error, as every other line of the
+    // command's own, and never with the file's name.
+    if answer.get("kept") == Some(&Value::Bool(true)) {
+        if answer["because"] == "no_answer" {
+            eprintln!(
+                "sidelit: the Sidelit app did not answer in time; kept in case it was not opened"
+            );
+        } else {
+            eprintln!(
+                "sidelit: no Sidelit app is connected to {}; kept for when one connects",
+                hostname()
+            );
+        }
+        return 0;
+    }
     match answer["error"]["code"].as_str().unwrap_or("") {
         "not_connected" => not_connected(),
         "denied" => {
@@ -291,6 +309,7 @@ fn serve(args: &[String]) -> i32 {
         port,
         machine: hostname(),
         hub: Hub::default(),
+        waiting: waiting::Store::new(waiting::folder()),
     });
     // Without its socket the host still serves the app; only the command cannot reach it.
     let bound = match local::bind() {

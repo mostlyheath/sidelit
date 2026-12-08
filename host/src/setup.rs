@@ -3,7 +3,7 @@
 //! functions between the markers below are copied from there unchanged, and a test holds them to
 //! it, so a skill installed by either one is recognized by the other and a custom installation is
 //! never replaced. Neither command names a document.
-use crate::local;
+use crate::{local, waiting};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -473,6 +473,23 @@ fn doctor_text(value: &Value) {
     if let Some(note) = running_note(host) {
         println!("  {note}");
     }
+    // A count only: the list is the person's, and their app shows it.
+    let waiting = &value["waiting"];
+    match waiting["count"].as_u64() {
+        Some(0) => println!("Documents waiting: none."),
+        Some(1) => {
+            println!("Documents waiting: 1, kept until a Sidelit app connects and lists it.")
+        }
+        Some(n) => {
+            println!("Documents waiting: {n}, kept until a Sidelit app connects and lists them.")
+        }
+        None => println!(
+            "Documents waiting: unknown; {}.",
+            waiting["problem"]
+                .as_str()
+                .unwrap_or("the list cannot be read")
+        ),
+    }
     for name in LINKS {
         let link = &value["links"][name];
         let path = link["path"].as_str().unwrap_or("");
@@ -533,7 +550,11 @@ pub fn doctor(args: &[String]) -> i32 {
     };
     let this = env::current_exe().and_then(fs::canonicalize).ok();
     let path_var = env::var_os("PATH");
-    let (value, code) = doctor_report(&home, this.as_deref(), path_var.as_deref(), status());
+    let (mut value, code) = doctor_report(&home, this.as_deref(), path_var.as_deref(), status());
+    value["waiting"] = match waiting::count(waiting::folder().as_deref()) {
+        Ok(count) => json!({"count": count}),
+        Err(problem) => json!({"count": null, "problem": problem}),
+    };
     if as_json {
         println!("{}", serde_json::to_string_pretty(&value).unwrap());
     } else {

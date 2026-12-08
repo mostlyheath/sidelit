@@ -1,5 +1,8 @@
 //! The private Unix socket between the host's `sidelit` command and the running host.
-use crate::protocol::{line, read_line, Delivery, Host, Line, VERSION};
+use crate::{
+    protocol::{line, read_line, waiting_changed, Delivery, Host, Line, VERSION},
+    waiting::Stop,
+};
 use serde_json::{json, Map, Value};
 use std::{
     env, fs, io,
@@ -201,22 +204,34 @@ fn request(host: &Host, stream: &UnixStream) -> Value {
     let Some(stops) = stops(message.get("stops")) else {
         return failed("bad_request");
     };
+    let source = message.get("source") == Some(&json!(true));
+    let append = message.get("append") == Some(&json!(true));
     let mut request = Map::new();
     request.insert("path".into(), json!(path.to_string_lossy()));
-    request.insert(
-        "source".into(),
-        json!(message.get("source") == Some(&json!(true))),
-    );
-    request.insert("stops".into(), stops);
-    request.insert(
-        "append".into(),
-        json!(message.get("append") == Some(&json!(true))),
-    );
-    match host.hub.open_request(request) {
-        Delivery::Queued => json!({"v": VERSION, "queued": true}),
-        Delivery::NotConnected => failed("not_connected"),
-        Delivery::Refused => failed("refused"),
-        Delivery::NoAnswer => failed("no_answer"),
+    request.insert("source".into(), json!(source));
+    request.insert("stops".into(), stops.clone());
+    request.insert("append".into(), json!(append));
+    // With no app to take it, or none that answered, the request is kept for the list a client
+    // asks for when it connects. An app that refused it decided; that is not kept.
+    let (code, sent) = match host.hub.open_request(request) {
+        Delivery::Queued => return json!({"v": VERSION, "queued": true}),
+        Delivery::Refused => return failed("refused"),
+        Delivery::NotConnected => ("not_connected", None),
+        Delivery::NoAnswer(sent) => ("no_answer", Some(sent)),
+    };
+    let stops: Vec<Stop> = serde_json::from_value(stops).unwrap_or_default();
+    match host
+        .waiting
+        .keep(&path.to_string_lossy(), source, stops, append)
+    {
+        Ok(entry) => {
+            if let Some(sent) = sent {
+                host.hub.kept_late(sent, &entry);
+            }
+            host.hub.broadcast(&waiting_changed());
+            json!({"v": VERSION, "kept": true, "because": code})
+        }
+        Err(_) => failed(code),
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::{
     files::MAX_BYTES,
     paths::{Code, Root},
+    waiting::{self, Store},
     watch::Watches,
 };
 use serde_json::{json, Map, Value};
@@ -112,12 +113,19 @@ pub struct Host {
     pub port: Option<u16>,
     pub machine: String,
     pub hub: Hub,
+    /// Requests kept while no app took them.
+    pub waiting: Store,
 }
 
 pub fn line(value: Value) -> String {
     let mut text = value.to_string();
     text.push('\n');
     text
+}
+
+/// Tells every app that the list of documents waiting changed; each asks for it again.
+pub fn waiting_changed() -> String {
+    line(json!({"v": VERSION, "op": "waitingChanged"}))
 }
 
 pub fn changed(path: &Path) -> String {
@@ -185,10 +193,15 @@ struct App {
     out: Outbox,
 }
 
+// openRequests that went unanswered and were kept, so a late `queued` can take them off the list.
+const MAX_LATE: usize = 64;
+
 #[derive(Default)]
 pub struct Hub {
     apps: Mutex<Vec<App>>,
     pending: Mutex<HashMap<String, (u64, Sender<Value>)>>,
+    /// Request id, the app it went to, and the id of the entry kept for it.
+    late: Mutex<VecDeque<(String, u64, String)>>,
     sequence: AtomicU64,
 }
 
@@ -197,7 +210,15 @@ pub enum Delivery {
     Queued,
     NotConnected,
     Refused,
-    NoAnswer,
+    /// The app did not answer in time; it may still.
+    NoAnswer(Sent),
+}
+
+/// An openRequest that went out: its id and the app it went to.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Sent {
+    id: String,
+    conn: u64,
 }
 
 impl Hub {
@@ -224,17 +245,43 @@ impl Hub {
             .retain(|_, (owner, _)| *owner != conn);
     }
 
-    fn answer(&self, conn: u64, id: &Value, message: Value) {
-        let Some(id) = id.as_str() else { return };
+    /// Passes an answer to the request waiting for it. An app that queued a request after the
+    /// host stopped waiting and kept it: returns the kept entry's id, to take it off the list.
+    fn answer(&self, conn: u64, id: &Value, message: Value) -> Option<String> {
+        let id = id.as_str()?;
         let mut pending = self.pending.lock().unwrap();
         if pending.get(id).is_some_and(|(owner, _)| *owner == conn) {
             let (_, waiter) = pending.remove(id).unwrap();
             let _ = waiter.send(message);
+            return None;
+        }
+        drop(pending);
+        let mut late = self.late.lock().unwrap();
+        let at = late
+            .iter()
+            .position(|(request, owner, _)| request == id && *owner == conn)?;
+        let (_, _, entry) = late.remove(at)?;
+        (message.get("queued") == Some(&json!(true))).then_some(entry)
+    }
+
+    /// Remembers that a request the app did not answer was kept as `entry`.
+    pub fn kept_late(&self, sent: Sent, entry: &str) {
+        let mut late = self.late.lock().unwrap();
+        if late.len() >= MAX_LATE {
+            late.pop_front();
+        }
+        late.push_back((sent.id, sent.conn, entry.to_string()));
+    }
+
+    /// Sends an event to every app that has said hello.
+    pub fn broadcast(&self, text: &str) {
+        for app in self.apps.lock().unwrap().iter() {
+            app.out.notify(text.to_string());
         }
     }
 
     /// Sends an openRequest to the app whose `hello` came last, and waits briefly for its answer.
-    /// Nothing is kept for later: with no app, or no answer, the request is gone.
+    /// Nothing is kept here; the caller keeps a request no app took.
     pub fn open_request(&self, mut request: Map<String, Value>) -> Delivery {
         let Some((conn, out)) = self
             .apps
@@ -261,7 +308,10 @@ impl Hub {
             match receive.recv_timeout(ACK_WAIT) {
                 Ok(answer) if answer.get("queued") == Some(&json!(true)) => Delivery::Queued,
                 Ok(_) => Delivery::Refused,
-                Err(RecvTimeoutError::Timeout) => Delivery::NoAnswer,
+                Err(RecvTimeoutError::Timeout) => Delivery::NoAnswer(Sent {
+                    id: id.clone(),
+                    conn,
+                }),
                 Err(RecvTimeoutError::Disconnected) => Delivery::NotConnected,
             }
         };
@@ -361,7 +411,17 @@ impl<F: FnOnce()> Session<'_, F> {
         }
         let Some(op) = op else {
             // A message without `op` answers one of the host's own requests.
-            self.host.hub.answer(self.conn, &id, Value::Object(message));
+            if let Some(entry) = self.host.hub.answer(self.conn, &id, Value::Object(message)) {
+                // The app queued it after all: it is no longer waiting.
+                if self
+                    .host
+                    .waiting
+                    .take(self.host.root.path(), &entry)
+                    .is_ok_and(|taken| taken.is_some())
+                {
+                    self.host.hub.broadcast(&waiting_changed());
+                }
+            }
             return true;
         };
         if id.is_null() {
@@ -380,6 +440,9 @@ impl<F: FnOnce()> Session<'_, F> {
             "list" => self.list(message.get("dir").and_then(Value::as_str)),
             "watch" => self.watch(path, message.get("ifHash").and_then(Value::as_str)),
             "unwatch" => self.unwatch(path),
+            "waiting" => self.waiting(),
+            "take" => self.take(message.get("entry")),
+            "dismiss" => self.dismiss(message.get("entries")),
             _ => Err("unknown_op"),
         };
         self.send(match result {
@@ -481,6 +544,58 @@ impl<F: FnOnce()> Session<'_, F> {
         self.watches.unwatch(&path.ok_or("bad_request")?);
         Ok(object(json!({"watching": false})))
     }
+
+    /// The requests kept while no app took them, inside this host's root, newest first.
+    fn waiting(&self) -> Result<Map<String, Value>, &'static str> {
+        let entries = self
+            .host
+            .waiting
+            .list(self.host.root.path())
+            .map_err(|_| "unavailable")?;
+        let entries: Vec<Value> = entries.iter().map(waiting::Entry::listed).collect();
+        Ok(object(json!({"entries": entries})))
+    }
+
+    /// Takes an entry off the list for every client and returns it whole, stops included.
+    fn take(&self, entry: Option<&Value>) -> Result<Map<String, Value>, &'static str> {
+        let id = entry_id(entry).ok_or("bad_request")?;
+        let taken = self
+            .host
+            .waiting
+            .take(self.host.root.path(), id)
+            .map_err(|_| "unavailable")?
+            .ok_or(Code::NotFound.as_str())?;
+        self.host.hub.broadcast(&waiting_changed());
+        Ok(object(json!({"entry": taken.whole()})))
+    }
+
+    fn dismiss(&self, entries: Option<&Value>) -> Result<Map<String, Value>, &'static str> {
+        let list = entries.and_then(Value::as_array).ok_or("bad_request")?;
+        if list.is_empty() || list.len() > waiting::MAX_ENTRIES {
+            return Err("bad_request");
+        }
+        let ids = list
+            .iter()
+            .map(|v| entry_id(Some(v)).map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or("bad_request")?;
+        let gone = self
+            .host
+            .waiting
+            .dismiss(self.host.root.path(), &ids)
+            .map_err(|_| "unavailable")?;
+        if gone > 0 {
+            self.host.hub.broadcast(&waiting_changed());
+        }
+        Ok(object(json!({"dismissed": gone})))
+    }
+}
+
+/// An entry's id as a client names it: the host made it, so it is short and plain.
+fn entry_id(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|id| {
+        (1..=waiting::MAX_ID).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
 }
 
 #[cfg(test)]
@@ -534,7 +649,10 @@ mod tests {
         assert_eq!(answering, Delivery::Queued);
         hub.leave(2);
         let start = std::time::Instant::now();
-        assert_eq!(hub.open_request(Map::new()), Delivery::NoAnswer);
+        assert!(matches!(
+            hub.open_request(Map::new()),
+            Delivery::NoAnswer(_)
+        ));
         assert!(start.elapsed() < ACK_WAIT + Duration::from_secs(1));
         hub.leave(1);
         assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
