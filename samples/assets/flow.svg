@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 120" font-family="Helvetica, Arial, sans-serif" font-size="15">
+  <title>A note points at code; when the code changes, the note is marked for reading again.</title>
+  <rect width="560" height="120" rx="10" fill="#f6f4ee"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5b6b73"/>
+    </marker>
+  </defs>
+  <g stroke-width="1.5">
+    <rect x="24" y="36" width="136" height="48" rx="8" fill="#ffffff" stroke="#5b6b73"/>
+    <rect x="212" y="36" width="136" height="48" rx="8" fill="#ffffff" stroke="#5b6b73"/>
+    <rect x="400" y="36" width="136" height="48" rx="8" fill="#fbe9c8" stroke="#b07a1c"/>
+    <line x1="160" y1="60" x2="210" y2="60" stroke="#5b6b73" marker-end="url(#arrow)"/>
+    <line x1="348" y1="60" x2="398" y2="60" stroke="#5b6b73" marker-end="url(#arrow)"/>
+  </g>
+  <g fill="#22303a" text-anchor="middle">
+    <text x="92" y="65">Note</text>
+    <text x="280" y="65">Code changes</text>
+    <text x="468" y="65">Note marked</text>
+  </g>
+</svg>

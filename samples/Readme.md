@@ -55,6 +55,10 @@ Second line, after a break.
   <dd>A line in the code a note points at.</dd>
 </dl>
 
+## How it works
+
+![A note points at code; when the code changes, the note is marked](assets/flow.svg)
+
 ## Details
 
 <details>
