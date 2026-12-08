@@ -56,3 +56,5 @@ A reference to a note that does not exist stays as it is written: [^missing].
 [^in-alert]: Referred to from inside an alert.
 
 [^unused]: Nothing in the text refers to this note, so it has no number.
+
+[^ab]: A short label fits where the number would be.

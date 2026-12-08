@@ -73,7 +73,7 @@ describe('GitHub alerts and footnotes on the page', () => {
     const items = drawn('Claim[^gone] and `[^code]`.\n\n[^orphan]: Alone.\n\n```\n[^fence]\n```\n');
     expect(items.map((item) => [item.type.attrs?.class, item.type.attrs?.title])).toEqual([
       ['sidelit-note-missing', 'No note has this label.'],
-      ['sidelit-note unreferenced', 'Nothing in the text refers to this note.'],
+      ['sidelit-note unreferenced label-above', 'Nothing in the text refers to this note.'],
     ]);
     expect(items[0].from).toBe(6);
     expect(items[0].to).toBe(13);
