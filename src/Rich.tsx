@@ -97,14 +97,24 @@ export const replaceText = (markdown: string) => (ctx: Ctx) => {
   const view = ctx.get(editorViewCtx);
   const parsed = ctx.get(parserCtx)(markdown);
   if (!parsed) return;
-  const kept = new Map<string, ProseNode[]>();
+  // Old blocks by type and text, in order. Each is used at most once and in document order, and each new block is
+  // compared with one of them only, so equal blocks stay separate nodes and many alike cost no more than a few.
+  const old: ProseNode[] = [], kept = new Map<string, { at: number[]; next: number }>();
+  const key = (node: ProseNode) => node.type.name + "\n" + node.textContent;
   view.state.doc.forEach((node) => {
-    const key = node.type.name + "\n" + node.textContent;
-    const same = kept.get(key);
-    if (same) same.push(node); else kept.set(key, [node]);
+    const same = kept.get(key(node));
+    if (same) same.at.push(old.length); else kept.set(key(node), { at: [old.length], next: 0 });
+    old.push(node);
   });
   const blocks: ProseNode[] = [];
-  parsed.forEach((node) => { blocks.push(kept.get(node.type.name + "\n" + node.textContent)?.find((old) => old.eq(node)) ?? node); });
+  let after = 0;
+  parsed.forEach((node) => {
+    const same = kept.get(key(node));
+    while (same && same.next < same.at.length && same.at[same.next] < after) same.next++;
+    const at = same?.at[same.next];
+    if (at !== undefined && old[at].eq(node)) { blocks.push(old[at]); same!.next++; after = at + 1; }
+    else blocks.push(node);
+  });
   const doc = parsed.copy(Fragment.from(blocks));
   view.updateState(EditorState.create(ctx.get(editorStateOptionsCtx)({ schema: ctx.get(schemaCtx), doc, plugins: ctx.get(prosePluginsCtx) })));
 };
