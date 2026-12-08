@@ -1,6 +1,6 @@
 import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
 import { EDIT_LIMIT, sourceReason } from "./fidelity";
-import { formatForPath, type DocumentFormat } from "./formats";
+import { READ_ONLY_TEXT, formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
 import { checkDraft } from "./markdown-blocks";
 import { isRemote, machineOf, readOnlyOn } from "./remote-id";
@@ -24,6 +24,8 @@ export interface Document {
   notice: string;
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
+/** A document on another machine, and a code or other text file, is read only: its text is only ever what was read. */
+export const readOnly = (doc: Pick<Document, "path" | "format">) => isRemote(doc.path) || doc.format === "text";
 /** How change marks, the outline, and the unsaved-changes text read a document. Markdown in Source over
  * EDIT_LIMIT is read as lines, so no Markdown parse follows typing there. Read parses: its marks need blocks. */
 export const readAs = (doc: Pick<Document, "format" | "mode" | "text">): DocumentFormat | "lines" =>
@@ -37,6 +39,8 @@ export const comparisonStale = (kind: "conflict" | "review", doc: Document) => k
 // `read`: the person chose Read, or is reading already. Otherwise a document over EDIT_LIMIT opens in Source
 // without being parsed. Whether Read is on offer then depends on its length alone (`sizeReason`).
 function rendering(path: string, text: string, mode: Mode, read = false) {
+  // A code or other text file is shown only in Source.
+  if (formatForPath(path) === "text") return { mode: "source" as const, reason: undefined };
   if (mode !== "rendered" || formatForPath(path) !== "markdown") return { mode, reason: undefined };
   if (!read && text.length > EDIT_LIMIT) return { mode: "source" as const, reason: undefined };
   const reason = sourceReason(text);
@@ -75,7 +79,7 @@ export class Documents {
       ...this.docs,
       {
         path: file.path,
-        format: formatForPath(file.path) ?? "markdown",
+        format: formatForPath(file.path),
         text: file.snapshot.text,
         disk: file.snapshot,
         revision: 0,
@@ -92,16 +96,15 @@ export class Documents {
     if (doc) this.update(path, rendering(path, doc.text, mode, read));
   }
   restore(saved: SavedDocument) {
-    if (this.get(saved.path) || isRemote(saved.path)) return;
+    if (this.get(saved.path) || isRemote(saved.path) || formatForPath(saved.path) === "text") return;
     this.open({ path: saved.path, parent: "", snapshot: saved.disk }, "source");
     this.edit(saved.path, saved.text);
     this.setMode(saved.path, saved.mode);
     this.update(saved.path, { notice: "Restored session" });
   }
-  // A document on another machine is read only: its text is only ever what was read.
   edit(path: string, text: string) {
     const doc = this.get(path);
-    if (!doc || doc.text === text || isRemote(path)) return;
+    if (!doc || doc.text === text || readOnly(doc)) return;
     this.update(path, { text, revision: doc.revision + 1, notice: "", reason: undefined });
   }
   // Never replaces marks the person has not reviewed yet. Returns whether marks were set.
@@ -177,6 +180,7 @@ export class Documents {
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
     if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
+    if (this.get(path)?.format === "text") throw new Problem(`${READ_ONLY_TEXT}.`, "Sidelit opens code and other text files for reading only.");
     if (!this.get(path) || this.get(path)!.saving) return false;
     // The rich editor's check can correct the draft, as an edit, before it is read for writing.
     checkDraft(path);

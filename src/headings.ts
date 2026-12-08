@@ -43,6 +43,8 @@ function lineHeadings(text: string, found: Omit<Heading, "index" | "slug">[]) {
 /** The outline. `lines` reads Markdown without parsing it, for a document too large to parse while typing. */
 export function headings(text: string, format: DocumentFormat | "lines"): Heading[] {
   const found: Omit<Heading, "index" | "slug">[] = [];
+  // A code or other text file has no outline: a `#` line there is a comment, not a heading.
+  if (format === "text") return [];
   if (format === "lines") lineHeadings(text, found);
   else if (format === "html") {
     const page = new DOMParser().parseFromString(text, "text/html");
@@ -82,4 +84,14 @@ export function headingForAnchor(list: Heading[], anchor: string) {
   try { wanted = decodeURIComponent(anchor); } catch { /* Keep a fragment that is not valid encoding. */ }
   wanted = wanted.toLowerCase();
   return list.find((heading) => heading.slug === wanted);
+}
+
+/** Where a link's anchor points: a heading, or in a code or other text file a line, as GitHub writes `#L42` or `#L42-L50`. */
+export function placeForAnchor(text: string, format: DocumentFormat, anchor: string): { index: number; line: number } | undefined {
+  if (format === "text") {
+    const line = Number(/^L(\d{1,9})(?:-L?\d{1,9})?$/.exec(anchor)?.[1]);
+    return line > 0 ? { index: 0, line } : undefined;
+  }
+  const heading = headingForAnchor(headings(text, format), anchor);
+  return heading && { index: heading.index, line: heading.line };
 }

@@ -25,7 +25,7 @@ import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
 import { extendWalk, isWalk, stepWalk, type Walk, type WalkStop } from "./walk";
-import { headingForAnchor, headings, type Heading } from "./headings";
+import { headings, placeForAnchor, type Heading } from "./headings";
 import type { Jump } from "./jump";
 import {
   DEFAULT_FONT_SIZE,
@@ -39,7 +39,7 @@ import {
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
-import { dirty, comparisonStale, readAs, returnedToBaseline, type Document } from "./documents";
+import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Document } from "./documents";
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
@@ -514,8 +514,8 @@ export default function App() {
   const jumpMissed = useCallback((missed: Jump) => { if (missed.text) say(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, [say]);
   const pointToAnchor = (path: string, anchor: string) => {
     const opened = documents.get(path);
-    const heading = opened && headingForAnchor(headings(opened.text, opened.format), anchor);
-    if (heading) pointTo(path, { heading: { index: heading.index, line: heading.line } });
+    const heading = opened && placeForAnchor(opened.text, opened.format, anchor);
+    if (heading) pointTo(path, { heading });
     else say(`There is no heading for #${anchor} in ${name(path)}.`);
   };
   // A document on another machine that Rust has not granted yet: its native dialog names the machine and the path
@@ -704,8 +704,8 @@ export default function App() {
                 if (request.stops[0]) pointTo(request.path, { text: request.stops[0].find });
                 if (request.anchor) {
                   const opened = documents.get(request.path);
-                  const heading = opened && headingForAnchor(headings(opened.text, opened.format), request.anchor);
-                  if (heading) pointTo(request.path, { heading: { index: heading.index, line: heading.line } });
+                  const heading = opened && placeForAnchor(opened.text, opened.format, request.anchor);
+                  if (heading) pointTo(request.path, { heading });
                   else say(`There is no heading for #${request.anchor} in ${name(request.path)}.`);
                 }
               }
@@ -1075,7 +1075,7 @@ export default function App() {
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
   const showEdit = () => {
-    if (!doc || isRemote(doc.path) || (!editing && sizeOff(doc, "edit"))) return;
+    if (!doc || readOnly(doc) || (!editing && sizeOff(doc, "edit"))) return;
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);
@@ -1147,8 +1147,8 @@ export default function App() {
     unmapped: changesUnmapped && !changes.behind && doc!.format === "markdown" && mode === "rendered",
     canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
-    // Nothing on another machine can be changed, so there is nothing to revert; Mark reviewed still works.
-    onRevert: docMachine ? undefined : revertCurrent,
+    // A read-only document cannot be changed, so there is nothing to revert; Mark reviewed still works.
+    onRevert: readOnly(doc!) ? undefined : revertCurrent,
     onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     // Only the changes the bar showed can be marked reviewed.
@@ -1398,10 +1398,10 @@ export default function App() {
                     text={doc.text}
                     theme={resolved}
                     fontSize={size}
-                    readOnly={!!docMachine}
+                    readOnly={readOnly(doc)}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
-                    onTextSelection={captureSelection}
+                    onTextSelection={doc.format === "text" ? undefined : captureSelection}
                     changes={changeSet}
                     changeNav={changeNav}
                     jump={jump?.path === doc.path ? jump : undefined}

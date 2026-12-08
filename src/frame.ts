@@ -37,7 +37,8 @@ export const hasElements = (f: Pick<ToolbarFacts, "doc" | "serverUrl" | "format"
 
 export function toolbarItems(f: ToolbarFacts, shown: Shown): ToolbarItems {
   const open = f.doc || f.serverUrl || f.request;
-  const remote = f.doc && !f.serverUrl && !!f.remote;
+  // Nothing on another machine, or in a code or other text file, can be asked of Pi or inspected.
+  const remote = f.doc && !f.serverUrl && (!!f.remote || f.format === "text");
   return {
     openFile: shown["toolbar-open-file"],
     devServer: shown["toolbar-dev-server"],
