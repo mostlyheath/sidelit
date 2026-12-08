@@ -876,6 +876,7 @@ export default function App() {
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
+      if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
       if (updateVersion) {

@@ -13,7 +13,7 @@ const PATH = `/Users/someone/${SENTINEL}/notes.md`;
 const stubs = globalThis as unknown as {
   __mounts: Record<string, number>; __events: Record<string, (event: { payload?: unknown }) => void>; __props: Record<string, any>;
   __first: boolean; __fail: '' | 'rich' | 'sidebar' | 'app' | 'notes'; __save: 'saved' | 'conflict'; __reset: () => void;
-  __recovery: boolean; __storeFails: boolean; __copyGate?: Promise<void>; __crash?: Error;
+  __recovery: boolean; __storeFails: boolean; __storeGate?: Promise<void>; __copyGate?: Promise<void>; __crash?: Error;
 };
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -53,7 +53,7 @@ vi.mock('../src/api', () => {
   let disk = opened.snapshot;
   const calls: Record<string, (...args: any[]) => unknown> = {
     recoveryStatus: () => ({ enabled: stubs.__recovery, available: false, savedAt: 0, count: 0, dirty: 0 }),
-    storeSession: () => { if (stubs.__storeFails) throw new Error('disk full'); },
+    storeSession: async () => { await stubs.__storeGate; if (stubs.__storeFails) throw new Error('disk full'); },
     open: () => opened,
     read: () => disk,
     save: (_path: string, expected: string, text: string) => {
@@ -108,6 +108,7 @@ async function boot() {
   stubs.__recovery = false;
   stubs.__storeFails = false;
   stubs.__copyGate = undefined;
+  stubs.__storeGate = undefined;
   stubs.__crash = undefined;
   clipboard.writeText.mockClear();
   reload.mockClear();
@@ -336,6 +337,21 @@ describe('the error screen when App fails', () => {
     await click(button('Discard and Reload'));
     expect(api.storeSession).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload on a question about a draft that changed while its checkpoint was being written', async () => {
+    const api = await crash(true);
+    let finish = () => {};
+    stubs.__storeGate = new Promise<void>((resolve) => { finish = resolve; });
+    await click(button('Reload Window'));
+    await click(button('Discard and Reload'));
+    const { documents } = await import('../src/open-documents');
+    await act(async () => documents.edit(PATH, DRAFT + ' More.'));
+    await act(async () => finish());
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(api.quit).not.toHaveBeenCalled();
+    expect(document.querySelector('.error-screen-status')!.textContent).toBe('What is unsaved changed. Try again.');
   });
 
   it('refuses to leave while the save dialog is open, from the button, the menu, and a window close', async () => {
