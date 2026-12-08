@@ -1052,7 +1052,7 @@ button.tree-row.selected {
    resolve against each block's own font size, so a heading would be wider than a paragraph and start farther
    left, and the oldest supported WebKit has no @property to register it. */
 .milkdown .ProseMirror { --measure: calc(var(--document-font-size) * 45.6); }
-:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr) {
+:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr, dl) {
   max-width: var(--measure);
   margin-inline: auto;
   /* A quote's padding and rule count inside the cap, so its edge lines up with the paragraphs. */
@@ -1755,6 +1755,71 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .math-source { display: none; }
 .rich-editor .math-drawn { user-select: none; }
 .rich-editor .math-display { display: block; overflow-x: auto; }
+
+/* GitHub alerts and footnotes are drawn over the text while reading (src/github-draw.ts); the document text never changes.
+   An alert keeps the quote's neutral rule. Its kind is the word and the icon's shape; the icon's color only repeats it. */
+.rich-editor .alert-source { display: none; }
+.rich-editor .ProseMirror blockquote.sidelit-alert { color: var(--text); }
+.rich-editor .sidelit-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-weight: 600;
+  color: var(--strong);
+  user-select: none;
+}
+.rich-editor .sidelit-alert-title svg { width: 1.1em; height: 1.1em; flex: none; color: var(--alert-tone); }
+.rich-editor .sidelit-alert[data-sidelit-alert="note"] { --alert-tone: var(--syntax-function); }
+.rich-editor .sidelit-alert[data-sidelit-alert="tip"] { --alert-tone: var(--mint); }
+.rich-editor .sidelit-alert[data-sidelit-alert="important"] { --alert-tone: var(--syntax-keyword); }
+.rich-editor .sidelit-alert[data-sidelit-alert="warning"] { --alert-tone: var(--sand); }
+.rich-editor .sidelit-alert[data-sidelit-alert="caution"] { --alert-tone: var(--error); }
+/* Crepe draws a note as <dl><dt>label</dt><dd>text</dd></dl>. While reading, a numbered note hides its label and shows
+   its number, with the way back beside it, in the same column. */
+.milkdown .ProseMirror dl[data-type="footnote_definition"] {
+  display: flex;
+  gap: 0.5em;
+  margin-block: 0.5em;
+  font-size: 0.875em;
+  box-sizing: border-box;
+}
+.milkdown .ProseMirror dl[data-type="footnote_definition"] > dt { flex: none; min-width: 2.25em; padding-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.milkdown .ProseMirror dl[data-type="footnote_definition"] > dd { flex: 1; min-width: 0; margin: 0; position: relative; }
+.milkdown .ProseMirror dl[data-type="footnote_definition"] > dd > :first-child,
+.milkdown .ProseMirror dl[data-type="footnote_definition"] > dd > .sidelit-note-number + * { margin-top: 0; }
+.milkdown .ProseMirror dl[data-type="footnote_definition"] > dd > :last-child { margin-bottom: 0; }
+.rich-editor .sidelit-note[data-sidelit-note] > dt { display: none; }
+.rich-editor .sidelit-note[data-sidelit-note] > dd { padding-left: 2.75em; }
+.rich-editor .sidelit-note-number {
+  position: absolute;
+  left: 0;
+  /* Crepe pads a paragraph by 4px. One line of the note's text, so the number sits on its first line at every size. */
+  top: 4px;
+  height: 1.5em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.rich-editor .sidelit-note.unreferenced > dt { color: var(--hint); }
+.rich-editor .sidelit-note-ref {
+  font-size: 0.75em;
+  line-height: 0;
+  vertical-align: super;
+  padding-inline: 0.1em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+.rich-editor .sidelit-note-back { display: inline-flex; color: var(--accent); cursor: pointer; border-radius: 2px; }
+.rich-editor .sidelit-note-back svg { width: 1em; height: 1em; }
+/* The way to and from a note is shown wherever focus arrives, by key or by following one. */
+.rich-editor :is(.sidelit-note-ref, .sidelit-note-back):focus { outline: 1.5px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+.rich-editor .sidelit-note-source { display: none; }
+.rich-editor .sidelit-note-missing { color: var(--muted); }
 
 .sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
 .sidebar-views button {
