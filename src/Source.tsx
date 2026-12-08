@@ -17,6 +17,11 @@ import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 const views = new Map<string, monaco.editor.ICodeEditorViewState>();
 const models = new Map<string, monaco.editor.ITextModel>();
+// The compared version of each document, kept when the comparison closes and disposed with the document. Monaco
+// disposes a diff editor's view model a tick after the editor, and until then it can still be computing: a model
+// disposed or changed in that tick makes the diff worker answer with nothing, and the view model throws "no diff
+// result available" (or a line range error) as an unhandled rejection. A later comparison sets the text again.
+const originals = new Map<string, monaco.editor.ITextModel>();
 function applyTheme(theme: ResolvedTheme) {
   const style = getComputedStyle(document.documentElement);
   const color = (name: string) => style.getPropertyValue(`--${name}`).trim();
@@ -82,6 +87,8 @@ function applyTheme(theme: ResolvedTheme) {
 export function disposeSource(path: string) {
   models.get(path)?.dispose();
   models.delete(path);
+  originals.get(path)?.dispose();
+  originals.delete(path);
   views.delete(path);
 }
 export default function Source({
@@ -187,7 +194,11 @@ export default function Source({
         ignoreTrimWhitespace: false,
         renderGutterMenu: true,
       });
-      previous = monaco.editor.createModel(original, language);
+      previous = originals.get(path);
+      if (!previous || previous.isDisposed()) {
+        previous = monaco.editor.createModel(original, language);
+        originals.set(path, previous);
+      } else previous.setValue(original);
       diff.setModel({ original: previous, modified: model });
       editor.current = diff;
     } else {
@@ -222,7 +233,6 @@ export default function Source({
       listener.dispose();
       editor.current?.dispose();
       editor.current = null;
-      previous?.dispose();
     };
   }, [path, original !== undefined]);
   useEffect(() => {

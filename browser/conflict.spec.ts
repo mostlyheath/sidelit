@@ -97,10 +97,11 @@ test("Reload from Disk takes the disk version only after the person discards the
   expect(await mock.disk(PLAN)).toBe(THEIRS);
 });
 
-// Possible bug, not fixed here: closing the comparison after Save Merged sometimes leaves an unhandled
-// rejection from Monaco's diff editor, "no diff result available" (about one Save Merged in five; this test
-// fails about half its runs). The fixture ignores that one message so the other tests stay strict; this one does not.
-test.fixme("closing the comparison after Save Merged raises no uncaught error", async ({ page, mock }) => {
+// Monaco's diff worker answered "no diff result available" for a model disposed while a diff was computed, which
+// surfaced as an unhandled rejection. Source keeps the compared model rather than disposing it.
+test("closing the comparison after Save Merged raises no uncaught error", async ({ page, mock }) => {
+  // Five rounds of compare and save: slow on a busy machine, and a slow round is not what this test is about.
+  test.slow();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   for (let round = 0; round < 5; round++) {

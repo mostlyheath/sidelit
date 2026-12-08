@@ -111,10 +111,6 @@ export class Mock {
   }
 }
 
-// Monaco's diff editor sometimes rejects with "no diff result available" when the comparison closes while a
-// diff is being computed. VERIFICATION.md reports it, and a fixme test in conflict.spec.ts pins it.
-const KNOWN_PAGE_ERRORS = [/no diff result available/];
-
 export const test = base.extend<{ config: MockConfig; clock: boolean; mock: Mock }>({
   config: [BASE, { option: true }],
   // Fake timers that run at real speed until a test moves them on (`page.clock.runFor`).
@@ -122,7 +118,7 @@ export const test = base.extend<{ config: MockConfig; clock: boolean; mock: Mock
   // Automatic, so every test starts on the running app whether or not it asks for the mock.
   mock: [async ({ page, config, clock }, use) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => { if (!KNOWN_PAGE_ERRORS.some((known) => known.test(String(error)))) errors.push(String(error)); });
+    page.on("pageerror", (error) => { errors.push(String(error)); });
     if (clock) await page.clock.install();
     await page.addInitScript(installMock, config);
     // Published previews, served from the mock's memory. The frame's sandbox gives the page an opaque origin, as the app's own scheme does.

@@ -11,6 +11,17 @@ Tests: the host's unit tests (base64, a folder swapped for a link before an imag
 Checked: `cargo fmt --check` and clippy for `host`; `cargo test` for `host` (33 and 26) and `src-tauri` (110 and 4, 1 ignored); `pnpm check`; `pnpm test` (859, with Node's webstorage off); `pnpm test:browser` (209, 1 skipped; in an earlier run under load, `large.spec.ts` and one view timed out and passed alone); `python3 scripts/test-install-host.py`.
 
 Not checked: any of it on a Mac or in WKWebView; a real chart from an agent over a real Rex forward, and how long a 16 MiB image takes over it.
+
+## Quit checks again after the baseline wait, and the comparison closes cleanly (after 0.12.0)
+
+Built on 2026-12-08 on arthur, headless Linux (SID-90, SID-82). None of it has run on a Mac.
+
+SID-90. Quit checked its approvals twice, then waited for pending baseline writes and went ahead on the old approval, so a document that changed during that wait (a watcher refresh or a typed edit) went unseen. It now checks again after the wait, for Quit and for Install & Restart alike. The error screen's Quit and Reload Window wrote the final checkpoint and then left without looking again; they now confirm that what is unsaved is still what was asked about. Other awaits read: Close (checks after the choice, after the save, and again before removing the tab), the request confirmation and the Save to Notes step (checked after each), the session checkpoint in Quit (already checked after), Reload from Disk, and Save. `tests/quit-stale.test.tsx` mounts the app, holds a baseline write, and changes the document during the wait, once by a disk refresh and once by an edit, for Quit and for Install & Restart; both stop with “The session changed during Quit. Try again.”, and the same tests fail without the new check. `tests/error-screen.test.tsx` holds the final checkpoint and edits a draft during it.
+
+SID-82. Closing the comparison after Save Merged left an unhandled “no diff result available” in 17 runs in 20 (the `fixme` test, run twenty times). The cause was Sidelit's cleanup, not only Monaco: it disposed the comparison's original model as the diff editor closed, but Monaco disposes the editor's view model a tick later (`_deferredDiffModelRefDisposals`), and until then it can still be computing. A computation that finds its model gone gets nothing from the diff worker and throws. Disposing the editor first, or calling `setModel(null)` first, did not help; keeping the model did (6 of 6). Emptying the kept model on close traded that for a different unhandled error (a line range error, 4 runs in 20), so Source now keeps the compared model untouched and disposes it with the document (`disposeSource`); a later comparison sets its text again. The cost is that a document's last compared version stays in memory until its tab closes. No handler hides anything: the fixture's list of ignored page errors is gone, and the `fixme` is a test that runs five Save Merged rounds in one page (marked slow for a busy machine).
+
+Checked: that test 20 of 20 in a row (`--repeat-each 20`) after 17 of 20 failing before; `pnpm check`, `pnpm test` (with and without Node's web storage), and the whole browser suite, counts in the commit report. Not checked: the packaged WKWebView, where Monaco's worker timing may differ; a real baseline write that is slow; the Rust side, which did not change.
+
 ## Granted files opened one folder at a time (after 0.12.0)
 
 Built on 2026-12-08 on arthur, headless Linux (SID-93). None of it has run on a Mac.
@@ -220,9 +231,9 @@ Covered, one spec per flow:
 
 Each test also fails on an uncaught error in the page or on a command the mock does not handle. Each flow was shown to fail once by breaking what it asserts: a write on open, a text change on a mode switch, a no-op Save that sends changed text, a different turn-ended phrase, a hidden request dropped, a save on revert, a stale save hash, a save acknowledgment that replaces the buffer, a mock that ignores the baseline hash, Save Merged against the latest disk version, a draft replaced by a disk change, and a command removed from `NOT_MOCKED`.
 
-Numbers: 7 spec files, 22 tests (21 run, 1 `fixme`), about 35 seconds for the whole run here with 4 workers, including the preview runtime build and Vite start. Three runs in a row passed, and the suite passed four times over in one repeated run.
+Numbers: 7 spec files, 22 tests (21 run, 1 `fixme`, since fixed), about 35 seconds for the whole run here with 4 workers, including the preview runtime build and Vite start. Three runs in a row passed, and the suite passed four times over in one repeated run.
 
-Found, not fixed: closing the comparison after Save Merged sometimes leaves an unhandled rejection from Monaco's diff editor, “no diff result available”. It happened in about one Save Merged in five here. The fixture ignores that one message; a `fixme` test in `conflict.spec.ts` reproduces it.
+Found here and fixed after 0.12.0: closing the comparison after Save Merged sometimes left an unhandled rejection from Monaco's diff editor, “no diff result available”. See the entry at the top.
 
 Not covered: the packaged WKWebView app and Safari's engine; native dialogs, menus, and the title bar; the real Rust backend (file grants, watchers, atomic writes, the Pi socket); HTML and MDX previews; Notes, recovery, updates, and Close and Quit approvals. The mock's save follows `files::save` but is not it. No pixel comparisons are made.
 
