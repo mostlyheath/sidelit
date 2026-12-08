@@ -65,6 +65,21 @@ test.describe("keys and clicks in Read", () => {
   });
 });
 
+// Rich.tsx's copy of Crepe's toolbar rules (src/crepe-toolbar.css) looks for the link tooltips only among .milkdown's children.
+test("the selection toolbar hides while a link's tooltip shows", async ({ page }) => {
+  await modeButton(page, "Edit").click();
+  await editor(page).getByText("The first paragraph").dblclick();
+  const milkdown = page.locator(".rich-editor .milkdown");
+  const toolbarShown = () => milkdown.locator(":scope > .milkdown-toolbar").evaluate((el) => getComputedStyle(el).display);
+  await expect.poll(toolbarShown).not.toBe("none");
+  for (const tooltip of ["milkdown-link-preview", "milkdown-link-edit"]) {
+    await milkdown.locator(`:scope > .${tooltip}`).evaluate((el) => el.setAttribute("data-show", "true"));
+    expect(await toolbarShown()).toBe("none");
+    await milkdown.locator(`:scope > .${tooltip}`).evaluate((el) => el.setAttribute("data-show", "false"));
+    expect(await toolbarShown()).not.toBe("none");
+  }
+});
+
 test("the first block has no top margin, also when a widget comes before it", async ({ page, mock }) => {
   const firstMargin = () => editor(page).evaluate((root) => {
     const at = [...root.children].findIndex((el) => !el.matches(".ProseMirror-widget, .prosemirror-virtual-cursor"));
