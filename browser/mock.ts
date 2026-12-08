@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentTarget, DeliveryAck, Entry, GitFile, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot } from "../src/api";
+import type { AgentTarget, DeliveryAck, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -42,10 +42,17 @@ export interface MockConfig {
     decline?: boolean;
     /** Where `remote_connect` leaves each machine instead of connected, such as `notInstalled`. */
     states?: Record<string, RemoteStatus>;
+    /** Documents each machine's host kept while no app took them, newest first, with the stops `take` returns. */
+    waiting?: Record<string, MockWaiting[]>;
+    /** Machines whose host is from before the list: it never has one. */
+    older?: string[];
   };
   /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
   copyTo?: string;
 }
+
+/** An entry on a host's list of documents waiting, with the stops only `take` returns. */
+export type MockWaiting = WaitingEntry & { stops?: { find: string; note?: string | null }[] };
 
 export interface Call {
   cmd: string;
@@ -70,7 +77,9 @@ export interface MockState {
   emit(event: string, payload?: unknown): void;
   queue(requests: OpenRequest[]): void;
   /** The machines' fake disks, their states, and what Rust has granted, as remote.rs keeps them. */
-  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[]; outcome: Record<string, RemoteStatus> };
+  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[]; outcome: Record<string, RemoteStatus>; waiting: Record<string, MockWaiting[]> };
+  /** The host's list of documents waiting changes, as when an agent there hands another over or another Mac takes one. */
+  setWaiting(machine: string, entries: MockWaiting[]): void;
   /** Changes a file on a machine's fake disk, as an editor there would, and reports it if it is watched. */
   changeRemote(id: string, text: string): void;
   /** Rust reports a machine's state, as link.rs does when the link drops or comes back. Watches survive a drop. */
@@ -130,7 +139,13 @@ export function installMock(cfg: MockConfig) {
   const remote: MockState["remote"] = {
     disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
     states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states },
+    waiting: Object.fromEntries(Object.entries(remoteCfg.waiting ?? {}).filter(([machine]) => !(remoteCfg.older ?? []).includes(machine))),
   };
+  // As remote/mod.rs tells the window: entries without their stops, and none while the machine is away.
+  const listed = (machine: string): MachineWaiting => ({
+    machine,
+    entries: remote.states[machine]?.state === "connected" ? (remote.waiting[machine] ?? []).map(({ id, path, at, walk }) => ({ id, path, at, walk })) : [],
+  });
   const machineOf = (id: string) => {
     const match = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
     if (!match) throw "Not a document on another machine.";
@@ -140,7 +155,14 @@ export function installMock(cfg: MockConfig) {
   };
   const granted = (id: string) => remote.grants.some((g) => id === g || id.startsWith(g + "/"));
   const remoteStatus = (machine: string): RemoteStatus => remote.states[machine] ?? { machine, state: "notConnected", reason: "Not connected." };
-  const setRemote = (status: RemoteStatus) => { remote.states[status.machine] = status; state.emit("remote-state", status); return status; };
+  // Rust learns the list before it says the machine is connected, and drops it when it is not.
+  const setRemote = (status: RemoteStatus) => {
+    const was = remote.states[status.machine]?.state;
+    remote.states[status.machine] = status;
+    if ((status.state === "connected") !== (was === "connected") && remote.waiting[status.machine]?.length) state.emit("remote-waiting", listed(status.machine));
+    state.emit("remote-state", status);
+    return status;
+  };
   const callbacks = new Map<number, (event: unknown) => void>();
   const listeners = new Map<number, string>();
   let nextCallback = 0;
@@ -272,6 +294,27 @@ export function installMock(cfg: MockConfig) {
       if (ifHash && id in remote.disk && hash(remote.disk[id]) !== ifHash) setTimeout(() => state.emit("remote-changed", { id }), 0);
       return null;
     },
+    remote_waiting: (): MachineWaiting[] => Object.keys(remote.waiting).map(listed).filter((list) => list.entries.length),
+    // As remote/mod.rs: the host takes it off the list for every Mac, Rust grants it as an openRequest, and queues it with
+    // its stops as a walkthrough of its own.
+    remote_take: ({ machine, entry }: { machine: string; entry: string }) => {
+      machineOf(`remote://${machine}/`);
+      const found = (remote.waiting[machine] ?? []).find((e) => e.id === entry);
+      if (!found) throw "That document is no longer waiting. It may have been opened or dismissed from another Mac.";
+      remote.waiting[machine] = remote.waiting[machine].filter((e) => e !== found);
+      state.emit("remote-waiting", listed(machine));
+      remote.grants.push(found.path);
+      state.queue([{ path: found.path, directory: false, source: false, stops: found.stops ?? [], append: false, machine }]);
+      return found.path;
+    },
+    remote_dismiss: ({ machine, entries }: { machine: string; entries: string[] }) => {
+      machineOf(`remote://${machine}/`);
+      const before = remote.waiting[machine]?.length ?? 0;
+      remote.waiting[machine] = (remote.waiting[machine] ?? []).filter((e) => !entries.includes(e.id));
+      const gone = before - remote.waiting[machine].length;
+      if (gone) state.emit("remote-waiting", listed(machine));
+      return gone;
+    },
     remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
     remote_close: ({ id }: { id: string }) => {
       remote.open = remote.open.filter((w) => w !== id);
@@ -307,6 +350,10 @@ export function installMock(cfg: MockConfig) {
       if (status.state === "connected" && was !== "connected") {
         for (const id of remote.watched) if (id.startsWith(`remote://${status.machine}/`)) this.emit("remote-changed", { id });
       }
+    },
+    setWaiting(machine, entries) {
+      remote.waiting[machine] = entries;
+      if (remote.states[machine]?.state === "connected") this.emit("remote-waiting", listed(machine));
     },
     replaceRemote(machine) {
       const mine = (id: string) => id.startsWith(`remote://${machine}/`);
