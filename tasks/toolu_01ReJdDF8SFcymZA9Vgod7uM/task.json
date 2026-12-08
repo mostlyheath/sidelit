@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01ReJdDF8SFcymZA9Vgod7uM",
+  "agent_id": "a4b6574015b2f9665",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-92 host keeps handed-over documents",
+  "token_usage": {
+    "input_tokens": 181,
+    "cache_creation_tokens": 302909,
+    "cache_read_tokens": 20647663,
+    "output_tokens": 99914,
+    "api_call_count": 90
+  },
+  "started_at": "2026-12-08T13:45:16.182286281Z",
+  "completed_at": "2026-12-08T14:07:36.333351141Z"
+}
