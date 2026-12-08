@@ -73,6 +73,16 @@ impl Burst {
         self.waiting.insert(machine.to_string(), count);
     }
 
+    /// A machine's list changed with nothing new on it, such as one taken or dismissed from another Mac: the
+    /// count it is announced with follows.
+    pub fn recount(&mut self, machine: &str, count: usize) {
+        if count == 0 {
+            self.waiting.remove(machine);
+        } else if let Some(waiting) = self.waiting.get_mut(machine) {
+            *waiting = count;
+        }
+    }
+
     /// When the burst is over.
     fn due(&self) -> Instant {
         (self.last + QUIET).min(self.opened + LONGEST)
@@ -146,9 +156,9 @@ pub enum Decision {
     Drop,
 }
 
-/// What to do with a burst at `now`: wait until it is over, then post it, unless the switch is off or the window
-/// has been focused since.
-pub fn decide(burst: &Burst, enabled: Option<bool>, focused: bool, now: Instant) -> Decision {
+/// What to do with a burst at `now`: wait until it is over, then post it, unless the switch is off. Focus is judged
+/// when each request arrives, before it brings the window forward; macOS itself shows no banner for the app in front.
+pub fn decide(burst: &Burst, enabled: Option<bool>, now: Instant) -> Decision {
     if now < burst.due() {
         return Decision::Wait(burst.due());
     }
@@ -156,7 +166,6 @@ pub fn decide(burst: &Burst, enabled: Option<bool>, focused: bool, now: Instant)
         Some(false) => Decision::Drop,
         None if now < burst.opened + UNANSWERED => Decision::Wait(now + QUIET),
         None => Decision::Drop,
-        Some(true) if focused => Decision::Drop,
         Some(true) => words(burst).map_or(Decision::Drop, Decision::Post),
     }
 }
@@ -196,16 +205,13 @@ struct Inner {
 #[derive(Default)]
 pub struct Arrivals(Mutex<Inner>);
 
-fn focused(app: &AppHandle) -> bool {
+pub fn focused(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .is_some_and(|window| window.is_focused().unwrap_or(false))
 }
 
-/// Notes what arrived, if the window is not focused, and starts the burst's timer when it is the first.
+/// Notes what arrived and starts the burst's timer when it is the first.
 fn note(app: &AppHandle, add: impl FnOnce(&mut Burst, Instant)) {
-    if focused(app) {
-        return;
-    }
     let state = app.state::<Arrivals>();
     let mut inner = state.0.lock().unwrap();
     let now = Instant::now();
@@ -221,13 +227,12 @@ fn note(app: &AppHandle, add: impl FnOnce(&mut Burst, Instant)) {
 fn flush(app: AppHandle) {
     loop {
         let now = Instant::now();
-        let focused = focused(&app);
         let state = app.state::<Arrivals>();
         let mut inner = state.0.lock().unwrap();
         let Some(burst) = inner.burst.as_ref() else {
             return;
         };
-        match decide(burst, inner.enabled, focused, now) {
+        match decide(burst, inner.enabled, now) {
             Decision::Wait(at) => {
                 drop(inner);
                 thread::sleep(at.saturating_duration_since(now));
@@ -235,7 +240,11 @@ fn flush(app: AppHandle) {
             Decision::Post(notice) => {
                 inner.burst = None;
                 drop(inner);
-                post(&notice);
+                let app = app.clone();
+                // Asked again when macOS answers its first question, which can come long after.
+                post(&notice, move || {
+                    app.state::<Arrivals>().0.lock().unwrap().enabled == Some(true)
+                });
                 return;
             }
             Decision::Drop => {
@@ -246,9 +255,12 @@ fn flush(app: AppHandle) {
     }
 }
 
-/// A document handed over by this Mac's `sidelit` command, or by a Sidelit host's `openRequest`.
-pub fn arrived(app: &AppHandle, arrival: Arrival) {
-    note(app, |burst, now| burst.arrive(arrival, now));
+/// A document handed over by this Mac's `sidelit` command, or by a Sidelit host's `openRequest`. `was_focused` is
+/// `focused` from before the request was queued, since queueing brings the window forward.
+pub fn arrived(app: &AppHandle, arrival: Arrival, was_focused: bool) {
+    if !was_focused {
+        note(app, |burst, now| burst.arrive(arrival, now));
+    }
 }
 
 /// A machine's list of documents waiting, as its host gave it. Announced only when it holds one not seen before
@@ -257,9 +269,13 @@ pub fn waiting(app: &AppHandle, machine: &str, ids: &[&str]) {
     let new = {
         let state = app.state::<Arrivals>();
         let mut inner = state.0.lock().unwrap();
-        inner.seen.new_entries(machine, ids)
+        let new = inner.seen.new_entries(machine, ids);
+        if let Some(burst) = inner.burst.as_mut().filter(|_| !new) {
+            burst.recount(machine, ids.len());
+        }
+        new
     };
-    if new {
+    if new && !focused(app) {
         let count = ids.len();
         note(app, |burst, now| burst.waiting(machine, count, now));
     }
@@ -271,14 +287,15 @@ pub fn set_notify(state: State<Arrivals>, on: bool) {
     state.0.lock().unwrap().enabled = Some(on);
 }
 
+/// `still` says whether the switch is still on, for when macOS answers.
 #[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
-fn post(notice: &Notice) {
-    mac::post(notice);
+fn post(notice: &Notice, still: impl Fn() -> bool + 'static) {
+    mac::post(notice, still);
 }
 
 #[cfg(not(all(target_os = "macos", not(feature = "desktop-test"))))]
-fn post(notice: &Notice) {
-    let _ = notice;
+fn post(notice: &Notice, still: impl Fn() -> bool + 'static) {
+    let _ = (notice, still);
 }
 
 #[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
@@ -436,24 +453,24 @@ mod tests {
         let mut b = Burst::new(start);
         b.arrive(Arrival::Local, start);
         assert_eq!(
-            decide(&b, Some(true), false, at(start, 100)),
+            decide(&b, Some(true), at(start, 100)),
             Decision::Wait(at(start, 1500))
         );
         // Another request moves the end, but never past the longest a burst lasts.
         b.arrive(Arrival::Local, at(start, 1000));
         assert_eq!(
-            decide(&b, Some(true), false, at(start, 1100)),
+            decide(&b, Some(true), at(start, 1100)),
             Decision::Wait(at(start, 2500))
         );
         for ms in [1800, 2600, 3400] {
             b.arrive(Arrival::Local, at(start, ms));
         }
         assert_eq!(
-            decide(&b, Some(true), false, at(start, 3500)),
+            decide(&b, Some(true), at(start, 3500)),
             Decision::Wait(at(start, 4000))
         );
         assert_eq!(
-            decide(&b, Some(true), false, at(start, 4000)),
+            decide(&b, Some(true), at(start, 4000)),
             Decision::Post(Notice {
                 kind: "arrived",
                 body: "5 documents are ready in Sidelit.".into()
@@ -462,16 +479,12 @@ mod tests {
     }
 
     #[test]
-    fn nothing_while_focused_or_switched_off() {
+    fn nothing_while_switched_off() {
         let start = Instant::now();
         let b = burst_at(start, &[Arrival::Local]);
         let later = at(start, 5000);
-        assert_eq!(decide(&b, Some(true), true, later), Decision::Drop);
-        assert_eq!(decide(&b, Some(false), false, later), Decision::Drop);
-        assert!(matches!(
-            decide(&b, Some(true), false, later),
-            Decision::Post(_)
-        ));
+        assert_eq!(decide(&b, Some(false), later), Decision::Drop);
+        assert!(matches!(decide(&b, Some(true), later), Decision::Post(_)));
     }
 
     #[test]
@@ -479,10 +492,26 @@ mod tests {
         let start = Instant::now();
         let b = burst_at(start, &[Arrival::Local]);
         assert_eq!(
-            decide(&b, None, false, at(start, 5000)),
+            decide(&b, None, at(start, 5000)),
             Decision::Wait(at(start, 6500))
         );
-        assert_eq!(decide(&b, None, false, at(start, 15_000)), Decision::Drop);
+        assert_eq!(decide(&b, None, at(start, 15_000)), Decision::Drop);
+    }
+
+    #[test]
+    fn a_count_waiting_follows_the_list_during_a_burst() {
+        let start = Instant::now();
+        let mut b = Burst::new(start);
+        b.waiting("arthur", 3, start);
+        // Taken or dismissed from another Mac before the burst is over.
+        b.recount("arthur", 1);
+        assert_eq!(words(&b).unwrap().body, "A document is waiting on arthur.");
+        // A machine not in the burst is not added by a recount.
+        b.recount("ford", 2);
+        assert_eq!(words(&b).unwrap().body, "A document is waiting on arthur.");
+        b.recount("arthur", 0);
+        assert_eq!(words(&b), None);
+        assert_eq!(decide(&b, Some(true), at(start, 5000)), Decision::Drop);
     }
 
     #[test]

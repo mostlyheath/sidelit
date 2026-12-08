@@ -171,7 +171,9 @@ pub struct Window {
     pub changed: Mutex<Vec<String>>,
     pub queued: Mutex<Vec<cli::Request>>,
     pub waiting: Mutex<Vec<MachineWaiting>>,
-    pub arrived: Mutex<Vec<String>>,
+    /// Each machine an arrival was announced for, and whether the window was focused before it was queued.
+    pub arrived: Mutex<Vec<(String, bool)>>,
+    pub focused: AtomicBool,
     pub accept: AtomicBool,
 }
 
@@ -183,6 +185,7 @@ impl Default for Window {
             queued: Mutex::default(),
             waiting: Mutex::default(),
             arrived: Mutex::default(),
+            focused: AtomicBool::new(false),
             accept: AtomicBool::new(true),
         }
     }
@@ -205,8 +208,14 @@ impl Sink for Window {
     fn waiting(&self, list: &MachineWaiting) {
         self.waiting.lock().unwrap().push(list.clone());
     }
-    fn arrived(&self, machine: &str) {
-        self.arrived.lock().unwrap().push(machine.to_string());
+    fn focused(&self) -> bool {
+        self.focused.load(Ordering::SeqCst)
+    }
+    fn arrived(&self, machine: &str, was_focused: bool) {
+        self.arrived
+            .lock()
+            .unwrap()
+            .push((machine.to_string(), was_focused));
     }
 }
 

@@ -110,9 +110,11 @@ pub trait Sink: Send + Sync {
     fn queue(&self, request: cli::Request) -> bool;
     /// A machine's list of documents waiting changed.
     fn waiting(&self, list: &MachineWaiting);
-    /// A host's `openRequest` was queued: an agent there handed over a document. Not called for one the person
-    /// took from the list.
-    fn arrived(&self, machine: &str);
+    /// Whether the window is focused.
+    fn focused(&self) -> bool;
+    /// A host's `openRequest` was queued: an agent there handed over a document. `was_focused` is `focused` from
+    /// before it was queued. Not called for one the person took from the list.
+    fn arrived(&self, machine: &str, was_focused: bool);
 }
 
 /// A document an agent on another machine handed over while no app took it, as the window sees
@@ -278,10 +280,12 @@ impl Events for Inner {
     }
 
     fn open_request(&self, machine: &str, request: OpenRequest) -> bool {
+        // Before queueing, which brings the window forward.
+        let was_focused = self.sink.get().is_some_and(|sink| sink.focused());
         let queued = self.grant_and_queue(machine, request);
         if queued {
             if let Some(sink) = self.sink.get() {
-                sink.arrived(machine);
+                sink.arrived(machine, was_focused);
             }
         }
         queued
@@ -817,10 +821,14 @@ impl Sink for AppSink {
         let ids: Vec<&str> = list.entries.iter().map(|e| e.id.as_str()).collect();
         crate::arrivals::waiting(&self.0, &list.machine, &ids);
     }
-    fn arrived(&self, machine: &str) {
+    fn focused(&self) -> bool {
+        crate::arrivals::focused(&self.0)
+    }
+    fn arrived(&self, machine: &str, was_focused: bool) {
         crate::arrivals::arrived(
             &self.0,
             crate::arrivals::Arrival::Remote(machine.to_string()),
+            was_focused,
         );
     }
 }

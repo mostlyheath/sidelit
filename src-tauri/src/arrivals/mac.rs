@@ -11,7 +11,7 @@ use objc2_user_notifications::{
 
 /// Asks macOS first: the first time, it shows its own question; after that it answers at once with what the
 /// person chose, so a refusal is never asked again and nothing is posted.
-pub fn post(notice: &Notice) {
+pub fn post(notice: &Notice, still: impl Fn() -> bool + 'static) {
     // The notification center raises for a process outside an app bundle, such as `pnpm desktop`.
     let bundle = NSBundle::mainBundle();
     if bundle.bundleIdentifier().is_none() || !bundle.bundlePath().to_string().ends_with(".app") {
@@ -20,7 +20,7 @@ pub fn post(notice: &Notice) {
     let kind = notice.kind;
     let body = notice.body.clone();
     let then = RcBlock::new(move |granted: Bool, _: *mut NSError| {
-        if !granted.as_bool() {
+        if !granted.as_bool() || !still() {
             return;
         }
         let content = UNMutableNotificationContent::new();
