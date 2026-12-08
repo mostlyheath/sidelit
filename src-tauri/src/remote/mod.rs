@@ -1,0 +1,703 @@
+//! Documents on another machine, read through the Sidelit host there (docs/host-protocol.md),
+//! reached by running the `rex` command. Read only: the protocol has no way to write.
+//!
+//! A remote document or folder is named to the window as `remote://MACHINE/ABSOLUTE/PATH`. No
+//! local absolute path can equal it, so every local filesystem command refuses it (`files::identity`
+//! takes absolute paths only), and every command here refuses anything else. The window chooses
+//! only among the machines Rex lists, read again on every call, and among paths Rust granted: the
+//! ones a host sent in an `openRequest`, and the ones the person confirmed in a native dialog. It
+//! never names an address, a port, or a command.
+mod lines;
+mod link;
+pub mod rex;
+#[cfg(test)]
+mod support;
+
+use crate::{cli, files::Snapshot};
+use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status};
+use rex::{Asked, Rex};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, State as Managed};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+pub const PREFIX: &str = "remote://";
+const MAX_PATH: usize = 4096;
+const MAX_GRANTS: usize = 4096;
+const MAX_LINKS: usize = 8;
+const MAX_ENTRIES: usize = 1000;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// An absolute path as the protocol names one: UTF-8, no `.` or `..`, no empty part.
+pub fn clean(path: &str) -> Option<PathBuf> {
+    let ok = path.starts_with('/')
+        && path.len() <= MAX_PATH
+        && !path.contains('\0')
+        && (path == "/"
+            || path[1..]
+                .split('/')
+                .all(|part| !matches!(part, "" | "." | "..")));
+    ok.then(|| PathBuf::from(path))
+}
+
+pub fn identity(machine: &str, path: &Path) -> String {
+    format!("{PREFIX}{machine}{}", path.to_string_lossy())
+}
+
+/// The machine and path a remote identity names. A local path is refused.
+pub fn parse(id: &str) -> Result<(String, PathBuf)> {
+    let refused = || "Not a document on another machine.".to_string();
+    let rest = id.strip_prefix(PREFIX).ok_or_else(refused)?;
+    let slash = rest.find('/').ok_or_else(refused)?;
+    let (machine, path) = rest.split_at(slash);
+    if !rex::label_ok(machine) {
+        return Err(refused());
+    }
+    Ok((machine.to_string(), clean(path).ok_or_else(refused)?))
+}
+
+/// What Rust lets the window read on each machine, for this run of the app.
+#[derive(Default)]
+struct Grants {
+    documents: HashMap<String, HashSet<PathBuf>>,
+    folders: HashMap<String, HashSet<PathBuf>>,
+    open: HashMap<String, HashSet<PathBuf>>,
+}
+
+fn insert(map: &mut HashMap<String, HashSet<PathBuf>>, machine: &str, path: &Path) -> Result<()> {
+    let set = map.entry(machine.to_string()).or_default();
+    if set.len() >= MAX_GRANTS && !set.contains(path) {
+        return Err("Sidelit has opened too many files on that machine.".into());
+    }
+    set.insert(path.to_path_buf());
+    Ok(())
+}
+
+impl Grants {
+    fn folder(&self, machine: &str, path: &Path) -> bool {
+        self.folders
+            .get(machine)
+            .is_some_and(|folders| folders.iter().any(|f| path.starts_with(f)))
+    }
+
+    fn document(&self, machine: &str, path: &Path) -> bool {
+        self.documents
+            .get(machine)
+            .is_some_and(|docs| docs.contains(path))
+            || self.folder(machine, path)
+    }
+
+    fn opened(&self, machine: &str, path: &Path) -> bool {
+        self.open
+            .get(machine)
+            .is_some_and(|open| open.contains(path))
+    }
+}
+
+/// How the window learns what happens, and how a request from a host reaches its queue.
+pub trait Sink: Send + Sync {
+    fn status(&self, status: &Status);
+    fn changed(&self, id: &str);
+    /// True once the request is queued for the window, as a command-line request is.
+    fn queue(&self, request: cli::Request) -> bool;
+}
+
+/// The window's view of a remote document, shaped as a local `open_document` answer.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opened {
+    path: String,
+    parent: String,
+    snapshot: Snapshot,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    path: String,
+    name: String,
+    directory: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    path: String,
+    entries: Vec<Entry>,
+    truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Machines {
+    /// Whether the rex command was found.
+    rex: bool,
+    machines: Vec<Status>,
+}
+
+type Lister = dyn Fn() -> Result<Vec<String>> + Send + Sync;
+
+pub struct Inner {
+    links: Mutex<HashMap<String, Arc<Link>>>,
+    grants: Mutex<Grants>,
+    sink: OnceLock<Arc<dyn Sink>>,
+    reach: Arc<dyn Reach>,
+    /// The machines Rex lists, read again each time.
+    listed: Box<Lister>,
+}
+
+#[derive(Clone)]
+pub struct Remote(Arc<Inner>);
+
+impl Default for Remote {
+    fn default() -> Self {
+        Remote::new(
+            Arc::new(ThroughRex(None)),
+            Box::new(|| Rex::find().ok_or(rex::NOT_FOUND.to_string())?.machines()),
+        )
+    }
+}
+
+impl Remote {
+    pub fn new(reach: Arc<dyn Reach>, listed: Box<Lister>) -> Self {
+        Remote(Arc::new(Inner {
+            links: Mutex::default(),
+            grants: Mutex::default(),
+            sink: OnceLock::new(),
+            reach,
+            listed,
+        }))
+    }
+
+    pub fn attach(&self, sink: Arc<dyn Sink>) {
+        let _ = self.0.sink.set(sink);
+    }
+
+    /// At exit: stops every link without waiting. Each forward's script also stops its forward
+    /// when this process ends, since its standard input closes with it.
+    pub fn shutdown(&self) {
+        let links: Vec<Arc<Link>> = self.0.links.lock().unwrap().values().cloned().collect();
+        for link in links {
+            link.stop("Sidelit quit.");
+        }
+    }
+}
+
+impl Events for Inner {
+    fn status(&self, status: &Status) {
+        if let Some(sink) = self.sink.get() {
+            sink.status(status);
+        }
+    }
+
+    fn changed(&self, machine: &str, path: &Path) {
+        if let Some(sink) = self.sink.get() {
+            sink.changed(&identity(machine, path));
+        }
+    }
+
+    fn open_request(&self, machine: &str, request: OpenRequest) -> bool {
+        let Some(sink) = self.sink.get() else {
+            return false;
+        };
+        // An agent on that machine asked for this document, so the window may open it.
+        let new = {
+            let mut grants = self.grants.lock().unwrap();
+            let new = !grants.document(machine, &request.path);
+            if new && insert(&mut grants.documents, machine, &request.path).is_err() {
+                return false;
+            }
+            new
+        };
+        let queued = sink.queue(cli::Request {
+            path: PathBuf::from(identity(machine, &request.path)),
+            directory: false,
+            source: request.source,
+            stops: request.stops,
+            append: request.append,
+            anchor: None,
+            machine: Some(machine.to_string()),
+        });
+        if !queued && new {
+            if let Some(docs) = self.grants.lock().unwrap().documents.get_mut(machine) {
+                docs.remove(&request.path);
+            }
+        }
+        queued
+    }
+}
+
+fn verified(value: &Value) -> Result<Snapshot> {
+    let snapshot: Snapshot = serde_json::from_value(value.clone())
+        .map_err(|_| "The Sidelit host's answer could not be read.")?;
+    if snapshot.text.len() as u64 > crate::files::MAX_BYTES
+        || crate::files::text_snapshot(&snapshot.text).hash != snapshot.hash
+    {
+        return Err("The Sidelit host's answer could not be read.".into());
+    }
+    Ok(snapshot)
+}
+
+fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
+    reply
+        .get(name)
+        .and_then(Value::as_str)
+        .and_then(clean)
+        .ok_or_else(|| "The Sidelit host's answer could not be read.".into())
+}
+
+const NOT_GRANTED: &str = "Sidelit has not been allowed to read that on that machine.";
+
+impl Inner {
+    fn listed(&self, machine: &str) -> Result<()> {
+        if (self.listed)()?.iter().any(|m| m == machine) {
+            Ok(())
+        } else {
+            Err("Rex does not list that machine.".into())
+        }
+    }
+
+    fn link(&self, machine: &str) -> Result<Arc<Link>> {
+        self.links
+            .lock()
+            .unwrap()
+            .get(machine)
+            .cloned()
+            .ok_or_else(|| link::NOT_CONNECTED.into())
+    }
+
+    pub fn machines(&self) -> Result<Vec<Status>> {
+        let labels = (self.listed)()?;
+        let links = self.links.lock().unwrap();
+        Ok(labels
+            .into_iter()
+            .map(|machine| match links.get(&machine) {
+                Some(link) => link.status(),
+                None => Status {
+                    machine,
+                    state: State::NotConnected {
+                        reason: "Not connected.".into(),
+                    },
+                },
+            })
+            .collect())
+    }
+
+    pub fn statuses(&self) -> Vec<Status> {
+        let mut all: Vec<Status> = self
+            .links
+            .lock()
+            .unwrap()
+            .values()
+            .map(|l| l.status())
+            .collect();
+        all.sort_by(|a, b| a.machine.cmp(&b.machine));
+        all
+    }
+
+    pub fn connect(self: &Arc<Self>, machine: &str) -> Result<Status> {
+        self.listed(machine)?;
+        let link = {
+            let mut links = self.links.lock().unwrap();
+            if !links.contains_key(machine)
+                && links.values().filter(|l| l.running()).count() >= MAX_LINKS
+            {
+                return Err(format!(
+                    "Sidelit connects to at most {MAX_LINKS} machines at once."
+                ));
+            }
+            let events: Arc<dyn Events> = Arc::clone(self) as Arc<dyn Events>;
+            Arc::clone(
+                links
+                    .entry(machine.to_string())
+                    .or_insert_with(|| Link::new(machine, Arc::clone(&self.reach), events)),
+            )
+        };
+        link.start();
+        Ok(link.status())
+    }
+
+    /// Stops a link. Nothing is run for the label, so it need not be listed any more.
+    pub fn disconnect(&self, machine: &str) {
+        if let Ok(link) = self.link(machine) {
+            link.stop("Disconnected.");
+        }
+    }
+
+    pub fn root(&self, machine: &str) -> Result<String> {
+        self.listed(machine)?;
+        let root = self.link(machine)?.root().ok_or(link::NOT_CONNECTED)?;
+        Ok(identity(machine, &root))
+    }
+
+    /// Asks the host where a path leads, so the person is asked about the place itself.
+    pub fn resolve(&self, id: &str, folder: bool) -> Result<(String, PathBuf)> {
+        let (machine, path) = parse(id)?;
+        self.listed(&machine)?;
+        let link = self.link(&machine)?;
+        let reply = if folder {
+            link.call("list", object(json!({"dir": path.to_string_lossy()})))?
+        } else {
+            link.call("open", object(json!({"path": path.to_string_lossy()})))?
+        };
+        let canonical = path_field(&reply, if folder { "dir" } else { "path" })?;
+        Ok((machine, canonical))
+    }
+
+    pub fn grant(&self, machine: &str, path: &Path, folder: bool) -> Result<String> {
+        let mut grants = self.grants.lock().unwrap();
+        if folder {
+            insert(&mut grants.folders, machine, path)?;
+        } else {
+            insert(&mut grants.documents, machine, path)?;
+        }
+        Ok(identity(machine, path))
+    }
+
+    pub fn open(&self, id: &str) -> Result<Opened> {
+        let (machine, path) = parse(id)?;
+        if !self.grants.lock().unwrap().document(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
+        self.listed(&machine)?;
+        let reply = self
+            .link(&machine)?
+            .call("open", object(json!({"path": path.to_string_lossy()})))?;
+        let canonical = path_field(&reply, "path")?;
+        let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
+        let mut grants = self.grants.lock().unwrap();
+        // A link may lead somewhere the person was not asked about.
+        if !grants.document(&machine, &canonical) {
+            return Err(NOT_GRANTED.into());
+        }
+        insert(&mut grants.open, &machine, &canonical)?;
+        let parent = canonical.parent().unwrap_or(Path::new("/"));
+        Ok(Opened {
+            path: identity(&machine, &canonical),
+            parent: identity(&machine, parent),
+            snapshot,
+        })
+    }
+
+    fn opened(&self, id: &str) -> Result<(String, PathBuf)> {
+        let (machine, path) = parse(id)?;
+        if !self.grants.lock().unwrap().opened(&machine, &path) {
+            return Err("That document is not open.".into());
+        }
+        self.listed(&machine)?;
+        Ok((machine, path))
+    }
+
+    /// The document's text, or `None` when its hash is still `if_hash`.
+    pub fn read(&self, id: &str, if_hash: Option<&str>) -> Result<Option<Snapshot>> {
+        let (machine, path) = self.opened(id)?;
+        let mut fields = object(json!({"path": path.to_string_lossy()}));
+        if let Some(hash) = if_hash {
+            fields.insert("ifHash".into(), json!(hash));
+        }
+        let link = self.link(&machine)?;
+        let reply = link.call("read", fields)?;
+        if reply.get("unchanged") == Some(&json!(true)) {
+            return Ok(None);
+        }
+        let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
+        link.seen(&path, &snapshot.hash);
+        Ok(Some(snapshot))
+    }
+
+    pub fn list(&self, id: &str) -> Result<Listing> {
+        let (machine, path) = parse(id)?;
+        if !self.grants.lock().unwrap().folder(&machine, &path) {
+            return Err(NOT_GRANTED.into());
+        }
+        self.listed(&machine)?;
+        let reply = self
+            .link(&machine)?
+            .call("list", object(json!({"dir": path.to_string_lossy()})))?;
+        let dir = path_field(&reply, "dir")?;
+        if !self.grants.lock().unwrap().folder(&machine, &dir) {
+            return Err(NOT_GRANTED.into());
+        }
+        let mut entries = Vec::new();
+        for entry in reply
+            .get("entries")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(MAX_ENTRIES)
+        {
+            let Some(name) = entry.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let directory = match entry.get("kind").and_then(Value::as_str) {
+                Some("folder") => true,
+                Some("document") => false,
+                _ => continue,
+            };
+            let Some(child) = clean(&dir.join(name).to_string_lossy())
+                .filter(|child| child.parent() == Some(dir.as_path()))
+            else {
+                continue;
+            };
+            entries.push(Entry {
+                path: identity(&machine, &child),
+                name: name.to_string(),
+                directory,
+            });
+        }
+        Ok(Listing {
+            path: identity(&machine, &dir),
+            entries,
+            truncated: reply.get("truncated") == Some(&json!(true)),
+        })
+    }
+
+    pub fn watch(&self, id: &str, if_hash: Option<String>) -> Result<()> {
+        let (machine, path) = self.opened(id)?;
+        self.link(&machine)?.watch(&path, if_hash)
+    }
+
+    pub fn unwatch(&self, id: &str) -> Result<()> {
+        let (machine, path) = parse(id)?;
+        if let Ok(link) = self.link(&machine) {
+            link.unwatch(&path);
+        }
+        Ok(())
+    }
+
+    pub fn close(&self, id: &str) -> Result<()> {
+        let (machine, path) = parse(id)?;
+        if let Some(open) = self.grants.lock().unwrap().open.get_mut(&machine) {
+            open.remove(&path);
+        }
+        self.unwatch(id)
+    }
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// Reaches a machine's host through Rex: finds the host its `sidelit` command reaches, or starts
+/// one, then forwards a port on this Mac to it. The program is the `rex` found each time, or,
+/// in tests, a stand-in.
+struct ThroughRex(Option<PathBuf>);
+
+impl Reach for ThroughRex {
+    fn reach(
+        &self,
+        machine: &str,
+        previous: Option<Endpoint>,
+    ) -> std::result::Result<Endpoint, Failure> {
+        let retry = Failure::Retry;
+        let rex = match &self.0 {
+            Some(program) => Rex::at(program.clone()),
+            None => Rex::find().ok_or_else(|| retry(rex::NOT_FOUND.into()))?,
+        };
+        if !rex.machines().map_err(retry)?.iter().any(|m| m == machine) {
+            return Err(Failure::Stop(State::NotConnected {
+                reason: "Rex no longer lists this machine.".into(),
+            }));
+        }
+        let there = rex
+            .instance(Some(machine))
+            .map_err(|_| retry("Rex could not reach that machine.".into()))?;
+        // Never start a host on this Mac because Rex fell back to its own server.
+        if rex.instance(None).is_ok_and(|here| here == there) {
+            return Err(Failure::Stop(State::NotConnected {
+                reason: "Rex reached this Mac instead of that machine.".into(),
+            }));
+        }
+        let session = rex.session(machine).map_err(retry)?;
+        let mut asked = rex.ask(machine, &session).map_err(retry)?;
+        if asked == Asked::NotRunning {
+            rex.tidy(machine, &session);
+            rex.start_host(machine, &session).map_err(retry)?;
+            for _ in 0..10 {
+                thread::sleep(Duration::from_millis(500));
+                asked = rex.ask(machine, &session).map_err(retry)?;
+                if asked != Asked::NotRunning {
+                    break;
+                }
+            }
+        }
+        let listening = match asked {
+            Asked::Listening(listening) => listening,
+            Asked::NotInstalled => return Err(Failure::Stop(State::NotInstalled)),
+            Asked::TooOld => return Err(Failure::Stop(State::TooOld { version: None })),
+            Asked::NotRunning => return Err(retry("The Sidelit host did not start.".into())),
+        };
+        // Keep the forward while the host is the same one.
+        if let Some(mut previous) = previous {
+            if previous.remote == listening.port
+                && previous.forward.as_mut().is_some_and(|f| f.alive())
+            {
+                previous.token = listening.token;
+                return Ok(previous);
+            }
+        }
+        rex.tidy(machine, &session);
+        let forward = rex
+            .forward(machine, &session, listening.port)
+            .map_err(retry)?;
+        Ok(Endpoint {
+            local: forward.port,
+            remote: listening.port,
+            token: listening.token,
+            forward: Some(forward),
+        })
+    }
+}
+
+struct AppSink(AppHandle);
+
+impl Sink for AppSink {
+    fn status(&self, status: &Status) {
+        let _ = self.0.emit("remote-state", status);
+    }
+    fn changed(&self, id: &str) {
+        let _ = self.0.emit("remote-changed", json!({"id": id}));
+    }
+    fn queue(&self, request: cli::Request) -> bool {
+        crate::service::enqueue_remote(&self.0, request)
+    }
+}
+
+pub fn attach(app: &AppHandle, remote: &Remote) {
+    remote.attach(Arc::new(AppSink(app.clone())));
+}
+
+async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|_| "Sidelit could not finish that.".to_string())?
+}
+
+#[tauri::command]
+pub async fn remote_machines(remote: Managed<'_, Remote>) -> Result<Machines> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || {
+        if Rex::find().is_none() {
+            return Ok(Machines {
+                rex: false,
+                machines: Vec::new(),
+            });
+        }
+        Ok(Machines {
+            rex: true,
+            machines: inner.machines()?,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn remote_status(remote: Managed<'_, Remote>) -> Vec<Status> {
+    remote.0.statuses()
+}
+
+#[tauri::command]
+pub async fn remote_connect(remote: Managed<'_, Remote>, machine: String) -> Result<Status> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.connect(&machine)).await
+}
+
+#[tauri::command]
+pub fn remote_disconnect(remote: Managed<'_, Remote>, machine: String) {
+    remote.0.disconnect(&machine);
+}
+
+#[tauri::command]
+pub async fn remote_root(remote: Managed<'_, Remote>, machine: String) -> Result<String> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.root(&machine)).await
+}
+
+/// Asks the person, in a native dialog naming the machine and the path, whether Sidelit may read
+/// a document, or list and read a folder and what is inside it. Returns the identity granted.
+#[tauri::command]
+pub async fn remote_choose(
+    app: AppHandle,
+    remote: Managed<'_, Remote>,
+    id: String,
+    folder: bool,
+) -> Result<Option<String>> {
+    let inner = Arc::clone(&remote.0);
+    let (machine, path) = blocking(move || inner.resolve(&id, folder)).await?;
+    let shown = path.to_string_lossy();
+    let question = if folder {
+        format!("Let Sidelit list and read the Markdown in {shown} on {machine}, and in the folders inside it?\n\nSidelit cannot change anything there.")
+    } else {
+        format!("Open {shown} from {machine}?\n\nSidelit reads it from the Sidelit host on that machine and cannot change it.")
+    };
+    let confirmed = app
+        .dialog()
+        .message(question)
+        .title("Open from another machine")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show();
+    if !confirmed {
+        return Ok(None);
+    }
+    remote.0.grant(&machine, &path, folder).map(Some)
+}
+
+#[tauri::command]
+pub async fn remote_open(remote: Managed<'_, Remote>, id: String) -> Result<Opened> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.open(&id)).await
+}
+
+#[tauri::command]
+pub async fn remote_read(
+    remote: Managed<'_, Remote>,
+    id: String,
+    if_hash: Option<String>,
+) -> Result<Option<Snapshot>> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.read(&id, if_hash.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn remote_list(remote: Managed<'_, Remote>, id: String) -> Result<Listing> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.list(&id)).await
+}
+
+#[tauri::command]
+pub async fn remote_watch(
+    remote: Managed<'_, Remote>,
+    id: String,
+    if_hash: Option<String>,
+) -> Result<()> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.watch(&id, if_hash)).await
+}
+
+#[tauri::command]
+pub async fn remote_unwatch(remote: Managed<'_, Remote>, id: String) -> Result<()> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.unwatch(&id)).await
+}
+
+#[tauri::command]
+pub async fn remote_close(remote: Managed<'_, Remote>, id: String) -> Result<()> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.close(&id)).await
+}
+
+#[cfg(test)]
+mod tests;

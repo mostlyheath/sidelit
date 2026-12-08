@@ -179,9 +179,8 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
 }
 
 fn rex_command() -> Command {
-    let executable = std::env::var_os("REX_BIN_DIR")
-        .map(|dir| PathBuf::from(dir).join("rex"))
-        .unwrap_or_else(|| PathBuf::from("rex"));
+    // An app started from Finder has a bare PATH, so look where Rex is usually installed too.
+    let executable = crate::remote::rex::program().unwrap_or_else(|| PathBuf::from("rex"));
     let mut command = Command::new(executable);
     command.arg("--autostart=false");
     command
