@@ -22,8 +22,9 @@ pub enum Mode {
     Source,
 }
 
+// Fields this version does not know are passed over. A session is written whole from the window's tabs each time, so
+// those inside it are not kept; those beside it in the record are.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Draft {
     pub path: PathBuf,
     pub text: String,
@@ -34,14 +35,12 @@ pub struct Draft {
 /// A request not yet sent, or an edit to a saved note not yet saved, as the composer held it. Restoring puts it back
 /// in the composer as a draft; nothing is sent or saved by restoring.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Unsent {
     pub kind: String,
     pub message: FeedbackMessage,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Session {
     pub documents: Vec<Draft>,
     pub workspace: Option<PathBuf>,
@@ -135,26 +134,38 @@ impl Session {
     }
 }
 
+/// The recovery file's format. A file with no `version` is read as 1, which is what 0.12 wrote. A file with a later one
+/// is from a newer Sidelit: it is not read, not rewritten, and not deleted unless the person deletes it.
+pub const FORMAT: u64 = 1;
+const LEFT_ALONE: &str = "Recovery data saved by a newer Sidelit was left alone: this version cannot read it, so recovery stays off.";
+
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct Record {
-    version: u32,
+    #[serde(default = "first")]
+    version: u64,
     pub enabled: bool,
     saved_at: u64,
     pub session: Option<Session>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+fn first() -> u64 {
+    1
 }
 impl Default for Record {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: FORMAT,
             enabled: false,
             saved_at: 0,
             session: None,
+            extra: Default::default(),
         }
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     enabled: bool,
@@ -166,6 +177,9 @@ pub struct Status {
     by_default: bool,
     // "request" or "note" when the saved session holds one not yet sent or saved.
     unsent: Option<String>,
+    /// The version of recovery data from a newer Sidelit, left alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    newer: Option<u64>,
 }
 impl Record {
     pub fn status(&self, by_default: bool) -> Status {
@@ -188,6 +202,7 @@ impl Record {
                 .as_ref()
                 .and_then(|s| s.unsent.as_ref())
                 .map(|u| u.kind.clone()),
+            newer: None,
         }
     }
 }
@@ -198,6 +213,8 @@ pub struct Recovery(pub Mutex<Store>);
 pub struct Store {
     record: Option<Record>,
     by_default: bool,
+    /// The file on disk is from a newer Sidelit, of this version.
+    newer: Option<u64>,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -207,10 +224,26 @@ fn now() -> u64 {
 }
 
 impl Store {
+    /// The version of recovery data from a newer Sidelit, once loaded. For Copy Diagnostics.
+    pub fn newer(&self) -> Option<u64> {
+        self.newer
+    }
     pub fn load(&mut self, path: &Path) -> Result<&Record> {
         if self.record.is_none() {
+            let unreadable = |e: String| {
+                format!("Cannot read recovery data: {e}. Delete it in Session & Recovery to start again.")
+            };
             let mut record: Record = if path.try_exists().map_err(|e| e.to_string())? {
-                serde_json::from_slice(&files::read_bytes(path, MAX_SESSION_BYTES)?).map_err(|e| format!("Cannot read recovery data: {e}. Delete it in Session & Recovery to start again."))?
+                let value: serde_json::Value =
+                    serde_json::from_slice(&files::read_bytes(path, MAX_SESSION_BYTES)?)
+                        .map_err(|e| unreadable(e.to_string()))?;
+                if let Some(version) = files::newer_format(&value, "version", FORMAT) {
+                    // Read as off and empty; nothing here writes until the person deletes it.
+                    self.newer = Some(version);
+                    self.record = Some(Record::default());
+                    return Ok(self.record.as_ref().unwrap());
+                }
+                serde_json::from_value(value).map_err(|e| unreadable(e.to_string()))?
             } else {
                 // On unless the person turned it off. Turning it off deletes the file and keeps its private folder,
                 // which nothing else makes: every Sidelit made it only on turning recovery on, and kept it on
@@ -225,7 +258,7 @@ impl Store {
                     ..Record::default()
                 }
             };
-            if record.version != 1 {
+            if record.version != FORMAT {
                 return Err("Unsupported recovery version; the saved data was not changed".into());
             }
             if let Some(session) = &record.session {
@@ -243,7 +276,10 @@ impl Store {
     }
     /// The status of what `load` read, or None before it has.
     pub fn status(&self) -> Option<Status> {
-        self.record.as_ref().map(|r| r.status(self.by_default))
+        self.record.as_ref().map(|r| Status {
+            newer: self.newer,
+            ..r.status(self.by_default)
+        })
     }
     fn private_folder(path: &Path) -> Result<&Path> {
         let parent = path.parent().ok_or("Missing recovery directory")?;
@@ -291,25 +327,35 @@ impl Store {
                 .map_err(|e| e.to_string())?;
             self.record = Some(Record::default());
             self.by_default = false;
+            self.newer = None;
         } else {
             let mut record = self.load(path)?.clone();
+            if self.newer.is_some() {
+                return Err(LEFT_ALONE.into());
+            }
             record.enabled = true;
             self.write(path, record)?;
         }
         Ok(self.record.as_ref().unwrap().status(false))
     }
     pub fn checkpoint(&mut self, path: &Path, session: Session) -> Result<()> {
-        if !self.load(path)?.enabled {
+        let record = self.load(path)?;
+        let (enabled, extra) = (record.enabled, record.extra.clone());
+        if self.newer.is_some() {
+            return Err(LEFT_ALONE.into());
+        }
+        if !enabled {
             return Err("Recovery is turned off".into());
         }
         session.validate()?;
         self.write(
             path,
             Record {
-                version: 1,
+                version: FORMAT,
                 enabled: true,
                 saved_at: now(),
                 session: Some(session),
+                extra,
             },
         )
     }
@@ -549,6 +595,7 @@ mod tests {
             enabled: true,
             saved_at: 1,
             session: Some(session()),
+            extra: Default::default(),
         };
         fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
         let mut store = Store::default();
@@ -556,15 +603,81 @@ mod tests {
         assert!(loaded.enabled && loaded.session.is_none());
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `checkpoint`, in the commit that added tests/fixtures/compat.
+    fn fixture() -> serde_json::Value {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12/recovery/session.json");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        // Recent, so it has not expired.
+        value["savedAt"] = now().into();
+        value
+    }
+
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/fixtures/compat/0.12")
-            .join("recovery/session.json");
+    fn a_checkpoint_0_12_wrote_is_read_and_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        fs::write(&path, fixture().to_string()).unwrap();
         let mut store = Store::default();
-        store.enable(&path, true).unwrap();
+        let record = store.load(&path).unwrap();
+        assert!(record.enabled);
+        assert_eq!(record.session.as_ref().unwrap().documents[0].text, "draft");
+        store.load(&path).unwrap();
+        assert!(store.status().unwrap().available);
+        // A file with no version is read as the first.
+        let mut value = fixture();
+        value.as_object_mut().unwrap().remove("version");
+        fs::write(&path, value.to_string()).unwrap();
+        assert!(Store::default().load(&path).unwrap().enabled);
+    }
+
+    #[test]
+    fn unknown_fields_are_passed_over_and_kept_beside_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let mut value = fixture();
+        value["later"] = "kept".into();
+        value["session"]["windows"] = 2.into();
+        value["session"]["documents"][0]["scroll"] = 40.into();
+        fs::write(&path, value.to_string()).unwrap();
+        let mut store = Store::default();
+        assert_eq!(
+            store
+                .load(&path)
+                .unwrap()
+                .session
+                .as_ref()
+                .unwrap()
+                .documents[0]
+                .text,
+            "draft"
+        );
         store.checkpoint(&path, session()).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["later"], "kept");
+        assert_eq!(written["version"], 1);
+    }
+
+    #[test]
+    fn recovery_from_a_newer_sidelit_is_left_alone_until_the_person_deletes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let newer = br#"{"version":2,"enabled":true,"savedAt":1,"sessions":[]}"#;
+        fs::write(&path, newer).unwrap();
+        let mut store = Store::default();
+        store.load(&path).unwrap();
+        let status = store.status().unwrap();
+        assert!(!status.by_default);
+        assert_eq!(status.newer, Some(2));
+        assert!(!status.enabled && !status.available);
+        assert_eq!(store.newer(), Some(2));
+        assert_eq!(store.checkpoint(&path, session()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(store.enable(&path, true).unwrap_err(), LEFT_ALONE);
+        assert_eq!(fs::read(&path).unwrap(), newer);
+        // Turning recovery off deletes saved data, and only the person does that.
+        let status = store.enable(&path, false).unwrap();
+        assert_eq!(status.newer, None);
+        assert!(!path.exists());
     }
 }

@@ -1,8 +1,9 @@
-import type { Snapshot } from "./api";
+import type { SavedBaseline } from "./api";
 import { readOnly, type Documents } from "./documents";
 
 export interface BaselineStore {
-  loadBaseline(path: string): Promise<Snapshot | null>;
+  /** `{ newer }` when the saved baseline is a newer Sidelit's: it is not read, replaced, or deleted. */
+  loadBaseline(path: string): Promise<SavedBaseline | null>;
   storeBaseline(path: string, text: string | null): Promise<void>;
 }
 const LOADING = Symbol("loading");
@@ -11,7 +12,9 @@ const LOADING = Symbol("loading");
 export class Baselines {
   private known = new Map<string, string | null | typeof LOADING>();
   private writes: Promise<unknown> = Promise.resolve();
-  constructor(private documents: Documents, private store: BaselineStore, private report: (error: unknown) => void) {}
+  constructor(private documents: Documents, private store: BaselineStore, private report: (error: unknown) => void,
+    // Marks a newer Sidelit saved for this document, left alone; said once each time the document opens.
+    private leftAlone: (path: string) => void = () => {}) {}
   sync() {
     const open = new Set<string>();
     for (const doc of this.documents.docs) {
@@ -33,6 +36,13 @@ export class Baselines {
     this.known.set(path, LOADING);
     void this.store.loadBaseline(path).then((saved) => {
       if (!this.known.has(path)) return;
+      if (saved && "newer" in saved) {
+        // Rust keeps it whatever the window asks, so later writes here change nothing on disk.
+        this.known.set(path, null);
+        if (this.documents.get(path)) this.leftAlone(path);
+        this.sync();
+        return;
+      }
       this.known.set(path, saved?.hash ?? null);
       // A saved baseline is older than anything seen since this tab opened, so it wins.
       if (saved && this.documents.get(path)) this.documents.update(path, { review: saved, reviewFrom: "disk", reviewLabel: undefined });

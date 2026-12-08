@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RecoveryStatus } from "./api";
 import Dialog from "./Dialog";
 import { ErrorText } from "./MessageView";
+import { RECOVERY_LEFT_ALONE } from "./recovery";
 
 // What the saved session holds besides its tabs. It comes back as a draft in the composer; nothing is sent.
 const UNSENT: Record<string, string> = { request: ", and a request you had not sent", note: ", and an edit to a saved note you had not saved" };
@@ -27,6 +28,7 @@ export default function SessionDialog({ status, stored, startup, restore, change
   return <Dialog title={startup ? "Restore your last session?" : "Session & Recovery"}
     onClose={() => { if (!busy) { if (startup) void run(quit); else close(); } }} className="session-dialog">
     {startup && <p>{status.count} open {status.count === 1 ? "tab" : "tabs"}, including {status.dirty} unsaved {status.dirty === 1 ? "draft" : "drafts"}{UNSENT[status.unsent ?? ""] ?? ""}. Saved {new Date(status.savedAt * 1000).toLocaleString()}.</p>}
+    {!!status.newer && <p role="status">{RECOVERY_LEFT_ALONE}</p>}
     <p>{status.enabled
       ? "Recovery is on: Sidelit keeps your open tabs, unsaved drafts, and unsent request on this computer, so they can come back after a crash."
       : "Recovery is off. Turn it on and Sidelit keeps your open tabs, unsaved drafts, and unsent request on this computer, so they can come back after a crash."}</p>
@@ -41,7 +43,7 @@ export default function SessionDialog({ status, stored, startup, restore, change
       return <>
         <div className="session-actions">
           {startup && <button className="primary" disabled={busy} title={wait} onClick={() => void run(restore)}>Restore session</button>}
-          <button className={primary === "turn-on" ? "primary" : status.enabled ? "destructive" : undefined} disabled={busy} title={wait} onClick={() => void run(() => change(!status.enabled))}>
+          <button className={primary === "turn-on" ? "primary" : status.enabled ? "destructive" : undefined} disabled={busy || (!status.enabled && !!status.newer)} title={wait ?? (!status.enabled && status.newer ? "Recovery data from a newer Sidelit is kept. Delete it to turn recovery on here." : undefined)} onClick={() => void run(() => change(!status.enabled))}>
             {status.enabled ? "Turn off and delete saved session" : "Turn on recovery"}
           </button>
           {!status.enabled && (stored || status.available) && <button className="destructive" disabled={busy} title={wait} onClick={() => void run(() => change(false))}>Delete saved recovery data</button>}

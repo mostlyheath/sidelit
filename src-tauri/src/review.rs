@@ -13,37 +13,56 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 const MAX_BYTES: u64 = 512 * 1024;
+/// The notes file's format. A file with no `version` is read as 1, which is what 0.12 wrote. A file with a later one
+/// is from a newer Sidelit: it is not read, not rewritten, and not deleted.
+pub const FORMAT: u64 = 1;
+const LEFT_ALONE: &str = "Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.";
 #[derive(Default)]
 pub struct Review(pub Mutex<()>);
 
+// Fields this version does not know are kept and written back.
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Attempt {
     target: String,
     message: FeedbackBatch,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ack: Option<DeliveryAck>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
 }
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct Record {
-    version: u32,
+    #[serde(default = "first")]
+    version: u64,
     notes: Vec<FeedbackMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attempt: Option<Attempt>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+fn first() -> u64 {
+    1
 }
 impl Default for Record {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: FORMAT,
             notes: Vec::new(),
             attempt: None,
+            extra: Default::default(),
         }
     }
 }
+/// What the window is given: the notes, or none and the version of a newer file left alone.
+#[derive(Serialize)]
+pub struct Loaded {
+    record: Record,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    newer: Option<u64>,
+}
 impl Record {
     fn validate(&self) -> Result<()> {
-        if self.version != 1 || self.notes.len() > 20 {
+        if self.version != FORMAT || self.notes.len() > 20 {
             return Err("Unsupported review record or more than 20 notes".into());
         }
         let mut ids = HashSet::new();
@@ -76,17 +95,35 @@ impl Record {
         Ok(())
     }
 }
-fn load(path: &Path) -> Result<Record> {
+/// The saved notes, or the version of a newer file, which is left as it is.
+fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
     if !path.try_exists().map_err(|e| e.to_string())? {
-        return Ok(Record::default());
+        return Ok(Ok(Record::default()));
     }
-    let record: Record = serde_json::from_slice(&files::read_bytes(path, MAX_BYTES)?)
-        .map_err(|e| format!("Cannot read review notes: {e}. The saved file was not changed."))?;
+    let unreadable =
+        |e: String| format!("Cannot read review notes: {e}. The saved file was not changed.");
+    let value: serde_json::Value = serde_json::from_slice(&files::read_bytes(path, MAX_BYTES)?)
+        .map_err(|e| unreadable(e.to_string()))?;
+    if let Some(version) = files::newer_format(&value, "version", FORMAT) {
+        return Ok(Err(version));
+    }
+    let record: Record = serde_json::from_value(value).map_err(|e| unreadable(e.to_string()))?;
     record.validate()?;
-    Ok(record)
+    Ok(Ok(record))
+}
+fn load(path: &Path) -> Result<Record> {
+    read(path)?.map_err(|_| LEFT_ALONE.to_string())
+}
+/// The version of saved notes from a newer Sidelit, if they are there. For Copy Diagnostics.
+pub fn newer(app: &AppHandle) -> Option<u64> {
+    read(&path(app).ok()?).ok()?.err()
 }
 fn save(path: &Path, record: &Record) -> Result<()> {
     record.validate()?;
+    // Not replaced, and not deleted either, even by an empty record.
+    if matches!(read(path), Ok(Err(_))) {
+        return Err(LEFT_ALONE.into());
+    }
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("Notes exceed 512 KiB; the previous notes were kept".into());
@@ -155,9 +192,18 @@ fn path(app: &AppHandle) -> Result<PathBuf> {
         .join("review/notes.json"))
 }
 #[tauri::command]
-pub async fn load_review(app: AppHandle, review: State<'_, Review>) -> Result<Record> {
+pub async fn load_review(app: AppHandle, review: State<'_, Review>) -> Result<Loaded> {
     let _guard = review.0.lock().unwrap();
-    load(&path(&app)?)
+    Ok(match read(&path(&app)?)? {
+        Ok(record) => Loaded {
+            record,
+            newer: None,
+        },
+        Err(version) => Loaded {
+            record: Record::default(),
+            newer: Some(version),
+        },
+    })
 }
 #[tauri::command]
 pub async fn store_review(app: AppHandle, review: State<'_, Review>, record: Record) -> Result<()> {
@@ -244,8 +290,10 @@ mod tests {
                 source: "sidelit".into(),
                 project_root: Some("/repo".into()),
                 notes: vec![note],
+                extra: Default::default(),
             },
             ack: None,
+            extra: Default::default(),
         });
         save(&path, &r).unwrap();
         let mut restored = load(&path).unwrap();
@@ -257,32 +305,63 @@ mod tests {
         save(&path, &Record::default()).unwrap();
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `save`, in the commit that added tests/fixtures/compat.
+    fn fixture() -> Vec<u8> {
+        fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/compat/0.12/review/notes.json"),
+        )
+        .unwrap()
+    }
+
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12");
-        let mut r = record();
-        let mut sent = r.notes[0].clone();
-        sent.id = "two".into();
-        sent.instruction = "Explain this".into();
-        sent.intent = Some("explain".into());
-        r.notes.push(sent.clone());
-        r.attempt = Some(Attempt {
-            target: "pi-1".into(),
-            message: FeedbackBatch {
-                id: "batch-1".into(),
-                source: "sidelit".into(),
-                project_root: Some("/repo".into()),
-                notes: vec![sent],
-            },
-            ack: Some(DeliveryAck {
-                id: "batch-1".into(),
-                status: "received".into(),
-                delivery: "queued".into(),
-            }),
-        });
-        save(&dir.join("review/notes.json"), &r).unwrap();
+    fn notes_0_12_wrote_are_read_and_written_back_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        fs::write(&path, fixture()).unwrap();
+        let record = load(&path).unwrap();
+        assert_eq!(record.notes.len(), 2);
+        assert_eq!(record.attempt.as_ref().unwrap().message.id, "batch-1");
+        save(&path, &record).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), fixture());
+        // A file with no version is read as the first.
+        let mut value: serde_json::Value = serde_json::from_slice(&fixture()).unwrap();
+        value.as_object_mut().unwrap().remove("version");
+        fs::write(&path, value.to_string()).unwrap();
+        assert_eq!(load(&path).unwrap().notes.len(), 2);
+    }
+
+    #[test]
+    fn unknown_fields_are_kept_when_the_notes_are_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let mut value: serde_json::Value = serde_json::from_slice(&fixture()).unwrap();
+        value["later"] = serde_json::json!({"a": 1});
+        value["notes"][0]["colour"] = "blue".into();
+        value["attempt"]["sentFrom"] = "laptop".into();
+        value["attempt"]["message"]["later"] = true.into();
+        fs::write(&path, value.to_string()).unwrap();
+        let mut record = load(&path).unwrap();
+        record.notes[0].instruction = "Changed".into();
+        save(&path, &record).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["later"]["a"], 1);
+        assert_eq!(written["notes"][0]["colour"], "blue");
+        assert_eq!(written["notes"][0]["instruction"], "Changed");
+        assert_eq!(written["attempt"]["sentFrom"], "laptop");
+        assert_eq!(written["attempt"]["message"]["later"], true);
+    }
+
+    #[test]
+    fn notes_from_a_newer_sidelit_are_not_read_rewritten_or_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let newer = br#"{"version":2,"notes":"in some new shape"}"#;
+        fs::write(&path, newer).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap_err(), 2);
+        assert_eq!(load(&path).unwrap_err(), LEFT_ALONE);
+        assert_eq!(save(&path, &record()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(save(&path, &Record::default()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(fs::read(&path).unwrap(), newer);
     }
 }

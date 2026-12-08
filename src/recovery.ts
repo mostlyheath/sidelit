@@ -22,6 +22,10 @@ export function checkpointUnsent(unsent: SavedUnsent | undefined, saved: readonl
 // A read-only document is never checkpointed or restored: it has no draft. A document on another machine's text
 // belongs to that machine, and a code or other text file is read again from disk. The unsent request or note edit
 // goes in only while it is not discarded: Quit leaves it out once the person has answered for it.
+// Said at start, where a restore would have been offered, and in Session & Recovery. Rust refuses to write over the
+// data, which stays until the person deletes it.
+export const RECOVERY_LEFT_ALONE = "Recovery data saved by a newer Sidelit was left alone: this version cannot read it, so recovery stays off.";
+
 export function sessionSnapshot(documents: Documents, workspace: string, active: string, approvals: CloseApproval[] = [], unsent?: SavedUnsent): Session {
   const discarded = new Set(approvals.filter((a) => a.discard).map((a) => a.path));
   const saved = documents.docs.filter((d) => !discarded.has(d.path) && !readOnly(d)).map(({ path, text, disk, mode }) => ({ path, text, disk, mode }));

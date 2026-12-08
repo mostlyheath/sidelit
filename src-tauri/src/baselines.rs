@@ -2,6 +2,7 @@ use crate::files::{self, Result, Snapshot};
 use crate::service::Service;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -16,15 +17,39 @@ const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 200;
 const MAX_AGE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
-#[derive(Default)]
-pub struct Baselines(Mutex<()>);
+/// Each entry's format. An entry with no `version` is read as 1, which is what 0.12 wrote. An entry with a later one
+/// is from a newer Sidelit: it is not read, not replaced, and not deleted, and the window says so.
+pub const FORMAT: u64 = 1;
 
+/// The entries from a newer Sidelit met since the app started, by file name, for Copy Diagnostics.
+#[derive(Default)]
+pub struct Baselines(Mutex<HashSet<String>>);
+
+impl Baselines {
+    pub fn newer(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+// Fields this version does not know are passed over. An entry is replaced whole when a new baseline is marked, so
+// they are not carried into it: they described the text being replaced.
 #[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 struct Stored {
-    version: u32,
+    #[serde(default = "first")]
+    version: u64,
     path: PathBuf,
     text: String,
+}
+fn first() -> u64 {
+    1
+}
+
+/// What the window is given: the baseline, or that one from a newer Sidelit was left alone.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Saved {
+    Baseline(Snapshot),
+    Newer { newer: u64 },
 }
 
 fn entry(directory: &Path, document: &Path) -> PathBuf {
@@ -32,18 +57,31 @@ fn entry(directory: &Path, document: &Path) -> PathBuf {
     directory.join(format!("{name}.json"))
 }
 
-fn load(directory: &Path, document: &Path) -> Result<Option<Snapshot>> {
+/// The version of an entry from a newer Sidelit, if that is what is at `path`.
+fn newer_at(path: &Path) -> Option<u64> {
+    let bytes = files::read_bytes(path, files::MAX_BYTES).ok()?;
+    files::newer_format(&serde_json::from_slice(&bytes).ok()?, "version", FORMAT)
+}
+
+fn load(directory: &Path, document: &Path) -> Result<Option<Saved>> {
     let path = entry(directory, document);
     if !path.try_exists().map_err(|e| e.to_string())? {
         return Ok(None);
     }
     // A damaged entry only loses marks, so it is not worth an error on every open.
-    let stored = files::read_bytes(&path, files::MAX_BYTES)
+    let Some(value) = files::read_bytes(&path, files::MAX_BYTES)
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok());
-    Ok(stored
-        .filter(|stored| stored.version == 1 && stored.path == document)
-        .map(|stored| files::text_snapshot(&stored.text)))
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    else {
+        return Ok(None);
+    };
+    if let Some(newer) = files::newer_format(&value, "version", FORMAT) {
+        return Ok(Some(Saved::Newer { newer }));
+    }
+    Ok(serde_json::from_value::<Stored>(value)
+        .ok()
+        .filter(|stored| stored.version == FORMAT && stored.path == document)
+        .map(|stored| Saved::Baseline(files::text_snapshot(&stored.text))))
 }
 
 fn sync_directory(directory: &Path) -> Result<()> {
@@ -52,7 +90,11 @@ fn sync_directory(directory: &Path) -> Result<()> {
         .map_err(|e| e.to_string())
 }
 
+// An entry from a newer Sidelit stays: its marks were never shown here, so this version cannot have reviewed them.
 fn remove(directory: &Path, document: &Path) -> Result<()> {
+    if newer_at(&entry(directory, document)).is_some() {
+        return Ok(());
+    }
     match fs::remove_file(entry(directory, document)) {
         Ok(()) => sync_directory(directory),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -60,10 +102,14 @@ fn remove(directory: &Path, document: &Path) -> Result<()> {
     }
 }
 
-// Too large to keep is not a failure: the marks still last until the tab closes.
+// Too large to keep is not a failure: the marks still last until the tab closes. Neither is an entry from a newer
+// Sidelit, which is not replaced.
 fn store(directory: &Path, document: &Path, text: &str) -> Result<()> {
     if text.len() > MAX_TEXT_BYTES {
         return remove(directory, document);
+    }
+    if newer_at(&entry(directory, document)).is_some() {
+        return Ok(());
     }
     fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -73,7 +119,7 @@ fn store(directory: &Path, document: &Path, text: &str) -> Result<()> {
             .map_err(|e| e.to_string())?;
     }
     let bytes = serde_json::to_vec(&Stored {
-        version: 1,
+        version: FORMAT,
         path: document.to_path_buf(),
         text: text.to_string(),
     })
@@ -101,9 +147,10 @@ fn prune(directory: &Path) {
     kept.sort();
     let extra = kept.len().saturating_sub(MAX_ENTRIES);
     let now = SystemTime::now();
+    // Only the few past the bounds are read, and one from a newer Sidelit is passed over. Its own version bounds it.
     for (index, (modified, path)) in kept.iter().enumerate() {
         let old = now.duration_since(*modified).unwrap_or_default() > MAX_AGE;
-        if index < extra || old {
+        if (index < extra || old) && newer_at(path).is_none() {
             let _ = fs::remove_file(path);
         }
     }
@@ -123,10 +170,14 @@ pub async fn load_baseline(
     service: State<'_, Service>,
     baselines: State<'_, Baselines>,
     path: PathBuf,
-) -> Result<Option<Snapshot>> {
+) -> Result<Option<Saved>> {
     let document = service.document(&path)?;
-    let _guard = baselines.0.lock().unwrap();
-    load(&directory(&app)?, &document)
+    let mut newer = baselines.0.lock().unwrap();
+    let saved = load(&directory(&app)?, &document)?;
+    if matches!(saved, Some(Saved::Newer { .. })) {
+        newer.insert(files::hash(document.to_string_lossy().as_bytes()));
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -162,7 +213,7 @@ mod tests {
         assert!(load(&base, one).unwrap().is_none());
         store(&base, one, "before\n").unwrap();
         let loaded = load(&base, one).unwrap().unwrap();
-        assert_eq!(loaded, files::text_snapshot("before\n"));
+        assert_eq!(loaded, Saved::Baseline(files::text_snapshot("before\n")));
         assert!(load(&base, two).unwrap().is_none());
         #[cfg(unix)]
         {
@@ -200,18 +251,57 @@ mod tests {
         assert_eq!(fs::read_dir(base).unwrap().count(), MAX_ENTRIES);
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `store`, in the commit that added tests/fixtures/compat.
+    fn fixture_dir() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12/review/baselines")
+    }
+
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/fixtures/compat/0.12")
-            .join("review/baselines");
-        store(
-            &dir,
-            Path::new("/repo/doc.md"),
-            "# Before\n\nReviewed text.\n",
-        )
-        .unwrap();
+    fn marks_0_12_saved_are_read() {
+        let doc = Path::new("/repo/doc.md");
+        assert_eq!(
+            load(&fixture_dir(), doc).unwrap(),
+            Some(Saved::Baseline(files::text_snapshot(
+                "# Before\n\nReviewed text.\n"
+            )))
+        );
+        // An entry with no version is read as the first, and one with fields this version does not know is read.
+        let dir = tempfile::tempdir().unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(entry(&fixture_dir(), doc)).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("version");
+        value["savedAt"] = 5.into();
+        fs::write(entry(dir.path(), doc), value.to_string()).unwrap();
+        assert!(matches!(
+            load(dir.path(), doc).unwrap(),
+            Some(Saved::Baseline(_))
+        ));
+    }
+
+    #[test]
+    fn marks_from_a_newer_sidelit_are_not_read_replaced_or_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let doc = Path::new("/repo/doc.md");
+        let newer = br#"{"version":2,"path":"/repo/doc.md","marks":[]}"#;
+        fs::write(entry(base, doc), newer).unwrap();
+        assert_eq!(load(base, doc).unwrap(), Some(Saved::Newer { newer: 2 }));
+        store(base, doc, "reviewed here").unwrap();
+        remove(base, doc).unwrap();
+        store(base, doc, &"x".repeat(MAX_TEXT_BYTES + 1)).unwrap();
+        assert_eq!(fs::read(entry(base, doc)).unwrap(), newer);
+        // Past the bounds, it is passed over.
+        let old = fs::File::options()
+            .write(true)
+            .open(entry(base, doc))
+            .unwrap();
+        old.set_modified(SystemTime::now() - MAX_AGE - Duration::from_secs(60))
+            .unwrap();
+        prune(base);
+        assert_eq!(fs::read(entry(base, doc)).unwrap(), newer);
+        assert_eq!(
+            serde_json::to_value(Saved::Newer { newer: 2 }).unwrap(),
+            serde_json::json!({"newer": 2})
+        );
     }
 }

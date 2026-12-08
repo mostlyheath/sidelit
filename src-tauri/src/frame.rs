@@ -1,5 +1,6 @@
 //! The window's own background. The title bar is transparent, so this is the color it shows: the frame
-//! color of the theme in use.
+//! color of the theme in use. Its file, `frame-color`, is format 1: exactly `#rrggbb`. It has no room for a version,
+//! so a later format would use a file of another name.
 
 use std::{
     fs,
@@ -121,15 +122,13 @@ mod tests {
         assert_eq!(read(&path), None);
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `remember`, in the commit that added tests/fixtures/compat. Version 1 of this file is the
+    // whole file being one color, and nothing marks it: a later format goes in a file of another name, so nothing
+    // here can misread it, and a file this version cannot read only costs the first launch its title bar color.
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        remember(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../tests/fixtures/compat/0.12")
-                .join("frame-color"),
-            "#eaedf6",
-        );
+    fn the_color_0_12_remembered_is_read() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12/frame-color");
+        assert_eq!(read(&path).as_deref(), Some("#eaedf6"));
     }
 }

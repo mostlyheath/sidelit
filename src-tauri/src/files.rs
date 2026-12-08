@@ -132,6 +132,15 @@ pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// The version a saved file names in `field`, when it is later than `known`: a newer Sidelit wrote it, and this one
+/// leaves it as it is. A file that names none is the first version.
+pub fn newer_format(value: &serde_json::Value, field: &str, known: u64) -> Option<u64> {
+    value
+        .get(field)
+        .and_then(serde_json::Value::as_u64)
+        .filter(|version| *version > known)
+}
+
 pub fn text_snapshot(text: &str) -> Snapshot {
     Snapshot {
         text: text.into(),
