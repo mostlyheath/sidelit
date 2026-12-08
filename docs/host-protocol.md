@@ -68,7 +68,7 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 {"v":1,"id":2,"path":"/home/me/reports/today.md","snapshot":{"text":"# Today\n","hash":"<sha-256 hex>"}}
 ```
 
-`path` must be absolute. The reply's `path` is canonical: links resolved. Use it for every later message about the document. The snapshot is the app's own (`files.rs`): the bytes must be UTF-8, at most `maxBytes`, and `hash` is the SHA-256 of the bytes. Only `.md` and `.markdown` files are served in this version.
+`path` must be absolute. The reply's `path` is canonical: links resolved. Use it for every later message about the document. The snapshot is the app's own (`files.rs`): the bytes must be UTF-8, at most `maxBytes`, and `hash` is the SHA-256 of the bytes. Only `.md` and `.markdown` files are served as documents in this version; images go through `image`.
 
 ### read
 
@@ -78,6 +78,15 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 ```
 
 When the file's hash is not `ifHash`, or `ifHash` is absent, the reply is `{"snapshot":{…}}`. `path` must be the canonical path `open` returned. If it now resolves anywhere else, such as a file replaced by a link, the answer is `denied`, wherever the link points.
+
+### image
+
+```json
+{"v":1,"id":11,"op":"image","path":"/home/me/reports/charts/run.png"}
+{"v":1,"id":11,"path":"/home/me/reports/charts/run.png","type":"image/png","data":"iVBORw0KGgo…"}
+```
+
+An image a document names, for the app to draw. `path` must be absolute, and is resolved like `open`'s: inside the root after links, then read one name at a time beneath the held root without following a link. The reply's `path` is canonical. Only `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, and `.svg` files are served (any case), at most `maxBytes`; `type` is what the extension names. `data` is the file's bytes in standard base64 with padding, in the one answer line: at most about 22.4 MiB for 16 MiB of bytes, which the app's line bound allows. The host does not judge the bytes; the app reads their type from them, checks an SVG itself, and decides by its own grants whether to ask at all. Errors are those of `open`, except `not_text`. A host older than this message answers `unknown_op`; the app then shows the image's description.
 
 ### list
 
@@ -151,7 +160,7 @@ Two hosts of the same user, such as an older one that kept its clients after a n
 
 ### Slow readers
 
-Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
+Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone, such as a large snapshot or image. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
 
 ## Errors
 
@@ -163,7 +172,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | --- | --- |
 | `denied` | The path is outside the root after links are resolved, passes through a link to somewhere missing, now resolves somewhere other than the path given, cannot be read, or the token is wrong. A missing path outside the root is `denied`, never `not_found`, so the answer says nothing about what exists there. |
 | `not_found` | The path does not exist, nothing on the way to it is a link, and its nearest existing folder is inside the root. |
-| `not_supported` | A folder where a document was asked for, a document where a folder was, a file type this version does not serve, or a path that is not UTF-8. |
+| `not_supported` | A folder where a document or image was asked for, a document where a folder was, a file type this version does not serve (for `image`, anything but the six image extensions), or a path that is not UTF-8. |
 | `not_text` | The file is not UTF-8. |
 | `too_large` | The file is larger than `maxBytes`. |
 | `too_many` | The connection already watches 256 documents. |
@@ -225,7 +234,7 @@ The list of documents waiting is the first state a host owns, and the only one. 
 
 - Writing: no save, create, rename, or delete. A remote document is read only in this version.
 - Any listener other than loopback, and any network access besides it. The host never makes a connection.
-- HTML, MDX, images, and other assets.
+- HTML, MDX, and assets other than the images `image` serves. Images are not watched: the app reads them again when it reads their document again or reconnects.
 - Search, Git, and agent delivery.
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
