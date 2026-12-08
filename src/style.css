@@ -1777,11 +1777,22 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 /* Crepe draws a note as <dl><dt>label</dt><dd>text</dd></dl>. While reading, a numbered note hides its label and shows
    its number, with the way back beside it, in the same column. */
 .milkdown .ProseMirror dl[data-type="footnote_definition"] {
+  position: relative;
   display: flex;
   gap: 0.5em;
   margin-block: 0.5em;
   font-size: 0.875em;
   box-sizing: border-box;
+}
+/* The first note of a run is set off from the text above by space and a short hairline, as on a printed page. */
+.milkdown .ProseMirror > :not(dl[data-type="footnote_definition"]) + dl[data-type="footnote_definition"] { margin-top: 2em; }
+.milkdown .ProseMirror > :not(dl[data-type="footnote_definition"]) + dl[data-type="footnote_definition"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -1em;
+  width: 4em;
+  border-top: 1px solid var(--rule);
 }
 .milkdown .ProseMirror dl[data-type="footnote_definition"] > dt { flex: none; min-width: 2.25em; padding-top: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .milkdown .ProseMirror dl[data-type="footnote_definition"] > dd { flex: 1; min-width: 0; margin: 0; position: relative; }
@@ -1804,6 +1815,11 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   user-select: none;
 }
 .rich-editor .sidelit-note.unreferenced > dt { color: var(--hint); }
+/* A note with no number keeps the numbered notes' text edge: its label in the number column when it fits, else above. */
+.rich-editor .ProseMirror dl.sidelit-note.unreferenced { display: block; }
+.rich-editor .sidelit-note.unreferenced > dd { padding-left: 2.75em; }
+.rich-editor .sidelit-note.label-fits > dt { position: absolute; left: 0; top: 0; min-width: 0; }
+.rich-editor .sidelit-note.label-above > dt { padding-left: calc(2.75em / 0.875); font-size: 0.875em; overflow-wrap: anywhere; }
 .rich-editor .sidelit-note-ref {
   font-size: 0.75em;
   line-height: 0;

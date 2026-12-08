@@ -66,6 +66,9 @@ export function alertOf(node: ProseNode) {
   return { kind, marker: first.nodeSize, hardbreak: !!second };
 }
 
+// A label of up to three characters fits the number column; a longer one goes on its own line above the note's text.
+const unnumbered = (node: ProseNode) => "sidelit-note unreferenced " + (String(node.attrs.label).length <= 3 ? "label-fits" : "label-above");
+
 export interface Drawn { items: Decoration[]; hidden: [number, number][] }
 const drawnFor = new WeakMap<ProseNode, Drawn>();
 
@@ -95,7 +98,7 @@ export function drawGithub(doc: ProseNode): Drawn {
     if (name === "footnote_definition") {
       const key = noteKey(String(node.attrs.label));
       if (!notes.has(key)) notes.set(key, { pos, node });
-      else items.push(Decoration.node(pos, pos + node.nodeSize, { class: "sidelit-note unreferenced", title: "An earlier note has the same label." }));
+      else items.push(Decoration.node(pos, pos + node.nodeSize, { class: unnumbered(node), title: "An earlier note has the same label." }));
     } else if (name === "footnote_reference") {
       references.push({ from: pos, to: pos + 1, key: noteKey(String(node.attrs.label)), text: false });
     } else if (node.isText && parent?.type.name !== "code_block" && !node.marks.some((mark) => mark.type.name === "inlineCode")) {
@@ -121,7 +124,7 @@ export function drawGithub(doc: ProseNode): Drawn {
   for (const note of notes.values()) {
     const { pos, node, number } = note;
     if (number === undefined) {
-      items.push(Decoration.node(pos, pos + node.nodeSize, { class: "sidelit-note unreferenced", title: "Nothing in the text refers to this note." }));
+      items.push(Decoration.node(pos, pos + node.nodeSize, { class: unnumbered(node), title: "Nothing in the text refers to this note." }));
       continue;
     }
     items.push(Decoration.node(pos, pos + node.nodeSize, { class: "sidelit-note", "data-sidelit-note": String(number) }));

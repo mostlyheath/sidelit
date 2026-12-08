@@ -51,7 +51,17 @@ test("a footnote reference is a number that leads to its note, and back", async 
   await expect(page_.locator(".sidelit-note-ref")).toHaveText(["1", "2", "1", "3", "4"]);
   await expect(page_.locator(".sidelit-note-number")).toHaveText(["1", "2", "3", "4"]);
   // The note nobody refers to keeps its label and has no number; the reference with no note stays as written.
-  await expect(page_.locator(".sidelit-note.unreferenced dt")).toHaveText("unused");
+  await expect(page_.locator(".sidelit-note.unreferenced dt")).toHaveText(["unused", "ab"]);
+  // Every note's text starts at one edge, whether it shows a number, a short label beside it, or a long label above it.
+  const edges = await page_.locator('dl[data-type="footnote_definition"] > dd > p:first-of-type, .label-above > dt').evaluateAll((paragraphs) => paragraphs.map((p) => {
+    const range = document.createRange(); range.selectNodeContents(p);
+    return Math.round(range.getClientRects()[0].left);
+  }));
+  expect(edges).toHaveLength(7);
+  expect(edges.map((edge) => edge - edges[0])).toEqual([0, 0, 0, 0, 0, 0, 0]);
+  // Only the first note of the run is set off by a rule.
+  const rules = await page_.locator('dl[data-type="footnote_definition"]').evaluateAll((notes) => notes.map((note) => getComputedStyle(note, "::before").borderTopStyle));
+  expect(rules).toEqual(["solid", "none", "none", "none", "none", "none"]);
   await expect(page_.locator(".sidelit-note-missing")).toHaveText("[^missing]");
 
   await page.setViewportSize({ width: 1003, height: 600 });
