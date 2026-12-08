@@ -38,12 +38,21 @@ describe('raw HTML allow-list', () => {
     expect(complete('<div>'.repeat(MAX_HTML_DEPTH + 1) + '</div>'.repeat(MAX_HTML_DEPTH + 1))).toBe(false);
     expect(complete('<br>'.repeat(MAX_HTML_ELEMENTS))).toBe(true);
     expect(complete('<br>'.repeat(MAX_HTML_ELEMENTS + 1))).toBe(false);
+    // HTML's whitespace, not JavaScript's: before a no-break or vertical space a browser reads an unquoted value, and the
+    // tag inside the quotes as a tag; so a quoted value read here after one would hide that tag from this check.
+    for (const space of ['\u00a0', '\u000b', '\u2003', '\ufeff']) {
+      expect(complete(`<p title=${space}"<b x=1>">t</p>`), JSON.stringify(space)).toBe(false);
+      expect(complete(`<p${space}align="center">t</p>`), JSON.stringify(space)).toBe(false);
+    }
+    expect(complete('<p\falign="center"\ntitle\r=\t"x">t</p>')).toBe(true);
   });
 
   it('lets a link or image point only where a Markdown one may', () => {
     for (const value of ['https://a.b/c', 'http://a.b', 'mailto:a@b.c', 'docs/a.png', './a.md#x', '#install', '../up.md', '?q'])
       expect(TARGET(value), value).toBe(true);
-    for (const value of ['javascript:alert(1)', 'JaVaScRiPt:x', ' javascript:x', 'java\tscript:x', 'java\nscript:x', 'data:image/png;base64,x', 'vbscript:x', 'file:///etc/passwd', 'blob:x', 'java\u0000script:x', '\u0001javascript:x', '', ' '])
+    for (const value of ['javascript:alert(1)', 'JaVaScRiPt:x', ' javascript:x', 'java\tscript:x', 'java\nscript:x', 'data:image/png;base64,x', 'vbscript:x', 'file:///etc/passwd', 'blob:x', 'java\u0000script:x', '\u0001javascript:x', '', ' ',
+      // Another machine, which a file path on Windows would reach over the network.
+      '//attacker.invalid/a.png', ' //attacker.invalid/a.png', '\\\\attacker.invalid\\a.png', '/\\attacker.invalid/a.png'])
       expect(TARGET(value), JSON.stringify(value)).toBe(false);
   });
 
