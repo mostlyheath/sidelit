@@ -1,0 +1,613 @@
+# Compatibility
+
+What Sidelit keeps working from one version to the next, what it does when two versions meet, and what is not settled yet. This page promises nothing the [roadmap](ROADMAP.md#what-10-promises) does not. Most of the promises begin at 1.0; until then, this page says what is true now.
+
+The command's `--json` shapes and exit codes below are held by tests: `integrations::tests::the_command_prints_and_returns_what_compatibility_md_says` and `tests::the_command_exits_with_the_codes_compatibility_md_lists` in `src-tauri`, and `the_commands_print_and_return_what_compatibility_md_says` in `host/tests/host.rs`. They run the real commands and fail when a field is added, removed, or changes kind, or when an exit code is added or goes away, until this page changes with it. Paths in the examples were replaced with readable ones; nothing else was.
+
+## The seven promises
+
+1. **Your files.** Sidelit never writes a file you did not save, never overwrites a version it has not shown you, and never drops a draft because of something that happened outside it.
+   - True now: Save re-reads the file and compares the hash it last showed you, and refuses a conflict ([safety invariants](AGENTS.md#safety-invariants) 1 to 5). A dirty draft survives every external change.
+   - Not yet: nothing is known to be missing. The promise is a 1.0 promise; until then it is how the app is built, not a commitment across versions.
+2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added. *Begins at 1.0.*
+   - True now: every `--json` output carries `schemaVersion: 1`, and the shapes and codes in [The command](#the-command) are held by tests.
+   - Not yet: before 1.0 a flag or shape may still change. The plain-text output is not part of it (see [What 1.x does not promise](#what-1x-does-not-promise)).
+3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update. *Begins at 1.0.*
+   - True now: the app and the Pi extension each name the protocols they speak. Before sending, the app checks the session's extension and, when it cannot use it, sends nothing and says which side to update ([The agent link](#the-agent-link)). This app and 0.12's extension work together both ways.
+   - Not yet: only Pi has a direct link. Claude Code, Codex, and others get a copied prompt.
+4. **Saved data.** Notes, review marks, recovery data, and preferences written by any 1.x are read by every later 1.x. Data from a newer version is left untouched and reported. *Begins at 1.0.*
+   - True now: each saved format has a version ([Formats](#formats)). What 0.12 wrote is read. Notes, marks, recovery data, and the window's preferences from a newer version are not read, not rewritten, and not deleted; the window says so where the data would have shown, and Copy Diagnostics names what was left alone.
+   - Not yet: a person can still delete newer recovery data with Session & Recovery's Delete or Turn off, which they choose.
+5. **The bridge script.** A copy of `sidelit.js` in a project keeps working through 1.x, or the app says it is out of date. *Begins at 1.0.*
+   - True now: the bridge's messages carry their format, `v`, both ways. A copy with no `v` (0.12's) works. A copy in a format this app does not read is not used, and the preview says whether to update Sidelit or the copy.
+6. **Updates.** Every 1.x can reach the latest 1.x from inside the app. *Begins at 1.0.*
+   - True now: Sidelit → Check for Updates… reads the signed feed at `https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json`.
+   - Not yet: copies installed before the feed moved to `mostlyheath/sidelit` need one release that carries them across (roadmap 0.12).
+7. **What it runs on.** The macOS versions and processors named are ones each release is tested on.
+   - True now: Apple silicon Macs, macOS 15 or later (`minimumSystemVersion` 15.0).
+   - Not yet: no release is opened on a Mac before it ships, by decision; the release workflow checks that the signed build starts and stays running. The Sidelit host is built for Linux on x86_64 and is kept portable to macOS.
+
+## The command
+
+The command is the app's own `sidelit`, on a Mac, and the Sidelit host's `sidelit` and `sidelit-host`, on another machine. `--help` and `--version` exit 0 everywhere.
+
+### `sidelit`
+
+`sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]`
+
+| Flag | What it does |
+| --- | --- |
+| `PATH` | A Markdown, MDX, or HTML file, or a folder, relative to the current directory. Any other UTF-8 text file opens read only. |
+| `--source` | Opens the file in Source instead of Read. |
+| `--find TEXT` | A stop: the passage to show, 1 to 300 characters. Up to 20 per call. |
+| `--note TEXT` | A note shown at the `--find` stop before it, 1 to 500 characters. |
+| `--then` | Adds this file's stops to the walkthrough already showing, instead of starting a new one. Only with `--find`. |
+| `--` | Ends the options, for a path that starts with a dash or is named `setup`, `doctor`, or `sessions`. |
+| `--help`, `-h`, `--version` | Print help, or `Sidelit VERSION (BUILD)`. |
+
+The command returns once the running app has taken the request, not after anyone reads it.
+
+<!-- exit: sidelit -->
+| Code | When |
+| --- | --- |
+| 0 | The app took the request. |
+| 1 | The app could not be started, refused the request, or did not take it within 15 seconds. |
+| 2 | An invalid request: an unknown option, a bad `--find` or `--note`, or a file that does not exist, is not UTF-8, or is too large. |
+
+### `sidelit setup`
+
+`sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]`
+
+| Flag | What it does |
+| --- | --- |
+| `--pi` | Installs only the Pi extension. With neither `--pi` nor `--skill`, both. |
+| `--skill` | Installs only the agent skill, in `~/.agents/skills/sidelit` and, when `~/.claude` exists, `~/.claude/skills/sidelit`. |
+| `--agent-dir DIR` | Pi's agent folder, when Pi does not use `~/.pi/agent`. Setup remembers it; `--agent-dir default` forgets it. `PI_CODING_AGENT_DIR` comes before a remembered folder. |
+| `--dry-run` | Changes nothing and says each place's state. |
+| `--json` | Prints the result as JSON. |
+
+<!-- exit: sidelit setup -->
+| Code | When |
+| --- | --- |
+| 0 | Everything asked for is installed or current. |
+| 1 | A place held a custom or changed installation, which was kept. |
+| 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
+
+`status` is `planned` (dry run), `installed`, `current`, or `conflict`. `state`, in a dry run only, is `missing`, `current`, `older` (a package setup made that differs from this one), or `yours`. `from` is `given`, `environment`, `remembered`, or `default`. `rememberedMissing` is the remembered folder when it is gone, otherwise null. `remembered` and `forgotten` appear only when this run changed what setup remembers. `resource` is where the files are kept, when setup installed or plans to install them; `error` comes with a conflict.
+
+<!-- json: sidelit setup -->
+```json
+{
+  "agentDir": {
+    "from": "default",
+    "path": "/Users/you/.pi/agent",
+    "rememberedMissing": null,
+    "words": "the default"
+  },
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "dryRun": true,
+  "nextSteps": [
+    "In the intended existing Pi session run /reload, then /sidelit-status. Setup never types into a terminal.",
+    "Run sidelit doctor --project /absolute/project/path to verify a live bridge. No Rex plugin is required."
+  ],
+  "results": [
+    {
+      "component": "pi",
+      "path": "/Users/you/.pi/agent/extensions/sidelit",
+      "resource": "/Users/you/.local/share/sidelit/integrations/pi-5460aa7849d6c578",
+      "state": "missing",
+      "status": "planned"
+    },
+    {
+      "component": "skill",
+      "path": "/Users/you/.agents/skills/sidelit",
+      "resource": "/Users/you/.local/share/sidelit/integrations/skill-567d59206ae1992d",
+      "state": "missing",
+      "status": "planned"
+    }
+  ],
+  "schemaVersion": 1
+}
+```
+
+With `--agent-dir work/pi-agent`, where the skill had been changed by hand:
+
+```json
+{
+  "agentDir": {
+    "from": "given",
+    "path": "/Users/you/work/pi-agent",
+    "remembered": true,
+    "rememberedMissing": null,
+    "words": "named for this run"
+  },
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "dryRun": false,
+  "nextSteps": [
+    "In the intended existing Pi session run /reload, then /sidelit-status. Setup never types into a terminal.",
+    "Run sidelit doctor --project /absolute/project/path to verify a live bridge. No Rex plugin is required."
+  ],
+  "results": [
+    {
+      "component": "pi",
+      "path": "/Users/you/work/pi-agent/extensions/sidelit",
+      "resource": "/Users/you/.local/share/sidelit/integrations/pi-5460aa7849d6c578",
+      "status": "installed"
+    },
+    {
+      "component": "skill",
+      "error": "Existing custom or modified installation was preserved. Move it aside deliberately before installing.",
+      "path": "/Users/you/.agents/skills/sidelit",
+      "status": "conflict"
+    }
+  ],
+  "schemaVersion": 1
+}
+```
+
+With `--agent-dir default --pi`:
+
+```json
+{
+  "agentDir": {
+    "forgotten": true,
+    "from": "default",
+    "path": "/Users/you/.pi/agent",
+    "rememberedMissing": null,
+    "words": "the default"
+  },
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "dryRun": false,
+  "nextSteps": [
+    "In the intended existing Pi session run /reload, then /sidelit-status. Setup never types into a terminal.",
+    "Run sidelit doctor --project /absolute/project/path to verify a live bridge. No Rex plugin is required."
+  ],
+  "results": [
+    {
+      "component": "pi",
+      "path": "/Users/you/.pi/agent/extensions/sidelit",
+      "status": "current"
+    }
+  ],
+  "schemaVersion": 1
+}
+```
+
+### `sidelit doctor` and `sidelit sessions`
+
+`sidelit doctor [--project DIR] [--agent-dir DIR] [--json]` and `sidelit sessions [--project DIR] [--json]`. Both are read only and never send an agent an instruction; doctor pings each connected Pi session in the project.
+
+| Flag | What it does |
+| --- | --- |
+| `--project DIR` | The project whose Pi sessions to list. The current directory if not given. |
+| `--agent-dir DIR` | Doctor only: Pi's agent folder, as for setup, without remembering it. |
+| `--json` | Prints the result as JSON. |
+
+<!-- exit: sidelit doctor -->
+| Code | When |
+| --- | --- |
+| 0 | A Pi session in the project answered and speaks a protocol this app can use. |
+| 1 | No such session. |
+| 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
+
+<!-- exit: sidelit sessions -->
+| Code | When |
+| --- | --- |
+| 0 | The list was made, even if it is empty. |
+| 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
+
+Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist.
+
+<!-- json: sidelit doctor -->
+```json
+{
+  "agentDir": {
+    "from": "default",
+    "path": "/Users/you/.pi/agent",
+    "rememberedMissing": "/Users/you/work/pi-agent",
+    "words": "the default"
+  },
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "integrations": {
+    "claudeCode": {
+      "current": true,
+      "installed": true,
+      "path": "/Users/you/.claude/skills/sidelit"
+    },
+    "pi": {
+      "current": true,
+      "installed": true,
+      "path": "/Users/you/.pi/agent/extensions/sidelit"
+    },
+    "skill": {
+      "current": false,
+      "installed": true,
+      "path": "/Users/you/.agents/skills/sidelit"
+    }
+  },
+  "nextSteps": [
+    "Select the intended Pi session in Sidelit. The health check did not send an agent instruction."
+  ],
+  "projectRoot": "/Users/you/project",
+  "rex": {
+    "available": true,
+    "pluginRequired": false
+  },
+  "runningApps": [
+    {
+      "buildId": "a0f44aa-1796762235",
+      "desktopTest": false,
+      "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+      "pid": 4242,
+      "v": 1,
+      "version": "0.12.2"
+    }
+  ],
+  "schemaVersion": 1,
+  "sessions": [
+    {
+      "blockId": null,
+      "busy": false,
+      "connected": true,
+      "health": {
+        "busy": false,
+        "id": "sidelit-doctor",
+        "oldestProtocol": 1,
+        "pid": 4242,
+        "protocol": 1,
+        "status": "ready",
+        "v": 1
+      },
+      "id": "5d1c0e9a2b7f4c3e8a6d1f0b9c2e4a7d",
+      "label": "Pi · project",
+      "process": "pi",
+      "projectRoot": "/Users/you/project",
+      "protocolProblem": null,
+      "sessionId": null
+    }
+  ]
+}
+```
+
+<!-- json: sidelit sessions -->
+```json
+{
+  "agentDir": {
+    "from": "default",
+    "path": "/Users/you/.pi/agent",
+    "rememberedMissing": "/Users/you/work/pi-agent",
+    "words": "the default"
+  },
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "integrations": {
+    "claudeCode": {
+      "current": true,
+      "installed": true,
+      "path": "/Users/you/.claude/skills/sidelit"
+    },
+    "pi": {
+      "current": true,
+      "installed": true,
+      "path": "/Users/you/.pi/agent/extensions/sidelit"
+    },
+    "skill": {
+      "current": true,
+      "installed": true,
+      "path": "/Users/you/.agents/skills/sidelit"
+    }
+  },
+  "nextSteps": [
+    "The Pi extension is installed, but no healthy session matched this project. In the intended Pi session run /reload and /sidelit-status, then retry."
+  ],
+  "projectRoot": "/Users/you/project",
+  "rex": {
+    "available": true,
+    "pluginRequired": false
+  },
+  "runningApps": [],
+  "schemaVersion": 1,
+  "sessions": [
+    {
+      "blockId": null,
+      "busy": false,
+      "connected": true,
+      "health": {
+        "busy": false,
+        "id": "sidelit-doctor",
+        "oldestProtocol": 1,
+        "pid": 4242,
+        "protocol": 1,
+        "status": "ready",
+        "v": 1
+      },
+      "id": "5d1c0e9a2b7f4c3e8a6d1f0b9c2e4a7d",
+      "label": "Pi · project",
+      "process": "pi",
+      "projectRoot": "/Users/you/project",
+      "protocolProblem": null,
+      "sessionId": null
+    }
+  ]
+}
+```
+
+### Errors
+
+When setup, doctor, or sessions cannot run and `--json` was given, they print this and exit 2. An unknown option to `sidelit-host setup` or `doctor` is said on standard error only, also with exit 2.
+
+<!-- json: sidelit error -->
+```json
+{
+  "error": "Unknown setup option: --bogus. Use sidelit --help.",
+  "schemaVersion": 1
+}
+```
+
+<!-- json: sidelit-host error -->
+```json
+{
+  "error": "HOME is not set",
+  "schemaVersion": 1
+}
+```
+
+### `sidelit` on another machine
+
+On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and opens a document in the connected app, read only: `sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH`, with the same flags and limits as on the Mac. `PATH` is a `.md` or `.markdown` file inside the host's root. With no app connected, the host keeps the request in its list of documents waiting. `setup`, `doctor`, `sessions`, a folder, and other files are refused.
+
+<!-- exit: sidelit on another machine -->
+| Code | When |
+| --- | --- |
+| 0 | The app queued the request, or the host kept it for when an app connects. |
+| 1 | Not opened or kept: no Sidelit host running, the app refused it, or no answer. |
+| 2 | An invalid request. |
+
+### `sidelit-host`
+
+| Command | What it does |
+| --- | --- |
+| `serve [--root DIR] (--listen 127.0.0.1:0 \| --stdio)` | Serves documents under `DIR` (`HOME` if not given). The app starts it through Rex. |
+| `listening` | Prints the port and token of the host this machine's `sidelit` reaches. The app asks this when it connects. |
+| `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists. Nothing else. |
+| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, and the skill's state. Read only. |
+
+<!-- exit: sidelit-host serve -->
+| Code | When |
+| --- | --- |
+| 0 | Standard input ended (with `--stdio`). |
+| 1 | It could not listen on the address, or the system's random generator is not available. |
+| 2 | An invalid request: a bad option, an address that is not loopback, or a root that cannot be used. |
+
+<!-- exit: sidelit-host listening -->
+| Code | When |
+| --- | --- |
+| 0 | A host is listening; its line was printed. |
+| 1 | No host is listening on this machine, or its socket folder is not private. |
+
+<!-- json: sidelit-host listening -->
+```json
+{
+  "port": 41853,
+  "token": "a29358599c40d770d264b979b7e0ce21cebf4419af76571cb931ca616d441a7c",
+  "v": 1,
+  "version": "0.12.2"
+}
+```
+
+<!-- exit: sidelit-host setup -->
+| Code | When |
+| --- | --- |
+| 0 | The skill is installed or current everywhere it was asked for. |
+| 1 | A custom skill was kept. |
+| 2 | An invalid request or an error. |
+
+<!-- json: sidelit-host setup -->
+```json
+{
+  "dryRun": false,
+  "notes": [
+    "The Pi extension was not installed: Sidelit's requests to Pi on this machine are not available in this version.",
+    "Nothing else was changed. Agents find the skill the next time they load their skills."
+  ],
+  "results": [
+    {
+      "agents": "Codex and Pi",
+      "component": "skill",
+      "error": "Existing custom or modified installation was preserved. Move it aside deliberately before installing.",
+      "path": "/home/you/.agents/skills/sidelit",
+      "status": "conflict"
+    },
+    {
+      "agents": "Claude Code",
+      "component": "skill",
+      "path": "/home/you/.claude/skills/sidelit",
+      "resource": "/home/you/.local/share/sidelit/integrations/skill-567d59206ae1992d",
+      "status": "installed"
+    }
+  ],
+  "schemaVersion": 1,
+  "version": "0.12.2"
+}
+```
+
+<!-- exit: sidelit-host doctor -->
+| Code | When |
+| --- | --- |
+| 0 | A host is running and an app is connected to it. |
+| 1 | Not: no host, no app, or the host could not be asked. |
+| 2 | An error; with `--json`, the [error shape](#errors). |
+
+`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read.
+
+<!-- json: sidelit-host doctor -->
+```json
+{
+  "executable": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
+  "host": {
+    "apps": 1,
+    "running": true,
+    "version": "0.12.2"
+  },
+  "links": {
+    "sidelit": {
+      "path": "/home/you/.local/bin/sidelit",
+      "status": "missing"
+    },
+    "sidelit-host": {
+      "path": "/home/you/.local/bin/sidelit-host",
+      "status": "this",
+      "target": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
+      "version": "0.12.2"
+    }
+  },
+  "path": {
+    "binOnPath": false,
+    "isLink": false,
+    "sidelit": null
+  },
+  "schemaVersion": 1,
+  "skill": [
+    {
+      "agents": "Codex and Pi",
+      "path": "/home/you/.agents/skills/sidelit",
+      "status": "current"
+    }
+  ],
+  "version": "0.12.2",
+  "waiting": {
+    "count": 1
+  }
+}
+```
+
+When the host's socket folder is open to others, a link is someone else's, and the list cannot be read:
+
+```json
+{
+  "executable": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
+  "host": {
+    "problem": "the host's socket folder is not private to you",
+    "running": null
+  },
+  "links": {
+    "sidelit": {
+      "found": "a link to somewhere else",
+      "path": "/home/you/.local/bin/sidelit",
+      "status": "foreign",
+      "target": "/bin/true"
+    },
+    "sidelit-host": {
+      "path": "/home/you/.local/bin/sidelit-host",
+      "status": "this",
+      "target": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
+      "version": "0.12.2"
+    }
+  },
+  "path": {
+    "binOnPath": false,
+    "isLink": false,
+    "sidelit": null
+  },
+  "schemaVersion": 1,
+  "skill": [
+    {
+      "agents": "Claude Code",
+      "path": "/home/you/.claude/skills/sidelit",
+      "status": "custom"
+    }
+  ],
+  "version": "0.12.2",
+  "waiting": {
+    "count": null,
+    "problem": "the list cannot be read"
+  }
+}
+```
+
+## Formats
+
+Each format Sidelit writes or exchanges has one small integer version. It changes only when an older reader could misread the data; a new field does not change it. A file or message with no version is read as what 0.12 wrote, version 1. Readers pass over fields they do not know. Copies of what 0.12 wrote and sent, made by 0.12's own code, are in `tests/fixtures/compat/0.12`, and tests read them with this version's readers.
+
+| Format | Where | Version | Fields it does not know | From a newer version |
+| --- | --- | --- | --- | --- |
+| Review notes | `review/notes.json` in the app's data folder | `version`, 1 | Passed over in a note; kept, at the top and in the delivery record, when the file is written again | Not read, written, or deleted, Delete all included. The Notes panel says so; Copy Diagnostics names it. |
+| Review marks (saved baselines) | `review/baselines/HASH.json` | `version`, 1 | Passed over; not kept when the entry is replaced | Not read, replaced, deleted, or pruned. The window says so once when the document opens; Copy Diagnostics counts them. |
+| Recovery checkpoint | `recovery/session.json` | `version`, 1 | Kept at the top when the checkpoint is written again; passed over in a document or draft, which are rebuilt from the window | Not read or written; recovery stays off and cannot be turned on. The window says so at start and in Session & Recovery. Delete and Turn off still remove it, because the person chooses them. |
+| Error log | `logs/sidelit.log`, one JSON line each | `v` on each line, 1 | Passed over | The line is shown as "an entry from a newer Sidelit". The log is bounded and rotated as before. |
+| Window preferences | The window's localStorage: theme, text size, interface font, reading width, Show switches, the set-up notice, remembered machines, the session chosen for each project | `storageFormat`, 1, written with the first preference saved | A Show switch it does not know is kept | Not read or written; the window starts from its defaults. Copy Diagnostics names it. |
+| Remembered frame color | `frame-color` | 1, by the file name | Not applicable: the whole file is one color | A later format would use another name. |
+| Pi agent folder | `integrations/pi-agent-folder` | 1, by the file name | Not applicable: one path | A later format would use another name. |
+| Installed package manifest | `.sidelit.json` in each installed package | `.format`, 1 (0.12's has none) | Other names that start with a dot are passed over | Setup and the app treat the package as the person's own and leave it alone. |
+| App instance record | `instances/PID.json` | `v`, 1 | Passed through by `doctor` as it is | Passed through as it is. |
+| Pi extension registration | `/tmp/sidelit-pi-UID/ID.sock.json` | `protocol` and `oldestProtocol`; none is 0.12's, protocol 1 | Passed over | See [The agent link](#the-agent-link). |
+| Pi link messages | One JSON line each way on the registration's socket | `v`, see [The agent link](#the-agent-link) | Kept in a request; passed over in a reply | Refused before anything is sent or recorded. |
+| Preview bridge messages | `postMessage` between the window and `sidelit.js` | `v`, 1 | Passed over | Not acted on; the preview says to update Sidelit. |
+| Host protocol | The Sidelit host's connection and socket | `v`, 1; see [docs/host-protocol.md](docs/host-protocol.md#versions) | Passed over | The app says the host is newer and to update Sidelit. |
+| Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1 | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
+| `--json` output | Standard output | `schemaVersion`, 1 | Not applicable | Not applicable. |
+| Handoff receipt | A temporary file between the command and the running app | None | Not applicable | **Left without a version.** The command waits for exactly `OK`; a version would break an older command handing over to a newer app. |
+
+Where they are: the app's data folder is `~/Library/Application Support/app.sidelit.desktop` on a Mac. The bounds and privacy of each store are unchanged: see [docs/limits.md](docs/limits.md) and [docs/safety.md](docs/safety.md).
+
+## The agent link
+
+The Pi extension's registration names the newest protocol it speaks, `protocol`, and the oldest, `oldestProtocol`; so does its answer to a ping. This app speaks protocol 1 only. Before every send, and in `doctor`, the app compares: when the extension's newest protocol is older than any this app speaks, or its oldest is newer, the request is not sent, nothing is recorded as a delivery attempt, and the window says which side to update:
+
+- Older: "The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi." The composer and Notes offer **Set Up Agents…**.
+- Newer: "The Pi extension in this session is newer than this Sidelit can use, so nothing was sent. Update Sidelit with Sidelit → Check for Updates…." Setup is not offered, because it would put back an older extension.
+
+A request carries `v` only to an extension that named a protocol: the 0.12 extension knows a resent request by its exact bytes, so a field added on a retry would make it refuse. The current extension takes `v` off before that check and answers with `v` only when the request had one. It refuses a `v` it does not speak, records nothing, and says which side to update.
+
+Which work together, tested in `tests/pi-bridge.test.ts` (0.12's extension is kept in `tests/fixtures/compat/0.12/pi-sidelit`) and in `agents::tests`:
+
+| App | Extension | Works |
+| --- | --- | --- |
+| This version | This version | Yes, protocol 1, with `v`. |
+| This version | 0.12 | Yes, protocol 1, without `v` in requests. |
+| 0.12 | This version | Yes: 0.12 sends no `v` and reads the answers it always did. |
+| 0.12 or this version | A later one that no longer speaks protocol 1 | This version says to update Sidelit; 0.12 says the bridge needs an update in `doctor` and is refused when it sends. |
+
+The Sidelit host: the app connects to a host only if its `hello` lists protocol 1. When it does not, the app says "The Sidelit host on MACHINE is too old for this Sidelit" with the command to run there to update it, or "… is newer than this Sidelit" and to update Sidelit. The host protocol stays at 1 in this version.
+
+## Retiring something (proposed, not decided)
+
+This is a proposal for the owner to accept, change, or reject. Nothing here is in effect.
+
+- A flag, exit code, field, or protocol is retired only in a minor release, never a patch, and only after one minor release that still accepts it and says it is going: in `--help`, in the release notes, and, for a field, on this page.
+- A protocol is dropped only when `oldestProtocol` has named the next one for at least one minor release, so a pair one release apart always works.
+- Saved data is read by every later 1.x. A format that must change gets a new version that older readers leave alone, never a rewrite of the old one in place.
+- The handoff receipt and anything without a version are retired only at a major release.
+
+## What 1.x does not promise
+
+**Undecided; the owner's to decide.** The roadmap names these as candidates for what 1.x does not promise. Until the owner decides, they are neither promised nor excluded:
+
+- The look: colors, fonts, spacing, and the themes.
+- The menu layout and the default keys.
+- The command's plain-text output, as opposed to `--json`.
+- The wording sent to an agent: the prompt a request becomes.

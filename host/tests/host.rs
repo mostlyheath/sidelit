@@ -1384,3 +1384,146 @@ fn the_skill_quotes_the_commands_own_messages() {
         assert!(source.contains(&format!("{ending}\"")), "{ending}");
     }
 }
+
+#[path = "../../src-tauri/src/documented.rs"]
+mod documented;
+
+/// Runs each of the host's commands in each case COMPATIBILITY.md names, and holds every JSON shape and exit code
+/// there to what they print and return.
+#[test]
+fn the_commands_print_and_return_what_compatibility_md_says() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let place = place();
+    let home = place.root.parent().unwrap().join("home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let host_cmd = |args: &[&str], home: Option<&Path>| -> Output {
+        let mut command = Command::new(BIN);
+        command
+            .args(args)
+            .current_dir(&place.root)
+            .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
+            .env("PATH", "/usr/bin:/bin")
+            .env_remove("HOME");
+        if let Some(home) = home {
+            command.env("HOME", home);
+        }
+        command.output().unwrap()
+    };
+    let mut codes: BTreeMap<&str, BTreeSet<i32>> = Default::default();
+    let mut outputs: BTreeMap<&str, Vec<Value>> = Default::default();
+    let mut keep = |name: &'static str, output: Output, expected: i32, json: bool| {
+        let code = output.status.code().unwrap();
+        assert_eq!(code, expected, "{name}: {}", stderr(&output));
+        codes.entry(name).or_default().insert(code);
+        if json {
+            let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let shape = if value.get("error").is_some() {
+                "error"
+            } else {
+                name
+            };
+            outputs.entry(shape).or_default().push(value);
+        }
+    };
+    let h = Some(home.as_path());
+    keep(
+        "setup",
+        host_cmd(&["setup", "--dry-run", "--json"], h),
+        0,
+        true,
+    );
+    keep("setup", host_cmd(&["setup", "--json"], h), 0, true);
+    let skill = home.join(".agents/skills/sidelit");
+    fs::remove_file(&skill).unwrap();
+    fs::create_dir(&skill).unwrap();
+    fs::write(skill.join("SKILL.md"), "mine").unwrap();
+    keep("setup", host_cmd(&["setup", "--json"], h), 1, true);
+    keep("setup", host_cmd(&["setup", "--json"], None), 2, true);
+    keep("setup", host_cmd(&["setup", "--bogus"], h), 2, false);
+    keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
+    keep("doctor", host_cmd(&["doctor", "--json"], None), 2, true);
+    keep("listening", host_cmd(&["listening"], h), 1, false);
+    keep("opener", run(&place, &["--", "a.md"]), 1, false);
+    keep("opener", run(&place, &["--bogus", "--", "a.md"]), 2, false);
+    keep("serve", host_cmd(&["serve"], h), 2, false);
+    {
+        let host = start_and(&place);
+        keep("listening", host_cmd(&["listening"], h), 0, true);
+        keep("opener", run(&place, &["--", "a.md"]), 0, false);
+        keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
+        let (_app, _) = Conn::hello(&host);
+        keep("doctor", host_cmd(&["doctor", "--json"], h), 0, true);
+    }
+    // Links as an install makes them, and as a person may have them; a socket folder others can open.
+    let version = home.join(".local/share/sidelit/host/0.12.2");
+    fs::create_dir_all(&version).unwrap();
+    fs::create_dir_all(home.join(".local/bin")).unwrap();
+    symlink(BIN, version.join("sidelit-host")).unwrap();
+    symlink(
+        version.join("sidelit-host"),
+        home.join(".local/bin/sidelit-host"),
+    )
+    .unwrap();
+    symlink("/bin/true", home.join(".local/bin/sidelit")).unwrap();
+    let open = place.runtime.join("sidelit");
+    let before = fs::metadata(&open).unwrap().permissions();
+    fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+    keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
+    fs::set_permissions(&open, before).unwrap();
+    fs::remove_file(home.join(".local/bin/sidelit")).unwrap();
+    fs::write(home.join(".local/bin/sidelit"), "").unwrap();
+    // A list of documents waiting that cannot be read.
+    let list = state_of(&place.runtime).join("sidelit/waiting.json");
+    fs::remove_file(&list).unwrap();
+    fs::create_dir(&list).unwrap();
+    keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
+    // A host that cannot listen where it is told to.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap().to_string();
+    keep(
+        "serve",
+        host_cmd(&["serve", "--root", ".", "--listen", &address], h),
+        1,
+        false,
+    );
+    let mut stdio = Command::new(BIN)
+        .args(["serve", "--stdio", "--root", "."])
+        .current_dir(&place.root)
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(stdio.stdin.take());
+    let ended = stdio.wait().unwrap();
+    codes
+        .entry("serve")
+        .or_default()
+        .insert(ended.code().unwrap());
+    if std::env::var_os("SIDELIT_PRINT_DOCUMENTED").is_some() {
+        for (name, values) in &outputs {
+            for value in values {
+                eprintln!("== {name}\n{value:#}");
+            }
+        }
+    }
+    for name in ["setup", "doctor", "listening", "error"] {
+        documented::assert_shape(&format!("sidelit-host {name}"), &outputs[name]);
+    }
+    for (command, page) in [
+        ("setup", "sidelit-host setup"),
+        ("doctor", "sidelit-host doctor"),
+        ("listening", "sidelit-host listening"),
+        ("serve", "sidelit-host serve"),
+        ("opener", "sidelit on another machine"),
+    ] {
+        assert_eq!(
+            codes[command],
+            documented::exit_codes(page),
+            "the exit codes of {page}"
+        );
+    }
+}

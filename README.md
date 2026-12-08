@@ -26,6 +26,7 @@ The app alone is enough to read and edit documents. Each further step is optiona
 - [Install, and how it works](docs/install-and-how-it-works.md)
 - [User guide](docs/user-guide.md) · [Install details](docs/install.md)
 - [Menus and keys](docs/shortcuts.md) · [Limits](docs/limits.md) · [Safety](docs/safety.md)
+- [Compatibility](COMPATIBILITY.md): what keeps working across versions
 - [Development](docs/development.md) · [Verification](VERIFICATION.md) · [Release process](RELEASING.md) · [Roadmap](ROADMAP.md)
 - [Agent skill](skills/sidelit/SKILL.md) · [Pi extension](extensions/pi-sidelit/README.md)
 

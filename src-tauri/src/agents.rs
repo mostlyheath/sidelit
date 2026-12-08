@@ -756,7 +756,7 @@ pub async fn feedback_status(target_id: String, id: String) -> Result<DeliveryAc
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -862,7 +862,7 @@ mod tests {
     /// A stand-in extension in the real registry folder: its registration holds `fields`, and it answers each line
     /// as the extension would, keeping what it was sent.
     #[cfg(unix)]
-    struct StandIn {
+    pub(crate) struct StandIn {
         id: String,
         socket: PathBuf,
         record: PathBuf,
@@ -870,7 +870,7 @@ mod tests {
     }
     #[cfg(unix)]
     impl StandIn {
-        fn start(name: &str, fields: Value, answers: usize) -> StandIn {
+        pub(crate) fn start(name: &str, fields: Value, answers: usize) -> StandIn {
             use std::os::unix::{fs::PermissionsExt, net::UnixListener};
             let dir = registry_dir();
             fs::create_dir_all(&dir).unwrap();
@@ -887,6 +887,8 @@ mod tests {
             }
             fs::write(&record, registration.to_string()).unwrap();
             fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+            // An extension that names a protocol answers as the current one does; one that names none, as 0.12's.
+            let current = fields.get("protocol").is_some();
             let lines = std::thread::spawn(move || {
                 let mut lines = Vec::new();
                 for stream in listener.incoming().take(answers) {
@@ -894,11 +896,16 @@ mod tests {
                     let mut line = String::new();
                     BufReader::new(&stream).read_line(&mut line).unwrap();
                     let value: Value = serde_json::from_str(&line).unwrap();
-                    let reply = if value["op"] == "ping" {
+                    let mut reply = if value["op"] == "ping" && current {
+                        serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"oldestProtocol":1,"busy":false,"pid":1})
+                    } else if value["op"] == "ping" {
                         serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"busy":false,"pid":1})
                     } else {
                         serde_json::json!({"id":value["id"],"status":"received","delivery":"queued"})
                     };
+                    if current && value.get("v").is_some() {
+                        reply["v"] = value["v"].clone();
+                    }
                     stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
                     lines.push(line);
                 }

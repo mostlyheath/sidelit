@@ -611,13 +611,17 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
         }
         Err(error) => {
             if json_output {
-                println!("{}", json!({"schemaVersion":1,"error":error}));
+                println!("{}", error_json(&error));
             } else {
                 eprintln!("sidelit: {error}");
             }
             Some(2)
         }
     }
+}
+/// What setup, doctor, and sessions print with --json when they cannot run.
+fn error_json(error: &str) -> Value {
+    json!({"schemaVersion":1,"error":error})
 }
 fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
     run_in(args, cwd, &home()?)
@@ -1126,5 +1130,111 @@ mod tests {
             unmodified_package(&package),
             "a field it does not know is passed over"
         );
+    }
+
+    /// Runs setup, doctor, and sessions as a person would in each case COMPATIBILITY.md names, and holds every
+    /// `--json` shape and exit code there to what they print and return.
+    #[cfg(unix)]
+    #[test]
+    fn the_command_prints_and_returns_what_compatibility_md_says() {
+        use crate::documented::{assert_shape, exit_codes};
+        use std::collections::{BTreeMap, BTreeSet};
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        let other = home.join("work/pi-agent");
+        fs::create_dir_all(&other).unwrap();
+        let project = home.join("project");
+        fs::create_dir_all(&project).unwrap();
+        let run = |args: &[&str]| -> (Value, i32) {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            match run_in(&args, &home, &home) {
+                Ok(done) => done,
+                Err(error) => (error_json(&error), 2),
+            }
+        };
+        let mut codes: BTreeMap<&str, BTreeSet<i32>> = Default::default();
+        let mut outputs: BTreeMap<&str, Vec<Value>> = Default::default();
+        let mut keep = |name: &'static str, (value, code): (Value, i32), expected: i32| {
+            assert_eq!(code, expected, "{name}: {value:#}");
+            codes.entry(name).or_default().insert(code);
+            outputs
+                .entry(if code == 2 { "error" } else { name })
+                .or_default()
+                .push(value);
+        };
+        keep("setup", run(&["setup", "--dry-run", "--json"]), 0);
+        keep("setup", run(&["setup", "--json"]), 0);
+        keep(
+            "setup",
+            run(&["setup", "--agent-dir", "work/pi-agent", "--json"]),
+            0,
+        );
+        keep(
+            "setup",
+            run(&["setup", "--agent-dir", "default", "--pi", "--json"]),
+            0,
+        );
+        let skill = home.join(".agents/skills/sidelit");
+        let resource = fs::canonicalize(&skill).unwrap();
+        fs::remove_file(&skill).unwrap();
+        fs::create_dir(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "mine").unwrap();
+        keep("setup", run(&["setup", "--skill", "--json"]), 1);
+        assert!(resource.exists());
+        keep("setup", run(&["setup", "--bogus", "--json"]), 2);
+        // A remembered folder that has gone.
+        remember(&home, Some(&other)).unwrap();
+        fs::remove_dir_all(&other).unwrap();
+        keep(
+            "doctor",
+            run(&["doctor", "--project", "project", "--json"]),
+            1,
+        );
+        keep(
+            "doctor",
+            run(&["doctor", "--project", "nowhere", "--json"]),
+            2,
+        );
+        keep(
+            "sessions",
+            run(&["sessions", "--project", "project", "--json"]),
+            0,
+        );
+        keep("sessions", run(&["sessions", "--pi", "--json"]), 2);
+        {
+            let _pi = crate::agents::tests::StandIn::start(
+                "documented",
+                json!({"projectRoot": project, "protocol": 1, "oldestProtocol": 1}),
+                2,
+            );
+            keep(
+                "doctor",
+                run(&["doctor", "--project", "project", "--json"]),
+                0,
+            );
+            keep(
+                "sessions",
+                run(&["sessions", "--project", "project", "--json"]),
+                0,
+            );
+        }
+        if std::env::var_os("SIDELIT_PRINT_DOCUMENTED").is_some() {
+            for (name, values) in &outputs {
+                for value in values {
+                    eprintln!("== {name}\n{value:#}");
+                }
+            }
+        }
+        for name in ["setup", "doctor", "sessions", "error"] {
+            assert_shape(&format!("sidelit {name}"), &outputs[name]);
+        }
+        for command in ["setup", "doctor", "sessions"] {
+            assert_eq!(
+                codes[command],
+                exit_codes(&format!("sidelit {command}")),
+                "the exit codes of sidelit {command}"
+            );
+        }
     }
 }

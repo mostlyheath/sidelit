@@ -2,6 +2,8 @@ mod agents;
 mod baselines;
 mod cli;
 mod clipboard;
+#[cfg(test)]
+mod documented;
 mod files;
 mod frame;
 mod git;
@@ -356,4 +358,28 @@ fn main() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    /// The command's own exit codes, before setup, doctor, and sessions: 0 after a handoff the app acknowledged,
+    /// and every code `main` gives `exit`. They must be the ones COMPATIBILITY.md lists.
+    #[test]
+    fn the_command_exits_with_the_codes_compatibility_md_lists() {
+        let source = include_str!("main.rs");
+        let start = source.find("\nfn main() {").unwrap();
+        let end = start + source[start..].find("\n}\n").unwrap();
+        let mut codes: std::collections::BTreeSet<i32> = source[start..end]
+            .match_indices("std::process::exit(")
+            .filter_map(|(at, call)| {
+                source[start + at + call.len()..]
+                    .split(')')
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .collect();
+        codes.insert(0);
+        assert_eq!(codes, crate::documented::exit_codes("sidelit"));
+    }
 }
