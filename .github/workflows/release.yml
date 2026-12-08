@@ -257,11 +257,29 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.0: more of the page is drawn while you read, and Sidelit reads documents on another machine.**
+          **New in 0.12.1: one page width for everything, and setup that reaches more agents.**
+
+          - **One page.** In Read and Edit, text, tables, code blocks, diagrams, and images now share one centred column that grows with the window up to about 90 characters (54 times the text size, so 864 points at the default size). A table is exactly that wide and wraps its cells; one that still cannot fit scrolls inside the page, and a long code line scrolls inside its block. Before, in a wide window, the text sat in a narrower column while tables and code blocks stuck out past it by different amounts, so nothing shared an edge. **View → Full Width** still removes the limit, and the MDX preview follows the same rule. Lines of text are about a fifth longer than in 0.12.0.
+          - **Setup for a Pi that keeps its files somewhere else.** Some tools start Pi with their own agent folder instead of `~/.pi/agent`, and Pi loads extensions only from there. `sidelit setup --pi --skill --agent-dir DIR` puts the extension in that folder, and `sidelit doctor` takes the same option. It is Pi's own name for it; setting `PI_CODING_AGENT_DIR` does the same and already worked. A folder that does not exist is refused, not made.
+          - **The skill for Claude Code on the Mac.** `sidelit setup --skill` now also links the skill into `~/.claude/skills/sidelit` when `~/.claude` exists, as the host's installer already did. A skill of your own there is kept.
+          - **One page of instructions.** [Install Sidelit, and how it works](https://github.com/mostlyheath/sidelit/blob/main/docs/install-and-how-it-works.md) has every setup step with a way to check it, then what each piece does, where it keeps things, and what it never does.
+
+          **How this was checked.** 0.12.0 is in use on a Mac; what is new in 0.12.1 was not opened on one before release. It passed 856 frontend tests, 113 Rust tests of the app and 57 of the host, and 216 tests of the real interface in headless Chromium, one of which measures that a paragraph, a wide table, a narrow table, and two code blocks share both edges at four window widths in Read and Edit. The page width was looked at in screenshots from Chromium, not WebKit. `--agent-dir` was tested against a temporary folder, not against a real Pi started by another tool.
+
+          **Known in 0.12.1:**
+
+          - In an MDX preview, a table with very long unbroken words can still be wider than the page, and an `<img>`, `<figure>`, or `<details>` written directly in MDX is not held to it.
+          - Documents on another machine: read only; `.md` and `.markdown` files only; images there are not shown; requests to agents, review notes, Compare with Commit, and Check Links are off for them. The host is for Linux, and its download is checked against this release's checksums but is not signed yet. A different machine given the same Rex name, host name, and folder keeps the permissions you gave the first.
+          - If a request reaches Sidelit while your Mac is going to sleep, it may open when the Mac wakes instead of waiting in the list.
+          - Setup does not remember an `--agent-dir`: give it again each time you run setup or doctor.
+          - HTML and SVG drawing was checked against 47 hostile pieces of HTML and 6 hostile SVG files in Chromium. Sidelit runs on WebKit, where a second, independent check stands behind the sanitizer, but the same attacks were not run there.
+          - Carried over: a document near 256 KiB takes two to three seconds to open in Read or Edit; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
+
+          **Updating from 0.12.0:** update Sidelit, then run `sidelit setup --pi --skill` once (with `--agent-dir` if your Pi needs it) and `/reload` in Pi. That adds the Claude Code link; the skill and the Pi extension themselves did not change. The host did not change either, so a machine with the 0.12.0 host needs nothing. From 0.11.x or 0.10.x: the same, and the agent skill changed in 0.12.0; a skill you edited yourself is kept. An Intel Mac stays on 0.10.3.
+
+          **Included from 0.12.0: more of the page is drawn while you read, and Sidelit reads documents on another machine.**
 
           Read now draws GitHub alerts, footnotes, the safe part of HTML in Markdown, and local SVG images. Sidelit can read Markdown that lives on another machine through Rex, and an agent there can hand you a document, which waits for you if your Mac is away. Nothing was removed. Your documents, saved notes, and review marks are untouched.
-
-          **This version was not opened on a Mac before release, and neither were 0.11.0 and 0.11.1.** It passed 859 frontend tests, 111 Rust tests of the app and 57 of the new host, and 207 tests of the real interface in headless Chromium with design checks on 51 views; the release build starts and stays running on the release Mac. Nobody has used the packaged app. Reading from another machine has not been tried from a Mac at all: the app's side ran on Linux against a real host through Rex, and the window ran against a stand-in. The drawing of HTML and SVG was attacked in Chromium, not in the WebKit the app uses. 0.11.1 stays available on the releases page.
 
           *While reading*
 
@@ -297,17 +315,6 @@ jobs:
           - The first edit anywhere in the rich editor rewrote `> [!NOTE]` as `> \[!NOTE]`, which GitHub no longer draws as an alert. Alert markers and footnote references now stay as written.
           - An image or link written as `//server/share/…` is refused before Sidelit looks at the file system. On Windows, which Sidelit does not ship for, looking could have reached a network share.
           - Download links, the host's install line, and the update address now use this repository's current address. The old one still redirects, so 0.11.1 and earlier keep finding updates.
-
-          **Known in 0.12.0:**
-
-          - In a very wide window, a table or code block wider than the text sticks out on both sides, so several in a row do not share an edge. A fix is being chosen now.
-          - Documents on another machine: read only; `.md` and `.markdown` files only; images there are not shown; requests to agents, review notes, Compare with Commit, and Check Links are off for them. The host is for Linux, and its download is checked against this release's checksums but is not signed yet. A different machine given the same Rex name, host name, and folder keeps the permissions you gave the first.
-          - If a request reaches Sidelit while your Mac is going to sleep, it may open when the Mac wakes instead of waiting in the list.
-          - `sidelit setup --skill` on the Mac installs the skill where Codex and Pi look, not where Claude Code looks. The host's installer does both.
-          - HTML and SVG drawing was checked against 47 hostile pieces of HTML and 6 hostile SVG files in Chromium. Sidelit runs on WebKit, where a second, independent check stands behind the sanitizer, but the same attacks were not run there.
-          - Carried over: a document near 256 KiB takes two to three seconds to open in Read or Edit; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
-
-          **Updating from 0.11.x or 0.10.x:** update Sidelit. The agent skill changed, so run `sidelit setup --pi --skill` once to refresh it; a skill you edited yourself is kept. The Pi extension and the delivery protocol did not change. To read documents on another machine, run the install line above on that machine. An Intel Mac stays on 0.10.3.
 
           **Included from 0.11.1: faster typing in long documents, and Read for documents over 256 KiB.**
 
