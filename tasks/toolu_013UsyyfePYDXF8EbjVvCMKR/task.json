@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_013UsyyfePYDXF8EbjVvCMKR",
+  "agent_id": "aa0fdd144bc1c3a5e",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-52 read-only text view",
+  "files": [
+    "browser/zz-shots.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 387,
+    "cache_creation_tokens": 348294,
+    "cache_read_tokens": 47690953,
+    "output_tokens": 98983,
+    "api_call_count": 194
+  },
+  "started_at": "2026-12-08T18:03:32.48670649Z",
+  "completed_at": "2026-12-08T19:28:57.680804519Z"
+}
