@@ -231,7 +231,10 @@ const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message
 
 export const api = {
   checkUpdate: () => invoke<AvailableUpdate | null>("check_update"),
+  /** Downloads and installs the approved version; it applies when Sidelit next opens. It does not restart. */
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
+  /** Restarts into the update installed in this run. */
+  restartAfterUpdate: () => invoke<void>("restart_after_update"),
   ready: () => invoke<OpenRequest[]>("ready"),
   choose: (folder: boolean) => invoke<void>("choose", { folder }),
   open: (path: string) => onThisMac([path], () => invoke<Opened>("open_document", { path })),

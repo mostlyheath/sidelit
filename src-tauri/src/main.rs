@@ -221,6 +221,7 @@ fn main() {
             frame::set_frame_color,
             updates::check_update,
             updates::install_update,
+            updates::restart_after_update,
             log::log_error,
             log::diagnostics,
             clipboard::copy_text,

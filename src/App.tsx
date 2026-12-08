@@ -92,6 +92,8 @@ const sizeOff = (doc: Document, action: "read" | "edit") => doc.format === "mark
 
 const NO_HEADINGS: Heading[] = [];
 let sourceModule: typeof import("./Source") | undefined;
+// How long Quit waits for a session restore to finish before it asks about what is in the window.
+const RESTORE_WAIT_MS = 10_000;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
 const name = (path: string) => path.split("/").pop() ?? path;
@@ -690,7 +692,14 @@ export default function App() {
       throw e;
     }
   };
-  const restore = async () => {
+  // The restore under way at startup, which Quit waits for before it asks about the drafts it brings back.
+  const restoring = useRef<Promise<void>>(undefined);
+  const restore = () => {
+    const run = restoreSession();
+    restoring.current = run;
+    return run.finally(() => { if (restoring.current === run) restoring.current = undefined; });
+  };
+  const restoreSession = async () => {
     const session: Session | null = await api.restoreSession();
     if (!session) return;
     for (const saved of session.documents) documents.restore(saved);
@@ -895,7 +904,9 @@ export default function App() {
     finally { modalBusy.current = false; setLocked(false); }
   };
   const quit = async (updateVersion?: string) => {
-    if (!initializedRef.current) { await api.quit(); return; }
+    // Before startup has put anything in the window there is nothing to ask about: a session offered for restore
+    // stays on disk. Once a restore has begun, its drafts are asked about like any others.
+    if (!initializedRef.current && !restoring.current && !documents.docs.length) { await api.quit(); return; }
     if (quitting.current || modalBusy.current) return;
     quitting.current = true;
     setLocked(true);
@@ -904,6 +915,10 @@ export default function App() {
     setSessionDialog(false);
     let exiting = false;
     try {
+      // A restore still reading its documents is waited for, but not for ever: past the bound, what is in the window
+      // is asked about as it stands, and the saved session stays on disk.
+      const running = restoring.current;
+      if (running) await Promise.race([running.catch(() => {}), new Promise((resolve) => setTimeout(resolve, RESTORE_WAIT_MS))]);
       if (reviews.snapshot().busy) throw new Problem('Wait for review notes to finish saving or sending before quitting.');
       let requestApproval = await approveFeedbackClose(() => feedbackRef.current, reviews, chooseRequest(updateVersion ? 'restarting' : 'quitting'));
       if (!requestApproval) return;
@@ -929,6 +944,12 @@ export default function App() {
       if (updateVersion) {
         setInstallingUpdate(true);
         await api.installUpdate(updateVersion);
+        // Downloading and installing takes a while. What was approved must still hold before the restart.
+        if (!approvalsCurrent(documents, approvals, true) || reviews.snapshot().busy || !feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) {
+          throw new Problem(`Sidelit ${updateVersion} is installed and applies the next time Sidelit opens. Something changed while it installed, so Sidelit did not restart.`,
+            "Choose Install & Restart again to be asked about what is unsaved now, or Quit.");
+        }
+        await api.restartAfterUpdate();
       } else await api.quit();
       exiting = true;
     } catch (e) { report(e); }
