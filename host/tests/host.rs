@@ -1280,3 +1280,39 @@ fn no_document_text_or_name_reaches_standard_error() {
     let kept = fs::read_to_string(waiting_file(&place)).unwrap_or_default();
     assert!(!kept.contains("TOPSECRET"));
 }
+
+#[test]
+fn the_skill_quotes_the_commands_own_messages() {
+    let skill = include_str!("../../skills/sidelit/SKILL.md");
+    let start = skill
+        .find("## On a machine with only the Sidelit host")
+        .unwrap();
+    let end = skill[start..].find("\n## ").unwrap() + start;
+    let section = &skill[start..end];
+    let source = [
+        include_str!("../src/main.rs"),
+        include_str!("../../src-tauri/src/cli.rs"),
+    ]
+    .concat();
+    let mut quoted = 0;
+    for text in section.split('`').skip(1).step_by(2) {
+        let Some(message) = text.strip_prefix("sidelit: ") else {
+            continue;
+        };
+        quoted += 1;
+        let pattern = message.replace("MACHINE", "{}");
+        assert!(
+            source.contains(&pattern),
+            "the skill quotes a message the command does not print: {message}"
+        );
+    }
+    assert!(quoted >= 15, "{quoted}");
+    // What the skill says a kept request ends with is what the command prints.
+    for ending in [
+        "kept for when one connects",
+        "kept in case it was not opened",
+    ] {
+        assert!(section.contains(&format!("`{ending}`")));
+        assert!(source.contains(&format!("{ending}\"")), "{ending}");
+    }
+}
