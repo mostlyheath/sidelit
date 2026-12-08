@@ -36,7 +36,11 @@ test.describe("a README with raw HTML", () => {
     // The image loads through image_data, as a Markdown image does, and is never given the document's own path.
     const image = page_.locator(".sidelit-html img");
     await expect(image).toHaveAttribute("src", /^data:image\/png;base64,/);
-    expect((await mock.calls("image_data")).map((call) => call.args.reference)).toEqual(["assets/sidelit.png"]);
+    expect((await mock.calls("image_data")).map((call) => call.args.reference).sort()).toEqual(["assets/flow.svg", "assets/sidelit.png"]);
+    // The SVG diagram draws as an image, at its viewBox size.
+    const diagram = page_.getByAltText(/^A note points at code/);
+    await expect(diagram).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+    expect(await diagram.evaluate((img: HTMLImageElement) => [img.width, img.height])).toEqual([560, 120]);
     // A link has no href; following it goes to open_link, and the page stays where it is.
     const link = page_.locator(".sidelit-html [data-sidelit-href]", { hasText: "Documentation" });
     expect(await link.getAttribute("href")).toBeNull();

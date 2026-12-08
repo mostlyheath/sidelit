@@ -56,12 +56,16 @@ export const NOTES_SAMPLE = readFileSync(new URL("../../samples/Notes.md", impor
 // A README as an agent writes one, with the raw HTML that is drawn while reading.
 export const README_MD = `${ROOT}/Readme.md`;
 export const README_SAMPLE = readFileSync(new URL("../../samples/Readme.md", import.meta.url), "utf8");
-// The image the sample shows, as image_data would return it.
+// The images the sample shows, as image_data would return them; the SVG gives only a viewBox, 560 by 120.
 const README_IMAGE = `${ROOT}/assets/sidelit.png`;
+const README_SVG = `${ROOT}/assets/flow.svg`;
 export const README_CONFIG: MockConfig = {
   ...BASE,
-  files: { ...BASE.files, [README_MD]: README_SAMPLE, [README_IMAGE]: "" },
-  images: { [README_IMAGE]: "data:image/png;base64," + readFileSync(new URL("../../samples/assets/sidelit.png", import.meta.url)).toString("base64") },
+  files: { ...BASE.files, [README_MD]: README_SAMPLE, [README_IMAGE]: "", [README_SVG]: "" },
+  images: {
+    [README_IMAGE]: "data:image/png;base64," + readFileSync(new URL("../../samples/assets/sidelit.png", import.meta.url)).toString("base64"),
+    [README_SVG]: { url: "data:image/svg+xml;base64," + readFileSync(new URL("../../samples/assets/flow.svg", import.meta.url)).toString("base64"), size: [560, 120] },
+  },
   open: [README_MD],
 };
 const LARGE = `${ROOT}/large.md`;
