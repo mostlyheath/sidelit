@@ -57,7 +57,7 @@ Exit 2 means the request was invalid and nothing was sent:
 
 Messages never name the file. When the command exits 1 with nothing opened, or exits 2 for a reason you cannot fix, tell the person the file's full path on this machine and the message, once. Do not run the command again in a loop, wait and retry later, or ask anything to queue it: the person opens Sidelit and connects to this machine when they choose, then you can run it once more if they ask.
 
-`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, where the links point, and whether this skill is installed. Exit 0 means an app is connected.
+`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, where the links point, and whether this skill is installed. Exit 0 means the host that `sidelit` reaches has at least one connected client, normally the person's app; it is not a promise that the next request will be queued.
 
 Do not:
 

@@ -15,7 +15,9 @@
 # SIDELIT_HOST_BASE_URL replaces https://github.com/heath0xFF/sidelit/releases, for a mirror or a
 # test. It must have the same layout: latest/download/FILE and download/vVERSION/FILE.
 #
-# The body is one function, called on the last line, so a download cut short runs nothing.
+# The body is one function, called on the last line, so a download cut short runs nothing. The
+# call ends with the word "end", which the function requires: a line cut after the function's name,
+# or inside the arguments, would otherwise run it without the version it was given.
 
 sidelit_install_host() (
 	set -eu
@@ -29,10 +31,15 @@ sidelit_install_host() (
 
 	base=${SIDELIT_HOST_BASE_URL:-https://github.com/heath0xFF/sidelit/releases}
 	base=${base%/}
-	wanted=${1:-}
-	if [ "$#" -gt 1 ]; then
-		fail "give at most one version, such as 0.12.0"
-	fi
+	case "$base" in
+	https://*) ;;
+	*) say "Warning: SIDELIT_HOST_BASE_URL is $base, which is not HTTPS." ;;
+	esac
+	case "$#/${1:-}/${2:-}" in
+	1/end/) wanted= ;;
+	2/*/end) wanted=$1 ;;
+	*) fail "give at most one version, such as 0.12.0, or the script was cut short; nothing was changed" ;;
+	esac
 
 	system=$(uname -s)
 	machine=$(uname -m)
@@ -206,9 +213,10 @@ sidelit_install_host() (
 		say "A Sidelit host that is already running keeps running its old version until it is restarted."
 	fi
 
-	say "Running $bin/sidelit-host setup"
+	# Run from the version's own folder, the files just checked, not through the link.
+	say "Running $destination/sidelit-host setup"
 	status=0
-	"$bin/sidelit-host" setup || status=$?
+	"$destination/sidelit-host" setup || status=$?
 	case "$status" in
 	0) ;;
 	1) say "Setup kept a custom skill, as it said above. The host is installed." ;;
@@ -230,4 +238,4 @@ sidelit_install_host() (
 	say "Done. $bin/sidelit-host doctor says what is running and connected."
 )
 
-sidelit_install_host "$@"
+sidelit_install_host "$@" end
