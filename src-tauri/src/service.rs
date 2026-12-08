@@ -452,7 +452,7 @@ pub struct Image {
 }
 
 fn image_url(target: &Path, mime: &str) -> Result<Image> {
-    let bytes = files::read_bytes(target, files::MAX_BYTES)?;
+    let bytes = files::read_canonical(target, files::MAX_BYTES)?;
     let size = if mime == "image/svg+xml" {
         svg::check(&bytes)?
     } else {
@@ -533,49 +533,50 @@ pub async fn preview_asset(
     reference: String,
 ) -> Result<PreviewAsset> {
     let (doc, target) = local_asset(&state, &document, &reference)?;
+    let (kind, mime) = preview_kind(&target)?;
+    watch_asset(&app, &state, doc, &target)?;
+    preview_read(target, kind, mime)
+}
+
+fn preview_kind(target: &Path) -> Result<(&'static str, &'static str)> {
     let ext = target
         .extension()
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase();
-    if matches!(ext.as_str(), "css" | "js" | "mjs") {
-        watch_asset(&app, &state, doc, &target)?;
-        let bytes = files::read_bytes(&target, files::MAX_BYTES)?;
-        return Ok(PreviewAsset {
-            kind: if ext == "css" { "style" } else { "script" },
-            value: String::from_utf8(bytes).map_err(|_| "Preview asset is not UTF-8")?,
-            path: target,
-            mime: Some(if ext == "css" {
-                "text/css"
-            } else {
-                "text/javascript"
-            }),
-        });
-    }
-    let mime = match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
+    Ok(match ext.as_str() {
+        "css" => ("style", "text/css"),
+        "js" | "mjs" => ("script", "text/javascript"),
+        "png" => ("data", "image/png"),
+        "jpg" | "jpeg" => ("data", "image/jpeg"),
+        "gif" => ("data", "image/gif"),
+        "webp" => ("data", "image/webp"),
+        "svg" => ("data", "image/svg+xml"),
+        "woff" => ("data", "font/woff"),
+        "woff2" => ("data", "font/woff2"),
+        "ttf" => ("data", "font/ttf"),
         _ => {
             return Err(
                 "Unsupported preview asset; use a development server for this resource type".into(),
             )
         }
-    };
-    watch_asset(&app, &state, doc, &target)?;
-    let bytes = files::read_bytes(&target, files::MAX_BYTES)?;
-    Ok(PreviewAsset {
-        kind: "data",
-        path: target,
-        value: format!(
+    })
+}
+
+fn preview_read(target: PathBuf, kind: &'static str, mime: &'static str) -> Result<PreviewAsset> {
+    let bytes = files::read_canonical(&target, files::MAX_BYTES)?;
+    let value = if kind == "data" {
+        format!(
             "data:{mime};base64,{}",
             base64::engine::general_purpose::STANDARD.encode(bytes)
-        ),
+        )
+    } else {
+        String::from_utf8(bytes).map_err(|_| "Preview asset is not UTF-8")?
+    };
+    Ok(PreviewAsset {
+        kind,
+        value,
+        path: target,
         mime: Some(mime),
     })
 }
@@ -697,7 +698,7 @@ fn link_target(state: &Service, doc: &Path, reference: &str) -> LinkTarget {
     // Text is only needed to check a heading anchor in the linked document.
     let text = reference
         .contains('#')
-        .then(|| files::read_bytes(&target, MAX_LINKED_TEXT).ok())
+        .then(|| files::read_canonical(&target, MAX_LINKED_TEXT).ok())
         .flatten()
         .and_then(|bytes| String::from_utf8(bytes).ok());
     result("document", text)
@@ -1179,5 +1180,81 @@ mod tests {
             std::os::unix::fs::symlink(outside.join("secret.svg"), root.join("link.svg")).unwrap();
             assert!(load("link.svg").is_err());
         }
+    }
+
+    // A granted folder holding `sub/` with a document, an image, and a stylesheet, and a folder
+    // outside the grant holding files of the same names. Between each check and its read, `sub`
+    // is renamed away and a link to the outside folder put in its place.
+    #[test]
+    fn reads_after_a_check_do_not_follow_a_folder_swapped_for_a_link() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let root = files::canonical(a.path()).unwrap();
+        let outside = files::canonical(b.path()).unwrap();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"/>"#;
+        let secret = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>"#;
+        let swap = || {
+            fs::rename(root.join("sub"), root.join("old")).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("sub")).unwrap();
+        };
+        let restore = || {
+            fs::remove_file(root.join("sub")).unwrap();
+            fs::rename(root.join("old"), root.join("sub")).unwrap();
+        };
+        fs::create_dir(root.join("sub")).unwrap();
+        for (name, mine, theirs) in [
+            ("a.md", "mine", "secret"),
+            ("i.svg", svg, secret),
+            ("s.css", "h1{}", "private"),
+        ] {
+            fs::write(root.join("sub").join(name), mine).unwrap();
+            fs::write(outside.join(name), theirs).unwrap();
+        }
+        let service = Service::default();
+        let index = root.join("index.html");
+        create_selected(&service, &index, "<h1>Page</h1>").unwrap();
+        let doc = root.join("sub/a.md");
+        {
+            let mut inner = service.0.lock().unwrap();
+            inner.grants.insert(doc.clone());
+            inner.open.insert(doc.clone());
+        }
+
+        // A document: Read, then Save.
+        let checked = service.document(&doc).unwrap();
+        let before = files::snapshot(&checked).unwrap();
+        swap();
+        assert_eq!(fs::read_to_string(&checked).unwrap(), "secret");
+        assert!(files::snapshot(&checked).is_err());
+        assert!(matches!(
+            files::save(&checked, &before.hash, "draft").unwrap(),
+            SaveResult::Conflict { snapshot: None, .. }
+        ));
+        restore();
+
+        // An image.
+        let (_, target, mime) = image_target(&service, &index, "sub/i.svg").unwrap();
+        assert_eq!(image_url(&target, mime).unwrap().size, Some((4.0, 4.0)));
+        swap();
+        assert!(image_url(&target, mime).is_err());
+        restore();
+
+        // A preview's stylesheet and image.
+        for reference in ["sub/s.css", "sub/i.svg"] {
+            let (_, target) = local_asset(&service, &index, reference).unwrap();
+            let (kind, mime) = preview_kind(&target).unwrap();
+            assert!(preview_read(target.clone(), kind, mime).is_ok());
+            swap();
+            assert!(preview_read(target, kind, mime).is_err(), "{reference}");
+            restore();
+        }
+        assert_eq!(
+            preview_read(root.join("sub/s.css"), "style", "text/css")
+                .unwrap()
+                .value,
+            "h1{}"
+        );
+        assert_eq!(fs::read_to_string(outside.join("a.md")).unwrap(), "secret");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 3);
     }
 }

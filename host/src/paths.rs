@@ -119,32 +119,10 @@ impl Root {
     /// Opens a canonical path inside the root one name at a time from the held root, refusing
     /// any link, so a folder swapped for a link after the path was checked cannot lead outside.
     fn open_beneath(&self, path: &Path, folder: bool) -> io::Result<fs::File> {
-        use std::os::unix::{
-            ffi::OsStrExt,
-            io::{AsRawFd, FromRawFd},
-        };
         let relative = path
             .strip_prefix(&self.0)
             .map_err(|_| io::Error::from(io::ErrorKind::PermissionDenied))?;
-        let names: Vec<_> = relative.components().collect();
-        let mut current = self.1.try_clone()?;
-        for (i, name) in names.iter().enumerate() {
-            let std::path::Component::Normal(name) = name else {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            };
-            let name = std::ffi::CString::new(name.as_bytes())?;
-            let last = i + 1 == names.len();
-            let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
-            if !last || folder {
-                flags |= libc::O_DIRECTORY;
-            }
-            let fd = unsafe { libc::openat(current.as_raw_fd(), name.as_ptr(), flags) };
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            current = unsafe { fs::File::from_raw_fd(fd) };
-        }
-        Ok(current)
+        files::open_beneath(&self.1, relative, folder)
     }
 
     /// The app's own bounded UTF-8 snapshot of a canonical path, read through `open_beneath`,

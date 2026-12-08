@@ -75,7 +75,7 @@ fn capture(id: String, root: Option<PathBuf>, open: Vec<PathBuf>) -> Capture {
             complete = false;
             break;
         }
-        let Ok(bytes) = files::read_bytes(&path, files::MAX_BYTES) else {
+        let Ok(bytes) = files::read_canonical(&path, files::MAX_BYTES) else {
             complete = false;
             continue;
         };
@@ -121,7 +121,7 @@ fn compare(
             report.incomplete = true;
             break;
         }
-        match files::read_bytes(path, files::MAX_BYTES) {
+        match files::read_canonical(path, files::MAX_BYTES) {
             Ok(bytes) if files::hash(&bytes) != *hash => report.files.push(RequestFile {
                 path: path.clone(),
                 status: "modified",

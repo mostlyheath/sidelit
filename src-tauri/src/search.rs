@@ -222,7 +222,7 @@ pub fn contents(root: &Path, query: &str) -> Result<ContentMatches> {
     let mut skipped = false;
     let mut total = 0u64;
     let incomplete = walk(root, Duration::from_secs(3), |path| {
-        let Ok(bytes) = files::read_bytes(path, MAX_FILE_BYTES) else {
+        let Ok(bytes) = files::read_canonical(path, MAX_FILE_BYTES) else {
             skipped = true;
             return Visit::Continue;
         };
