@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01EEGD6z87K37pecA3t48AHc",
+  "agent_id": "a7a31cae2d61f6ec9",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-89 remote document in window",
+  "token_usage": {
+    "input_tokens": 431,
+    "cache_creation_tokens": 535679,
+    "cache_read_tokens": 43368701,
+    "output_tokens": 159489,
+    "api_call_count": 214
+  },
+  "started_at": "2026-12-08T12:49:40.565550099Z",
+  "completed_at": "2026-12-08T13:31:34.68577676Z"
+}
