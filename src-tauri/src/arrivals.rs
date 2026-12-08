@@ -1,0 +1,510 @@
+//! A system notification when an agent hands Sidelit a document while its window is not focused: from this
+//! Mac's `sidelit` command, from a Sidelit host's `openRequest`, or a machine that connects with documents
+//! waiting. Requests within a moment of each other make one notification.
+//!
+//! The rule: a notification says only that something arrived, how many, and the machine's Rex label, which
+//! `label_ok` holds to letters, digits, `-`, `_`, and `.`. Never a document's name, path, or text, since a lock
+//! screen shows it to anyone. Nothing here takes a path: `Arrival` carries none, and `Notice` is made only by
+//! `words`.
+//!
+//! The decision is pure (`Burst`, `decide`, `words`, `Seen`); posting is one call, made only on macOS, never in a
+//! `desktop-test` build, and only from inside an app bundle. Whether to notify is the window's switch, which it
+//! reports with `set_notify`; until it has, a burst waits for it.
+
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, Manager, State};
+
+/// A burst ends this long after its last request...
+const QUIET: Duration = Duration::from_millis(1500);
+/// ...or this long after its first, whichever comes sooner.
+const LONGEST: Duration = Duration::from_secs(4);
+/// A burst the window has not said yes or no to by then is dropped.
+const UNANSWERED: Duration = Duration::from_secs(15);
+/// Entry ids remembered per machine, so a reconnect does not announce the same documents again. A host keeps at
+/// most 200.
+const SEEN_PER_MACHINE: usize = 256;
+const MACHINES: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arrival {
+    /// From this Mac's `sidelit` command.
+    Local,
+    /// An `openRequest` from the Sidelit host on this machine.
+    Remote(String),
+}
+
+/// What arrived while the window was not focused, since the burst began.
+#[derive(Debug, Clone)]
+pub struct Burst {
+    opened: Instant,
+    last: Instant,
+    local: usize,
+    remote: BTreeMap<String, usize>,
+    /// Each machine that connected with documents waiting, and how many its list holds.
+    waiting: BTreeMap<String, usize>,
+}
+
+impl Burst {
+    pub fn new(now: Instant) -> Self {
+        Burst {
+            opened: now,
+            last: now,
+            local: 0,
+            remote: BTreeMap::new(),
+            waiting: BTreeMap::new(),
+        }
+    }
+
+    pub fn arrive(&mut self, arrival: Arrival, now: Instant) {
+        self.last = now;
+        match arrival {
+            Arrival::Local => self.local += 1,
+            Arrival::Remote(machine) => *self.remote.entry(machine).or_default() += 1,
+        }
+    }
+
+    pub fn waiting(&mut self, machine: &str, count: usize, now: Instant) {
+        self.last = now;
+        self.waiting.insert(machine.to_string(), count);
+    }
+
+    /// When the burst is over.
+    fn due(&self) -> Instant {
+        (self.last + QUIET).min(self.opened + LONGEST)
+    }
+}
+
+/// The text of one notification. Only `words` makes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Notifications of one kind replace each other in Notification Center rather than pile up.
+    pub kind: &'static str,
+    pub body: String,
+}
+
+fn machine_words(machine: &str) -> &str {
+    if crate::remote::rex::label_ok(machine) {
+        machine
+    } else {
+        "another machine"
+    }
+}
+
+fn documents(count: usize) -> String {
+    if count == 1 {
+        "A document".into()
+    } else {
+        format!("{count} documents")
+    }
+}
+
+/// The notification for a burst. Requests come first: each one is already open in a tab. Documents waiting
+/// are announced only in a burst without requests.
+pub fn words(burst: &Burst) -> Option<Notice> {
+    let remote: usize = burst.remote.values().sum();
+    let total = burst.local + remote;
+    if total > 0 {
+        let verb = if total == 1 { "is" } else { "are" };
+        let from = match (burst.local, burst.remote.len()) {
+            (0, 1) => format!(
+                " from {}",
+                machine_words(burst.remote.keys().next().unwrap())
+            ),
+            _ => String::new(),
+        };
+        return Some(Notice {
+            kind: "arrived",
+            body: format!("{}{from} {verb} ready in Sidelit.", documents(total)),
+        });
+    }
+    let waiting: usize = burst.waiting.values().sum();
+    if waiting == 0 {
+        return None;
+    }
+    let verb = if waiting == 1 { "is" } else { "are" };
+    let on = match burst.waiting.len() {
+        1 => machine_words(burst.waiting.keys().next().unwrap()).to_string(),
+        machines => format!("{machines} machines"),
+    };
+    Some(Notice {
+        kind: "waiting",
+        body: format!("{} {verb} waiting on {on}.", documents(waiting)),
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// Look again then.
+    Wait(Instant),
+    Post(Notice),
+    /// Nothing to say, or not now.
+    Drop,
+}
+
+/// What to do with a burst at `now`: wait until it is over, then post it, unless the switch is off or the window
+/// has been focused since.
+pub fn decide(burst: &Burst, enabled: Option<bool>, focused: bool, now: Instant) -> Decision {
+    if now < burst.due() {
+        return Decision::Wait(burst.due());
+    }
+    match enabled {
+        Some(false) => Decision::Drop,
+        None if now < burst.opened + UNANSWERED => Decision::Wait(now + QUIET),
+        None => Decision::Drop,
+        Some(true) if focused => Decision::Drop,
+        Some(true) => words(burst).map_or(Decision::Drop, Decision::Post),
+    }
+}
+
+/// The documents waiting already announced, per machine.
+#[derive(Default)]
+pub struct Seen(HashMap<String, VecDeque<String>>);
+
+impl Seen {
+    /// Notes a machine's list and says whether it holds an entry not seen before.
+    pub fn new_entries(&mut self, machine: &str, ids: &[&str]) -> bool {
+        if !self.0.contains_key(machine) && self.0.len() >= MACHINES {
+            self.0.clear();
+        }
+        let seen = self.0.entry(machine.to_string()).or_default();
+        let mut new = false;
+        for id in ids {
+            if !seen.iter().any(|s| s == id) {
+                new = true;
+                if seen.len() >= SEEN_PER_MACHINE {
+                    seen.pop_front();
+                }
+                seen.push_back(id.to_string());
+            }
+        }
+        new
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    enabled: Option<bool>,
+    burst: Option<Burst>,
+    seen: Seen,
+}
+
+#[derive(Default)]
+pub struct Arrivals(Mutex<Inner>);
+
+fn focused(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
+}
+
+/// Notes what arrived, if the window is not focused, and starts the burst's timer when it is the first.
+fn note(app: &AppHandle, add: impl FnOnce(&mut Burst, Instant)) {
+    if focused(app) {
+        return;
+    }
+    let state = app.state::<Arrivals>();
+    let mut inner = state.0.lock().unwrap();
+    let now = Instant::now();
+    let first = inner.burst.is_none();
+    add(inner.burst.get_or_insert_with(|| Burst::new(now)), now);
+    drop(inner);
+    if first {
+        let app = app.clone();
+        thread::spawn(move || flush(app));
+    }
+}
+
+fn flush(app: AppHandle) {
+    loop {
+        let now = Instant::now();
+        let focused = focused(&app);
+        let state = app.state::<Arrivals>();
+        let mut inner = state.0.lock().unwrap();
+        let Some(burst) = inner.burst.as_ref() else {
+            return;
+        };
+        match decide(burst, inner.enabled, focused, now) {
+            Decision::Wait(at) => {
+                drop(inner);
+                thread::sleep(at.saturating_duration_since(now));
+            }
+            Decision::Post(notice) => {
+                inner.burst = None;
+                drop(inner);
+                post(&notice);
+                return;
+            }
+            Decision::Drop => {
+                inner.burst = None;
+                return;
+            }
+        }
+    }
+}
+
+/// A document handed over by this Mac's `sidelit` command, or by a Sidelit host's `openRequest`.
+pub fn arrived(app: &AppHandle, arrival: Arrival) {
+    note(app, |burst, now| burst.arrive(arrival, now));
+}
+
+/// A machine's list of documents waiting, as its host gave it. Announced only when it holds one not seen before
+/// in this run, so a reconnect is quiet.
+pub fn waiting(app: &AppHandle, machine: &str, ids: &[&str]) {
+    let new = {
+        let state = app.state::<Arrivals>();
+        let mut inner = state.0.lock().unwrap();
+        inner.seen.new_entries(machine, ids)
+    };
+    if new {
+        let count = ids.len();
+        note(app, |burst, now| burst.waiting(machine, count, now));
+    }
+}
+
+/// The window's switch, sent when it loads and whenever it changes.
+#[tauri::command]
+pub fn set_notify(state: State<Arrivals>, on: bool) {
+    state.0.lock().unwrap().enabled = Some(on);
+}
+
+#[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
+fn post(notice: &Notice) {
+    mac::post(notice);
+}
+
+#[cfg(not(all(target_os = "macos", not(feature = "desktop-test"))))]
+fn post(notice: &Notice) {
+    let _ = notice;
+}
+
+#[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
+mod mac;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    fn burst(arrivals: &[Arrival]) -> Burst {
+        burst_at(Instant::now(), arrivals)
+    }
+
+    fn burst_at(start: Instant, arrivals: &[Arrival]) -> Burst {
+        let mut burst = Burst::new(start);
+        for a in arrivals {
+            burst.arrive(a.clone(), start);
+        }
+        burst
+    }
+
+    fn remote(machine: &str) -> Arrival {
+        Arrival::Remote(machine.into())
+    }
+
+    #[test]
+    fn says_what_arrived_and_from_where() {
+        let body = |arrivals: &[Arrival]| words(&burst(arrivals)).unwrap().body;
+        assert_eq!(body(&[Arrival::Local]), "A document is ready in Sidelit.");
+        assert_eq!(
+            body(&[remote("arthur")]),
+            "A document from arthur is ready in Sidelit."
+        );
+        assert_eq!(
+            body(&[remote("arthur"), remote("arthur")]),
+            "2 documents from arthur are ready in Sidelit."
+        );
+        assert_eq!(
+            body(&[Arrival::Local, Arrival::Local, Arrival::Local]),
+            "3 documents are ready in Sidelit."
+        );
+        // From more than one place: no machine named.
+        assert_eq!(
+            body(&[Arrival::Local, remote("arthur")]),
+            "2 documents are ready in Sidelit."
+        );
+        assert_eq!(
+            body(&[remote("arthur"), remote("ford")]),
+            "2 documents are ready in Sidelit."
+        );
+        assert_eq!(words(&burst(&[])), None);
+    }
+
+    #[test]
+    fn says_how_many_wait_on_a_machine() {
+        let start = Instant::now();
+        let mut b = Burst::new(start);
+        b.waiting("arthur", 1, start);
+        assert_eq!(
+            words(&b),
+            Some(Notice {
+                kind: "waiting",
+                body: "A document is waiting on arthur.".into()
+            })
+        );
+        b.waiting("arthur", 3, start);
+        assert_eq!(
+            words(&b).unwrap().body,
+            "3 documents are waiting on arthur."
+        );
+        b.waiting("ford", 2, start);
+        assert_eq!(
+            words(&b).unwrap().body,
+            "5 documents are waiting on 2 machines."
+        );
+        // A request in the same burst is what the notification is about.
+        b.arrive(remote("ford"), start);
+        assert_eq!(
+            words(&b),
+            Some(Notice {
+                kind: "arrived",
+                body: "A document from ford is ready in Sidelit.".into()
+            })
+        );
+    }
+
+    /// The rule: only a count, fixed words, and a machine label `label_ok` accepts ever reach a notification.
+    #[test]
+    fn a_notification_never_holds_a_name_a_path_or_text() {
+        let hostile = [
+            "/Users/someone/secret plan.md",
+            "../report.md",
+            "a b",
+            "-rf",
+            "machine\nsecond line",
+            "",
+            "é",
+            &"x".repeat(65),
+        ];
+        for name in hostile {
+            for b in [burst(&[remote(name)]), {
+                let mut b = Burst::new(Instant::now());
+                b.waiting(name, 2, Instant::now());
+                b
+            }] {
+                let body = words(&b).unwrap().body;
+                assert!(!body.contains(name) || name.is_empty(), "{body}");
+                assert!(body.contains("another machine"), "{body}");
+            }
+        }
+        // Every word is fixed but the count and the label.
+        let shape = |body: &str| {
+            body.split(' ').all(|word| {
+                [
+                    "A",
+                    "document",
+                    "documents",
+                    "is",
+                    "are",
+                    "ready",
+                    "in",
+                    "Sidelit.",
+                    "from",
+                    "waiting",
+                    "on",
+                    "machines.",
+                    "arthur",
+                    "arthur.",
+                    "another",
+                    "machine",
+                    "machine.",
+                ]
+                .contains(&word)
+                    || word.parse::<usize>().is_ok()
+            })
+        };
+        for arrivals in [
+            vec![Arrival::Local],
+            vec![remote("arthur"); 4],
+            vec![remote("bad/label")],
+            vec![Arrival::Local, remote("arthur")],
+        ] {
+            let body = words(&burst(&arrivals)).unwrap().body;
+            assert!(shape(&body), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_burst_makes_one_notification_once_it_is_over() {
+        let start = Instant::now();
+        let mut b = Burst::new(start);
+        b.arrive(Arrival::Local, start);
+        assert_eq!(
+            decide(&b, Some(true), false, at(start, 100)),
+            Decision::Wait(at(start, 1500))
+        );
+        // Another request moves the end, but never past the longest a burst lasts.
+        b.arrive(Arrival::Local, at(start, 1000));
+        assert_eq!(
+            decide(&b, Some(true), false, at(start, 1100)),
+            Decision::Wait(at(start, 2500))
+        );
+        for ms in [1800, 2600, 3400] {
+            b.arrive(Arrival::Local, at(start, ms));
+        }
+        assert_eq!(
+            decide(&b, Some(true), false, at(start, 3500)),
+            Decision::Wait(at(start, 4000))
+        );
+        assert_eq!(
+            decide(&b, Some(true), false, at(start, 4000)),
+            Decision::Post(Notice {
+                kind: "arrived",
+                body: "5 documents are ready in Sidelit.".into()
+            })
+        );
+    }
+
+    #[test]
+    fn nothing_while_focused_or_switched_off() {
+        let start = Instant::now();
+        let b = burst_at(start, &[Arrival::Local]);
+        let later = at(start, 5000);
+        assert_eq!(decide(&b, Some(true), true, later), Decision::Drop);
+        assert_eq!(decide(&b, Some(false), false, later), Decision::Drop);
+        assert!(matches!(
+            decide(&b, Some(true), false, later),
+            Decision::Post(_)
+        ));
+    }
+
+    #[test]
+    fn a_burst_waits_for_the_window_to_say_whether_to_notify() {
+        let start = Instant::now();
+        let b = burst_at(start, &[Arrival::Local]);
+        assert_eq!(
+            decide(&b, None, false, at(start, 5000)),
+            Decision::Wait(at(start, 6500))
+        );
+        assert_eq!(decide(&b, None, false, at(start, 15_000)), Decision::Drop);
+    }
+
+    #[test]
+    fn waiting_documents_are_announced_once_each() {
+        let mut seen = Seen::default();
+        assert!(!seen.new_entries("arthur", &[]));
+        assert!(seen.new_entries("arthur", &["a", "b"]));
+        // A reconnect gives the same list.
+        assert!(!seen.new_entries("arthur", &["a", "b"]));
+        assert!(!seen.new_entries("arthur", &["b"]));
+        assert!(seen.new_entries("arthur", &["c", "b"]));
+        // Another machine's ids are its own.
+        assert!(seen.new_entries("ford", &["a"]));
+        // Bounded: the oldest are forgotten first.
+        let many: Vec<String> = (0..SEEN_PER_MACHINE + 10).map(|i| i.to_string()).collect();
+        let ids: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(seen.new_entries("zaphod", &ids));
+        assert_eq!(seen.0["zaphod"].len(), SEEN_PER_MACHINE);
+        assert!(!seen.new_entries("zaphod", &ids[10..]));
+        for i in 0..MACHINES + 1 {
+            seen.new_entries(&format!("m{i}"), &["x"]);
+        }
+        assert!(seen.0.len() <= MACHINES);
+    }
+}
