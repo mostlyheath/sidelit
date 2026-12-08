@@ -1,0 +1,2 @@
+{"frames":["at render (Rich.tsx:10:5)"],"level":"error","message":"x is undefined","name":"TypeError","part":"Rich editor","source":"frontend","time":"2026-12-08T20:12:29Z"}
+{"frames":[],"level":"error","message":"index out of bounds","name":"panic","part":"panic","source":"rust","time":"2026-12-08T20:12:29Z"}

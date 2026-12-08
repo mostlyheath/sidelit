@@ -8,6 +8,7 @@ src-tauri/gen/schemas/
 .impeccable/
 .DS_Store
 *.log
+!tests/fixtures/compat/**/*.log
 *.tsbuildinfo
 __pycache__/
 test-results/

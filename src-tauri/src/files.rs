@@ -141,6 +141,17 @@ pub fn newer_format(value: &serde_json::Value, field: &str, known: u64) -> Optio
         .filter(|version| *version > known)
 }
 
+/// How much of a saved file is read only to learn its version. Well past this version's own bounds, since a newer
+/// version may keep more.
+pub const MAX_VERSION_PROBE: u64 = 256 * 1024 * 1024;
+
+/// The version of the saved file at `path`, when a newer Sidelit wrote it, even if it is past this version's bound
+/// for reading it. Nothing when it is this version's, damaged, or gone.
+pub fn newer_file(path: &Path, field: &str, known: u64) -> Option<u64> {
+    let bytes = read_bytes(path, MAX_VERSION_PROBE).ok()?;
+    newer_format(&serde_json::from_slice(&bytes).ok()?, field, known)
+}
+
 pub fn text_snapshot(text: &str) -> Snapshot {
     Snapshot {
         text: text.into(),

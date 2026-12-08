@@ -59,8 +59,7 @@ fn entry(directory: &Path, document: &Path) -> PathBuf {
 
 /// The version of an entry from a newer Sidelit, if that is what is at `path`.
 fn newer_at(path: &Path) -> Option<u64> {
-    let bytes = files::read_bytes(path, files::MAX_BYTES).ok()?;
-    files::newer_format(&serde_json::from_slice(&bytes).ok()?, "version", FORMAT)
+    files::newer_file(path, "version", FORMAT)
 }
 
 fn load(directory: &Path, document: &Path) -> Result<Option<Saved>> {
@@ -73,7 +72,8 @@ fn load(directory: &Path, document: &Path) -> Result<Option<Saved>> {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
     else {
-        return Ok(None);
+        // Past this version's bound, it may still be a newer one's.
+        return Ok(newer_at(&path).map(|newer| Saved::Newer { newer }));
     };
     if let Some(newer) = files::newer_format(&value, "version", FORMAT) {
         return Ok(Some(Saved::Newer { newer }));
@@ -303,5 +303,16 @@ mod tests {
             serde_json::to_value(Saved::Newer { newer: 2 }).unwrap(),
             serde_json::json!({"newer": 2})
         );
+        // Past this version's bound, so read only for its version.
+        let large = format!(
+            r#"{{"version":2,"path":"/repo/doc.md","pad":"{}"}}"#,
+            "x".repeat(files::MAX_BYTES as usize)
+        );
+        fs::write(entry(base, doc), &large).unwrap();
+        assert_eq!(load(base, doc).unwrap(), Some(Saved::Newer { newer: 2 }));
+        store(base, doc, "reviewed here").unwrap();
+        remove(base, doc).unwrap();
+        prune(base);
+        assert_eq!(fs::read(entry(base, doc)).unwrap().len(), large.len());
     }
 }
