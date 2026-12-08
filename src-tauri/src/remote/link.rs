@@ -37,7 +37,7 @@ const PING_WAIT: Duration = Duration::from_secs(10);
 const BACKOFF: [u64; 6] = [1, 2, 4, 8, 16, 30];
 
 pub const NOT_CONNECTED: &str = "The Sidelit host on that machine is not connected.";
-const UNREADABLE: &str = "The Sidelit host's answer could not be read.";
+pub const UNREADABLE: &str = "The Sidelit host's answer could not be read.";
 const LOST: &str = "The connection to the Sidelit host was lost.";
 
 /// What the window is told about a machine. No state carries a path or document text.

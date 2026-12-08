@@ -428,31 +428,40 @@ fn image_target(
     reference: &str,
 ) -> Result<(PathBuf, PathBuf, &'static str)> {
     let (doc, target) = local_asset(state, document, reference)?;
-    let ext = target
+    let mime = image_type(&target)?;
+    Ok((doc, target, mime))
+}
+
+/// The image types Sidelit draws, by extension. The Sidelit host serves the same list.
+pub(crate) fn image_type(path: &Path) -> Result<&'static str> {
+    let ext = path
         .extension()
         .unwrap_or_default()
         .to_string_lossy()
         .to_lowercase();
-    let mime = match ext.as_str() {
+    Ok(match ext.as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
         _ => return Err("Only PNG, JPEG, GIF, WebP and SVG images are allowed".into()),
-    };
-    Ok((doc, target, mime))
+    })
 }
 
 #[derive(Debug, Serialize)]
 pub struct Image {
-    url: String,
+    pub(crate) url: String,
     /// The size to draw an SVG at that gives none of its own; see `svg::check`.
-    size: Option<(f64, f64)>,
+    pub(crate) size: Option<(f64, f64)>,
 }
 
 fn image_url(target: &Path, mime: &str) -> Result<Image> {
-    let bytes = files::read_canonical(target, files::MAX_BYTES)?;
+    image_of(files::read_canonical(target, files::MAX_BYTES)?, mime)
+}
+
+/// An image's bytes as the window draws them: a data: URL, and an SVG only once `svg::check` passes it.
+pub(crate) fn image_of(bytes: Vec<u8>, mime: &str) -> Result<Image> {
     let size = if mime == "image/svg+xml" {
         svg::check(&bytes)?
     } else {
@@ -478,7 +487,7 @@ pub struct PreviewAsset {
 
 /// A `file:` URL's path on this machine. A URL naming another host is refused before anything touches the file
 /// system: on Windows it would become a UNC path, and resolving that can reach the network.
-fn local_file(target: &url::Url) -> Option<PathBuf> {
+pub(crate) fn local_file(target: &url::Url) -> Option<PathBuf> {
     if target.scheme() != "file"
         || target
             .host_str()
