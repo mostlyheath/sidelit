@@ -55,6 +55,28 @@ describe('Mermaid preview', () => {
     expect(groupDepth('classDiagram\nclass A {\n +x int\n}\nclass B {\n +y int\n}')).toBe(1);
     expect(groupDepth('flowchart TD\nsubgraph one\n subgraph two\n A --> B\n end\nend\nsubgraph three\n C\nend')).toBe(2);
   });
+  it('reads statements as Pele does, and counts less rather than more when unsure', async () => {
+    const deep = MAX_GROUP_DEPTH + 1;
+    const draw = (source: string) => new Promise<string | null>(resolve => { renderMermaidBlock('mermaid', source, resolve); });
+    // Statements separated by semicolons.
+    const semicolons = 'flowchart TD;' + Array.from({ length: deep }, (_, i) => `subgraph g${i};`).join('') + 'a-->b;' + 'end;'.repeat(deep);
+    expect(groupDepth(semicolons)).toBe(deep);
+    // A comment after an opening brace.
+    const commented = 'stateDiagram-v2\n' + Array.from({ length: deep }, (_, i) => `state S${i} { %% opens ${i}`).join('\n') + '\nx --> y\n' + '}\n'.repeat(deep);
+    expect(groupDepth(commented)).toBe(deep);
+    for (const source of [semicolons, commented]) {
+      expect(render(source, mermaidOptions).svg).toContain('<svg');
+      expect(await draw(source)).toBe(`<p role="status">${TOO_LARGE}</p>`);
+    }
+    // Groups side by side, each closed with `end;`, are one deep, and drawn.
+    const siblings = 'flowchart TD\n' + Array.from({ length: deep }, (_, i) => `subgraph g${i}\n a${i} --> b${i}\nend;`).join('\n');
+    expect(groupDepth(siblings)).toBe(1);
+    expect(await draw(siblings)).toContain('<svg');
+    // Words in a label are not statements, and a group never closed is not counted (Pele refuses it anyway).
+    expect(groupDepth('flowchart TD\nA["x; subgraph y {"] --> B\nC["end"] --> D')).toBe(0);
+    expect(groupDepth('flowchart TD\n' + 'subgraph g\n'.repeat(12) + 'a --> b')).toBe(0);
+    expect(groupDepth('flowchart TD\nsubgraph a\n x\nend\nend\n}\n')).toBe(1);
+  });
   it('draws the largest diagram within the limit and shows only a sentence past it, without drawing', async () => {
     const draw = (source: string) => new Promise<string | null>(resolve => { renderMermaidBlock('mermaid', source, resolve); });
     const largest = [nestedGroups(MAX_GROUP_DEPTH, 500 - MAX_GROUP_DEPTH), nestedStates(MAX_GROUP_DEPTH, 500 - MAX_GROUP_DEPTH)];
