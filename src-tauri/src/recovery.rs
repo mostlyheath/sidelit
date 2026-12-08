@@ -234,16 +234,22 @@ impl Store {
                 format!("Cannot read recovery data: {e}. Delete it in Session & Recovery to start again.")
             };
             let mut record: Record = if path.try_exists().map_err(|e| e.to_string())? {
-                let value: serde_json::Value =
-                    serde_json::from_slice(&files::read_bytes(path, MAX_SESSION_BYTES)?)
-                        .map_err(|e| unreadable(e.to_string()))?;
-                if let Some(version) = files::newer_format(&value, "version", FORMAT) {
+                // A newer version's data may be past this version's bound, or in a shape it cannot parse.
+                let value = files::read_bytes(path, MAX_SESSION_BYTES).and_then(|bytes| {
+                    serde_json::from_slice::<serde_json::Value>(&bytes)
+                        .map_err(|e| unreadable(e.to_string()))
+                });
+                let newer = match &value {
+                    Ok(value) => files::newer_format(value, "version", FORMAT),
+                    Err(_) => files::newer_file(path, "version", FORMAT),
+                };
+                if let Some(version) = newer {
                     // Read as off and empty; nothing here writes until the person deletes it.
                     self.newer = Some(version);
                     self.record = Some(Record::default());
                     return Ok(self.record.as_ref().unwrap());
                 }
-                serde_json::from_value(value).map_err(|e| unreadable(e.to_string()))?
+                serde_json::from_value(value?).map_err(|e| unreadable(e.to_string()))?
             } else {
                 // On unless the person turned it off. Turning it off deletes the file and keeps its private folder,
                 // which nothing else makes: every Sidelit made it only on turning recovery on, and kept it on
@@ -293,6 +299,13 @@ impl Store {
         Ok(parent)
     }
     fn write(&mut self, path: &Path, mut record: Record) -> Result<()> {
+        // A newer Sidelit may have written here since this one read the file.
+        if let Some(version) = files::newer_file(path, "version", FORMAT) {
+            self.newer = Some(version);
+            self.record = Some(Record::default());
+            self.by_default = false;
+            return Err(LEFT_ALONE.into());
+        }
         let parent = Self::private_folder(path)?;
         record.saved_at = now();
         let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
@@ -679,5 +692,36 @@ mod tests {
         let status = store.enable(&path, false).unwrap();
         assert_eq!(status.newer, None);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_newer_sidelit_writing_while_this_one_runs_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let mut store = Store::default();
+        store.enable(&path, true).unwrap();
+        store.checkpoint(&path, session()).unwrap();
+        let newer = br#"{"version":2,"enabled":true}"#;
+        fs::write(&path, newer).unwrap();
+        assert_eq!(store.checkpoint(&path, session()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(store.newer(), Some(2));
+        assert_eq!(fs::read(&path).unwrap(), newer);
+    }
+
+    #[test]
+    fn newer_recovery_data_past_this_versions_bound_is_still_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        // Not JSON this version can parse within its bound: a newer file it can only read the version of.
+        let newer = format!(
+            r#"{{"version":2,"enabled":true,"pad":"{}"}}"#,
+            "x".repeat(MAX_SESSION_BYTES as usize)
+        );
+        fs::write(&path, &newer).unwrap();
+        let mut store = Store::default();
+        store.load(&path).unwrap();
+        assert_eq!(store.status().unwrap().newer, Some(2));
+        assert_eq!(store.checkpoint(&path, session()).unwrap_err(), LEFT_ALONE);
+        assert_eq!(fs::read(&path).unwrap().len(), newer.len());
     }
 }

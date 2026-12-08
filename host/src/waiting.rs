@@ -69,10 +69,31 @@ impl Entry {
             "append": self.append, "stopCount": self.stops.len()})
     }
 
-    /// As `take` returns it, with its stops.
+    /// As `take` returns it, with its stops. Fields only the file holds are not sent.
     pub fn whole(&self) -> Value {
+        let stops: Vec<Value> = self
+            .stops
+            .iter()
+            .map(|stop| json!({"find": stop.find, "note": stop.note}))
+            .collect();
         json!({"id": self.id, "path": self.path, "at": self.at, "source": self.source,
-            "append": self.append, "stops": self.stops})
+            "append": self.append, "stops": stops})
+    }
+
+    /// The same entry without the fields this version does not know.
+    fn known(&self) -> Entry {
+        Entry {
+            extra: Extra::new(),
+            stops: self
+                .stops
+                .iter()
+                .map(|stop| Stop {
+                    extra: Extra::new(),
+                    ..stop.clone()
+                })
+                .collect(),
+            ..self.clone()
+        }
     }
 
     fn ok(&self) -> bool {
@@ -309,6 +330,10 @@ impl Store {
         let mut text = render(entries, extra);
         if text.len() > MAX_BYTES {
             text = render(entries, &Extra::new());
+        }
+        if text.len() > MAX_BYTES {
+            let known: Vec<Entry> = entries.iter().map(Entry::known).collect();
+            text = render(&known, &Extra::new());
         }
         temp.write_all(text.as_bytes()).map_err(fail)?;
         temp.as_file().sync_all().map_err(fail)?;
@@ -671,8 +696,14 @@ mod tests {
         value["entries"][1]["stops"][0]["at"] = json!(3);
         fs::write(dir.join(FILE), value.to_string()).unwrap();
         let listed = store.list(Path::new("/")).unwrap();
-        assert!(listed[0].listed().get("colour").is_none());
-        assert!(listed[0].whole().get("colour").is_none());
+        assert!(listed
+            .iter()
+            .any(|entry| entry.extra.contains_key("colour")));
+        for entry in &listed {
+            let (listed, whole) = (entry.listed().to_string(), entry.whole().to_string());
+            assert!(!listed.contains("colour") && !whole.contains("colour"));
+            assert!(!whole.contains("\"at\":3"), "{whole}");
+        }
         store
             .keep("/home/someone/notes/c.md", false, vec![], false)
             .unwrap();
@@ -681,5 +712,12 @@ mod tests {
         assert_eq!(written["entries"][1]["colour"], "blue");
         assert_eq!(written["entries"][1]["stops"][0]["at"], 3);
         assert_eq!(written["version"], FORMAT);
+        // A field so large the list would pass its bound is not kept, inside an entry as beside the list.
+        value["entries"][1]["stops"][0]["at"] = json!("x".repeat(MAX_BYTES));
+        fs::write(dir.join(FILE), value.to_string()).unwrap();
+        store
+            .keep("/home/someone/notes/d.md", false, vec![], false)
+            .unwrap();
+        assert!(fs::metadata(dir.join(FILE)).unwrap().len() as usize <= MAX_BYTES);
     }
 }
