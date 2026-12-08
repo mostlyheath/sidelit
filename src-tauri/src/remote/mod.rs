@@ -13,7 +13,7 @@ pub mod rex;
 #[cfg(test)]
 mod support;
 
-use crate::{cli, files::Snapshot};
+use crate::{cli, files::Snapshot, service::Image};
 use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status, Waiting};
 use rex::{Asked, Rex};
 use serde::Serialize;
@@ -331,6 +331,22 @@ fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
 }
 
 const NOT_GRANTED: &str = "Sidelit has not been allowed to read that on that machine.";
+const OUTSIDE: &str = "That image is outside the folders Sidelit may read on that machine.";
+
+/// The raster type an image's own bytes name, by their first bytes.
+fn raster(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
 const GONE: &str =
     "That document is no longer waiting. It may have been opened or dismissed from another Mac.";
 
@@ -504,6 +520,62 @@ impl Inner {
         let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
         link.seen(&path, &snapshot.hash);
         Ok(Some(snapshot))
+    }
+
+    /// An image a remote document names, resolved against it as `local_asset` resolves one against
+    /// a local document. It must lie in the document's folder or below it, or in a folder the
+    /// person allowed, both where it was asked for and where the host says it leads. The bytes are
+    /// judged here, not by the host.
+    pub fn image(&self, document: &str, reference: &str) -> Result<Image> {
+        use base64::Engine as _;
+        let (machine, doc) = self.opened(document)?;
+        let base = url::Url::from_file_path(&doc).map_err(|_| "Invalid document path")?;
+        let target = base.join(reference).map_err(|e| e.to_string())?;
+        if target.scheme() != "file" {
+            return Err("Only images on that machine are allowed".into());
+        }
+        let target = crate::service::local_file(&target)
+            .and_then(|p| clean(p.to_str()?))
+            .ok_or("Invalid image path")?;
+        crate::service::image_type(&target)?;
+        let folder = doc.parent().unwrap_or(Path::new("/"));
+        let allowed = |path: &Path| {
+            let grants = self.grants.lock().unwrap();
+            grants.opened(&machine, &doc)
+                && (path.starts_with(folder) || grants.folder(&machine, path))
+        };
+        if !allowed(&target) {
+            return Err(OUTSIDE.into());
+        }
+        let reply = self
+            .link(&machine)?
+            .call("image", object(json!({"path": target.to_string_lossy()})))?;
+        // A link on that machine may lead out of both.
+        let canonical = path_field(&reply, "path")?;
+        if !allowed(&canonical) {
+            return Err(OUTSIDE.into());
+        }
+        let named = crate::service::image_type(&canonical)?;
+        let data = reply
+            .get("data")
+            .and_then(Value::as_str)
+            .ok_or(link::UNREADABLE)?;
+        if data.len() > (crate::files::MAX_BYTES as usize).div_ceil(3) * 4 {
+            return Err(link::refusal(Some("too_large")));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| link::UNREADABLE)?;
+        if bytes.len() as u64 > crate::files::MAX_BYTES {
+            return Err(link::refusal(Some("too_large")));
+        }
+        // The type is the app's own: an SVG by its name and `svg::check`, any other by its bytes.
+        let mime = if named == "image/svg+xml" {
+            named
+        } else {
+            raster(&bytes).ok_or("Not a PNG, JPEG, GIF, or WebP image")?
+        };
+        crate::service::image_of(bytes, mime)
     }
 
     pub fn list(&self, id: &str) -> Result<Listing> {
@@ -822,6 +894,17 @@ pub async fn remote_read(
 ) -> Result<Option<Snapshot>> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.read(&id, if_hash.as_deref())).await
+}
+
+/// An image beside an open remote document, shaped as `image_data` answers.
+#[tauri::command]
+pub async fn remote_image(
+    remote: Managed<'_, Remote>,
+    document: String,
+    reference: String,
+) -> Result<Image> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.image(&document, &reference)).await
 }
 
 #[tauri::command]

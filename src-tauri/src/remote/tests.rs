@@ -741,3 +741,113 @@ fn a_flood_of_changes_asks_for_the_list_a_few_times_not_once_each() {
     );
     remote.shutdown();
 }
+
+#[test]
+fn images_load_from_the_documents_folder_or_an_allowed_one_and_are_judged_here() {
+    let place = place();
+    let root = &place.root;
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"><script>alert(1)</script></svg>"#;
+    fs::create_dir_all(root.join("docs/charts")).unwrap();
+    fs::create_dir(root.join("other")).unwrap();
+    fs::write(root.join("docs/report.md"), "# Report\n").unwrap();
+    fs::write(root.join("docs/charts/run.png"), png).unwrap();
+    fs::write(root.join("docs/charts/photo.png"), b"\xff\xd8\xff\xe0JFIF").unwrap();
+    fs::write(root.join("docs/diagram.svg"), svg).unwrap();
+    fs::write(root.join("docs/png.svg"), png).unwrap();
+    fs::write(root.join("docs/page.svg"), "<html><body>x</body></html>").unwrap();
+    fs::write(root.join("docs/markup.png"), svg).unwrap();
+    fs::write(root.join("docs/notes.txt"), "text").unwrap();
+    fs::write(root.join("other/shared.png"), png).unwrap();
+    fs::write(place.outside.join("secret.png"), png).unwrap();
+    let link = std::os::unix::fs::symlink;
+    link(root.join("other/shared.png"), root.join("docs/link.png")).unwrap();
+    link(root.join("other"), root.join("docs/away")).unwrap();
+    link(
+        place.outside.join("secret.png"),
+        root.join("docs/escape.png"),
+    )
+    .unwrap();
+    let (_host, _, remote, _) = connected(&place);
+    let r = &remote.0;
+    let report = id(&root.join("docs/report.md"));
+    assert_eq!(
+        r.image(&report, "charts/run.png").unwrap_err(),
+        "That document is not open.",
+        "an image needs its document open"
+    );
+    choose(&remote, &report, false);
+    r.open(&report).unwrap();
+    let data = |bytes: &[u8], mime: &str| {
+        use base64::Engine as _;
+        format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
+    };
+
+    let run = r.image(&report, "charts/run.png").unwrap();
+    assert_eq!(run.url, data(png, "image/png"));
+    assert_eq!(run.size, None);
+    assert_eq!(
+        r.image(&report, "./charts/run.png?v=2#top").unwrap().url,
+        run.url
+    );
+    // The bytes name the type, not the name or the host.
+    assert!(r
+        .image(&report, "charts/photo.png")
+        .unwrap()
+        .url
+        .starts_with("data:image/jpeg;base64,"));
+    let diagram = r.image(&report, "diagram.svg").unwrap();
+    assert_eq!(diagram.url, data(svg.as_bytes(), "image/svg+xml"));
+    assert_eq!(diagram.size, Some((4.0, 3.0)));
+    for refused in [
+        "png.svg",
+        "page.svg",
+        "markup.png",
+        "notes.txt",
+        "absent.png",
+    ] {
+        assert!(r.image(&report, refused).is_err(), "{refused}");
+    }
+
+    // Out of the document's folder only into a folder the person allowed, whether asked for there
+    // or led there by a link.
+    for reference in [
+        "../other/shared.png",
+        "link.png",
+        "away/shared.png",
+        "/etc/x.png",
+    ] {
+        assert_eq!(
+            r.image(&report, reference).unwrap_err(),
+            OUTSIDE,
+            "{reference}"
+        );
+    }
+    let secret = r.image(&report, "escape.png").unwrap_err();
+    assert!(!secret.contains('/'), "{secret}");
+    for reference in [
+        "https://example.com/chart.png",
+        "//example.com/chart.png",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "file://example.com/home/chart.png",
+    ] {
+        assert!(r.image(&report, reference).is_err(), "{reference}");
+    }
+    choose(&remote, &id(&root.join("other")), true);
+    for reference in ["../other/shared.png", "link.png", "away/shared.png"] {
+        assert_eq!(
+            r.image(&report, reference).unwrap().url,
+            run.url,
+            "{reference}"
+        );
+    }
+
+    // A local path is not a document there, and a closed document lends nothing.
+    let local = root.join("docs/report.md").to_string_lossy().into_owned();
+    assert!(r.image(&local, "charts/run.png").is_err());
+    r.close(&report).unwrap();
+    assert!(r.image(&report, "charts/run.png").is_err());
+}

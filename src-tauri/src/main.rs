@@ -221,6 +221,7 @@ fn main() {
             remote::remote_choose,
             remote::remote_open,
             remote::remote_read,
+            remote::remote_image,
             remote::remote_list,
             remote::remote_watch,
             remote::remote_unwatch,
