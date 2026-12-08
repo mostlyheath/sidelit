@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01E192ECxMM8y31wrxZAMvqG",
+  "agent_id": "ad7a3a1a4294977fb",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-89 app connects to host",
+  "token_usage": {
+    "input_tokens": 243,
+    "cache_creation_tokens": 346652,
+    "cache_read_tokens": 30014263,
+    "output_tokens": 163667,
+    "api_call_count": 122
+  },
+  "started_at": "2026-12-08T12:08:05.058908327Z",
+  "completed_at": "2026-12-08T12:46:39.135999811Z"
+}
