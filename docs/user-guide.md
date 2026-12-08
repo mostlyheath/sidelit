@@ -195,7 +195,7 @@ Links: a link to another Markdown document on the same machine opens it there, a
 
 If the connection drops, the page stays as it is and the footer says once that Sidelit is not connected and is showing what it last read, with **Reconnect**. Sidelit also keeps trying on its own. When it connects again, each open document catches up with any change made meanwhile, marked as above. Closing the tab stops Sidelit watching the document.
 
-If the machine's host is replaced, by another machine under the same Rex name or by a host serving another folder, its open documents say they are no longer available and show what was last read; **Open Again** asks you, as at first, before reading it from the new host.
+If the document is deleted there, or the machine's host is replaced, by another machine under the same Rex name or by a host serving another folder, its open documents say they are no longer available and show what was last read; **Open Again** asks you, as at first, before reading it from the new host.
 
 ## Set up
 
