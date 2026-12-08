@@ -81,7 +81,7 @@ For arm64, `rustup target add aarch64-unknown-linux-musl`, then the same build w
 
 To try it by hand, run `host/target/debug/sidelit-host serve --root DIR --listen 127.0.0.1:0`; it prints its port and token, and speaks the protocol in [host-protocol.md](host-protocol.md) to anything that connects with that token. A link to the binary named `sidelit` is the command agents run.
 
-`sidelit-host setup` installs the agent skill in `~/.agents/skills/sidelit` with the app's own rules, and `sidelit-host doctor` reports what is in place; both work in any `HOME`, so try them with `HOME` set to an empty folder.
+`sidelit-host setup` installs the agent skill in `~/.agents/skills/sidelit` (Codex and Pi) and, when `~/.claude` exists, links the same package at `~/.claude/skills/sidelit` (Claude Code), with the app's own rules, and `sidelit-host doctor` reports what is in place; both work in any `HOME`, so try them with `HOME` set to an empty folder.
 
 `scripts/install-host.sh` is the one-command install a release publishes ([user guide](user-guide.md#read-documents-on-another-machine)). It downloads from `https://github.com/heath0xFF/sidelit/releases`; set `SIDELIT_HOST_BASE_URL` to another address with the same layout (`latest/download/FILE` and `download/vVERSION/FILE`) for a mirror or a test. Its tests run it under dash and bash, and busybox sh where present, against stand-in releases served from a temporary folder, each in an empty home folder:
 

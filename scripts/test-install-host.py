@@ -263,12 +263,16 @@ def main():
             real_server = Server(real_root)
             home = tmp / "real-home"
             home.mkdir()
+            # As on a machine where Claude Code is set up: setup links the skill there too.
+            (home / ".claude").mkdir()
             (tmp / "real").mkdir()
             result = run("dash", home, real_server, toolbox(tmp / "real"))
             check(result.returncode == 0, f"real install exit {result.returncode}: {result.stderr}")
             skill = home / ".agents/skills/sidelit/SKILL.md"
             check(skill.exists() and skill.read_text() == (REPO / "skills/sidelit/SKILL.md").read_text(),
                   "real setup installed the skill")
+            check(os.readlink(home / ".claude/skills/sidelit") == os.readlink(home / ".agents/skills/sidelit"),
+                  "real setup linked the skill for Claude Code to the same package")
             for name in ("sidelit", "sidelit-host"):
                 out = subprocess.run([home / ".local/bin" / name, "--version"], capture_output=True, text=True).stdout
                 check(out == f"Sidelit {version} host\n", f"real {name} --version: {out!r}")
