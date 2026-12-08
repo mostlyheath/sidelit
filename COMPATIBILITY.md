@@ -43,7 +43,7 @@ The command is the app's own `sidelit`, on a Mac, and the Sidelit host's `sideli
 | `--note TEXT` | A note shown at the `--find` stop before it, 1 to 500 characters. |
 | `--then` | Adds this file's stops to the walkthrough already showing, instead of starting a new one. Only with `--find`. |
 | `--` | Ends the options, for a path that starts with a dash or is named `setup`, `doctor`, or `sessions`. |
-| `--help`, `-h`, `--version` | Print help, or `Sidelit VERSION (BUILD)`. |
+| `--help`, `-h`, `--version` | Print help, or `Sidelit VERSION (BUILD)`. In a Rex terminal, `--version` and a run that opens something also note where Rex keeps its `rex` command, for an app started from Finder. |
 
 The command returns once the running app has taken the request, not after anyone reads it.
 
@@ -562,6 +562,7 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Window preferences | The window's localStorage: theme, text size, interface font, reading width, Show switches, the set-up notice, the notice that recovery is on, remembered machines, the session chosen for each project | `storageFormat`, 1, written with the first preference saved | A Show switch it does not know is kept | Not read or written; the window starts from its defaults. Copy Diagnostics names it. |
 | Remembered frame color | `frame-color` | 1, by the file name | Not applicable: the whole file is one color | A later format would use another name. |
 | Pi agent folder | `integrations/pi-agent-folder` | 1, by the file name | Not applicable: one path | A later format would use another name. |
+| Rex's folder | `integrations/rex-folder` | 1, by the file name | Not applicable: one path | A later format would use another name. |
 | Installed package manifest | `.sidelit.json` in each installed package | `.format`, 1 (0.12's has none) | Other names that start with a dot are passed over | Setup and the app treat the package as the person's own and leave it alone. |
 | App instance record | `instances/PID.json` | `v`, 1 | Passed through by `doctor` as it is | Passed through as it is. |
 | Pi extension registration | `/tmp/sidelit-pi-UID/ID.sock.json` | `protocol` and `oldestProtocol`; none is 0.12's, protocol 1 | Passed over | See [The agent link](#the-agent-link). |

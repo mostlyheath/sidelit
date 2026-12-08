@@ -74,10 +74,40 @@ const REMEMBERED_LIMIT: u64 = 4096;
 fn remembered_file(home: &Path) -> PathBuf {
     base(home).join("integrations/pi-agent-folder")
 }
-fn remembered(home: &Path) -> Option<PathBuf> {
-    let bytes = crate::files::read_bytes(&remembered_file(home), REMEMBERED_LIMIT).ok()?;
+fn rex_file(home: &Path) -> PathBuf {
+    base(home).join("integrations/rex-folder")
+}
+fn remembered_in(file: &Path) -> Option<PathBuf> {
+    let bytes = crate::files::read_bytes(file, REMEMBERED_LIMIT).ok()?;
     let path = PathBuf::from(String::from_utf8(bytes).ok()?);
     path.is_absolute().then_some(path)
+}
+fn remembered(home: &Path) -> Option<PathBuf> {
+    remembered_in(&remembered_file(home))
+}
+/// The folder Rex keeps its `rex` command in, as a `sidelit` run in a Rex terminal last saw it.
+/// It names a program the app runs, so it is read only from this person's own plain file in
+/// their own private folder.
+pub fn rex_folder(home: &Path) -> Option<PathBuf> {
+    let file = rex_file(home);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let me = unsafe { libc::geteuid() };
+        let folder = fs::symlink_metadata(file.parent()?).ok()?;
+        let own = fs::symlink_metadata(&file).ok()?;
+        if !folder.is_dir() || folder.uid() != me || folder.mode() & 0o077 != 0 {
+            return None;
+        }
+        if !own.is_file() || own.uid() != me || own.mode() & 0o022 != 0 {
+            return None;
+        }
+    }
+    remembered_in(&file)
+}
+/// Remembers that folder, or forgets it with `None`. The file is private and holds only the path.
+pub fn remember_rex(home: &Path, folder: Option<&Path>) -> Result<()> {
+    remember_in(&rex_file(home), folder)
 }
 fn agent_folder_in(
     home: &Path,
@@ -112,10 +142,12 @@ pub fn agent_folder(home: &Path, choice: Option<&Choice>) -> AgentFolder {
 }
 /// Remembers Pi's agent folder for later runs, or forgets it with `None`. The file is private and holds only the path.
 pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
-    let file = remembered_file(home);
+    remember_in(&remembered_file(home), folder)
+}
+fn remember_in(file: &Path, folder: Option<&Path>) -> Result<()> {
     let directory = file.parent().ok_or("Invalid folder")?;
     // Only a plain file of ours, in the private folder, is replaced or removed; anything else there is left alone.
-    let ours = || match fs::symlink_metadata(&file) {
+    let ours = || match fs::symlink_metadata(file) {
         Ok(m) if !m.is_file() => Err(format!(
             "Something other than Sidelit's own file is at {}",
             file.display()
@@ -128,7 +160,7 @@ pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
         }
         private_directory(directory)?;
         ours()?;
-        return match fs::remove_file(&file) {
+        return match fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         };
@@ -144,7 +176,7 @@ pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
     temp.write_all(text.as_bytes())
         .and_then(|_| temp.as_file().sync_all())
         .map_err(|e| e.to_string())?;
-    temp.persist(&file).map_err(|e| e.to_string())?;
+    temp.persist(file).map_err(|e| e.to_string())?;
     Ok(())
 }
 /// A path as the person reads it, with their home folder as `~`.

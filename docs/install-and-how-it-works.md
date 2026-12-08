@@ -267,6 +267,7 @@ On your Mac:
 | The command | A link to the app, `~/.local/bin/sidelit`, made by **Install Command Line Tool** or by you |
 | The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you chose), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
 | The Pi agent folder you chose | `~/Library/Application Support/Sidelit/integrations/pi-agent-folder`, readable only by you, holding that one path |
+| Where Rex keeps its `rex` command | `~/Library/Application Support/Sidelit/integrations/rex-folder`, readable only by you, holding that one path. Written when `sidelit` opens something or prints its version in a Rex terminal, never by `doctor` or a dry run, and only when Sidelit would not find that `rex` in the usual places |
 | Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
 | Recovery data, unless you turn it off | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
 | The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
@@ -316,7 +317,7 @@ To remove the app, quit it and delete it from Applications, with the `~/.local/b
 | --- | --- |
 | `sidelit: command not found` on the Mac | Step 2. **Sidelit → Install Command Line Tool…** says whether the link is there; add the line it shows to your shell profile. |
 | No Pi session appears in the request panel | Run `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` in the project folder. |
-| The dialog says Rex was not found | Sidelit looks for `rex` on PATH and in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. Install Rex in one of those, then **Try Again**. |
+| The dialog says Rex was not found | Run `sidelit --version` in a Rex terminal, then **Try Again**. Rex puts its `rex` command on the PATH of the terminals it opens and nowhere else, so an app started from Finder cannot see it; `sidelit` in a Rex terminal remembers where it is whenever it opens something or prints its version. Sidelit also looks on PATH and in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. |
 | The dialog lists no machines | Add the machine to Rex on your Mac. `rex hosts` must show it. |
 | The host is not installed, or too old | Run the install line on that machine, then **Try Again**. |
 | The host is newer than this Sidelit | **Sidelit → Check for Updates…** |

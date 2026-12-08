@@ -1,5 +1,22 @@
 # Verification
 
+## Rex found from an app started in Finder (after 0.12.4)
+
+Built on 2026-12-08 on arthur, headless Linux (SID-97). None of it has run on a Mac. The owner reported it on a Mac with 0.12.4: File → Open on Another Machine… said Sidelit could not find Rex, while `rex hosts` in a Rex terminal listed three machines.
+
+Cause: Rex names its command's folder in `REX_BIN_DIR` and on PATH only in terminals it opens. An app started from Finder has neither, and Rex's Mac app keeps `rex` in none of the fixed places Sidelit looked.
+
+Changed: a `sidelit` run in a Rex terminal that opens something or prints its version notes that folder in `integrations/rex-folder` when the usual places would not reach the same `rex`, and forgets it when they would. The search is `REX_BIN_DIR`, that folder, PATH, then the usual places. The dialog says to run `sidelit --version` in a Rex terminal and try again. Pi session discovery finds Rex the same way.
+
+Checked:
+
+- `remote::rex::tests`, four new: the search order; a folder Finder would miss is remembered and followed when it moves; nothing is written for a folder without a runnable `rex`, a path that is not full, or a `rex` the usual places already reach, directly or through a link; a remembered folder is forgotten once they do; and the note is read only from an owned plain file no one else can write, in an owned private folder, never through a link.
+- The built command in a made-up home, with a stand-in `rex` that records its calls: `doctor`, `sessions`, and `setup --dry-run` in a "Rex terminal" wrote nothing; `--version` wrote the note (file 0600, folder 0700); then `sessions` with no Rex environment and a bare PATH ran the stand-in, ahead of the real `/usr/bin/rex`.
+- A Codex review of the first version found that the note was read without checking who owned it, that `doctor` and a dry run wrote it, that a stale note was never cleared, and that a home that is not a full path was accepted. All four are fixed and tested above.
+- `browser/remote.spec.ts` holds the dialog's new words.
+
+Not checked: on a Mac. Where Rex's Mac app keeps `rex` is not known, so the app does not look inside it; a person who has never run `sidelit` in a Rex terminal still sees the dialog once, with the one command that fixes it.
+
 ## Versions on every format, and COMPATIBILITY.md (after 0.12.4)
 
 Built on 2026-12-08 on arthur, headless Linux, at a load of 14 to 22 from other agents' runs (SID-24, SID-26). None of it has run on a Mac, in WKWebView, or against a real Pi.

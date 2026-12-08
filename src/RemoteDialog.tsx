@@ -88,7 +88,7 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
   </>;
   if (!listed.rex) return <>
     <p role="status">Sidelit could not find Rex on this Mac.</p>
-    <p className="remote-next">Sidelit reaches other machines through Rex. Install Rex, or put the <code>rex</code> command on your PATH, then try again.</p>
+    <p className="remote-next">Sidelit reaches other machines through Rex. If Rex is installed, run <code>sidelit --version</code> in a Rex terminal, then try again: Sidelit remembers where Rex keeps its <code>rex</code> command.</p>
     <button className="standard" onClick={onReload}>Try Again</button>
   </>;
   const labels = listed.machines.map((m) => m.machine);

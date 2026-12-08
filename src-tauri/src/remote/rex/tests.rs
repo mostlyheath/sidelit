@@ -222,3 +222,160 @@ fn rex_is_looked_for_where_finder_apps_miss_it() {
     }
     assert!(list.iter().all(|p| p.is_absolute()));
 }
+
+fn command_in(folder: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(folder).unwrap();
+    let rex = folder.join("rex");
+    fs::write(&rex, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&rex, fs::Permissions::from_mode(0o755)).unwrap();
+    rex
+}
+
+#[test]
+fn the_search_is_the_terminals_folder_then_the_remembered_one_then_path_then_the_usual_places() {
+    let list = candidates_from(
+        Some("/from/rex".into()),
+        Some("/remembered".into()),
+        Some("/on/path:relative".into()),
+        Some(Path::new("/home/me")),
+    );
+    let places: Vec<&str> = list.iter().map(|p| p.to_str().unwrap()).collect();
+    assert_eq!(
+        places,
+        [
+            "/from/rex/rex",
+            "/remembered/rex",
+            "/on/path/rex",
+            "/opt/homebrew/bin/rex",
+            "/usr/local/bin/rex",
+            "/usr/bin/rex",
+            "/home/me/.local/bin/rex",
+            "/home/me/bin/rex"
+        ]
+    );
+    // An app started from Finder has no Rex folder and a bare PATH, and still has the remembered one.
+    let bare = candidates_from(
+        None,
+        Some("/remembered".into()),
+        Some("/usr/bin:/bin".into()),
+        None,
+    );
+    assert_eq!(bare[0], PathBuf::from("/remembered/rex"));
+}
+
+#[test]
+fn a_run_in_a_rex_terminal_remembers_a_folder_finder_would_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let inside = dir.path().join("Rex.app/Contents/server");
+    command_in(&inside);
+    let nowhere = [dir.path().join("usual/rex")];
+    assert_eq!(crate::integrations::rex_folder(&home), None);
+
+    remember_folder_in(&home, &inside, &nowhere);
+    assert_eq!(crate::integrations::rex_folder(&home), Some(inside.clone()));
+    // The app, with nothing from the terminal, now looks there first.
+    let list = candidates_from(
+        None,
+        crate::integrations::rex_folder(&home),
+        None,
+        Some(&home),
+    );
+    assert_eq!(
+        list.iter().find(|p| executable(p)),
+        Some(&inside.join("rex"))
+    );
+
+    // A server update moves the folder, and the next run follows it.
+    let moved = dir.path().join("servers/2/bin");
+    command_in(&moved);
+    remember_folder_in(&home, &moved, &nowhere);
+    assert_eq!(crate::integrations::rex_folder(&home), Some(moved));
+}
+
+#[test]
+fn nothing_is_remembered_that_is_not_rex_or_that_the_usual_places_already_reach() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let file = |home: &Path| crate::integrations::rex_folder(home);
+
+    // No rex there, a rex that cannot run, a folder that is not a full path.
+    let empty = dir.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    remember_folder_in(&home, &empty, &[]);
+    let plain = dir.path().join("plain");
+    fs::set_permissions(command_in(&plain), fs::Permissions::from_mode(0o644)).unwrap();
+    remember_folder_in(&home, &plain, &[]);
+    remember_folder_in(&home, Path::new("relative"), &[]);
+    assert_eq!(file(&home), None);
+    assert!(!home.exists(), "nothing was written");
+
+    // The usual place has this same rex, directly or through a package manager's link.
+    let cellar = dir.path().join("cellar/rex/1/bin");
+    let rex = command_in(&cellar);
+    let linked = dir.path().join("usual/rex");
+    fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&rex, &linked).unwrap();
+    let usual = [linked];
+    remember_folder_in(&home, &cellar, &usual);
+    remember_folder_in(&home, &cellar, &[rex]);
+    assert_eq!(file(&home), None);
+
+    // A different rex in a usual place is not the one this terminal's server uses.
+    let other = dir.path().join("other");
+    command_in(&other);
+    remember_folder_in(&home, &other, &usual);
+    assert_eq!(file(&home), Some(other));
+    // Once the usual place is the terminal's own rex again, the old folder is forgotten.
+    remember_folder_in(&home, &cellar, &usual);
+    assert_eq!(file(&home), None);
+}
+
+#[test]
+fn the_remembered_folder_is_read_only_from_a_private_file_of_ones_own() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let folder = dir.path().join("bin");
+    command_in(&folder);
+    remember_folder_in(&home, &folder, &[]);
+    let read = || crate::integrations::rex_folder(&home);
+    assert_eq!(read(), Some(folder.clone()));
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Sidelit")
+    } else {
+        home.join(".local/share/sidelit")
+    };
+    let private = base.join("integrations");
+    let file = private.join("rex-folder");
+    let mode =
+        |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+
+    // A folder others can enter, a file others can write, a link, and a path that is not full.
+    mode(&private, 0o755);
+    assert_eq!(read(), None);
+    mode(&private, 0o700);
+    mode(&file, 0o666);
+    assert_eq!(read(), None);
+    mode(&file, 0o600);
+    assert_eq!(read(), Some(folder.clone()));
+    let elsewhere = dir.path().join("elsewhere");
+    fs::rename(&file, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+    assert_eq!(read(), None);
+    fs::remove_file(&file).unwrap();
+    fs::write(&file, "bin").unwrap();
+    assert_eq!(read(), None);
+    // A link where the private folder should be is not followed either.
+    fs::remove_file(&file).unwrap();
+    fs::rename(&private, dir.path().join("moved")).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("moved"), &private).unwrap();
+    fs::write(
+        dir.path().join("moved/rex-folder"),
+        folder.to_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read(), None);
+}

@@ -70,6 +70,7 @@ fn main() {
         return;
     }
     if args == ["--version"] {
+        remote::rex::remember_folder();
         println!(
             "Sidelit {} ({})",
             env!("CARGO_PKG_VERSION"),
@@ -81,6 +82,9 @@ fn main() {
     if let Some(code) = integrations::dispatch(&args, &cwd) {
         std::process::exit(code);
     }
+    // Rex names its command's folder only in its own terminals, so a run there notes it for an
+    // app started from Finder. Not before `dispatch`: doctor, sessions, and a dry run write nothing.
+    remote::rex::remember_folder();
     // Launch Services sends file-open events to its child, so only detach terminal launches.
     #[cfg(target_os = "macos")]
     let native_launch = unsafe { libc::getppid() == 1 };
