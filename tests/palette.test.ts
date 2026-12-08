@@ -15,7 +15,8 @@ describe('theme contrast', () => {
     const colors = themeRoles(theme);
     for (const ground of GROUNDS) colors[`hover@${ground}`] = over(colors.hover, colors[ground]);
     it(`keeps ${theme} shell and editor text readable`, () => {
-      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['muted', 'panel'], ['muted', 'raised'], ['text', 'warning'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
+      // Strong on warning and on raised: a <mark> and a <kbd> drawn from raw HTML (src/html-draw.ts).
+      const pairs = [['text', 'paper'], ['muted', 'paper'], ['muted', 'chrome'], ['accent', 'paper'], ['accent', 'chrome'], ['accent', 'selected'], ['paper', 'accent'], ['paper', 'strong'], ['text', 'selected'], ['muted', 'panel'], ['muted', 'raised'], ['text', 'warning'], ['strong', 'warning'], ['strong', 'raised'], ['error', 'paper'], ['error', 'chrome'], ['error', 'warning']];
       for (const key of Object.keys(colors).filter(key => key.startsWith('syntax-'))) {
         pairs.push([key, 'paper'], [key, 'chrome']);
       }

@@ -1837,6 +1837,70 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .sidelit-note-source { display: none; }
 .rich-editor .sidelit-note-missing { color: var(--muted); }
 
+/* The allowed part of raw HTML, drawn over its source while reading (src/html-draw.ts); the document text never changes. */
+.rich-editor :is(.sidelit-html-source, .sidelit-html-hidden, .sidelit-details-closed) { display: none; }
+.rich-editor .ProseMirror kbd {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--strong);
+  white-space: nowrap;
+}
+.rich-editor .ProseMirror mark { background: var(--warning); color: var(--strong); border-radius: 2px; padding-inline: 0.1em; }
+.rich-editor .ProseMirror :is(sub, sup) { font-size: 0.75em; line-height: 0; }
+.rich-editor .ProseMirror small { font-size: 0.875em; }
+.rich-editor .ProseMirror :is(s, del) { color: var(--muted); }
+.rich-editor .ProseMirror :not(pre) > code.sidelit-html-inline { color: var(--inline-code); }
+/* The editor keeps every space and line end; HTML does not, so a drawn block reads as a browser would lay it out. */
+.rich-editor .sidelit-html { display: block; white-space: normal; }
+.rich-editor .sidelit-html pre { white-space: pre; overflow-x: auto; }
+.rich-editor .sidelit-html.has-table { overflow-x: auto; }
+.rich-editor .sidelit-html > :first-child { margin-top: 0; }
+.rich-editor .sidelit-html > :last-child { margin-bottom: 0; }
+.rich-editor .sidelit-html :is(th, td) { border: 1px solid var(--rule); }
+.rich-editor .sidelit-html table { border-collapse: collapse; }
+.rich-editor .sidelit-html [data-sidelit-href] { color: var(--accent); text-decoration: underline; cursor: pointer; border-radius: 2px; }
+.rich-editor .sidelit-html img { max-width: 100%; height: auto; vertical-align: middle; }
+.rich-editor .sidelit-align-left { text-align: left; }
+.rich-editor .sidelit-align-center { text-align: center; }
+.rich-editor .sidelit-align-right { text-align: right; }
+.rich-editor .sidelit-align-justify { text-align: justify; }
+.rich-editor table.sidelit-align-center { margin-inline: auto; }
+.rich-editor table.sidelit-align-right { margin-left: auto; }
+/* A disclosure is a quiet row: a chevron that turns when it opens, then the summary in the text's own size. Nothing moves. */
+.rich-editor .sidelit-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 0;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--strong);
+  text-align: left;
+  white-space: normal;
+  border-radius: 2px;
+  user-select: none;
+}
+.rich-editor .sidelit-disclosure:hover:not(:disabled) { background: none; color: var(--strong); }
+.rich-editor .sidelit-disclosure:active:not(:disabled) { opacity: 1; }
+.rich-editor .sidelit-disclosure svg { width: 1em; height: 1em; flex: none; color: var(--muted); }
+.rich-editor .sidelit-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
+.rich-editor .sidelit-disclosure:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+/* A paragraph whose only text is hidden would keep a line for ProseMirror's caret placeholders (which prosemirror.css
+   shows with !important); there is no caret while reading. */
+.rich-editor :is(.sidelit-details-summary, .sidelit-html-block) > :is(.ProseMirror-trailingBreak, .ProseMirror-separator) { display: none !important; }
+.rich-editor .sidelit-details-body > :first-child { margin-top: 0.25em; }
+.rich-editor .sidelit-html dt { font-weight: 600; color: var(--strong); }
+.rich-editor .sidelit-html dd { margin: 0 0 0.5em 1.4em; }
+
 .sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
 .sidebar-views button {
   flex: 0 0 auto;
