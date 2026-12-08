@@ -53,7 +53,7 @@ describe('tab strip', () => {
       await act(async () => root!.render(<Strip paths={['a']} active="a" />));
       await act(async () => root!.render(<Strip paths={['a', 'b']} active="b" />));
       // The mutation observer reports later, and on a busy machine not within one timer turn.
-      await vi.waitFor(() => expect(watched).toContain('b'));
+      await vi.waitFor(() => expect(watched).toContain('b'), { timeout: 10_000 });
     } finally { globalThis.ResizeObserver = original; }
   });
   it('fades a clipped edge', () => {

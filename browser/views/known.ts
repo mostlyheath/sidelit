@@ -16,12 +16,25 @@ export interface Known {
   reason: string;
 }
 
+const ARRIVED = /^moved from \d+,\d+ \d+ wide to \d+,\d+ \d+ wide when the content arrived$/;
+
 export const KNOWN: Known[] = [
   // Empty
   {
     check: "empty", element: "main.main", measured: /^3 text blocks: /,
     views: ["welcome"],
     reason: "Welcome says its sentence, then a label and a command line for opening from the terminal.",
+  },
+  // Slow
+  {
+    check: "slow", element: 'dialog.prompt.tool-dialog p.search-status "Checks this document as it is no"', measured: ARRIVED,
+    views: ["Check Links"],
+    reason: "The note under the list moves down when links that need attention arrive. Keeping an empty list's room would leave a blank box when every link works.",
+  },
+  {
+    check: "slow", element: 'dialog.prompt.tool-dialog div.dialog-actions "Close"', measured: ARRIVED,
+    views: ["Check Links"],
+    reason: "Close moves down with the note.",
   },
   // Left alone
   {

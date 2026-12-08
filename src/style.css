@@ -805,6 +805,8 @@ button.tree-row.selected {
 .review-note-choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .review-note-choice strong { font-weight: 500; color: var(--strong); }
 .review-note-choice input, .review-stale input { accent-color: var(--accent); flex-shrink: 0; }
+/* Beside the first line of the note, where the browser's own margin used to put it. */
+.review-note-choice input { margin-top: 4px; }
 .review-instruction { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0 24px; line-height: 1.4; }
 /* A row's buttons sit in their own column beside its first lines, so they never cover the state. They show on hover and
    on focus anywhere in the row. They keep their room, so showing them moves nothing, and they stay in the accessibility
@@ -1448,6 +1450,8 @@ input[type="checkbox"] { margin: 0; }
   height: max(var(--quick-row) * 2, round(down, 40vh, var(--quick-row)));
   overflow: auto;
 }
+/* Check Links is asked once and usually has little to list, so its list is only as tall as what it holds. */
+.quick-results.link-problems { height: auto; max-height: max(var(--quick-row) * 2, round(down, 40vh, var(--quick-row))); }
 .quick-results:focus { outline: none; }
 /* A matching line may need a second line to show its match. */
 .quick-results[data-contents] { --quick-row: 76px; }

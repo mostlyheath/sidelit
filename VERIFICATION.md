@@ -2,11 +2,11 @@
 
 ## View findings fixed (after 0.10.3)
 
-Done on 2026-12-08 on a headless Linux host (SID-83, SID-84), against the browser mock in Chromium only. The six gap findings and the six slow findings are gone from `browser/views/known.ts`; one empty finding and one left-alone finding remain.
+Done on 2026-12-08 on a headless Linux host (SID-83, SID-84), against the browser mock in Chromium only. The six gap findings and four of the six slow findings are gone from `browser/views/known.ts`; two slow findings, one empty finding, and one left-alone finding remain.
 
-- A dialog's paragraph has a 12px margin (it was the browser's 13.5px), and every checkbox a 0 margin (it was 3px), so Chromium and WebKit draw the same. A tree row keeps its 12px plus 16px a level; the gap check allows that one indent, with a self-test.
-- The palette, Quick Open, Search in Files, and Check Links sit 12% of the window from the top, at most 96px, instead of centred. The result list of Quick Open, Search in Files, and Check Links is a fixed height, empty or full (Check Links draws an empty one when no link needs attention), so the Close button and the note stay put. At 1280×860 Quick Open went from 378 high at top 241 to 546 high at top 96; Check Links from 258 at 301 to 538 at 96. At 720×480 the tops moved from 51 and 111 to 58.
-- The session row in the composer is 28px high as a line and as the picker (the picker was 29, the line 24), and a waiting status line in a dialog is as tall as the text that replaces it, so the footer and the Close buttons no longer move when answers arrive.
+- A dialog's paragraph has a 12px margin (it was the browser's 13.5px), and every checkbox a 0 margin (it was 3px), so Chromium and WebKit draw the same; the Select note checkbox keeps 4px above it, beside the note's first line. A tree row keeps its 12px plus 16px a level; the gap check allows that one indent, with a self-test.
+- The palette, Quick Open, Search in Files, and Check Links sit 12% of the window from the top, at most 96px, instead of centred. The result list of Quick Open and Search in Files is a fixed height, empty or full, so the Close button stays put. At 1280×860 Quick Open went from 378 high at top 241 to 546 high at top 96; at 720×480 its top moved from 51 to 58. Check Links sits at the same top and is as tall as what it lists, so its note and Close button still move down when links that need attention arrive: a fixed list would leave a blank box when every link works. Those two findings stay listed.
+- The session row in the composer is 28px high as a line and as the picker (the picker was 29, the line 24), and a waiting status line in a dialog is as tall as the text that replaces it, so the composer's footer and Quick Open's Close button no longer move when answers arrive.
 
 Not seen on a Mac: any of this in WKWebView. The taller empty lists, the dialogs sitting higher, and the checkbox spacing have not been looked at by a person.
 
@@ -30,8 +30,9 @@ What each check measures, and what it cannot:
 
 `browser/view-checks.spec.ts` shows each check catching a fault put into a real view: a 13px label, a 7px gap, a dimmed label and a translucent toolbar, a button shown only on hover beside one also shown on focus, a button Tab cannot reach, a second sentence and a second primary button, a late element that pushes the tree down, and a spinning mark beside the running mark. It also checks that the known list fails both ways.
 
-Known findings (`browser/views/known.ts`), by kind; each is to fix or decide (the gap and slow findings the first run made were fixed afterward, below):
+Known findings (`browser/views/known.ts`), by kind; each is to fix or decide (the gap findings and most of the slow findings the first run made were fixed afterward, above):
 
+- Slow, 2: in Check Links the note and the Close button move down when links that need attention arrive.
 - Empty, 1: welcome has three text blocks, its sentence and then the terminal hint and command.
 - Left alone, 1: in changed on disk the rich editor has focus and its drawn caret blinks.
 
