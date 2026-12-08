@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { validFeedback, promptFor } from '../extensions/pi-sidelit/protocol';
 
 let shutdown: (() => Promise<void>) | undefined;
-afterEach(async () => { await shutdown?.(); shutdown = undefined; });
+afterEach(async () => { await shutdown?.(); shutdown = undefined; vi.unstubAllEnvs(); });
 const message = () => ({ id: randomUUID(), source: 'sidelit' as const, projectRoot: '/tmp', document: { path: '/tmp/test.mdx', format: 'mdx' }, selection: { type: 'element', text: '导航', selector: 'nav.site-header', styles: { padding: '32px' } }, instruction: 'Reduce padding' });
 async function exchange(path: string, value: unknown, fragmented = false): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -146,6 +146,9 @@ describe('versions on the Pi link', async () => {
   const { OLDEST_PROTOCOL, PROTOCOL, protocolOf } = await import(/* @vite-ignore */ extensionModule);
   const wire = (name: string) => JSON.parse(readFileSync(`tests/fixtures/compat/0.12/wire/${name}.json`, 'utf8'));
   const start = async (module: string) => {
+    // The extension names the Rex session and pane it runs in, which a test run outside Rex does not have.
+    vi.stubEnv('REX_SESSION', 'session:00000000-0000-0000-0000-000000000001');
+    vi.stubEnv('REX_BLOCK', 'block:00000000-0000-0000-0000-000000000002');
     const { default: extension, registryDirectory } = await import(/* @vite-ignore */ module);
     const hooks = new Map<string, Function>(), entries: any[] = [], sent: any[] = [], session = randomUUID();
     const ctx = { cwd: '/tmp', isIdle: () => true, hasPendingMessages: () => false, ui: { notify: (text: string) => { throw Error(text); } }, sessionManager: { getSessionId: () => session, getEntries: () => entries } };
