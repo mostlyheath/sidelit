@@ -69,6 +69,8 @@ export interface StatusFacts {
   waiting?: boolean;
   // Something setup installed is from an older Sidelit: said with or without a document open, as an update is.
   setup?: boolean;
+  // Recovery is on without the person having chosen it, said once: with or without a document open.
+  recovery?: boolean;
   notes: number;
   crlf: boolean;
   // The document is on another machine: the footer always says which, and whether Sidelit is connected to it.
@@ -95,7 +97,7 @@ export function statusBar(f: StatusFacts, shown: Shown): StatusBar {
   // A finished save is the Save button leaving, not a notice.
   const notice = file && !!f.notice && f.notice !== "Saved";
   const crlf = file && f.crlf;
-  const visible = on || f.update || !!f.waiting || !!f.setup || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
+  const visible = on || f.update || !!f.waiting || !!f.setup || !!f.recovery || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
   const state = f.serverUrl ? (on ? "server" : "none") : !f.doc ? "none" : mark ? "mark" : notice ? "notice" : on ? "saved" : "none";
-  return { visible: visible && (f.doc || f.serverUrl || f.update || !!f.waiting || !!f.setup), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
+  return { visible: visible && (f.doc || f.serverUrl || f.update || !!f.waiting || !!f.setup || !!f.recovery), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
 }

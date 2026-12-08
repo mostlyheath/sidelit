@@ -11,12 +11,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup } from "./api";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
+import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
-import type { RemoteFooter, WaitingFooter } from "./StatusFooter";
+import type { RecoveryFooter, RemoteFooter, WaitingFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
@@ -129,6 +130,13 @@ export default function App() {
   const [agentSetup, setAgentSetup] = useState<AgentSetup>();
   const [noticeSeen, setNoticeSeen] = useState(() => readNoticeSeen());
   const [welcomeOffer, setWelcomeOffer] = useState(() => !readWelcomeOffered());
+  // Whether the footer still has to say that recovery is on without the person having chosen it.
+  const [recoveryNotice, setRecoveryNotice] = useState(readRecoveryNotice);
+  const noteRecovery = useCallback((next: RecoveryNotice | null) => {
+    if (!next) return;
+    writeRecoveryNotice(next);
+    setRecoveryNotice(next);
+  }, []);
   // Open on Another Machine, at the machine list or, from the notice of documents waiting, at one machine.
   const [remoteDialog, setRemoteDialog] = useState<false | { at?: string }>(false);
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
@@ -156,6 +164,16 @@ export default function App() {
   const requestBegun = !!feedbackAttempt || unsentFeedback;
   // The button opens the request in hand, so its mark and name describe that one, not the most urgent in history.
   const requestMark = buttonMark(feedbackAttempt, unsentFeedback);
+  // The request or note edit as a checkpoint keeps it: only while unsent, and never once delivery has begun.
+  const savedUnsent = useMemo<SavedUnsent | undefined>(() => unsentFeedback && feedback
+    ? { kind: reviewEditingId ? "note" : "request", message: { ...feedback, id: reviewEditingId ?? feedback.id } } : undefined,
+  [unsentFeedback, feedback, reviewEditingId]);
+  const savedUnsentRef = useRef(savedUnsent);
+  savedUnsentRef.current = savedUnsent;
+  // Requests and note edits that came back from a checkpoint: their capture is from another run, so sending one
+  // needs the person's acknowledgment, as a restored note's does.
+  const restoredRequests = useRef(new Set<string>());
+  const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
   const documentMarks = useMemo(() => {
     const map = new Map<string, DocumentKind>();
     for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
@@ -423,7 +441,7 @@ export default function App() {
   const attachment = useMemo(() => attachedHere && attachedFeedback ? { ...attachedFeedback.selection, pageUrl: attachedFeedback.document.url } : undefined, [attachedHere, attachedFeedback?.selection, attachedFeedback?.document.url]);
   const isFeedbackStale = (message: FeedbackMessage) => {
     const current = message.document.path ? documents.get(message.document.path) : undefined;
-    return reviews.restored(message.id) || (!!message.document.path && (!current || message.document.revision !== current.revision || message.document.diskHash !== current.disk.hash));
+    return reviews.restored(message.id) || restoredRequests.current.has(message.id) || (!!message.document.path && (!current || message.document.revision !== current.revision || message.document.diskHash !== current.disk.hash));
   };
   const feedbackStale = !!feedback && isFeedbackStale(feedback);
   const revealFeedback = (message: FeedbackMessage) => {
@@ -645,23 +663,26 @@ export default function App() {
     void api.recoveryStatus().then((status) => {
       if (!valid) return;
       setRecovery(status);
+      noteRecovery(nextRecoveryNotice(readRecoveryNotice(), status));
       if (status.available) setSessionDialog(true);
       else finishStartup(status.enabled);
     }).catch((e) => { if (valid) { report(e); finishStartup(false); } });
     return () => { valid = false; void journal.stop(); };
-  }, [journal, report]);
+  }, [journal, report, noteRecovery]);
   useEffect(() => {
-    if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active));
-  }, [docs, workspace, active, initialized, journal]);
+    if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active, [], savedUnsent));
+  }, [docs, workspace, active, initialized, journal, savedUnsent]);
   const changeRecovery = async (enabled: boolean) => {
     await journal.stop();
     try {
       const status = await api.setRecovery(enabled);
       setRecovery(status);
+      // A choice made: the notice that it was on by default has nothing more to say.
+      noteRecovery("seen");
       checkStored();
       if (enabled) {
         journal.start();
-        await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current));
+        await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, [], savedUnsentRef.current));
       }
       if (!initializedRef.current) finishStartup(enabled);
     } catch (e) {
@@ -670,14 +691,31 @@ export default function App() {
     }
   };
   const restore = async () => {
-    const session = await api.restoreSession();
+    const session: Session | null = await api.restoreSession();
     if (!session) return;
     for (const saved of session.documents) documents.restore(saved);
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
     await Promise.all(documents.docs.filter((d) => !isRemote(d.path)).map((d) => documents.refresh(d.path)));
+    // Back in the composer once Notes has loaded, to tell a note edit from a request. Nothing is sent or saved.
+    if (session.unsent) setRestoredUnsent(session.unsent);
     finishStartup(recovery.enabled);
   };
+  useEffect(() => {
+    if (!restoredUnsent || !reviewState.ready) return;
+    setRestoredUnsent(undefined);
+    const { kind, message } = restoredUnsent;
+    if (feedback) { say("A request from the last session was not restored, because another is open."); return; }
+    const note = kind === "note" ? reviewState.record.notes.find((n) => n.id === message.id) : undefined;
+    if (kind === "note" && (!note || reviews.locked(message.id))) {
+      say("An edit to a saved note from the last session was not restored.", "The note is no longer in Notes, or is being sent.");
+      return;
+    }
+    restoredRequests.current.add(message.id);
+    setFeedback(message); setReviewEditingId(kind === "note" ? message.id : undefined);
+    setCandidate(null); setReviewAttachmentId(undefined); setFeedbackAnchor(undefined);
+    setReviewOpen(false); setFeedbackOpen(true);
+  }, [restoredUnsent, reviewState.ready]);
   useEffect(() => {
     let stopped = false;
     const off: (() => void)[] = [];
@@ -852,7 +890,7 @@ export default function App() {
       // Closing a document on another machine releases its watch there.
       if (isRemote(d.path)) { machines.found(d.path); await api.remoteClose(d.path); }
       else await api.close(d.path);
-      await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current));
+      await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, [], savedUnsentRef.current));
     } catch (e) { report(e); }
     finally { modalBusy.current = false; setLocked(false); }
   };
@@ -881,6 +919,7 @@ export default function App() {
         approvals.push(approval);
       }
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
+      // The request or note edit was answered for (discarded or saved to Notes), so the final checkpoint leaves it out.
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
@@ -898,7 +937,7 @@ export default function App() {
         quitting.current = false;
         setLocked(false);
         setInstallingUpdate(false);
-        journal.queue(sessionSnapshot(documents, workspaceRef.current, activeRef.current));
+        journal.queue(sessionSnapshot(documents, workspaceRef.current, activeRef.current, [], savedUnsentRef.current));
       }
     }
   };
@@ -1187,10 +1226,16 @@ export default function App() {
   const seeNotice = (version: string) => { writeNoticeSeen(version); setNoticeSeen(version); };
   const offered = () => { writeWelcomeOffered(); setWelcomeOffer(false); };
   const status = statusBar({
-    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice, setup: !!setupWords,
+    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice, setup: !!setupWords, recovery: recoveryNotice === "due" && recovery.enabled && initialized,
     notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
   }, shown);
   const docStatus = docMachine ? remote.states[docMachine] : undefined;
+  // Said once, the first time recovery is on without the person having chosen it.
+  const recoveryFooter: RecoveryFooter | undefined = recoveryNotice === "due" && recovery.enabled && initialized ? {
+    words: RECOVERY_NOTICE_WORDS,
+    onOpen: () => { noteRecovery("seen"); setSessionDialog(true); },
+    onDismiss: () => noteRecovery("seen"),
+  } : undefined;
   const setupFooter: SetupFooter | undefined = setupWords && agentSetup ? {
     words: setupWords,
     onUpdate: () => { seeNotice(agentSetup.version); setSetupDialog("agents"); },
@@ -1223,7 +1268,7 @@ export default function App() {
     : null;
   const footerBar = status.visible ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
-      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter}
+      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter} recovery={recoveryFooter}
       onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (

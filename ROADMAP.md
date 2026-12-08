@@ -36,7 +36,7 @@ Not yet decided: the list of what 1.x does not promise (the look, menu layout, d
 Each is rewritten in `AGENTS.md` by the step that changes it, with tests, and not before.
 
 - Invariant 6 named Pele and KaTeX as the only renderers of document content in the privileged webview. Drawing a safe part of raw HTML added a third; rewritten by SID-47.
-- Invariant 12 says recovery is opt-in.
+- Invariant 12 said recovery is opt-in. Recovery on by default, with the unsent request in the checkpoint; rewritten by SID-30.
 - "Sidelit never writes into an active terminal as a delivery mechanism" (user guide).
 - "Answers stay in Pi" (README, user guide, and the split with Plait). Showing an answer beside its passage must not become a conversation: one reply to one request, read-only, with no way to answer back from Sidelit.
 
@@ -77,7 +77,7 @@ Goal: every interface has a version, so the formats can keep changing until 1.0 
 - The update feed, the release workflow, and the documents name `mostlyheath/sidelit`, with one release that carries installed copies across.
 - **Sidelit → Install Command Line Tool…**, **Tools → Set Up Agents…**, and a first-run page that offers both.
 - A Settings window: theme, fonts, text size, reading width, recovery, the default agent.
-- Recovery on by default, with the unsent request in the checkpoint.
+- Done (SID-30): recovery on by default, with the unsent request in the checkpoint.
 
 Done when: the old-against-new test passes both ways, `COMPATIBILITY.md` matches it, and a 0.11 installation updates across the address change.
 

@@ -118,7 +118,7 @@ More: [Requests, Notes, and Pi in detail](requests.md#local-development-servers-
 - A clean document refreshes, and the changed passages are marked.
 - A document with unsaved changes keeps your draft and shows a conflict bar with **Compare**, **Reload from Disk**, and **Save Copy**. Reload asks before it discards your draft.
 - In Compare, use an arrow to take a part of the disk text, then **Save Merged**.
-- Recovery is off by default. Turn it on in **File → Session & Recovery…** to restore tabs and drafts after a crash.
+- Recovery is on unless you turn it off in **File → Session & Recovery…**: after a crash, Sidelit offers your tabs, drafts, and a request you had not sent. The footer says so once, the first time.
 - If part of the window stops working, it says so in its place and offers **Try again**; your drafts and Save are not affected. If the whole window stops working, an error screen lets you save each draft. See [When Sidelit fails](safety.md#when-sidelit-fails).
 
 More: [Document safety, recovery, and boundaries](safety.md).

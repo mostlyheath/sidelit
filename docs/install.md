@@ -20,7 +20,7 @@ Upgrading from 0.1.0: install the new DMG once. Save your work and quit Sidelit 
 
 From 0.1.1, Sidelit checks for updates on startup and once a day while open. Use Install & Restart when an update is offered, or Sidelit → Check for Updates…. Installation uses the normal Save/Discard/Cancel prompts, checks live drafts, and flushes enabled recovery before it starts. Failed updates keep drafts in memory. Nothing installs or restarts without your confirmation.
 
-Update archives must have a valid signature from Sidelit's release key, bound to the advertised version. Checks and downloads use HTTPS. Only update requests contact GitHub; they do not send document text or paths. Offline editing still works, and failed background checks stay quiet. Your Markdown files remain separate from the app. Turn on Session & Recovery if you want to restore tabs after a restart.
+Update archives must have a valid signature from Sidelit's release key, bound to the advertised version. Checks and downloads use HTTPS. Only update requests contact GitHub; they do not send document text or paths. Offline editing still works, and failed background checks stay quiet. Your Markdown files remain separate from the app. Session & Recovery is on unless you turn it off, so tabs and drafts can come back after a crash.
 
 For maintainers, [RELEASING.md](../RELEASING.md) explains the GitHub build and release workflow.
 

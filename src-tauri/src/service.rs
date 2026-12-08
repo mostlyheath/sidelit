@@ -787,12 +787,11 @@ fn recovery_path(app: &AppHandle) -> Result<PathBuf> {
 
 #[tauri::command]
 pub async fn recovery_status(app: AppHandle, recovery: State<'_, Recovery>) -> Result<Status> {
-    Ok(recovery
-        .0
-        .lock()
-        .unwrap()
-        .load(&recovery_path(&app)?)?
-        .status())
+    let mut store = recovery.0.lock().unwrap();
+    store.load(&recovery_path(&app)?)?;
+    store
+        .status()
+        .ok_or_else(|| "Recovery data was not read".into())
 }
 
 /// Whether a recovery file is on disk, readable or not, so a corrupt or unsupported one can still be deleted.
@@ -819,8 +818,10 @@ pub async fn save_session(
     app: AppHandle,
     state: State<'_, Service>,
     recovery: State<'_, Recovery>,
-    session: Session,
+    mut session: Session,
 ) -> Result<()> {
+    // A request that fails its checks must not cost the drafts their checkpoint.
+    session.drop_invalid_unsent();
     state.0.lock().unwrap().validate_session(&session)?;
     recovery
         .0
@@ -1027,6 +1028,7 @@ mod tests {
             documents: vec![],
             workspace: Some("/ungranted".into()),
             active: None,
+            unsent: None,
         };
         assert!(inner.validate_session(&session).is_err());
     }

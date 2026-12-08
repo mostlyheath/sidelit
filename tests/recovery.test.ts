@@ -1,7 +1,8 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { RecoveryWriter, sessionSnapshot } from "../src/recovery";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RecoveryWriter, checkpointUnsent, sessionSnapshot } from "../src/recovery";
 import { Documents } from "../src/documents";
-import type { Session } from "../src/api";
+import type { SavedUnsent, Session } from "../src/api";
+import type { FeedbackMessage } from "../src/inspection";
 
 const session = (text: string): Session => ({ documents: [{ path: "/a.md", text, disk: { text: "base", hash: "base" }, mode: "source" }], workspace: "/", active: "/a.md" });
 afterEach(() => vi.useRealTimers());
@@ -63,4 +64,35 @@ it("does not restore explicitly discarded drafts after a normal quit", () => {
   const saved = sessionSnapshot(docs, "/", "/a.md", [{ path: "/a.md", revision: 1, discard: true }]);
   expect(saved.documents).toHaveLength(0);
   expect(saved.active).toBeNull();
+});
+
+describe("the unsent request in a checkpoint", () => {
+  const message = (document: FeedbackMessage["document"], instruction = "Half writ"): SavedUnsent => ({
+    kind: "request",
+    message: { id: "request-1", source: "sidelit", document, selection: { type: "text", text: "Keep this" }, instruction, intent: "edit" },
+  });
+  const docs = () => {
+    const d = new Documents({ read: async () => { throw new Error(); }, save: async () => { throw new Error(); } });
+    d.restore(session("draft").documents[0]);
+    return d;
+  };
+
+  it("goes in with its document, without the draft's text it may carry", () => {
+    const saved = sessionSnapshot(docs(), "/", "/a.md", [], message({ path: "/a.md", format: "markdown", revision: 1, unsavedChanges: "draft" }));
+    expect(saved.unsent?.message.instruction).toBe("Half writ");
+    expect(saved.unsent?.message.document).toEqual({ path: "/a.md", format: "markdown", revision: 1 });
+  });
+  it("goes in for a page, which has no path", () => {
+    expect(sessionSnapshot(docs(), "/", "/a.md", [], message({ url: "http://localhost:5173/", format: "url" })).unsent).toBeDefined();
+  });
+  it("stays out when its document does not go in, or past what Rust accepts", () => {
+    const d = docs();
+    // Its document was discarded at Quit, is closed, or is on another machine.
+    expect(sessionSnapshot(d, "/", "/a.md", [{ path: "/a.md", revision: 1, discard: true }], message({ path: "/a.md", format: "markdown" })).unsent).toBeUndefined();
+    expect(sessionSnapshot(d, "/", "/a.md", [], message({ path: "/b.md", format: "markdown" })).unsent).toBeUndefined();
+    expect(sessionSnapshot(d, "/", "/a.md", [], message({ path: "remote://arthur/a.md", format: "markdown" })).unsent).toBeUndefined();
+    expect(checkpointUnsent(message({ path: "/a.md", format: "markdown" }, "x".repeat(8001)), ["/a.md"])).toBeUndefined();
+    // Without one, the checkpoint is the shape an older Sidelit wrote.
+    expect("unsent" in sessionSnapshot(d, "/", "/a.md")).toBe(false);
+  });
 });

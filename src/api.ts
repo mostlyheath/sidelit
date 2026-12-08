@@ -50,10 +50,17 @@ export interface SavedDocument {
   disk: Snapshot;
   mode: "rendered" | "source";
 }
+/** A request not yet sent, or an edit to a saved note not yet saved, as the composer held it. */
+export interface SavedUnsent {
+  kind: "request" | "note";
+  message: FeedbackMessage;
+}
 export interface Session {
   documents: SavedDocument[];
   workspace: string | null;
   active: string | null;
+  // Left out when there is none.
+  unsent?: SavedUnsent;
 }
 export interface RecoveryStatus {
   enabled: boolean;
@@ -61,6 +68,10 @@ export interface RecoveryStatus {
   savedAt: number;
   count: number;
   dirty: number;
+  // On because this copy never chose, not because the person turned it on.
+  byDefault?: boolean;
+  // What kind of unsent text the saved session holds, if any.
+  unsent?: "request" | "note" | null;
 }
 export interface SearchResults {
   paths: string[];
@@ -215,7 +226,7 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   else await new Promise<void>((go) => imageTurns.push(go));
   try { return await run(); } finally { const next = imageTurns.shift(); if (next) next(); else imagesAsked--; }
 }
-const sessionPaths =(session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path)];
+const sessionPaths =(session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path), session.unsent?.message.document.path];
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
 
 export const api = {

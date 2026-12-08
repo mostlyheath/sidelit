@@ -29,6 +29,13 @@ describe('Session & Recovery', () => {
     expect(outside).not.toContain('100 tabs');
     expect(outside.match(/\./g)!.length).toBe(2);
   });
+  it('says at startup that an unsent request or note edit comes back too', async () => {
+    expect((await mount({ enabled: true, available: true, count: 1, dirty: 1, unsent: 'request' }, true)).textContent).toContain('1 open tab, including 1 unsaved draft, and a request you had not sent.');
+    await act(async () => root!.unmount());
+    expect((await mount({ enabled: true, available: true, count: 1, dirty: 0, unsent: 'note' }, true)).textContent).toContain('and an edit to a saved note you had not saved.');
+    await act(async () => root!.unmount());
+    expect((await mount({ enabled: true, available: true, count: 2, dirty: 1 }, true)).textContent).toContain('2 open tabs, including 1 unsaved draft. Saved');
+  });
   it('offers Delete saved recovery data only when there is some', async () => {
     expect(labels(await mount({ enabled: false, available: false }))).not.toContain('Delete saved recovery data');
     await act(async () => root!.unmount());
