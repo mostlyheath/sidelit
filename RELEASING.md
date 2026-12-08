@@ -8,7 +8,8 @@ Users install the DMG from [GitHub Releases](https://github.com/heath0xFF/sideli
 2. Run `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo check --manifest-path host/Cargo.toml` to update the package versions in both `Cargo.lock` files. Keep every lockfile committed.
 3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit and push to `main`.
 4. Open **Actions → Release macOS → Run workflow**, select **main**, and run it. A pushed matching version tag also starts the workflow.
-5. Wait for both jobs to pass. The build runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). The publish job runs on a GitHub runner: it uploads all assets to a draft release, then publishes it as the latest release. If only the publish job fails, choose **Re-run failed jobs** within a day; the built files are kept that long and nothing is built or notarized again.
+5. Wait for all three jobs to pass. The build runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). The Sidelit host for Linux builds beside it on GitHub's runners. The publish job runs on a GitHub runner: it uploads all assets to a draft release, then publishes it as the latest release. If only the host build or the publish job fails, choose **Re-run failed jobs** within a day; the built files are kept that long and the Mac build is not built or notarized again.
+6. Check the release, as in [After a release](#after-a-release).
 
 The tag must match the committed app version. An existing tag must point to the build's exact commit. Published versions and assets are not overwritten. If an upload fails and leaves a draft, remove only that failed draft before retrying from the same tag.
 
@@ -29,9 +30,30 @@ The macOS workflow:
 - Runs `src-tauri/examples/update-manifest.rs` to verify the archive with the public update key and confirm its signed version before writing `latest.json`.
 - Hands the DMG, update archive, `.sig`, `latest.json`, and `SHA256SUMS.txt` to a second job on a GitHub runner, which checks them against the checksums and publishes them. The release Mac needs no GitHub CLI, and the job that holds the signing keys has no token that can write to the repository.
 
+The Sidelit host is built by `.github/workflows/host-build.yml`, which the release workflow calls as its `host` job, beside the Mac build, and which CI calls on every pull request. It has no secrets and does not touch the Mac build or the update feed. It:
+
+- Builds a static (musl) `sidelit-host` for Linux x86_64 on `ubuntu-latest` and for arm64 on `ubuntu-24.04-arm`, from the committed `host/Cargo.lock`, without a Rust cache.
+- Checks that each binary is static and for its architecture, and that it prints `Sidelit VERSION host` under both of its names, `sidelit-host` and `sidelit`, where VERSION is `package.json`'s version and, for a tag, the tag's.
+- Runs `shellcheck` on `scripts/install-host.sh`, then `scripts/test-install-host.py` with the built binary, which runs the install script against stand-in releases under dash, bash, and busybox sh where present.
+- Packs `sidelit-host-VERSION-linux-x86_64.tar.gz` and `sidelit-host-VERSION-linux-arm64.tar.gz`, each holding the one binary, and hands them and `install-host.sh` to the publish job with their checksums.
+
+The publish job checks those checksums, that exactly those three files arrived and are named for the release's version, adds their lines to `SHA256SUMS.txt`, checks every file against it again, and publishes them with the Mac files. The host is not signed: the install script checks the SHA-256 from `SHA256SUMS.txt` in the same release, over HTTPS. The release notes say so.
+
 GitHub supplies the release token. No personal token is required. Protect changes to the release workflow: a workflow that can access the signing secrets can sign app updates, and one that runs on the release Mac can use the Developer ID.
 
-These checks do not replace packaged desktop smoke tests or native-dialog checks in `VERIFICATION.md`. Windows and Linux installers are not published.
+These checks do not replace packaged desktop smoke tests or native-dialog checks in `VERIFICATION.md`. Windows installers and a Linux app are not published; only the Sidelit host is, for Linux.
+
+## After a release
+
+The release lists the DMG, `Sidelit.app.tar.gz`, its `.sig`, `latest.json`, `install-host.sh`, the two `sidelit-host-VERSION-linux-*.tar.gz` archives, and `SHA256SUMS.txt` with a line for each of the others. On a Linux machine, as an ordinary user, check that the release installs its own host:
+
+```sh
+curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+~/.local/bin/sidelit --version
+~/.local/bin/sidelit-host doctor
+```
+
+`--version` prints `Sidelit VERSION host` for the new version. The first release with the host is the first for which `releases/latest/download/install-host.sh` exists; until then that address answers 404.
 
 ## Update signing key
 

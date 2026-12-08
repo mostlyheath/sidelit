@@ -81,6 +81,18 @@ For arm64, `rustup target add aarch64-unknown-linux-musl`, then the same build w
 
 To try it by hand, run `host/target/debug/sidelit-host serve --root DIR --listen 127.0.0.1:0`; it prints its port and token, and speaks the protocol in [host-protocol.md](host-protocol.md) to anything that connects with that token. A link to the binary named `sidelit` is the command agents run.
 
+`sidelit-host setup` installs the agent skill in `~/.agents/skills/sidelit` with the app's own rules, and `sidelit-host doctor` reports what is in place; both work in any `HOME`, so try them with `HOME` set to an empty folder.
+
+`scripts/install-host.sh` is the one-command install a release publishes ([user guide](user-guide.md#read-documents-on-another-machine)). It downloads from `https://github.com/heath0xFF/sidelit/releases`; set `SIDELIT_HOST_BASE_URL` to another address with the same layout (`latest/download/FILE` and `download/vVERSION/FILE`) for a mirror or a test. Its tests run it under dash and bash, and busybox sh where present, against stand-in releases served from a temporary folder, each in an empty home folder:
+
+```sh
+python3 scripts/test-install-host.py
+python3 scripts/test-install-host.py --binary host/target/x86_64-unknown-linux-musl/release/sidelit-host
+shellcheck --shell=sh scripts/install-host.sh
+```
+
+With `--binary`, one more case installs that real binary and checks that its setup installed the skill. CI runs all three on x86_64 and arm64 (`.github/workflows/host-build.yml`).
+
 On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bundles deb,appimage` instead of the macOS `app,dmg` targets. The Linux app itself and its desktop integration have **not** been verified.
 
 ## Architecture
@@ -90,7 +102,7 @@ On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bund
 - **Editors:** `Rich.tsx` publishes synchronous document transactions. `Source.tsx` owns stable file-URI Monaco models and local worker setup. Models/listeners are released when tabs close. Both retain cursor/scroll state where practical.
 - **Preview:** `formats.ts` classifies documents; `preview-html.ts` resolves assets and applies CSP, `mdx.ts` compiles without execution, and `preview-runtime.tsx` is built as an iframe-only bundle. `preview.rs` serves bounded in-memory publications. `Preview.tsx` owns viewport/trust/bridge lifecycle. `inspection.ts` bounds and validates context; `extensions/preview-bridge/` is shared with development pages.
 - **Feedback:** `SelectionActions.tsx` offers Explain/Review/Change (the `edit` intent); `selection-dom.ts` reattaches verified selections. `App.tsx` retains a versioned draft snapshot; `FeedbackComposer.tsx` composes requests. `requests.ts` keeps bounded, in-memory delivery attempts and polls receipts independently of the composer; `RequestsPanel.tsx` shows the current document's history. `agents.rs` matches project-aware Rex/Pi targets and delivers JSONL over a user-only Unix socket. `extensions/pi-sidelit/` uses Pi's native `sendUserMessage` and follow-up delivery for busy sessions.
-- **Sidelit host:** `host/` builds `sidelit-host`, the headless process that serves a machine's documents, which is also that machine's `sidelit` command when started under that name. It shares `files.rs` and `cli.rs` with the app through `#[path]`. `paths.rs` resolves every path inside the root and reads beneath the held root without following links; `protocol.rs` serves the newline-delimited JSON messages and hands requests from the command to the most recently connected app; `watch.rs` watches each document's folder and reports changes by hash; `local.rs` owns the private Unix socket the command uses. See [host-protocol.md](host-protocol.md).
+- **Sidelit host:** `host/` builds `sidelit-host`, the headless process that serves a machine's documents, which is also that machine's `sidelit` command when started under that name. It shares `files.rs` and `cli.rs` with the app through `#[path]`. `paths.rs` resolves every path inside the root and reads beneath the held root without following links; `protocol.rs` serves the newline-delimited JSON messages and hands requests from the command to the most recently connected app; `watch.rs` watches each document's folder and reports changes by hash; `local.rs` owns the private Unix socket the command uses. `setup.rs` is `sidelit-host setup` and `doctor`; its install rules are copied from `integrations.rs`, and a test holds them identical. See [host-protocol.md](host-protocol.md).
 - **Remote documents:** `remote/` in the app reaches a Sidelit host on another machine through the `rex` command. See [Documents on another machine](#documents-on-another-machine).
 - **Setup:** `integrations.rs` installs embedded, versioned Pi/skill resources without a checkout or package manager. Doctor uses a read-only socket ping and build registrations; it distinguishes installation from a loaded receiver.
 
@@ -141,6 +153,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo fmt --manifest-path host/Cargo.toml --check
 cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
 cargo test --manifest-path host/Cargo.toml --locked
+python3 scripts/test-install-host.py
 pnpm tauri build
 ```
 

@@ -122,6 +122,39 @@ More: [Requests, Notes, and Pi in detail](requests.md#local-development-servers-
 
 More: [Document safety, recovery, and boundaries](safety.md).
 
+## Read documents on another machine
+
+The Sidelit host lets Sidelit on your Mac read Markdown that lives on another machine, such as a Linux server where an agent writes its reports. It is one small program, `sidelit-host`, that runs on that machine and serves the Markdown in one folder, your home folder unless you choose another. Sidelit on your Mac starts it when it connects; you do not start it yourself.
+
+In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files are served: no folders, HTML, MDX, or images.
+
+Install it on the other machine, as your own user. It runs on Linux on x86_64 or arm64:
+
+```sh
+curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+```
+
+The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit` unless you have your own there. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use.
+
+It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub release, over HTTPS. The host is not signed yet, so this catches a damaged download, not a changed release.
+
+On that machine an agent runs `sidelit -- report.md`, as it would on your Mac, and the document opens in Sidelit on your Mac. If Sidelit is not connected to that machine, nothing opens and the agent is told so. `sidelit-host doctor` says whether a host is running, whether Sidelit is connected, where the links point, and whether the skill is installed.
+
+To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
+
+```sh
+curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.0
+```
+
+To remove the host, delete its folder and the two links:
+
+```sh
+rm -r ~/.local/share/sidelit/host
+rm ~/.local/bin/sidelit-host ~/.local/bin/sidelit
+```
+
+If setup installed the skill (doctor says `Skill: current`), `rm ~/.agents/skills/sidelit` removes it too; its files are in `~/.local/share/sidelit/integrations`.
+
 ## Set up
 
 1. Download the DMG from the [latest release](https://github.com/heath0xFF/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
