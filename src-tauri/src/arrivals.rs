@@ -242,8 +242,12 @@ fn flush(app: AppHandle) {
                 drop(inner);
                 let app = app.clone();
                 // Asked again when macOS answers its first question, which can come long after.
+                // It runs inside macOS's callback, where a panic could not unwind, so a poisoned lock reads as off.
                 post(&notice, move || {
-                    app.state::<Arrivals>().0.lock().unwrap().enabled == Some(true)
+                    app.state::<Arrivals>()
+                        .0
+                        .lock()
+                        .is_ok_and(|inner| inner.enabled == Some(true))
                 });
                 return;
             }
