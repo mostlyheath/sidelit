@@ -2,6 +2,7 @@ import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
 import { EDIT_LIMIT, sourceReason } from "./fidelity";
 import { formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
+import { checkDraft } from "./markdown-blocks";
 export type Mode = "rendered" | "source";
 export interface Document {
   path: string;
@@ -170,8 +171,10 @@ export class Documents {
     }
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
-    const before = this.get(path);
-    if (!before || before.saving) return false;
+    if (!this.get(path) || this.get(path)!.saving) return false;
+    // The rich editor's check can correct the draft, as an edit, before it is read for writing.
+    checkDraft(path);
+    const before = this.get(path)!;
     this.bump(path);
     this.update(path, { saving: true });
     try {

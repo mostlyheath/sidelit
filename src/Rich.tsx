@@ -21,6 +21,8 @@ import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MA
 import { findInDocument } from "./find";
 import { codeColumns } from "./block-width";
 import { editAddsUnsafeLink } from "./links";
+import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
+import { logError } from "./error-log";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
 import "@milkdown/crepe/theme/common/prosemirror.css";
 import "@milkdown/crepe/theme/common/reset.css";
@@ -234,6 +236,22 @@ export default function Rich({
     let stopped = false;
     let drawn: { doc: unknown; version: number; editing: boolean; set: DecorationSet } | undefined;
     const previous = new Map<string, import("@milkdown/kit/prose/model").Node | null>();
+    let blocks: BlockWriter | undefined;
+    // The draft last written block by block, and the text it replaced the body of.
+    let unchecked: { draft: string; original: string } | undefined;
+    // Before Save, or when the editor goes, a draft written block by block is checked against a full write once.
+    const check = () => {
+      const last = unchecked;
+      unchecked = undefined;
+      if (!last || applied.current !== last.draft) return;
+      const body = blocks?.verify();
+      if (body === undefined) return;
+      logError(new Error("Markdown written block by block differed from a full write; this editor now writes in full."), "rich editor");
+      const next = replaceBody(last.original, body);
+      applied.current = next;
+      callback.current(next);
+    };
+    const unregister = checkBeforeWrite(path, check);
     const crepe = new Crepe({
       root: root.current!,
       defaultValue: frontmatter(text).body.replaceAll("\r\n", "\n"),
@@ -249,7 +267,7 @@ export default function Rich({
     crepe.setReadonly(!editable || inspect);
     crepe.editor.use(
       $prose(
-        (ctx) =>
+        (ctx) => (blocks = blockWriter((doc) => ctx.get(serializerCtx)(doc)),
           new Plugin({
             // Disk content may already hold such links, as at load; refusing it would leave
             // the editor showing stale text that the next edit writes back over the file.
@@ -279,9 +297,11 @@ export default function Rich({
                     if (previous.doc.eq(baselineDoc)) baselineDoc = doc;
                     return;
                   }
-                  const next = view.state.doc.eq(baselineDoc)
+                  const loaded = view.state.doc.eq(baselineDoc);
+                  const next = loaded
                     ? baselineText
-                    : replaceBody(current.current, ctx.get(serializerCtx)(view.state.doc));
+                    : replaceBody(current.current, blocks!.write(view.state.doc));
+                  unchecked = loaded || blocks!.full ? undefined : { draft: next, original: current.current };
                   applied.current = next;
                   callback.current(next);
                 },
@@ -412,7 +432,7 @@ export default function Rich({
                 },
               },
             },
-          }),
+          })),
       ),
     );
     void crepe
@@ -452,6 +472,9 @@ export default function Rich({
       })
       .catch(errors.current);
     return () => {
+      unregister();
+      if (instance.current) check();
+      blocks?.off();
       stopped = true;
       if (instance.current) {
         crepe.editor.action((ctx) =>

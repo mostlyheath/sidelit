@@ -7,6 +7,7 @@ import { sourceReason, lineEndings, frontmatter, replaceBody } from "../src/fide
 import * as fidelity from "../src/fidelity";
 import { documentKind } from "../src/marks";
 import type { Snapshot, SaveResult } from "../src/api";
+import { checkBeforeWrite } from "../src/markdown-blocks";
 const snap = (text: string): Snapshot => ({ text, hash: text });
 function setup(text = "# Original\r\n") {
   let disk = snap(text);
@@ -48,6 +49,21 @@ describe("canonical buffers", () => {
     expect(dirty(store.get("/a.md")!)).toBe(false);
     await store.save("/a.md");
     expect(store.get("/a.md")!.text).toBe(text);
+  });
+  it("lets the rich editor correct the draft, as an edit, before Save reads it, and not while a save is running", async () => {
+    const { store } = setup();
+    store.edit("/a.md", "# Cached");
+    let corrections = 0;
+    const stop = checkBeforeWrite("/a.md", () => { corrections++; store.edit("/a.md", "# Full"); });
+    const revision = store.get("/a.md")!.revision;
+    const first = store.save("/a.md");
+    expect(await store.save("/a.md")).toBe(false);
+    expect(await first).toBe(true);
+    stop();
+    expect(corrections).toBe(1);
+    expect(store.get("/a.md")!.revision).toBe(revision + 1);
+    expect(store.get("/a.md")!.disk.text).toBe("# Full");
+    expect(dirty(store.get("/a.md")!)).toBe(false);
   });
   it("retains drafts across tabs and modes", async () => {
     const { store } = setup();
