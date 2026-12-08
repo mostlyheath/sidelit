@@ -64,3 +64,17 @@ test.describe("keys and clicks in Read", () => {
     expect(await mock.disk(KEYS)).toBe(KEYS_TEXT);
   });
 });
+
+test("the first block has no top margin, also when a widget comes before it", async ({ page, mock }) => {
+  const firstMargin = () => editor(page).evaluate((root) => {
+    const at = [...root.children].findIndex((el) => !el.matches(".ProseMirror-widget, .prosemirror-virtual-cursor"));
+    return { first: root.children[at].tagName, margin: getComputedStyle(root.children[at]).marginTop, removedBefore: [...root.children].slice(0, at).some((el) => el.matches(".sidelit-removed")) };
+  });
+  expect(await firstMargin()).toEqual({ first: "H1", margin: "0px", removedBefore: false });
+  // Another program removes the heading: its mark, a widget, now comes before the first paragraph, with Crepe's own.
+  await mock.changeOnDisk(PLAN, PLAN_TEXT.replace("# Plan\n\n", ""));
+  await expect(editor(page).locator(".sidelit-removed")).toHaveCount(1);
+  expect(await firstMargin()).toEqual({ first: "P", margin: "0px", removedBefore: true });
+  // The rule is for the first block only.
+  expect(await editor(page).locator("h1, p").nth(1).evaluate((el) => getComputedStyle(el).marginTop)).not.toBe("0px");
+});

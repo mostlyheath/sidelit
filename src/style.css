@@ -1010,8 +1010,12 @@ button.tree-row.selected {
 .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
   padding: 0;
 }
-/* The cursor widget can precede the first document block. */
-.milkdown .ProseMirror > :nth-child(1 of :not(.ProseMirror-widget, .prosemirror-virtual-cursor)) {
+/* The cursor widget, and up to two more widgets, can precede the first document block. Not `:nth-child(1 of …)`:
+   in Chromium a widget redrawn on each key press then restyles every block in the document. */
+.milkdown .ProseMirror > :first-child:not(.ProseMirror-widget, .prosemirror-virtual-cursor),
+.milkdown .ProseMirror > :is(.ProseMirror-widget, .prosemirror-virtual-cursor):first-child + :not(.ProseMirror-widget, .prosemirror-virtual-cursor),
+.milkdown .ProseMirror > :is(.ProseMirror-widget, .prosemirror-virtual-cursor):first-child + :is(.ProseMirror-widget, .prosemirror-virtual-cursor) + :not(.ProseMirror-widget, .prosemirror-virtual-cursor),
+.milkdown .ProseMirror > :is(.ProseMirror-widget, .prosemirror-virtual-cursor):first-child + :is(.ProseMirror-widget, .prosemirror-virtual-cursor) + :is(.ProseMirror-widget, .prosemirror-virtual-cursor) + :not(.ProseMirror-widget, .prosemirror-virtual-cursor) {
   margin-top: 0;
 }
 .milkdown .ProseMirror h1 {
