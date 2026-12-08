@@ -69,12 +69,20 @@ fn unmodified_package(path: &Path) -> bool {
     let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else {
         return false;
     };
-    let Some(files) = manifest
+    let Some(mut files) = manifest
         .as_object()
         .filter(|m| !m.is_empty() && m.len() <= 32)
+        .cloned()
     else {
         return false;
     };
+    // `.format` is the manifest's own version; 0.12's has none and is 1. A later one is a newer Sidelit's package,
+    // which this one leaves alone as it would the person's own. No file's name starts with a dot, so any other such
+    // name is a field this version does not know, and is passed over.
+    if files.get(".format").is_some_and(|format| format != 1) {
+        return false;
+    }
+    files.retain(|name, _| !name.starts_with('.'));
     let Ok(entries) = fs::read_dir(path) else {
         return false;
     };
@@ -146,6 +154,7 @@ fn install(
             .tempdir_in(&packages)
             .map_err(|e| e.to_string())?;
         let mut manifest = serde_json::Map::new();
+        manifest.insert(".format".into(), json!(1));
         for (file, content) in files {
             let mut output =
                 fs::File::create(staging.path().join(file)).map_err(|e| e.to_string())?;
