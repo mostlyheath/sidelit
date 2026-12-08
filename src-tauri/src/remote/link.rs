@@ -152,41 +152,76 @@ impl Conn {
     fn call(
         &self,
         op: &str,
-        mut fields: Map<String, Value>,
+        fields: Map<String, Value>,
         wait: Duration,
     ) -> Result<Map<String, Value>, String> {
+        self.exchange(op, fields, wait)
+            .map_err(|failed| match failed {
+                Delivery::Refused(code) => refusal(code.as_deref()),
+                Delivery::Unsent(words) | Delivery::Uncertain(words) => words.into(),
+            })
+    }
+
+    fn exchange(
+        &self,
+        op: &str,
+        mut fields: Map<String, Value>,
+        wait: Duration,
+    ) -> Result<Map<String, Value>, Delivery> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (send, receive) = mpsc::channel();
         {
             let mut pending = self.pending.lock().unwrap();
-            let pending = pending.as_mut().ok_or(NOT_CONNECTED)?;
+            let pending = pending.as_mut().ok_or(Delivery::Unsent(NOT_CONNECTED))?;
             if pending.len() >= MAX_PENDING {
-                return Err("The Sidelit host has too many requests waiting.".into());
+                return Err(Delivery::Unsent(
+                    "The Sidelit host has too many requests waiting.",
+                ));
             }
             pending.insert(id, send);
         }
         fields.insert("v".into(), json!(PROTOCOL));
         fields.insert("id".into(), json!(id));
         fields.insert("op".into(), json!(op));
+        // Once writing starts, part of the line may have gone: from then on the host may have acted on it.
         let answer = if self.write(&Value::Object(fields)) {
             receive.recv_timeout(wait).map_err(|error| match error {
-                mpsc::RecvTimeoutError::Timeout => "The Sidelit host did not answer in time.",
-                mpsc::RecvTimeoutError::Disconnected => NOT_CONNECTED,
+                mpsc::RecvTimeoutError::Timeout => {
+                    Delivery::Uncertain("The Sidelit host did not answer in time.")
+                }
+                mpsc::RecvTimeoutError::Disconnected => Delivery::Uncertain(NOT_CONNECTED),
             })
         } else {
-            Err(NOT_CONNECTED)
+            Err(Delivery::Uncertain(NOT_CONNECTED))
         };
         if let Some(pending) = self.pending.lock().unwrap().as_mut() {
             pending.remove(&id);
         }
         match answer? {
             Value::Object(mut reply) => match reply.remove("error") {
-                Some(error) => Err(refusal(error.get("code").and_then(Value::as_str))),
+                Some(error) => Err(Delivery::Refused(
+                    error
+                        .get("code")
+                        .and_then(Value::as_str)
+                        .filter(|code| code.len() <= 64)
+                        .map(str::to_string),
+                )),
                 None => Ok(reply),
             },
-            _ => Err(UNREADABLE.into()),
+            _ => Err(Delivery::Uncertain(UNREADABLE)),
         }
     }
+}
+
+/// Why a call has no answer, for a request that must not be lost or sent twice by mistake.
+#[derive(Debug)]
+pub enum Delivery {
+    /// The host answered with this error code.
+    Refused(Option<String>),
+    /// Nothing was written to the host.
+    Unsent(&'static str),
+    /// It was written, or may have been, and no answer came back.
+    Uncertain(&'static str),
 }
 
 /// The host's error codes, said plainly and without the path.
@@ -216,6 +251,8 @@ struct Shared {
     watches: HashMap<PathBuf, Option<String>>,
     /// The host's machine name and root at the first hello, kept across reconnects.
     host: Option<String>,
+    /// The connected host lists `piRequests` in its hello: it can pass a request to a Pi session there.
+    pi_requests: bool,
 }
 
 /// The host's answer to `waiting`, held to the protocol's bounds. Any failure, an older host's
@@ -326,6 +363,28 @@ impl Link {
 
     pub fn root(&self) -> Option<PathBuf> {
         self.shared.lock().unwrap().root.clone()
+    }
+
+    /// Whether the host this link is connected to can pass a request to a Pi session on its machine.
+    pub fn pi_requests(&self) -> bool {
+        let shared = self.shared.lock().unwrap();
+        shared.conn.is_some() && shared.pi_requests
+    }
+
+    /// A call whose failure says whether anything reached the host.
+    pub fn deliver(
+        &self,
+        op: &str,
+        fields: Map<String, Value>,
+    ) -> Result<Map<String, Value>, Delivery> {
+        let conn = self
+            .shared
+            .lock()
+            .unwrap()
+            .conn
+            .clone()
+            .ok_or(Delivery::Unsent(NOT_CONNECTED))?;
+        conn.exchange(op, fields, CALL_WAIT)
     }
 
     pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
@@ -561,6 +620,7 @@ impl Link {
                 shared.watches.clear();
             }
             shared.host = Some(host);
+            shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
             replaced
@@ -705,6 +765,16 @@ fn version(text: &str) -> Option<(u64, u64, u64)> {
     let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
     let version = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(version)
+}
+
+/// What the host says it can do beyond reading. A host before 0.13 lists nothing.
+fn capabilities(reply: &Value) -> impl Iterator<Item = &str> {
+    reply["capabilities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(32)
+        .filter_map(Value::as_str)
 }
 
 /// Checks the host's answer to hello, and returns the folder it serves.

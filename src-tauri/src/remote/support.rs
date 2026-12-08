@@ -360,3 +360,89 @@ impl StandIn {
         );
     }
 }
+
+/// How a stand-in Pi session answers.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PiAnswers {
+    /// As the extension would: a request is received, a status asked is accepted.
+    Receipts,
+    /// It reads the request and never answers.
+    Never,
+}
+
+/// A stand-in Pi session in the real registry folder, as the extension makes one: a registration
+/// and a socket, named uniquely and removed when dropped. It keeps every line it was sent.
+pub struct FakePi {
+    pub id: String,
+    socket: PathBuf,
+    record: PathBuf,
+    pub lines: std::sync::Arc<Mutex<Vec<Value>>>,
+}
+
+impl FakePi {
+    pub fn start(project: &Path, answers: PiAnswers) -> FakePi {
+        use std::io::Write;
+        use std::os::unix::net::UnixListener;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = PathBuf::from(format!("/tmp/sidelit-pi-{}", unsafe { libc::geteuid() }));
+        if fs::create_dir(&dir).is_ok() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let id = format!(
+            "apptest{}x{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        );
+        let socket = dir.join(format!("{id}.sock"));
+        let _ = fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let record = dir.join(format!("{id}.sock.json"));
+        let registration = serde_json::json!({"id": id, "socketPath": socket, "projectRoot": project,
+            "label": format!("Pi · {id}"), "process": "pi", "pid": std::process::id(), "busy": false,
+            "protocol": 1, "oldestProtocol": 1});
+        fs::write(&record, registration.to_string()).unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+        let lines = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&lines);
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut line = String::new();
+                if BufReader::new(&stream).read_line(&mut line).is_err() {
+                    continue;
+                }
+                let Ok(value) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                kept.lock().unwrap().push(value.clone());
+                if answers == PiAnswers::Never {
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_secs(5));
+                        drop(stream);
+                    });
+                    continue;
+                }
+                let reply = if value["op"] == "status" {
+                    serde_json::json!({"v": 1, "id": value["id"], "status": "accepted", "delivery": "consumed"})
+                } else {
+                    serde_json::json!({"v": 1, "id": value["id"], "status": "received", "delivery": "submitted"})
+                };
+                let _ = stream.write_all(format!("{reply}\n").as_bytes());
+            }
+        });
+        FakePi {
+            id,
+            socket,
+            record,
+            lines,
+        }
+    }
+}
+
+impl Drop for FakePi {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.socket);
+        let _ = fs::remove_file(&self.record);
+    }
+}

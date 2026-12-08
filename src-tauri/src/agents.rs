@@ -29,6 +29,9 @@ pub struct AgentTarget {
     pub connected: bool,
     /// The session's extension speaks no protocol this app can use: `older` or `newer` than this app.
     pub protocol_problem: Option<&'static str>,
+    /// The machine a session on another machine runs on, reached through its Sidelit host. None on this Mac.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
 }
 
 /// What the window and doctor say when a session's extension speaks no protocol this app can use.
@@ -102,6 +105,7 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
             process: registration.process,
             busy: registration.busy.unwrap_or(false),
             connected: true,
+            machine: None,
         })
         .collect()
 }
@@ -231,6 +235,7 @@ fn rex_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
                         busy: false,
                         connected: false,
                         protocol_problem: None,
+                        machine: None,
                     });
                 }
             }
@@ -262,9 +267,20 @@ pub(crate) fn rex_available() -> bool {
 
 #[command]
 pub async fn agent_targets(project_root: Option<String>) -> Result<Vec<AgentTarget>, String> {
+    if remote(project_root.as_deref()) {
+        return Err(ON_ANOTHER_MACHINE.into());
+    }
     tauri::async_runtime::spawn_blocking(move || discover_targets(project_root))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Said when a request or note about a document on another machine is offered to a Pi session on this Mac.
+pub(crate) const ON_ANOTHER_MACHINE: &str =
+    "A request about a document on another machine goes only to a Pi session on that machine.";
+
+fn remote(path: Option<&str>) -> bool {
+    path.is_some_and(|path| path.starts_with(crate::remote::PREFIX))
 }
 
 pub(crate) fn validate_note(message: &FeedbackMessage, draft: bool) -> Result<(), String> {
@@ -277,6 +293,11 @@ pub(crate) fn validate_note(message: &FeedbackMessage, draft: bool) -> Result<()
     }
     if message.source != "sidelit" || !safe_id(&message.id) {
         return Err("Invalid Sidelit feedback message".into());
+    }
+    if remote(message.document.get("path").and_then(Value::as_str))
+        || remote(message.project_root.as_deref())
+    {
+        return Err(ON_ANOTHER_MACHINE.into());
     }
     if (!draft && message.instruction.trim().is_empty()) || message.instruction.len() > 8000 {
         return Err("Feedback instruction must be between 1 and 8000 bytes".into());

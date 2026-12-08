@@ -1,0 +1,234 @@
+use super::super::support::{place, Direct, FakePi, Host, PiAnswers, Window};
+use super::super::*;
+use crate::agents::FeedbackMessage;
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+};
+
+fn connected(place: &super::super::support::Place) -> (Host, Remote, Arc<Window>) {
+    let host = Host::start(place);
+    let direct = Arc::new(Direct::to(&host));
+    let remote = Remote::new(direct, Box::new(|| Ok(vec!["arthur".to_string()])));
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    (host, remote, window)
+}
+
+/// Opens a document as the person would, by confirming it.
+fn open(remote: &Remote, path: &Path) -> String {
+    let id = identity("arthur", path);
+    let resolved = remote.0.resolve(&id, false).unwrap();
+    remote.0.grant(&resolved).unwrap();
+    remote.0.open(&id).unwrap().path
+}
+
+/// A request as the window builds one about a remote document: no project, no unsaved changes.
+fn request(id: &str, path: &str) -> FeedbackMessage {
+    serde_json::from_value(json!({"id": id, "source": "sidelit",
+        "document": {"path": path, "format": "markdown", "revision": 1, "diskHash": "h", "unsaved": false, "capturedAt": "2026-12-08T00:00:00.000Z"},
+        "selection": {"type": "text", "text": "Results"}, "instruction": "Explain the selected material.", "intent": "explain"}))
+    .unwrap()
+}
+
+#[test]
+fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() {
+    let place = place();
+    let project = place.root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("report.md"), "# Report\n").unwrap();
+    fs::write(project.join("other.md"), "# Other\n").unwrap();
+    let pi = FakePi::start(&project, PiAnswers::Receipts);
+    let (_host, remote, _) = connected(&place);
+    let r = &remote.0;
+    let report = identity("arthur", &project.join("report.md"));
+    // Not open yet: nothing is listed or sent.
+    assert!(r.pi_targets(&report).is_err());
+    assert!(r
+        .pi_send("arthur", &pi.id, &request("req-1", &report))
+        .is_err());
+    let report = open(&remote, &project.join("report.md"));
+    let other = open(&remote, &project.join("other.md"));
+
+    let targets = r.pi_targets(&report).unwrap();
+    let target = targets
+        .iter()
+        .find(|t| t.id == pi.id)
+        .expect("the session is listed");
+    assert_eq!(target.machine.as_deref(), Some("arthur"));
+    assert_eq!(target.project_root, identity("arthur", &project));
+    assert_eq!(
+        (target.session_id.as_deref(), target.block_id.as_deref()),
+        (None, None)
+    );
+
+    // A local path, another machine's identity, a project root, unsaved changes, or a batch: nothing is sent.
+    let local = project.join("report.md").to_string_lossy().into_owned();
+    assert!(r
+        .pi_send("arthur", &pi.id, &request("req-1", &local))
+        .is_err());
+    assert!(r
+        .pi_send("zaphod", &pi.id, &request("req-1", &report))
+        .is_err());
+    let mut rooted = request("req-1", &report);
+    rooted.project_root = Some(identity("arthur", &project));
+    assert!(r.pi_send("arthur", &pi.id, &rooted).is_err());
+    let mut unsaved = request("req-1", &report);
+    unsaved.document["unsavedChanges"] = json!("edits");
+    assert!(r.pi_send("arthur", &pi.id, &unsaved).is_err());
+    let mut batch = request("req-1", &report);
+    batch.extra.insert("notes".into(), json!([]));
+    assert!(r.pi_send("arthur", &pi.id, &batch).is_err());
+    assert!(pi.lines.lock().unwrap().is_empty());
+    // And a session on this Mac refuses a request about a remote document.
+    assert_eq!(
+        crate::agents::validate_note(&request("req-1", &report), false).unwrap_err(),
+        crate::agents::ON_ANOTHER_MACHINE
+    );
+
+    let ack = r
+        .pi_send("arthur", &pi.id, &request("req-1", &report))
+        .unwrap();
+    assert_eq!(
+        (ack.status.as_str(), ack.delivery.as_str()),
+        ("received", "submitted")
+    );
+    let sent = pi.lines.lock().unwrap()[0].clone();
+    assert_eq!(
+        sent["document"]["path"],
+        json!(project.join("report.md").to_string_lossy()),
+        "named by its path there"
+    );
+    assert_eq!(sent.get("projectRoot"), None);
+    assert_eq!(sent["selection"]["text"], "Results");
+    assert_eq!(
+        r.pi_status("arthur", &pi.id, "req-1").unwrap().status,
+        "accepted"
+    );
+
+    // What changed during it: open documents on that machine, by identity, with the text from before kept.
+    fs::write(project.join("report.md"), "# Report, changed\n").unwrap();
+    let changes = serde_json::to_value(r.pi_changes("req-1").unwrap().unwrap()).unwrap();
+    assert_eq!(
+        changes,
+        json!({"files": [{"path": report, "status": "modified"}], "incomplete": false})
+    );
+    assert_eq!(
+        r.pi_baseline("req-1", &report).unwrap().unwrap().text,
+        "# Report\n"
+    );
+    assert_eq!(
+        r.pi_baseline("req-1", &other).unwrap().unwrap().text,
+        "# Other\n"
+    );
+    // A retry is the same request: what was captured stays.
+    r.pi_send("arthur", &pi.id, &request("req-1", &report))
+        .unwrap();
+    assert_eq!(
+        r.pi_baseline("req-1", &report).unwrap().unwrap().text,
+        "# Report\n"
+    );
+    assert!(r.pi_changes("unknown").unwrap().is_none());
+}
+
+#[test]
+fn a_request_without_an_answer_may_have_reached_pi() {
+    let place = place();
+    fs::write(place.root.join("b.md"), "# B\n").unwrap();
+    let pi = FakePi::start(&place.root, PiAnswers::Never);
+    let (mut host, remote, _) = connected(&place);
+    let b = open(&remote, &place.root.join("b.md"));
+    // The host waits for Pi, then says it did not answer.
+    let silent = remote
+        .0
+        .pi_send("arthur", &pi.id, &request("req-2", &b))
+        .unwrap_err();
+    assert!(
+        silent.starts_with("Pi on arthur did not acknowledge")
+            && silent.contains("may have reached Pi"),
+        "{silent}"
+    );
+    // The connection ends while the app waits: the same.
+    let sending = {
+        let inner = Arc::clone(&remote.0);
+        let id = pi.id.clone();
+        thread::spawn(move || inner.pi_send("arthur", &id, &request("req-3", &b)))
+    };
+    let started = std::time::Instant::now();
+    while pi.lines.lock().unwrap().len() < 2 && started.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    host.stop();
+    let dropped = sending.join().unwrap().unwrap_err();
+    assert!(
+        dropped.starts_with("The connection to the Sidelit host on arthur ended")
+            && dropped.contains("may have reached Pi"),
+        "{dropped}"
+    );
+}
+
+/// A host as 0.12.6 answers: no capabilities, and `unknown_op` for any request it does not know.
+fn older_host() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            thread::spawn(move || {
+                let mut writer = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines() {
+                    let Ok(message) = serde_json::from_str::<Value>(&line.unwrap_or_default())
+                    else {
+                        return;
+                    };
+                    let reply = if message["op"] == "hello" {
+                        json!({"v": 1, "id": message["id"], "version": "0.12.6", "protocols": [1], "root": "/home/me", "machine": "arthur", "maxBytes": 16777216})
+                    } else if message["op"] == "ping" {
+                        json!({"v": 1, "id": message["id"]})
+                    } else {
+                        json!({"v": 1, "id": message["id"], "error": {"code": "unknown_op"}})
+                    };
+                    if writer.write_all(format!("{reply}\n").as_bytes()).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn an_older_host_is_named_and_sent_nothing() {
+    let direct = Arc::new(Direct::default());
+    direct.set(older_host(), "token");
+    let remote = Remote::new(direct, Box::new(|| Ok(vec!["arthur".to_string()])));
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let doc = Path::new("/home/me/a.md");
+    insert(&mut remote.0.grants.lock().unwrap().open, "arthur", doc).unwrap();
+    let id = identity("arthur", doc);
+    let words =
+        "The Sidelit host on arthur is older than this needs. Run the install line there again.";
+    assert_eq!(remote.0.pi_targets(&id).unwrap_err(), words);
+    assert_eq!(
+        remote
+            .0
+            .pi_send("arthur", "s1", &request("req-4", &id))
+            .unwrap_err(),
+        words
+    );
+    assert_eq!(
+        remote.0.pi_status("arthur", "s1", "req-4").unwrap_err(),
+        words
+    );
+    assert!(
+        remote.0.pi_changes("req-4").unwrap().is_none(),
+        "nothing was captured"
+    );
+}
