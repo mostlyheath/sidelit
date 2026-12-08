@@ -5,6 +5,7 @@ import { sizeReason } from "./fidelity";
 import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
 import { notOn, readOnlyOn } from "./remote-id";
+import { NOT_TEXT, READ_ONLY_TEXT } from "./formats";
 
 // What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
 export interface Surface {
@@ -78,7 +79,27 @@ const tooLarge = (f: Pick<Facts, "format" | "length">, action: "read" | "edit") 
   f.format === "markdown" && f.length !== undefined ? sizeReason(f.length, action) : undefined;
 
 export function editReason(f: Pick<Facts, "format" | "reason" | "length">): string | undefined {
+  if (f.format === "text") return READ_ONLY_TEXT;
   return f.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : f.reason ?? tooLarge(f, "edit");
+}
+
+/** What is off for a code or other text file, which is shown only in Source and never written, and why. */
+function textWhy(id: string): string | undefined {
+  switch (id) {
+    case "save":
+    case "mode-edit":
+      return READ_ONLY_TEXT;
+    case "mode-read":
+    case "mode-toggle":
+      return "Only Markdown opens in Read";
+    case "save-as":
+    case "links":
+    case "inspect":
+    case "request":
+      return NOT_TEXT;
+    default:
+      return undefined;
+  }
 }
 
 /** What is off for a document on another machine, and why. Save As stays: it keeps a copy on this Mac. */
@@ -101,6 +122,10 @@ export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
   if (f.doc && !f.serverUrl && f.remote) {
     const off = remoteWhy(id, f.remote);
+    if (off) return off;
+  }
+  if (f.doc && !f.serverUrl && f.format === "text") {
+    const off = textWhy(id);
     if (off) return off;
   }
   switch (id) {
@@ -242,6 +267,7 @@ export function historyTarget(focused: Element | null | undefined, h: HistoryFac
   if (h.comparison === "conflict") return { kind: "document" };
   if (h.serverUrl) return { kind: "none", reason: SERVER };
   if (h.remote) return { kind: "none", reason: readOnlyOn(h.remote) };
+  if (h.format === "text") return { kind: "none", reason: READ_ONLY_TEXT };
   if (h.mode === "source" || (h.mode === "rendered" && h.format === "mdx")) return { kind: "document" };
   // Read mode's history callback returns without editing; an HTML page has no editor.
   if (h.mode === "rendered" && h.format === "markdown") return h.editing ? { kind: "document" } : { kind: "none", reason: "Nothing to undo while reading. Use Edit or Source." };
