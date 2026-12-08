@@ -1,0 +1,65 @@
+# Performance
+
+How long Sidelit's work takes on a large document and a large folder, against budgets taken from what a person notices. [development.md](development.md#benchmarks) says how to run each benchmark.
+
+## Budgets
+
+- A key press shows its letter within one frame at 60 Hz (16 ms) of work, and the next frame within 33 ms.
+- Work that follows an action, such as stepping to the next change, is done within a frame.
+- Work that runs once typing pauses, such as marking changes and the outline, is done within 100 ms, so the page does not stall when the person starts typing again. Work against a newly set baseline may take 250 ms.
+- A document opens within about one second.
+- A search shows its results within 300 ms. Listing a folder takes 100 ms.
+- A diagram draws within about 100 ms. Pele cannot be stopped once it starts, so the limit is on the source (below).
+
+## Numbers
+
+The document is 256 KiB of generated Markdown (`bench/document.ts`: 4,765 lines of headings, paragraphs with links and marks, lists, tables, and code). The folder holds 50,000 documents of about 1 KiB in 1,000 nested directories, with one directory of 5,000.
+
+arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load average of 8 to 11 during every run. Each number is the median; the fastest run is in brackets. The Mac column is empty until someone runs the benchmarks there.
+
+| Measure | Budget | arthur | Mac |
+| --- | --- | --- | --- |
+| **Typing** (`pnpm bench:browser`, Chromium) | | | |
+| Key press to next frame, small document | 33 ms | 22 ms (14) | |
+| Key press to next frame, 256 KiB with changes marked | 33 ms | **311 ms (246), missed ×9** | |
+| Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **533 ms (511), missed ×5** | |
+| **Opening** (`pnpm bench:browser`, Chromium) | | | |
+| Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **4,067 ms (3,980), missed ×4** | |
+| **Document work** (`pnpm bench`, Node) | | | |
+| Changes after typing pauses, one-line edit | 100 ms | **791 ms (717), missed ×8** | |
+| Changes against a new baseline, one-line edit | 250 ms | **1,810 ms (1,510), missed ×7** | |
+| Changes against a new baseline, heavily rewritten | 250 ms | **1,569 ms (1,478), missed ×6** | |
+| Unsaved-changes text for a request | 100 ms | **868 ms (740), missed ×9** | |
+| Outline | 100 ms | **661 ms (599), missed ×7** | |
+| Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 29 ms (10) | |
+| Step through 200 changes, all 200 steps | 16 ms a step | 6.3 ms in all (2.5) | |
+| Fidelity gate | 100 ms | **826 ms (695), missed ×8** | |
+| Check Links, its own work | 1,000 ms | 927 ms (782) | |
+| **Folder** (`folder-bench`, release build, ext4) | | | |
+| List a directory of 50 documents | 100 ms | 0.0 ms | |
+| List a directory of 5,000 documents | 100 ms | 6.8 ms (5.8) | |
+| File-name search, no match, the whole walk | 300 ms | 93 ms (85) | |
+| File-name search, 50 matches | 300 ms | 101 ms (80) | |
+| Content search, 200 matches (its limit) | 300 ms | **330 ms (296), missed ×1.1** | |
+| Content search, no match, until the 50,000-entry bound stops it | 300 ms | **881 ms (788), missed ×2.9** | |
+| Open a 256 KiB file with its hash | 50 ms | 0.2 ms | |
+| **Diagrams** (`pnpm bench:browser`, Chromium) | | | |
+| Slowest of the largest diagrams within the limit | 100 ms | **121 ms (73), missed ×1.2** | |
+
+Missed numbers are in bold. With this load the numbers moved by up to a third from run to run; the open time went from 2.4 s to 5.3 s on one earlier day as the load went from 10 to 16.
+
+## What the misses come from
+
+- Parsing Markdown with remark and GFM runs at about 0.4 MB/s here, so one parse of 256 KiB takes about 600 ms. Change detection, the outline, the fidelity gate, the unsaved-changes text, and Check Links each need a parse. The last two parsed trees and a baseline's blocks are now kept, so work on the same text parses it once.
+- While typing, Crepe writes the whole document out as Markdown on every transaction, because only a real editor transaction may update the draft (invariant 2). A profile put that at about 160 ms a key in a 256 KiB document, about half of the 311 ms. Changes and the outline no longer run in the keystroke: they wait until typing has paused for 250 ms. Before, each key also paid for change detection, and for the outline when it was shown: up to about 1.5 s more here, by the Node numbers above. That number was not measured in Chromium.
+- After the pause the work still runs on the main thread, once, for about half a second at 256 KiB. Moving the parse to a worker is the next step.
+- Opening a 256 KiB document in the rich editor is mostly Crepe building and drawing the document.
+- Content search reads every file. Each file is now folded once and passed over when the query is not in it, which halved the time; the rest is reading 50,000 files.
+
+## The diagram limit
+
+Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it could only report afterwards. The limit is therefore on the source, checked before drawing (`src/mermaid-options.ts`): Pele's own bounds of 20,000 characters, 500 edges, and 1 MB of output, and a nesting depth of at most 8 groups (`subgraph … end`, or blocks in braces such as composite states and namespaces). Every kind of diagram at 499 statements drew within about 60 ms in a quiet run; the slow case was edges between deeply nested subgraphs, which took 130 to 310 ms at depths of 40 to 60 and grew with depth. At depth 8 with 500 edges, the median draw took 108 ms in one run and 133 ms in another, at a load of 9 to 10; depth 16 took 152 ms. Past the limit, the code block or MDX preview keeps the source and says "This diagram is too large to draw."
+
+## Tests
+
+`tests/performance.test.ts` runs in `pnpm test` and holds the budgets loosely, since timing on a shared machine is noisy. It fails when four times the input takes more than eight times as long (the fastest of three runs of each, taken in turns, and tried up to three times), which catches work that grows with the square of the input, and on a miss of five times a budget that is met today. It never fails on a small miss, or on a budget that is already missed. `browser/*.perf.ts` checks the same way for the small-document key press and the diagrams.
