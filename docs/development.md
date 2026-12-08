@@ -91,7 +91,41 @@ On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bund
 - **Preview:** `formats.ts` classifies documents; `preview-html.ts` resolves assets and applies CSP, `mdx.ts` compiles without execution, and `preview-runtime.tsx` is built as an iframe-only bundle. `preview.rs` serves bounded in-memory publications. `Preview.tsx` owns viewport/trust/bridge lifecycle. `inspection.ts` bounds and validates context; `extensions/preview-bridge/` is shared with development pages.
 - **Feedback:** `SelectionActions.tsx` offers Explain/Review/Change (the `edit` intent); `selection-dom.ts` reattaches verified selections. `App.tsx` retains a versioned draft snapshot; `FeedbackComposer.tsx` composes requests. `requests.ts` keeps bounded, in-memory delivery attempts and polls receipts independently of the composer; `RequestsPanel.tsx` shows the current document's history. `agents.rs` matches project-aware Rex/Pi targets and delivers JSONL over a user-only Unix socket. `extensions/pi-sidelit/` uses Pi's native `sendUserMessage` and follow-up delivery for busy sessions.
 - **Sidelit host:** `host/` builds `sidelit-host`, the headless process that serves a machine's documents, which is also that machine's `sidelit` command when started under that name. It shares `files.rs` and `cli.rs` with the app through `#[path]`. `paths.rs` resolves every path inside the root and reads beneath the held root without following links; `protocol.rs` serves the newline-delimited JSON messages and hands requests from the command to the most recently connected app; `watch.rs` watches each document's folder and reports changes by hash; `local.rs` owns the private Unix socket the command uses. See [host-protocol.md](host-protocol.md).
+- **Remote documents:** `remote/` in the app reaches a Sidelit host on another machine through the `rex` command. See [Documents on another machine](#documents-on-another-machine).
 - **Setup:** `integrations.rs` installs embedded, versioned Pi/skill resources without a checkout or package manager. Doctor uses a read-only socket ping and build registrations; it distinguishes installation from a loaded receiver.
+
+### Documents on another machine
+
+`src-tauri/src/remote/` reads documents through the Sidelit host on a machine Rex lists. The window has no part of it yet; these are the commands and events the next step uses.
+
+**How a remote document is named.** `remote://MACHINE/ABSOLUTE/PATH`, such as `remote://arthur/home/me/notes.md`: the machine's Rex label, then the canonical path the host returned. The stores key documents by this string as they key local ones by path. No local absolute path can equal it, so every local filesystem command refuses it (`files::identity` takes only absolute paths), and every remote command refuses anything else. The parent of a remote identity, cut at the last `/`, is the identity of its folder. A path in one is UTF-8, absolute, at most 4096 bytes, with no empty, `.`, or `..` part; a label is 1 to 64 letters, digits, `-`, `_`, or `.`, starting with a letter or digit. Labels Rex lists that are not are left out.
+
+**What Rust lets the window read.** Every command but `remote_disconnect` reads `rex hosts --json` again and refuses a machine it does not list. A document may be opened when its host sent an `openRequest` for it, or when the person confirmed it in the native dialog `remote_choose` shows, which names the machine and the path the host resolved it to. A folder confirmed there may be listed, and every document and folder in it opened. Grants last until the app quits and are checked twice: on the path asked for, and on the canonical path the host answers with, so a link inside a granted folder does not lead out of it. Opening a document does not grant its folder, unlike a local one. Nothing is ever written to another machine; the protocol has no message for it.
+
+**Commands** (in `src/api.ts`):
+
+| Command | Answer |
+| --- | --- |
+| `remote_machines()` | `{rex, machines: RemoteStatus[]}`; `rex` is false when the command was not found |
+| `remote_status()` | `RemoteStatus[]` for each machine connected this run |
+| `remote_connect(machine)` | `RemoteStatus`; starts connecting and returns at once |
+| `remote_disconnect(machine)` | Stops the link and its forward |
+| `remote_root(machine)` | The identity of the folder the host serves |
+| `remote_choose(id, folder)` | The identity granted, or `null` when the person declined |
+| `remote_open(id)` | `{path, parent, snapshot}`, as `open_document` |
+| `remote_read(id, ifHash?)` | A snapshot, or `null` when the hash is still `ifHash` |
+| `remote_list(id)` | `{path, entries: [{path, name, directory}], truncated}` |
+| `remote_watch(id, ifHash?)`, `remote_unwatch(id)`, `remote_close(id)` | Nothing |
+
+`RemoteStatus` is `{machine, state}` with `state` one of `connecting`, `connected` (with the host's `version`), `notConnected` (with a plain `reason`), `notInstalled`, `tooOld`, and `tooNew` (each with the host's `version` when known). No state, event, or error carries a path or document text.
+
+**Events:** `remote-state` (a `RemoteStatus`), `remote-changed` (`{id}`, for a watched document; read it again), and `open-requests`, as for the command line. A request from a host carries `machine`, and its `path` is a remote identity; the host is told it was queued only once it is in the same queue `ready` drains. At most 64 wait there.
+
+**Connecting.** For a machine, the app checks that Rex lists it, and that `rex --server=MACHINE whoami` reaches a server other than this Mac's own. It finds the session named `Sidelit` there, or makes one, and runs `sidelit-host listening` in a new pane labelled `sidelit-host-query`, reads that pane with `rex capture`, and closes it. Exit 127 means the host is not installed (it is looked for on the login PATH and in `~/.local/bin`); 2 means a host too old to have `listening`; 1 means none is running, and then the app starts `sidelit-host serve --listen 127.0.0.1:0` in a pane labelled `sidelit-host` and asks again. Asking the socket owner, not reading a host's pane, means only one host serves each machine and the app always reaches the one the machine's `sidelit` command reaches. The app then runs `rex -v forward new -s SESSION -L 0:localhost:PORT`, learns the port on this Mac from its log line, or from `rex forward ls` if that line is missing, connects, says hello with the token, and refuses a host whose protocols or version do not suit it. Before making a forward it closes, in the Sidelit session only, the panes of those two labels whose program has ended and forwards Rex calls orphaned.
+
+**Failures.** Without `rex`, `remote_machines` says so and nothing else runs. A host not installed, too old, or too new, a machine Rex no longer lists, and a Rex that reaches this Mac instead stop the link with that state; `remote_connect` tries again. Anything else is `notConnected` with a reason, retried after 1, 2, 4, 8, 16, then every 30 seconds. A link pings every 15 seconds and reconnects when the connection drops or the forward's process ends, says hello again, and arms every watch again with the hash last read, so a change made while it was away is reported at once. Each forward runs under a small `sh` script that stops `rex forward new` with SIGTERM, which removes its forward, when the app closes the script's standard input: on disconnect, and also when the app quits or crashes, since the pipe closes with it. Quitting never waits on any of it.
+
+**Testing.** The tests build the host from `host/` and drive it for real, and drive the Rex side with a stand-in `rex` script handed to the code as the found program. `real_rex_reaches_a_real_machine` is ignored by default; it runs the whole path through the real `rex` against a machine named in `SIDELIT_REMOTE_MACHINE`, and kills the Sidelit session it made.
 
 The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See [AGENTS.md](../AGENTS.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
 
