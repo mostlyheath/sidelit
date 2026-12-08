@@ -172,7 +172,13 @@ Sidelit reaches the other machine through Rex, so Rex on your Mac must list it. 
 
 Once connected, the dialog lists the folders and Markdown documents the host serves, starting at its folder. Arrow keys move through the list, Return opens, and Left arrow or Backspace goes up a folder; you can also paste a path. The first time you list a folder, or open a document outside a folder you have allowed, macOS shows a Sidelit confirmation that names the machine and the path. Your answer lasts until Sidelit quits.
 
-An agent on that machine can also open a document for you: it runs `sidelit -- report.md`, as it would on your Mac, and the document opens in a tab with any walkthrough it gave. That means the agent asked for it to be opened, not that anyone approved or reviewed it. If Sidelit is not connected to that machine, nothing opens and the agent is told so.
+An agent on that machine can also open a document for you: it runs `sidelit -- report.md`, as it would on your Mac, and the document opens in a tab with any walkthrough it gave. That means the agent asked for it to be opened, not that anyone approved or reviewed it.
+
+### Documents waiting
+
+If Sidelit is not connected to that machine when an agent hands a document over, say because your Mac is asleep, the host there keeps the request for you instead, and tells the agent it was kept. Nothing opens by itself, then or later. When Sidelit next connects to that machine, the status footer says how many documents are waiting, such as **3 documents from arthur are waiting**, with **Show** and **Dismiss**. **Show** opens **File → Open on Another Machine…** at that machine, where **Handed over while Sidelit was away** lists them, newest first, each with its name, its folder, when it was handed over, and whether it has a walkthrough. Return or a click opens one, with its walkthrough; it then leaves the list. **Dismiss** beside one removes it without opening it, and **Dismiss All…** asks first. Opening or dismissing one removes it for every Mac connected to that machine. Dismissing the notice in the footer only quiets it: the list stays in the dialog, and the notice comes back only when something new arrives.
+
+Waiting means the agent asked; it says nothing about whether anyone has read the document. The host keeps the 200 most recent, each file once, in a private file on that machine (`~/.local/state/sidelit/waiting.json`): which file, when, and the walkthrough the agent gave, never the document's text. If no host is running there at all, nothing is kept and the agent is told so.
 
 Sidelit remembers each machine you connected to, by its Rex name only, and connects again when it starts, without holding anything up. To stop that, open the dialog and choose **Forget** beside the machine; it also disconnects. Documents from it that are open keep what Sidelit last read.
 
