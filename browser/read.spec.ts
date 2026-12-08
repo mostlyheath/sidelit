@@ -1,4 +1,4 @@
-import { BASE, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabs, test, toolbar } from "./fixtures";
+import { BASE, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
 
 const KEYS = `${ROOT}/keys.md`;
 
@@ -92,4 +92,19 @@ test("the first block has no top margin, also when a widget comes before it", as
   expect(await firstMargin()).toEqual({ first: "P", margin: "0px", removedBefore: true });
   // The rule is for the first block only.
   expect(await editor(page).locator("h1, p").nth(1).evaluate((el) => getComputedStyle(el).marginTop)).not.toBe("0px");
+});
+
+test.describe("code blocks while editing", () => {
+  const TEXT = "# Code\n\nA paragraph to type into.\n\n```js\nshort\n```\n\n* An item\n\n  ```\n  a longer line in a list\n  ```\n";
+  test.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: TEXT } } });
+
+  test("keep their width and editing marks, also in a list, as the text around them changes", async ({ page }) => {
+    const marks = () => editor(page).locator(".milkdown-code-block").evaluateAll((blocks) =>
+      blocks.map((block) => [block.getAttribute("style"), block.getAttribute("data-sidelit-editable")]));
+    expect(await marks()).toEqual([["--code-columns: 6;", "false"], ["--code-columns: 24;", "false"]]);
+    await modeButton(page, "Edit").click();
+    await expect.poll(marks).toEqual([["--code-columns: 6;", "true"], ["--code-columns: 24;", "true"]]);
+    await typeAtEnd(page, editor(page).getByText("A paragraph to type into."), " More");
+    expect(await marks()).toEqual([["--code-columns: 6;", "true"], ["--code-columns: 24;", "true"]]);
+  });
 });

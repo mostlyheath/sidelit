@@ -49,7 +49,8 @@ describe('tables and code blocks on the prose axis', () => {
     expect(body).toMatch(/width:\s*calc\(var\(--code-columns, 0\) \* var\(--document-font-size\) \* 0\.5 \+ 72px\)/);
     const rich = readFileSync('src/Rich.tsx', 'utf8');
     // A node decoration carries the count, so it never enters the document.
-    expect(rich).toMatch(/Decoration\.node\([^)]*\{[^}]*style: `--code-columns: \$\{codeColumns\(node\.textContent\)\}`/);
+    expect(rich).toMatch(/Decoration\.node\([^)]*\{[^}]*style: `--code-columns: \$\{columnsOf\(node\)\}`/);
+    expect(rich).toMatch(/columns\.set\(node, count = codeColumns\(node\.textContent\)\)/);
   });
 
   it('lets columns follow their content, never breaks a word to fit, and scrolls a table that is too wide', () => {
