@@ -23,7 +23,8 @@ export const TARGET: Check = (value) => {
   // Browsers drop tabs and newlines inside a URL and spaces around it; anything else unseen is refused.
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(value) || value.length > 2000) return false;
   const bare = value.replace(/[\t\n\r ]/g, "");
-  return !!bare && !unsupportedScheme(bare);
+  // `//host/…` and `\\host\…` name another machine: on Windows, a file path there reaches the network.
+  return !!bare && !unsupportedScheme(bare) && !/^[/\\]{2}/.test(bare);
 };
 
 /** Tags drawn in a block of HTML complete in itself, each with the attributes it may keep. */
@@ -53,12 +54,14 @@ export const MAX_HTML_ELEMENTS = 1_000;
 export const MAX_HTML_DEPTH = 24;
 /** Inline pairs, line breaks, blocks, and disclosures drawn in one document; past it, the rest stays source. */
 export const MAX_HTML_PER_DOCUMENT = 500;
+/** Images drawn from HTML blocks in one document; past it, an image shows its description. */
+export const MAX_HTML_IMAGES = 20;
 /** Characters of HTML blocks handed to the sanitizer in one document. */
 export const MAX_HTML_PER_DOCUMENT_SOURCE = 200_000;
 
 /** An inline tag as Crepe holds it, one node per tag: `<kbd>`, `</kbd>`, or `<br>`, with no attributes. */
 export function inlineTag(value: string): { tag: string; close: boolean } | undefined {
-  const match = /^<(\/?)([a-z]+)\s*(\/?)>$/i.exec(value);
+  const match = /^<(\/?)([a-z]+)[\t\n\f\r ]*(\/?)>$/i.exec(value);
   if (!match) return undefined;
   const name = match[2].toLowerCase();
   if (name === "br") return match[1] ? undefined : { tag: "br", close: false };
@@ -68,7 +71,7 @@ export function inlineTag(value: string): { tag: string; close: boolean } | unde
 }
 
 // CommonMark's tag grammar: a name, then attributes, each with an optional unquoted, single-, or double-quoted value.
-const TAG = /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*)\s*(\/?)>/y;
+const TAG = /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[\t\n\f\r ]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:[^\t\n\f\r "'=<>`]+|'[^']*'|"[^"]*"))?)*)[\t\n\f\r ]*(\/?)>/y;
 interface Tag { at: number; end: number; close: boolean; name: string; attributes: string; selfClosing: boolean }
 /**
  * Each tag in `source`, in order, or undefined if any `<` before a letter or `/` does not start a well-formed tag, or a
