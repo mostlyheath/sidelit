@@ -25,6 +25,24 @@ export function addsUnsafeLink(before: Tree, after: Tree) {
   return false;
 }
 
+interface Doc extends Tree {
+  content: { findDiffStart(other: Doc["content"]): number | null; findDiffEnd(other: Doc["content"]): { a: number; b: number } | null };
+  nodesBetween(from: number, to: number, visit: (node: Marked) => boolean | void): void;
+}
+/** `addsUnsafeLink` for an edit. Outside the part that differs, `after` holds the same text with the same marks as `before`,
+ *  so only a destination in that part can be new. Looking there first keeps a key press from walking the whole document. */
+export function editAddsUnsafeLink(before: Doc, after: Doc) {
+  const from = before.content.findDiffStart(after.content);
+  if (from === null) return false;
+  const to = before.content.findDiffEnd(after.content)!.b;
+  let unsafe = false;
+  if (to > from) after.nodesBetween(from, to, (node) => {
+    unsafe ||= node.marks.some((mark) => mark.type.name === "link" && unsafeHref(mark.attrs.href));
+    return !unsafe;
+  });
+  return unsafe && addsUnsafeLink(before, after);
+}
+
 export interface DocumentLink {
   reference: string;
   label: string;
