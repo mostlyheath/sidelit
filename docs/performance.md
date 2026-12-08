@@ -8,6 +8,7 @@ How long Sidelit's work takes on a large document and a large folder, against bu
 - Work that follows an action, such as stepping to the next change, is done within a frame.
 - Work that runs once typing pauses, such as marking changes and the outline, is done within 100 ms, so the page does not stall when the person starts typing again. Work against a newly set baseline may take 250 ms.
 - A document opens within about one second.
+- Read, chosen for a document too large to edit, draws it within about five seconds. Past that, Read is off (below).
 - A search shows its results within 300 ms. Listing a folder takes 100 ms.
 - A diagram draws within about 100 ms. Pele cannot be stopped once it starts, so the limit is on the source (below).
 
@@ -25,6 +26,18 @@ arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load
 | Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **370 ms (328), missed ×4** | |
 | **Opening** (`pnpm bench:browser`, Chromium) | | | |
 | Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **2,381 ms (2,290), missed ×2.4** | |
+| **Past the limit for Edit, in Source** (`pnpm bench:browser`, Chromium) | | | |
+| Open 1 MiB in Source, click to first frame with its text | 1,000 ms | 648 ms (536) | |
+| Key press to next frame, 1 MiB in Source with changes marked | 33 ms | 20 ms (12) | |
+| Changes worked out after typing pauses, 1 MiB in Source, the long task | 100 ms | 0 ms (none over 50 ms) | |
+| Open 8 MiB in Source, click to first frame with its text | 1,000 ms | 848 ms (735) | |
+| Key press to next frame, 8 MiB in Source with changes marked | 33 ms | 31 ms (18) | |
+| Changes worked out after typing pauses, 8 MiB in Source, the long task | 100 ms | 85 ms (74) | |
+| **Read on request** (`pnpm bench:browser`, Chromium) | | | |
+| Read 300 KiB, click to first frame with its text | 5,000 ms | 2,677 ms (2,313) | |
+| Read 512 KiB (the limit for Read), click to first frame with its text | 5,000 ms | 4,128 ms (3,849) | |
+| Read 1 MiB, once, with the limit raised | 5,000 ms | **9,579 ms (9,126), missed ×1.9** | |
+| Read 2 MiB, once, with the limit raised | 5,000 ms | **21,047 ms (19,092), missed ×4.2** | |
 | **Document work** (`pnpm bench`, Node) | | | |
 | Changes after typing pauses, one-line edit | 100 ms | **587 ms (532), missed ×6** | |
 | Changes against a new baseline, one-line edit | 250 ms | **1,144 ms (1,005), missed ×5** | |
@@ -32,6 +45,10 @@ arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load
 | Unsaved-changes text for a request | 100 ms | **582 ms (531), missed ×6** | |
 | Outline | 100 ms | **548 ms (460), missed ×5** | |
 | Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 20 ms (11) | |
+| Outline, 1 MiB, parsed (what Source would cost without reading lines) | 100 ms | **2,869 ms (2,836), missed ×29** | |
+| Outline, 1 MiB, by lines (Source past 256 KiB) | 100 ms | 3.3 ms (3.1) | |
+| Changes after typing pauses by lines, 1 MiB | 100 ms | 10 ms (8.0) | |
+| Changes after typing pauses by lines, 8 MiB | 100 ms | 93 ms (71) | |
 | Step through 200 changes, all 200 steps | 16 ms a step | 3.0 ms in all (2.3) | |
 | Fidelity gate | 100 ms | **559 ms (520), missed ×6** | |
 | Check Links, its own work | 1,000 ms | 602 ms (535) | |
@@ -55,6 +72,15 @@ Missed numbers are in bold. Load moves them: with a load average of 8 to 11 the 
 - After the pause the work still runs on the main thread, once, for a third to half a second at 256 KiB. Moving the parse to a worker is the next step.
 - Opening a 256 KiB document in the rich editor is mostly Crepe building and drawing the document.
 - Content search reads every file. Each file is now folded once and passed over when the query is not in it, which halved the time; the rest is reading 50,000 files.
+
+## Past 256 KiB
+
+A Markdown document over 256 KiB (`EDIT_LIMIT` in `src/fidelity.ts`) opens in Source without being parsed, and Edit is off. The rows above for 1 MiB and 8 MiB were measured on 2026-12-08 in three runs of `pnpm bench:browser`, at load averages of 1.4 to 7.9, 2.3 to 3.5, and 2.0 to 3.2; each number is the median of the three runs' medians, and the fastest single run is in brackets. The Node rows are from one run at a load of 2 to 3.
+
+- In Source past 256 KiB, change marks, the outline, and the unsaved-changes text read lines, not Markdown (`readAs` in `src/documents.ts`). Parsing a 1 MiB document for its outline took 2.9 s in Node; reading its lines took 3 ms. Changes by lines took 10 ms at 1 MiB and 93 ms at 8 MiB in Node, and in Chromium the work after a pause was too short to be a long task at 1 MiB and 85 ms at 8 MiB. In one run at a load average of about 10, the 8 MiB pause took 158 ms.
+- Read parses: its marks sit on rendered blocks. So does its outline, which is worked out once, since nothing is typed in Read.
+- Read takes as long as the fidelity gate's parse and Crepe building and drawing the page. Drawn on request, 512 KiB took 4.0 to 5.0 s by the median of a run and 5.3 s at a load of about 10; 1 MiB took 9.6 s and 2 MiB 21 s, in one run each with the limit raised for the measurement, at a load of 1.4 to 3.8. The limit for Read (`READ_LIMIT`) is therefore 512 KiB, the largest of the three that drew within about five seconds. Past it Read is off too, with its reason.
+- The limit for Edit applies when Edit is chosen. A rich edit writes the whole document out again and pads tables, so a document just under 256 KiB can pass it with one keystroke; it stays in Edit. The typing benchmark uses a document 1 KiB under the limit for that reason.
 
 ## The diagram limit
 
