@@ -516,7 +516,7 @@ export default function App() {
     const opened = documents.get(path);
     const heading = opened && placeForAnchor(opened.text, opened.format, anchor);
     if (heading) pointTo(path, { heading });
-    else say(`There is no heading for #${anchor} in ${name(path)}.`);
+    else say(`There is no ${opened?.format === "text" ? "line" : "heading"} for #${anchor} in ${name(path)}.`);
   };
   // A document on another machine that Rust has not granted yet: its native dialog names the machine and the path
   // and asks once. Declining opens nothing.
@@ -706,7 +706,7 @@ export default function App() {
                   const opened = documents.get(request.path);
                   const heading = opened && placeForAnchor(opened.text, opened.format, request.anchor);
                   if (heading) pointTo(request.path, { heading });
-                  else say(`There is no heading for #${request.anchor} in ${name(request.path)}.`);
+                  else say(`There is no ${opened?.format === "text" ? "line" : "heading"} for #${request.anchor} in ${name(request.path)}.`);
                 }
               }
             } catch (e) {
@@ -1044,6 +1044,8 @@ export default function App() {
         say("Saved a copy on this Mac.", `It does not follow changes on ${machineOf(doc.path)}.`);
         return;
       }
+      // A code or other text file is read only; Save As is off for it, and a late menu event goes no further.
+      if (doc.format === "text") return;
       checkDraft(doc.path);
       const now = documents.get(doc.path) ?? doc;
       const file = await api.copy(now.path, now.text);

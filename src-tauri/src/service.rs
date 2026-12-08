@@ -48,8 +48,16 @@ impl Service {
             Err("This path has not been authorized. Use Open File or Open Folder.".into())
         }
     }
+    /// Open Markdown, HTML, and MDX documents; a code or other text file open read only is not one.
     pub(crate) fn open_documents(&self) -> Vec<PathBuf> {
-        self.0.lock().unwrap().open.iter().cloned().collect()
+        self.0
+            .lock()
+            .unwrap()
+            .open
+            .iter()
+            .filter(|p| files::supported_document(p))
+            .cloned()
+            .collect()
     }
     pub(crate) fn document(&self, path: &Path) -> Result<PathBuf> {
         let p = self.allowed(path)?;
@@ -1144,6 +1152,8 @@ mod tests {
             fs::read_to_string(root.join("notes.md")).unwrap(),
             "# Saved\n"
         );
+        // A request captures open documents; a code file is not one.
+        assert_eq!(service.open_documents(), vec![root.join("notes.md")]);
     }
 
     #[test]

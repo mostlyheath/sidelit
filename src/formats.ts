@@ -5,7 +5,9 @@ export const READ_ONLY_TEXT = "This file is read only";
 export const NOT_TEXT = "Not for a code or text file";
 
 export function formatForPath(path: string): DocumentFormat {
-  const extension = path.split(".").pop()?.toLowerCase();
+  // As Rust's `Path::extension`: a name that only starts with a dot, such as `.html`, has none.
+  const name = path.slice(path.lastIndexOf("/") + 1), dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
   if (extension === "md" || extension === "markdown") return "markdown";
   if (extension === "html" || extension === "htm") return "html";
   if (extension === "mdx") return "mdx";

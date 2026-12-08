@@ -138,6 +138,10 @@ pub async fn store_baseline(
     text: Option<String>,
 ) -> Result<()> {
     let document = service.document(&path)?;
+    // A code or other text file keeps its marks in memory only.
+    if !crate::files::supported_document(&document) {
+        return Err("Marks on this file are not saved".into());
+    }
     let _guard = baselines.0.lock().unwrap();
     let directory = directory(&app)?;
     match text {
