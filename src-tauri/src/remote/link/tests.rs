@@ -146,6 +146,7 @@ impl Events for Quiet {
     fn open_request(&self, _: &str, _: OpenRequest) -> bool {
         false
     }
+    fn replaced(&self, _: &str) {}
 }
 
 struct To(u16);

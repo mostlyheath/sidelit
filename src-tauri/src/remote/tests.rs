@@ -25,8 +25,8 @@ fn id(path: &Path) -> String {
 
 /// What remote_choose does once the person says yes.
 fn choose(remote: &Remote, id: &str, folder: bool) -> String {
-    let (machine, path) = remote.0.resolve(id, folder).unwrap();
-    remote.0.grant(&machine, &path, folder).unwrap()
+    let resolved = remote.0.resolve(id, folder).unwrap();
+    remote.0.grant(&resolved).unwrap()
 }
 
 #[test]
@@ -99,7 +99,8 @@ fn documents_open_read_list_and_watch_through_a_real_host() {
     assert!(r.open(&id(&root.join("docs/b.md"))).is_ok());
 
     // A granted name that leads somewhere else is judged where it leads.
-    r.grant("arthur", &root.join("inner.md"), false).unwrap();
+    r.grant_path("arthur", &root.join("inner.md"), false)
+        .unwrap();
     assert_eq!(
         r.open(&id(&root.join("inner.md"))).unwrap().path,
         id(&root.join("docs/b.md"))
@@ -154,7 +155,7 @@ fn remote_commands_refuse_local_paths_and_unlisted_machines() {
     );
     other
         .0
-        .grant("arthur", &place.root.join("a.md"), false)
+        .grant_path("arthur", &place.root.join("a.md"), false)
         .unwrap();
     assert_eq!(
         other.0.open(&a).unwrap_err(),
@@ -200,6 +201,50 @@ fn an_open_request_is_queued_then_acknowledged() {
         NOT_GRANTED,
         "a request the window never saw grants nothing"
     );
+}
+
+#[test]
+fn grants_do_not_follow_a_label_to_another_host() {
+    let first = place();
+    let (mut host, direct, remote, window) = connected(&first);
+    let a = id(&first.root.join("a.md"));
+    let asked = remote.0.resolve(&a, false).unwrap();
+    remote.0.grant(&asked).unwrap();
+    remote.0.open(&a).unwrap();
+
+    // The label now leads to another host, here one serving another folder.
+    host.stop();
+    let second = place();
+    let other = Host::start(&second);
+    direct.set(other.port, &other.token);
+    window.reaches("arthur", Duration::from_secs(20), |s| {
+        !matches!(s, State::Connected { .. })
+    });
+    window.connected("arthur");
+    assert_eq!(remote.0.open(&a).unwrap_err(), NOT_GRANTED);
+    assert!(remote.0.read(&a, None).is_err());
+    // A confirmation asked of the first host does not grant on the second.
+    assert!(remote.0.grant(&asked).is_err());
+}
+
+#[test]
+fn connections_are_capped_however_they_are_started() {
+    let labels: Vec<String> = (0..=MAX_LINKS).map(|i| format!("m{i}")).collect();
+    let listed: Vec<&str> = labels.iter().map(String::as_str).collect();
+    // Nothing answers, so each link keeps trying.
+    let (remote, _) = remote(Arc::new(Direct::default()), &listed);
+    for label in &labels[..MAX_LINKS] {
+        remote.0.connect(label).unwrap();
+    }
+    assert!(remote.0.connect(&labels[MAX_LINKS]).is_err());
+    remote.0.connect(&labels[0]).unwrap();
+    remote.0.disconnect(&labels[0]);
+    remote.0.connect(&labels[MAX_LINKS]).unwrap();
+    assert!(
+        remote.0.connect(&labels[0]).is_err(),
+        "a stopped link is not restarted past the cap"
+    );
+    remote.shutdown();
 }
 
 #[test]
@@ -394,17 +439,12 @@ fn real_rex_reaches_a_real_machine() {
     println!("state after {:?}: {state:?}", started.elapsed());
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         assert!(matches!(state, State::Connected { .. }), "{state:?}");
-        let root = remote.0.root(&machine).unwrap();
-        println!("root: {root}");
+        remote.0.root(&machine).unwrap();
         let id = identity(&machine, Path::new(&document));
-        let (m, path) = remote.0.resolve(&id, false).unwrap();
-        remote.0.grant(&m, &path, false).unwrap();
+        let resolved = remote.0.resolve(&id, false).unwrap();
+        remote.0.grant(&resolved).unwrap();
         let opened = remote.0.open(&id).unwrap();
-        println!(
-            "opened {} bytes, hash {}",
-            opened.snapshot.text.len(),
-            opened.snapshot.hash
-        );
+        println!("opened {} bytes", opened.snapshot.text.len());
         remote
             .0
             .watch(&id, Some(opened.snapshot.hash.clone()))

@@ -188,6 +188,20 @@ fn a_forward_that_never_says_its_port_is_given_up() {
 }
 
 #[test]
+fn an_overlong_line_is_drained_not_spun_on() {
+    let mut input = vec![b'x'; 10_000];
+    input.extend_from_slice(b"\nlater\n");
+    let mut seen = Vec::new();
+    let started = Instant::now();
+    drain(std::io::Cursor::new(input), |line| {
+        seen.push(line);
+        true
+    });
+    assert!(seen.is_empty());
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
 fn logged_ports_must_be_loopback() {
     assert_eq!(
         logged_port(
