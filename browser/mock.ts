@@ -24,6 +24,8 @@ export interface MockConfig {
   report?: RequestReport;
   /** localStorage entries set before the app starts: the theme, the Show switches. */
   storage?: Record<string, string>;
+  /** What `image_data` returns for an image on the fake disk, as a data: URL, by absolute path; others get one clear pixel. */
+  images?: Record<string, string>;
   /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
   hold?: string[];
   /** Machines Rex lists and the files their Sidelit hosts serve. Defaults to `arthur` with one document. */
@@ -95,7 +97,6 @@ export const NOT_MOCKED: Record<string, string> = {
   choose: "Opens a native file dialog.",
   install_update: "Replaces the app bundle and restarts.",
   quit: "Exits the app.",
-  open_link: "Hands a link to the system browser.",
   focus_agent: "Focuses a Rex pane outside the app.",
 };
 
@@ -202,6 +203,14 @@ export function installMock(cfg: MockConfig) {
     // A link resolves against the document's folder; it works when the fake disk has the file.
     link_targets: ({ document, references }: { document: string; references: string[] }): LinkTarget[] =>
       references.map((reference) => ({ reference, status: `${parent(document)}/${reference.replace(/^\.\//, "")}` in disk ? "document" : "missing" })),
+    // As service.rs: an image resolves against the document's folder and must be on the fake disk; nothing is fetched.
+    image_data: ({ document, reference }: { document: string; reference: string }) => {
+      const path = `${parent(document)}/${reference.replace(/^\.\//, "")}`;
+      if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(reference) || !(path in disk)) throw "Only local assets are allowed";
+      return cfg.images?.[path] ?? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    },
+    // The system browser or a confirmation is outside the page; the call is recorded.
+    open_link: () => null,
     agent_targets: () => cfg.targets ?? [],
     send_feedback: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     feedback_status: ({ id }: { id: string }): DeliveryAck =>
