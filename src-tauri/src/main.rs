@@ -12,6 +12,7 @@ mod icons;
 mod integrations;
 mod log;
 mod menu;
+mod pi_link;
 mod preview;
 mod recovery;
 mod remote;

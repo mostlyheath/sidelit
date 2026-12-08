@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -12,11 +11,10 @@ use crate::requests::{self, Requests};
 use crate::service::Service;
 use tauri::{command, State};
 
-const MAX_REGISTRY_BYTES: u64 = 64 * 1024;
-/// The Pi link's protocol, newest and oldest this app speaks. A registration or reply with no `protocol` is from the
-/// 0.12 extension, which speaks 1. The number changes only when an older side could misread a message.
-pub const PROTOCOL: u64 = 1;
-pub const OLDEST_PROTOCOL: u64 = 1;
+pub use crate::pi_link::PROTOCOL;
+pub(crate) use crate::pi_link::{protocol_problem, registrations, safe_id, versioned};
+#[cfg(test)]
+use crate::pi_link::{registry_dir, Registration};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,43 +29,6 @@ pub struct AgentTarget {
     pub connected: bool,
     /// The session's extension speaks no protocol this app can use: `older` or `newer` than this app.
     pub protocol_problem: Option<&'static str>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Registration {
-    id: String,
-    socket_path: String,
-    project_root: String,
-    session_id: Option<String>,
-    block_id: Option<String>,
-    label: Option<String>,
-    process: Option<String>,
-    busy: Option<bool>,
-    pid: u32,
-    /// The newest and oldest protocol the extension speaks; both absent from the 0.12 extension.
-    protocol: Option<u64>,
-    oldest_protocol: Option<u64>,
-}
-
-impl Registration {
-    fn protocol_problem(&self) -> Option<&'static str> {
-        protocol_problem(self.protocol, self.oldest_protocol)
-    }
-}
-
-/// Whether an extension that speaks `newest` back to `oldest` can be used: `older` when all it speaks is older than
-/// this app's oldest, `newer` when all it speaks is newer than this app's newest.
-fn protocol_problem(newest: Option<u64>, oldest: Option<u64>) -> Option<&'static str> {
-    let newest = newest.unwrap_or(1);
-    let oldest = oldest.unwrap_or(newest).min(newest);
-    if newest < OLDEST_PROTOCOL {
-        Some("older")
-    } else if oldest > PROTOCOL {
-        Some("newer")
-    } else {
-        None
-    }
 }
 
 /// What the window and doctor say when a session's extension speaks no protocol this app can use.
@@ -118,39 +79,6 @@ pub struct DeliveryAck {
     pub delivery: String,
 }
 
-fn registry_dir() -> PathBuf {
-    #[cfg(unix)]
-    return PathBuf::from(format!("/tmp/sidelit-pi-{}", unsafe { libc::geteuid() }));
-    #[cfg(not(unix))]
-    std::env::temp_dir().join("sidelit-pi-unsupported")
-}
-
-fn private_owned(path: &Path, directory: bool) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        fs::symlink_metadata(path).is_ok_and(|m| {
-            !m.file_type().is_symlink()
-                && (!directory || m.is_dir())
-                && m.uid() == unsafe { libc::geteuid() }
-                && m.mode() & 0o077 == 0
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, directory);
-        false
-    }
-}
-
-pub(crate) fn safe_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"-_:.".contains(&byte))
-}
-
 fn compatible(project: Option<&str>, target: &str) -> bool {
     let Some(project) = project.filter(|value| !value.is_empty()) else {
         return true;
@@ -158,52 +86,6 @@ fn compatible(project: Option<&str>, target: &str) -> bool {
     project == target
         || Path::new(project).starts_with(target)
         || Path::new(target).starts_with(project)
-}
-
-fn read_registration(path: &Path) -> Option<Registration> {
-    if !private_owned(path, false) {
-        return None;
-    }
-    let bytes = crate::files::read_bytes(path, MAX_REGISTRY_BYTES).ok()?;
-    let registration: Registration = serde_json::from_slice(&bytes).ok()?;
-    if !safe_id(&registration.id)
-        || registration.project_root.is_empty()
-        || registration.socket_path.is_empty()
-    {
-        return None;
-    }
-    Some(registration)
-}
-
-fn registrations() -> Vec<Registration> {
-    if !private_owned(&registry_dir(), true) {
-        return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(registry_dir()) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| read_registration(&entry.path()))
-        .filter(|registration| {
-            let socket = Path::new(&registration.socket_path);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::FileTypeExt;
-                socket.parent() == Some(registry_dir().as_path())
-                    && private_owned(socket, false)
-                    && fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket())
-                    && registration.pid > 0
-                    && unsafe { libc::kill(registration.pid as i32, 0) == 0 }
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = socket;
-                false
-            }
-        })
-        .collect()
 }
 
 fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
@@ -521,46 +403,25 @@ pub(crate) fn bridge_health(target_id: &str) -> Result<Value, String> {
         .into_iter()
         .find(|r| r.id == target_id)
         .ok_or("Pi session disconnected")?;
-    #[cfg(unix)]
+    // The 0.12 extension answers a ping and passes over the `v` it does not know.
+    let ping = serde_json::json!({"v": PROTOCOL, "op": "ping", "id": "sidelit-doctor"});
+    let line = crate::pi_link::exchange(&registration, &ping, Duration::from_millis(800))
+        .map_err(failed_words)?;
+    let response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+    if line.len() > crate::pi_link::MAX_ANSWER
+        || response["id"] != "sidelit-doctor"
+        || response["status"] != "ready"
+        || !response["protocol"].is_u64()
     {
-        let mut stream = std::os::unix::net::UnixStream::connect(&registration.socket_path)
-            .map_err(|e| e.to_string())?;
-        stream
-            .set_read_timeout(Some(Duration::from_millis(800)))
-            .map_err(|e| e.to_string())?;
-        stream
-            .set_write_timeout(Some(Duration::from_millis(800)))
-            .map_err(|e| e.to_string())?;
-        // The 0.12 extension answers a ping and passes over the `v` it does not know.
-        let ping = serde_json::json!({"v": PROTOCOL, "op": "ping", "id": "sidelit-doctor"});
-        stream
-            .write_all(format!("{ping}\n").as_bytes())
-            .map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        BufReader::new(stream.take(8193))
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
-        let response: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-        if line.len() > 8192
-            || response["id"] != "sidelit-doctor"
-            || response["status"] != "ready"
-            || !response["protocol"].is_u64()
-        {
-            return Err("Bridge needs an update or /reload in Pi".into());
-        }
-        if let Some(problem) = protocol_problem(
-            response["protocol"].as_u64(),
-            response["oldestProtocol"].as_u64(),
-        ) {
-            return Err(protocol_words(problem).into());
-        }
-        Ok(response)
+        return Err("Bridge needs an update or /reload in Pi".into());
     }
-    #[cfg(not(unix))]
-    {
-        let _ = registration;
-        Err("Pi requires a Unix-like desktop".into())
+    if let Some(problem) = protocol_problem(
+        response["protocol"].as_u64(),
+        response["oldestProtocol"].as_u64(),
+    ) {
+        return Err(protocol_words(problem).into());
     }
+    Ok(response)
 }
 
 #[command]
@@ -634,44 +495,23 @@ fn delivery(target_id: String, mut message: Value, id: &str) -> Result<DeliveryA
         }
     }
     versioned(&mut message, registration.protocol);
-    #[cfg(not(unix))]
-    return Err("Pi delivery currently requires a Unix-like desktop".into());
-    #[cfg(unix)]
-    {
-        let socket = Path::new(&registration.socket_path);
-        if !private_owned(socket, false) {
-            return Err("Unsafe Pi bridge socket permissions".into());
-        }
-        let mut stream = std::os::unix::net::UnixStream::connect(socket)
-            .map_err(|e| format!("Could not reach Pi: {e}"))?;
-        stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .map_err(|e| e.to_string())?;
-        stream
-            .set_write_timeout(Some(Duration::from_secs(2)))
-            .map_err(|e| e.to_string())?;
-        let line = serde_json::to_string(&message).map_err(|e| e.to_string())?;
-        stream
-            .write_all(line.as_bytes())
-            .and_then(|_| stream.write_all(b"\n"))
-            .map_err(|e| format!("Could not send feedback to Pi: {e}"))?;
-        let mut response = String::new();
-        BufReader::new(stream.take(8193))
-            .read_line(&mut response)
-            .map_err(|e| format!("Pi did not acknowledge feedback: {e}"))?;
-        parse_ack(&response, id)
+    let response = crate::pi_link::exchange(&registration, &message, Duration::from_secs(2))
+        .map_err(failed_words)?;
+    parse_ack(&response, id)
+}
+
+/// What a failed exchange with a session's socket is called. Only the first two mean nothing was sent.
+pub(crate) fn failed_words(failed: crate::pi_link::Failed) -> String {
+    use crate::pi_link::Failed;
+    match failed {
+        Failed::Unsafe => "Unsafe Pi bridge socket permissions".into(),
+        Failed::Unreachable(e) => format!("Could not reach Pi: {e}"),
+        Failed::Unsent(e) => format!("Could not send feedback to Pi: {e}"),
+        Failed::NoAnswer(e) => format!("Pi did not acknowledge feedback: {e}"),
     }
 }
 
-/// An extension that names its protocol is told which one each message is in. The 0.12 extension names none and is
-/// sent exactly what 0.12 sent: it knows a resent request by its bytes, so a new field would make it a stranger.
-fn versioned(message: &mut Value, extension: Option<u64>) {
-    if let (Some(newest), Some(object)) = (extension, message.as_object_mut()) {
-        object.insert("v".into(), Value::from(newest.min(PROTOCOL)));
-    }
-}
-
-fn parse_ack(response: &str, id: &str) -> Result<DeliveryAck, String> {
+pub(crate) fn parse_ack(response: &str, id: &str) -> Result<DeliveryAck, String> {
     if response.len() > 8192 || !response.ends_with('\n') {
         return Err("Pi acknowledgment was incomplete or too large".into());
     }
@@ -789,6 +629,10 @@ pub async fn feedback_status(target_id: String, id: String) -> Result<DeliveryAc
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::{
+        fs,
+        io::{BufRead, BufReader, Write},
+    };
 
     #[test]
     fn batches_are_bounded_and_keep_project_and_note_identities() {

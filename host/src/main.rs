@@ -1,9 +1,10 @@
 //! The Sidelit host: a headless process that serves the documents on its machine to a Sidelit
-//! client, read only in this version. One binary under two names. Run as `sidelit-host serve`, it
+//! client, read only, and passes the client's requests about them to a Pi session of the same
+//! user on this machine. One binary under two names. Run as `sidelit-host serve`, it
 //! serves Markdown under a root; run as `sidelit` (a link to the same file), it is the machine's
 //! command for agents and hands a document to the connected app, as the app's own command does.
 //! The protocol is in docs/host-protocol.md. Nothing here writes a document, and nothing writes
-//! document text, names, or paths to standard error.
+//! document or request text, names, or paths to standard error.
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/cli.rs"]
 mod cli;
@@ -12,6 +13,10 @@ mod cli;
 mod files;
 mod local;
 mod paths;
+mod pi;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/pi_link.rs"]
+mod pi_link;
 mod protocol;
 mod setup;
 mod waiting;
@@ -54,7 +59,8 @@ Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the
 it, or no answer), 2 invalid request.";
 
 const HOST_HELP: &str =
-    "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only.
+    "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only, and passes the
+app's requests about it to a Pi session of yours on this machine. It never writes a document.
 
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host listening
@@ -67,11 +73,13 @@ serve      serves documents. The Sidelit app starts it; you do not need to.
 listening  prints the port and token of the host this machine's sidelit command reaches.
            The Sidelit app asks this when it connects.
 setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
-           ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), keeping a custom one in
-           either. It changes nothing else. Exit 1 when a custom skill was kept.
+           ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), and the Pi extension in
+           Pi's agent folder (PI_CODING_AGENT_DIR, or ~/.pi/agent) when there is one, keeping a
+           custom one of each. It changes nothing else. Exit 1 when a custom one was kept.
 doctor     says whether a host is running, whether an app is connected, how many documents
-           are waiting for one, where the sidelit links point, and whether the skill is
-           installed. Read only. Exit 0 when an app is connected.
+           are waiting for one, where the sidelit links point, whether the skill and the Pi
+           extension are installed, and how many Pi sessions run here. Read only. Exit 0 when
+           an app is connected.
 
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
@@ -310,6 +318,7 @@ fn serve(args: &[String]) -> i32 {
         machine: hostname(),
         hub: Hub::default(),
         waiting: waiting::Store::new(waiting::folder()),
+        pi: pi::Sessions::default(),
     });
     // Without its socket the host still serves the app; only the command cannot reach it.
     let bound = match local::bind() {
