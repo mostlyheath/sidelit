@@ -1,5 +1,19 @@
 # Verification
 
+## Local SVG images drawn (after 0.11.1)
+
+Built on 2026-12-08 on a headless Linux host, arthur, against the browser mock in Chromium only (SID-48). Nobody has seen it in the packaged app on a Mac, or in WKWebView.
+
+Changed: `image_data` reads a `.svg` file under the grants and 16 MiB bound PNG and JPEG have, and returns its bytes unchanged as a `data:image/svg+xml` URL, which the Markdown image view and an image drawn from raw HTML set as an `<img>`'s `src`, in Read and Edit. Rust first refuses a file that is not an SVG document: not UTF-8, not well-formed XML, with a DTD, with an entity other than XML's five, or without one `svg` root in the SVG namespace (`src-tauri/src/svg.rs`). It does not strip or refuse scripts, handlers, links, or external references: in an image neither engine runs, loads, or follows them, and a list of what to refuse would be a sanitizer to keep up. An SVG that gives no width or height draws at its `viewBox` size, capped by the column, rather than at 300 by 150; one with neither draws at 300 by 150. Its own colors stay in every theme. The CSP is unchanged: `img-src 'self' data:` already allowed the URL. `samples/Readme.md` shows a diagram from `samples/assets/flow.svg`.
+
+Tests: `src-tauri/src/svg.rs` and `service.rs` hold the type check, the viewBox size, granted and ungranted folders, a symlink out, remote and `//host` references, a `.svg` that is PNG bytes or HTML, a DTD, a `.svgz`, and a file over 16 MiB. `browser/svg.spec.ts` serves six hostile files through the mock: a `<script>`, an `onload` and `onclick`, `<image href>` and `<use href>` to a remote host, an `<a href>` and a `javascript:` link, a `<foreignObject>` holding HTML with a script, frame, and image, and a remote stylesheet, `@import`, font, and paint server. Each draws as an image in Read and Edit; hovering, clicking, and double-clicking each sets no flag, opens no dialog or window, sends no request off the page, calls no `open_link`, and leaves the URL as it was; only `<img>` elements carry the files, and none of their markup or text is in the page. A plain page shows the same files do run and reach out when parsed as markup. Sizes, a refused file, and a remote SVG, which shows the usual failure text, are checked at 1003 px. The round-trip corpus gains SVG images in Markdown and raw HTML.
+
+A review by Codex found one defect, fixed with a test: checking resolved every element's namespace prefix against each binding in scope, so a 16 MiB file naming the oldest of 120 bindings on every element took 29 seconds in a debug build; only the root's is read now. Its note that the hostile test attached its observers after the first draw was right too; the test draws the page again under them. Not taken up here: a process that can write to a folder above an image can swap it for a symlink between the grant check and the open, since `O_NOFOLLOW` covers only the last component. That is so for every image and asset already, and needs opening relative to a held directory across `files.rs`.
+
+Checked: `pnpm check`, `pnpm test` (826), `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test` (72 and 4), `pnpm test:browser` (153, one skipped as on main), and the README views in all four settings.
+
+Not checked: any of it on a Mac or in WKWebView, where WebKit is documented to treat an SVG in an `<img>` as an isolated image document with scripting and external loads off, as Chromium does; Playwright's WebKit could not run on this host without system packages.
+
 ## The safe part of raw HTML drawn (after 0.11.1)
 
 Built on 2026-12-08 on a headless Linux host, arthur, against the browser mock in Chromium only (SID-47). Nobody has seen it in the packaged app on a Mac, or in WKWebView.
