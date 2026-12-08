@@ -36,6 +36,7 @@ import {
 } from "./appearance";
 import { dirty, comparisonStale, readAs, returnedToBaseline, type Document } from "./documents";
 import { documents } from "./open-documents";
+import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts } from "./held";
@@ -899,13 +900,15 @@ export default function App() {
     if (!doc || modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     try {
-      const file = await api.copy(doc.path, doc.text);
+      checkDraft(doc.path);
+      const now = documents.get(doc.path) ?? doc;
+      const file = await api.copy(now.path, now.text);
       if (!file) return;
       documents.open(file, doc.mode);
       setActive(file.path);
       setCompare(null);
       if (resolveConflict) {
-        if (documents.get(doc.path)?.revision === doc.revision)
+        if (documents.get(doc.path)?.revision === now.revision)
           await documents.refresh(doc.path, true);
         else say("Copy saved.", "The original draft has newer edits and was kept.");
       }
