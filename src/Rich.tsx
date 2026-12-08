@@ -78,10 +78,12 @@ function removedWidget(text: string) {
   return dom;
 }
 type ProseNode = import("@milkdown/kit/prose/model").Node;
-/** Whether `doc` is `before` with only Crepe's automatic empty paragraph added at the end. */
+const emptyEnd = (node: ProseNode) => node.lastChild?.type.name === "paragraph" && !node.lastChild.content.size;
+/** Whether `doc` is `before` with only Crepe's automatic empty paragraph added at the end. An empty paragraph
+ * after one already there is an edit: Markdown leaves out only the last. */
 const trailingParagraph = (before: ProseNode, doc: ProseNode) =>
-  doc.childCount === before.childCount + 1 && doc.lastChild?.type.name === "paragraph" && !doc.lastChild.content.size
-  && doc.cut(0, doc.content.size - doc.lastChild.nodeSize).eq(before);
+  doc.childCount === before.childCount + 1 && emptyEnd(doc) && !emptyEnd(before)
+  && doc.cut(0, doc.content.size - doc.lastChild!.nodeSize).eq(before);
 // Each decoration redraw after a key press asks again of every code block; a node that did not change keeps its answer.
 const columns = new WeakMap<object, number>();
 function columnsOf(node: { textContent: string }) {
@@ -291,7 +293,8 @@ export default function Rich({
                     return;
                   }
                   if (view.state.doc.eq(previous.doc)) return;
-                  // Crepe's automatic paragraph after a final code block or table is not an edit.
+                  // Crepe's automatic paragraph after a final code block or table is not an edit. An empty paragraph
+                  // after one already there is: Markdown leaves out only the last.
                   const { doc } = view.state;
                   if (trailingParagraph(previous.doc, doc)) {
                     if (previous.doc.eq(baselineDoc)) baselineDoc = doc;
