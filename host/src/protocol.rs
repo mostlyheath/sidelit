@@ -1,0 +1,564 @@
+use crate::{
+    files::MAX_BYTES,
+    paths::{Code, Root},
+    watch::Watches,
+};
+use serde_json::{json, Map, Value};
+use std::{
+    collections::{HashMap, VecDeque},
+    io::{self, BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+        Arc, Condvar, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+
+pub const VERSION: u64 = 1;
+// Requests are short: a path and a few flags. Snapshots go only the other way.
+pub const MAX_LINE: usize = 64 * 1024;
+// How long the host waits for the app to answer an openRequest. The command waits a little longer.
+pub const ACK_WAIT: Duration = Duration::from_secs(3);
+// Bytes of answers waiting for a slow reader before the next request waits too. One answer may
+// pass it alone: a 16 MiB document can be several times that once escaped as JSON.
+const OUTBOX_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Default)]
+struct Queue {
+    lines: VecDeque<String>,
+    bytes: usize,
+    closed: bool,
+}
+
+/// Lines waiting to be written to one connection, in order, bounded by bytes.
+#[derive(Clone, Default)]
+pub struct Outbox(Arc<(Mutex<Queue>, Condvar)>);
+
+impl Outbox {
+    /// Queues an answer, first waiting while earlier ones fill the bound. False once the
+    /// connection is gone.
+    pub fn send(&self, text: String) -> bool {
+        self.push(text, true)
+    }
+
+    /// Queues a small message without waiting: events and requests from the host itself.
+    pub fn notify(&self, text: String) -> bool {
+        self.push(text, false)
+    }
+
+    fn push(&self, text: String, wait: bool) -> bool {
+        let (lock, signal) = &*self.0;
+        let mut queue = lock.lock().unwrap();
+        while wait && !queue.closed && queue.bytes > 0 && queue.bytes + text.len() > OUTBOX_BYTES {
+            queue = signal.wait(queue).unwrap();
+        }
+        if queue.closed {
+            return false;
+        }
+        queue.bytes += text.len();
+        queue.lines.push_back(text);
+        signal.notify_all();
+        true
+    }
+
+    /// Ends the connection's output once what is queued has been written.
+    pub fn close(&self) {
+        let (lock, signal) = &*self.0;
+        lock.lock().unwrap().closed = true;
+        signal.notify_all();
+    }
+
+    /// Writes queued lines until the outbox is closed and empty, or a write fails.
+    fn drain(&self, output: &mut impl Write) {
+        let (lock, signal) = &*self.0;
+        loop {
+            let text = {
+                let mut queue = lock.lock().unwrap();
+                loop {
+                    if let Some(text) = queue.lines.pop_front() {
+                        break text;
+                    }
+                    if queue.closed {
+                        return;
+                    }
+                    queue = signal.wait(queue).unwrap();
+                }
+            };
+            let written = output
+                .write_all(text.as_bytes())
+                .and_then(|()| output.flush());
+            let mut queue = lock.lock().unwrap();
+            queue.bytes -= text.len();
+            if written.is_err() {
+                queue.closed = true;
+                queue.lines.clear();
+                queue.bytes = 0;
+            }
+            signal.notify_all();
+            if written.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+pub struct Host {
+    pub root: Arc<Root>,
+    pub token: Option<String>,
+    pub machine: String,
+    pub hub: Hub,
+}
+
+pub fn line(value: Value) -> String {
+    let mut text = value.to_string();
+    text.push('\n');
+    text
+}
+
+pub fn changed(path: &Path) -> String {
+    line(json!({"v": VERSION, "op": "changed", "path": path.to_string_lossy()}))
+}
+
+fn reply(id: &Value, mut fields: Map<String, Value>) -> String {
+    fields.insert("v".into(), json!(VERSION));
+    fields.insert("id".into(), id.clone());
+    line(Value::Object(fields))
+}
+
+fn error(id: &Value, code: &str) -> String {
+    line(json!({"v": VERSION, "id": id, "error": {"code": code}}))
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+pub enum Line {
+    Text(Vec<u8>),
+    End,
+    TooLong,
+}
+
+/// One line without its newline, never holding more than `max` bytes of it.
+pub fn read_line(reader: &mut impl BufRead, max: usize) -> io::Result<Line> {
+    let mut line = Vec::new();
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(if line.is_empty() {
+                Line::End
+            } else {
+                Line::Text(line)
+            });
+        }
+        let (take, done) = match buf.iter().position(|&b| b == b'\n') {
+            Some(i) => (i, true),
+            None => (buf.len(), false),
+        };
+        if line.len() + take > max {
+            return Ok(Line::TooLong);
+        }
+        line.extend_from_slice(&buf[..take]);
+        reader.consume(take + usize::from(done));
+        if done {
+            return Ok(Line::Text(line));
+        }
+    }
+}
+
+/// Compares in time that depends only on the lengths, which are public.
+pub fn same_token(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+struct App {
+    conn: u64,
+    hello: u64,
+    out: Outbox,
+}
+
+#[derive(Default)]
+pub struct Hub {
+    apps: Mutex<Vec<App>>,
+    pending: Mutex<HashMap<String, (u64, Sender<Value>)>>,
+    sequence: AtomicU64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Queued,
+    NotConnected,
+    Refused,
+    NoAnswer,
+}
+
+impl Hub {
+    fn next(&self) -> u64 {
+        self.sequence.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn join(&self, conn: u64, out: Outbox) {
+        let hello = self.next();
+        self.apps.lock().unwrap().push(App { conn, hello, out });
+    }
+
+    fn leave(&self, conn: u64) {
+        self.apps.lock().unwrap().retain(|app| app.conn != conn);
+        // Dropping the senders wakes any request waiting on this app.
+        self.pending
+            .lock()
+            .unwrap()
+            .retain(|_, (owner, _)| *owner != conn);
+    }
+
+    fn answer(&self, conn: u64, id: &Value, message: Value) {
+        let Some(id) = id.as_str() else { return };
+        let mut pending = self.pending.lock().unwrap();
+        if pending.get(id).is_some_and(|(owner, _)| *owner == conn) {
+            let (_, waiter) = pending.remove(id).unwrap();
+            let _ = waiter.send(message);
+        }
+    }
+
+    /// Sends an openRequest to the app whose `hello` came last, and waits briefly for its answer.
+    /// Nothing is kept for later: with no app, or no answer, the request is gone.
+    pub fn open_request(&self, mut request: Map<String, Value>) -> Delivery {
+        let Some((conn, out)) = self
+            .apps
+            .lock()
+            .unwrap()
+            .iter()
+            .max_by_key(|app| app.hello)
+            .map(|app| (app.conn, app.out.clone()))
+        else {
+            return Delivery::NotConnected;
+        };
+        let id = format!("h{}", self.next());
+        let (send, receive): (Sender<Value>, Receiver<Value>) = mpsc::channel();
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(id.clone(), (conn, send));
+        request.insert("v".into(), json!(VERSION));
+        request.insert("id".into(), json!(id));
+        request.insert("op".into(), json!("openRequest"));
+        let delivery = if !out.notify(line(Value::Object(request))) {
+            Delivery::NotConnected
+        } else {
+            match receive.recv_timeout(ACK_WAIT) {
+                Ok(answer) if answer.get("queued") == Some(&json!(true)) => Delivery::Queued,
+                Ok(_) => Delivery::Refused,
+                Err(RecvTimeoutError::Timeout) => Delivery::NoAnswer,
+                Err(RecvTimeoutError::Disconnected) => Delivery::NotConnected,
+            }
+        };
+        self.pending.lock().unwrap().remove(&id);
+        delivery
+    }
+}
+
+/// Serves one app connection until it ends. `authenticated` runs once, after a good `hello`.
+pub fn serve(
+    host: &Host,
+    input: impl Read,
+    mut output: impl Write + Send + 'static,
+    authenticated: impl FnOnce(),
+) {
+    let conn = host.hub.next();
+    let out = Outbox::default();
+    let writer = {
+        let out = out.clone();
+        thread::spawn(move || out.drain(&mut output))
+    };
+    // Leaves the hub even if handling a message panics, so a dead connection never receives requests.
+    struct Leave<'a>(&'a Hub, u64);
+    impl Drop for Leave<'_> {
+        fn drop(&mut self) {
+            self.0.leave(self.1);
+        }
+    }
+    let leaving = Leave(&host.hub, conn);
+    let mut input = BufReader::new(input);
+    let mut session = Session {
+        host,
+        conn,
+        out: out.clone(),
+        watches: Watches::new(Arc::clone(&host.root), out.clone()),
+        authenticated: Some(authenticated),
+    };
+    loop {
+        let text = match read_line(&mut input, MAX_LINE) {
+            Ok(Line::Text(text)) => text,
+            Ok(Line::TooLong) => {
+                out.send(error(&Value::Null, "too_long"));
+                break;
+            }
+            Ok(Line::End) | Err(_) => break,
+        };
+        // Blank lines are skipped, but not before hello, where they could hold a slot open.
+        if session.greeted() && text.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        if !session.handle(&text) {
+            break;
+        }
+    }
+    drop(leaving);
+    drop(session);
+    // Let the last answer, such as a refused token, reach the app before the caller closes the
+    // connection.
+    out.close();
+    let _ = writer.join();
+}
+
+struct Session<'a, F: FnOnce()> {
+    host: &'a Host,
+    conn: u64,
+    out: Outbox,
+    watches: Watches,
+    authenticated: Option<F>,
+}
+
+impl<F: FnOnce()> Session<'_, F> {
+    fn greeted(&self) -> bool {
+        self.authenticated.is_none()
+    }
+
+    fn send(&self, text: String) {
+        self.out.send(text);
+    }
+
+    /// Answers one message; false ends the connection.
+    fn handle(&mut self, text: &[u8]) -> bool {
+        let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(text) else {
+            if !self.greeted() {
+                return false;
+            }
+            self.send(error(&Value::Null, "bad_request"));
+            return true;
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if message.get("v") != Some(&json!(VERSION)) {
+            self.send(error(&id, "unsupported_version"));
+            return self.greeted();
+        }
+        let op = message.get("op").and_then(Value::as_str);
+        if !self.greeted() {
+            return op == Some("hello") && self.hello(&id, &message);
+        }
+        let Some(op) = op else {
+            // A message without `op` answers one of the host's own requests.
+            self.host.hub.answer(self.conn, &id, Value::Object(message));
+            return true;
+        };
+        if id.is_null() {
+            self.send(error(&id, "bad_request"));
+            return true;
+        }
+        let path = message
+            .get("path")
+            .and_then(Value::as_str)
+            .map(PathBuf::from);
+        let result = match op {
+            "ping" => Ok(object(json!({"pong": true}))),
+            "hello" => Err(Code::BadRequest.as_str()),
+            "open" => self.open(path),
+            "read" => self.read(path, message.get("ifHash").and_then(Value::as_str)),
+            "list" => self.list(message.get("dir").and_then(Value::as_str)),
+            "watch" => self.watch(path, message.get("ifHash").and_then(Value::as_str)),
+            "unwatch" => self.unwatch(path),
+            _ => Err("unknown_op"),
+        };
+        self.send(match result {
+            Ok(fields) => reply(&id, fields),
+            Err(code) => error(&id, code),
+        });
+        true
+    }
+
+    fn hello(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
+        if let Some(expected) = &self.host.token {
+            let given = message.get("token").and_then(Value::as_str).unwrap_or("");
+            if !same_token(given.as_bytes(), expected.as_bytes()) {
+                self.send(error(id, Code::Denied.as_str()));
+                return false;
+            }
+        }
+        if let Some(authenticated) = self.authenticated.take() {
+            authenticated();
+        }
+        self.host.hub.join(self.conn, self.out.clone());
+        self.send(reply(
+            id,
+            object(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "protocols": [VERSION],
+                "root": self.host.root.path().to_string_lossy(),
+                "machine": self.host.machine,
+                "maxBytes": MAX_BYTES,
+            })),
+        ));
+        true
+    }
+
+    fn open(&self, path: Option<PathBuf>) -> Result<Map<String, Value>, &'static str> {
+        let path = self
+            .host
+            .root
+            .document(&path.ok_or("bad_request")?)
+            .map_err(Code::as_str)?;
+        let snapshot = self.host.root.snapshot(&path).map_err(Code::as_str)?;
+        Ok(object(
+            json!({"path": path.to_string_lossy(), "snapshot": snapshot}),
+        ))
+    }
+
+    fn read(
+        &self,
+        path: Option<PathBuf>,
+        if_hash: Option<&str>,
+    ) -> Result<Map<String, Value>, &'static str> {
+        let path = self
+            .host
+            .root
+            .opened(&path.ok_or("bad_request")?)
+            .map_err(Code::as_str)?;
+        let snapshot = self.host.root.snapshot(&path).map_err(Code::as_str)?;
+        if if_hash == Some(snapshot.hash.as_str()) {
+            return Ok(object(json!({"unchanged": true})));
+        }
+        Ok(object(json!({"snapshot": snapshot})))
+    }
+
+    fn list(&self, dir: Option<&str>) -> Result<Map<String, Value>, &'static str> {
+        let listing = self
+            .host
+            .root
+            .list(Path::new(dir.ok_or("bad_request")?))
+            .map_err(Code::as_str)?;
+        let entries: Vec<Value> = listing
+            .entries
+            .iter()
+            .map(|e| json!({"name": e.name, "kind": if e.folder { "folder" } else { "document" }}))
+            .collect();
+        Ok(object(json!({
+            "dir": listing.dir.to_string_lossy(),
+            "entries": entries,
+            "truncated": listing.truncated,
+        })))
+    }
+
+    fn watch(
+        &mut self,
+        path: Option<PathBuf>,
+        seen: Option<&str>,
+    ) -> Result<Map<String, Value>, &'static str> {
+        let path = self
+            .host
+            .root
+            .watchable(&path.ok_or("bad_request")?)
+            .map_err(Code::as_str)?;
+        self.watches
+            .watch(path, seen.map(str::to_owned))
+            .map_err(Code::as_str)?;
+        Ok(object(json!({"watching": true})))
+    }
+
+    fn unwatch(&mut self, path: Option<PathBuf>) -> Result<Map<String, Value>, &'static str> {
+        self.watches.unwatch(&path.ok_or("bad_request")?);
+        Ok(object(json!({"watching": false})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_are_bounded() {
+        let mut input = io::Cursor::new(b"short\n\nlast".to_vec());
+        assert!(matches!(read_line(&mut input, 8).unwrap(), Line::Text(t) if t == b"short"));
+        assert!(matches!(read_line(&mut input, 8).unwrap(), Line::Text(t) if t.is_empty()));
+        assert!(matches!(read_line(&mut input, 8).unwrap(), Line::Text(t) if t == b"last"));
+        assert!(matches!(read_line(&mut input, 8).unwrap(), Line::End));
+        let mut long = BufReader::with_capacity(4, io::Cursor::new(b"0123456789\n".to_vec()));
+        assert!(matches!(read_line(&mut long, 8).unwrap(), Line::TooLong));
+        let mut exact = io::Cursor::new(b"01234567\n".to_vec());
+        assert!(matches!(read_line(&mut exact, 8).unwrap(), Line::Text(t) if t.len() == 8));
+    }
+
+    #[test]
+    fn tokens_compare_whole() {
+        assert!(same_token(b"abcd", b"abcd"));
+        assert!(!same_token(b"abcd", b"abce"));
+        assert!(!same_token(b"abcd", b"abc"));
+        assert!(!same_token(b"", b"a"));
+    }
+
+    #[test]
+    fn open_requests_go_to_the_latest_hello_and_never_wait_long() {
+        let hub = Hub::default();
+        assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
+        let first = Outbox::default();
+        let second = Outbox::default();
+        hub.join(1, first.clone());
+        hub.join(2, second.clone());
+        let next = |out: &Outbox| loop {
+            if let Some(text) = out.0 .0.lock().unwrap().lines.pop_front() {
+                return text;
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        let answering = thread::scope(|scope| {
+            let waiting = scope.spawn(|| hub.open_request(Map::new()));
+            let sent: Value = serde_json::from_str(&next(&second)).unwrap();
+            assert_eq!(sent["op"], "openRequest");
+            // An answer from another connection is not this app's answer.
+            hub.answer(1, &sent["id"], json!({"queued": true}));
+            hub.answer(2, &sent["id"], json!({"queued": true}));
+            waiting.join().unwrap()
+        });
+        assert_eq!(answering, Delivery::Queued);
+        hub.leave(2);
+        let start = std::time::Instant::now();
+        assert_eq!(hub.open_request(Map::new()), Delivery::NoAnswer);
+        assert!(start.elapsed() < ACK_WAIT + Duration::from_secs(1));
+        hub.leave(1);
+        assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
+        drop(first);
+    }
+
+    #[test]
+    fn the_outbox_waits_on_bytes_and_ends_when_closed() {
+        let out = Outbox::default();
+        let big = "x".repeat(OUTBOX_BYTES);
+        assert!(out.send(big.clone()));
+        // A second large answer waits for the first to be written.
+        let waiting = {
+            let out = out.clone();
+            thread::spawn(move || out.send("y".repeat(10)))
+        };
+        thread::sleep(Duration::from_millis(100));
+        assert!(!waiting.is_finished());
+        assert!(out.notify("event".into()), "events never wait");
+        let mut written = Vec::new();
+        let draining = {
+            let out = out.clone();
+            thread::spawn(move || {
+                out.drain(&mut written);
+                written
+            })
+        };
+        assert!(waiting.join().unwrap());
+        out.close();
+        let written = draining.join().unwrap();
+        assert_eq!(written.len(), OUTBOX_BYTES + 5 + 10);
+        assert!(!out.send("late".into()));
+    }
+}

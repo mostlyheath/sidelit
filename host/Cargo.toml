@@ -1,0 +1,25 @@
+[package]
+name = "sidelit-host"
+version = "0.11.1"
+edition = "2021"
+publish = false
+description = "The Sidelit host: serves the documents on its machine to a Sidelit app, and is that machine's sidelit command"
+
+# One binary. Started through a link named `sidelit`, it is the command agents run, as on the Mac.
+[[bin]]
+name = "sidelit-host"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
+tempfile = "3"
+notify-debouncer-full = "0.7"
+getrandom = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
