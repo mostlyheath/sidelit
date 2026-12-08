@@ -69,7 +69,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   // The session as the last list found it. An attempt's own copy is what it was when delivery began.
   const live = targets.find(t => t.id === (attempt?.target.id ?? targetId));
   const target = attempt?.target ?? live;
-  const unreachable = loading || !live?.connected;
+  // A session whose extension speaks no protocol this app can use is reached but not sent to.
+  const unreachable = loading || !live?.connected || !!live?.protocolProblem;
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement;
