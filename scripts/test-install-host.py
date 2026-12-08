@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import http.server
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -121,6 +122,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path)
     options = parser.parse_args()
+    case("the script downloads from the repository the updater uses")
+    feed = json.loads((REPO / "src-tauri/tauri.conf.json").read_text())["plugins"]["updater"]["endpoints"][0]
+    releases = feed.removesuffix("/latest/download/latest.json")
+    check(f"base=${{SIDELIT_HOST_BASE_URL:-{releases}}}" in SCRIPT.read_text(), f"default base is {releases}")
+    check(SCRIPT.read_text().rstrip().endswith('\nsidelit_install_host "$@"'), "the last line calls the body")
     if "dash" not in SHELLS or "bash" not in SHELLS:
         sys.exit("dash and bash are both needed")
     with tempfile.TemporaryDirectory() as tmp:
