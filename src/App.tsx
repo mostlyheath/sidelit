@@ -13,7 +13,7 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
 import { changesBar } from "./ChangesBar";
-import { MAX_DRAFT_BYTES, computeChanges, draftChanges, revertChange, sameChange } from "./changes";
+import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
@@ -170,9 +170,15 @@ export default function App() {
   const [reverted, setReverted] = useState<{ path: string; before: string; after: string }>();
   // The text an editor last reported. While the draft is that text the person is typing, so work on the
   // whole document waits for a pause (src/settled.ts).
-  const typed = useRef<{ path: string; text: string }>(undefined);
-  const typeInto = (path: string, text: string) => { typed.current = { path, text }; documents.edit(path, text); };
-  const typingIn = (d?: Document) => !!d && typed.current?.path === d.path && typed.current.text === d.text;
+  // The document as an editor last left it. Every change of text bumps the revision, so text another program
+  // wrote, even text the same as was typed earlier, is not taken for typing.
+  const typed = useRef<{ path: string; revision: number; text: string }>(undefined);
+  const typeInto = (path: string, text: string) => {
+    documents.edit(path, text);
+    const now = documents.get(path);
+    typed.current = now && { path, revision: now.revision, text: now.text };
+  };
+  const typingIn = (d?: Document) => !!d && typed.current?.path === d.path && typed.current.revision === d.revision && typed.current.text === d.text;
   // Narrows the marks to one request; the document's own baseline stays underneath.
   const [requestScope, setRequestScope] = useState<{ path: string; before: Snapshot }>();
   const [find, setFind] = useState({ open: false, query: "", index: 0, nonce: 0, focus: 0 });
@@ -288,8 +294,9 @@ export default function App() {
   // The changes in the draft as it is now, worked out if the ones drawn are behind.
   const changesNow = () => doc ? changes.now(documents.get(doc.path)?.text) : undefined;
   const findable = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
-  const outline = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, doc.format] : undefined, doc?.text ?? "", typingIn(doc),
-    (text) => headings(text, doc!.format)).value ?? NO_HEADINGS;
+  const outlined = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, doc.format] : undefined, doc?.text ?? "", typingIn(doc),
+    (text) => headings(text, doc!.format));
+  const outline = outlined.value ?? NO_HEADINGS;
   const gitMarks = useMemo(() => {
     const marks = new Map<string, GitFile["status"] | "folder">();
     for (const file of gitFiles) {
@@ -409,7 +416,15 @@ export default function App() {
   const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
     setJump({ nonce: ++jumps.current, path, ...target });
   }, []);
-  const pickHeading = (heading: Heading) => { if (doc) pointTo(doc.path, { heading: { index: heading.index, line: heading.line } }); };
+  // The row clicked may be from an outline that typing has since moved. Go to the same heading in the outline as
+  // it is now, found by level, text, and which of those it was; if it is gone, go nowhere.
+  const pickHeading = (heading: Heading) => {
+    const current = doc && outlined.now(documents.get(doc.path)?.text);
+    if (!doc || !current) return;
+    const alike = (h: Heading) => h.level === heading.level && h.text === heading.text;
+    const found = current.filter(alike)[outline.slice(0, outline.indexOf(heading)).filter(alike).length];
+    if (found) pointTo(doc.path, { heading: { index: found.index, line: found.line } });
+  };
   const jumpMissed = useCallback((missed: Jump) => { if (missed.text) say(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, [say]);
   const goToChange = useCallback((index: number) => {
     setChangeNav(old => ({ index, nonce: old.nonce + 1 }));
@@ -426,22 +441,30 @@ export default function App() {
     }
   }, [changeSet]);
   const stepChange = (delta: number) => {
-    const count = changesNow()?.changes.length;
+    const shown = changeSet?.changes ?? [], fresh = changesNow()?.changes ?? [], count = fresh.length;
     if (!count || !doc) return;
-    const next = stepIndex(changeNav.index, delta, count, 1);
+    let from = changeNav.index;
+    // Typing has changed the list: step from where the selected change is now, or from its place if it is gone.
+    if (!sameChanges(shown, fresh)) {
+      const at = findChange(fresh, shown[from], from);
+      from = at >= 0 ? at : Math.min(from, count) - (delta > 0 ? 1 : 0);
+    }
+    const next = stepIndex(from, delta, count, 1);
     if (next === undefined) return;
     // An HTML page has no marks to step through, so changes are shown in its source.
     if (doc.format === "html" && doc.mode === "rendered") documents.setMode(doc.path, "source");
     goToChange(next);
   };
+  // The changes as they are now, if they are the list the bar shows. If typing has changed the list, `changesNow`
+  // has drawn the current one, so the person sees what Revert this or Mark reviewed would act on before it does.
+  const changesAsShown = () => {
+    const shown = changeSet?.changes, fresh = changesNow()?.changes;
+    return shown && fresh && sameChanges(shown, fresh) ? fresh : undefined;
+  };
   const revertCurrent = () => {
-    const shown = changeSet?.changes[changeNav.index], text = doc && documents.get(doc.path)?.text, fresh = changesNow()?.changes;
-    if (!doc || !shown || text === undefined || !fresh) return;
-    // The passage the bar showed, found among the changes as they are now. If typing has changed it, nothing is reverted.
-    const at = sameChange(fresh[changeNav.index], shown) ? changeNav.index : fresh.findIndex((change) => sameChange(change, shown));
-    if (at < 0) return;
-    if (at !== changeNav.index) setChangeNav(old => ({ ...old, index: at }));
-    const after = revertChange(text, fresh[at]);
+    const change = changesAsShown()?.[changeNav.index], text = doc && documents.get(doc.path)?.text;
+    if (!doc || !change || text === undefined) return;
+    const after = revertChange(text, change);
     setReverted({ path: doc.path, before: text, after });
     typed.current = undefined;
     documents.edit(doc.path, after);
@@ -966,7 +989,8 @@ export default function App() {
     onRevert: revertCurrent,
     onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
-    onDone: () => { setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
+    // Only the changes the bar showed can be marked reviewed.
+    onDone: () => { if (!changesAsShown()) return; setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
   }) : undefined;
   // Previous and Next count the changes as they are now, which may be ahead of the ones drawn.
   const changesParts = changesBarParts && { ...changesBarParts, step: { ...changesBarParts.step, onPrev: () => stepChange(-1), onNext: () => stepChange(1) } };

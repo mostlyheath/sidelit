@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The whole app, mounted against a mocked backend. The editors and the composer are stubs that count how
 // often they mount, so a refactor that gives one a new identity (or a new key) shows up as a second mount.
@@ -62,7 +62,9 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, se
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; localStorage.clear(); });
 
-const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await act(async () => { await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise((resolve) => setTimeout(resolve, 0))); });
+};
 async function boot(source: boolean) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   stubs.__mounts = { rich: 0, richGone: 0, source: 0, sourceGone: 0, composer: 0, composerGone: 0 };
@@ -151,16 +153,21 @@ describe.each([
 });
 
 // Change detection and the outline read the whole document, which is too slow for a keystroke in a large one.
-// They wait for typing to pause; an action works them out again if they are behind.
+// They wait for typing to pause; an action works them out again if they are behind. The pause is timed with fake
+// timers, so a slow machine cannot let it pass between a keystroke and the check that nothing ran yet.
 describe('work on the whole document while typing', () => {
   const OPENED = '# Notes\n\nSome words.\n\nStays the same.\n';
   const DISK = '# Notes\n\nOther words.\n\nStays the same.\n';
   let SETTLE_MS = 0;
-  const pause = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 100)); }); await settle(); };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }); });
+  afterEach(() => { vi.useRealTimers(); delete (globalThis as any).__calls.read; });
+  const pause = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(SETTLE_MS + 100); }); await settle(); };
   const type = async (text: string) => { await act(async () => { stubs.__props.rich.onChange(text); }); };
   const status = () => document.querySelector('.changes-summary')?.textContent ?? '';
+  const sidebar = () => document.querySelector('aside.sidebar')?.textContent ?? '';
+  const button = (name: string) => [...document.querySelectorAll('button')].find((el) => el.textContent === name);
   const press = async (name: string) => {
-    const found = [...document.querySelectorAll('button')].find((el) => el.textContent === name);
+    const found = button(name);
     expect(found, name).toBeTruthy();
     await act(async () => found!.click());
     await settle();
@@ -169,23 +176,36 @@ describe('work on the whole document while typing', () => {
     const changes = await import('../src/changes'), outline = await import('../src/headings');
     return { changes: (changes.computeChanges as any).mock.calls.length, outline: (outline.headings as any).mock.calls.length, draft: (changes.draftChanges as any).mock.calls.length };
   };
+  const fromDisk = async (text: string) => {
+    (globalThis as any).__calls.read = { text, hash: `h-${[...text].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7)}` };
+    await act(async () => stubs.__events['disk-changed']({}));
+    await settle();
+    expect(stubs.__props.rich.text).toBe(text);
+  };
   // A clean document that another program changed: its paragraph is marked against what was opened.
   const changed = async () => {
     await boot(false);
     ({ SETTLE_MS } = await import('../src/settled'));
-    (globalThis as any).__calls.read = { text: DISK, hash: 'h2' };
-    await act(async () => stubs.__events['disk-changed']({}));
-    await settle();
-    expect(stubs.__props.rich.text).toBe(DISK);
+    await fromDisk(DISK);
     expect(status()).toContain('1 change since you last reviewed');
   };
-  afterEach(() => { delete (globalThis as any).__calls.read; });
+  // A document whose reviewed version is `base`, changed on disk to `next`.
+  const reviewed = async (base: string, next: string) => {
+    await changed();
+    await fromDisk(base);
+    await press('Mark reviewed');
+    expect(status()).toBe('');
+    await fromDisk(next);
+  };
+  const outlineShown = async () => {
+    if (!document.querySelector('aside.sidebar')) await click('button[aria-label="Toggle sidebar"]');
+    await press('Outline');
+  };
   const paragraphs = (count: number) => DISK + Array.from({ length: count }, (_, i) => `\nNew paragraph ${i}.\n`).join('');
 
   it('does no change detection or outline work in the keystroke, and does it once after a pause', async () => {
     await changed();
-    if (!document.querySelector('aside.sidebar')) await click('button[aria-label="Toggle sidebar"]');
-    await press('Outline');
+    await outlineShown();
     const before = await counted();
     for (let i = 1; i <= 5; i++) {
       await type(paragraphs(i) + '\n## Typed\n');
@@ -193,13 +213,15 @@ describe('work on the whole document while typing', () => {
     }
     // The count and the outline lag while the person types.
     expect(status()).toContain('1 change');
-    expect(document.querySelector('aside.sidebar')!.textContent).not.toContain('Typed');
+    expect(sidebar()).not.toContain('Typed');
+    await act(async () => { await vi.advanceTimersByTimeAsync(SETTLE_MS - 1); });
+    expect(await counted()).toEqual(before);
     await pause();
     const after = await counted();
     expect(after.changes).toBe(before.changes + 1);
     expect(after.outline).toBe(before.outline + 1);
     expect(status()).toContain('2 changes since you last reviewed');
-    expect(document.querySelector('aside.sidebar')!.textContent).toContain('Typed');
+    expect(sidebar()).toContain('Typed');
     expect(stubs.__mounts.rich).toBe(1);
     expect(stubs.__mounts.richGone).toBe(0);
   });
@@ -225,6 +247,31 @@ describe('work on the whole document while typing', () => {
     expect(status()).toBe('');
   });
 
+  it('does not take text another program wrote for typing, even text that was typed before', async () => {
+    await changed();
+    await outlineShown();
+    // Typed away from the saved text and back, so the draft is clean and its text is what was typed.
+    await type(DISK + '\n## Typed\n');
+    await type(DISK);
+    await pause();
+    // Another program writes something else, then the text that was typed. Neither waits for a pause.
+    await fromDisk(DISK + '\n## Theirs\n');
+    expect(sidebar()).toContain('Theirs');
+    await fromDisk(DISK);
+    expect(sidebar()).not.toContain('Theirs');
+  });
+
+  it('does not show an old outline when the outline is shown again', async () => {
+    await changed();
+    await outlineShown();
+    expect(sidebar()).toContain('Notes');
+    await press('Files');
+    await type(DISK.replace('# Notes', '# Renamed'));
+    await pause();
+    await press('Outline');
+    expect(sidebar()).toContain('Renamed');
+  });
+
   it('steps through the changes as they are now, not as last drawn', async () => {
     await changed();
     await type(paragraphs(1));
@@ -236,17 +283,62 @@ describe('work on the whole document while typing', () => {
     expect(stubs.__props.rich.changes.changes).toHaveLength(2);
   });
 
-  it('reverts the passage the bar showed, found in the current text, and only in the draft', async () => {
+  describe('with three changes, the second selected', () => {
+    const BASE = '# Notes\n\nAlpha.\n\n## One\n\nBeta.\n\n## Two\n\nGamma.\n';
+    const NEXT = '# Notes\n\nAlpha two.\n\n## One\n\nBeta two.\n\n## Two\n\nGamma two.\n';
+    const second = async () => {
+      await reviewed(BASE, NEXT);
+      expect(status()).toContain('3 changes');
+      await run('change-next');
+      expect(status()).toContain('2: Beta two.');
+    };
+    it('steps on from the selected change when typing has removed one before it', async () => {
+      await second();
+      await type(NEXT.replace('Alpha two.', 'Alpha.'));
+      await run('change-next');
+      expect(status()).toContain('2 changes');
+      expect(status()).toContain('2: Gamma two.');
+    });
+    it('steps on from its place when typing has removed the selected change', async () => {
+      await second();
+      await type(NEXT.replace('Beta two.', 'Beta.'));
+      await run('change-next');
+      expect(status()).toContain('2: Gamma two.');
+    });
+  });
+
+  it('reverts the passage the bar showed, and only in the draft, when the changes are as shown', async () => {
     await changed();
-    await type(paragraphs(1));
-    expect(status()).toContain('1 change');
+    // Typing that changes no passage the bar lists.
+    await type(DISK.replace('Stays the same.', 'Stays the same.  '));
     await press('Revert this');
-    expect(stubs.__props.rich.text).toBe(OPENED + '\nNew paragraph 0.\n');
+    expect(stubs.__props.rich.text).toBe(OPENED.replace('Stays the same.', 'Stays the same.  '));
     const { api } = await import('../src/api');
     expect((api.save as any).mock.calls).toEqual([]);
   });
 
-  it('reverts nothing when typing has since changed the passage the bar showed', async () => {
+  it('reverts after a pause in typing elsewhere', async () => {
+    await changed();
+    await type(paragraphs(1));
+    await pause();
+    expect(status()).toContain('1: Other words.');
+    await press('Revert this');
+    expect(stubs.__props.rich.text).toBe(OPENED + '\nNew paragraph 0.\n');
+  });
+
+  it('reverts nothing when typing has changed the list the bar showed, and shows the list as it is', async () => {
+    await changed();
+    await type(paragraphs(1));
+    expect(status()).toContain('1 change');
+    await press('Revert this');
+    expect(stubs.__props.rich.text).toBe(paragraphs(1));
+    expect(status()).toContain('2 changes');
+    // Now that the bar shows them, the next press reverts the one it shows.
+    await press('Revert this');
+    expect(stubs.__props.rich.text).toBe(OPENED + '\nNew paragraph 0.\n');
+  });
+
+  it('reverts nothing when typing has changed the passage the bar showed', async () => {
     await changed();
     const retyped = DISK.replace('Other words.', 'Other words, retyped.');
     await type(retyped);
@@ -256,14 +348,54 @@ describe('work on the whole document while typing', () => {
     expect(status()).toContain('1: Other words, retyped.');
   });
 
-  it('marks reviewed while typing, and the marks do not come back after the pause', async () => {
+  it('never reverts a passage like the one shown in another place', async () => {
+    // Two passages changed the same way, the first selected; the person puts the first back by hand.
+    const BASE = '# Notes\n\nOld\n\n## Between\n\nOld\n';
+    await reviewed(BASE, BASE.replaceAll('Old', 'New'));
+    expect(status()).toContain('2 changes');
+    expect(status()).toContain('1: New');
+    const restored = '# Notes\n\nOld\n\n## Between\n\nNew\n';
+    await type(restored);
+    await press('Revert this');
+    // The change left looks the same as the one shown, but it is the second passage: nothing is reverted.
+    expect(stubs.__props.rich.text).toBe(restored);
+    expect(status()).toContain('1 change');
+    await press('Revert this');
+    expect(stubs.__props.rich.text).toBe(BASE);
+  });
+
+  it('marks reviewed only the changes the bar showed', async () => {
     await changed();
     await type(paragraphs(2));
+    expect(status()).toContain('1 change');
+    await press('Mark reviewed');
+    // The list changed while typing: nothing is marked, and the bar shows what there is now.
+    expect(status()).toContain('2 changes');
     await press('Mark reviewed');
     expect(status()).toBe('');
     await pause();
     expect(status()).toBe('');
     expect(stubs.__props.rich.text).toBe(paragraphs(2));
+  });
+
+  it('goes to the heading clicked in the outline as it is now', async () => {
+    await changed();
+    await outlineShown();
+    const row = button('Notes')!;
+    expect(row).toBeTruthy();
+    // A heading typed above it, not yet in the outline drawn.
+    await type('# Added\n\n' + DISK);
+    expect(sidebar()).not.toContain('Added');
+    await act(async () => row.click());
+    await settle();
+    expect(stubs.__props.rich.jump.heading).toEqual({ index: 1, line: 3 });
+    // A heading typed away is gone: a click on its row goes nowhere.
+    const before = stubs.__props.rich.jump;
+    const gone = button('Notes')!;
+    await type(DISK.replace('# Notes', '# Other'));
+    await act(async () => gone.click());
+    await settle();
+    expect(stubs.__props.rich.jump).toBe(before);
   });
 
   it('attaches the unsaved changes as they are when the request leaves', async () => {

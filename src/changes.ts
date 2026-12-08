@@ -210,6 +210,17 @@ export function blocksFit(richCount: number, doc: { childCount: number; lastChil
 export const sameChange = (a: Change | undefined, b: Change | undefined) =>
   !!a && !!b && a.kind === b.kind && a.oldText === b.oldText && a.newText === b.newText;
 
+/** Whether two lists of changes are the same, passage by passage: what the bar shows is still what there is. */
+export const sameChanges = (a: readonly Change[], b: readonly Change[]) =>
+  a.length === b.length && a.every((change, at) => sameChange(change, b[at]));
+
+/** Where a change shown at `index` is in a newer list: the matching passage nearest that index, or -1. */
+export function findChange(changes: readonly Change[], shown: Change | undefined, index: number) {
+  let best = -1;
+  changes.forEach((change, at) => { if (sameChange(change, shown) && (best < 0 || Math.abs(at - index) < Math.abs(best - index))) best = at; });
+  return best;
+}
+
 export const revertChange = (text: string, change: Change) =>
   text.slice(0, change.revert.from) + change.revert.text + text.slice(change.revert.to);
 
