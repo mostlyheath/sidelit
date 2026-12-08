@@ -304,7 +304,11 @@ export function drawHtml(structure: HtmlStructure, view: HtmlView): Decoration[]
   const aligned: Spanned[] = [], closed: Spanned[] = [];
   for (const section of structure.sections) {
     const { opening, disclosure } = section;
-    for (const place of section.hidden) items.push(hide(place.pos, place.pos + place.size, "sidelit-html-hidden"));
+    for (const place of section.hidden) {
+      // The closing tag of a disclosure is marked, so Export as HTML can tell where the disclosure ends (export-page.ts).
+      const end = disclosure && place === section.hidden.at(-1);
+      items.push(end ? Decoration.node(place.pos, place.pos + place.size, { class: "sidelit-html-hidden", "data-sidelit-details-end": "" }) : hide(place.pos, place.pos + place.size, "sidelit-html-hidden"));
+    }
     if (!disclosure) {
       items.push(hide(opening.pos, opening.pos + opening.size, "sidelit-html-hidden"));
       if (section.align) aligned.push({ body: section.body, value: `sidelit-align-${section.align}` });

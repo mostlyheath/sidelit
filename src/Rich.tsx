@@ -4,6 +4,7 @@ import { editorStateOptionsCtx, editorViewCtx, parserCtx, prosePluginsCtx, schem
 import type { Ctx } from "@milkdown/kit/ctx";
 import { $prose } from "@milkdown/kit/utils";
 import { EditorState, Plugin, TextSelection } from "@milkdown/kit/prose/state";
+import type { EditorView } from "@milkdown/kit/prose/view";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { undo, redo } from "@milkdown/kit/prose/history";
@@ -130,6 +131,14 @@ export const replaceText = (markdown: string) => (ctx: Ctx) => {
   const doc = parsed.copy(Fragment.from(blocks));
   view.updateState(EditorState.create(ctx.get(editorStateOptionsCtx)({ schema: ctx.get(schemaCtx), doc, plugins: ctx.get(prosePluginsCtx) })));
 };
+/**
+ * A copy of the page drawn off screen for Export as HTML and Print (src/export-draw.tsx). It is never editable, keeps
+ * no position, registers no check before Save, and tells the exporter when it is drawn and of each read it waits on.
+ */
+export interface DrawnCopy {
+  drawn(view: EditorView): void;
+  reading(read: Promise<unknown>): void;
+}
 export function disposeRich(path: string) {
   positions.delete(path);
   disclosed.delete(path);
@@ -156,6 +165,7 @@ export default function Rich({
   onSearchCount,
   follow,
   onLink,
+  copy,
 }: {
   path: string;
   text: string;
@@ -180,11 +190,16 @@ export default function Rich({
   follow?: boolean;
   // A link clicked in a document on another machine. The app resolves it there; local links go to Rust.
   onLink?: (href: string) => void;
+  copy?: DrawnCopy;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   // A document on another machine is never editable, whatever the mode says.
-  const canEdit = useRef(editable && !inspect && !isRemote(path)); canEdit.current = editable && !inspect && !isRemote(path);
+  const canEdit = useRef(editable && !inspect && !isRemote(path) && !copy); canEdit.current = editable && !inspect && !isRemote(path) && !copy;
+  const copied = useRef(copy);
+  copied.current = copy;
+  // A read the exporter waits for before it takes the page.
+  const awaited = <T,>(read: Promise<T>) => { copied.current?.reading(read); return read; };
   const linkTo = useRef(onLink);
   linkTo.current = onLink;
   const highlight = useRef<(() => void) | undefined>(undefined);
@@ -269,7 +284,7 @@ export default function Rich({
       applied.current = next;
       callback.current(next);
     };
-    const unregister = checkBeforeWrite(path, check);
+    const unregister = copy ? () => {} : checkBeforeWrite(path, check);
     // An image in drawn HTML loads as a Markdown image does: through `image_data` (`remote_image` for a document on
     // another machine), which checks the path and returns a data: URL. The document's own `src` is never given to the
     // element.
@@ -288,7 +303,7 @@ export default function Rich({
       const reload = () => {
         if (read && !image.isConnected) { images.current.delete(reload); return; }
         const token = ++read;
-        void (remote ? api.remoteImage : api.image)(path, source)
+        void awaited((remote ? api.remoteImage : api.image)(path, source))
           .then(({ url, size }) => {
             if (token !== read) return;
             if (!authored) {
@@ -487,7 +502,7 @@ export default function Rich({
                     let read = 0;
                     const reload = () => {
                       const token = ++read;
-                      void api.remoteImage(path, node.attrs.src).then(({ url, size }) => {
+                      void awaited(api.remoteImage(path, node.attrs.src)).then(({ url, size }) => {
                         if (disposed || token !== read) return;
                         const image = document.createElement("img");
                         image.alt = node.attrs.alt ?? "";
@@ -525,8 +540,7 @@ export default function Rich({
                   let read = 0;
                   const reload = () => {
                     const token = ++read;
-                    void api
-                    .image(path, node.attrs.src)
+                    void awaited(api.image(path, node.attrs.src))
                     .then(({ url, size }) => {
                       if (disposed || token !== read) return;
                       given = !!size;
@@ -565,6 +579,7 @@ export default function Rich({
         instance.current = crepe;
         crepe.setReadonly(!canEdit.current);
         setReady(true);
+        if (copy) { crepe.editor.action((ctx) => copy.drawn(ctx.get(editorViewCtx))); return; }
         if (current.current !== applied.current) {
           changing.current = true;
           crepe.editor.action(
@@ -596,6 +611,7 @@ export default function Rich({
       if (instance.current) check();
       blocks?.off();
       stopped = true;
+      if (instance.current && copy) { void crepe.destroy(); instance.current = null; }
       if (instance.current) {
         crepe.editor.action((ctx) =>
           positions.set(path, {
@@ -616,10 +632,10 @@ export default function Rich({
   useEffect(() => {
     if (!ready || renderMath || !text.includes("$")) return;
     let live = true;
-    void (mathRenderer ??= import("./math-render")).then((module) => {
+    void awaited((mathRenderer ??= import("./math-render")).then((module) => {
       renderMath = module.renderMath;
       if (live) redraw();
-    }).catch(errors.current);
+    })).catch(errors.current);
     return () => { live = false; };
   }, [ready, text]);
   useEffect(() => {
