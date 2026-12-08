@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, type FeedbackMessage } from "./inspection";
 import type { FeedbackBatch, ReviewRecord } from "./review";
 import type { LinkTarget } from "./links";
+import { Problem } from "./messages";
+import { isRemote } from "./remote-id";
 export interface Snapshot {
   text: string;
   hash: string;
@@ -124,8 +126,7 @@ export interface NativeDiagnostics {
  * A document or folder on another machine is named `remote://MACHINE/ABSOLUTE/PATH`. No local path
  * equals one, so local commands refuse it, and the remote commands refuse anything else.
  */
-export const REMOTE_PREFIX = "remote://";
-export const isRemote = (path: string) => path.startsWith(REMOTE_PREFIX);
+export { REMOTE_PREFIX, isRemote } from "./remote-id";
 /** A machine Rex lists, and how far Sidelit got in reaching the Sidelit host there. */
 export type RemoteStatus = { machine: string } & (
   | { state: "connecting" }
@@ -145,52 +146,63 @@ export interface RemoteListing {
   entries: Entry[];
   truncated: boolean;
 }
+// Rust refuses a remote identity in every local command; these refuse it before it leaves the window, so no
+// local filesystem, Git, recovery, baseline, or Pi command is ever asked about a document on another machine.
+const HERE = "That is a document on another machine. Sidelit only reads it.";
+function onThisMac<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
+  return paths.some(isRemote) ? Promise.reject(new Problem(HERE)) : run();
+}
+const sessionPaths = (session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path)];
+const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
+
 export const api = {
   checkUpdate: () => invoke<AvailableUpdate | null>("check_update"),
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
   ready: () => invoke<OpenRequest[]>("ready"),
   choose: (folder: boolean) => invoke<void>("choose", { folder }),
-  open: (path: string) => invoke<Opened>("open_document", { path }),
-  read: (path: string) => invoke<Snapshot>("read_document", { path }),
+  open: (path: string) => onThisMac([path], () => invoke<Opened>("open_document", { path })),
+  read: (path: string) => onThisMac([path], () => invoke<Snapshot>("read_document", { path })),
   save: (path: string, expected: string, text: string) =>
-    invoke<SaveResult>("save_document", { path, expected, text }),
+    onThisMac([path], () => invoke<SaveResult>("save_document", { path, expected, text })),
   copy: (path: string | null, text: string, name?: string) =>
-    invoke<Opened | null>("save_copy", { path, text, name: name ?? null }),
-  close: (path: string) => invoke<void>("close_document", { path }),
-  workspace: (path: string) => invoke<void>("set_workspace", { path }),
-  list: (path: string) => invoke<Entry[]>("list_directory", { path }),
-  collapse: (path: string) => invoke<void>("collapse_directory", { path }),
+    onThisMac([path], () => invoke<Opened | null>("save_copy", { path, text, name: name ?? null })),
+  close: (path: string) => onThisMac([path], () => invoke<void>("close_document", { path })),
+  workspace: (path: string) => onThisMac([path], () => invoke<void>("set_workspace", { path })),
+  list: (path: string) => onThisMac([path], () => invoke<Entry[]>("list_directory", { path })),
+  collapse: (path: string) => onThisMac([path], () => invoke<void>("collapse_directory", { path })),
   image: (document: string, reference: string) =>
-    invoke<string>("image_data", { document, reference }),
+    onThisMac([document], () => invoke<string>("image_data", { document, reference })),
   link: (document: string, reference: string) =>
-    invoke<void>("open_link", { document, reference }),
+    onThisMac([document], () => invoke<void>("open_link", { document, reference })),
+  /** Opens an http, https, or mailto address in the browser. For a link in a document on another machine. */
+  webLink: (url: string) => invoke<void>("open_web_link", { url }),
   previewAsset: (document: string, reference: string) =>
-    invoke<PreviewAsset>("preview_asset", { document, reference }),
+    onThisMac([document], () => invoke<PreviewAsset>("preview_asset", { document, reference })),
   publishPreview: (id: string, html: string) => invoke<string>('publish_preview', { id, html }),
   releasePreview: (id: string) => invoke<void>('release_preview', { id }),
-  loadBaseline: (path: string) => invoke<Snapshot | null>("load_baseline", { path }),
-  storeBaseline: (path: string, text: string | null) => invoke<void>("store_baseline", { path, text }),
+  loadBaseline: (path: string) => onThisMac([path], () => invoke<Snapshot | null>("load_baseline", { path })),
+  storeBaseline: (path: string, text: string | null) => onThisMac([path], () => invoke<void>("store_baseline", { path, text })),
   requestChanges: (id: string) => invoke<RequestReport | null>("request_changes", { id }),
-  requestBaseline: (id: string, path: string) => invoke<Snapshot | null>("request_baseline", { id, path }),
-  gitStatus: (path: string) => invoke<GitStatus>("git_status", { path }),
-  gitCommitted: (path: string, revision?: string) => invoke<Snapshot | null>("git_committed", { path, revision: revision ?? null }),
-  gitReferences: (path: string) => invoke<string[]>("git_references", { path }),
-  search: (path: string, query: string) => invoke<SearchResults>("search_documents", { path, query }),
-  searchContents: (path: string, query: string) => invoke<ContentResults>("search_contents", { path, query }),
-  linkTargets: (document: string, references: string[]) => invoke<LinkTarget[]>("link_targets", { document, references }),
+  requestBaseline: (id: string, path: string) => onThisMac([path], () => invoke<Snapshot | null>("request_baseline", { id, path })),
+  gitStatus: (path: string) => onThisMac([path], () => invoke<GitStatus>("git_status", { path })),
+  gitCommitted: (path: string, revision?: string) => onThisMac([path], () => invoke<Snapshot | null>("git_committed", { path, revision: revision ?? null })),
+  gitReferences: (path: string) => onThisMac([path], () => invoke<string[]>("git_references", { path })),
+  search: (path: string, query: string) => onThisMac([path], () => invoke<SearchResults>("search_documents", { path, query })),
+  searchContents: (path: string, query: string) => onThisMac([path], () => invoke<ContentResults>("search_contents", { path, query })),
+  linkTargets: (document: string, references: string[]) => onThisMac([document], () => invoke<LinkTarget[]>("link_targets", { document, references })),
   agentTargets: (projectRoot?: string) =>
-    invoke<AgentTarget[]>("agent_targets", { projectRoot: projectRoot ?? null }),
+    onThisMac([projectRoot], () => invoke<AgentTarget[]>("agent_targets", { projectRoot: projectRoot ?? null })),
   sendFeedback: (targetId: string, message: FeedbackMessage) =>
-    invoke<DeliveryAck>("send_feedback", { targetId, message: { ...message, selection: feedbackSelection(message.selection) } }),
+    onThisMac(messagePaths(message), () => invoke<DeliveryAck>("send_feedback", { targetId, message: { ...message, selection: feedbackSelection(message.selection) } })),
   loadReview: () => invoke<ReviewRecord>('load_review'),
-  storeReview: (record: ReviewRecord) => invoke<void>('store_review', { record }),
-  sendReview: (targetId: string, message: FeedbackBatch) => invoke<DeliveryAck>('send_review', { targetId, message }),
+  storeReview: (record: ReviewRecord) => onThisMac(record.notes.flatMap(messagePaths), () => invoke<void>('store_review', { record })),
+  sendReview: (targetId: string, message: FeedbackBatch) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
   recoveryStored: () => invoke<boolean>("recovery_stored"),
   setRecovery: (enabled: boolean) => invoke<RecoveryStatus>("set_recovery", { enabled }),
-  storeSession: (session: Session) => invoke<void>("save_session", { session }),
+  storeSession: (session: Session) => onThisMac(sessionPaths(session), () => invoke<void>("save_session", { session })),
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),

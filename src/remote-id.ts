@@ -1,0 +1,130 @@
+// Documents on another machine, as the window names them: `remote://MACHINE/ABSOLUTE/PATH`, the machine's Rex
+// label and the path the Sidelit host there returned. Pure, so it can be imported anywhere, including where a test
+// replaces `api`. The stores key a remote document by this string; nothing here treats it as a path on this Mac.
+import type { RemoteStatus } from "./api";
+
+export const REMOTE_PREFIX = "remote://";
+const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const IDENTITY = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})(\/.*)$/;
+
+export const isRemote = (path: string | null | undefined): path is string => !!path && path.startsWith(REMOTE_PREFIX);
+export const labelOk = (label: string) => LABEL.test(label);
+
+/** The machine's label, or nothing for a path on this Mac (or an identity that is not well formed). */
+export function machineOf(id: string | null | undefined): string | undefined {
+  return isRemote(id) ? IDENTITY.exec(id)?.[1] : undefined;
+}
+
+/** The path on the other machine, without the label. */
+export function remotePath(id: string): string {
+  return IDENTITY.exec(id)?.[2] ?? "";
+}
+
+export const remoteId = (machine: string, path: string) => `${REMOTE_PREFIX}${machine}${path}`;
+
+/** Where a remote document lives, in words: "/home/me/notes.md on arthur". */
+export const whereOn = (id: string) => `${remotePath(id)} on ${machineOf(id)}`;
+
+/** Why writing is off for a document on another machine. */
+export const readOnlyOn = (machine: string) => `On ${machine}: read only`;
+/** Why an action that needs this Mac's disk, Git, or Pi is off for a document on another machine. */
+export const notOn = (machine: string) => `Not for a document on ${machine}`;
+
+/** A clean absolute path: no empty, `.`, or `..` part, as Rust's `remote::clean` asks. */
+export function cleanPath(path: string): string | undefined {
+  if (!path.startsWith("/") || path.length > 4096) return undefined;
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") { if (!out.length) return undefined; out.pop(); continue; }
+    if (part.includes("\0")) return undefined;
+    out.push(part);
+  }
+  return "/" + out.join("/");
+}
+
+export const isMarkdownName = (path: string) => /\.(md|markdown)$/i.test(path);
+
+export type RemoteLink =
+  | { kind: "anchor"; anchor: string }
+  | { kind: "document"; id: string; anchor?: string }
+  | { kind: "web"; url: string }
+  | { kind: "refused"; why: string };
+
+/**
+ * What a link in a remote document leads to. A relative or absolute path to Markdown on the same machine is
+ * another remote document; an anchor is a heading on this page; a web or mail address is handed to the browser.
+ * Anything else (a file that is not Markdown, a `file:` URL, another scheme) is refused.
+ */
+export function remoteLink(document: string, href: string): RemoteLink {
+  const machine = machineOf(document);
+  if (!machine) return { kind: "refused", why: "That link is not in a document on another machine." };
+  const reference = href.trim();
+  if (!reference) return { kind: "refused", why: "That link has no address." };
+  if (reference.startsWith("#")) return { kind: "anchor", anchor: decode(reference.slice(1)) };
+  let url: URL;
+  try {
+    // A base on a scheme of its own: a relative reference resolves against the document's path and never to this Mac.
+    url = new URL(reference, `sidelit-remote://${remotePath(document).split("/").map(encodeURIComponent).join("/")}`);
+  } catch {
+    return { kind: "refused", why: "That link could not be read." };
+  }
+  if (url.protocol === "http:" || url.protocol === "https:" || url.protocol === "mailto:") return { kind: "web", url: url.href };
+  if (url.protocol !== "sidelit-remote:" || url.host !== "") return { kind: "refused", why: `Only links to Markdown on ${machine} and web links open from a document there.` };
+  const path = cleanPath(decode(url.pathname));
+  if (!path || !isMarkdownName(path)) return { kind: "refused", why: `Only links to Markdown on ${machine} and web links open from a document there.` };
+  const anchor = url.hash ? decode(url.hash.slice(1)) : undefined;
+  return { kind: "document", id: remoteId(machine, path), anchor };
+}
+
+function decode(text: string) {
+  try { return decodeURIComponent(text); } catch { return text; }
+}
+
+// Machines the person has connected to, by Rex label only, so the app reconnects at start. One bounded key.
+export const REMEMBERED_KEY = "remoteMachines";
+export const MAX_REMEMBERED = 8;
+
+export function readRemembered(raw: string | null): string[] {
+  try {
+    const value: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.filter((v): v is string => typeof v === "string" && labelOk(v)))].slice(0, MAX_REMEMBERED);
+  } catch {
+    return [];
+  }
+}
+
+/** The one line the Sidelit host's install script is run with, as the user guide gives it. Running it also updates. */
+export const INSTALL_COMMAND = "curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh";
+
+export interface StateWords {
+  /** A few words for a list row. */
+  short: string;
+  /** A sentence. */
+  text: string;
+  /** What to do next, when there is something. */
+  next?: string;
+  /** The install line fixes it. */
+  install?: boolean;
+}
+
+/** A machine's state, in words, each with what to do next. */
+export function stateWords(status: RemoteStatus | undefined, machine: string): StateWords {
+  switch (status?.state) {
+    case "connected":
+      return { short: "Connected", text: `Connected to ${machine}.` };
+    case "connecting":
+      return { short: "Connecting…", text: `Connecting to ${machine}…` };
+    case "notInstalled":
+      return { short: "Host not installed", text: `The Sidelit host is not installed on ${machine}.`, next: `Run this on ${machine} as your own user, then try again.`, install: true };
+    case "tooOld":
+      return { short: "Host too old", text: `The Sidelit host on ${machine} is too old for this Sidelit${status.version ? ` (it is ${status.version})` : ""}.`, next: `Run this on ${machine} to update it, then try again.`, install: true };
+    case "tooNew":
+      return { short: "Host newer than Sidelit", text: `The Sidelit host on ${machine} is newer than this Sidelit${status.version ? ` (it is ${status.version})` : ""}.`, next: "Update Sidelit with Sidelit → Check for Updates…, then try again." };
+    case "notConnected":
+      return { short: "Not connected", text: `Not connected to ${machine}.`, next: status.reason && status.reason !== "Not connected." ? status.reason : undefined };
+    default:
+      return { short: "Not connected", text: `Not connected to ${machine}.` };
+  }
+}

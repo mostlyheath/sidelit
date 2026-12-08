@@ -37,7 +37,11 @@ export interface MockConfig {
     root?: string;
     /** Whether the person declines the native dialog `remote_choose` shows. */
     decline?: boolean;
+    /** Where `remote_connect` leaves each machine instead of connected, such as `notInstalled`. */
+    states?: Record<string, RemoteStatus>;
   };
+  /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
+  copyTo?: string;
 }
 
 export interface Call {
@@ -63,9 +67,13 @@ export interface MockState {
   emit(event: string, payload?: unknown): void;
   queue(requests: OpenRequest[]): void;
   /** The machines' fake disks, their states, and what Rust has granted, as remote.rs keeps them. */
-  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[] };
+  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[]; outcome: Record<string, RemoteStatus> };
   /** Changes a file on a machine's fake disk, as an editor there would, and reports it if it is watched. */
   changeRemote(id: string, text: string): void;
+  /** Rust reports a machine's state, as link.rs does when the link drops or comes back. Watches survive a drop. */
+  setRemote(status: RemoteStatus): void;
+  /** The link comes back to a different host under the same label: Rust drops the label's grants, open documents, and watches. */
+  replaceRemote(machine: string): void;
   /** The next calls of `cmd` wait until `release(cmd)`. */
   hold(cmd: string): void;
   release(cmd: string): void;
@@ -85,7 +93,6 @@ declare global {
  */
 export const NOT_MOCKED: Record<string, string> = {
   choose: "Opens a native file dialog.",
-  save_copy: "Opens a native save dialog.",
   install_update: "Replaces the app bundle and restarts.",
   quit: "Exits the app.",
   open_link: "Hands a link to the system browser.",
@@ -121,7 +128,7 @@ export function installMock(cfg: MockConfig) {
   const machines = remoteCfg.machines ?? ["arthur"];
   const remote: MockState["remote"] = {
     disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
-    states: {}, grants: [], open: [], watched: [],
+    states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states },
   };
   const machineOf = (id: string) => {
     const match = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
@@ -211,7 +218,7 @@ export function installMock(cfg: MockConfig) {
     remote_status: () => Object.values(remote.states),
     remote_connect: ({ machine }: { machine: string }) => {
       if (!machines.includes(machine)) throw "Rex does not list that machine.";
-      return setRemote({ machine, state: "connected", version: "0.11.1" });
+      return setRemote(remote.outcome[machine] ?? { machine, state: "connected", version: "0.11.1" });
     },
     remote_disconnect: ({ machine }: { machine: string }) => { if (remote.states[machine]) setRemote({ machine, state: "notConnected", reason: "Disconnected." }); return null; },
     remote_root: ({ machine }: { machine: string }) => { machineOf(`remote://${machine}/`); return `remote://${machine}${remoteRoot}`; },
@@ -247,10 +254,12 @@ export function installMock(cfg: MockConfig) {
       }
       return { path: id, entries: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)), truncated: false };
     },
-    remote_watch: ({ id }: { id: string }) => {
+    remote_watch: ({ id, ifHash }: { id: string; ifHash: string | null }) => {
       machineOf(id);
       if (!remote.open.includes(id)) throw "That document is not open.";
       if (!remote.watched.includes(id)) remote.watched.push(id);
+      // As the host does: a watch armed with a hash that is no longer the file's reports the change at once.
+      if (ifHash && id in remote.disk && hash(remote.disk[id]) !== ifHash) setTimeout(() => state.emit("remote-changed", { id }), 0);
       return null;
     },
     remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
@@ -258,6 +267,16 @@ export function installMock(cfg: MockConfig) {
       remote.open = remote.open.filter((w) => w !== id);
       remote.watched = remote.watched.filter((w) => w !== id);
       return null;
+    },
+    open_web_link: ({ url }: { url: string }) => {
+      if (!/^(https?|mailto):/.test(url)) throw "This link scheme is not allowed";
+      return null;
+    },
+    save_copy: ({ text }: { path: string | null; text: string; name: string | null }) => {
+      if (!cfg.copyTo) return null;
+      disk[cfg.copyTo] = text;
+      state.writes.push({ path: cfg.copyTo, text });
+      return { path: cfg.copyTo, parent: parent(cfg.copyTo), snapshot: snapshot(cfg.copyTo) };
     },
     "plugin:event|listen": ({ event, handler }: { event: string; handler: number }) => { listeners.set(handler, event); return handler; },
     "plugin:event|unlisten": ({ eventId }: { eventId: number }) => { listeners.delete(eventId); return null; },
@@ -267,7 +286,24 @@ export function installMock(cfg: MockConfig) {
     disk, calls: [], writes: [], unhandled: [], settled: false, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
-      if (remote.watched.includes(id)) this.emit("remote-changed", { id });
+      // Only while connected: a change made while the link is down is reported when the watch is armed again.
+      const machine = /^remote:\/\/([^/]+)/.exec(id)?.[1] ?? "";
+      if (remote.watched.includes(id) && remote.states[machine]?.state === "connected") this.emit("remote-changed", { id });
+    },
+    setRemote(status) {
+      const was = remote.states[status.machine]?.state;
+      setRemote(status);
+      // Coming back, link.rs arms every watch again with the hash last read; one that moved on is reported.
+      if (status.state === "connected" && was !== "connected") {
+        for (const id of remote.watched) if (id.startsWith(`remote://${status.machine}/`)) this.emit("remote-changed", { id });
+      }
+    },
+    replaceRemote(machine) {
+      const mine = (id: string) => id.startsWith(`remote://${machine}/`);
+      remote.grants = remote.grants.filter((g) => !mine(g));
+      remote.open = remote.open.filter((o) => !mine(o));
+      remote.watched = remote.watched.filter((w) => !mine(w));
+      setRemote({ machine, state: "connected", version: "0.11.1" });
     },
     emit(event, payload) {
       for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });

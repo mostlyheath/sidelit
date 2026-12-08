@@ -1,10 +1,12 @@
 import type { Session } from "./api";
 import type { Documents } from "./documents";
 import type { CloseApproval } from "./closing";
+import { isRemote } from "./remote-id";
 
+// A document on another machine is never checkpointed or restored: it has no draft, and its text belongs to that machine.
 export function sessionSnapshot(documents: Documents, workspace: string, active: string, approvals: CloseApproval[] = []): Session {
   const discarded = new Set(approvals.filter((a) => a.discard).map((a) => a.path));
-  const saved = documents.docs.filter((d) => !discarded.has(d.path)).map(({ path, text, disk, mode }) => ({ path, text, disk, mode }));
+  const saved = documents.docs.filter((d) => !discarded.has(d.path) && !isRemote(d.path)).map(({ path, text, disk, mode }) => ({ path, text, disk, mode }));
   return { documents: saved, workspace: workspace || null, active: saved.some((d) => d.path === active) ? active : saved.at(-1)?.path ?? null };
 }
 

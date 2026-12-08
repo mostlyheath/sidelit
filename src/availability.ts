@@ -4,6 +4,7 @@ import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
 import { sizeReason } from "./fidelity";
 import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
+import { notOn, readOnlyOn } from "./remote-id";
 
 // What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
 export interface Surface {
@@ -66,6 +67,8 @@ export interface Facts {
   target: boolean;
   // Why Undo and Redo would act on nothing when run (see `historyTarget`). Left out where the native menu asks.
   historyReason?: string;
+  // The machine the document on screen lives on, when it is on another machine. Nothing there can be written.
+  remote?: string;
 }
 
 export const OPEN_FIRST = "Open a document first";
@@ -78,8 +81,28 @@ export function editReason(f: Pick<Facts, "format" | "reason" | "length">): stri
   return f.format !== "markdown" ? "HTML and MDX pages have no rendered editing. Use Source." : f.reason ?? tooLarge(f, "edit");
 }
 
+/** What is off for a document on another machine, and why. Save As stays: it keeps a copy on this Mac. */
+function remoteWhy(id: string, machine: string): string | undefined {
+  switch (id) {
+    case "save":
+    case "mode-edit":
+      return readOnlyOn(machine);
+    case "compare":
+    case "links":
+    case "inspect":
+    case "request":
+      return notOn(machine);
+    default:
+      return undefined;
+  }
+}
+
 export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
+  if (f.doc && !f.serverUrl && f.remote) {
+    const off = remoteWhy(id, f.remote);
+    if (off) return off;
+  }
   switch (id) {
     // A draft stays saveable, and the key that switches Read and Source stays as it was, behind a server preview.
     case "save":
@@ -176,6 +199,7 @@ export interface HistoryFacts {
   comparison?: "conflict" | "review";
   notes: boolean;
   dialog: boolean;
+  remote?: string;
 }
 
 export type HistoryTarget = { kind: "field" } | { kind: "document" } | { kind: "none"; reason: string };
@@ -217,6 +241,7 @@ export function historyTarget(focused: Element | null | undefined, h: HistoryFac
   if (h.comparison === "review") return { kind: "none", reason: "A comparison is read only" };
   if (h.comparison === "conflict") return { kind: "document" };
   if (h.serverUrl) return { kind: "none", reason: SERVER };
+  if (h.remote) return { kind: "none", reason: readOnlyOn(h.remote) };
   if (h.mode === "source" || (h.mode === "rendered" && h.format === "mdx")) return { kind: "document" };
   // Read mode's history callback returns without editing; an HTML page has no editor.
   if (h.mode === "rendered" && h.format === "markdown") return h.editing ? { kind: "document" } : { kind: "none", reason: "Nothing to undo while reading. Use Edit or Source." };
