@@ -46,11 +46,13 @@ sidelit --source 'notes/研究 notes.md'
 sidelit --find 'some text' notes/plan.md
 sidelit --find 'one passage' --note 'Why this matters' --find 'another' notes/plan.md
 sidelit --then --find 'a third' --note 'And here' notes/other.md
+sidelit --find 'fn main' -- src/main.rs
+sidelit config.yaml
 sidelit --help
 sidelit --version
 ```
 
-Relative paths use the caller's working directory. Each call accepts one path. Use `--` before a name that starts with a dash. Invalid paths return a nonzero status and a useful error.
+PATH is a Markdown, HTML, or MDX file, a folder, or any other UTF-8 text file, such as code or configuration, which opens read only in Source. Relative paths use the caller's working directory. Each call accepts one path. Use `--` before a name that starts with a dash. Invalid paths, and files that are not UTF-8 or are over 16 MiB, return a nonzero status and a useful error.
 
 The Rust executable validates the request, launches a detached GUI process when needed, and waits for a handoff receipt (up to 15 seconds). It returns after the running instance has queued the request, not when that window closes. Repeated calls focus the existing tab. Launch Services file-open events also enter the same queue.
 

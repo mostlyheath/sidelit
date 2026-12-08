@@ -90,7 +90,10 @@ sidelit --find 'text to point at' -- '/absolute/path/to/notes.md'
 sidelit --find 'first passage' --note 'Why it matters' --find 'second passage' --note 'What to check' -- '/absolute/path/to/notes.md'
 sidelit --then --find 'in another file' --note 'And here' -- '/absolute/path/to/other.md'
 sidelit -- '/absolute/path/to/project/docs'
+sidelit --find 'fn main' -- '/absolute/path/to/project/src/main.rs'
 ```
+
+Code and configuration files (any UTF-8 text file up to 16 MiB) open read only in Source, highlighted for common languages. You may open one, point at a line in it with `--find`, or link to it from a Markdown report, as `[the server](src/server.rs)` or `[where it binds](src/server.rs#L42)`. The person cannot edit, save, or send requests about such a file from Sidelit; it refreshes when you change it. A file that is not UTF-8 is refused.
 
 Use the full executable path in place of `sidelit` when needed. Relative paths resolve from your shell's current directory. `--` protects names that start with a dash. `--source` works only with files, not folders.
 
@@ -98,7 +101,7 @@ Use the full executable path in place of `sidelit` when needed. Relative paths r
 
 To walk someone through several passages, give each `--find` its own `--note`: up to 20 stops, notes up to 500 characters. They step through with Next and Previous. `--then` adds stops to the current walkthrough from another file without moving them; without it, a new walkthrough replaces the old one. Keep notes short and say why the passage matters. A walkthrough complements your explanation in Pi and does not tell you the person read it.
 
-The explorer shows supported preview documents and folders, not every project source file. An older installed app may still be Markdown-only. When testing a checkout build, use its explicit `src-tauri/target/release/bundle/macos/Sidelit.app` path; do not assume `/Applications/Sidelit.app` is the same build, even if their versions match. Ask the person to save and quit before switching running builds. Do not silently replace their installed app.
+The explorer shows supported preview documents and folders, not every project source file. An older installed app may still be Markdown-only, or refuse code files. When testing a checkout build, use its explicit `src-tauri/target/release/bundle/macos/Sidelit.app` path; do not assume `/Applications/Sidelit.app` is the same build, even if their versions match. Ask the person to save and quit before switching running builds. Do not silently replace their installed app.
 
 The command returns after the app queues the request, not after the person reads, edits, or saves it. It can wait up to 15 seconds for a launch receipt. Check its exit status and report a failure; do not claim the document was reviewed. Repeated calls focus the existing tab in one app instance.
 

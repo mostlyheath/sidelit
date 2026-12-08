@@ -11,6 +11,7 @@ This guide follows what you do, in the order you meet it. Rules, limits, and eve
 - **Quick Open** (Cmd/Ctrl+P) finds a document by file name. **Tools → Search in Files…** (Cmd/Ctrl+Shift+F) finds text inside the workspace.
 - The sidebar has Files, Outline, and Changed. A Requests tab appears after you send a request. Click a file to open it in a tab. Tabs keep their unsaved drafts.
 - **File → New File…** makes an empty Markdown file. **Save As…** saves a copy and keeps the original draft.
+- Any other UTF-8 text file, such as code or configuration, opens read only in **Source**, with highlighting for common languages. Open it with **Open File…**, the `sidelit` command, or a link in a Markdown document (`src/main.rs`, or `src/main.rs#L42` for a line). Read, Edit, Save, Save As, Check Links, and requests are off for it. A change on disk shows at once and is marked. The sidebar and Quick Open list only Markdown, HTML, and MDX.
 
 Cmd/Ctrl+K opens the palette: one text field over the actions in the menus. In a preview, click outside the page first, or use the toolbar field. Type words from a name, press Return to run the highlighted row, and Esc to close. An action that does not apply is dimmed, with the reason under it.
 
