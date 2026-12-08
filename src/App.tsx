@@ -210,6 +210,8 @@ export default function App() {
   const [selection, setSelection] = useState<SelectionContext | null>(null);
   const selectionSnapshot = useRef<FeedbackMessage | null>(null);
   const [previewRefresh, setPreviewRefresh] = useState(0);
+  // A remote document's images are read again when it is, not on every change on this Mac.
+  const [remoteRefresh, setRemoteRefresh] = useState(0);
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetError, setTargetError] = useState<unknown>('');
@@ -439,8 +441,9 @@ export default function App() {
   // was away shows, and one a replaced host no longer serves is shown as unavailable.
   // Reads a remote document again. One its machine no longer serves (gone, or not granted by a replaced host) is shown
   // as unavailable; while the machine is away, its state says so instead.
+  // Its images are read again too; nothing watches them there.
   const catchUp = useCallback((path: string) => documents.refresh(path).then(
-    () => true,
+    () => { setRemoteRefresh((n) => n + 1); return true; },
     (e) => { if (!offline(e)) machines.lose(path); return false; },
   ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
@@ -1431,7 +1434,7 @@ export default function App() {
                   key={doc.path}
                   path={doc.path}
                   text={doc.text}
-                  refresh={refresh + previewRefresh}
+                  refresh={(isRemote(doc.path) ? remoteRefresh : refresh) + previewRefresh}
                   onChange={(text) => typeInto(doc.path, text)}
                   onError={report}
                   history={history}
