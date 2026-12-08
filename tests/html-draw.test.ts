@@ -6,8 +6,8 @@ import { Crepe } from '@milkdown/crepe';
 import { parserCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Node } from '@milkdown/kit/prose/model';
 import type { Decoration } from '@milkdown/kit/prose/view';
-import { closedAround, disclosureAt, drawHtml, htmlStructure, type HtmlView } from '../src/html-draw';
-import { MAX_HTML_PER_DOCUMENT } from '../src/html-allow';
+import { bodyOf, closedAround, disclosureAt, drawHtml, htmlStructure, type HtmlView } from '../src/html-draw';
+import { MAX_HTML_PER_DOCUMENT, MAX_HTML_SOURCE } from '../src/html-allow';
 import { keepGithubSyntax } from '../src/github-draw';
 
 type Drawn = Decoration & { type: { attrs?: Record<string, string>; toDOM?: () => HTMLElement }; spec: { key?: string } };
@@ -65,7 +65,7 @@ describe('raw HTML on the page', () => {
     const markdown = '<details>\n<summary>More <kbd>K</kbd></summary>\n\nBody **text**.\n\n- a\n\n</details>\n\n<details open>\n<summary>Open</summary>\n\nShown.\n\n</details>\n\nAfter.\n';
     const doc = docOf(markdown);
     const { sections } = htmlStructure(doc);
-    expect(sections.map((section) => [section.kind, section.disclosure?.key, section.disclosure?.initial, section.body.map((place) => doc.nodeAt(place.pos)?.textContent)])).toEqual([
+    expect(sections.map((section) => [section.kind, section.disclosure?.key, section.disclosure?.initial, bodyOf(section).map((place) => doc.nodeAt(place.pos)?.textContent)])).toEqual([
       ['details', 'More K\n0', false, ['Body text.', 'a']],
       ['details', 'Open\n0', true, ['Shown.']],
     ]);
@@ -91,7 +91,7 @@ describe('raw HTML on the page', () => {
     const doc = docOf('<details>\n\n<summary>Outer</summary>\n\n<details>\n<summary>Inner</summary>\n\nDeep.\n\n</details>\n\n</details>\n\n* Item:\n\n  <details>\n  <summary>Steps</summary>\n\n  1. One\n\n  </details>\n');
     const { sections } = htmlStructure(doc);
     expect(sections.map((section) => section.disclosure?.key)).toEqual(['Inner\n0', 'Outer\n0', 'Steps\n0']);
-    const deep = sections[0].body[0].pos;
+    const deep = bodyOf(sections[0])[0].pos;
     expect(closedAround(htmlStructure(doc), deep, view.isOpen)).toEqual(['Inner\n0', 'Outer\n0']);
     expect(closedAround(htmlStructure(doc), 0, view.isOpen)).toEqual([]);
     // Two disclosures with one summary are told apart by their order.
@@ -123,6 +123,31 @@ describe('raw HTML on the page', () => {
     const structure = htmlStructure(docOf(many));
     expect(structure.pairs).toHaveLength(MAX_HTML_PER_DOCUMENT);
     expect(structure.pairs.at(-1)!.close).toBeLessThan(structure.pairs.at(-1)!.close + 1);
+  });
+
+  it('marks each block that nested disclosures hide once, however deep they nest', () => {
+    const depth = 300, paragraphs = 1000;
+    const markdown = '<details><summary>S</summary>\n\n'.repeat(depth) + 'p\n\n'.repeat(paragraphs) + '</details>\n\n'.repeat(depth);
+    const structure = htmlStructure(docOf(markdown));
+    expect(structure.sections).toHaveLength(depth);
+    const closed = (drawHtml(structure, view) as Drawn[]).filter((item) => item.type.attrs?.class === 'sidelit-details-closed');
+    // The outermost holds every block but its own two tags; each is marked by the innermost disclosure around it.
+    expect(closed).toHaveLength(2 * (depth - 1) + paragraphs);
+    expect(new Set(closed.map((item) => item.from)).size).toBe(closed.length);
+    // Centered blocks inside a left-aligned one take the inner alignment, once.
+    const aligned = (drawHtml(htmlStructure(docOf('<div align="left">\n\na\n\n<div align="center">\n\nb\n\n</div>\n\nc\n\n</div>\n')), view) as Drawn[])
+      .filter((item) => item.type.attrs?.class?.startsWith('sidelit-align-')).map((item) => item.type.attrs!.class);
+    expect(aligned).toEqual(['sidelit-align-left', 'sidelit-align-left', 'sidelit-align-center', 'sidelit-align-left', 'sidelit-align-left']);
+  });
+
+  it('reads a long opening tag in time linear in its length, and leaves one past the limit as text', () => {
+    for (const source of ['<details>' + ' '.repeat(MAX_HTML_SOURCE - 20) + 'x', '<details open' + '\t'.repeat(MAX_HTML_SOURCE - 20) + 'x', '<div' + ' '.repeat(MAX_HTML_SOURCE - 20) + '=']) {
+      const doc = docOf(source + '\n\nBody.\n\n</details>\n');
+      const started = performance.now();
+      expect(htmlStructure(doc).sections).toEqual([]);
+      expect(performance.now() - started, source.slice(0, 13)).toBeLessThan(100);
+    }
+    expect(htmlStructure(docOf('<details>' + ' '.repeat(MAX_HTML_SOURCE) + '\n<summary>S</summary>\n\nBody.\n\n</details>\n')).sections).toEqual([]);
   });
 
   it('draws without changing the document or what it writes, once for each document', () => {
