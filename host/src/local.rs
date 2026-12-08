@@ -171,7 +171,19 @@ fn request(host: &Host, stream: &UnixStream) -> Value {
     let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(&text) else {
         return failed("bad_request");
     };
-    if message.get("v") != Some(&json!(VERSION)) || message.get("op") != Some(&json!("open")) {
+    if message.get("v") != Some(&json!(VERSION)) {
+        return failed("bad_request");
+    }
+    if message.get("op") == Some(&json!("listening")) {
+        // Only this user reaches the socket, and this user can already read the host's memory.
+        return match (&host.token, host.port) {
+            (Some(token), Some(port)) => json!({
+                "v": VERSION, "port": port, "token": token, "version": env!("CARGO_PKG_VERSION"),
+            }),
+            _ => failed("not_listening"),
+        };
+    }
+    if message.get("op") != Some(&json!("open")) {
         return failed("bad_request");
     }
     let Some(path) = message.get("path").and_then(Value::as_str) else {

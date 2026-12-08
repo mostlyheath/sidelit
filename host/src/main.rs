@@ -53,9 +53,11 @@ const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only.
 
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
+       sidelit-host listening
        sidelit-host --help
        sidelit-host --version
 
+listening prints the port and token of the host this machine's sidelit command reaches.
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
 
@@ -93,6 +95,7 @@ fn main() {
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
+        Some("listening") if args.len() == 1 => listening(),
         _ => usage("use sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
@@ -253,12 +256,6 @@ fn serve(args: &[String]) -> i32 {
         }
         Transport::Stdio => None,
     };
-    let host = Arc::new(Host {
-        root: Arc::new(root),
-        token,
-        machine: hostname(),
-        hub: Hub::default(),
-    });
     // Listen before taking the socket over, so a host that cannot start leaves the last one be.
     let listener = match transport {
         Transport::Listen(address) => match TcpListener::bind(address) {
@@ -270,6 +267,17 @@ fn serve(args: &[String]) -> i32 {
         },
         Transport::Stdio => None,
     };
+    let port = listener
+        .as_ref()
+        .and_then(|l| l.local_addr().ok())
+        .map(|a| a.port());
+    let host = Arc::new(Host {
+        root: Arc::new(root),
+        token,
+        port,
+        machine: hostname(),
+        hub: Hub::default(),
+    });
     // Without its socket the host still serves the app; only the command cannot reach it.
     let bound = match local::bind() {
         Ok(bound) => {
@@ -311,8 +319,36 @@ impl Drop for Slot {
     }
 }
 
+/// Prints the port and token of the host that holds this machine's socket, the one the command
+/// reaches, so a client can find it without reading the host's own output.
+fn listening() -> i32 {
+    let answer = match local::send(&json!({"v": protocol::VERSION, "op": "listening"})) {
+        local::Outcome::Answer(answer) => answer,
+        local::Outcome::NotPrivate => {
+            eprintln!("sidelit-host: the Sidelit host's socket folder is not private to you");
+            return NOT_OPENED;
+        }
+        local::Outcome::NoHost | local::Outcome::NoAnswer => {
+            eprintln!("sidelit-host: no Sidelit host is listening on this machine");
+            return NOT_OPENED;
+        }
+    };
+    let port = answer.get("port").and_then(Value::as_u64);
+    let token = answer.get("token").and_then(Value::as_str);
+    let (Some(port), Some(token)) = (port, token) else {
+        eprintln!("sidelit-host: no Sidelit host is listening on this machine");
+        return NOT_OPENED;
+    };
+    let version = answer.get("version").cloned().unwrap_or(Value::Null);
+    println!(
+        "{}",
+        json!({"v": protocol::VERSION, "port": port, "token": token, "version": version})
+    );
+    0
+}
+
 fn listen(host: &Arc<Host>, listener: TcpListener) -> i32 {
-    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+    let port = host.port.unwrap_or(0);
     // The only line ever written to standard output in this mode.
     let mut out = io::stdout().lock();
     let started = json!({"v": protocol::VERSION, "port": port, "token": host.token});

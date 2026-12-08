@@ -777,3 +777,67 @@ fn a_host_that_cannot_listen_leaves_the_running_one_be() {
     app.send(&json!({"v": 1, "id": request["id"], "queued": true}));
     assert_eq!(command.wait_with_output().unwrap().status.code(), Some(0));
 }
+
+fn listening(place: &Place) -> Output {
+    Command::new(BIN)
+        .arg("listening")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn listening_names_the_host_the_command_reaches() {
+    let place = place();
+    let none = listening(&place);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(none.stdout.is_empty());
+
+    let first = start_and(&place);
+    let out = listening(&place);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.lines().count(), 1);
+    let line: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        line,
+        json!({"v": 1, "port": first.port, "token": first.token, "version": env!("CARGO_PKG_VERSION")})
+    );
+
+    // A newer host takes the socket, so it is the one named.
+    let second = start_and(&place);
+    let line: Value = serde_json::from_slice(&listening(&place).stdout).unwrap();
+    assert_eq!(line["port"], second.port);
+    assert_eq!(line["token"], json!(second.token));
+
+    // Under the command's name it is a file name, not a subcommand.
+    let out = run(&place, &["listening"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    drop(first);
+}
+
+#[test]
+fn a_host_on_standard_input_is_not_listening() {
+    let place = place();
+    let mut child = Command::new(BIN)
+        .args(["serve", "--root"])
+        .arg(&place.root)
+        .arg("--stdio")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let socket = place.runtime.join("sidelit/host.sock");
+    let start = Instant::now();
+    while !socket.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let out = listening(&place);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    drop(child.stdin.take());
+    let _ = child.wait();
+}

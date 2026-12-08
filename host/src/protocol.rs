@@ -108,6 +108,8 @@ impl Outbox {
 pub struct Host {
     pub root: Arc<Root>,
     pub token: Option<String>,
+    /// The loopback port, with `--listen`.
+    pub port: Option<u16>,
     pub machine: String,
     pub hub: Hub,
 }

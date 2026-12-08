@@ -23,8 +23,24 @@ sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
   {"v":1,"port":40213,"token":"<64 hex characters>"}
   ```
 
-  The token is 32 bytes from the operating system's random generator, made at start and never written anywhere else. The client reads the line and reaches the port through a Rex port forward.
+  The token is 32 bytes from the operating system's random generator, made at start and never written anywhere else. The client reaches the port through a Rex port forward.
 - `--stdio` speaks the protocol on standard input and output, for a connection the client opens itself, such as over SSH. It needs no token, since only the process that started the host can write to it. The host exits when its input ends.
+
+### Finding the running host
+
+```sh
+sidelit-host listening
+```
+
+Prints one line, the port and token of the host that holds this machine's socket (see [The command on the machine](#the-command-on-the-machine)), and exits 0:
+
+```json
+{"v":1,"port":40213,"token":"<64 hex characters>","version":"0.13.0"}
+```
+
+With no host listening, or only one on `--stdio`, it prints nothing to standard output and exits 1. It asks the running host over the private socket, with the op `listening`, which the host answers only with `--listen`. The socket's owner is the newest host, the one the machine's `sidelit` command reaches, so a client that connects to this port also receives the command's `openRequest`s.
+
+This is how the app learns the token. It runs `sidelit-host listening` in a new Rex pane, reads that pane, which holds only this line and whatever the login shell printed, and closes it. It does not read the host's own pane, so nothing depends on that pane's scrollback, and a host started by hand or by another client is found the same way. Anyone who can reach the socket is this machine's user, who can already read the host's memory.
 
 The host writes nothing about documents to standard error: no text, names, or paths. It keeps no log.
 
@@ -148,7 +164,7 @@ The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared,
 {"v":1,"op":"open","path":"/home/me/reports/today.md","source":false,"stops":[],"append":false}
 ```
 
-The host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
+The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
 
 Exit codes are the app's: 0 when a client has queued the request (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. With no host running or no client connected:
 
