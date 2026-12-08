@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01S2CJRGixyWqUHGW6d9TMfq",
+  "agent_id": "a5c2dd6178bf92ab7",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-99 macOS arrival notification",
+  "token_usage": {
+    "input_tokens": 207,
+    "cache_creation_tokens": 228972,
+    "cache_read_tokens": 16525813,
+    "output_tokens": 68335,
+    "api_call_count": 104
+  },
+  "started_at": "2026-12-08T22:34:00.697035622Z",
+  "completed_at": "2026-12-08T23:06:46.899414212Z"
+}
