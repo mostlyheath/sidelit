@@ -101,13 +101,14 @@ test.describe("code blocks while editing", () => {
   const TEXT = "# Code\n\nA paragraph to type into.\n\n```js\nshort\n```\n\n* An item\n\n  ```\n  a longer line in a list\n  ```\n";
   test.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: TEXT } } });
 
-  test("keep their width and editing marks, also in a list, as the text around them changes", async ({ page }) => {
+  test("keep the page's width and their editing marks, also in a list, as the text around them changes", async ({ page }) => {
     const marks = () => editor(page).locator(".milkdown-code-block").evaluateAll((blocks) =>
-      blocks.map((block) => [block.getAttribute("style"), block.getAttribute("data-sidelit-editable")]));
-    expect(await marks()).toEqual([["--code-columns: 6;", "false"], ["--code-columns: 24;", "false"]]);
+      blocks.map((block) => [block.getAttribute("data-sidelit-editable"), Math.round(block.getBoundingClientRect().width)]));
+    const [[, page_]] = await marks();
+    expect(await marks()).toEqual([["false", page_], ["false", expect.any(Number)]]);
     await modeButton(page, "Edit").click();
-    await expect.poll(marks).toEqual([["--code-columns: 6;", "true"], ["--code-columns: 24;", "true"]]);
+    await expect.poll(marks).toEqual([["true", page_], ["true", expect.any(Number)]]);
     await typeAtEnd(page, editor(page).getByText("A paragraph to type into."), " More");
-    expect(await marks()).toEqual([["--code-columns: 6;", "true"], ["--code-columns: 24;", "true"]]);
+    expect(await marks()).toEqual([["true", page_], ["true", expect.any(Number)]]);
   });
 });

@@ -99,15 +99,15 @@ describe('selection and destinations', () => {
 });
 
 describe('reading width without @property', () => {
-  it('derives the measure from the text size in the page and the MDX preview, never from ch or a registered property', async () => {
+  it('derives the page cap from the text size in the page and the MDX preview, never from ch or a registered property', async () => {
     const { mdxStyle } = await import('../src/preview-html');
     const css = readFileSync('src/style.css', 'utf8');
     expect(css).not.toMatch(/@property\s+--/);
-    expect(css).toMatch(/--measure:\s*calc\(var\(--document-font-size\)\s*\*\s*45\.6\)/);
-    expect(css).not.toMatch(/--measure:\s*76ch/);
+    expect(css).toMatch(/--page:\s*calc\(var\(--document-font-size\)\s*\*\s*54\)/);
+    expect(css).not.toMatch(/--page:\s*\d+ch/);
     expect(mdxStyle).not.toMatch(/@property\s*--/);
-    expect(mdxStyle).toContain('--measure:calc(var(--doc-size)*45.6)');
-    expect(mdxStyle).not.toMatch(/--measure:\s*76ch/);
+    expect(mdxStyle).toContain('--page:calc(var(--doc-size)*54)');
+    expect(mdxStyle).not.toMatch(/--page:\s*\d+ch/);
     // The cap reaches prose inside a wrapper such as a section, and leaves a list item's own paragraph alone.
     expect(mdxStyle).toContain('#sidelit-root :is(p,');
     expect(mdxStyle).toContain(':not(:is(li,blockquote,table,pre');

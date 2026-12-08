@@ -1046,32 +1046,23 @@ button.tree-row.selected {
 .milkdown .ProseMirror p {
   margin: 12px 0;
 }
-/* Prose is held to about 76 characters a line and centered in the pane. Full Width (View menu) sets
-   data-reading-width="full" on the page and removes the cap; nothing in the editor or the document changes. The measure is a length worked out from the text
-   size setting (76 characters of the reading font is 45.6 times the size), not 76ch: an unregistered ch would
-   resolve against each block's own font size, so a heading would be wider than a paragraph and start farther
-   left, and the oldest supported WebKit has no @property to register it. */
-.milkdown .ProseMirror { --measure: calc(var(--document-font-size) * 45.6); }
-:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr, dl) {
-  max-width: var(--measure);
+/* One page. Everything at the top of the document (prose, tables, code, diagrams, images) shares one centred
+   column that grows with the pane, between its gutters, up to about 90 characters: 54 times the text size.
+   A table or code block is exactly that wide and scrolls inside it. Full Width (View menu) sets
+   data-reading-width="full" on the page and removes the cap; nothing in the editor or the document changes.
+   The cap is a length worked out from the text size setting, not ch: an unregistered ch would resolve
+   against each block's own font size, so a heading would be wider than a paragraph and start farther left,
+   and the oldest supported WebKit has no @property to register it. */
+.milkdown .ProseMirror { --page: calc(var(--document-font-size) * 54); }
+:root:not([data-reading-width="full"]) .milkdown .ProseMirror > :not(.ProseMirror-gapcursor, .ProseMirror-separator, .ProseMirror-trailingBreak) {
+  max-width: var(--page);
   margin-inline: auto;
   /* A quote's padding and rule count inside the cap, so its edge lines up with the paragraphs. */
   box-sizing: border-box;
 }
-/* A table or a code block sits on the same axis as the prose. It is at least as wide as the prose, grows
-   equally on both sides when its content is wider, and stops at the page's gutters. */
+/* A table or code block fills the page; a table too wide for it scrolls inside it, and so does a long code line. */
 :root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-code-block) {
-  width: fit-content;
-  min-width: min(var(--measure), 100%);
-  max-width: 100%;
-  margin-inline: auto;
-  box-sizing: border-box;
-}
-/* A code block's width comes from its longest line (Rich.tsx sets --code-columns), not from the lines
-   CodeMirror has drawn, which change while scrolling. A character of the code font is half its size wide;
-   72px is the block's padding, the line's padding, and the gutter beside its digits. */
-:root:not([data-reading-width="full"]) .milkdown .ProseMirror > .milkdown-code-block {
-  width: calc(var(--code-columns, 0) * var(--document-font-size) * 0.5 + 72px);
+  width: 100%;
 }
 .milkdown .ProseMirror .list-item > .children > .content-dom > p {
   margin: 0.25em 0;
