@@ -53,6 +53,8 @@ export const COMMANDS: Command[] = [
   c("save-as", "Save As…", "File", [cmd("s", { shift: true })]),
   c("close", "Close Tab", "File", [cmd("w")]),
   c("session", "Session & Recovery…", "File"),
+  c("export-html", "Export as HTML…", "File"),
+  c("print", "Print…", "File", [cmd("p", { shift: true })]),
 
   c("undo", "Undo", "Edit", [cmd("z")], { composing: true }),
   c("redo", "Redo", "Edit", [cmd("z", { shift: true })], { composing: true }),

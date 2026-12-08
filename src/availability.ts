@@ -73,6 +73,9 @@ export interface Facts {
 }
 
 export const OPEN_FIRST = "Open a document first";
+/** Export as HTML and Print take the page as Read draws it, so only a Markdown page Read can draw. */
+export const ONLY_MARKDOWN = "Only a Markdown page exports or prints. HTML and MDX pages are their own.";
+export const TOO_LARGE_TO_PRINT = "Read draws up to 512 KiB, so this page cannot be exported or printed.";
 const SERVER = "Close the server preview first";
 
 const tooLarge = (f: Pick<Facts, "format" | "length">, action: "read" | "edit") =>
@@ -96,6 +99,8 @@ function textWhy(id: string): string | undefined {
     case "links":
     case "inspect":
     case "request":
+    case "export-html":
+    case "print":
       return NOT_TEXT;
     default:
       return undefined;
@@ -146,6 +151,11 @@ export function why(id: string, f: Facts): string | undefined {
       return document;
     case "mode-read":
       return document ?? f.reason ?? tooLarge(f, "read");
+    case "export-html":
+    case "print":
+      if (document) return document;
+      if (f.format !== "markdown") return ONLY_MARKDOWN;
+      return f.reason ?? (tooLarge(f, "read") && TOO_LARGE_TO_PRINT);
     case "mode-edit":
       return document ?? (f.editing && f.mode === "rendered" ? undefined : editReason(f));
     case "find":

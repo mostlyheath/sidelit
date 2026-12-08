@@ -53,6 +53,8 @@ export interface MockConfig {
   };
   /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
   copyTo?: string;
+  /** The person cancels the native Save dialog of `export_html`. Left out: the page is written, and kept in `exports`. */
+  cancelExport?: boolean;
   /** What set-up finds, as setup.rs and integrations.rs would. Defaults: nothing installed, no ~/.claude, version 0.0.0. */
   setup?: {
     commandLine?: Partial<CommandLine>;
@@ -91,6 +93,8 @@ export interface MockState {
   writes: { path: string; text: string }[];
   /** Commands the app invoked that have no handler here. */
   unhandled: string[];
+  /** Pages `export_html` wrote, with the file name the window suggested. */
+  exports: { name: string; html: string }[];
   /** Whether `feedback_status` reports Pi's turn as ended. */
   settled: boolean;
   /** Pages handed to `publish_preview`, by id. The fixture serves them at `PREVIEW_ORIGIN`. */
@@ -444,12 +448,20 @@ export function installMock(cfg: MockConfig) {
       state.writes.push({ path: cfg.copyTo, text });
       return { path: cfg.copyTo, parent: parent(cfg.copyTo), snapshot: snapshot(cfg.copyTo) };
     },
+    // As service.rs: the native Save dialog chooses the place; nothing is granted or opened.
+    export_html: ({ html, name }: { html: string; name: string }) => {
+      if (cfg.cancelExport) return false;
+      state.exports.push({ name, html });
+      return true;
+    },
+    // The system's print dialog is outside the page; the call is recorded.
+    print_page: () => null,
     "plugin:event|listen": ({ event, handler }: { event: string; handler: number }) => { listeners.set(handler, event); return handler; },
     "plugin:event|unlisten": ({ eventId }: { eventId: number }) => { listeners.delete(eventId); return null; },
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], settled: false, previews: {}, handlers, hash, remote,
+    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
       // Only while connected: a change made while the link is down is reported when the watch is armed again.
