@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M99Q2TNQHZE7PMZHMSY91KX2",
+  "strategy": "manual-commit",
+  "branch": "heath/sid-88-over-256k",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "AGENTS.md",
+    "browser/large.spec.ts",
+    "src/App.tsx",
+    "src/availability.ts",
+    "src/documents.ts",
+    "src/fidelity.ts",
+    "src/headings.ts",
+    "tests/app-mount.test.tsx",
+    "tests/documents.test.ts",
+    "tests/headings.test.ts",
+    "tests/menu-table.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 1081,
+    "cache_read_tokens": 327522,
+    "output_tokens": 628,
+    "api_call_count": 2,
+    "subagent_tokens": {
+      "input_tokens": 74,
+      "cache_creation_tokens": 40444,
+      "cache_read_tokens": 9902643,
+      "output_tokens": 17371,
+      "api_call_count": 36
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 497,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 505,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
