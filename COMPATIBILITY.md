@@ -25,7 +25,7 @@ The command's `--json` shapes and exit codes below are held by tests: `integrati
    - Not yet: copies installed before the feed moved to `mostlyheath/sidelit` need one release that carries them across (roadmap 0.12).
 7. **What it runs on.** The macOS versions and processors named are ones each release is tested on.
    - True now: Apple silicon Macs, macOS 15 or later (`minimumSystemVersion` 15.0).
-   - Not yet: no release is opened on a Mac before it ships, by decision; the release workflow checks that the signed build starts and stays running. The Sidelit host is built for Linux on x86_64 and is kept portable to macOS.
+   - Not yet: no release is opened on a Mac before it ships, by decision; the release workflow checks that the signed build starts and stays running. The Sidelit host is built for Linux on x86_64 and arm64 and is kept portable to macOS.
 
 ## The command
 
