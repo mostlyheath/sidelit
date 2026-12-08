@@ -11,7 +11,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate } from "./api";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type RemoteStatus } from "./api";
+import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, whereOn } from "./remote-id";
+import { Machines, notGranted } from "./remote";
+import RemoteDialog from "./RemoteDialog";
+import type { RemoteFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
@@ -119,6 +123,10 @@ export default function App() {
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
   const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
+  const [remoteDialog, setRemoteDialog] = useState(false);
+  // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
+  const machines = useMemo(() => new Machines(localStorage), []);
+  const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
   const [initialized, setInitialized] = useState(false);
   const initializedRef = useRef(false);
   const drainRef = useRef(() => {});
@@ -144,8 +152,10 @@ export default function App() {
   const documentMarks = useMemo(() => {
     const map = new Map<string, DocumentKind>();
     for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
+    // A document its machine no longer serves is shown as unavailable, not as a page that still follows it.
+    for (const id of remote.lost) if (map.has(id) || docs.some(d => d.path === id)) map.set(id, "unavailable");
     return map;
-  }, [docs]);
+  }, [docs, remote.lost]);
   const settledRequests = requestHistory.filter(item => item.ack?.status === 'settled').map(item => item.context.id).join(',');
   // Pi's finish counts as read once the composer is open on that request.
   useEffect(() => { if (feedbackOpen && feedbackAttempt) requests.markSeen(feedbackAttempt.context.id); }, [feedbackOpen, feedbackAttempt, requests]);
@@ -277,7 +287,9 @@ export default function App() {
   const activeRef = useRef(active);
   activeRef.current = active;
   const doc = docs.find((d) => d.path === active);
-  const column = (feedback && feedbackOpen) || (reviewOpen && !locked)
+  // The machine the document on screen lives on, when it is on another machine. It is read only there.
+  const docMachine = serverUrl ? undefined : machineOf(doc?.path);
+  const column =(feedback && feedbackOpen) || (reviewOpen && !locked)
     ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
   const reason = doc?.reason;
   const mode = doc?.mode;
@@ -319,7 +331,9 @@ export default function App() {
   const feedbackDraft = draft.value;
   // The unsaved changes as they are when a request leaves, not as last shown.
   const draftNow = () => feedbackDoc ? draft.now(documents.get(feedbackDoc.path)?.text) : undefined;
-  const projectRoot = (!doc || !workspace || doc.path.startsWith(workspace + '/') ? workspace : '') || doc?.path.split("/").slice(0, -1).join("/") || undefined;
+  // A document on another machine has no project on this Mac.
+  const projectRoot = doc && isRemote(doc.path) ? undefined
+    : (!doc || !workspace || doc.path.startsWith(workspace + '/') ? workspace : '') || doc?.path.split("/").slice(0, -1).join("/") || undefined;
   const captureFeedback = (selection: SelectionContext, intent: FeedbackIntent): FeedbackMessage => {
     const document = serverUrl
       ? { url: selection.pageUrl ?? serverUrl, format: "url" as const }
@@ -342,7 +356,9 @@ export default function App() {
     setSelection(selected);
   };
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
-    const next = selected === selection && selectionSnapshot.current
+    // Requests to Pi are about documents on this Mac; a document on another machine is only read.
+    if (docMachine) return;
+    const next =selected === selection && selectionSnapshot.current
       ? { ...selectionSnapshot.current, intent } : captureFeedback(selected, intent);
     const opened = selectRequest(feedback, next, !!feedbackAttempt);
     if (opened.feedback !== feedback) { setFeedback(opened.feedback); setFeedbackAnchor(selected.rect); setReviewEditingId(undefined); }
@@ -354,6 +370,7 @@ export default function App() {
     setSelection(null);
   };
   const resumeFeedback = () => {
+    if (!feedback && docMachine) return;
     if (!feedback) { openFeedback(selection ?? { type: 'document', text: '' }); return; }
     setFeedbackOpen(true); setReviewOpen(false); setReviewAttachmentId(undefined); setInspect(false); setSelection(null);
   };
@@ -417,7 +434,35 @@ export default function App() {
     setWorkspace(path);
     setSidebarState(sidebarOpened);
   };
+  // What Rust says of a machine. When it comes back, each open document from it is read again: a change made while it
+  // was away shows, and one a replaced host no longer serves is shown as unavailable.
+  const applyStatus = useCallback((status: RemoteStatus) => {
+    const before = machines.status(status);
+    if (status.state !== "connected" || before?.state === "connected") return;
+    for (const d of documents.docs) {
+      if (machineOf(d.path) !== status.machine || machines.snapshot().lost.includes(d.path)) continue;
+      void documents.refresh(d.path).catch((e) => { if (notGranted(e)) machines.lose(d.path); });
+    }
+  }, [machines]);
   const open = useCallback(async (path: string, source = false) => {
+    if (isRemote(path)) {
+      // From the Sidelit host on that machine, never the local disk. It becomes a tab like any other, read only,
+      // with no workspace, and is watched there so the page follows it.
+      if (!isMarkdownName(path)) throw new Problem("Only Markdown documents open from another machine.");
+      const file = await api.remoteOpen(path);
+      const known = documents.get(file.path);
+      documents.open(file, source ? "source" : "rendered");
+      if (source) documents.setMode(file.path, "source");
+      machines.found(file.path);
+      // A request can arrive from a host before this window has heard its state.
+      if (!machines.snapshot().states[machineOf(file.path)!]) void api.remoteStatus().then((all) => all.forEach(applyStatus)).catch(() => {});
+      setActive(file.path);
+      setServerUrl('');
+      setCompare(null);
+      // Armed with the version on screen, so a tab that was open already hears at once if the text moved on.
+      await api.remoteWatch(file.path, (known ?? documents.get(file.path))?.disk.hash).catch(report);
+      return;
+    }
     const file = await api.open(path);
     documents.open(file, source ? "source" : "rendered");
     if (source) documents.setMode(file.path, "source");
@@ -425,7 +470,7 @@ export default function App() {
     setServerUrl('');
     setCompare(null);
     if (!workspaceRef.current) await root(file.parent);
-  }, []);
+  }, [machines, report, applyStatus]);
   const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
     setJump({ nonce: ++jumps.current, path, ...target });
   }, []);
@@ -439,6 +484,31 @@ export default function App() {
     if (found) pointTo(doc.path, { heading: { index: found.index, line: found.line } });
   };
   const jumpMissed = useCallback((missed: Jump) => { if (missed.text) say(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, [say]);
+  const pointToAnchor = (path: string, anchor: string) => {
+    const opened = documents.get(path);
+    const heading = opened && headingForAnchor(headings(opened.text, opened.format), anchor);
+    if (heading) pointTo(path, { heading: { index: heading.index, line: heading.line } });
+    else say(`There is no heading for #${anchor} in ${name(path)}.`);
+  };
+  // A document on another machine that Rust has not granted yet: its native dialog names the machine and the path
+  // and asks once. Declining opens nothing.
+  const openChosen = async (id: string) => {
+    try { await open(id); return true; }
+    catch (e) { if (!notGranted(e)) throw e; }
+    const granted = await api.remoteChoose(id, false);
+    if (!granted) return false;
+    await open(granted);
+    return true;
+  };
+  // A link in a document on another machine: Markdown on the same machine opens as a document there, an anchor goes
+  // to its heading, a web or mail address goes to the browser, and anything else is refused with a reason.
+  const followRemoteLink = (from: string, href: string) => {
+    const link = remoteLink(from, href);
+    if (link.kind === "anchor") pointToAnchor(from, link.anchor);
+    else if (link.kind === "web") void api.webLink(link.url).catch(report);
+    else if (link.kind === "refused") say(link.why);
+    else void openChosen(link.id).then((opened) => { if (opened && link.anchor) pointToAnchor(link.id, link.anchor); }).catch(report);
+  };
   const goToChange = useCallback((index: number) => {
     setChangeNav(old => ({ index, nonce: old.nonce + 1 }));
   }, []);
@@ -577,7 +647,7 @@ export default function App() {
     for (const saved of session.documents) documents.restore(saved);
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
-    await Promise.all(documents.docs.map((d) => documents.refresh(d.path)));
+    await Promise.all(documents.docs.filter((d) => !isRemote(d.path)).map((d) => documents.refresh(d.path)));
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
@@ -591,6 +661,7 @@ export default function App() {
           for (const request of await api.ready()) {
             if (stopped) return;
             try {
+              if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
               else {
                 if (isWalk(request)) {
@@ -622,9 +693,15 @@ export default function App() {
       off.push(
         await listen("disk-changed", () => {
           setRefresh((n) => n + 1);
-          for (const d of documents.docs) void documents.refresh(d.path);
+          for (const d of documents.docs) if (!isRemote(d.path)) void documents.refresh(d.path);
         }),
       );
+      off.push(await listen<RemoteStatus>("remote-state", (event) => applyStatus(event.payload)));
+      // A watched document changed on its machine. The page reads it again and marks what changed.
+      off.push(await listen<{ id: string }>("remote-changed", (event) => {
+        const id = event.payload?.id;
+        if (id && isRemote(id) && documents.get(id)) void documents.refresh(id).catch((e) => { if (notGranted(e)) machines.lose(id); });
+      }));
       off.push(
         await listen<string>("service-error", (event) => report(event.payload, "finish that")),
       );
@@ -636,7 +713,24 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, goToStop]);
+  }, [open, report, pointTo, goToStop, applyStatus, machines]);
+  // Machines the person connected to before are reached again in the background, so an agent's request finds the
+  // app there. Nothing waits on it, and someone who never connected to one has nothing here.
+  useEffect(() => {
+    for (const machine of machines.snapshot().remembered) {
+      void api.remoteConnect(machine).then(applyStatus)
+        .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
+    }
+  }, [machines, applyStatus]);
+  const forgetMachine = (machine: string) => {
+    machines.forget(machine);
+    void api.remoteDisconnect(machine).catch(report);
+  };
+  const reconnect = (machine: string) => {
+    applyStatus({ machine, state: "connecting" });
+    void api.remoteConnect(machine).then(applyStatus)
+      .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
+  };
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const update = (event: MediaQueryListEvent) => setSystemDark(event.matches);
@@ -679,6 +773,8 @@ export default function App() {
   const save = async (d = doc) => {
     if (!d) return false;
     try {
+      // Documents.save refuses it too; a key or a late menu event must not get that far.
+      if (isRemote(d.path)) throw new Problem(`On ${machineOf(d.path)}: read only.`, "Use Save As to keep a copy on this Mac.");
       const reviewed = comparison?.kind === "conflict" && comparison.path === d.path ? comparison.disk : undefined;
       const saved = await documents.save(d.path, reviewed);
       if (saved && reviewed) setCompare(null);
@@ -721,7 +817,9 @@ export default function App() {
       requestAnimationFrame(() => { if (!documents.get(d.path)) disposeRich(d.path); });
       setActive((current) => current === d.path ? documents.docs.at(-1)?.path ?? "" : current);
       setCompare(null);
-      await api.close(d.path);
+      // Closing a document on another machine releases its watch there.
+      if (isRemote(d.path)) { machines.found(d.path); await api.remoteClose(d.path); }
+      else await api.close(d.path);
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current));
     } catch (e) { report(e); }
     finally { modalBusy.current = false; setLocked(false); }
@@ -773,9 +871,9 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog,
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine,
   });
   const actionRef = useRef((action: string) => {});
   actionRef.current = (action) => {
@@ -810,6 +908,7 @@ export default function App() {
     if (action === "save") void save();
     if (action === "open" || action === "folder")
       void api.choose(action === "folder").catch(report);
+    if (action === "remote") setRemoteDialog(true);
     if (action === "compare") setTool("compare");
     if (action === "links") setTool("links");
     if (action === "shortcuts") setTool("shortcuts");
@@ -819,7 +918,7 @@ export default function App() {
     if (action === "request") resumeFeedback();
     // The toolbar button also puts the panels away; the key and the menu only toggle, so a request being typed stays.
     if (action === "inspect") setInspect(value => !value);
-    if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path); }
+    if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path).catch(report); }
     if (action === "sidebar") toggleSidebar();
     if (action === "mode-read") showRead();
     if (action === "mode-edit") showEdit();
@@ -900,6 +999,17 @@ export default function App() {
     if (!doc || modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     try {
+      if (isRemote(doc.path)) {
+        // A copy on this Mac, through the same native Save dialog, with only the file name suggested. The tab on the
+        // other machine stays as it is; the copy is a new local document that does not follow it.
+        const file = await api.copy(null, doc.text, name(doc.path));
+        if (!file) return;
+        documents.open(file, doc.mode);
+        setActive(file.path);
+        setCompare(null);
+        say("Saved a copy on this Mac.", `It does not follow changes on ${machineOf(doc.path)}.`);
+        return;
+      }
       checkDraft(doc.path);
       const now = documents.get(doc.path) ?? doc;
       const file = await api.copy(now.path, now.text);
@@ -931,7 +1041,7 @@ export default function App() {
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
   const showEdit = () => {
-    if (!doc || (!editing && sizeOff(doc, "edit"))) return;
+    if (!doc || isRemote(doc.path) || (!editing && sizeOff(doc, "edit"))) return;
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);
@@ -966,6 +1076,7 @@ export default function App() {
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
+    remote: docMachine,
   };
   useKeyHandler({
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
@@ -1002,7 +1113,8 @@ export default function App() {
     unmapped: changesUnmapped && !changes.behind && doc!.format === "markdown" && mode === "rendered",
     canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
-    onRevert: revertCurrent,
+    // Nothing on another machine can be changed, so there is nothing to revert; Mark reviewed still works.
+    onRevert: docMachine ? undefined : revertCurrent,
     onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     // Only the changes the bar showed can be marked reviewed.
@@ -1027,6 +1139,7 @@ export default function App() {
   const bar = toolbarItems({
     doc: !!doc, serverUrl: !!serverUrl, request: !!feedback, format: doc?.format, inspecting: inspect,
     notes: reviewState.record.notes.length, notesError: !!reviewState.error, notesOpen: reviewOpen, saveLabel: saveButton?.label,
+    remote: !!docMachine,
   }, shown);
   useEffect(() => {
     if (bar.save || !savedFromButton.current) return;
@@ -1035,8 +1148,16 @@ export default function App() {
   }, [bar.save]);
   const status = statusBar({
     doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice,
-    notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"),
+    notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
   }, shown);
+  const docStatus = docMachine ? remote.states[docMachine] : undefined;
+  const remoteFooter: RemoteFooter | undefined = doc && docMachine ? {
+    machine: docMachine, path: remotePath(doc.path),
+    connected: docStatus?.state === "connected", connecting: docStatus?.state === "connecting",
+    words: stateWords(docStatus, docMachine), lost: remote.lost.includes(doc.path),
+    onReconnect: () => reconnect(docMachine),
+    onReopen: () => void openChosen(doc.path).catch(report),
+  } : undefined;
   // The bars that arrive and go sit below the document, so nothing above them moves.
   const conflictShown = !!(doc && doc.pending && !serverUrl && documentKind(doc));
   const stack = barStack({ conflict: conflictShown, document: !!(barKind && barParts), footer: status.visible });
@@ -1050,7 +1171,7 @@ export default function App() {
     : null;
   const footerBar = status.visible ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
-      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined}
+      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter}
       onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (
@@ -1136,7 +1257,7 @@ export default function App() {
                   key={d.path}
                 >
                   <button
-                    title={d.path}
+                    title={isRemote(d.path) ? whereOn(d.path) : d.path}
                     aria-current={d.path === active ? "page" : undefined}
                     // The tab strip is one Tab stop; the close button is reached with Delete or Backspace here.
                     onKeyDown={(e) => {
@@ -1150,6 +1271,8 @@ export default function App() {
                   >
                     <Icon type="file" />
                     <span>{name(d.path)}</span>
+                    {/* Where it lives, in words: the tab of a document on another machine names the machine. */}
+                    {isRemote(d.path) && <span className="tab-machine">on {machineOf(d.path)}</span>}
                     {documentMarks.has(d.path) && <Mark kind={documentMarks.get(d.path)!} />}
                   </button>
                   <button
@@ -1225,6 +1348,7 @@ export default function App() {
                     text={doc.text}
                     theme={resolved}
                     fontSize={size}
+                    readOnly={!!docMachine}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
                     onTextSelection={captureSelection}
@@ -1233,6 +1357,7 @@ export default function App() {
                     jump={jump?.path === doc.path ? jump : undefined}
                     onJumpMissed={jumpMissed}
                     follow={!!walk}
+                    onLink={(href) => followRemoteLink(doc.path, href)}
                   />
                 </Suspense>
               ) : doc.format === "mdx" ? (
@@ -1285,7 +1410,7 @@ export default function App() {
                   inspect={inspect}
                   onTextSelection={captureSelection}
                   onElementInspect={openFeedback}
-                  editable={editing}
+                  editable={editing && !docMachine}
                   attachment={attachment}
                   reveal={reveal}
                   changes={changeSet}
@@ -1296,6 +1421,7 @@ export default function App() {
                   search={find.open ? find : undefined}
                   onSearchCount={setFindCount}
                   follow={findShown || !!walk}
+                  onLink={(href) => followRemoteLink(doc.path, href)}
                 />
               ) : (
                 <Preview
@@ -1401,13 +1527,18 @@ export default function App() {
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} /></Contained>, panelSlot)}
+      {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
+        <RemoteDialog remote={remote} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
+          onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
+          close={() => setRemoteDialog(false)} />
+      </Contained>}
       <Dialogs
         installingUpdate={installingUpdate}
         serverDialog={serverDialog}
         serverUrl={serverUrl}
         onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
         onServerClose={() => setServerDialog(false)}
-        selectionActions={selection && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
+        selectionActions={selection && !docMachine && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
         paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown) : undefined}
         onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
         onPaletteClose={() => setPalette(false)}
@@ -1417,7 +1548,7 @@ export default function App() {
         onQuickFind={async (path, text) => { await open(path); pointTo(path, { text }); }}
         onQuickClose={() => setQuick(false)}
         tool={tool}
-        doc={doc}
+        doc={docMachine ? undefined : doc}
         onToolClose={() => setTool(undefined)}
         onCompare={async (revision) => {
           if (!doc) return;

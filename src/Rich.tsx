@@ -21,6 +21,7 @@ import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MA
 import { findInDocument } from "./find";
 import { codeColumns } from "./block-width";
 import { editAddsUnsafeLink } from "./links";
+import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
@@ -145,6 +146,7 @@ export default function Rich({
   search,
   onSearchCount,
   follow,
+  onLink,
 }: {
   path: string;
   text: string;
@@ -167,10 +169,15 @@ export default function Rich({
   onSearchCount?: (count: number) => void;
   // Find or a walkthrough is up: when the pane's height changes, a match or stop that was in view stays in view.
   follow?: boolean;
+  // A link clicked in a document on another machine. The app resolves it there; local links go to Rust.
+  onLink?: (href: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const canEdit = useRef(editable && !inspect); canEdit.current = editable && !inspect;
+  // A document on another machine is never editable, whatever the mode says.
+  const canEdit = useRef(editable && !inspect && !isRemote(path)); canEdit.current = editable && !inspect && !isRemote(path);
+  const linkTo = useRef(onLink);
+  linkTo.current = onLink;
   const highlight = useRef<(() => void) | undefined>(undefined);
   // The passage a walkthrough last pointed at.
   const pointed = useRef<Element | null>(null);
@@ -399,6 +406,13 @@ export default function Rich({
               },
               nodeViews: {
                 image(node) {
+                  // An image beside a document on another machine is not read from there: a quiet line says where it is.
+                  if (isRemote(path)) {
+                    const note = document.createElement("span");
+                    note.className = "remote-image";
+                    note.textContent = `Image on ${machineOf(path)}${node.attrs.alt ? `: ${node.attrs.alt}` : ""}`;
+                    return { dom: note };
+                  }
                   const image = document.createElement("img");
                   image.alt = node.attrs.alt ?? "";
                   image.title = node.attrs.title ?? "";
@@ -610,6 +624,7 @@ export default function Rich({
         if (!link) return;
         event.preventDefault();
         event.stopPropagation();
+        if (isRemote(path)) { linkTo.current?.(link.getAttribute("href") ?? ""); return; }
         void api
           .link(path, link.getAttribute("href") ?? "")
           .catch(errors.current);
