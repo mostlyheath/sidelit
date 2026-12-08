@@ -64,6 +64,8 @@ export interface StatusFacts {
   // A short note about the last change to the text, such as "Updated from disk".
   notice: string;
   update: boolean;
+  // Documents handed over from another machine are waiting: said here even with no document open, as an update is.
+  waiting?: boolean;
   notes: number;
   crlf: boolean;
   // The document is on another machine: the footer always says which, and whether Sidelit is connected to it.
@@ -90,7 +92,7 @@ export function statusBar(f: StatusFacts, shown: Shown): StatusBar {
   // A finished save is the Save button leaving, not a notice.
   const notice = file && !!f.notice && f.notice !== "Saved";
   const crlf = file && f.crlf;
-  const visible = on || f.update || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
+  const visible = on || f.update || !!f.waiting || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
   const state = f.serverUrl ? (on ? "server" : "none") : !f.doc ? "none" : mark ? "mark" : notice ? "notice" : on ? "saved" : "none";
-  return { visible: visible && (f.doc || f.serverUrl || f.update), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
+  return { visible: visible && (f.doc || f.serverUrl || f.update || !!f.waiting), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
 }

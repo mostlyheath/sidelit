@@ -63,6 +63,11 @@ describe('the status bar is absent on a normal day', () => {
     expect(statusBar(st({ notice: 'Updated from disk' }), none)).toMatchObject({ visible: true, state: 'notice' });
     expect(statusBar(st({ doc: false, update: true }), none)).toMatchObject({ visible: true, state: 'none' });
   });
+  it('appears for documents waiting on another machine, with or without a document open', () => {
+    expect(statusBar(st({ waiting: true }), none).visible).toBe(true);
+    expect(statusBar(st({ doc: false, waiting: true }), none)).toEqual({ visible: true, path: false, state: 'none', encoding: false });
+    expect(statusBar(st({ doc: false, waiting: false }), none).visible).toBe(false);
+  });
   it('shows a CRLF file with its line endings and no path', () => {
     expect(statusBar(st({ crlf: true }), none)).toEqual({ visible: true, path: false, state: 'none', encoding: true });
   });

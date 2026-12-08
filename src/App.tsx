@@ -11,11 +11,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type RemoteStatus } from "./api";
-import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, whereOn } from "./remote-id";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus } from "./api";
+import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
-import type { RemoteFooter } from "./StatusFooter";
+import type { RemoteFooter, WaitingFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
@@ -123,7 +123,8 @@ export default function App() {
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
   const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
-  const [remoteDialog, setRemoteDialog] = useState(false);
+  // Open on Another Machine, at the machine list or, from the notice of documents waiting, at one machine.
+  const [remoteDialog, setRemoteDialog] = useState<false | { at?: string }>(false);
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
   const machines = useMemo(() => new Machines(localStorage), []);
   const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
@@ -444,7 +445,14 @@ export default function App() {
   ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
     const before = machines.status(status);
-    if (status.state !== "connected" || before?.state === "connected") return;
+    // Away, its documents waiting cannot be taken; they are listed again when it connects.
+    if (status.state !== "connected") { if (machines.snapshot().waiting[status.machine]) machines.waitingList(status.machine, []); return; }
+    if (before?.state === "connected") return;
+    // Rust has the machine's list before it says it is connected. Nothing on it opens until the person chooses it.
+    void api.remoteWaiting().then((all) => {
+      if (machines.snapshot().states[status.machine]?.state !== "connected") return;
+      machines.waitingList(status.machine, all.find((list) => list.machine === status.machine)?.entries ?? []);
+    }).catch(() => {});
     for (const d of documents.docs) {
       if (machineOf(d.path) !== status.machine || machines.snapshot().lost.includes(d.path)) continue;
       // Armed again too: a watch asked for while the link was dropping never reached Rust, so it has none to re-arm.
@@ -706,6 +714,10 @@ export default function App() {
         }),
       );
       off.push(await listen<RemoteStatus>("remote-state", (event) => applyStatus(event.payload)));
+      off.push(await listen<MachineWaiting>("remote-waiting", (event) => {
+        const list = event.payload;
+        if (list && typeof list.machine === "string" && Array.isArray(list.entries)) machines.waitingList(list.machine, list.entries);
+      }));
       // A watched document changed on its machine. The page reads it again and marks what changed.
       off.push(await listen<{ id: string }>("remote-changed", (event) => {
         const id = event.payload?.id;
@@ -917,7 +929,7 @@ export default function App() {
     if (action === "save") void save();
     if (action === "open" || action === "folder")
       void api.choose(action === "folder").catch(report);
-    if (action === "remote") setRemoteDialog(true);
+    if (action === "remote") setRemoteDialog({});
     if (action === "compare") setTool("compare");
     if (action === "links") setTool("links");
     if (action === "shortcuts") setTool("shortcuts");
@@ -1156,10 +1168,17 @@ export default function App() {
     if (document.activeElement === document.body) document.querySelector<HTMLElement>(".tab.active > button")?.focus();
   }, [bar.save]);
   const status = statusBar({
-    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice,
+    doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice,
     notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
   }, shown);
   const docStatus = docMachine ? remote.states[docMachine] : undefined;
+  const waitingNotice = remote.notice;
+  const waitingFooter: WaitingFooter | undefined = waitingNotice ? {
+    words: waitingWords(waitingNotice),
+    // Show goes to the list itself when one machine has documents waiting, or to the machines when several do.
+    onShow: () => { machines.announce(); setRemoteDialog({ at: waitingNotice.machines.length === 1 ? waitingNotice.machines[0] : undefined }); },
+    onDismiss: () => machines.announce(),
+  } : undefined;
   const remoteFooter: RemoteFooter | undefined = doc && docMachine ? {
     machine: docMachine, path: remotePath(doc.path),
     connected: docStatus?.state === "connected", connecting: docStatus?.state === "connecting",
@@ -1180,7 +1199,7 @@ export default function App() {
     : null;
   const footerBar = status.visible ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
-      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter}
+      checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter}
       onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (
@@ -1537,8 +1556,10 @@ export default function App() {
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} /></Contained>, panelSlot)}
       {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
-        <RemoteDialog remote={remote} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
+        <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
           onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
+          onSeen={() => machines.announce()}
+          confirm={async (title, detail) => (await ask(title, detail, ["Cancel", "Dismiss All"])) === "Dismiss All"}
           close={() => setRemoteDialog(false)} />
       </Contained>}
       <Dialogs

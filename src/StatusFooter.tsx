@@ -34,10 +34,17 @@ function RemoteNote({ remote }: { remote: RemoteFooter }) {
   </span>;
 }
 
+/** Documents from another machine wait to be opened: how many, and the two things to do about it. */
+export interface WaitingFooter {
+  words: string;
+  onShow: () => void;
+  onDismiss: () => void;
+}
+
 export const CHECKING_UPDATES = "Checking for updates…";
 
 export default function StatusFooter({
-  status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, remote, onInstall, onDismissUpdate,
+  status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, remote, waiting, onInstall, onDismissUpdate,
 }: {
   status: ReturnType<typeof statusBar>;
   doc: Document | undefined;
@@ -49,6 +56,7 @@ export default function StatusFooter({
   // The mark of the document on screen, when it has one.
   mark: DocumentKind | undefined;
   remote?: RemoteFooter;
+  waiting?: WaitingFooter;
   onInstall: (version: string) => void;
   onDismissUpdate: () => void;
 }) {
@@ -63,6 +71,11 @@ export default function StatusFooter({
             {checkingUpdate && updateNotice === CHECKING_UPDATES ? <Waiting word={updateNotice} live={false} /> : <span className="status-text" title={updateNotice}>{updateNotice}</span>}
             {update && <button disabled={checkingUpdate} title={checkingUpdate ? "Wait for the update check to finish" : undefined} onClick={() => onInstall(update.version)}>Install & Restart</button>}
             <button onClick={onDismissUpdate}>Dismiss</button>
+          </span>}
+          {waiting && <span className="status-notice" role="status">
+            <span className="status-text" title={`${waiting.words}.`}>{waiting.words}.</span>
+            <button onClick={waiting.onShow}>Show</button>
+            <button aria-label="Dismiss the documents waiting notice" onClick={waiting.onDismiss}>Dismiss</button>
           </span>}
           {notes.map(note => <span key={note} className="status-text" title={note}>{note}</span>)}
         </span>
