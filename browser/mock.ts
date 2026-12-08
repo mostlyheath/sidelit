@@ -24,8 +24,9 @@ export interface MockConfig {
   report?: RequestReport;
   /** localStorage entries set before the app starts: the theme, the Show switches. */
   storage?: Record<string, string>;
-  /** What `image_data` returns for an image on the fake disk, as a data: URL, by absolute path; others get one clear pixel. */
-  images?: Record<string, string>;
+  /** What `image_data` returns for an image on the fake disk, as a data: URL, by absolute path; others get one clear pixel.
+   * An SVG's viewBox size, which service.rs sends when the file gives no size of its own, can be given alongside. */
+  images?: Record<string, string | { url: string; size: [number, number] }>;
   /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
   hold?: string[];
   /** Machines Rex lists and the files their Sidelit hosts serve. Defaults to `arthur` with one document. */
@@ -207,7 +208,8 @@ export function installMock(cfg: MockConfig) {
     image_data: ({ document, reference }: { document: string; reference: string }) => {
       const path = `${parent(document)}/${reference.replace(/^\.\//, "")}`;
       if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(reference) || !(path in disk)) throw "Only local assets are allowed";
-      return cfg.images?.[path] ?? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+      const image = cfg.images?.[path] ?? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+      return typeof image === "string" ? { url: image, size: null } : image;
     },
     // The system browser or a confirmation is outside the page; the call is recorded.
     open_link: () => null,

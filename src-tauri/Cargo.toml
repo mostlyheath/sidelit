@@ -20,6 +20,7 @@ tempfile = "3"
 base64 = "0.22"
 libc = "0.2"
 url = "2"
+quick-xml = "0.42"
 tauri-plugin-wdio-webdriver = { version = "1.5", optional = true }
 tauri-plugin-updater = "2"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }

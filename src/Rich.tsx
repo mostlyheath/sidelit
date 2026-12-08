@@ -61,6 +61,13 @@ const codeHighlight = syntaxHighlighting(
 const positions = new Map<string, { selection: number; scroll: number }>();
 // Images arrive over IPC; reserving their last known size stops recreated views from collapsing and shifting the page.
 const imageSizes = new Map<string, { width: number; height: number }>();
+// An SVG that gives no size of its own draws at its viewBox's, as it would beside the diagram tool that made it, and
+// the column still caps its width. Left alone it would draw at 300 by 150 or less, however large the diagram.
+const MAX_SVG_SIDE = 4096;
+const svgSize = ([width, height]: [number, number]) => {
+  const scale = Math.min(1, MAX_SVG_SIDE / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+};
 // Which disclosures drawn from `<details>` the reader opened or closed, by document; the document never holds it.
 const disclosed = new Map<string, Map<string, boolean>>();
 const disclosedIn = (path: string) => {
@@ -275,12 +282,20 @@ export default function Rich({
     // data: URL. The document's own `src` is never given to the element.
     const htmlImage = (image: HTMLImageElement, source: string) => {
       const alt = image.alt;
+      const authored = image.hasAttribute("width") || image.hasAttribute("height");
       let read = 0;
       const reload = () => {
         if (read && !image.isConnected) { images.current.delete(reload); return; }
         const token = ++read;
         void api.image(path, source)
-          .then((url) => { if (token === read) { image.src = url; image.alt = alt; } })
+          .then(({ url, size }) => {
+            if (token !== read) return;
+            if (!authored) {
+              if (size) { const drawn = svgSize(size); image.width = drawn.width; image.height = drawn.height; }
+              else { image.removeAttribute("width"); image.removeAttribute("height"); }
+            }
+            image.src = url; image.alt = alt;
+          })
           .catch(() => { if (token === read) { image.removeAttribute("src"); image.alt = alt + " (image unavailable or outside allowed folders)"; } });
       };
       images.current.add(reload); reload();
@@ -467,8 +482,10 @@ export default function Rich({
                   const sizeKey = `${path}\n${node.attrs.src}`;
                   const known = imageSizes.get(sizeKey);
                   if (known) { image.width = known.width; image.height = known.height; }
+                  // Set when the size comes from an SVG's viewBox rather than the image's natural size.
+                  let given = false;
                   image.addEventListener("load", () => {
-                    if (!image.naturalWidth) return;
+                    if (given || !image.naturalWidth) return;
                     imageSizes.set(sizeKey, { width: image.naturalWidth, height: image.naturalHeight });
                     image.width = image.naturalWidth; image.height = image.naturalHeight;
                   });
@@ -478,8 +495,15 @@ export default function Rich({
                     const token = ++read;
                     void api
                     .image(path, node.attrs.src)
-                    .then((url) => {
-                      if (!disposed && token === read) { image.src = url; image.alt = node.attrs.alt ?? ''; }
+                    .then(({ url, size }) => {
+                      if (disposed || token !== read) return;
+                      given = !!size;
+                      if (size) {
+                        const drawn = svgSize(size);
+                        imageSizes.set(sizeKey, drawn);
+                        image.width = drawn.width; image.height = drawn.height;
+                      }
+                      image.src = url; image.alt = node.attrs.alt ?? '';
                     })
                     .catch(() => {
                       if (!disposed && token === read) { image.removeAttribute('src'); image.removeAttribute('width'); image.removeAttribute('height'); imageSizes.delete(sizeKey); image.alt = (node.attrs.alt ?? '') + " (image unavailable or outside allowed folders)"; }

@@ -97,6 +97,11 @@ export interface PreviewAsset {
   path: string;
   mime?: string;
 }
+/** A local image as a data: URL. `size` is an SVG's viewBox when the file gives no width or height of its own. */
+export interface LocalImage {
+  url: string;
+  size: [number, number] | null;
+}
 export type SaveResult =
   | { kind: "saved"; snapshot: Snapshot }
   | { kind: "conflict"; snapshot: Snapshot | null; error: string | null };
@@ -171,7 +176,7 @@ export const api = {
   list: (path: string) => onThisMac([path], () => invoke<Entry[]>("list_directory", { path })),
   collapse: (path: string) => onThisMac([path], () => invoke<void>("collapse_directory", { path })),
   image: (document: string, reference: string) =>
-    onThisMac([document], () => invoke<string>("image_data", { document, reference })),
+    onThisMac([document], () => invoke<LocalImage>("image_data", { document, reference })),
   link: (document: string, reference: string) =>
     onThisMac([document], () => invoke<void>("open_link", { document, reference })),
   /** Opens an http, https, or mailto address in the browser. For a link in a document on another machine. */
