@@ -10,6 +10,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | --- | --- | --- |
 | Check for Updates… | Sidelit | None |
 | Install Command Line Tool… | Sidelit | None |
+| Notify When a Document Arrives | Sidelit | None |
 | Quit Sidelit | Sidelit | Cmd/Ctrl+Q |
 | New File… | File | Cmd/Ctrl+N |
 | Open File… | File | Cmd/Ctrl+O |

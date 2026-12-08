@@ -300,6 +300,8 @@ export const api = {
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
   setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
+  /** Whether Rust may post a notification when a document arrives. A switch only: the window sends no words. */
+  setNotify: (on: boolean) => invoke<void>("set_notify", { on }),
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
   diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),

@@ -274,6 +274,7 @@ export function installMock(cfg: MockConfig) {
     restore_session: () => readRecovery().record?.session ?? null,
     set_menu_state: () => null,
     set_frame_color: () => null,
+    set_notify: () => null,
     log_error: () => null,
     copy_text: () => null,
     diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),

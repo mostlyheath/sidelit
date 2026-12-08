@@ -33,6 +33,8 @@ import {
   fontSize,
   savedFontSize,
   savedFullWidth,
+  savedNotify,
+  NOTIFY_KEY,
   readingWidthName,
   READING_WIDTH_KEY,
   themePreference,
@@ -278,6 +280,7 @@ export default function App() {
     interfaceFont(windowStore.getItem("interfaceFont")),
   );
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
+  const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
   // The Show switches change only what is drawn; `shown` is read where each one applies.
   const [shown, setShown] = useState(readShown);
   // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
@@ -855,6 +858,11 @@ export default function App() {
   useEffect(() => {
     windowStore.setItem(READING_WIDTH_KEY, String(fullWidth));
   }, [fullWidth]);
+  // Rust holds back a notification until the window has said whether to post it.
+  useEffect(() => {
+    windowStore.setItem(NOTIFY_KEY, String(notify));
+    void api.setNotify(notify).catch(() => {});
+  }, [notify]);
   useEffect(() => {
     windowStore.setItem("interfaceFont", uiFont);
   }, [uiFont]);
@@ -1052,6 +1060,7 @@ export default function App() {
     if (action === "size-down") changeSize(-1);
     if (action === "size-reset") setSize(DEFAULT_FONT_SIZE);
     if (action === "full-width") setFullWidth(value => !value);
+    if (action === "notify") setNotify(value => !value);
     const name = switchOf(action);
     if (name) setShown(old => ({ ...old, [name]: !old[name] }));
   };
@@ -1233,7 +1242,7 @@ export default function App() {
   const shownMode = shownChoice(mode, editing, comparison?.kind);
   // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
   const nothingOpen = !workspace && !doc && !serverUrl;
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, shown }, surface));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {

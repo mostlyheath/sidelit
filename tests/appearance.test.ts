@@ -10,6 +10,7 @@ import {
   interfaceFont,
   INTERFACE_FONTS,
   savedFullWidth,
+  savedNotify,
   readingWidthName,
 } from "../src/appearance";
 
@@ -56,5 +57,13 @@ describe("appearance preferences", () => {
     expect(savedFullWidth("true")).toBe(true);
     expect(readingWidthName(true)).toBe("full");
     expect(readingWidthName(false)).toBe("capped");
+  });
+  it("notifies when a document arrives unless the saved choice is exactly false", () => {
+    expect(savedNotify(null)).toBe(true);
+    expect(savedNotify("")).toBe(true);
+    expect(savedNotify("true")).toBe(true);
+    expect(savedNotify("0")).toBe(true);
+    expect(savedNotify("FALSE")).toBe(true);
+    expect(savedNotify("false")).toBe(false);
   });
 });
