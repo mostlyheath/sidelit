@@ -53,6 +53,17 @@ const LINKS = `${ROOT}/links.md`;
 const NOTES_MD = `${ROOT}/Notes.md`;
 // The sample of GitHub alerts and footnotes, drawn while reading.
 export const NOTES_SAMPLE = readFileSync(new URL("../../samples/Notes.md", import.meta.url), "utf8");
+// A README as an agent writes one, with the raw HTML that is drawn while reading.
+export const README_MD = `${ROOT}/Readme.md`;
+export const README_SAMPLE = readFileSync(new URL("../../samples/Readme.md", import.meta.url), "utf8");
+// The image the sample shows, as image_data would return it.
+const README_IMAGE = `${ROOT}/assets/sidelit.png`;
+export const README_CONFIG: MockConfig = {
+  ...BASE,
+  files: { ...BASE.files, [README_MD]: README_SAMPLE, [README_IMAGE]: "" },
+  images: { [README_IMAGE]: "data:image/png;base64," + readFileSync(new URL("../../samples/assets/sidelit.png", import.meta.url)).toString("base64") },
+  open: [README_MD],
+};
 const LARGE = `${ROOT}/large.md`;
 // Just over the size limit for Edit, in few long paragraphs, so it draws quickly.
 const LARGE_TEXT = "# Large\n\n" + Array.from({ length: 260 }, (_, i) => `Paragraph ${i}. ${"A sentence of plain words. ".repeat(38)}\n\n`).join("");
@@ -181,6 +192,11 @@ export const VIEWS: View[] = [
     name: "alerts and footnotes in Read",
     config: { files: { ...BASE.files, [NOTES_MD]: NOTES_SAMPLE }, open: [NOTES_MD] },
     go: async (page) => { await expect(editor(page).locator(".sidelit-alert-title").first()).toBeVisible(); },
+  },
+  {
+    name: "a README with raw HTML in Read",
+    config: README_CONFIG,
+    go: async (page) => { await expect(editor(page).locator(".sidelit-disclosure").first()).toBeVisible(); },
   },
   { name: "document in Edit", go: async (page) => { await modeButton(page, "Edit").click(); await expect(editor(page)).toHaveAttribute("contenteditable", "true"); } },
   {
