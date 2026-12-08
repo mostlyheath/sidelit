@@ -46,6 +46,7 @@ export const COMMANDS: Command[] = [
   c("new", "New File…", "File", [cmd("n")]),
   c("open", "Open File…", "File", [cmd("o")]),
   c("folder", "Open Folder…", "File", [cmd("o", { shift: true })]),
+  c("remote", "Open on Another Machine…", "File"),
   c("quick", "Quick Open…", "File", [cmd("p")]),
   c("save", "Save", "File", [cmd("s")]),
   c("save-as", "Save As…", "File", [cmd("s", { shift: true })]),

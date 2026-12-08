@@ -13,6 +13,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | New File… | File | Cmd/Ctrl+N |
 | Open File… | File | Cmd/Ctrl+O |
 | Open Folder… | File | Cmd/Ctrl+Shift+O |
+| Open on Another Machine… | File | None |
 | Quick Open… | File | Cmd/Ctrl+P |
 | Save | File | Cmd/Ctrl+S |
 | Save As… | File | Cmd/Ctrl+Shift+S |

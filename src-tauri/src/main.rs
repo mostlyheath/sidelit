@@ -185,6 +185,7 @@ fn main() {
             service::save_copy,
             service::image_data,
             service::open_link,
+            service::open_web_link,
             service::preview_asset,
             preview::publish_preview,
             preview::release_preview,
