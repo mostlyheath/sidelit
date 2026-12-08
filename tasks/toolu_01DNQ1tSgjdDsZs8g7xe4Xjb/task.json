@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DNQ1tSgjdDsZs8g7xe4Xjb",
+  "agent_id": "a1f62b0ee14e00c77",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-89 Rex transport spike",
+  "token_usage": {
+    "input_tokens": 94,
+    "cache_creation_tokens": 151610,
+    "cache_read_tokens": 4688661,
+    "output_tokens": 27577,
+    "api_call_count": 46
+  },
+  "started_at": "2026-12-08T11:28:44.072203141Z",
+  "completed_at": "2026-12-08T11:33:48.87146196Z"
+}
