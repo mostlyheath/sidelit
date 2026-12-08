@@ -1,6 +1,6 @@
 use super::support::{place, Direct, Host, Place, Window};
 use super::*;
-use std::{fs, process::Command, sync::atomic::Ordering, time::Instant};
+use std::{fs, sync::atomic::Ordering, time::Instant};
 
 fn remote(reach: Arc<dyn Reach>, listed: &[&str]) -> (Remote, Arc<Window>) {
     let listed: Vec<String> = listed.iter().map(|m| m.to_string()).collect();
@@ -169,14 +169,7 @@ fn remote_commands_refuse_local_paths_and_unlisted_machines() {
 fn an_open_request_is_queued_then_acknowledged() {
     let place = place();
     let (_host, _, remote, window) = connected(&place);
-    let run = |args: &[&str]| {
-        Command::new(&place.opener)
-            .args(args)
-            .current_dir(&place.root)
-            .env("XDG_RUNTIME_DIR", &place.runtime)
-            .output()
-            .unwrap()
-    };
+    let run = |args: &[&str]| place.hand_over(args);
     let done = run(&["--find", "A", "--note", "why", "--", "a.md"]);
     assert_eq!(done.status.code(), Some(0));
     let a = id(&place.root.join("a.md"));
@@ -469,4 +462,214 @@ fn real_rex_reaches_a_real_machine() {
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }
+}
+
+impl Window {
+    /// The machine's latest list of documents waiting, once it passes `test`.
+    fn waiting_reaches(
+        &self,
+        machine: &str,
+        test: impl Fn(&[WaitingEntry]) -> bool,
+    ) -> Vec<WaitingEntry> {
+        let start = Instant::now();
+        loop {
+            let last = self
+                .waiting
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|l| l.machine == machine)
+                .map(|l| l.entries.clone())
+                .unwrap_or_default();
+            if test(&last) {
+                return last;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "{last:?}");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Another client of the same host, as a second Mac would be.
+fn other_client(host: &Host) -> std::net::TcpStream {
+    use std::io::{BufRead, Write};
+    let stream = std::net::TcpStream::connect(("127.0.0.1", host.port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut writer = stream.try_clone().unwrap();
+    writeln!(
+        writer,
+        "{}",
+        json!({"v": 1, "id": 1, "op": "hello", "token": host.token})
+    )
+    .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(stream)
+        .read_line(&mut line)
+        .unwrap();
+    writer
+}
+
+#[test]
+fn documents_waiting_are_listed_taken_with_their_stops_and_dismissed() {
+    let place = place();
+    for name in ["b.md", "c.md"] {
+        fs::write(place.root.join(name), "x\n").unwrap();
+    }
+    let host = Host::start(&place);
+    // Handed over while no app was connected: kept by the host.
+    for args in [
+        &["--then", "--find", "A", "--note", "why", "--", "a.md"][..],
+        &["b.md"],
+        &["--source", "--", "c.md"],
+    ] {
+        let out = place.hand_over(args);
+        assert_eq!(out.status.code(), Some(0));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("kept for when one connects"));
+    }
+    let direct = Arc::new(Direct::to(&host));
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let r = &remote.0;
+    let (a, b, c) = (
+        id(&place.root.join("a.md")),
+        id(&place.root.join("b.md")),
+        id(&place.root.join("c.md")),
+    );
+    // Rust has the list by the time the window hears the machine is connected.
+    let listed = r.waiting_lists();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].machine, "arthur");
+    let entries = listed[0].entries.clone();
+    assert_eq!(
+        entries.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        [&c, &b, &a]
+    );
+    assert_eq!(
+        entries.iter().map(|e| e.walk).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+    assert!(entries.iter().all(|e| e.at > 0 && link::entry_ok(&e.id)));
+    assert_eq!(window.waiting_reaches("arthur", |l| l.len() == 3), entries);
+    assert!(
+        window.queued.lock().unwrap().is_empty(),
+        "nothing opens by itself"
+    );
+    assert_eq!(
+        r.open(&a).unwrap_err(),
+        NOT_GRANTED,
+        "listing grants nothing"
+    );
+
+    // Taking one grants it as an openRequest does, and queues it with its stops, as its own
+    // walkthrough.
+    let entry = |path: &str| entries.iter().find(|e| e.path == path).unwrap().id.clone();
+    assert_eq!(r.take("arthur", &entry(&a)).unwrap(), a);
+    {
+        let queued = window.queued.lock().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].path, PathBuf::from(&a));
+        assert_eq!(queued[0].machine.as_deref(), Some("arthur"));
+        assert_eq!(queued[0].stops[0].find, "A");
+        assert_eq!(queued[0].stops[0].note.as_deref(), Some("why"));
+        assert!(
+            !queued[0].append,
+            "a kept request starts its own walkthrough"
+        );
+    }
+    assert_eq!(r.open(&a).unwrap().path, a);
+    window.waiting_reaches("arthur", |l| l.len() == 2);
+    assert!(r
+        .take("arthur", &entry(&a))
+        .unwrap_err()
+        .contains("no longer waiting"));
+    assert!(r.take("arthur", "../a").is_err());
+    assert!(r.take("zaphod", &entry(&b)).is_err());
+    assert_eq!(window.queued.lock().unwrap().len(), 1);
+
+    assert_eq!(r.dismiss("arthur", &[entry(&b)]).unwrap(), 1);
+    window.waiting_reaches("arthur", |l| l.len() == 1 && l[0].path == c);
+    assert_eq!(r.open(&b).unwrap_err(), NOT_GRANTED);
+    assert!(r.dismiss("arthur", &[]).is_err());
+
+    // Another Mac dismisses the last one: this one hears it.
+    {
+        use std::io::Write;
+        let mut other = other_client(&host);
+        writeln!(
+            other,
+            "{}",
+            json!({"v": 1, "id": 2, "op": "dismiss", "entries": [entry(&c)]})
+        )
+        .unwrap();
+        window.waiting_reaches("arthur", |l| l.is_empty());
+    }
+    assert!(r.waiting_lists().is_empty());
+
+    // With the app connected a request is queued, not kept. A disconnect clears the list, and the
+    // next hello brings it back.
+    let out = place.hand_over(&["b.md"]);
+    assert!(out.stderr.is_empty());
+    assert_eq!(window.queued.lock().unwrap().len(), 2);
+    remote.0.disconnect("arthur");
+    window.reaches("arthur", Duration::from_secs(5), |s| {
+        !matches!(s, State::Connected { .. })
+    });
+    let out = place.hand_over(&["c.md"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("kept"));
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    window.waiting_reaches("arthur", |l| l.len() == 1 && l[0].path == c);
+    remote.0.disconnect("arthur");
+    window.waiting_reaches("arthur", |l| l.is_empty());
+    assert!(r.waiting_lists().is_empty());
+}
+
+/// A host from before the list: it answers hello, ping, and nothing else.
+fn older_host() -> u16 {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut writer = stream.try_clone().unwrap();
+        for line in std::io::BufReader::new(stream).lines() {
+            let Ok(line) = line else { break };
+            let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            let id = message["id"].clone();
+            let answer = match message["op"].as_str() {
+                Some("hello") => json!({"v": 1, "id": id, "version": "0.11.1", "protocols": [1],
+                    "root": "/home/me", "machine": "arthur", "maxBytes": 16777216}),
+                Some("ping") => json!({"v": 1, "id": id, "pong": true}),
+                Some(_) => json!({"v": 1, "id": id, "error": {"code": "unknown_op"}}),
+                None => continue,
+            };
+            if writeln!(writer, "{answer}").is_err() {
+                break;
+            }
+        }
+    });
+    port
+}
+
+#[test]
+fn a_host_without_the_list_means_no_list() {
+    let direct = Arc::new(Direct::default());
+    direct.set(older_host(), "token");
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    assert!(remote.0.waiting_lists().is_empty());
+    assert!(
+        window.waiting.lock().unwrap().is_empty(),
+        "nothing is said of a list that never was"
+    );
+    assert!(remote.0.take("arthur", "3f9a0c1d2b4e5f60").is_err());
+    assert!(window.queued.lock().unwrap().is_empty());
+    remote.shutdown();
 }

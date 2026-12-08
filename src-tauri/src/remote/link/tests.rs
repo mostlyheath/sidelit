@@ -147,6 +147,7 @@ impl Events for Quiet {
         false
     }
     fn replaced(&self, _: &str) {}
+    fn waiting(&self, _: &str, _: Option<Vec<Waiting>>) {}
 }
 
 struct To(u16);

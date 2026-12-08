@@ -14,7 +14,7 @@ pub mod rex;
 mod support;
 
 use crate::{cli, files::Snapshot};
-use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status};
+use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status, Waiting};
 use rex::{Asked, Rex};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -108,6 +108,30 @@ pub trait Sink: Send + Sync {
     fn changed(&self, id: &str);
     /// True once the request is queued for the window, as a command-line request is.
     fn queue(&self, request: cli::Request) -> bool;
+    /// A machine's list of documents waiting changed.
+    fn waiting(&self, list: &MachineWaiting);
+}
+
+/// A document an agent on another machine handed over while no app took it, as the window sees
+/// it: where it is, when, and whether it has a walkthrough. Never its text.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingEntry {
+    /// The host's id for the entry, for `remote_take` and `remote_dismiss`.
+    id: String,
+    /// The document's remote identity.
+    path: String,
+    /// Seconds since 1970, on that machine's clock.
+    at: u64,
+    walk: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineWaiting {
+    machine: String,
+    /// Newest first. Empty when there are none, or none can be shown.
+    entries: Vec<WaitingEntry>,
 }
 
 /// The window's view of a remote document, shaped as a local `open_document` answer.
@@ -157,6 +181,8 @@ type Lister = dyn Fn() -> Result<Vec<String>> + Send + Sync;
 pub struct Inner {
     links: Mutex<HashMap<String, Arc<Link>>>,
     grants: Mutex<Grants>,
+    /// Each connected machine's list of documents waiting, as its host last gave it.
+    waiting: Mutex<HashMap<String, Vec<WaitingEntry>>>,
     sink: OnceLock<Arc<dyn Sink>>,
     reach: Arc<dyn Reach>,
     /// The machines Rex lists, read again each time.
@@ -180,6 +206,7 @@ impl Remote {
         Remote(Arc::new(Inner {
             links: Mutex::default(),
             grants: Mutex::default(),
+            waiting: Mutex::default(),
             sink: OnceLock::new(),
             reach,
             listed,
@@ -249,6 +276,39 @@ impl Events for Inner {
         grants.folders.remove(machine);
         grants.open.remove(machine);
     }
+
+    fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>) {
+        let entries: Vec<WaitingEntry> = entries
+            .unwrap_or_default()
+            .into_iter()
+            .map(|w| WaitingEntry {
+                id: w.id,
+                path: identity(machine, &w.path),
+                at: w.at,
+                walk: w.walk,
+            })
+            .collect();
+        {
+            let mut waiting = self.waiting.lock().unwrap();
+            if waiting
+                .get(machine)
+                .map_or(entries.is_empty(), |e| *e == entries)
+            {
+                return;
+            }
+            if entries.is_empty() {
+                waiting.remove(machine);
+            } else {
+                waiting.insert(machine.to_string(), entries.clone());
+            }
+        }
+        if let Some(sink) = self.sink.get() {
+            sink.waiting(&MachineWaiting {
+                machine: machine.to_string(),
+                entries,
+            });
+        }
+    }
 }
 
 fn verified(value: &Value) -> Result<Snapshot> {
@@ -271,6 +331,8 @@ fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
 }
 
 const NOT_GRANTED: &str = "Sidelit has not been allowed to read that on that machine.";
+const GONE: &str =
+    "That document is no longer waiting. It may have been opened or dismissed from another Mac.";
 
 impl Inner {
     fn listed(&self, machine: &str) -> Result<()> {
@@ -504,6 +566,56 @@ impl Inner {
         Ok(())
     }
 
+    /// Every connected machine's list of documents waiting, for a window that missed the events.
+    pub fn waiting_lists(&self) -> Vec<MachineWaiting> {
+        let mut all: Vec<MachineWaiting> = self
+            .waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(machine, entries)| MachineWaiting {
+                machine: machine.clone(),
+                entries: entries.clone(),
+            })
+            .collect();
+        all.sort_by(|a, b| a.machine.cmp(&b.machine));
+        all
+    }
+
+    /// Opens a document from the list, as the host's `openRequest` would have: the host takes it
+    /// off the list for every client, Rust grants it, and the request joins the window's queue
+    /// with its stops. Returns its identity.
+    pub fn take(&self, machine: &str, entry: &str) -> Result<String> {
+        if !link::entry_ok(entry) {
+            return Err(GONE.into());
+        }
+        self.listed(machine)?;
+        let request = self.link(machine)?.take(entry).map_err(|e| {
+            if e == link::refusal(Some("not_found")) {
+                GONE.into()
+            } else {
+                e
+            }
+        })?;
+        let id = identity(machine, &request.path);
+        if !self.open_request(machine, request) {
+            return Err("Sidelit could not open it. It is no longer on the list.".into());
+        }
+        Ok(id)
+    }
+
+    /// Removes entries from the list for every client. Says how many were still there.
+    pub fn dismiss(&self, machine: &str, entries: &[String]) -> Result<u64> {
+        if entries.is_empty()
+            || entries.len() > link::MAX_WAITING
+            || !entries.iter().all(|e| link::entry_ok(e))
+        {
+            return Err(GONE.into());
+        }
+        self.listed(machine)?;
+        self.link(machine)?.dismiss(entries)
+    }
+
     pub fn close(&self, id: &str) -> Result<()> {
         let (machine, path) = parse(id)?;
         if let Some(open) = self.grants.lock().unwrap().open.get_mut(&machine) {
@@ -602,6 +714,9 @@ impl Sink for AppSink {
     }
     fn queue(&self, request: cli::Request) -> bool {
         crate::service::enqueue_remote(&self.0, request)
+    }
+    fn waiting(&self, list: &MachineWaiting) {
+        let _ = self.0.emit("remote-waiting", list);
     }
 }
 
@@ -722,6 +837,31 @@ pub async fn remote_watch(
 pub async fn remote_unwatch(remote: Managed<'_, Remote>, id: String) -> Result<()> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.unwatch(&id)).await
+}
+
+#[tauri::command]
+pub fn remote_waiting(remote: Managed<'_, Remote>) -> Vec<MachineWaiting> {
+    remote.0.waiting_lists()
+}
+
+#[tauri::command]
+pub async fn remote_take(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    entry: String,
+) -> Result<String> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.take(&machine, &entry)).await
+}
+
+#[tauri::command]
+pub async fn remote_dismiss(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    entries: Vec<String>,
+) -> Result<u64> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.dismiss(&machine, &entries)).await
 }
 
 #[tauri::command]

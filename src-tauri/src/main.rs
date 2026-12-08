@@ -224,7 +224,10 @@ fn main() {
             remote::remote_list,
             remote::remote_watch,
             remote::remote_unwatch,
-            remote::remote_close
+            remote::remote_close,
+            remote::remote_waiting,
+            remote::remote_take,
+            remote::remote_dismiss
         ])
         .setup(move |app| {
             if let Ok(dir) = app.path().app_local_data_dir() {
