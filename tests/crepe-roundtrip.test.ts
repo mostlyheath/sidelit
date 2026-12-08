@@ -116,4 +116,42 @@ describe('replacing the text from disk', () => {
     // set by Crepe after parsing, so a parsed heading never equals the one in the editor.
     expect(kept).toEqual([false, false, false, true, true, true, true, false]);
   });
+
+  async function reload(from: string, to: string) {
+    const root = document.createElement('div'); document.body.append(root);
+    const crepe = new Crepe({ root, defaultValue: from, features: { [Crepe.Feature.Latex]: false, [Crepe.Feature.ImageBlock]: false } });
+    await crepe.create();
+    try {
+      return crepe.editor.action(ctx => {
+        const view = ctx.get(editorViewCtx);
+        const old: Node[] = [];
+        view.state.doc.forEach((node) => { old.push(node); });
+        const proto = Object.getPrototypeOf(view.state.doc) as { eq: (other: Node) => boolean };
+        const eq = proto.eq;
+        let compared = 0;
+        proto.eq = function (this: Node, other: Node) { compared++; return eq.call(this, other); };
+        try { replaceText(to)(ctx); } finally { proto.eq = eq; }
+        const blocks: Node[] = [];
+        view.state.doc.forEach((node) => { blocks.push(node); });
+        return { old, blocks, compared, markdown: ctx.get(serializerCtx)(view.state.doc) };
+      });
+    } finally { await crepe.destroy(); root.remove(); }
+  }
+
+  it('gives each kept node one place, so two equal blocks stay two nodes', async () => {
+    const table = '| a | b |\n| - | - |\n| 1 | 2 |';
+    const { old, blocks, markdown } = await reload(`Intro.\n\n${table}\n\n${table}\n`, `Intro, changed.\n\n${table}\n\n${table}\n`);
+    expect(markdown).toBe(`Intro, changed.\n\n${table}\n\n${table}\n`);
+    expect(blocks[1]).toBe(old[1]);
+    expect(blocks[2]).toBe(old[2]);
+    expect(blocks[1]).not.toBe(blocks[2]);
+  });
+
+  it('compares each new block with at most one old one, however many look alike', async () => {
+    const links = Array.from({ length: 300 }, (_, i) => `[Open](/item/${i})`).join('\n\n');
+    const { old, blocks, compared } = await reload(`Intro.\n\n${links}\n`, `Intro, changed.\n\n${links}\n`);
+    expect(blocks.slice(1).every((node, i) => node === old[i + 1])).toBe(true);
+    // One comparison per block at the top level; each one compares its own content below that.
+    expect(compared).toBeLessThan(blocks.length * 4);
+  });
 });
