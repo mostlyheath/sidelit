@@ -4,7 +4,7 @@
 
 Sidelit is a host and a client. The host is a headless process that serves the documents on its machine; the client is the app, which streams documents from a host. In this document "host" always means the Sidelit host process, and "machine" means the computer it runs on (Rex calls machines hosts).
 
-The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
+The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. The one thing it writes is its own state: the list of documents waiting (see [What a host keeps](#what-a-host-keeps)). This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
 
 ## One binary, two names
 
@@ -42,7 +42,7 @@ With no host listening, or only one on `--stdio`, it prints nothing to standard 
 
 This is how the app learns the token. It runs `sidelit-host listening` in a new Rex pane, reads that pane, which holds only this line and whatever the login shell printed, and closes it. It does not read the host's own pane, so nothing depends on that pane's scrollback, and a host started by hand or by another client is found the same way. Anyone who can reach the socket is this machine's user, who can already read the host's memory.
 
-The host writes nothing about documents to standard error: no text, names, or paths. It keeps no log.
+The host writes nothing about documents to standard error: no text, names, or paths. It keeps no log. The only path it ever names there is its own state file's, when that file cannot be read.
 
 ## Messages
 
@@ -124,6 +124,31 @@ Sent by the host to the client when an agent on the machine runs `sidelit`:
 
 When more than one client is connected, the request goes to the one whose `hello` came last: the most recently connected one is the one the person is most likely at.
 
+With no client connected, or none that answers within the 3 seconds, the host keeps the request in its list of documents waiting (below) instead of dropping it. A client that refused it is not asked again and nothing is kept: it was there and decided. A client that answers `{"queued":true}` after the host stopped waiting has opened it after all, so the host takes the entry it kept off the list again.
+
+### Documents waiting
+
+Requests the host kept because no client took them. A client asks for the list after `hello`, and again after each `waitingChanged`. Nothing on the list is opened until the person chooses it.
+
+```json
+{"v":1,"id":8,"op":"waiting"}
+{"v":1,"id":8,"entries":[{"id":"3f9a0c1d2b4e5f60","path":"/home/me/reports/today.md","at":1765190400,"source":false,"append":false,"stopCount":1}]}
+```
+
+Newest first, at most 200. `id` is the entry's, made by the host from the system's random generator: 16 hex characters now, at most 64 letters and digits in any version. `at` is when the host kept it, in seconds since 1970 on the machine's clock. `stopCount` is how many `--find` stops the request has; the stops themselves come with `take`. Only entries inside this host's root are listed. When the list cannot be used (its file is from a newer host, or the state folder is not private), the answer is the code `unavailable`.
+
+```json
+{"v":1,"id":9,"op":"take","entry":"3f9a0c1d2b4e5f60"}
+{"v":1,"id":9,"entry":{"id":"3f9a0c1d2b4e5f60","path":"/home/me/reports/today.md","at":1765190400,"source":false,"append":false,"stops":[{"find":"Results","note":"Check this"}]}}
+{"v":1,"id":10,"op":"dismiss","entries":["3f9a0c1d2b4e5f60","77aa"]}
+{"v":1,"id":10,"dismissed":1}
+{"v":1,"op":"waitingChanged"}
+```
+
+`take` removes the entry for every client and returns it whole, for the client to open as it would an `openRequest`: the path is canonical and inside the root, and the fields mean what they mean there. A second `take` of the same entry, from any client, is `not_found`, so two clients never both open one. `dismiss` removes each entry named (1 to 200 ids) and says how many were still there. After any change to the list (a request kept, an entry taken or dismissed, or a late `queued`), the host sends `waitingChanged` to every client that said hello, the one that asked included; the client asks for the list again. A client that does not know these messages never asks and ignores the event. A host older than these messages answers `waiting` with `unknown_op`; a client takes that as no list.
+
+Two hosts of the same user, such as an older one that kept its clients after a newer one took the socket, share the one file and never undo each other's changes, but each tells only its own clients that the list changed.
+
 ### Slow readers
 
 Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
@@ -145,6 +170,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `unwatchable` | The folder could not be watched, such as past the system's watch limit. Once making a watcher has failed on a connection, it is not tried again there. |
 | `bad_request` | Not JSON, not an object, a missing `id` or field, a relative path, or a second `hello`. |
 | `unknown_op` | An `op` this host does not know. |
+| `unavailable` | The list of documents waiting cannot be used: its file is from a newer host, or the state folder is not a private folder of this user's. |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
 | `too_long` | The line passed 64 KiB. The connection is closed. |
 
@@ -164,17 +190,36 @@ The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared,
 {"v":1,"op":"open","path":"/home/me/reports/today.md","source":false,"stops":[],"append":false}
 ```
 
-The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N}`, the host's version and how many apps are connected. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}` or `{"v":1,"error":{"code":…}}` with `not_connected`, `refused`, `no_answer`, or a code from the table above. The whole exchange ends within 5 seconds.
+The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N}`, the host's version and how many apps are connected. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}`; `{"v":1,"kept":true,"because":"not_connected"}` or `"no_answer"` when it kept the request for the list; or `{"v":1,"error":{"code":…}}` with `not_connected` or `no_answer` (only when the list could not take it), `refused`, or a code from the table above. The whole exchange ends within 5 seconds.
 
-Exit codes are the app's: 0 when a client has queued the request (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. With no host running or no client connected:
+Exit codes are the app's: 0 when a client has queued the request or the host kept it (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. A queued request prints nothing. A kept one prints one line on standard error, like the command's other lines, and exits 0:
+
+```text
+sidelit: no Sidelit app is connected to arthur; kept for when one connects
+sidelit: the Sidelit app did not answer in time; kept in case it was not opened
+```
+
+With no host running, or a list the host cannot use, nothing is kept:
 
 ```text
 sidelit: no Sidelit app is connected to arthur; nothing was opened
 ```
 
-The request is never kept for later, and the command never waits more than 5 seconds. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
+A request the app refused is not kept (`the Sidelit app did not accept the request; nothing was opened`, exit 1). The command never waits more than 5 seconds. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
 
 A host that starts while another holds the socket takes it over once it is listening, so the command reaches the newest host; the older one keeps its clients but receives no more requests from the command. A host that cannot listen leaves the socket alone. A host removes its socket when it exits normally, if the socket is still its own.
+
+## What a host keeps
+
+The list of documents waiting is the first state a host owns, and the only one. The rule for it:
+
+- **What.** For each request no client took: the canonical path, when it was kept, and the request's own fields, `source`, `stops` (each `--find` text and `--note`, as the agent wrote them), and `append`. Never the document's text. The same path kept again replaces its entry, as the newest, so a document handed over twice appears once.
+- **Where.** One file, `$XDG_STATE_HOME/sidelit/waiting.json`, or `~/.local/state/sidelit/waiting.json` when `XDG_STATE_HOME` is not set. The folder is made 0700 when something is first kept, and closed to others if it was not; a folder that is a link or another user's is not used. The file is 0600, written whole to a temporary file in the same folder, synced, and renamed over the old one, under a lock (`waiting.lock`, beside it) that every change holds from its read to its write.
+- **For how long.** Until a client takes or dismisses the entry. At most 200 entries and 8 MiB; past either, the oldest fall off. Nothing else expires.
+- **Private to the user.** Only this user can read the folder. Clients see the list only after a good `hello`, and only the entries inside the host's root. Nothing about it reaches standard error but the state file's own path when it cannot be read.
+- **Its shape.** `{"version":1,"entries":[{"id","path","at","source","stops","append"}]}`. Readers ignore fields they do not know and leave out an entry they cannot read. A file whose `version` is newer than the host's is left untouched and reported once on standard error; that host keeps nothing more until a newer one runs. A file that cannot be read at all is renamed `waiting.json.unreadable-<time>`, never deleted, reported, and a new list is started; the host starts either way.
+
+`sidelit-host doctor` says how many documents are waiting, without naming them, reading the file without changing it.
 
 ## Deliberately absent
 
@@ -182,6 +227,7 @@ A host that starts while another holds the socket takes it over once it is liste
 - Any listener other than loopback, and any network access besides it. The host never makes a connection.
 - HTML, MDX, images, and other assets.
 - Search, Git, and agent delivery.
-- Queuing a request for a client that is not connected.
-- Logging. Nothing is written but the socket.
+- Opening a kept request by itself. It waits on the list until the person chooses it.
+- Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
+- Logging. Nothing is written but the socket and the list of documents waiting.
 - Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.
