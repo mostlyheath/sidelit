@@ -35,7 +35,7 @@ Not yet decided: the list of what 1.x does not promise (the look, menu layout, d
 
 Each is rewritten in `AGENTS.md` by the step that changes it, with tests, and not before.
 
-- Invariant 6 names Pele and KaTeX as the only renderers of document content in the privileged webview. Drawing a safe part of raw HTML adds a third.
+- Invariant 6 named Pele and KaTeX as the only renderers of document content in the privileged webview. Drawing a safe part of raw HTML added a third; rewritten by SID-47.
 - Invariant 12 says recovery is opt-in.
 - "Sidelit never writes into an active terminal as a delivery mechanism" (user guide).
 - "Answers stay in Pi" (README, user guide, and the split with Plait). Showing an answer beside its passage must not become a conversation: one reply to one request, read-only, with no way to answer back from Sidelit.
@@ -116,7 +116,7 @@ Done when: a request to each agent shows working, finished, and what changed; no
 
 Goal: agent-written documents read as they will appear, and the editor forgives.
 
-- The safe part of raw HTML drawn while reading: a short allow-list, sanitized, drawn over the text as math is, never entering the draft.
+- Done (SID-47): the safe part of raw HTML drawn while reading: a short allow-list, sanitized, drawn over the text as math is, never entering the draft; `samples/Readme.md` draws without source showing.
 - Local SVG images in Markdown, as inert image data.
 - Done (SID-49): footnotes and GitHub alerts drawn; the source stays byte for byte.
 - Undo that survives a tab switch.
