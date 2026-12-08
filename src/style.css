@@ -1353,7 +1353,6 @@ button.tree-row.selected {
   font-size: var(--text-label);
   margin-top: var(--space-3);
 }
-.setup-offer span { margin-right: var(--space-1); }
 /* The browser's 3px checkbox margin differs between engines; the label's gap does the spacing. */
 input[type="checkbox"] { margin: 0; }
 .prompt {

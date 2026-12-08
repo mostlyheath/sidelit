@@ -44,6 +44,28 @@ fn refused(exe: &Path) -> Option<&'static str> {
     None
 }
 
+/// A link into an app's `Contents/MacOS/sidelit` whose bundle says it is Sidelit, or is gone, as an old copy in
+/// Downloads may be. Another program that happens to name its command `sidelit` is kept.
+fn another_sidelit(target: &Path) -> bool {
+    if !target
+        .to_string_lossy()
+        .ends_with(".app/Contents/MacOS/sidelit")
+    {
+        return false;
+    }
+    let Some(contents) = target.parent().and_then(Path::parent) else {
+        return false;
+    };
+    if fs::symlink_metadata(target).is_err() && fs::symlink_metadata(contents).is_err() {
+        return true;
+    }
+    crate::files::read_bytes(&contents.join("Info.plist"), 64 * 1024).is_ok_and(|plist| {
+        plist
+            .windows(b"app.sidelit.desktop".len())
+            .any(|w| w == b"app.sidelit.desktop")
+    })
+}
+
 fn command_line(home: &Path, exe: &Path) -> CommandLine {
     let link = link_path(home);
     let (state, existing) = match fs::symlink_metadata(&link) {
@@ -52,10 +74,7 @@ fn command_line(home: &Path, exe: &Path) -> CommandLine {
             let target = fs::read_link(&link).unwrap_or_default();
             let state = if target == exe || fs::canonicalize(&link).is_ok_and(|t| t == exe) {
                 "installed"
-            } else if target
-                .to_string_lossy()
-                .ends_with(".app/Contents/MacOS/sidelit")
-            {
+            } else if another_sidelit(&target) {
                 "otherApp"
             } else {
                 "other"
@@ -159,8 +178,8 @@ pub async fn agent_setup_status() -> Result<AgentSetup> {
 }
 
 #[tauri::command]
-pub async fn install_agent_setup() -> Result<AgentSetup> {
-    blocking(|| Ok(install_agents(&home()?))).await
+pub async fn install_agent_setup(folder: String) -> Result<AgentSetup> {
+    blocking(move || install_agents(&home()?, &folder)).await
 }
 
 /// Asks for Pi's agent folder in a native dialog and remembers it. The chosen path stays here. None if declined.
@@ -263,6 +282,23 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["sidelit"]);
+    }
+
+    #[test]
+    fn tells_another_sidelit_app_from_another_program_in_an_app() {
+        let home = tempfile::tempdir().unwrap();
+        let exe = app(home.path(), "Applications");
+        let link = home.path().join(".local/bin/sidelit");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        let tools = app(home.path(), "Tools");
+        let plist = tools.parent().unwrap().parent().unwrap().join("Info.plist");
+        fs::write(&plist, "<string>com.example.tools</string>").unwrap();
+        symlink(&tools, &link).unwrap();
+        assert_eq!(command_line(home.path(), &exe).state, "other");
+        assert!(install_command_line_in(home.path(), &exe, tools.to_str()).is_err());
+        assert_eq!(fs::read_link(&link).unwrap(), tools);
+        fs::write(&plist, "<string>app.sidelit.desktop</string>").unwrap();
+        assert_eq!(command_line(home.path(), &exe).state, "otherApp");
     }
 
     #[test]
