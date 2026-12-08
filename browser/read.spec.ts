@@ -72,11 +72,14 @@ test("the selection toolbar hides while a link's tooltip shows", async ({ page }
   const milkdown = page.locator(".rich-editor .milkdown");
   const toolbarShown = () => milkdown.locator(":scope > .milkdown-toolbar").evaluate((el) => getComputedStyle(el).display);
   await expect.poll(toolbarShown).not.toBe("none");
+  // Set and read in one step: the tooltip's own delayed update may set the attribute back in between.
+  const toolbarWhen = (tooltip: string, show: boolean) => milkdown.evaluate((root, [name, value]) => {
+    root.querySelector(`:scope > .${name}`)!.setAttribute("data-show", value);
+    return getComputedStyle(root.querySelector(":scope > .milkdown-toolbar")!).display;
+  }, [tooltip, String(show)] as const);
   for (const tooltip of ["milkdown-link-preview", "milkdown-link-edit"]) {
-    await milkdown.locator(`:scope > .${tooltip}`).evaluate((el) => el.setAttribute("data-show", "true"));
-    expect(await toolbarShown()).toBe("none");
-    await milkdown.locator(`:scope > .${tooltip}`).evaluate((el) => el.setAttribute("data-show", "false"));
-    expect(await toolbarShown()).not.toBe("none");
+    expect(await toolbarWhen(tooltip, true)).toBe("none");
+    expect(await toolbarWhen(tooltip, false)).not.toBe("none");
   }
 });
 
