@@ -157,7 +157,15 @@ export default function App() {
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [reviewEditingId, setReviewEditingId] = useState<string>();
-  const requests = useMemo(() => new Requests(api), []);
+  // Before a request goes to Pi, a checkpoint without it is written, so a crash during delivery cannot bring it
+  // back as unsent with a target to choose again (invariant 15).
+  const beforeDelivery = useRef(async () => {});
+  const requests = useMemo(() => new Requests({ ...api, sendFeedback: async (...args: Parameters<typeof api.sendFeedback>) => {
+    await beforeDelivery.current();
+    return api.sendFeedback(...args);
+  } }), []);
+  // A request or note edit from a restored session, until it is back in the composer.
+  const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
   const requestHistory = useSyncExternalStore(requests.subscribe, requests.snapshot);
   const feedbackAttempt = requestHistory.find(item => item.context.id === feedback?.id);
   const feedbackAck = feedbackAttempt?.ack;
@@ -166,16 +174,18 @@ export default function App() {
   const requestBegun = !!feedbackAttempt || unsentFeedback;
   // The button opens the request in hand, so its mark and name describe that one, not the most urgent in history.
   const requestMark = buttonMark(feedbackAttempt, unsentFeedback);
-  // The request or note edit as a checkpoint keeps it: only while unsent, and never once delivery has begun.
+  // The request or note edit as a checkpoint keeps it: only while unsent, and never once delivery has begun. One
+  // restored and not yet back in the composer (Notes still loading) stays in the checkpoint meanwhile.
   const savedUnsent = useMemo<SavedUnsent | undefined>(() => unsentFeedback && feedback
-    ? { kind: reviewEditingId ? "note" : "request", message: { ...feedback, id: reviewEditingId ?? feedback.id } } : undefined,
-  [unsentFeedback, feedback, reviewEditingId]);
+    ? { kind: reviewEditingId ? "note" : "request", message: { ...feedback, id: reviewEditingId ?? feedback.id } } : restoredUnsent,
+  [unsentFeedback, feedback, reviewEditingId, restoredUnsent]);
   const savedUnsentRef = useRef(savedUnsent);
   savedUnsentRef.current = savedUnsent;
+  const restoredUnsentRef = useRef(restoredUnsent);
+  restoredUnsentRef.current = restoredUnsent;
   // Requests and note edits that came back from a checkpoint: their capture is from another run, so sending one
   // needs the person's acknowledgment, as a restored note's does.
   const restoredRequests = useRef(new Set<string>());
-  const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
   const documentMarks = useMemo(() => {
     const map = new Map<string, DocumentKind>();
     for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
@@ -290,6 +300,8 @@ export default function App() {
   // Something that happened, not something that failed.
   const say = useCallback((text: string, next?: string) => push(notice(text, next)), [push]);
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
+  // A failed write is reported and does not stop the request: recovery must never keep a person from sending.
+  beforeDelivery.current = () => journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current)).catch(report);
   const baselines = useMemo(() => new Baselines(documents, api, report), [report]);
   useEffect(() => { baselines.sync(); }, [baselines, docs]);
   const checkUpdates = useCallback(async (manual = false) => {
@@ -706,12 +718,13 @@ export default function App() {
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
     await Promise.all(documents.docs.filter((d) => !isRemote(d.path)).map((d) => documents.refresh(d.path)));
-    // Back in the composer once Notes has loaded, to tell a note edit from a request. Nothing is sent or saved.
+    // Back in the composer; a note edit once Notes has loaded, to find its note. Nothing is sent or saved. Until
+    // then it stays in the checkpoint as it was.
     if (session.unsent) setRestoredUnsent(session.unsent);
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
-    if (!restoredUnsent || !reviewState.ready) return;
+    if (!restoredUnsent || (restoredUnsent.kind === "note" && !reviewState.ready)) return;
     setRestoredUnsent(undefined);
     const { kind, message } = restoredUnsent;
     if (feedback) { say("A request from the last session was not restored, because another is open."); return; }
@@ -934,8 +947,12 @@ export default function App() {
         approvals.push(approval);
       }
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
-      // The request or note edit was answered for (discarded or saved to Notes), so the final checkpoint leaves it out.
-      await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals));
+      // Quit before a restore finished: the final checkpoint still replaces the saved session, so drafts discarded
+      // here do not come back.
+      if (!initializedRef.current && recovery.enabled) journal.start();
+      // The request or note edit in the composer was answered for (discarded or saved to Notes), so the final
+      // checkpoint leaves it out. A restored one not yet back in the composer was never asked about and stays.
+      await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");

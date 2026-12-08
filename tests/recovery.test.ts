@@ -90,6 +90,9 @@ describe("the unsent request in a checkpoint", () => {
     // Its document was discarded at Quit, is closed, or is on another machine.
     expect(sessionSnapshot(d, "/", "/a.md", [{ path: "/a.md", revision: 1, discard: true }], message({ path: "/a.md", format: "markdown" })).unsent).toBeUndefined();
     expect(sessionSnapshot(d, "/", "/a.md", [], message({ path: "/b.md", format: "markdown" })).unsent).toBeUndefined();
+    // A note edit, though, can be made from Notes with its document closed.
+    expect(sessionSnapshot(d, "/", "/a.md", [], { ...message({ path: "/b.md", format: "markdown" }), kind: "note" }).unsent?.kind).toBe("note");
+    expect(sessionSnapshot(d, "/", "/a.md", [], { ...message({ path: "remote://arthur/b.md", format: "markdown" }), kind: "note" }).unsent).toBeUndefined();
     expect(sessionSnapshot(d, "/", "/a.md", [], message({ path: "remote://arthur/a.md", format: "markdown" })).unsent).toBeUndefined();
     expect(checkpointUnsent(message({ path: "/a.md", format: "markdown" }, "x".repeat(8001)), ["/a.md"])).toBeUndefined();
     // Without one, the checkpoint is the shape an older Sidelit wrote.

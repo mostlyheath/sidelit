@@ -6,14 +6,15 @@ import { isRemote } from "./remote-id";
 
 const bytes = (value: unknown) => new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value) ?? "").length;
 
-/** The request or note edit as a checkpoint keeps it, or nothing when it cannot go in one: it is about a document
- * that is not in the checkpoint (on another machine, read only, or closed), or it is past what recovery.rs accepts,
+/** The request or note edit as a checkpoint keeps it, or nothing when it cannot go in one: it is about a document on
+ * another machine, or a request about a document not in the checkpoint (read only, or discarded), or it is past what recovery.rs accepts,
  * which would refuse the whole checkpoint and with it the drafts. Never the draft's text it may carry. */
 export function checkpointUnsent(unsent: SavedUnsent | undefined, saved: readonly string[]): SavedUnsent | undefined {
   if (!unsent) return undefined;
   const { unsavedChanges: _, ...document } = unsent.message.document;
   const message: FeedbackMessage = { ...unsent.message, document };
-  if (document.path ? isRemote(document.path) || !saved.includes(document.path) : !document.url) return undefined;
+  // A note can be edited from Notes with its document closed; nothing is read from its path when it comes back.
+  if (document.path ? !document.path.startsWith("/") || isRemote(document.path) || (unsent.kind === "request" && !saved.includes(document.path)) : !document.url) return undefined;
   if (bytes(message.instruction) > 8000 || bytes(message.selection) > 16000 || bytes(document) > 20000) return undefined;
   return { kind: unsent.kind, message };
 }

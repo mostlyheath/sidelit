@@ -96,14 +96,28 @@ impl Session {
     fn check_unsent(&self, unsent: &Unsent) -> Result<()> {
         agents::validate_note(&unsent.message, true)?;
         let document = &unsent.message.document;
-        // A request about a document goes with that document's tab; one about a page has no path.
-        let path = document.get("path");
+        let note = unsent.kind == "note";
+        // A request about a document goes with that document's tab; one about a page has no path. A note can be
+        // edited with its document closed: its path is only kept, never read or granted.
+        let path_ok = |p: &str| {
+            let p = Path::new(p);
+            p.is_absolute()
+                && p.components()
+                    .all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+                && (note || self.documents.iter().any(|d| d.path == p))
+        };
+        let documents: u64 = self
+            .documents
+            .iter()
+            .map(|d| (d.text.len() + d.disk.text.len()) as u64)
+            .sum();
+        let own = serde_json::to_vec(unsent).map_or(u64::MAX, |b| b.len() as u64);
         if !matches!(unsent.kind.as_str(), "request" | "note")
             || document.get("unsavedChanges").is_some()
-            || path.is_some_and(|p| {
-                p.as_str()
-                    .is_none_or(|p| !self.documents.iter().any(|d| d.path == Path::new(p)))
-            })
+            || document
+                .get("path")
+                .is_some_and(|p| p.as_str().is_none_or(|p| !path_ok(p)))
+            || documents.saturating_add(own) > MAX_SESSION_BYTES
         {
             return Err("Invalid unsent request in recovery".into());
         }
@@ -462,6 +476,33 @@ mod tests {
         kept.unsent = Some(request(Some("/notes/a.md")));
         kept.drop_invalid_unsent();
         assert!(kept.unsent.is_some());
+        // A note edit may be about a document whose tab is closed, but never one on another machine.
+        let mut note = session();
+        note.unsent = Some(Unsent {
+            kind: "note".into(),
+            ..request(Some("/elsewhere/b.md"))
+        });
+        assert!(note.validate().is_ok());
+        note.unsent.as_mut().unwrap().message.document["path"] = "remote://arthur/b.md".into();
+        assert!(note.validate().is_err());
+        // A request that would take a session that fits past the limit is left out, and the drafts kept.
+        let mut full = session();
+        let most = "x".repeat(files::MAX_BYTES as usize);
+        full.documents = ["/notes/a.md", "/notes/b.md"]
+            .into_iter()
+            .map(|path| Draft {
+                path: path.into(),
+                text: most.clone(),
+                disk: files::text_snapshot(&most),
+                mode: Mode::Source,
+            })
+            .collect();
+        full.documents[1].text.truncate(most.len() - 8);
+        assert!(full.validate().is_ok());
+        full.unsent = Some(request(Some("/notes/a.md")));
+        assert!(full.validate().is_err());
+        full.drop_invalid_unsent();
+        assert!(full.unsent.is_none() && full.validate().is_ok());
         let mut remote = session();
         remote.unsent = Some(request(Some("remote://arthur/notes/a.md")));
         assert!(remote.validate().is_err());
