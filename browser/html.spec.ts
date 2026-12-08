@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { BASE, ROOT, editor, expect, modeButton, tabs, test, toolbar, type Mock } from "./fixtures";
 import { README_CONFIG, README_MD, README_SAMPLE } from "./views/views";
 import { UNSAFE_DOCUMENT, UNSAFE_HTML } from "../tests/html-cases";
+import { MAX_HTML_IMAGES } from "../src/html-allow";
 
 const clean = async (page: Page, mock: Mock, path: string, text: string) => {
   await expect(tabs(page).getByRole("img")).toHaveCount(0);
@@ -181,8 +182,17 @@ test.describe("unsafe HTML", () => {
     expect(page.url()).toBe(url);
     // Links went to open_link, which decides in Rust; images to image_data, which refuses anything not on disk.
     for (const call of await mock.calls("open_link")) expect(call.args.reference).toMatch(/^https:\/\/attacker\.invalid\/page$/);
-    expect((await mock.calls("image_data")).map((call) => call.args.reference).sort()).toEqual(["//attacker.invalid/pixel.png", "a.png", "a.png", "a.png", "https://attacker.invalid/pixel.png", "x", "x"].sort());
+    expect((await mock.calls("image_data")).map((call) => call.args.reference).sort()).toEqual(["a.png", "a.png", "a.png", "https://attacker.invalid/pixel.png", "x", "x"].sort());
     await clean(page, mock, UNSAFE, UNSAFE_DOCUMENT);
+  });
+
+  test("draws at most the image limit from HTML in one page; the rest show their description", async ({ page, mock }) => {
+    const many = Array.from({ length: MAX_HTML_IMAGES + 5 }, (_, i) => `<p><img src="a.png" alt="picture ${i}"></p>`).join("\n\n") + "\n\nThe end.\n";
+    await mock.changeOnDisk(UNSAFE, many);
+    const page_ = editor(page);
+    await expect(page_.getByText("The end.")).toBeVisible();
+    await expect(page_.locator(".sidelit-html img")).toHaveCount(MAX_HTML_IMAGES);
+    await expect(page_.locator(".sidelit-html", { hasText: `picture ${MAX_HTML_IMAGES + 4}` })).toBeVisible();
   });
 
   test("the sanitizer and the check after it, in a real browser, keep only the list", async ({ page }) => {

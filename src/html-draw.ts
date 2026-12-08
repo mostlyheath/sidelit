@@ -9,7 +9,7 @@
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Decoration } from "@milkdown/kit/prose/view";
 import {
-  describedText, inlineTag, sanitizeHtml, summaryOf, MAX_HTML_PER_DOCUMENT, MAX_HTML_PER_DOCUMENT_SOURCE, type Described,
+  describedText, inlineTag, sanitizeHtml, summaryOf, MAX_HTML_PER_DOCUMENT, MAX_HTML_PER_DOCUMENT_SOURCE, MAX_HTML_SOURCE, MAX_HTML_IMAGES, type Described,
 } from "./html-allow";
 import { iconElement } from "./Icon";
 
@@ -17,21 +17,33 @@ interface Place { pos: number; size: number }
 interface Pair { open: number; close: number; tag: string }
 interface Block extends Place { html: number; source: string; tree: Described[]; disclosures: Disclosure[] }
 interface Disclosure { key: string; initial: boolean }
+interface Body { places: Place[]; start: number; end: number }
+/** The blocks a section holds, for tests. */
+export const bodyOf = (section: Section) => section.body.places.slice(section.body.start, section.body.end);
 interface Section {
   kind: "details" | "div";
   opening: Place & { html: number };
   hidden: Place[];
-  body: Place[];
+  /** The blocks it holds: `places[start..end)`, an array shared by every section in one container, so nesting costs nothing. */
+  body: Body;
   align?: string;
   disclosure?: Disclosure & { summary: Described[] };
 }
 export interface HtmlStructure { pairs: Pair[]; breaks: number[]; softBreaks: number[]; blocks: Block[]; sections: Section[] }
 
-const DETAILS_OPEN = /^<details(\s+open(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)?\s*>\s*(?:<summary>([\s\S]*)<\/summary>)?\s*$/i;
+const SPACE = new Set(["\t", "\n", "\f", "\r", " "]);
+/** `value` without HTML's whitespace at either end, in linear time. */
+function strip(value: string) {
+  let from = 0, to = value.length;
+  while (from < to && SPACE.has(value[from])) from++;
+  while (to > from && SPACE.has(value[to - 1])) to--;
+  return value.slice(from, to);
+}
+const DETAILS_OPEN = /^<details([\t\n\f\r ]+open(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'=<>`]+))?)?[\t\n\f\r ]*>(?:[\t\n\f\r ]*<summary>([\s\S]*)<\/summary>)?$/i;
 const SUMMARY = /^<summary>([\s\S]*)<\/summary>$/i;
-const DETAILS_CLOSE = /^<\/details\s*>$/i;
-const DIV_OPEN = /^<div(?:\s+align\s*=\s*(?:"(left|center|right)"|'(left|center|right)'|(left|center|right)))?\s*>$/i;
-const DIV_CLOSE = /^<\/div\s*>$/i;
+const DETAILS_CLOSE = /^<\/details[\t\n\f\r ]*>$/i;
+const DIV_OPEN = /^<div(?:[\t\n\f\r ]+align[\t\n\f\r ]*=[\t\n\f\r ]*(?:"(left|center|right)"|'(left|center|right)'|(left|center|right)))?[\t\n\f\r ]*>$/i;
+const DIV_CLOSE = /^<\/div[\t\n\f\r ]*>$/i;
 const ALIGNS = new Map(["left", "center", "right", "justify"].map((align) => [align, align]));
 
 /** The HTML of a paragraph that holds nothing else, as Crepe keeps an HTML block. */
@@ -46,7 +58,7 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
   const known = structures.get(doc);
   if (known) return known;
   const found: HtmlStructure = { pairs: [], breaks: [], softBreaks: [], blocks: [], sections: [] };
-  let drawn = 0, sanitized = 0;
+  let drawn = 0, sanitized = 0, images = 0;
   const room = () => drawn < MAX_HTML_PER_DOCUMENT;
   // A disclosure is known by its summary's text and how many before it share that text, so it stays open or closed
   // when the document is read again from disk.
@@ -88,9 +100,16 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
 
   const block = (source: string, node: ProseNode, pos: number) => {
     if (source.trimStart().startsWith("<!--") || !room()) return;
-    const tree = sanitize(source);
-    if (!tree?.length) return;
+    const checked = sanitize(source);
+    if (!checked?.length) return;
     drawn++;
+    // Past the image limit, an image is its description: each one is a file read and a decode.
+    const within = (nodes: Described[]): Described[] => nodes.map((item) => {
+      if ("text" in item) return item;
+      if (item.tag === "img" && images++ >= MAX_HTML_IMAGES) return { text: item.attributes.find(([name]) => name === "alt")?.[1] ?? "" };
+      return { ...item, children: within(item.children) };
+    });
+    const tree = within(checked);
     const disclosures: Disclosure[] = [];
     // In the order `build` meets them; a summary is drawn on its own, so what is in one is not counted.
     const visit = (nodes: Described[]) => nodes.forEach((item) => {
@@ -109,6 +128,7 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
   const container = (parent: ProseNode, start: number) => {
     const children: { node: ProseNode; pos: number }[] = [];
     parent.forEach((node, offset) => { children.push({ node, pos: start + offset }); });
+    const places = children.map(({ node, pos }): Place => ({ pos, size: node.nodeSize }));
     let open: Open[] = [];
     for (let i = 0; i < children.length; i++) {
       const { node, pos } = children[i];
@@ -118,12 +138,14 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
         else if (!node.isLeaf && node.type.name !== "code_block") container(node, pos + 1);
         continue;
       }
-      const source = value.trim();
+      // A source past the limit stays text before any pattern is tried.
+      if (value.length > MAX_HTML_SOURCE) continue;
+      const source = strip(value);
       let match: RegExpExecArray | null;
       if ((match = DETAILS_OPEN.exec(source))) {
         let summary = match[2], skip = 0;
-        const next = summary === undefined && i + 1 < children.length ? soleHtml(children[i + 1].node)?.trim() : undefined;
-        const own = next === undefined ? null : SUMMARY.exec(next);
+        const next = summary === undefined && i + 1 < children.length ? soleHtml(children[i + 1].node) : undefined;
+        const own = next === undefined || next.length > MAX_HTML_SOURCE ? null : SUMMARY.exec(strip(next));
         if (own) { summary = own[1]; skip = 1; }
         const tree = summary === undefined ? [] : summaryOf(summary);
         open.push({
@@ -141,13 +163,13 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
         open.pop();
         if (!top.drawable || !room()) continue;
         drawn++;
-        const place = (at: number): Place => ({ pos: children[at].pos, size: children[at].node.nodeSize });
+        const place = (at: number) => places[at];
         const opening = children[top.at];
         found.sections.push({
           kind,
           opening: { pos: opening.pos, size: opening.node.nodeSize, html: opening.pos + 1 },
           hidden: [...(top.skip ? [place(top.at + 1)] : []), place(i)],
-          body: children.slice(top.at + 1 + top.skip, i).map((_, at) => place(top.at + 1 + top.skip + at)),
+          body: { places, start: top.at + 1 + top.skip, end: i },
           align: top.align,
           disclosure: top.disclosure,
         });
@@ -163,8 +185,9 @@ export function htmlStructure(doc: ProseNode): HtmlStructure {
 export function closedAround(structure: HtmlStructure, pos: number, isOpen: (key: string, initial: boolean) => boolean): string[] {
   const keys: string[] = [];
   for (const section of structure.sections) {
-    const first = section.body[0], last = section.body.at(-1);
-    if (!section.disclosure || !first || !last || pos < first.pos || pos >= last.pos + last.size) continue;
+    const { places, start, end } = section.body;
+    const first = places[start], last = places[end - 1];
+    if (!section.disclosure || start >= end || pos < first.pos || pos >= last.pos + last.size) continue;
     if (!isOpen(section.disclosure.key, section.disclosure.initial)) keys.push(section.disclosure.key);
   }
   return keys;
@@ -278,21 +301,51 @@ export function drawHtml(structure: HtmlStructure, view: HtmlView): Decoration[]
     items.push(hide(block.pos, block.pos + block.size, "sidelit-html-block"), hide(block.html, block.html + 1));
     items.push(Decoration.widget(block.html, () => blockWidget(block, view), { ...own, key: `html:${block.source}` }));
   }
+  const aligned: Spanned[] = [], closed: Spanned[] = [];
   for (const section of structure.sections) {
     const { opening, disclosure } = section;
     for (const place of section.hidden) items.push(hide(place.pos, place.pos + place.size, "sidelit-html-hidden"));
     if (!disclosure) {
       items.push(hide(opening.pos, opening.pos + opening.size, "sidelit-html-hidden"));
-      if (section.align) for (const place of section.body) items.push(hide(place.pos, place.pos + place.size, `sidelit-align-${section.align}`));
+      if (section.align) aligned.push({ body: section.body, value: `sidelit-align-${section.align}` });
       continue;
     }
     const open = view.isOpen(disclosure.key, disclosure.initial);
     items.push(hide(opening.pos, opening.pos + opening.size, "sidelit-details-summary"), hide(opening.html, opening.html + 1));
     // The control is drawn again when it opens or closes, so its state is never stale; Rich.tsx keeps focus on it.
     items.push(Decoration.widget(opening.html, () => disclosureButton(disclosure.summary, disclosure.key, open, view), { ...own, key: `details:${open}:${disclosure.key}` }));
-    if (!open) for (const place of section.body) items.push(hide(place.pos, place.pos + place.size, "sidelit-details-closed"));
+    if (!open) closed.push({ body: section.body, value: "sidelit-details-closed" });
   }
+  for (const list of [aligned, closed]) innermost(list, (place, value) => items.push(hide(place.pos, place.pos + place.size, value)));
   return items;
+}
+
+interface Spanned { body: Body; value: string }
+/**
+ * Calls `each` once for every block that sections hold, with the value of the innermost section holding it, so nested
+ * sections cost the blocks they hold once, not once for each level. Sections in one container nest properly.
+ */
+function innermost(list: Spanned[], each: (place: Place, value: string) => void) {
+  const groups = new Map<Place[], Spanned[]>();
+  for (const item of list) {
+    const group = groups.get(item.body.places);
+    if (group) group.push(item); else groups.set(item.body.places, [item]);
+  }
+  for (const [places, group] of groups) {
+    group.sort((a, b) => a.body.start - b.body.start || b.body.end - a.body.end);
+    const stack: Spanned[] = [];
+    let next = 0;
+    for (let at = 0; ; at++) {
+      while (stack.length && stack.at(-1)!.body.end <= at) stack.pop();
+      if (!stack.length) {
+        if (next >= group.length) break;
+        at = Math.max(at, group[next].body.start);
+      }
+      while (next < group.length && group[next].body.start <= at) stack.push(group[next++]);
+      while (stack.length && stack.at(-1)!.body.end <= at) stack.pop();
+      if (stack.length) each(places[at], stack.at(-1)!.value);
+    }
+  }
 }
 
 /** The document's own link target for a link drawn from HTML, if `target` is in one. */
