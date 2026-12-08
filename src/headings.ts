@@ -90,7 +90,7 @@ export function headingForAnchor(list: Heading[], anchor: string) {
 export function placeForAnchor(text: string, format: DocumentFormat, anchor: string): { index: number; line: number } | undefined {
   if (format === "text") {
     const line = Number(/^L(\d{1,9})(?:-L?\d{1,9})?$/.exec(anchor)?.[1]);
-    return line > 0 ? { index: 0, line } : undefined;
+    return line > 0 && line <= text.split("\n").length ? { index: 0, line } : undefined;
   }
   const heading = headingForAnchor(headings(text, format), anchor);
   return heading && { index: heading.index, line: heading.line };

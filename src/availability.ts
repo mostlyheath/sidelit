@@ -124,7 +124,8 @@ export function why(id: string, f: Facts): string | undefined {
     const off = remoteWhy(id, f.remote);
     if (off) return off;
   }
-  if (f.doc && !f.serverUrl && f.format === "text") {
+  // Save and Save As act on the document even behind a server preview.
+  if (f.doc && f.format === "text" && (!f.serverUrl || id === "save" || id === "save-as")) {
     const off = textWhy(id);
     if (off) return off;
   }

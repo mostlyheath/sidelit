@@ -23,11 +23,12 @@ function setup() {
 
 describe("code and other text files", () => {
   it("are their own kind; HTML, MDX, and Markdown keep theirs", () => {
-    for (const path of ["/p/main.rs", "/p/config.yaml", "/p/Makefile", "/p/a.json", "/p/fragment.html.txt", "/p/icon.svg", "/p/.env"])
+    for (const path of ["/p/main.rs", "/p/config.yaml", "/p/Makefile", "/p/a.json", "/p/fragment.html.txt", "/p/icon.svg", "/p/.env", "/p/.html", "/p/.md", "/p.md/notes"])
       expect(formatForPath(path), path).toBe("text");
     expect(formatForPath("/p/a.md")).toBe("markdown");
     expect(formatForPath("/p/a.HTM")).toBe("html");
     expect(formatForPath("/p/a.mdx")).toBe("mdx");
+    expect(formatForPath("/p/.notes.md")).toBe("markdown");
   });
 
   it("open in Source, and stay there whatever mode is asked for", () => {
@@ -90,7 +91,7 @@ describe("code and other text files", () => {
     expect(headings(CODE, "text")).toEqual([]);
     expect(placeForAnchor(CODE, "text", "L3")).toEqual({ index: 0, line: 3 });
     expect(placeForAnchor(CODE, "text", "L2-L4")).toEqual({ index: 0, line: 2 });
-    for (const anchor of ["L0", "main", "l3", "L3x"]) expect(placeForAnchor(CODE, "text", anchor), anchor).toBeUndefined();
+    for (const anchor of ["L0", "L6", "L999", "main", "l3", "L3x"]) expect(placeForAnchor(CODE, "text", anchor), anchor).toBeUndefined();
     expect(placeForAnchor("# Setup\n", "markdown", "setup")).toEqual({ index: 0, line: 1 });
   });
 
@@ -108,6 +109,9 @@ describe("code and other text files", () => {
       .toEqual(["save", "mode-read", "mode-edit"]);
     // A server preview in front of it is not the file.
     expect(why("request", { ...facts, serverUrl: true })).toBeUndefined();
+    // Save and Save As still mean the file behind it.
+    expect(why("save", { ...facts, serverUrl: true })).toBe("This file is read only");
+    expect(why("save-as", { ...facts, serverUrl: true })).toBe("Not for a code or text file");
   });
 
   it("have no undo, and no request or inspect button", () => {
