@@ -1,8 +1,8 @@
 import type { AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
-import { Problem, deliveryError } from './messages';
-import { protocolWords } from './agent-targets';
+import { Problem, deliveryError, rawText } from './messages';
+import { protocolWords, refusedForProtocol } from './agent-targets';
 
 export const MAX_REQUEST_HISTORY = 100;
 export interface SentRequest {
@@ -81,6 +81,7 @@ export class Requests {
     if (target.protocolProblem) { const words = protocolWords(target.protocolProblem); throw new Problem(words.text + '.', words.next); }
     let request = this.state.find(item => item.context.id === context.id);
     if (request?.sending || request?.checking || request?.ack) return;
+    const created = !request;
     if (!request) {
       if (this.state.length >= MAX_REQUEST_HISTORY) {
         const oldest = this.state.reduce((found, item, index) => item.ack?.status === 'settled' && !item.checking && !item.sending ? index : found, -1);
@@ -94,6 +95,14 @@ export class Requests {
     this.update(id, { sending: true, error: '', errorDetails: undefined });
     try { await this.acknowledge(id, await this.io.sendFeedback(request.target.id, request.message)); }
     catch (error) {
+      // The session's extension changed since the list was made: nothing reached it, so a new request is not kept as
+      // an attempt.
+      if (created && refusedForProtocol(error)) {
+        this.state = this.state.filter(item => item.context.id !== id);
+        this.publish();
+        const words = protocolWords(/older/.test(rawText(error)) ? 'older' : 'newer');
+        throw new Problem(words.text + '.', words.next);
+      }
       const failure = deliveryError(error, 'Check receipt, or retry. The message ID stays the same.', 'send the request to Pi');
       this.update(id, { error: failure.text, errorDetails: failure.details });
     }

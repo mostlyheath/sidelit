@@ -565,8 +565,8 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Installed package manifest | `.sidelit.json` in each installed package | `.format`, 1 (0.12's has none) | Other names that start with a dot are passed over | Setup and the app treat the package as the person's own and leave it alone. |
 | App instance record | `instances/PID.json` | `v`, 1 | Passed through by `doctor` as it is | Passed through as it is. |
 | Pi extension registration | `/tmp/sidelit-pi-UID/ID.sock.json` | `protocol` and `oldestProtocol`; none is 0.12's, protocol 1 | Passed over | See [The agent link](#the-agent-link). |
-| Pi link messages | One JSON line each way on the registration's socket | `v`, see [The agent link](#the-agent-link) | Kept in a request; passed over in a reply | Refused before anything is sent or recorded. |
-| Preview bridge messages | `postMessage` between the window and `sidelit.js` | `v`, 1 | Passed over | Not acted on; the preview says to update Sidelit. |
+| Pi link messages | One JSON line each way on the registration's socket | `v`, see [The agent link](#the-agent-link) | Kept in a request; passed over in a reply | A request is refused before anything is sent or recorded. A receipt in a newer protocol is not used, and the request stays an attempt, since it may have reached Pi. |
+| Preview bridge messages | `postMessage` between the window and `sidelit.js` | `v`, 1 | Passed over | Not acted on, either way: the window says to update Sidelit, and `sidelit.js` ignores a newer window's messages. |
 | Host protocol | The Sidelit host's connection and socket | `v`, 1; see [docs/host-protocol.md](docs/host-protocol.md#versions) | Passed over | The app says the host is newer and to update Sidelit. |
 | Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1 | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
 | `--json` output | Standard output | `schemaVersion`, 1 | Not applicable | Not applicable. |
@@ -581,7 +581,7 @@ The Pi extension's registration names the newest protocol it speaks, `protocol`,
 - Older: "The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi." The composer and Notes offer **Set Up Agents…**.
 - Newer: "The Pi extension in this session is newer than this Sidelit can use, so nothing was sent. Update Sidelit with Sidelit → Check for Updates…." Setup is not offered, because it would put back an older extension.
 
-A request carries `v` only to an extension that named a protocol: the 0.12 extension knows a resent request by its exact bytes, so a field added on a retry would make it refuse. The current extension takes `v` off before that check and answers with `v` only when the request had one. It refuses a `v` it does not speak, records nothing, and says which side to update.
+A request carries `v` only to an extension that named a protocol: the 0.12 extension knows a resent request by its exact bytes, so a field added on a retry would make it refuse. The current extension takes `v` off before that check and answers with `v` only when the request had one. It refuses a `v` it does not speak, records nothing, and says which side to update. The app checks the session again when the person sends, against its registration at that moment: when the extension was replaced since the list was made, nothing is captured or sent, a request is not kept, and a Notes batch saved for this send is taken back, so its notes can be sent again. A batch saved by an earlier try stays an attempt, since that try may have reached Pi.
 
 Which work together, tested in `tests/pi-bridge.test.ts` (0.12's extension is kept in `tests/fixtures/compat/0.12/pi-sidelit`) and in `agents::tests`:
 

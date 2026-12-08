@@ -597,6 +597,17 @@ pub async fn focus_agent(target_id: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Refuses, before anything is captured or sent, a session whose extension speaks no protocol this app can use.
+fn usable(target_id: &str) -> Result<(), String> {
+    match registrations().into_iter().find(|r| r.id == target_id) {
+        Some(registration) => match registration.protocol_problem() {
+            Some(problem) => Err(protocol_words(problem).into()),
+            None => Ok(()),
+        },
+        None => Ok(()),
+    }
+}
+
 fn delivery(target_id: String, mut message: Value, id: &str) -> Result<DeliveryAck, String> {
     let registration = registrations()
         .into_iter()
@@ -669,6 +680,14 @@ fn parse_ack(response: &str, id: &str) -> Result<DeliveryAck, String> {
     if value.get("id").and_then(Value::as_str) != Some(id) {
         return Err("Pi acknowledged a different message".into());
     }
+    // No `v` is protocol 1, as 0.12's extension answers. One this app does not read changes nothing here.
+    if value
+        .get("v")
+        .is_some_and(|v| v.as_u64().is_none_or(|v| v > PROTOCOL))
+    {
+        // Not the refusal's words: the request may have reached Pi, so it stays an attempt.
+        return Err("Pi answered in a protocol newer than this Sidelit reads, so its receipt was not used. Update Sidelit with Sidelit → Check for Updates….".into());
+    }
     if value.get("status").and_then(Value::as_str) == Some("error") {
         return Err(value
             .get("error")
@@ -696,6 +715,7 @@ pub async fn send_feedback(
     target_id: String,
     message: FeedbackMessage,
 ) -> Result<DeliveryAck, String> {
+    usable(&target_id)?;
     requests::begin(
         &service,
         &requests,
@@ -716,11 +736,22 @@ pub async fn send_feedback(
 
 #[command]
 pub async fn send_review(
+    app: tauri::AppHandle,
     service: State<'_, Service>,
     requests: State<'_, Requests>,
+    review: State<'_, crate::review::Review>,
     target_id: String,
     message: FeedbackBatch,
+    first: Option<bool>,
 ) -> Result<DeliveryAck, String> {
+    // The window saved the attempt just before asking. When nothing can reach the session, that attempt is taken
+    // back; one an earlier try saved stays, since that try may have reached Pi.
+    if let Err(refused) = usable(&target_id) {
+        if first == Some(true) {
+            crate::review::withdraw(&app, &review, &message.id)?;
+        }
+        return Err(refused);
+    }
     requests::begin(
         &service,
         &requests,
@@ -981,6 +1012,15 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert_eq!(ack.status, "received");
+        // A receipt in a protocol this app does not read changes nothing, and is not called a refusal to send.
+        for v in ["2", "\"one\""] {
+            let error = parse_ack(
+                &format!("{{\"v\":{v},\"id\":\"one\",\"status\":\"received\",\"delivery\":\"queued\"}}\n"),
+                "one",
+            )
+            .unwrap_err();
+            assert!(error.contains("receipt was not used") && !error.contains("nothing was sent"));
+        }
         let mut value: Value = serde_json::from_str(&fixture("app-note.json")).unwrap();
         value["later"] = serde_json::json!({"kept": true});
         let note: FeedbackMessage = serde_json::from_value(value.clone()).unwrap();

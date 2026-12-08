@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FORMAT_KEY, STORAGE_FORMAT, storageNewer, windowStore } from '../src/storage';
 import { readShown, SHOWN_KEY, writeShown, allShown } from '../src/shown';
-import { emptyReview, NOTES_LEFT_ALONE, ReviewNotes } from '../src/review';
+import { batchMessage, emptyReview, NOTES_LEFT_ALONE, ReviewNotes } from '../src/review';
 import { diagnosticsText } from '../src/diagnostics';
 import { Baselines } from '../src/baselines';
 import { Documents } from '../src/documents';
@@ -105,5 +105,45 @@ describe("a session whose extension this app cannot use", () => {
     expect(transport.sendFeedback).not.toHaveBeenCalled();
     // Nothing became a delivery attempt.
     expect(requests.snapshot()).toEqual([]);
+  });
+
+  it('keeps no attempt when Rust finds the session changed since the list was made, and nothing reached it', async () => {
+    const refusal = 'The Pi extension in this session is newer than this Sidelit can use, so nothing was sent. Update Sidelit with Sidelit → Check for Updates….';
+    const transport = { sendFeedback: vi.fn(async () => { throw refusal; }), feedbackStatus: vi.fn() };
+    const requests = new Requests(transport as any);
+    const message = { id: 'm1', source: 'sidelit', projectRoot: '/repo', intent: 'explain', document: { path: '/repo/doc.md', format: 'markdown', revision: 1, diskHash: 'h', unsaved: false }, selection: { type: 'text', text: 'x' }, instruction: '' } as any;
+    await expect(requests.send(message, target(null), message)).rejects.toThrow('newer than this Sidelit can use');
+    expect(requests.snapshot()).toEqual([]);
+    // Any other failure keeps the attempt, since the request may have reached Pi.
+    transport.sendFeedback.mockImplementationOnce(async () => { throw 'Pi acknowledgment was incomplete or too large'; });
+    await requests.send(message, target(null), message);
+    expect(requests.snapshot()).toHaveLength(1);
+  });
+
+  it('takes back a batch Rust took back, and keeps fields it does not know when the Notes change', async () => {
+    const note = { id: 'n1', source: 'sidelit', projectRoot: '/repo', intent: 'explain', document: { path: '/repo/doc.md', format: 'markdown', revision: 1, diskHash: 'h', unsaved: false }, selection: { type: 'text', text: 'x' }, instruction: '' } as any;
+    let disk: any = { version: 1, notes: [note], later: 'kept' };
+    const io = {
+      loadReview: vi.fn(async () => structuredClone(disk)),
+      storeReview: vi.fn(async (record: any) => { disk = structuredClone(record); }),
+      sendReview: vi.fn(async (_target: string, _message: any, first?: boolean): Promise<any> => { expect(first).toBe(true); throw 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent.'; }),
+      feedbackStatus: vi.fn(async (_target: string, id: string) => ({ id, status: 'failed' as const, delivery: 'none' as const })),
+    };
+    const store = new ReviewNotes(io as any);
+    await store.load();
+    const batch = batchMessage([note], 'b1');
+    await expect(store.send('pi:1', batch, () => true)).rejects.toThrow('nothing was sent');
+    expect(store.snapshot().record.attempt).toBeUndefined();
+    expect(store.snapshot().record).toMatchObject({ later: 'kept' });
+    // A receipt that says Pi never started keeps the attempt's own fields, and so does removing attempted notes.
+    io.sendReview.mockImplementationOnce(async () => ({ id: 'b1', status: 'received', delivery: 'queued' }));
+    await store.send('pi:1', batch, () => true);
+    (store.snapshot().record.attempt as any).later = 'also kept';
+    await expect(store.checkStatus()).rejects.toThrow();
+    expect(disk.attempt).toMatchObject({ later: 'also kept' });
+    expect(disk.attempt.ack).toBeUndefined();
+    await store.clearAttempt();
+    expect(disk).toMatchObject({ later: 'kept' });
+    expect(disk.attempt).toBeUndefined();
   });
 });

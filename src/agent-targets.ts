@@ -1,5 +1,6 @@
 import type { AgentTarget } from './api';
 import { windowStore } from './storage';
+import { rawText } from './messages';
 
 const segments = (path: string) => path.split('/').filter(Boolean);
 /** The same project, as the Rust side decides it: equal, or one inside the other. */
@@ -42,6 +43,10 @@ export function targetBlocked(id: string, target: AgentTarget | undefined): stri
   if (target) return 'This session needs setup. Run sidelit doctor';
   return id ? 'The session you chose is no longer connected. Choose a session again' : 'Choose a connected Pi session first';
 }
+
+/** Rust's refusal when the session's extension, as it is at the moment of sending, speaks no protocol this app can
+ * use. Nothing was written to the session, so the request never became a delivery attempt. */
+export const refusedForProtocol = (error: unknown) => /than this Sidelit can use, so nothing was sent/.test(rawText(error));
 
 /** What to say when a session's extension speaks no protocol this app can use, and what to do: the extension is updated
  * by Set Up Agents, and Sidelit by Check for Updates. The words are Rust's, which refuses the same send. */

@@ -37,6 +37,23 @@ describe('the preview bridge format', () => {
     expect(bridgeProblem({ v: 1, type: 'ready', later: true })).toBeUndefined();
   });
 
+  it('has the current bridge act on no message in a format it does not read', async () => {
+    frame = new Window({ url: 'http://localhost:5173/' });
+    const post = vi.fn();
+    const parent = { postMessage: post };
+    Object.defineProperty(frame, 'parent', { value: parent });
+    frame.eval(current);
+    const say = (v: unknown) => frame!.dispatchEvent(new frame!.MessageEvent('message', {
+      source: parent as any, origin: 'tauri://localhost',
+      data: { source: 'sidelit-host', v, token: 'token', enabled: true, inspect: false, attachment: null },
+    }));
+    say(BRIDGE_FORMAT + 1);
+    say('two');
+    expect(post).not.toHaveBeenCalled();
+    say(undefined);
+    expect(post).toHaveBeenCalled();
+  });
+
   it('does not act on a bridge from a newer Sidelit, and says to update Sidelit', () => {
     expect(bridgeProblem({ source: 'sidelit-preview', v: BRIDGE_FORMAT + 1, type: 'ready' })).toBe('newer');
     expect(bridgeProblem({ v: 'two' })).toBe('newer');
