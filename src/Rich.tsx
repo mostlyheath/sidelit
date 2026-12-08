@@ -19,7 +19,6 @@ import { blocksFit, type ChangeSet } from "./changes";
 import { claimJump, claimReveal, type Jump } from "./jump";
 import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MATH_SOURCE } from "./math";
 import { findInDocument } from "./find";
-import { codeColumns } from "./block-width";
 import { editAddsUnsafeLink } from "./links";
 import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
@@ -100,13 +99,6 @@ const emptyEnd = (node: ProseNode) => node.lastChild?.type.name === "paragraph" 
 const trailingParagraph = (before: ProseNode, doc: ProseNode) =>
   doc.childCount === before.childCount + 1 && emptyEnd(doc) && !emptyEnd(before)
   && doc.cut(0, doc.content.size - doc.lastChild!.nodeSize).eq(before);
-// Each decoration redraw after a key press asks again of every code block; a node that did not change keeps its answer.
-const columns = new WeakMap<object, number>();
-function columnsOf(node: { textContent: string }) {
-  let count = columns.get(node);
-  if (count === undefined) columns.set(node, count = codeColumns(node.textContent));
-  return count;
-}
 /**
  * Milkdown's `replaceAll(markdown, true)`: a new document in a new editor state, so Undo cannot reach the replaced text.
  * A block equal to one already in the editor keeps that one's node. ProseMirror's view keeps the node it drew a block
@@ -390,7 +382,7 @@ export default function Rich({
                 }
                 state.doc.descendants((node, pos, parent) => {
                   if (node.type.name === 'code_block') {
-                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing), style: `--code-columns: ${columnsOf(node)}` }));
+                    items.push(Decoration.node(pos, pos + node.nodeSize, { 'data-sidelit-editable': String(editing) }));
                     return false;
                   }
                   // Math is drawn over the text while reading; the document itself never holds it.
