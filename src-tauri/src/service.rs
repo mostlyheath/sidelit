@@ -580,6 +580,24 @@ pub async fn open_link(
         _ => Err("This link scheme is not allowed".into()),
     }
 }
+/// A web or mail address, as a link in a document on another machine gives it. It needs no document on this Mac:
+/// only an absolute http, https, or mailto address is accepted, as `open_link` accepts for a local document.
+fn web_address(url: &str) -> Result<url::Url> {
+    let target = url::Url::parse(url).map_err(|_| "That link could not be read.")?;
+    match target.scheme() {
+        "https" | "http" | "mailto" => Ok(target),
+        _ => Err("This link scheme is not allowed".into()),
+    }
+}
+
+#[tauri::command]
+pub fn open_web_link(app: AppHandle, url: String) -> Result<()> {
+    let target = web_address(&url)?;
+    app.opener()
+        .open_url(target.to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 const MAX_LINK_TARGETS: usize = 500;
 const MAX_LINKED_TEXT: u64 = 2 * 1024 * 1024;
 
@@ -844,6 +862,22 @@ mod tests {
             "a\nb.md",
         ] {
             assert!(suggested_name(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn web_links_take_only_web_and_mail_addresses() {
+        assert!(web_address("https://example.com/a?b#c").is_ok());
+        assert!(web_address("mailto:me@example.com").is_ok());
+        for refused in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "remote://arthur/x.md",
+            "notes.md",
+            "/etc/passwd",
+            "",
+        ] {
+            assert!(web_address(refused).is_err(), "{refused}");
         }
     }
 
