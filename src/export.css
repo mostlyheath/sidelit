@@ -1,0 +1,135 @@
+/* The page Export as HTML writes and Print prints (src/export-page.ts), in Stillwater Light whatever the window's theme.
+   Every rule is under .sidelit-export, so the copy Print puts in the window changes nothing else there. The colors are
+   the theme's roles, set on .sidelit-export by export-style.ts from style.css's own block. */
+.sidelit-export {
+  box-sizing: border-box;
+  max-width: calc(16px * 54);
+  margin: 0 auto;
+  padding: 40px 32px 64px;
+  background: var(--paper);
+  color: var(--text);
+  font: 16px/1.5 SidelitProse, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-wrap: break-word;
+  --pele-bg: var(--paper);
+  --pele-fg: var(--text);
+  --pele-muted: var(--muted);
+  --pele-line: var(--muted);
+  --pele-surface: var(--chrome);
+  --pele-surface-alt: var(--chrome);
+  --pele-border: var(--line);
+  --pele-accent: var(--accent);
+  --pele-font: SidelitProse, sans-serif;
+  --pele-font-mono: SidelitMono, monospace;
+}
+.sidelit-export *, .sidelit-export *::before, .sidelit-export *::after { box-sizing: border-box; }
+.sidelit-export > :first-child { margin-top: 0; }
+.sidelit-export h1 { font-size: 2em; line-height: 1.2; font-weight: 650; letter-spacing: -0.025em; margin: 1.25em 0 0.625em; color: var(--strong); }
+.sidelit-export h2 { font-size: 1.4375em; line-height: 1.35; font-weight: 600; letter-spacing: -0.015em; margin: 1.5em 0 0.5em; color: var(--strong); }
+.sidelit-export h3 { font-size: 1.125em; line-height: 1.4; font-weight: 600; margin: 1.5em 0 0.5em; color: var(--strong); }
+.sidelit-export :is(h4, h5, h6) { font-size: 1em; font-weight: 600; margin: 1.5em 0 0.5em; color: var(--strong); }
+.sidelit-export p, .sidelit-export .sidelit-para { margin: 12px 0; }
+.sidelit-export a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.sidelit-export strong, .sidelit-export b { font-weight: 600; color: var(--strong); }
+.sidelit-export :not(pre) > code { font-family: SidelitMono, ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1em; color: var(--inline-code); background: var(--chrome); padding: 0.1em 0.3em; border-radius: 4px; }
+.sidelit-export blockquote { margin: 12px 0; padding-left: 16px; border-left: 1px solid var(--line); color: var(--muted); }
+.sidelit-export hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
+.sidelit-export img { max-width: 100%; height: auto; }
+.sidelit-export .sidelit-image-missing { color: var(--muted); font-style: italic; }
+.sidelit-export :is(ul, ol) { padding-left: 1.6em; margin: 12px 0; }
+.sidelit-export li > p { margin: 0.25em 0; }
+.sidelit-export li > p:first-child { margin-top: 0; }
+.sidelit-export li.sidelit-task { list-style: none; position: relative; }
+.sidelit-export li.sidelit-task::before {
+  content: "";
+  position: absolute;
+  left: -1.4em;
+  top: 0.3em;
+  width: 0.9em;
+  height: 0.9em;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+}
+.sidelit-export li.sidelit-task-done::before { background: var(--accent); border-color: var(--accent); }
+.sidelit-export li.sidelit-task-done::after {
+  content: "";
+  position: absolute;
+  left: calc(-1.4em + 0.3em);
+  top: calc(0.3em + 0.12em);
+  width: 0.3em;
+  height: 0.55em;
+  border: solid var(--paper);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.sidelit-export pre {
+  margin: 12px 0;
+  padding: 12px 16px;
+  background: var(--chrome);
+  border-radius: 12px;
+  overflow-x: auto;
+  font: 14px/1.5 SidelitMono, ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+}
+.sidelit-export pre code { font: inherit; color: inherit; background: none; padding: 0; }
+.sidelit-export .tok-keyword { color: var(--syntax-keyword); }
+.sidelit-export :is(.tok-string, .tok-string2) { color: var(--syntax-string); }
+.sidelit-export :is(.tok-number, .tok-bool, .tok-atom) { color: var(--syntax-number); }
+.sidelit-export .tok-function { color: var(--syntax-function); }
+.sidelit-export :is(.tok-typeName, .tok-className, .tok-namespace) { color: var(--syntax-type); }
+.sidelit-export :is(.tok-variableName, .tok-propertyName) { color: var(--syntax-variable); }
+.sidelit-export .tok-comment { color: var(--muted); font-style: italic; }
+.sidelit-export .sidelit-table { overflow-x: auto; margin: 12px 0; }
+.sidelit-export table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.sidelit-export :is(th, td) { border: 1px solid var(--rule); padding: 6px 12px; vertical-align: top; }
+.sidelit-export th { background: var(--chrome); font-weight: 600; text-align: left; }
+.sidelit-export :is(th, td) > p { margin: 0; }
+.sidelit-export .sidelit-align-left { text-align: left; }
+.sidelit-export .sidelit-align-center { text-align: center; }
+.sidelit-export .sidelit-align-right { text-align: right; }
+.sidelit-export .sidelit-align-justify { text-align: justify; }
+.sidelit-export table.sidelit-align-center { margin-inline: auto; }
+.sidelit-export table.sidelit-align-right { margin-left: auto; }
+.sidelit-export figure.sidelit-diagram { margin: 24px 0; overflow-x: auto; }
+.sidelit-export figure.sidelit-diagram svg { max-width: 100%; height: auto; }
+.sidelit-export .sidelit-diagram-status { color: var(--error); }
+.sidelit-export .math-display { display: block; overflow-x: auto; margin: 12px 0; }
+.sidelit-export blockquote.sidelit-alert { color: var(--text); }
+.sidelit-export .sidelit-alert-title { display: flex; align-items: center; gap: 0.4em; font-weight: 600; color: var(--strong); }
+.sidelit-export .sidelit-alert-title svg { width: 1.1em; height: 1.1em; flex: none; color: var(--alert-tone); }
+.sidelit-export .sidelit-alert-note { --alert-tone: var(--syntax-function); }
+.sidelit-export .sidelit-alert-tip { --alert-tone: var(--mint); }
+.sidelit-export .sidelit-alert-important { --alert-tone: var(--syntax-keyword); }
+.sidelit-export .sidelit-alert-warning { --alert-tone: var(--sand); }
+.sidelit-export .sidelit-alert-caution { --alert-tone: var(--error); }
+.sidelit-export .sidelit-note-ref { font-size: 0.75em; line-height: 0; vertical-align: super; padding-inline: 0.1em; font-variant-numeric: tabular-nums; }
+.sidelit-export .sidelit-note-ref a { text-decoration: none; }
+.sidelit-export dl.sidelit-note { position: relative; margin: 0.5em 0; font-size: 0.875em; }
+.sidelit-export :not(dl.sidelit-note) + dl.sidelit-note { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--rule); }
+.sidelit-export dl.sidelit-note > dt { color: var(--muted); }
+.sidelit-export dl.sidelit-note.sidelit-numbered > dt { display: none; }
+.sidelit-export dl.sidelit-note > dd { margin: 0; padding-left: 2.75em; position: relative; }
+.sidelit-export dl.sidelit-note > dd > :first-child, .sidelit-export dl.sidelit-note > dd > .sidelit-note-number + * { margin-top: 0; }
+.sidelit-export dl.sidelit-note > dd > :last-child { margin-bottom: 0; }
+.sidelit-export .sidelit-note-number { position: absolute; left: 0; top: 0; display: inline-flex; gap: 0.25em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sidelit-export .sidelit-note-back { text-decoration: none; }
+.sidelit-export kbd { font-family: SidelitMono, ui-monospace, monospace; font-size: 0.875em; padding: 0.05em 0.4em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--raised); color: var(--strong); white-space: nowrap; }
+.sidelit-export mark { background: var(--warning); color: var(--strong); border-radius: 2px; padding-inline: 0.1em; }
+.sidelit-export :is(sub, sup) { font-size: 0.75em; line-height: 0; }
+.sidelit-export small { font-size: 0.875em; }
+.sidelit-export :is(s, del) { color: var(--muted); }
+.sidelit-export .sidelit-html > :first-child { margin-top: 0; }
+.sidelit-export .sidelit-html > :last-child { margin-bottom: 0; }
+.sidelit-export .sidelit-html dt { font-weight: 600; color: var(--strong); }
+.sidelit-export .sidelit-html dd { margin: 0 0 0.5em 1.4em; }
+.sidelit-export details { margin: 12px 0; }
+.sidelit-export summary { font-weight: 600; color: var(--strong); cursor: pointer; }
+.sidelit-export details > :not(summary):first-of-type { margin-top: 0.25em; }
+
+@media print {
+  .sidelit-export { max-width: none; padding: 0; background: none; }
+  .sidelit-export pre { white-space: pre-wrap; overflow: visible; }
+  .sidelit-export :is(.sidelit-table, figure.sidelit-diagram, .math-display) { overflow: visible; }
+  .sidelit-export :is(pre, tr, figure, img, blockquote.sidelit-alert, .math-display, dl.sidelit-note) { break-inside: avoid; }
+  .sidelit-export :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+  .sidelit-export a { color: inherit; }
+}
