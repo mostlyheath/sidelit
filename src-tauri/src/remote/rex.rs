@@ -413,7 +413,13 @@ impl Rex {
         let (found, ports) = mpsc::channel();
         if let Some(stdout) = child.stdout.take() {
             let found = found.clone();
-            thread::spawn(move || drain(stdout, |line| found.send(Seen::Pid(line)).is_ok()));
+            // Only the script's first line is its child's PID; Rex itself prints nothing there.
+            thread::spawn(move || {
+                drain(stdout, |line| {
+                    let _ = found.send(Seen::Pid(line));
+                    false
+                })
+            });
         }
         if let Some(stderr) = child.stderr.take() {
             thread::spawn(move || drain(stderr, |line| found.send(Seen::Log(line)).is_ok()));
@@ -435,6 +441,7 @@ impl Rex {
                 Ok(Seen::Log(line)) => {
                     if let Some(local) = logged_port(&line) {
                         forward.port = local;
+                        forward.await_pid(&ports);
                         return Ok(forward);
                     }
                 }
@@ -463,6 +470,7 @@ impl Rex {
                 });
                 if let Some(local) = new {
                     forward.port = local;
+                    forward.await_pid(&ports);
                     return Ok(forward);
                 }
             }
@@ -490,7 +498,11 @@ fn drain(stream: impl Read, mut seen: impl FnMut(String) -> bool) {
                     wanted = seen(String::from_utf8_lossy(&bytes).into_owned());
                 }
             }
-            Ok(Line::TooLong) => {}
+            // The reader keeps the long line's bytes, so drop the rest without reading lines.
+            Ok(Line::TooLong) => {
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                return;
+            }
             Ok(Line::End) | Err(_) => return,
         }
     }
@@ -579,6 +591,16 @@ pub struct Forward {
 }
 
 impl Forward {
+    /// The PID, the script's first line, is printed before Rex starts, so it is due by now.
+    fn await_pid(&mut self, seen: &mpsc::Receiver<Seen>) {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while self.pid.is_none() && Instant::now() < deadline {
+            if let Ok(Seen::Pid(line)) = seen.recv_timeout(Duration::from_millis(50)) {
+                self.pid = line.trim().parse().ok().filter(|&pid: &i32| pid > 1);
+            }
+        }
+    }
+
     pub fn alive(&mut self) -> bool {
         self.child
             .as_mut()

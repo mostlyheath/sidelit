@@ -143,6 +143,15 @@ pub struct Machines {
     machines: Vec<Status>,
 }
 
+/// A path the host resolved, before the person is asked about it.
+#[derive(Debug)]
+pub struct Resolved {
+    machine: String,
+    path: PathBuf,
+    folder: bool,
+    host: Option<String>,
+}
+
 type Lister = dyn Fn() -> Result<Vec<String>> + Send + Sync;
 
 pub struct Inner {
@@ -233,6 +242,13 @@ impl Events for Inner {
         }
         queued
     }
+
+    fn replaced(&self, machine: &str) {
+        let mut grants = self.grants.lock().unwrap();
+        grants.documents.remove(machine);
+        grants.folders.remove(machine);
+        grants.open.remove(machine);
+    }
 }
 
 fn verified(value: &Value) -> Result<Snapshot> {
@@ -307,21 +323,22 @@ impl Inner {
         self.listed(machine)?;
         let link = {
             let mut links = self.links.lock().unwrap();
-            if !links.contains_key(machine)
-                && links.values().filter(|l| l.running()).count() >= MAX_LINKS
-            {
+            let running = links.values().filter(|l| l.running()).count();
+            if running >= MAX_LINKS && !links.get(machine).is_some_and(|l| l.running()) {
                 return Err(format!(
                     "Sidelit connects to at most {MAX_LINKS} machines at once."
                 ));
             }
             let events: Arc<dyn Events> = Arc::clone(self) as Arc<dyn Events>;
-            Arc::clone(
+            let link = Arc::clone(
                 links
                     .entry(machine.to_string())
                     .or_insert_with(|| Link::new(machine, Arc::clone(&self.reach), events)),
-            )
+            );
+            // Started under the lock, so two calls cannot both pass the count.
+            link.start();
+            link
         };
-        link.start();
         Ok(link.status())
     }
 
@@ -339,7 +356,7 @@ impl Inner {
     }
 
     /// Asks the host where a path leads, so the person is asked about the place itself.
-    pub fn resolve(&self, id: &str, folder: bool) -> Result<(String, PathBuf)> {
+    pub fn resolve(&self, id: &str, folder: bool) -> Result<Resolved> {
         let (machine, path) = parse(id)?;
         self.listed(&machine)?;
         let link = self.link(&machine)?;
@@ -348,11 +365,25 @@ impl Inner {
         } else {
             link.call("open", object(json!({"path": path.to_string_lossy()})))?
         };
-        let canonical = path_field(&reply, if folder { "dir" } else { "path" })?;
-        Ok((machine, canonical))
+        let path = path_field(&reply, if folder { "dir" } else { "path" })?;
+        Ok(Resolved {
+            host: link.host(),
+            machine,
+            path,
+            folder,
+        })
     }
 
-    pub fn grant(&self, machine: &str, path: &Path, folder: bool) -> Result<String> {
+    /// Grants what the person confirmed, unless the label reached another host meanwhile.
+    pub fn grant(&self, resolved: &Resolved) -> Result<String> {
+        let link = self.link(&resolved.machine)?;
+        if link.host() != resolved.host {
+            return Err("That machine changed while Sidelit was asking.".into());
+        }
+        self.grant_path(&resolved.machine, &resolved.path, resolved.folder)
+    }
+
+    fn grant_path(&self, machine: &str, path: &Path, folder: bool) -> Result<String> {
         let mut grants = self.grants.lock().unwrap();
         if folder {
             insert(&mut grants.folders, machine, path)?;
@@ -636,8 +667,8 @@ pub async fn remote_choose(
     folder: bool,
 ) -> Result<Option<String>> {
     let inner = Arc::clone(&remote.0);
-    let (machine, path) = blocking(move || inner.resolve(&id, folder)).await?;
-    let shown = path.to_string_lossy();
+    let resolved = blocking(move || inner.resolve(&id, folder)).await?;
+    let (machine, shown) = (&resolved.machine, resolved.path.to_string_lossy());
     let question = if folder {
         format!("Let Sidelit list and read the Markdown in {shown} on {machine}, and in the folders inside it?\n\nSidelit cannot change anything there.")
     } else {
@@ -652,7 +683,7 @@ pub async fn remote_choose(
     if !confirmed {
         return Ok(None);
     }
-    remote.0.grant(&machine, &path, folder).map(Some)
+    remote.0.grant(&resolved).map(Some)
 }
 
 #[tauri::command]

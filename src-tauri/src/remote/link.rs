@@ -100,6 +100,8 @@ pub trait Events: Send + Sync {
     fn changed(&self, machine: &str, path: &Path);
     /// True once the request is queued for the window.
     fn open_request(&self, machine: &str, request: OpenRequest) -> bool;
+    /// The label now reaches a different host than before: what was granted there is void.
+    fn replaced(&self, machine: &str);
 }
 
 struct Conn {
@@ -191,6 +193,8 @@ struct Shared {
     root: Option<PathBuf>,
     /// Watched documents and the hash last read of each, sent again when the link reconnects.
     watches: HashMap<PathBuf, Option<String>>,
+    /// The host's machine name and root at the first hello, kept across reconnects.
+    host: Option<String>,
 }
 
 pub struct Link {
@@ -258,6 +262,11 @@ impl Link {
         }
         self.wake.notify_all();
         self.events.status(&self.status());
+    }
+
+    /// Which host the label reached: its machine name and root.
+    pub fn host(&self) -> Option<String> {
+        self.shared.lock().unwrap().host.clone()
     }
 
     pub fn root(&self) -> Option<PathBuf> {
@@ -409,7 +418,12 @@ impl Link {
             return Err(retry(LOST));
         }
         let mut reader = BufReader::new(reader);
+        let deadline = Instant::now() + HELLO_WAIT;
         let reply = loop {
+            if Instant::now() > deadline || !self.current(generation) {
+                conn.close();
+                return Err(retry("The Sidelit host did not answer in time."));
+            }
             match read_line(&mut reader, MAX_HELLO) {
                 Ok(Line::Text(text)) => match serde_json::from_slice::<Value>(&text) {
                     Ok(value) if value.get("id") == Some(&json!(1)) => break value,
@@ -437,15 +451,30 @@ impl Link {
         };
         let _ = conn.stream.set_read_timeout(None);
         let version = reply["version"].as_str().unwrap_or("").to_string();
-        {
+        let host = format!(
+            "{}
+{}",
+            reply["machine"].as_str().unwrap_or(""),
+            root.to_string_lossy()
+        );
+        let replaced = {
             let mut shared = self.shared.lock().unwrap();
             if shared.generation != generation {
                 drop(shared);
                 conn.close();
                 return Err(retry(LOST));
             }
+            let replaced = shared.host.as_ref().is_some_and(|h| *h != host);
+            if replaced {
+                shared.watches.clear();
+            }
+            shared.host = Some(host);
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
+            replaced
+        };
+        if replaced {
+            self.events.replaced(&self.machine);
         }
         self.reader(Arc::clone(&conn), reader);
         self.set(generation, State::Connected { version });
