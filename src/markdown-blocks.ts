@@ -22,12 +22,12 @@ const KNOWN = new Set(["paragraph", "heading", "blockquote", "code_block", "hr",
 const FLAT = new Set(["paragraph", "heading", "code_block", "hr", "table"]);
 const SENTINEL = "Sentinel";
 const AFTER = "\n\n" + SENTINEL + "\n";
-// Past this many runs not yet written, a full write is quicker; the rest are then written while the window is idle.
+// Past this many blocks not yet written, a full write is quicker; the rest are then written while the window is idle.
 const COLD = 16;
 const SLICE_MS = 8;
 
 export interface BlockWriter {
-  /** The Markdown `serialize(doc)` gives, written block by block where that is known to give the same bytes. */
+  /** The Markdown the serializer gives, written block by block where that is known to give the same bytes. */
   write(doc: Node): string;
   /** Whether the last `write` was a full write. */
   readonly full: boolean;
@@ -49,10 +49,16 @@ function runsOf(doc: Node, count: number) {
   return runs;
 }
 
-export function blockWriter(serialize: (doc: Node) => string, later: (work: () => void) => void = (work) => setTimeout(work)): BlockWriter {
+export function blockWriter(serializer: () => (doc: Node) => string, later: (work: () => void) => void = (work) => setTimeout(work)): BlockWriter {
   // By a run's first block: the run's blocks, and its Markdown as remark writes it between blank lines, or null when
-  // that could not be found.
+  // that could not be found. Only for the serializer it was written with.
   let kept = new WeakMap<Node, { nodes: Node[]; out: string | null }>();
+  let keptFor: unknown;
+  const serialize = (doc: Node) => {
+    const current = serializer();
+    if (current !== keptFor) { kept = new WeakMap(); keptFor = current; }
+    return current(doc);
+  };
   let disabled = false, full = false, warming = false;
   let unchecked: { doc: Node; out: string } | undefined;
   let latest: Node | undefined;
@@ -80,19 +86,28 @@ export function blockWriter(serialize: (doc: Node) => string, later: (work: () =
     const start = performance.now();
     const doc = latest;
     const runs = doc && !disabled ? runsOf(doc, end(doc)) : undefined;
+    let wrote = false;
     for (const run of runs ?? []) {
       if (has(doc!, run)) continue;
-      if (performance.now() - start > SLICE_MS) { later(warm); return; }
+      // At least one run each time, so a slow scan cannot keep it from finishing.
+      if (wrote && performance.now() - start > SLICE_MS) { later(warm); return; }
       written(doc!, run);
+      wrote = true;
     }
     warming = false;
+    latest = undefined;
   };
   const cached = (doc: Node) => {
     if (disabled) return undefined;
+    if (serializer() !== keptFor) { kept = new WeakMap(); keptFor = serializer(); }
+    // Warming follows the document as it is edited, not the one that started it.
+    if (warming) latest = doc;
     const count = end(doc);
     const runs = count ? runsOf(doc, count) : undefined;
     if (!runs) return undefined;
-    if (runs.filter((run) => !has(doc, run)).length > COLD) {
+    let cold = 0;
+    for (const run of runs) if (!has(doc, run)) cold += run[1] - run[0];
+    if (cold > COLD) {
       latest = doc;
       if (!warming) { warming = true; later(warm); }
       return undefined;

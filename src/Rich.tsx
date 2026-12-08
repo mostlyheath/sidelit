@@ -267,7 +267,7 @@ export default function Rich({
     crepe.setReadonly(!editable || inspect);
     crepe.editor.use(
       $prose(
-        (ctx) => (blocks = blockWriter((doc) => ctx.get(serializerCtx)(doc)),
+        (ctx) => (blocks = blockWriter(() => ctx.get(serializerCtx)),
           new Plugin({
             // Disk content may already hold such links, as at load; refusing it would leave
             // the editor showing stale text that the next edit writes back over the file.
