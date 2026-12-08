@@ -241,6 +241,9 @@ export const api = {
   remoteOpen: (id: string) => invoke<Opened>("remote_open", { id }),
   /** Null when the document's hash is still `ifHash`. */
   remoteRead: (id: string, ifHash?: string) => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null }),
+  /** An image beside an open document on another machine, as `image` answers for one here. */
+  remoteImage: (document: string, reference: string) =>
+    isRemote(document) ? invoke<LocalImage>("remote_image", { document, reference }) : Promise.reject(new Problem("Not a document on another machine.")),
   remoteList: (id: string) => invoke<RemoteListing>("remote_list", { id }),
   remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
   remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),

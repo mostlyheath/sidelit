@@ -63,8 +63,9 @@ test("an agent's request opens the document read only, with its walkthrough, and
   await expect(editor(page)).toHaveAttribute("contenteditable", "false");
   await page.keyboard.press("Control+2");
   await expect(editor(page)).toHaveAttribute("contenteditable", "false");
-  // The image is on that machine: a quiet line says so, and nothing reads it.
+  // The image is not on that machine's disk: a quiet line says where it would be, and nothing local reads it.
   await expect(editor(page).getByText("Image on arthur: chart of the run")).toBeVisible();
+  expect((await mock.calls("remote_image")).map((call) => call.args)).toContainEqual({ document: NOTES, reference: "chart.png" });
   expect(await mock.calls("image_data")).toEqual([]);
   await page.keyboard.press("F9");
   await expect(page.getByText("Stop 2 of 2")).toBeVisible();
@@ -241,7 +242,7 @@ test.describe("raw HTML in a document there", () => {
   const HTML_TEXT = "# Report\n\n<p align=\"center\"><img src=\"chart.png\" alt=\"chart in HTML\"> See <a href=\"reports/plan.md\">the plan in HTML</a> and <a href=\"https://example.com/pr/2\">the second pull request</a>.</p>\n";
   test.use({ config: { ...CONFIG, remote: { ...REMOTE, files: { ...REMOTE!.files, [NOTES]: HTML_TEXT } } } });
 
-  test("an image says where it is and is not read, and links open as Markdown links there do", async ({ page, mock }) => {
+  test("an image it cannot read says where it is, and links open as Markdown links there do", async ({ page, mock }) => {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
     const drawn = (text: string) => page.locator(".sidelit-html [data-sidelit-href]", { hasText: text });
     await expect(page.locator(".sidelit-html img")).toHaveAttribute("alt", "Image on arthur: chart in HTML");
@@ -252,6 +253,67 @@ test.describe("raw HTML in a document there", () => {
     await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
     await expect(editor(page)).toContainText("Run it again.");
     for (const cmd of ["image_data", "open_link"]) expect(await mock.calls(cmd), cmd).toEqual([]);
+  });
+});
+
+// Images beside a document there are read through Rust's `remote_image`; anything it refuses keeps the quiet line.
+test.describe("images in a document there", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  const SVG = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"/>').toString("base64")}`;
+  const TEXT = `# Charts
+
+![the run](charts/run.png)
+
+![the diagram](./diagram.svg)
+
+![a secret](../secret/key.png)
+
+![a web chart](https://example.com/chart.png)
+
+<p><img src="charts/run.png" alt="the run in HTML"> and <img src="../secret/key.png" alt="a secret in HTML"></p>
+`;
+  const images = {
+    "remote://arthur/home/me/charts/run.png": PNG,
+    "remote://arthur/home/me/diagram.svg": { url: SVG, size: [40, 30] as [number, number] },
+    "remote://arthur/home/secret/key.png": PNG,
+  };
+  const at = (page: Page, alt: string) => editor(page).getByRole("img", { name: alt, exact: true });
+  const handedOver = async (page: Page, mock: Mock) => {
+    await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
+    await expect(editor(page)).toContainText("Charts");
+  };
+
+  test.describe("a current host", () => {
+    test.use({ config: { ...CONFIG, remote: { ...REMOTE, files: { ...REMOTE!.files, [NOTES]: TEXT }, images } } });
+    test("draws a relative PNG and an SVG; one outside the allowed folders, or on the web, keeps the line", async ({ page, mock }) => {
+      await handedOver(page, mock);
+      await expect(at(page, "the run")).toHaveAttribute("src", PNG);
+      await expect(at(page, "the diagram")).toHaveAttribute("src", SVG);
+      await expect(page.locator(".sidelit-html img[alt='the run in HTML']")).toHaveAttribute("src", PNG);
+      await expect(editor(page).getByText("Image on arthur: a secret", { exact: true })).toBeVisible();
+      await expect(editor(page).getByText("Image on arthur: a web chart")).toBeVisible();
+      await expect(page.locator(".sidelit-html img[alt='Image on arthur: a secret in HTML']")).toHaveCount(1);
+      expect(await page.locator(".sidelit-html img[alt='Image on arthur: a secret in HTML']").getAttribute("src")).toBeNull();
+      expect(await mock.calls("image_data")).toEqual([]);
+      // Read again when the document is: nothing watches an image there.
+      const before = (await mock.calls("remote_image")).length;
+      await mock.changeRemote(NOTES, TEXT.replace("# Charts", "# Charts, again"));
+      await expect(editor(page)).toContainText("Charts, again");
+      await expect.poll(async () => (await mock.calls("remote_image")).length).toBeGreaterThan(before);
+      await expect(at(page, "the run")).toHaveAttribute("src", PNG);
+    });
+  });
+
+  test.describe("a host from before images", () => {
+    test.use({ config: { ...CONFIG, remote: { ...REMOTE, files: { ...REMOTE!.files, [NOTES]: TEXT }, images, noImages: ["arthur"] } } });
+    test("keeps the line for every image", async ({ page, mock }) => {
+      await handedOver(page, mock);
+      await expect.poll(async () => (await mock.calls("remote_image")).length).toBeGreaterThanOrEqual(5);
+      for (const alt of ["the run", "the diagram", "a secret"]) await expect(editor(page).getByText(`Image on arthur: ${alt}`, { exact: true })).toBeVisible();
+      await expect(page.locator(".sidelit-html img[alt='Image on arthur: the run in HTML']")).toHaveCount(1);
+      await expect(editor(page).locator("img[src]")).toHaveCount(0);
+    });
   });
 });
 

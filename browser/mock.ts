@@ -36,6 +36,10 @@ export interface MockConfig {
     machines?: string[];
     /** Every file on the machines' fake disks, by remote identity (`remote://MACHINE/PATH`). */
     files?: Record<string, string>;
+    /** What `remote_image` returns for an image on a machine's fake disk, by remote identity, as `images` does here. */
+    images?: Record<string, string | { url: string; size: [number, number] | null }>;
+    /** Machines whose host is from before images: `remote_image` fails as an unknown request does. */
+    noImages?: string[];
     /** Each host's root folder. Defaults to /home/me. */
     root?: string;
     /** Whether the person declines the native dialog `remote_choose` shows. */
@@ -273,6 +277,20 @@ export function installMock(cfg: MockConfig) {
       if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
       const current = { text: remote.disk[id], hash: hash(remote.disk[id]) };
       return current.hash === ifHash ? null : current;
+    },
+    // As remote/mod.rs: the document must be open; the reference resolves against it as a file URL; the image must be in
+    // the document's folder or below it, or in a granted folder; and it must be on that machine's fake disk.
+    remote_image: ({ document, reference }: { document: string; reference: string }) => {
+      const machine = machineOf(document);
+      if (!remote.open.includes(document)) throw "That document is not open.";
+      const target = new URL(reference, `file://${document.slice(`remote://${machine}`.length)}`);
+      if (target.protocol !== "file:" || target.host) throw "Only images on that machine are allowed";
+      const id = `remote://${machine}${decodeURIComponent(target.pathname)}`;
+      if (!id.startsWith(parent(document) + "/") && !granted(id)) throw "That image is outside the folders Sidelit may read on that machine.";
+      if ((remoteCfg.noImages ?? []).includes(machine)) throw "The Sidelit host could not do that.";
+      const image = remoteCfg.images?.[id];
+      if (image === undefined) throw "That file or folder does not exist on that machine.";
+      return typeof image === "string" ? { url: image, size: null } : image;
     },
     remote_list: ({ id }: { id: string }): RemoteListing => {
       machineOf(id);

@@ -270,18 +270,21 @@ export default function Rich({
       callback.current(next);
     };
     const unregister = checkBeforeWrite(path, check);
-    // An image in drawn HTML loads as a Markdown image does: through `image_data`, which checks the path and returns a
-    // data: URL. The document's own `src` is never given to the element.
+    // An image in drawn HTML loads as a Markdown image does: through `image_data` (`remote_image` for a document on
+    // another machine), which checks the path and returns a data: URL. The document's own `src` is never given to the
+    // element.
     const htmlImage = (image: HTMLImageElement, source: string) => {
       const alt = image.alt;
       const authored = image.hasAttribute("width") || image.hasAttribute("height");
-      // As a Markdown image there: nothing is read from another machine, and the words say where the image is.
-      if (isRemote(path)) { image.removeAttribute("src"); image.alt = `Image on ${machineOf(path)}${alt ? `: ${alt}` : ""}`; return; }
+      const remote = isRemote(path);
+      // Until it loads, and if it cannot, the words say where the image is, as for a Markdown image there.
+      const there = `Image on ${machineOf(path)}${alt ? `: ${alt}` : ""}`;
+      if (remote) { image.removeAttribute("src"); image.alt = there; }
       let read = 0;
       const reload = () => {
         if (read && !image.isConnected) { images.current.delete(reload); return; }
         const token = ++read;
-        void api.image(path, source)
+        void (remote ? api.remoteImage : api.image)(path, source)
           .then(({ url, size }) => {
             if (token !== read) return;
             if (!authored) {
@@ -290,7 +293,10 @@ export default function Rich({
             }
             image.src = url; image.alt = alt;
           })
-          .catch(() => { if (token === read) { image.removeAttribute("src"); image.alt = alt + " (image unavailable or outside allowed folders)"; } });
+          .catch(() => {
+            if (token !== read || (remote && image.hasAttribute("src"))) return;
+            image.removeAttribute("src"); image.alt = remote ? there : alt + " (image unavailable or outside allowed folders)";
+          });
       };
       images.current.add(reload); reload();
     };
@@ -463,12 +469,35 @@ export default function Rich({
               },
               nodeViews: {
                 image(node) {
-                  // An image beside a document on another machine is not read from there: a quiet line says where it is.
+                  // An image beside a document on another machine is read from there through Rust. Until it loads,
+                  // and whenever it cannot (refused, missing, or a host too old to serve images), a quiet line says
+                  // where it is.
                   if (isRemote(path)) {
-                    const note = document.createElement("span");
-                    note.className = "remote-image";
-                    note.textContent = `Image on ${machineOf(path)}${node.attrs.alt ? `: ${node.attrs.alt}` : ""}`;
-                    return { dom: note };
+                    const box = document.createElement("span");
+                    const note = () => {
+                      box.className = "remote-image";
+                      box.replaceChildren(`Image on ${machineOf(path)}${node.attrs.alt ? `: ${node.attrs.alt}` : ""}`);
+                    };
+                    note();
+                    let disposed = false, drawn = false;
+                    let read = 0;
+                    const reload = () => {
+                      const token = ++read;
+                      void api.remoteImage(path, node.attrs.src).then(({ url, size }) => {
+                        if (disposed || token !== read) return;
+                        const image = document.createElement("img");
+                        image.alt = node.attrs.alt ?? "";
+                        image.title = node.attrs.title ?? "";
+                        if (size) { const drawn = svgSize(size); image.width = drawn.width; image.height = drawn.height; }
+                        image.src = url;
+                        box.className = "";
+                        box.replaceChildren(image);
+                        drawn = true;
+                      // A drawn image stays when a later read fails, as the page keeps what Sidelit last read.
+                      }).catch(() => { if (!disposed && token === read && !drawn) note(); });
+                    };
+                    images.current.add(reload); reload();
+                    return { dom: box, destroy: () => { disposed = true; images.current.delete(reload); } };
                   }
                   const image = document.createElement("img");
                   image.alt = node.attrs.alt ?? "";
