@@ -1,7 +1,7 @@
 // The app on the mocked backend, and what a spec needs to drive it and ask what it did.
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import type { AgentTarget, OpenRequest, RemoteStatus } from "../src/api";
-import { PREVIEW_ORIGIN, installMock, type Call, type MockConfig } from "./mock";
+import { PREVIEW_ORIGIN, installMock, type Call, type MockConfig, type MockWaiting } from "./mock";
 
 export const ROOT = "/work/notes";
 export const PLAN = `${ROOT}/plan.md`;
@@ -83,6 +83,10 @@ export class Mock {
   }
   changeRemote(id: string, text: string) {
     return this.page.evaluate(({ id, text }) => window.__mock.changeRemote(id, text), { id, text });
+  }
+  /** The host's list of documents waiting changes: an agent there hands another over, or another Mac takes one. */
+  setWaiting(machine: string, entries: MockWaiting[]) {
+    return this.page.evaluate(({ machine, entries }) => window.__mock.setWaiting(machine, entries), { machine, entries });
   }
   replaceRemote(machine: string) {
     return this.page.evaluate((machine) => window.__mock.replaceRemote(machine), machine);
