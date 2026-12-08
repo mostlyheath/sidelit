@@ -1,0 +1,660 @@
+//! One machine's link to its Sidelit host: the protocol client (docs/host-protocol.md), and the
+//! supervisor that connects, says hello, re-arms watches, pings, and reconnects after a drop.
+use super::{
+    clean,
+    lines::{read_line, Line},
+    rex::Forward,
+};
+use crate::cli::Stop;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::HashMap,
+    io::{BufReader, Write},
+    net::{Shutdown, SocketAddr, TcpStream},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc, Condvar, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+pub const PROTOCOL: u64 = 1;
+/// The oldest host this app works with: the first with `sidelit-host listening`.
+pub const MIN_HOST: (u64, u64, u64) = (0, 11, 1);
+// A snapshot of up to 16 MiB, which JSON may escape to six bytes a byte, and room for the rest.
+const MAX_LINE: usize = 6 * crate::files::MAX_BYTES as usize + 64 * 1024;
+const MAX_HELLO: usize = 64 * 1024;
+const MAX_PENDING: usize = 64;
+pub const MAX_WATCHES: usize = 256;
+const HELLO_WAIT: Duration = Duration::from_secs(10);
+const CALL_WAIT: Duration = Duration::from_secs(30);
+const WRITE_WAIT: Duration = Duration::from_secs(30);
+const PING_EVERY: Duration = Duration::from_secs(15);
+const PING_WAIT: Duration = Duration::from_secs(10);
+const BACKOFF: [u64; 6] = [1, 2, 4, 8, 16, 30];
+
+pub const NOT_CONNECTED: &str = "The Sidelit host on that machine is not connected.";
+const UNREADABLE: &str = "The Sidelit host's answer could not be read.";
+const LOST: &str = "The connection to the Sidelit host was lost.";
+
+/// What the window is told about a machine. No state carries a path or document text.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum State {
+    Connecting,
+    Connected { version: String },
+    NotConnected { reason: String },
+    NotInstalled,
+    TooOld { version: Option<String> },
+    TooNew { version: Option<String> },
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Status {
+    pub machine: String,
+    #[serde(flatten)]
+    pub state: State,
+}
+
+/// Where the host listens, as this Mac reaches it.
+pub struct Endpoint {
+    /// The port on this Mac's loopback, Rex's end of the forward.
+    pub local: u16,
+    /// The host's own port on its machine.
+    pub remote: u16,
+    pub token: String,
+    pub forward: Option<Forward>,
+}
+
+impl Endpoint {
+    fn alive(&mut self) -> bool {
+        self.forward.as_mut().is_none_or(Forward::alive)
+    }
+}
+
+pub enum Failure {
+    /// Retrying will not help until something changes on the machine.
+    Stop(State),
+    Retry(String),
+}
+
+/// How a link finds its host: through Rex in the app, directly in tests. `previous` is the last
+/// endpoint, whose forward may be kept.
+pub trait Reach: Send + Sync {
+    fn reach(&self, machine: &str, previous: Option<Endpoint>) -> Result<Endpoint, Failure>;
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenRequest {
+    pub path: PathBuf,
+    pub source: bool,
+    pub stops: Vec<Stop>,
+    pub append: bool,
+}
+
+pub trait Events: Send + Sync {
+    fn status(&self, status: &Status);
+    fn changed(&self, machine: &str, path: &Path);
+    /// True once the request is queued for the window.
+    fn open_request(&self, machine: &str, request: OpenRequest) -> bool;
+}
+
+struct Conn {
+    stream: TcpStream,
+    writer: Mutex<TcpStream>,
+    pending: Mutex<Option<HashMap<u64, mpsc::Sender<Value>>>>,
+    next: AtomicU64,
+}
+
+impl Conn {
+    fn write(&self, value: &Value) -> bool {
+        let mut line = value.to_string();
+        line.push('\n');
+        let mut writer = self.writer.lock().unwrap();
+        writer
+            .write_all(line.as_bytes())
+            .and_then(|()| writer.flush())
+            .is_ok()
+    }
+
+    fn close(&self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
+        // Dropping the senders wakes every caller still waiting.
+        self.pending.lock().unwrap().take();
+    }
+
+    fn call(
+        &self,
+        op: &str,
+        mut fields: Map<String, Value>,
+        wait: Duration,
+    ) -> Result<Map<String, Value>, String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (send, receive) = mpsc::channel();
+        {
+            let mut pending = self.pending.lock().unwrap();
+            let pending = pending.as_mut().ok_or(NOT_CONNECTED)?;
+            if pending.len() >= MAX_PENDING {
+                return Err("The Sidelit host has too many requests waiting.".into());
+            }
+            pending.insert(id, send);
+        }
+        fields.insert("v".into(), json!(PROTOCOL));
+        fields.insert("id".into(), json!(id));
+        fields.insert("op".into(), json!(op));
+        let answer = if self.write(&Value::Object(fields)) {
+            receive.recv_timeout(wait).map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => "The Sidelit host did not answer in time.",
+                mpsc::RecvTimeoutError::Disconnected => NOT_CONNECTED,
+            })
+        } else {
+            Err(NOT_CONNECTED)
+        };
+        if let Some(pending) = self.pending.lock().unwrap().as_mut() {
+            pending.remove(&id);
+        }
+        match answer? {
+            Value::Object(mut reply) => match reply.remove("error") {
+                Some(error) => Err(refusal(error.get("code").and_then(Value::as_str))),
+                None => Ok(reply),
+            },
+            _ => Err(UNREADABLE.into()),
+        }
+    }
+}
+
+/// The host's error codes, said plainly and without the path.
+pub fn refusal(code: Option<&str>) -> String {
+    match code {
+        Some("denied") => "The Sidelit host on that machine does not serve that path.",
+        Some("not_found") => "That file or folder does not exist on that machine.",
+        Some("not_supported") => "Sidelit cannot open that kind of file from another machine.",
+        Some("not_text") => "That file is not UTF-8 text.",
+        Some("too_large") => "That file is too large to open.",
+        Some("too_many") | Some("unwatchable") => {
+            "The Sidelit host cannot watch that file for changes."
+        }
+        _ => "The Sidelit host could not do that.",
+    }
+    .into()
+}
+
+#[derive(Default)]
+struct Shared {
+    generation: u64,
+    running: bool,
+    state: Option<State>,
+    conn: Option<Arc<Conn>>,
+    root: Option<PathBuf>,
+    /// Watched documents and the hash last read of each, sent again when the link reconnects.
+    watches: HashMap<PathBuf, Option<String>>,
+}
+
+pub struct Link {
+    pub machine: String,
+    shared: Mutex<Shared>,
+    wake: Condvar,
+    reach: Arc<dyn Reach>,
+    events: Arc<dyn Events>,
+}
+
+impl Link {
+    pub fn new(machine: &str, reach: Arc<dyn Reach>, events: Arc<dyn Events>) -> Arc<Link> {
+        Arc::new(Link {
+            machine: machine.to_string(),
+            shared: Mutex::default(),
+            wake: Condvar::new(),
+            reach,
+            events,
+        })
+    }
+
+    pub fn status(&self) -> Status {
+        let state = self.shared.lock().unwrap().state.clone();
+        Status {
+            machine: self.machine.clone(),
+            state: state.unwrap_or_else(|| State::NotConnected {
+                reason: "Not connected.".into(),
+            }),
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.shared.lock().unwrap().running
+    }
+
+    /// Starts connecting, unless already at it. Returns at once.
+    pub fn start(self: &Arc<Self>) {
+        let generation = {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.running {
+                return;
+            }
+            shared.generation += 1;
+            shared.running = true;
+            shared.generation
+        };
+        let link = Arc::clone(self);
+        thread::spawn(move || link.supervise(generation));
+    }
+
+    /// Stops the link and its forward, which removes itself. Returns at once.
+    pub fn stop(&self, reason: &str) {
+        let conn = {
+            let mut shared = self.shared.lock().unwrap();
+            shared.generation += 1;
+            shared.running = false;
+            shared.root = None;
+            shared.state = Some(State::NotConnected {
+                reason: reason.into(),
+            });
+            shared.conn.take()
+        };
+        if let Some(conn) = conn {
+            conn.close();
+        }
+        self.wake.notify_all();
+        self.events.status(&self.status());
+    }
+
+    pub fn root(&self) -> Option<PathBuf> {
+        self.shared.lock().unwrap().root.clone()
+    }
+
+    pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
+        let conn = self
+            .shared
+            .lock()
+            .unwrap()
+            .conn
+            .clone()
+            .ok_or(NOT_CONNECTED)?;
+        conn.call(op, fields, CALL_WAIT)
+    }
+
+    pub fn watching(&self, path: &Path) -> bool {
+        self.shared.lock().unwrap().watches.contains_key(path)
+    }
+
+    /// Records the hash last read of a watched document, for the next re-arm.
+    pub fn seen(&self, path: &Path, hash: &str) {
+        if let Some(seen) = self.shared.lock().unwrap().watches.get_mut(path) {
+            *seen = Some(hash.to_string());
+        }
+    }
+
+    pub fn watch(&self, path: &Path, hash: Option<String>) -> Result<(), String> {
+        {
+            let shared = self.shared.lock().unwrap();
+            if shared.watches.len() >= MAX_WATCHES && !shared.watches.contains_key(path) {
+                return Err("Sidelit watches too many files on that machine.".into());
+            }
+        }
+        let mut fields = Map::new();
+        fields.insert("path".into(), json!(path.to_string_lossy()));
+        if let Some(hash) = &hash {
+            fields.insert("ifHash".into(), json!(hash));
+        }
+        self.call("watch", fields)?;
+        let mut shared = self.shared.lock().unwrap();
+        if shared.watches.len() < MAX_WATCHES || shared.watches.contains_key(path) {
+            shared.watches.insert(path.to_path_buf(), hash);
+        }
+        Ok(())
+    }
+
+    pub fn unwatch(&self, path: &Path) {
+        if self.shared.lock().unwrap().watches.remove(path).is_some() {
+            let _ = self.call("unwatch", object(json!({"path": path.to_string_lossy()})));
+        }
+    }
+
+    fn current(&self, generation: u64) -> bool {
+        self.shared.lock().unwrap().generation == generation
+    }
+
+    fn set(&self, generation: u64, state: State) -> bool {
+        {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.generation != generation {
+                return false;
+            }
+            shared.state = Some(state);
+        }
+        self.events.status(&self.status());
+        true
+    }
+
+    /// Sleeps, but wakes when the link is stopped. False once it has been.
+    fn pause(&self, generation: u64, time: Duration) -> bool {
+        let deadline = Instant::now() + time;
+        let mut shared = self.shared.lock().unwrap();
+        while shared.generation == generation {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return true;
+            }
+            shared = self.wake.wait_timeout(shared, left).unwrap().0;
+        }
+        false
+    }
+
+    fn supervise(self: Arc<Self>, generation: u64) {
+        let mut endpoint: Option<Endpoint> = None;
+        let mut attempt = 0;
+        while self.set(generation, State::Connecting) {
+            let reached = self.reach.reach(&self.machine, endpoint.take());
+            if !self.current(generation) {
+                break;
+            }
+            let failure = match reached {
+                Err(failure) => failure,
+                Ok(mut found) => match self.connect(generation, &found) {
+                    Ok(conn) => {
+                        attempt = 0;
+                        self.serve(generation, conn, &mut found);
+                        endpoint = Some(found);
+                        Failure::Retry(LOST.into())
+                    }
+                    Err(failure) => failure,
+                },
+            };
+            match failure {
+                Failure::Stop(state) => {
+                    if self.set(generation, state) {
+                        self.shared.lock().unwrap().running = false;
+                    }
+                    break;
+                }
+                Failure::Retry(reason) => {
+                    self.set(generation, State::NotConnected { reason });
+                }
+            }
+            let wait = BACKOFF[attempt.min(BACKOFF.len() - 1)];
+            attempt += 1;
+            if !self.pause(generation, Duration::from_secs(wait)) {
+                break;
+            }
+        }
+        // Dropping the endpoint here stops its forward.
+        drop(endpoint);
+    }
+
+    fn connect(
+        self: &Arc<Self>,
+        generation: u64,
+        endpoint: &Endpoint,
+    ) -> Result<Arc<Conn>, Failure> {
+        let address = SocketAddr::from(([127, 0, 0, 1], endpoint.local));
+        let stream = TcpStream::connect_timeout(&address, HELLO_WAIT)
+            .map_err(|_| Failure::Retry("This Mac could not reach the Sidelit host.".into()))?;
+        let _ = stream.set_nodelay(true);
+        let _ = stream.set_read_timeout(Some(HELLO_WAIT));
+        let _ = stream.set_write_timeout(Some(WRITE_WAIT));
+        let retry = |reason: &str| Failure::Retry(reason.into());
+        let writer = stream.try_clone().map_err(|_| retry(LOST))?;
+        let reader = stream.try_clone().map_err(|_| retry(LOST))?;
+        let conn = Arc::new(Conn {
+            stream,
+            writer: Mutex::new(writer),
+            pending: Mutex::new(Some(HashMap::new())),
+            next: AtomicU64::new(2),
+        });
+        let hello = json!({"v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
+            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION"))});
+        if !conn.write(&hello) {
+            return Err(retry(LOST));
+        }
+        let mut reader = BufReader::new(reader);
+        let reply = loop {
+            match read_line(&mut reader, MAX_HELLO) {
+                Ok(Line::Text(text)) => match serde_json::from_slice::<Value>(&text) {
+                    Ok(value) if value.get("id") == Some(&json!(1)) => break value,
+                    Ok(value)
+                        if value.get("id").is_none_or(Value::is_null)
+                            && value.get("error").is_some() =>
+                    {
+                        break value
+                    }
+                    _ => continue,
+                },
+                _ => {
+                    conn.close();
+                    return Err(retry("The Sidelit host closed the connection."));
+                }
+            }
+        };
+        let checked = hello_reply(&reply);
+        let root = match checked {
+            Ok(root) => root,
+            Err(failure) => {
+                conn.close();
+                return Err(failure);
+            }
+        };
+        let _ = conn.stream.set_read_timeout(None);
+        let version = reply["version"].as_str().unwrap_or("").to_string();
+        {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.generation != generation {
+                drop(shared);
+                conn.close();
+                return Err(retry(LOST));
+            }
+            shared.conn = Some(Arc::clone(&conn));
+            shared.root = Some(root);
+        }
+        self.reader(Arc::clone(&conn), reader);
+        self.set(generation, State::Connected { version });
+        Ok(conn)
+    }
+
+    /// Reads replies and events until the connection ends, on a thread of its own.
+    fn reader(self: &Arc<Self>, conn: Arc<Conn>, mut reader: BufReader<TcpStream>) {
+        let events = Arc::clone(&self.events);
+        let machine = self.machine.clone();
+        // The reader may outlive the link's supervisor, so it holds the link weakly.
+        let link = Arc::downgrade(self);
+        let watched = move |path: &Path| link.upgrade().is_some_and(|link| link.watching(path));
+        thread::spawn(move || {
+            while let Ok(Line::Text(text)) = read_line(&mut reader, MAX_LINE) {
+                let Ok(Value::Object(message)) = serde_json::from_slice::<Value>(&text) else {
+                    continue;
+                };
+                match message.get("op").and_then(Value::as_str) {
+                    None => {
+                        let Some(id) = message.get("id").and_then(Value::as_u64) else {
+                            continue;
+                        };
+                        let waiter = conn
+                            .pending
+                            .lock()
+                            .unwrap()
+                            .as_mut()
+                            .and_then(|pending| pending.remove(&id));
+                        if let Some(waiter) = waiter {
+                            let _ = waiter.send(Value::Object(message));
+                        }
+                    }
+                    Some("changed") => {
+                        let path = message.get("path").and_then(Value::as_str).and_then(clean);
+                        if let Some(path) = path.filter(|p| watched(p)) {
+                            events.changed(&machine, &path);
+                        }
+                    }
+                    Some("openRequest") => {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        let queued = !id.is_null()
+                            && open_request(&message)
+                                .is_some_and(|request| events.open_request(&machine, request));
+                        let answer = if queued {
+                            json!({"v": PROTOCOL, "id": id, "queued": true})
+                        } else {
+                            json!({"v": PROTOCOL, "id": id, "error": {"code": "refused"}})
+                        };
+                        if !conn.write(&answer) {
+                            break;
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+            conn.close();
+        });
+    }
+
+    /// While connected: re-arms watches, then pings until the connection or the forward ends.
+    fn serve(self: &Arc<Self>, generation: u64, conn: Arc<Conn>, endpoint: &mut Endpoint) {
+        let watches: Vec<(PathBuf, Option<String>)> = self
+            .shared
+            .lock()
+            .unwrap()
+            .watches
+            .iter()
+            .map(|(p, h)| (p.clone(), h.clone()))
+            .collect();
+        for (path, hash) in watches {
+            let mut fields = object(json!({"path": path.to_string_lossy()}));
+            if let Some(hash) = hash {
+                fields.insert("ifHash".into(), json!(hash));
+            }
+            if conn.call("watch", fields, CALL_WAIT).is_err() {
+                // Told as a change, so the window reads it again and learns what is wrong.
+                self.events.changed(&self.machine, &path);
+            }
+        }
+        let mut last = Instant::now();
+        loop {
+            if !self.pause(generation, Duration::from_millis(500)) {
+                break;
+            }
+            if conn.pending.lock().unwrap().is_none() || !endpoint.alive() {
+                break;
+            }
+            if last.elapsed() >= PING_EVERY {
+                last = Instant::now();
+                if conn.call("ping", Map::new(), PING_WAIT).is_err() {
+                    break;
+                }
+            }
+        }
+        conn.close();
+        let mut shared = self.shared.lock().unwrap();
+        if shared.generation == generation {
+            shared.conn = None;
+            shared.root = None;
+        }
+    }
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+fn version(text: &str) -> Option<(u64, u64, u64)> {
+    let core = text.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+    let version = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(version)
+}
+
+/// Checks the host's answer to hello, and returns the folder it serves.
+fn hello_reply(reply: &Value) -> Result<PathBuf, Failure> {
+    let retry = |reason: &str| Failure::Retry(reason.into());
+    match reply["error"]["code"].as_str() {
+        Some("denied") => return Err(retry("The Sidelit host did not accept this Mac's token.")),
+        Some("unsupported_version") => return Err(Failure::Stop(State::TooNew { version: None })),
+        Some(_) => return Err(retry("The Sidelit host refused the connection.")),
+        None => {}
+    }
+    let host_version = reply["version"]
+        .as_str()
+        .filter(|v| v.len() <= 64)
+        .map(str::to_string);
+    let protocols: Vec<u64> = reply["protocols"]
+        .as_array()
+        .map(|list| list.iter().take(16).filter_map(Value::as_u64).collect())
+        .unwrap_or_default();
+    if !protocols.contains(&PROTOCOL) {
+        return Err(Failure::Stop(if protocols.iter().any(|&p| p > PROTOCOL) {
+            State::TooNew {
+                version: host_version,
+            }
+        } else {
+            State::TooOld {
+                version: host_version,
+            }
+        }));
+    }
+    if host_version
+        .as_deref()
+        .and_then(version)
+        .is_none_or(|v| v < MIN_HOST)
+    {
+        return Err(Failure::Stop(State::TooOld {
+            version: host_version,
+        }));
+    }
+    reply["root"]
+        .as_str()
+        .and_then(clean)
+        .ok_or_else(|| retry(UNREADABLE))
+}
+
+/// An openRequest as the host sent it, held to the app command's own limits.
+fn open_request(message: &Map<String, Value>) -> Option<OpenRequest> {
+    let path = clean(message.get("path")?.as_str()?)?;
+    if !crate::files::markdown(&path) {
+        return None;
+    }
+    let flag = |name: &str| match message.get(name) {
+        None => Some(false),
+        Some(value) => value.as_bool(),
+    };
+    let mut stops = Vec::new();
+    if let Some(list) = message.get("stops") {
+        let list = list.as_array()?;
+        if list.len() > 20 {
+            return None;
+        }
+        for stop in list {
+            let find = stop.get("find")?.as_str()?;
+            if find.trim().is_empty() || find.chars().count() > 300 {
+                return None;
+            }
+            let note = match stop.get("note") {
+                None | Some(Value::Null) => None,
+                Some(note) => {
+                    let note = note.as_str()?;
+                    if note.trim().is_empty() || note.chars().count() > 500 {
+                        return None;
+                    }
+                    Some(note.to_string())
+                }
+            };
+            stops.push(Stop {
+                find: find.to_string(),
+                note,
+            });
+        }
+    }
+    let append = flag("append")?;
+    if append && stops.is_empty() {
+        return None;
+    }
+    Some(OpenRequest {
+        path,
+        source: flag("source")?,
+        stops,
+        append,
+    })
+}
+
+#[cfg(test)]
+mod tests;

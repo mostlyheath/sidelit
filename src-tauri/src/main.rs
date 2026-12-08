@@ -11,6 +11,7 @@ mod log;
 mod menu;
 mod preview;
 mod recovery;
+mod remote;
 mod requests;
 mod review;
 mod search;
@@ -147,6 +148,7 @@ fn main() {
         .manage(requests::Requests::default())
         .manage(preview::Previews::default())
         .manage(log::Log::default())
+        .manage(remote::Remote::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let (args, ack) = split_ack(args.into_iter().skip(1).collect());
             let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
@@ -208,7 +210,19 @@ fn main() {
             updates::install_update,
             log::log_error,
             log::diagnostics,
-            clipboard::copy_text
+            clipboard::copy_text,
+            remote::remote_machines,
+            remote::remote_status,
+            remote::remote_connect,
+            remote::remote_disconnect,
+            remote::remote_root,
+            remote::remote_choose,
+            remote::remote_open,
+            remote::remote_read,
+            remote::remote_list,
+            remote::remote_watch,
+            remote::remote_unwatch,
+            remote::remote_close
         ])
         .setup(move |app| {
             if let Ok(dir) = app.path().app_local_data_dir() {
@@ -252,6 +266,7 @@ fn main() {
             }
             #[cfg(not(feature = "desktop-test"))]
             let _ = window;
+            remote::attach(app.handle(), &app.state::<remote::Remote>());
             menu::install(app.handle())?;
             if let Some(request) = request {
                 service::enqueue(app.handle(), request);
@@ -297,6 +312,8 @@ fn main() {
             api.prevent_exit();
             let _ = app.emit("request-quit", ());
         }
+        // Stops every forward without waiting; each also stops when this process ends.
+        tauri::RunEvent::Exit => app.state::<remote::Remote>().shutdown(),
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Opened { urls } => {
             for url in urls {
