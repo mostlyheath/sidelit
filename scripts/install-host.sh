@@ -1,0 +1,224 @@
+#!/bin/sh
+# Installs the Sidelit host for this user on a Linux machine:
+#
+#   curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+#
+# Give a version to install that one instead of the latest: `| sh -s -- 0.12.0`.
+#
+# It downloads the archive and SHA256SUMS.txt from one GitHub release over HTTPS, checks the
+# SHA-256, and installs to ~/.local/share/sidelit/host/VERSION, linking ~/.local/bin/sidelit-host
+# and ~/.local/bin/sidelit to it. Then it runs `sidelit-host setup`, which installs the agent skill.
+# There is no signature check: the checksum comes from the same release as the archive.
+# It never uses sudo, never edits a shell profile, and never replaces a sidelit or sidelit-host
+# that is not its own link. Everything it changes, it prints.
+#
+# SIDELIT_HOST_BASE_URL replaces https://github.com/heath0xFF/sidelit/releases, for a mirror or a
+# test. It must have the same layout: latest/download/FILE and download/vVERSION/FILE.
+#
+# The body is one function, called on the last line, so a download cut short runs nothing.
+
+sidelit_install_host() (
+	set -eu
+	umask 022
+
+	say() { printf '%s\n' "$*"; }
+	fail() {
+		printf 'sidelit install: %s\n' "$*" >&2
+		exit 1
+	}
+
+	base=${SIDELIT_HOST_BASE_URL:-https://github.com/heath0xFF/sidelit/releases}
+	base=${base%/}
+	wanted=${1:-}
+	if [ "$#" -gt 1 ]; then
+		fail "give at most one version, such as 0.12.0"
+	fi
+
+	system=$(uname -s)
+	machine=$(uname -m)
+	case "$system/$machine" in
+	Linux/x86_64 | Linux/amd64) arch=x86_64 ;;
+	Linux/aarch64 | Linux/arm64) arch=arm64 ;;
+	*) fail "the Sidelit host is built for Linux on x86_64 and arm64 only; this is $system on $machine. On a Mac, the Sidelit app has its own sidelit command." ;;
+	esac
+
+	[ -n "${HOME:-}" ] && [ "${HOME#/}" != "$HOME" ] || fail "HOME is not set to an absolute folder"
+
+	if command -v curl >/dev/null 2>&1; then
+		fetch() {
+			case "$1" in
+			https://*) curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$2" "$1" ;;
+			*) curl --fail --silent --show-error --location --output "$2" "$1" ;;
+			esac
+		}
+	elif command -v wget >/dev/null 2>&1; then
+		fetch() { wget -q -O "$2" "$1"; }
+	else
+		fail "neither curl nor wget is installed; install one of them and run this again"
+	fi
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+	elif command -v shasum >/dev/null 2>&1; then
+		sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+	else
+		fail "neither sha256sum nor shasum is installed, so the download cannot be checked"
+	fi
+	for tool in tar gzip mktemp ln mv cmp readlink cut; do
+		command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"
+	done
+
+	versions="$HOME/.local/share/sidelit/host"
+	bin="$HOME/.local/bin"
+
+	# Our own link points at versions/VERSION/sidelit-host. Anything else is left alone, and the
+	# install stops before it changes anything.
+	ours() {
+		target=$(readlink "$1") || return 1
+		case "$target" in
+		"$versions"/*/sidelit-host)
+			rest=${target#"$versions"/}
+			case "${rest%%/*}" in
+			'' | .*) return 1 ;;
+			esac
+			[ "${rest%/sidelit-host}" = "${rest%%/*}" ]
+			;;
+		*) return 1 ;;
+		esac
+	}
+	for name in sidelit-host sidelit; do
+		link="$bin/$name"
+		if [ -L "$link" ]; then
+			ours "$link" || fail "$link is a link to $(readlink "$link"), which this script did not make. Nothing was changed. Move it aside yourself if you want this installation, then run this again."
+		elif [ -e "$link" ]; then
+			fail "$link already exists and is not a link this script made. Nothing was changed. Move it aside yourself if you want this installation, then run this again."
+		fi
+	done
+
+	case "$wanted" in
+	'') ;;
+	v[0-9]*) wanted=${wanted#v} ;;
+	esac
+	case "$wanted" in
+	'' | [0-9]*.[0-9]*.[0-9]*) ;;
+	*) fail "a version looks like 0.12.0" ;;
+	esac
+	case "$wanted" in
+	*[!0-9.]* | *..* | *.*.*.*) fail "a version looks like 0.12.0" ;;
+	esac
+
+	if [ ! -d "$versions" ]; then
+		say "Making $versions"
+		mkdir -p "$versions"
+	fi
+	work=$(mktemp -d "$versions/.install.XXXXXX")
+	trap 'rm -rf "$work"' EXIT
+	trap 'exit 1' HUP INT TERM
+
+	if [ -n "$wanted" ]; then
+		release="$base/download/v$wanted"
+	else
+		release="$base/latest/download"
+	fi
+	say "Downloading $release/SHA256SUMS.txt"
+	fetch "$release/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || fail "could not download SHA256SUMS.txt from $release"
+
+	# Lines read "HASH  NAME". The release names the version in the archive's name.
+	pattern="sidelit-host-*-linux-$arch.tar.gz"
+	archive=
+	while read -r hash name; do
+		name=${name#\*}
+		# shellcheck disable=SC2254
+		case "$name" in
+		$pattern) [ -z "$archive" ] || fail "the release lists more than one host archive for $arch"; archive=$name expected=$hash ;;
+		esac
+	done <"$work/SHA256SUMS.txt"
+	[ -n "$archive" ] || fail "the release at $release has no Sidelit host for Linux on $arch"
+	version=${archive#sidelit-host-}
+	version=${version%-linux-"$arch".tar.gz}
+	case "$version" in
+	*[!0-9.]* | *..* | .* | *.) fail "the release names an archive with an unexpected version" ;;
+	esac
+	[ -z "$wanted" ] || [ "$version" = "$wanted" ] || fail "the release for $wanted lists a host archive for $version"
+	case "$expected" in
+	*[!0-9a-f]*) fail "SHA256SUMS.txt has a malformed checksum for $archive" ;;
+	esac
+	[ "${#expected}" -eq 64 ] || fail "SHA256SUMS.txt has a malformed checksum for $archive"
+
+	# Fetch the archive from its version's own release, so a release published meanwhile
+	# cannot pair one version's checksum with another's archive.
+	say "Downloading $base/download/v$version/$archive"
+	fetch "$base/download/v$version/$archive" "$work/$archive" || fail "could not download $archive"
+	actual=$(sha256 "$work/$archive")
+	[ "$actual" = "$expected" ] || fail "the SHA-256 of $archive is $actual, but SHA256SUMS.txt says $expected. Nothing was installed."
+	say "Checked the SHA-256 of $archive against SHA256SUMS.txt from the same release"
+
+	[ "$(tar -tzf "$work/$archive")" = sidelit-host ] || fail "$archive does not hold just sidelit-host"
+	mkdir "$work/unpacked"
+	tar -xzf "$work/$archive" -C "$work/unpacked"
+	binary="$work/unpacked/sidelit-host"
+	[ -f "$binary" ] && [ ! -L "$binary" ] || fail "$archive does not hold just sidelit-host"
+	chmod 755 "$binary"
+	printed=$("$binary" --version) || fail "the downloaded sidelit-host does not run on this machine"
+	[ "$printed" = "Sidelit $version host" ] || fail "the downloaded sidelit-host says it is \"$printed\", not Sidelit $version host"
+
+	destination="$versions/$version"
+	if [ -e "$destination" ]; then
+		cmp -s "$binary" "$destination/sidelit-host" || fail "$destination exists and holds something else. Nothing was changed. Remove it yourself, then run this again."
+		say "Version $version is already in $destination"
+	else
+		mv "$work/unpacked" "$destination"
+		say "Installed $printed in $destination"
+	fi
+
+	if [ ! -d "$bin" ]; then
+		say "Making $bin"
+		mkdir -p "$bin"
+	fi
+	switched=
+	for name in sidelit-host sidelit; do
+		link="$bin/$name"
+		if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination/sidelit-host" ]; then
+			say "$link already points to version $version"
+			continue
+		fi
+		if [ -L "$link" ]; then
+			ours "$link" || fail "$link changed during the install. Nothing more was changed."
+			switched=yes
+		elif [ -e "$link" ]; then
+			fail "$link appeared during the install. Nothing more was changed."
+		fi
+		# Made beside the link and renamed over it, so the link is never missing.
+		rm -f "$bin/.$name.new.$$"
+		ln -s "$destination/sidelit-host" "$bin/.$name.new.$$"
+		mv -f "$bin/.$name.new.$$" "$link"
+		say "Linked $link to $destination/sidelit-host"
+	done
+	if [ -n "$switched" ]; then
+		say "A Sidelit host that is already running keeps running its old version until it is restarted."
+	fi
+
+	say "Running $bin/sidelit-host setup"
+	status=0
+	"$bin/sidelit-host" setup || status=$?
+	case "$status" in
+	0) ;;
+	1) say "Setup kept a custom skill, as it said above. The host is installed." ;;
+	*) fail "setup failed. The host is installed; run $bin/sidelit-host setup to try again." ;;
+	esac
+
+	case ":${PATH:-}:" in
+	*":$bin:"*)
+		found=$(command -v sidelit 2>/dev/null || true)
+		if [ -n "$found" ] && [ "$found" != "$bin/sidelit" ]; then
+			say "Note: sidelit on your PATH is $found, which comes before $bin/sidelit."
+		fi
+		;;
+	*)
+		say "$bin is not on your PATH. This script does not change your shell profile."
+		say "Run the commands by their full paths: $bin/sidelit and $bin/sidelit-host."
+		;;
+	esac
+	say "Done. $bin/sidelit-host doctor says what is running and connected."
+)
+
+sidelit_install_host "$@"
