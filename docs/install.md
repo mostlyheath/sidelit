@@ -18,7 +18,7 @@ Releases after 0.10.1 are signed with a Developer ID and notarized by Apple, so 
 
 Upgrading from 0.1.0: install the new DMG once. Save your work and quit Sidelit before replacing it.
 
-From 0.1.1, Sidelit checks for updates on startup and once a day while open. Use Install & Restart when an update is offered, or Sidelit → Check for Updates…. Installation uses the normal Save/Discard/Cancel prompts, checks live drafts, and flushes enabled recovery before it starts. Failed updates keep drafts in memory. Nothing installs or restarts without your confirmation.
+From 0.1.1, Sidelit checks for updates on startup and once a day while open. Use Install & Restart when an update is offered, or Sidelit → Check for Updates…. Installation uses the normal Save/Discard/Cancel prompts, checks live drafts, and flushes enabled recovery before it starts. If a draft, request, or note changes while the update downloads, Sidelit installs it but does not restart, and says so: the update applies the next time Sidelit opens. Failed updates keep drafts in memory. Nothing installs or restarts without your confirmation.
 
 Update archives must have a valid signature from Sidelit's release key, bound to the advertised version. Checks and downloads use HTTPS. Only update requests contact GitHub; they do not send document text or paths. Offline editing still works, and failed background checks stay quiet. Your Markdown files remain separate from the app. Session & Recovery is on unless you turn it off, so tabs and drafts can come back after a crash.
 

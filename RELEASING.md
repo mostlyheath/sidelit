@@ -71,7 +71,7 @@ Version 0.1.0 has no updater. Users must install 0.1.1 or later from a DMG once.
 
 New clients check the public `releases/latest/download/latest.json` feed on startup and daily while open. Background failures do not interrupt editing. Users can check through Actions or the native Sidelit menu.
 
-Install & Restart uses the same live Save/Discard/Cancel checks as Quit. The app locks editing, flushes enabled recovery, then downloads and verifies the archive before replacement. A failed operation unlocks the editor and keeps drafts. The restart does not reuse a stale CLI file path or handoff receipt. Recovery is on unless the person turned it off; without it, the restarted app does not restore tabs.
+Install & Restart uses the same live Save/Discard/Cancel checks as Quit. The app locks editing, flushes enabled recovery, then downloads and verifies the archive before replacement. `install_update` installs without restarting; the window checks the approved drafts, request, and notes again, and only then calls `restart_after_update`, which refuses unless an update was installed in this run. If something changed during the download, the app stays open and says the update is installed and applies at next launch. A failed operation unlocks the editor and keeps drafts. Quit during a startup restore waits for it (at most 10 seconds) and then asks about the restored drafts. The restart does not reuse a stale CLI file path or handoff receipt. Recovery is on unless the person turned it off; without it, the restarted app does not restore tabs.
 
 ## Apple signing and notarization
 

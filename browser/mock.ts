@@ -128,7 +128,8 @@ declare global {
  */
 export const NOT_MOCKED: Record<string, string> = {
   choose: "Opens a native file dialog.",
-  install_update: "Replaces the app bundle and restarts.",
+  install_update: "Replaces the app bundle.",
+  restart_after_update: "Restarts the app.",
   quit: "Exits the app.",
   focus_agent: "Focuses a Rex pane outside the app.",
 };

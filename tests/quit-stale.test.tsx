@@ -45,6 +45,8 @@ vi.mock('../src/api', () => {
     agentTargets: [],
     checkUpdate: null,
     loadBaseline: null,
+    // Replies a test sets before the app starts, such as a session to restore.
+    ...(globalThis as any).__preset,
   };
   // Replies a test can change, such as what a read of the file finds.
   (globalThis as any).__calls = calls;
@@ -146,5 +148,128 @@ describe('Quit and restart while a baseline write is pending', () => {
     expect(api.quit).not.toHaveBeenCalled();
     expect(api.installUpdate).not.toHaveBeenCalled();
     expect(stubs.__props.rich.text).toContain('Typed during the wait.');
+  });
+});
+
+// Install & Restart asks about drafts, then downloads and installs, which can take a while. What was approved must
+// still hold after the install and before the restart (SID-96).
+describe('Install & Restart while the update downloads and installs', () => {
+  const OPENED = '# Notes\n\nSome words.\n\nStays the same.\n';
+  let release: () => void = () => {};
+  const installing = async () => {
+    await boot(false);
+    (globalThis as any).__calls.checkUpdate = { version: '9.9.9' };
+    await act(async () => { void stubs.__events['menu-action']({ payload: 'updates' }); });
+    await settle();
+    const { api } = await import('../src/api') as any;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    for (const name of ['quit', 'installUpdate', 'restartAfterUpdate']) api[name].mockReset();
+    api.installUpdate.mockImplementation(() => held);
+    await act(async () => { ([...document.querySelectorAll('button')].find((el) => el.textContent === 'Install & Restart') as HTMLElement).click(); });
+    await settle();
+    expect(api.installUpdate).toHaveBeenCalledTimes(1);
+    return { api };
+  };
+  const finish = async () => { await act(async () => release()); await settle(); };
+  afterEach(() => { delete (globalThis as any).__calls?.read; });
+
+  it('restarts when nothing changed (the control)', async () => {
+    const { api } = await installing();
+    await finish();
+    expect(api.restartAfterUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops before the restart, and says the update is installed, when the draft is edited during the install', async () => {
+    const { api } = await installing();
+    await act(async () => { stubs.__props.rich.onChange(OPENED + '\nTyped while it installed.\n'); });
+    await finish();
+    expect(api.restartAfterUpdate).not.toHaveBeenCalled();
+    expect(api.quit).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('Sidelit 9.9.9 is installed and applies the next time Sidelit opens.');
+    expect(document.body.textContent).toContain('so Sidelit did not restart');
+    expect(stubs.__props.rich.text).toContain('Typed while it installed.');
+  });
+
+  it('stops before the restart when another program changes the document during the install', async () => {
+    const { api } = await installing();
+    const text = '# Notes\n\nOther words.\n\nStays the same.\n';
+    (globalThis as any).__calls.read = { text, hash: 'h-other' };
+    await act(async () => stubs.__events['disk-changed']({}));
+    await settle();
+    await finish();
+    expect(api.restartAfterUpdate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('did not restart');
+  });
+});
+
+// Quit while the window is still restoring a session: the restored drafts are asked about, as at any other time (SID-96).
+describe('Quit during startup restore', () => {
+  const DISK = '# Notes\n\nSome words.\n\nStays the same.\n';
+  const DRAFT = DISK + '\nA draft from before the crash.\n';
+  let release: (value: unknown) => void = () => {};
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal ||= function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+    (globalThis as any).__preset = {
+      recoveryStatus: { enabled: true, available: true, savedAt: 1, count: 1, dirty: 1 },
+      restoreSession: { documents: [{ path: '/work/notes.md', text: DRAFT, disk: { text: DISK, hash: 'h1' }, mode: 'source' }], workspace: null, active: '/work/notes.md' },
+      read: { text: DISK, hash: 'h1' },
+    };
+  });
+  const DEFAULTS = { recoveryStatus: { enabled: false, available: false, savedAt: 0, count: 0, dirty: 0 }, restoreSession: undefined, read: undefined };
+  // Whether or not the mocked module is made again for each boot, its replies are these until the test ends.
+  const preset = async () => { await import('../src/api'); Object.assign((globalThis as any).__calls, (globalThis as any).__preset); };
+  afterEach(() => { delete (globalThis as any).__preset; Object.assign((globalThis as any).__calls, DEFAULTS); });
+  const button = (name: string) => [...document.querySelectorAll('button')].find((el) => el.textContent === name) as HTMLElement | undefined;
+  const restoring = async () => {
+    await preset();
+    await boot(true);
+    const { api } = await import('../src/api') as any;
+    api.quit.mockReset();
+    // Restoring reads each document again from disk; held, so startup has not finished.
+    api.read.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    await act(async () => button('Restore session')!.click());
+    await settle();
+    expect(api.read).toHaveBeenCalled();
+    return { api };
+  };
+
+  it('waits for the restore, then asks about the restored draft', async () => {
+    const { api } = await restoring();
+    await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
+    await settle();
+    expect(api.quit).not.toHaveBeenCalled();
+    await act(async () => release({ text: DISK, hash: 'h1' }));
+    await settle();
+    expect(document.body.textContent).toContain('Save changes to notes.md?');
+    expect(api.quit).not.toHaveBeenCalled();
+    await act(async () => button('Cancel')!.click());
+    await settle();
+    expect(api.quit).not.toHaveBeenCalled();
+  });
+
+  it('asks without waiting for ever when the restore does not finish', async () => {
+    const { api } = await restoring();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(document.body.textContent).toContain('Save changes to notes.md?');
+      expect(api.quit).not.toHaveBeenCalled();
+      await act(async () => button('Discard')!.click());
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(api.quit).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('quits at once when nothing was restored yet: the saved session stays on disk', async () => {
+    await preset();
+    await boot(true);
+    const { api } = await import('../src/api') as any;
+    api.quit.mockReset();
+    expect(button('Restore session')).toBeDefined();
+    await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
+    await settle();
+    expect(api.quit).toHaveBeenCalledTimes(1);
+    expect(api.storeSession).not.toHaveBeenCalled();
   });
 });
