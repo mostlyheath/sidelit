@@ -1,0 +1,20 @@
+{
+  "tool_use_id": "toolu_01NKvntZKJZuWqSqGtoUPnbU",
+  "agent_id": "a3bcf0670b8cd7bdf",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-47 safe raw HTML drawn",
+  "files": [
+    "VERIFICATION.md",
+    "browser/zz-scratch.spec.ts",
+    "tests/zz-probe.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 335,
+    "cache_creation_tokens": 498445,
+    "cache_read_tokens": 35978955,
+    "output_tokens": 180128,
+    "api_call_count": 167
+  },
+  "started_at": "2026-12-08T12:22:10.798916661Z",
+  "completed_at": "2026-12-08T13:02:11.249593649Z"
+}
