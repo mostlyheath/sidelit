@@ -136,3 +136,39 @@ describe('Pi socket bridge', () => {
     } finally { now.mockRestore(); }
   });
 });
+
+// Run once, before formats gained versions, to keep what the 0.12 extension writes and answers to what the 0.12
+// app sends (tests/fixtures/compat/0.12/wire/app-*.json, written by the app's own test):
+// `WRITE_COMPAT_FIXTURES=1 pnpm vitest run tests/pi-bridge.test.ts -t "0.12 extension"`.
+describe.skipIf(!process.env.WRITE_COMPAT_FIXTURES)('0.12 extension fixture', () => {
+  it('records the registration and each answer', async () => {
+    const { mkdirSync, writeFileSync, readFileSync, copyFileSync } = await import('node:fs');
+    const dir = 'tests/fixtures/compat/0.12/wire';
+    mkdirSync(dir, { recursive: true });
+    const module = '../extensions/pi-sidelit/index.ts';
+    const { default: extension, registryDirectory } = await import(/* @vite-ignore */ module);
+    const hooks = new Map<string, Function>(), entries: any[] = [], sent: any[] = [], session = 'session-0-12';
+    const ctx = { cwd: '/tmp', isIdle: () => true, hasPendingMessages: () => false, ui: { notify: (text: string) => { throw Error(text); } }, sessionManager: { getSessionId: () => session, getEntries: () => entries } };
+    extension({ on: (name: string, fn: Function) => hooks.set(name, fn), registerCommand: () => {}, sendUserMessage: (...args: any[]) => sent.push(args), appendEntry: (customType: string, data: unknown) => entries.push({ type: 'custom', customType, data }) });
+    await hooks.get('session_start')!({}, ctx);
+    shutdown = async () => { await hooks.get('session_shutdown')!(); };
+    const path = `${registryDirectory()}/${createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32)}.sock`;
+    const registration = JSON.parse(await readFile(path + '.json', 'utf8'));
+    const root = registration.projectRoot;
+    // Paths that name this machine are replaced, so the fixture reads the same everywhere.
+    const plain = (value: unknown) => JSON.parse(JSON.stringify(value).replaceAll(path, '/tmp/sidelit-pi-501/0123456789abcdef0123456789abcdef.sock').replaceAll(`"pid":${process.pid}`, '"pid":4242'));
+    writeFileSync(`${dir}/extension-registration.json`, JSON.stringify({ ...plain(registration), sessionId: 'session:00000000-0000-0000-0000-000000000001', blockId: 'block:00000000-0000-0000-0000-000000000002' }) + '\n');
+    const app = (name: string) => JSON.parse(JSON.stringify(JSON.parse(readFileSync(`${dir}/app-${name}.json`, 'utf8'))).replaceAll('"/repo', JSON.stringify(root).slice(0, -1)));
+    const answers: Record<string, unknown> = {
+      ping: await exchange(path, app('ping')),
+      note: await exchange(path, app('note')),
+      batch: await exchange(path, app('batch')),
+      status: await exchange(path, app('status')),
+      error: await exchange(path, { ...app('note'), instruction: 'Different' }),
+    };
+    for (const [name, value] of Object.entries(answers)) writeFileSync(`${dir}/extension-${name}.json`, JSON.stringify(plain(value)) + '\n');
+    mkdirSync('tests/fixtures/compat/0.12/pi-sidelit', { recursive: true });
+    for (const file of ['index.ts', 'protocol.ts']) copyFileSync(`extensions/pi-sidelit/${file}`, `tests/fixtures/compat/0.12/pi-sidelit/${file}`);
+    copyFileSync('extensions/preview-bridge/sidelit.js', 'tests/fixtures/compat/0.12/sidelit.js');
+  });
+});

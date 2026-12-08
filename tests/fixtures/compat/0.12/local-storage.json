@@ -1,0 +1,11 @@
+{
+  "fontSize": "17",
+  "fullWidth": "true",
+  "interfaceFont": "plex",
+  "remoteMachines": "[\"arthur\"]",
+  "setupNoticeSeen": "0.12.2",
+  "shown": "{\"status-bar\":true,\"request-details\":false,\"toolbar-open-file\":false,\"toolbar-dev-server\":false,\"toolbar-inspect\":false,\"toolbar-notes\":false}",
+  "sidelit.target:/repo": "a1b2c3",
+  "themePreference": "light",
+  "welcomeSetupOffered": "1"
+}

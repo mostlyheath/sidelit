@@ -1057,4 +1057,31 @@ mod tests {
         assert_eq!(fs::read_to_string(dest.join("index.ts")).unwrap(), "first");
         assert!(dest.join("custom/config.json").is_file());
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12");
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("work/pi-agent");
+        fs::create_dir_all(&folder).unwrap();
+        remember(home.path(), Some(&folder)).unwrap();
+        fs::create_dir_all(fixtures.join("integrations")).unwrap();
+        let text = fs::read_to_string(remembered_file(home.path())).unwrap();
+        fs::write(
+            fixtures.join("integrations/pi-agent-folder"),
+            text.replace(&home.path().display().to_string(), "/Users/someone"),
+        )
+        .unwrap();
+        let dest = home.path().join("extensions/sidelit");
+        let done = install(home.path(), &dest, "pi", PI, false).unwrap();
+        let package = PathBuf::from(done["resource"].as_str().unwrap());
+        fs::copy(
+            package.join(".sidelit.json"),
+            fixtures.join("integrations/package-manifest.json"),
+        )
+        .unwrap();
+    }
 }

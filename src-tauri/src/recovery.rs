@@ -555,4 +555,16 @@ mod tests {
         let loaded = store.load(&path).unwrap();
         assert!(loaded.enabled && loaded.session.is_none());
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12")
+            .join("recovery/session.json");
+        let mut store = Store::default();
+        store.enable(&path, true).unwrap();
+        store.checkpoint(&path, session()).unwrap();
+    }
 }

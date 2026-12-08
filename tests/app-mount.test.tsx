@@ -572,3 +572,25 @@ describe('a document over the size limit for Edit', { timeout: 30_000 }, () => {
     expect(document.querySelector('.stub-source')).not.toBeNull();
   });
 });
+
+// Run once, before formats gained versions, to keep what 0.12 writes to the window's storage:
+// `WRITE_COMPAT_FIXTURES=1 pnpm vitest run tests/app-mount.test.tsx -t "0.12 storage"`.
+describe.skipIf(!process.env.WRITE_COMPAT_FIXTURES)('0.12 storage fixture', () => {
+  it('records each key the window writes', async () => {
+    await boot(false);
+    await run('theme-light');
+    await run('size-up');
+    await run('full-width');
+    const { writeShown, allShown } = await import('../src/shown');
+    writeShown({ ...allShown(false), 'status-bar': true });
+    const { writeNoticeSeen, writeWelcomeOffered } = await import('../src/setup-notice');
+    writeNoticeSeen('0.12.2'); writeWelcomeOffered();
+    const { Machines } = await import('../src/remote');
+    new Machines(localStorage).remember('arthur');
+    const { rememberTarget, targetKey } = await import('../src/agent-targets');
+    rememberTarget(targetKey('/repo'), 'a1b2c3');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    mkdirSync('tests/fixtures/compat/0.12', { recursive: true });
+    writeFileSync('tests/fixtures/compat/0.12/local-storage.json', JSON.stringify(Object.fromEntries([...store].sort()), null, 2) + '\n');
+  });
+});
