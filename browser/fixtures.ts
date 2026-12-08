@@ -167,14 +167,26 @@ export async function typeAtEnd(page: Page, block: Locator, text: string) {
   await expect(editor(page)).toHaveAttribute("contenteditable", "true");
   const before = (await block.textContent())!;
   // Click just past the last character. Clicking and then pressing End races ProseMirror's own selection update.
-  await block.scrollIntoViewIfNeeded();
-  const end = await block.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const last = [...range.getClientRects()].at(-1)!;
-    return { x: last.right + 2, y: last.top + last.height / 2 };
-  });
-  await page.mouse.click(end.x, end.y);
+  // A picture, diagram, or formula drawn above the block can move it between the measurement and the click, so
+  // the click is tried again until the caret is at the end of this block; typing follows the caret, not the layout.
+  await expect(async () => {
+    await block.scrollIntoViewIfNeeded();
+    const end = await block.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const last = [...range.getClientRects()].at(-1)!;
+      return { x: last.right + 2, y: last.top + last.height / 2 };
+    });
+    await page.mouse.click(end.x, end.y);
+    expect(await block.evaluate((el) => {
+      const selection = getSelection();
+      if (!selection?.isCollapsed || !selection.anchorNode || !el.contains(selection.anchorNode)) return false;
+      const rest = document.createRange();
+      rest.selectNodeContents(el);
+      rest.setStart(selection.anchorNode, selection.anchorOffset);
+      return rest.toString() === "";
+    })).toBe(true);
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.type(text);
   await expect(block).toHaveText(before + text);
 }
