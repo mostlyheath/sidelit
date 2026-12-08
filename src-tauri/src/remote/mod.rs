@@ -9,12 +9,14 @@
 //! never names an address, a port, or a command.
 mod lines;
 mod link;
+mod pi;
 pub mod rex;
 #[cfg(test)]
 mod support;
 
 use crate::{cli, files::Snapshot, service::Image};
 use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status, Waiting};
+pub use pi::PI_REQUESTS;
 use rex::{Asked, Rex};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -195,6 +197,8 @@ pub struct Inner {
     reach: Arc<dyn Reach>,
     /// The machines Rex lists, read again each time.
     listed: Box<Lister>,
+    /// What was open on a machine when a request went to Pi there, in memory only.
+    requests: pi::Captures,
 }
 
 #[derive(Clone)]
@@ -218,6 +222,7 @@ impl Remote {
             sink: OnceLock::new(),
             reach,
             listed,
+            requests: Default::default(),
         }))
     }
 
@@ -1004,6 +1009,58 @@ pub async fn remote_dismiss(
 pub async fn remote_close(remote: Managed<'_, Remote>, id: String) -> Result<()> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.close(&id)).await
+}
+
+/// The Pi sessions on an open remote document's machine whose project holds it.
+#[tauri::command]
+pub async fn remote_agent_targets(
+    remote: Managed<'_, Remote>,
+    id: String,
+) -> Result<Vec<crate::agents::AgentTarget>> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_targets(&id)).await
+}
+
+/// Sends a request about an open remote document to a Pi session on its machine.
+#[tauri::command]
+pub async fn remote_send(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    session: String,
+    message: crate::agents::FeedbackMessage,
+) -> Result<crate::agents::DeliveryAck> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_send(&machine, &session, &message)).await
+}
+
+#[tauri::command]
+pub async fn remote_feedback_status(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    session: String,
+    id: String,
+) -> Result<crate::agents::DeliveryAck> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_status(&machine, &session, &id)).await
+}
+
+#[tauri::command]
+pub async fn remote_request_changes(
+    remote: Managed<'_, Remote>,
+    id: String,
+) -> Result<Option<pi::Report>> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_changes(&id)).await
+}
+
+#[tauri::command]
+pub async fn remote_request_baseline(
+    remote: Managed<'_, Remote>,
+    id: String,
+    path: String,
+) -> Result<Option<Snapshot>> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_baseline(&id, &path)).await
 }
 
 #[cfg(test)]

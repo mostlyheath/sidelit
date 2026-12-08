@@ -216,3 +216,14 @@ fn stopping_a_link_ends_it_without_waiting() {
     );
     assert!(link.call("ping", Map::new()).is_err());
 }
+
+#[test]
+fn a_host_says_what_it_can_do_beyond_reading() {
+    let names = |reply: Value| capabilities(&reply).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!(
+        names(hello(json!({"capabilities": ["piRequests", 3, "later"]}))),
+        ["piRequests", "later"]
+    );
+    assert!(names(hello(json!({}))).is_empty(), "0.12.6 lists none");
+    assert!(names(hello(json!({"capabilities": "piRequests"}))).is_empty());
+}
