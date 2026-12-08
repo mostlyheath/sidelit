@@ -6,6 +6,7 @@ import type { Node } from '@milkdown/kit/prose/model';
 import { blockWriter, checkBeforeWrite, checkDraft } from '../src/markdown-blocks';
 import { BLOCK_CASES, EXACT_CASES } from './crepe-corpus';
 import { suite } from './markdown-blocks-drive';
+import { keepGithubSyntax } from '../src/github-draw';
 
 suite('Markdown written block by block', [...BLOCK_CASES, ...EXACT_CASES], [1, 2, 3, 4]);
 
@@ -15,6 +16,7 @@ describe('falling back and checking', () => {
   beforeAll(async () => {
     root = document.createElement('div'); document.body.append(root);
     crepe = new Crepe({ root, defaultValue: '', features: { [Crepe.Feature.Latex]: false, [Crepe.Feature.ImageBlock]: false } });
+    crepe.editor.use(keepGithubSyntax);
     await crepe.create();
   });
   afterAll(async () => { await crepe.destroy(); root.remove(); });

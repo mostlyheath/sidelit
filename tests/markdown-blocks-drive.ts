@@ -12,6 +12,7 @@ import { liftListItem, sinkListItem, splitListItem, wrapInList } from '@milkdown
 import { redo, undo } from '@milkdown/kit/prose/history';
 import { blockWriter } from '../src/markdown-blocks';
 import { replaceText } from '../src/Rich';
+import { keepGithubSyntax } from '../src/github-draw';
 import { frontmatter, replaceBody } from '../src/fidelity';
 
 export function random(seed: number) {
@@ -41,6 +42,9 @@ const PIECES: ((rng: Rng) => string)[] = [
   () => '<div>\nraw\n</div>',
   () => '<!-- comment -->',
   () => 'Claim[^n] here.',
+  (rng) => `> [!${pick(rng, ['NOTE', 'tip', 'Warning'])}]${pick(rng, ['', '  '])}\n> An alert.`,
+  () => '> [!CAUTION]\n>\n> - a list in an alert',
+  () => 'A reference with no note[^gone], and !\\[^not] one.',
   () => '[^n]: The note,\n    on two lines.',
   () => '```js\nconst x = 1;\n```',
   () => '    indented code',
@@ -66,7 +70,7 @@ export function generate(rng: Rng) {
   return text;
 }
 
-const TYPED = ['a', ' ', 'word ', '*', '_', '#', '# ', '-', '- ', '1. ', '1) ', '>', '`', '|', '[', ']', '\\', '<', '<div>', '---', '***', '+ ', '!', '~', '\t', '  '];
+const TYPED = ['a', ' ', 'word ', '^', '[!NOTE]', '*', '_', '#', '# ', '-', '- ', '1. ', '1) ', '>', '`', '|', '[', ']', '\\', '<', '<div>', '---', '***', '+ ', '!', '~', '\t', '  '];
 const PASTES = ['Pasted one.\n\nPasted two.\n', '- p\n- q\n', '1. p\n2. q\n', '| p |\n| - |\n| q |\n', '* r\n\n---\n\n* s\n', '```\nz\n```\n\n> w\n', '# H\n\n1) a\n'];
 
 export interface Run { steps: number; cached: number; checked: number }
@@ -186,6 +190,7 @@ export function suite(title: string, corpus: [string, string][], seeds: number[]
     beforeAll(async () => {
       root = document.createElement('div'); document.body.append(root);
       crepe = new Crepe({ root, defaultValue: '', features: { [Crepe.Feature.Latex]: false, [Crepe.Feature.ImageBlock]: false } });
+      crepe.editor.use(keepGithubSyntax);
       await crepe.create();
     });
     afterAll(async () => { await crepe.destroy(); root.remove(); });

@@ -112,6 +112,15 @@ describe('changes', () => {
     expect(draftChanges('same', 'same')).toBeUndefined();
     expect(draftChanges('a\n', 'é\n')?.bytes).toBeGreaterThan('@@ line 1 @@\n- a\n+ é'.length);
   });
+  it('marks an alert whose kind changed, and a note whose text changed, but not rewritten indentation', () => {
+    const before = '> [!NOTE]\n> Body.\n\nText[^a].\n\n[^a]: Note,\n  two lines.\n';
+    const kind = computeChanges(before, before.replace('[!NOTE]', '[!WARNING]'), 'markdown');
+    expect(kind.changes.map(c => [c.kind, c.richFrom, c.oldText, c.newText])).toEqual([['changed', 0, '> [!NOTE]\n> Body.', '> [!WARNING]\n> Body.']]);
+    // A quote that stops being an alert reads differently, so it is a change too.
+    expect(computeChanges(before, before.replace('[!NOTE]', '[!NOTE] now'), 'markdown').changes).toHaveLength(1);
+    expect(computeChanges(before, before.replace('Note,', 'A note,'), 'markdown').changes.map(c => c.richFrom)).toEqual([2]);
+    expect(computeChanges(before, before.replace('\n  two', '\n    two'), 'markdown').changes).toEqual([]);
+  });
   it('leaves rewritten syntax out of an attached draft, unless that is the only difference', () => {
     expect(draftChanges('- a\n- b\n\nOld.\n', '* a\n* b\n\nNew.\n', 'markdown')?.text).toBe('@@ line 4 @@\n- Old.\n+ New.');
     expect(draftChanges('- a\n', '* a\n', 'markdown')?.text).toBe('@@ line 1 @@\n- - a\n+ * a');
