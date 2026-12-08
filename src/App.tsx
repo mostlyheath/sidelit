@@ -15,6 +15,7 @@ import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
+import { sizeReason } from "./fidelity";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
@@ -33,7 +34,7 @@ import {
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
-import { dirty, comparisonStale, returnedToBaseline, type Document } from "./documents";
+import { dirty, comparisonStale, readAs, returnedToBaseline, type Document } from "./documents";
 import { documents } from "./open-documents";
 import Contained from "./Contained";
 import { copyDiagnostics } from "./diagnostics";
@@ -288,14 +289,16 @@ export default function App() {
   }, [staleCompare, returned, say]);
   const scope = requestScope?.path === doc?.path ? requestScope : undefined;
   const reviewBase = scope?.before ?? doc?.review;
-  const changes = useSettled(doc && reviewBase ? [doc.path, doc.format, reviewBase.text] : undefined, doc?.text ?? "", typingIn(doc),
-    (text) => computeChanges(reviewBase!.text, text, doc!.format));
+  // Over the size limit in Source, marks and the outline read lines: no Markdown parse after each pause in typing.
+  const docAs = doc && readAs(doc);
+  const changes = useSettled(doc && reviewBase ? [doc.path, docAs, reviewBase.text] : undefined, doc?.text ?? "", typingIn(doc),
+    (text) => computeChanges(reviewBase!.text, text, docAs!));
   const changeSet = changes.value;
   // The changes in the draft as it is now, worked out if the ones drawn are behind.
   const changesNow = () => doc ? changes.now(documents.get(doc.path)?.text) : undefined;
   const findable = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
-  const outlined = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, doc.format] : undefined, doc?.text ?? "", typingIn(doc),
-    (text) => headings(text, doc!.format));
+  const outlined = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, docAs] : undefined, doc?.text ?? "", typingIn(doc),
+    (text) => headings(text, docAs!));
   const outline = outlined.value ?? NO_HEADINGS;
   const gitMarks = useMemo(() => {
     const marks = new Map<string, GitFile["status"] | "folder">();
@@ -306,8 +309,9 @@ export default function App() {
     return marks;
   }, [gitFiles, workspace]);
   const feedbackDoc = feedback?.document.path ? docs.find(d => d.path === feedback.document.path) : undefined;
-  const draft = useSettled(feedbackDoc ? [feedbackDoc.path, feedbackDoc.format, feedbackDoc.disk.text] : undefined, feedbackDoc?.text ?? "", typingIn(feedbackDoc),
-    (text) => text !== feedbackDoc!.disk.text ? draftChanges(feedbackDoc!.disk.text, text, feedbackDoc!.format) : undefined);
+  const feedbackAs = feedbackDoc && readAs(feedbackDoc);
+  const draft = useSettled(feedbackDoc ? [feedbackDoc.path, feedbackAs, feedbackDoc.disk.text] : undefined, feedbackDoc?.text ?? "", typingIn(feedbackDoc),
+    (text) => text !== feedbackDoc!.disk.text ? draftChanges(feedbackDoc!.disk.text, text, feedbackAs!) : undefined);
   const feedbackDraft = draft.value;
   // The unsaved changes as they are when a request leaves, not as last shown.
   const draftNow = () => feedbackDoc ? draft.now(documents.get(feedbackDoc.path)?.text) : undefined;
@@ -360,6 +364,9 @@ export default function App() {
     if (id) actionRef.current(id);
   };
   useEffect(() => { setSelection(null); setInspect(false); setEditing(editEntry.current.consume(active, mode)); setFeedbackAnchor(undefined); }, [active, serverUrl, mode]);
+  // Edit is off past the size limit. A paste or a reload from disk can take the page being edited past it; it then reads.
+  const editTooLarge = doc?.format === "markdown" && !!sizeReason(doc.text.length, "edit");
+  useEffect(() => { if (editing && editTooLarge) setEditing(false); }, [editing, editTooLarge]);
   // A new request starts without a choice; refreshing the list for the same request keeps the person's.
   useEffect(() => { targetChosen.current = false; setTargetId(''); setTargets([]); }, [feedback?.id]);
   useEffect(() => {
@@ -906,16 +913,16 @@ export default function App() {
   // Read, from the button or the key. The fidelity gate can keep the file in Source;
   // then nothing changed, and an open comparison stays.
   const showRead = () => {
-    if (!doc || reason) return;
+    if (!doc || whyOff("mode-read", facts)) return;
     if (mode === "rendered") setEditing(false);
     else {
-      documents.setMode(doc.path, "rendered");
+      documents.setMode(doc.path, "rendered", true);
       if (!readApplies(documents.get(doc.path)?.mode)) return;
     }
     if (closesComparison("read", comparison?.kind)) setCompare(null);
   };
   const showEdit = () => {
-    if (!doc) return;
+    if (!doc || whyOff("mode-edit", facts)) return;
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);
@@ -948,7 +955,7 @@ export default function App() {
   const barKind = pickKind(barActive, barSelected);
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, findable: !!findable, findOpen: find.open,
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
   };
   useKeyHandler({
@@ -1269,7 +1276,7 @@ export default function App() {
                   inspect={inspect}
                   onTextSelection={captureSelection}
                   onElementInspect={openFeedback}
-                  editable={editing}
+                  editable={editing && !editTooLarge}
                   attachment={attachment}
                   reveal={reveal}
                   changes={changeSet}

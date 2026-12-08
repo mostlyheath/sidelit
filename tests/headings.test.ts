@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { headingForAnchor, headings } from '../src/headings';
 import { htmlDocument } from '../bench/document';
 
@@ -23,6 +23,19 @@ describe('headings', () => {
     const list = headings('<h1>One</h1>\n<p>x</p>\n<h3 onclick="bad()">Two</h3><script>document.title="ran"</script>', 'html');
     expect(list.map(h => [h.level, h.text, h.line])).toEqual([[1, 'One', 1], [3, 'Two', 3]]);
     expect(document.title).not.toBe('ran');
+  });
+  it('reads # headings line by line without a parse, past frontmatter and outside fences', async () => {
+    const fidelity = await import('../src/fidelity');
+    const parse = vi.spyOn(fidelity.parser, 'parse');
+    const text = '---\na: 1\n---\n\n# Top #\n\n```md\n# Not this\n``\n## Still not\n```\n\n~~~\n# Nor this\n~~~\n\n  ### *Marked* text\n\n#NotAHeading\n\n#\n';
+    expect(headings(text, 'lines').map(h => [h.level, h.text, h.line])).toEqual([[1, 'Top', 5], [3, '*Marked* text', 17], [1, '', 21]]);
+    // The lines read match the parsed outline where both see the same headings.
+    const plain = '# One\n\nText.\n\n## Two\n\n```\n# no\n```\n\n### Three\n';
+    expect(headings(plain, 'lines').map(h => [h.level, h.text, h.line, h.slug])).toEqual(headings(plain, 'markdown').map(h => [h.level, h.text, h.line, h.slug]));
+    parse.mockClear();
+    headings(text, 'lines');
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
   });
   it('reads MDX headings beside JSX', () => {
     expect(headings('export const a = 1\n\n# Title\n\n<Box />\n\n## Next\n', 'mdx').map(h => h.text)).toEqual(['Title', 'Next']);

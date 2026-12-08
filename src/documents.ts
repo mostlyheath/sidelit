@@ -1,5 +1,5 @@
 import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
-import { sourceReason } from "./fidelity";
+import { EDIT_LIMIT, sourceReason } from "./fidelity";
 import { formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
 export type Mode = "rendered" | "source";
@@ -22,16 +22,22 @@ export interface Document {
   notice: string;
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
+/** How change marks, the outline, and the unsaved-changes text read a document. Markdown in Source over
+ * EDIT_LIMIT is read as lines, so no Markdown parse follows typing there. Read parses: its marks need blocks. */
+export const readAs = (doc: Pick<Document, "format" | "mode" | "text">): DocumentFormat | "lines" =>
+  doc.format === "markdown" && doc.mode === "source" && doc.text.length > EDIT_LIMIT ? "lines" : doc.format;
 // A conflict comparison shows a disk version that differs from the baseline. Without a pending
 // version there is none to show or to save against.
 // A closed conflict comparison may say the disk matches what the draft started from only when it does:
 // the baseline is still the one the comparison opened on. A successful Save Merged moves the baseline.
 export const returnedToBaseline = (opened: string, doc: Document) => !doc.pending && doc.disk.hash === opened;
 export const comparisonStale = (kind: "conflict" | "review", doc: Document) => kind === "conflict" && !doc.pending;
-function rendering(path: string, text: string, mode: Mode) {
-  const reason = mode === "rendered" && formatForPath(path) === "markdown"
-    ? sourceReason(text)
-    : undefined;
+// `read`: the person chose Read, or is reading already. Otherwise a document over EDIT_LIMIT opens in Source
+// without being parsed. Whether Read is on offer then depends on its length alone (`sizeReason`).
+function rendering(path: string, text: string, mode: Mode, read = false) {
+  if (mode !== "rendered" || formatForPath(path) !== "markdown") return { mode, reason: undefined };
+  if (!read && text.length > EDIT_LIMIT) return { mode: "source" as const, reason: undefined };
+  const reason = sourceReason(text);
   return { mode: reason ? "source" as const : mode, reason };
 }
 export interface Transport {
@@ -78,9 +84,10 @@ export class Documents {
     ];
     this.emit();
   }
-  setMode(path: string, mode: Mode) {
+  // `read`: from Read, which may draw a document too large to edit.
+  setMode(path: string, mode: Mode, read = false) {
     const doc = this.get(path);
-    if (doc) this.update(path, rendering(path, doc.text, mode));
+    if (doc) this.update(path, rendering(path, doc.text, mode, read));
   }
   restore(saved: SavedDocument) {
     if (this.get(saved.path)) return;
@@ -136,7 +143,7 @@ export class Documents {
         this.update(path, {
           disk,
           text: disk.text,
-          ...rendering(path, disk.text, doc.mode),
+          ...rendering(path, disk.text, doc.mode, doc.mode === "rendered"),
           ...(!discard && disk.hash !== doc.disk.hash
             ? { review: doc.review ?? doc.disk, reviewFrom: doc.review ? doc.reviewFrom : "disk" as const }
             : {}),

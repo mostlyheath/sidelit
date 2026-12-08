@@ -4,6 +4,7 @@ import { INTERFACE_FONTS, THEMES } from '../src/appearance';
 import { BY_ID, COMMANDS, FRAME_KEYS, HANDLED, NATIVE, accelerator, commandFor, glyphs, matches, words } from '../src/shortcuts';
 import { SWITCHES, switchId } from '../src/shown';
 import { blockedReason, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
+import { EDIT_LIMIT, READ_LIMIT, TOO_LARGE_TO_EDIT, TOO_LARGE_TO_READ } from '../src/fidelity';
 
 const rust = readFileSync('src-tauri/src/menu.rs', 'utf8');
 // `item("id", "Label", Some("Accel"))` and `check(...)` rows of the Rust table.
@@ -132,6 +133,20 @@ describe('which menu items apply', () => {
     expect(why('mode-edit', facts({ reason: 'Unsupported frontmatter.' }))).toBe('Unsupported frontmatter.');
     expect(why('mode-read', facts({ reason: 'Unsupported frontmatter.' }))).toBe('Unsupported frontmatter.');
     expect(why('mode-edit', facts())).toBeUndefined();
+  });
+  it('turns Edit off past the size limit for Edit, and Read too past the one for Read, in one sentence', () => {
+    const editing = facts({ length: EDIT_LIMIT + 1, mode: 'source' }), reading = facts({ length: READ_LIMIT + 1, mode: 'source' });
+    expect(why('mode-edit', editing)).toBe(TOO_LARGE_TO_EDIT);
+    expect(why('mode-read', editing)).toBeUndefined();
+    expect(why('mode-toggle', editing)).toBeUndefined();
+    for (const id of ['mode-read', 'mode-edit', 'mode-toggle']) expect(why(id, reading), id).toBe(TOO_LARGE_TO_READ);
+    // The fidelity gate's own reason comes first; HTML has no size limit.
+    expect(why('mode-edit', facts({ length: EDIT_LIMIT + 1, reason: 'A byte-order mark is preserved in Source mode.' }))).toContain('byte-order');
+    expect(why('mode-read', facts({ length: READ_LIMIT + 1, format: 'html' }))).toBeUndefined();
+    expect(why('mode-edit', facts({ length: EDIT_LIMIT }))).toBeUndefined();
+    for (const reason of [TOO_LARGE_TO_EDIT, TOO_LARGE_TO_READ]) expect(reason.match(/[.!?](\s|$)/g)).toHaveLength(1);
+    // The native menu greys out the same items.
+    expect(menuState(['mode-read', 'mode-edit'], editing, { theme: 'system', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled).toEqual(['mode-edit']);
   });
   it('turns the tools off beside a server preview, and stepping off when there is nothing to step', () => {
     expect(why('links', facts({ serverUrl: true }))).toBe('Close the server preview first');

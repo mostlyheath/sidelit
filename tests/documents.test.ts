@@ -2,7 +2,7 @@ import readme from "../README.md?raw";
 import userGuide from "../docs/user-guide.md?raw";
 import product from "../PRODUCT.md?raw";
 import { describe, expect, it, vi } from "vitest";
-import { Documents, dirty, comparisonStale, returnedToBaseline, type Transport } from "../src/documents";
+import { Documents, dirty, comparisonStale, readAs, returnedToBaseline, type Transport } from "../src/documents";
 import { sourceReason, lineEndings, frontmatter, replaceBody } from "../src/fidelity";
 import * as fidelity from "../src/fidelity";
 import { documentKind } from "../src/marks";
@@ -324,6 +324,61 @@ describe("review and recovery", () => {
   });
 });
 
+describe("a document over the size limit for Edit", () => {
+  const large = "# Large\n\n" + "A paragraph of words.\n\n".repeat(14_000);
+  it("opens in Source without a parse, and reads rendered only when Read asks", () => {
+    expect(large.length).toBeGreaterThan(fidelity.EDIT_LIMIT);
+    const parse = vi.spyOn(fidelity.parser, "parse");
+    const { store } = setup(large);
+    expect(store.get("/a.md")).toMatchObject({ mode: "source", reason: undefined });
+    // Edit asks for the rendered page without Read's word: it stays in Source.
+    store.setMode("/a.md", "rendered");
+    expect(store.get("/a.md")!.mode).toBe("source");
+    expect(parse).not.toHaveBeenCalled();
+    store.setMode("/a.md", "rendered", true);
+    expect(store.get("/a.md")).toMatchObject({ mode: "rendered", reason: undefined, text: large, revision: 0 });
+    parse.mockRestore();
+  });
+  it("keeps the fidelity gate's reasons for Read", () => {
+    const { store } = setup("\uFEFF" + large);
+    store.setMode("/a.md", "rendered", true);
+    expect(store.get("/a.md")).toMatchObject({ mode: "source", reason: expect.stringContaining("byte-order") });
+    const fenced = setup(large + "```js title=a\nx\n```\n").store;
+    fenced.setMode("/a.md", "rendered", true);
+    expect(fenced.get("/a.md")).toMatchObject({ mode: "source", reason: expect.stringContaining("metadata") });
+  });
+  it("switches Source, Read, Source without changing a clean text or a dirty draft", () => {
+    const { store } = setup(large);
+    for (const text of [large, large + "Typed.\n"]) {
+      store.edit("/a.md", text);
+      const revision = store.get("/a.md")!.revision;
+      store.setMode("/a.md", "rendered", true);
+      store.setMode("/a.md", "source");
+      store.setMode("/a.md", "rendered", true);
+      expect(store.get("/a.md")).toMatchObject({ mode: "rendered", text, revision, disk: snap(large) });
+      store.setMode("/a.md", "source");
+      expect(store.get("/a.md")).toMatchObject({ text, revision });
+    }
+    expect(dirty(store.get("/a.md")!)).toBe(true);
+  });
+  it("stays in Read when the file changes on disk, and goes back to Source past the Read limit", async () => {
+    const { store, disk } = setup(large);
+    store.setMode("/a.md", "rendered", true);
+    disk(large + "More.\n");
+    await store.refresh("/a.md");
+    expect(store.get("/a.md")).toMatchObject({ mode: "rendered", text: large + "More.\n" });
+    disk("x".repeat(fidelity.READ_LIMIT + 1));
+    await store.refresh("/a.md");
+    expect(store.get("/a.md")).toMatchObject({ mode: "source", reason: fidelity.TOO_LARGE_TO_READ });
+  });
+  it("is read as lines for marks and the outline only in Source", () => {
+    expect(readAs({ format: "markdown", mode: "source", text: large })).toBe("lines");
+    expect(readAs({ format: "markdown", mode: "rendered", text: large })).toBe("markdown");
+    expect(readAs({ format: "markdown", mode: "source", text: "# Small\n" })).toBe("markdown");
+    expect(readAs({ format: "html", mode: "source", text: large })).toBe("html");
+  });
+});
+
 describe("frontmatter", () => {
   it.each([
     "---\ntitle: 'Keep $ and <html>'\n# comment\n---\n\n",
@@ -342,7 +397,8 @@ describe("frontmatter", () => {
     expect(sourceReason("---\ntitle: Test\n")).toContain("Unclosed");
     expect(sourceReason(original + "\n```js title=a\nx\n```\n")).toContain("metadata");
     expect(frontmatter("plain text").body).toBe("plain text");
-    expect(sourceReason("x".repeat(300_000))).toContain("Large");
+    expect(sourceReason("x".repeat(300_000))).toBeUndefined();
+    expect(sourceReason("x".repeat(fidelity.READ_LIMIT + 1))).toBe(fidelity.TOO_LARGE_TO_READ);
   });
 });
 
@@ -364,7 +420,7 @@ describe("fidelity gate", () => {
     ['a dangerous image', '![x](file:///etc/passwd)', 'URL scheme'],
     ['a byte-order mark', '\uFEFF# Marked', 'byte-order'],
     ['unclosed frontmatter', '---\ntitle: Open\n\n# Body', 'Unclosed'],
-    ['a large document', 'x'.repeat(300_000), 'Large'],
+    ['a document too large to read', 'x'.repeat(fidelity.READ_LIMIT + 1), '512 KiB'],
   ])('keeps %s in Source', (_name, text, reason) => {
     expect(sourceReason(text)).toContain(reason);
     expect(setup(text).store.get('/a.md')).toMatchObject({ mode: 'source' });
