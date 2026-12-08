@@ -16,52 +16,52 @@ How long Sidelit's work takes on a large document and a large folder, against bu
 
 The document is 256 KiB of generated Markdown (`bench/document.ts`: 4,765 lines of headings, paragraphs with links and marks, lists, tables, and code). The folder holds 50,000 documents of about 1 KiB in 1,000 nested directories, with one directory of 5,000.
 
-arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load average of 2 to 5 during these runs. Each number is the median; the fastest run is in brackets. The Mac column is empty until someone runs the benchmarks there.
+arthur: AMD EPYC-Milan, 4 cores, headless Linux, 2026-12-08, shared, with a load average of 2 to 5 during these runs. Each number is the median; the fastest run is in brackets. The last column is a hosted `macos-15` runner (the **Benchmarks** workflow, run 47981146803 on 2026-12-08): a virtual M1 with 3 cores, busy as the job starts, in Chromium. It is slower and noisier than a person's Mac and is not WKWebView; an earlier run the same day was about a quarter slower. Nobody has run the benchmarks on a real Mac.
 
-| Measure | Budget | arthur | Mac |
+| Measure | Budget | arthur | Hosted M1 |
 | --- | --- | --- | --- |
 | **Typing** (`pnpm bench:browser`, Chromium) | | | |
-| Key press to next frame, small document | 33 ms | 15 ms (10) | |
-| Key press to next frame, 256 KiB with changes marked | 33 ms | **70 ms (55), missed ×2.1** | |
-| Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **370 ms (328), missed ×4** | |
+| Key press to next frame, small document | 33 ms | 15 ms (10) | 26 ms (13) |
+| Key press to next frame, 256 KiB with changes marked | 33 ms | **70 ms (55), missed ×2.1** | **41 ms (32), missed ×1.2** |
+| Changes worked out after typing pauses, 256 KiB, the long task | 100 ms | **370 ms (328), missed ×4** | **237 ms (226), missed ×2.4** |
 | **Opening** (`pnpm bench:browser`, Chromium) | | | |
-| Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **2,381 ms (2,290), missed ×2.4** | |
+| Open 256 KiB in the rich editor, click to first frame with its text | 1,000 ms | **2,381 ms (2,290), missed ×2.4** | **1,502 ms (1,152), missed ×1.5** |
 | **Past the limit for Edit, in Source** (`pnpm bench:browser`, Chromium) | | | |
-| Open 1 MiB in Source, click to first frame with its text | 1,000 ms | 648 ms (536) | |
-| Key press to next frame, 1 MiB in Source with changes marked | 33 ms | 20 ms (12) | |
-| Changes worked out after typing pauses, 1 MiB in Source, the long task | 100 ms | 0 ms (none over 50 ms) | |
-| Open 8 MiB in Source, click to first frame with its text | 1,000 ms | 848 ms (735) | |
-| Key press to next frame, 8 MiB in Source with changes marked | 33 ms | 31 ms (18) | |
-| Changes worked out after typing pauses, 8 MiB in Source, the long task | 100 ms | 85 ms (74) | |
+| Open 1 MiB in Source, click to first frame with its text | 1,000 ms | 648 ms (536) | 620 ms (427) |
+| Key press to next frame, 1 MiB in Source with changes marked | 33 ms | 20 ms (12) | 24 ms (9) |
+| Changes worked out after typing pauses, 1 MiB in Source, the long task | 100 ms | 0 ms (none over 50 ms) | 0 ms (none over 50 ms) |
+| Open 8 MiB in Source, click to first frame with its text | 1,000 ms | 848 ms (735) | 669 ms (563) |
+| Key press to next frame, 8 MiB in Source with changes marked | 33 ms | 31 ms (18) | 24 ms (16) |
+| Changes worked out after typing pauses, 8 MiB in Source, the long task | 100 ms | 85 ms (74) | 52 ms (0) |
 | **Read on request** (`pnpm bench:browser`, Chromium) | | | |
-| Read 300 KiB, click to first frame with its text | 5,000 ms | 2,677 ms (2,313) | |
-| Read 512 KiB (the limit for Read), click to first frame with its text | 5,000 ms | 4,128 ms (3,849) | |
+| Read 300 KiB, click to first frame with its text | 5,000 ms | 2,677 ms (2,313) | 1,584 ms (1,440) |
+| Read 512 KiB (the limit for Read), click to first frame with its text | 5,000 ms | 4,128 ms (3,849) | 2,410 ms (2,140) |
 | Read 1 MiB, once, with the limit raised | 5,000 ms | **9,579 ms (9,126), missed ×1.9** | |
 | Read 2 MiB, once, with the limit raised | 5,000 ms | **21,047 ms (19,092), missed ×4.2** | |
 | **Document work** (`pnpm bench`, Node) | | | |
-| Changes after typing pauses, one-line edit | 100 ms | **587 ms (532), missed ×6** | |
-| Changes against a new baseline, one-line edit | 250 ms | **1,144 ms (1,005), missed ×5** | |
-| Changes against a new baseline, heavily rewritten | 250 ms | **1,054 ms (980), missed ×4** | |
-| Unsaved-changes text for a request | 100 ms | **582 ms (531), missed ×6** | |
-| Outline | 100 ms | **548 ms (460), missed ×5** | |
-| Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 20 ms (11) | |
-| Outline, 1 MiB, parsed (what Source would cost without reading lines) | 100 ms | **2,869 ms (2,836), missed ×29** | |
-| Outline, 1 MiB, by lines (Source past 256 KiB) | 100 ms | 3.3 ms (3.1) | |
-| Changes after typing pauses by lines, 1 MiB | 100 ms | 10 ms (8.0) | |
-| Changes after typing pauses by lines, 8 MiB | 100 ms | 93 ms (71) | |
-| Step through 200 changes, all 200 steps | 16 ms a step | 3.0 ms in all (2.3) | |
-| Fidelity gate | 100 ms | **559 ms (520), missed ×6** | |
-| Check Links, its own work | 1,000 ms | 602 ms (535) | |
+| Changes after typing pauses, one-line edit | 100 ms | **587 ms (532), missed ×6** | **280 ms (263), missed ×2.8** |
+| Changes against a new baseline, one-line edit | 250 ms | **1,144 ms (1,005), missed ×5** | **652 ms (546), missed ×2.6** |
+| Changes against a new baseline, heavily rewritten | 250 ms | **1,054 ms (980), missed ×4** | **595 ms (553), missed ×2.4** |
+| Unsaved-changes text for a request | 100 ms | **582 ms (531), missed ×6** | **316 ms (263), missed ×3.2** |
+| Outline | 100 ms | **548 ms (460), missed ×5** | **327 ms (269), missed ×3.3** |
+| Outline of an HTML page, 500 headings (202 KiB) | 100 ms | 20 ms (11) | 9.4 ms (7.3) |
+| Outline, 1 MiB, parsed (what Source would cost without reading lines) | 100 ms | **2,869 ms (2,836), missed ×29** | **1,558 ms (1,350), missed ×16** |
+| Outline, 1 MiB, by lines (Source past 256 KiB) | 100 ms | 3.3 ms (3.1) | 2.4 ms (1.9) |
+| Changes after typing pauses by lines, 1 MiB | 100 ms | 10 ms (8.0) | 6.0 ms (5.7) |
+| Changes after typing pauses by lines, 8 MiB | 100 ms | 93 ms (71) | 82 ms (58) |
+| Step through 200 changes, all 200 steps | 16 ms a step | 3.0 ms in all (2.3) | 1.9 ms in all (1.7) |
+| Fidelity gate | 100 ms | **559 ms (520), missed ×6** | **340 ms (279), missed ×3.4** |
+| Check Links, its own work | 1,000 ms | 602 ms (535) | 293 ms (262) |
 | **Folder** (`folder-bench`, release build, ext4) | | | |
-| List a directory of 50 documents | 100 ms | 0.0 ms | |
-| List a directory of 5,000 documents | 100 ms | 7.0 ms (6.2) | |
-| File-name search, no match, the whole walk | 300 ms | 88 ms (76) | |
-| File-name search, 50 matches | 300 ms | 83 ms (76) | |
-| Content search, 200 matches (its limit) | 300 ms | 295 ms (279) | |
-| Content search, no match, until the 50,000-entry bound stops it | 300 ms | **731 ms (721), missed ×2.4** | |
-| Open a 256 KiB file with its hash | 50 ms | 0.2 ms | |
+| List a directory of 50 documents | 100 ms | 0.0 ms | 0.1 ms |
+| List a directory of 5,000 documents | 100 ms | 7.0 ms (6.2) | 7.3 ms (6.7) |
+| File-name search, no match, the whole walk | 300 ms | 88 ms (76) | 87 ms (77) |
+| File-name search, 50 matches | 300 ms | 83 ms (76) | 79 ms (69) |
+| Content search, 200 matches (its limit) | 300 ms | 295 ms (279) | **331 ms (292), missed ×1.1** |
+| Content search, no match, until the 50,000-entry bound stops it | 300 ms | **731 ms (721), missed ×2.4** | **916 ms (831), missed ×3.1** |
+| Open a 256 KiB file with its hash | 50 ms | 0.2 ms | 0.9 ms |
 | **Diagrams** (`pnpm bench:browser`, Chromium) | | | |
-| Slowest of the largest diagrams within the limit | 100 ms | 55 ms (49) | |
+| Slowest of the largest diagrams within the limit | 100 ms | 55 ms (49) | 35 ms |
 
 Missed numbers are in bold. Load moves them: with a load average of 8 to 11 the same benchmarks ran about a third slower (a key press in the 256 KiB document took 311 ms, opening it 4.1 s, and the slowest diagram 121 ms).
 

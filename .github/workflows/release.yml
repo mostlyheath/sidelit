@@ -222,11 +222,22 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.11.0: an error screen, Copy Diagnostics, and lighter typing in long documents.**
+          **New in 0.11.1: faster typing in long documents, and Read for documents over 256 KiB.**
 
-          When part of Sidelit fails, your drafts stay and you can still save them. Work on the whole document no longer runs on every key press. Nothing was removed. Your documents, saved notes, and review marks are untouched.
+          Typing in a long document in Edit is about three times faster. A document over 256 KiB can be read rendered. Read can no longer change a document. Nothing was removed. Your documents, saved notes, and review marks are untouched.
 
-          **This version was not opened on a Mac before release.** It passed 680 frontend tests and 70 Rust tests, and the release build starts and stays running on the release Mac. New in this release, every pull request also runs 128 tests of the real interface in headless Chromium, with design checks on 40 views. Nobody has used the packaged app. The error screen, the pasteboard write behind Copy Diagnostics, and the dialogs' new place have not been seen in it. 0.10.3 stays available on the releases page.
+          **This version was not opened on a Mac before release, and neither was 0.11.0.** It passed 744 frontend tests and 70 Rust tests, 136 tests of the real interface in headless Chromium with design checks on 49 views, and the release build starts and stays running on the release Mac. Nobody has used the packaged app. 0.11.0 stays available on the releases page.
+
+          - **Typing in a long document.** In Edit, each key press wrote the whole document out as Markdown. It now writes only the block you typed in. In a 256 KiB document a key press went from about 210 ms to 70 ms on a Linux server, and to about 40 ms on a hosted Apple Silicon runner. Before Save, the text written this way is checked once against a full write; if they ever differ, the full write is saved and the editor goes back to writing in full.
+          - **Read never changes a document.** In Read, Backspace at the start of a one-line code block turned it into a paragraph and marked the document unsaved. Read now refuses every change.
+          - **Documents over 256 KiB.** Such a document still opens in Source. You can now choose **Read** to see it rendered, which takes a few seconds. **Edit** is off for it, and the toolbar, menu, and palette say why. A page you are already editing stays in Edit as it grows. Over 512 KiB, Read is off too. In Source, change marks and the outline for these documents no longer wait on a Markdown parse after each pause.
+          - **Fixed.** Pressing Enter twice at the end of a document lost the second empty line on Save.
+
+          **Known in 0.11.1:** a document near 256 KiB still takes two to three seconds to open in Read or Edit, and change marks in it lag about a third of a second behind a pause in typing; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
+
+          **Updating from 0.11.0 or 0.10.x:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change. An Intel Mac stays on 0.10.3.
+
+          **Included from 0.11.0: an error screen, Copy Diagnostics, and lighter typing in long documents.**
 
           - **When something fails.** A part of the window that fails (the sidebar, the document view, the request, Notes, a bar) shows one sentence and **Try again**; the rest keeps working, and so does Save. If the whole window fails, a screen lists each unsaved document with **Save** and **Save a copy…**, and a request you had not sent with **Copy its text**. Reload Window and Quit ask before anything is discarded.
           - **Help → Copy Diagnostics.** Copies the version, the system, your settings, counts of open documents, and the last errors, for a bug report. It holds no document text, names, or paths. Sidelit now keeps a small error log on this Mac (at most 512 KiB, private to your account). Nothing leaves the machine.
@@ -235,10 +246,6 @@ jobs:
           - **Diagrams.** A diagram nested more than 8 groups deep shows its source and “This diagram is too large to draw.”
           - **Search in Files** is about twice as fast in a large folder.
           - **Smaller.** Dialog text and checkboxes sit on the same spacing as everything else. The request panel no longer shifts when the Pi sessions load.
-
-          **Known in 0.11.0:** a document near 256 KiB is slow to open and to type in (measured on a Linux server, not yet on a Mac), and a larger one opens in Source only; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
-
-          **Updating from 0.10.x:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change. An Intel Mac stays on 0.10.3.
 
           **Included from 0.10.3: tables and code blocks line up with the text.**
 
