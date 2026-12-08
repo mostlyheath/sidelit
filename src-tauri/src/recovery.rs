@@ -407,6 +407,7 @@ mod tests {
                 selection: serde_json::json!({ "type": "text", "text": "Keep this" }),
                 instruction: "Half writ".into(),
                 intent: Some("edit".into()),
+                extra: Default::default(),
             },
         }
     }
@@ -723,5 +724,75 @@ mod tests {
         assert_eq!(store.status().unwrap().newer, Some(2));
         assert_eq!(store.checkpoint(&path, session()).unwrap_err(), LEFT_ALONE);
         assert_eq!(fs::read(&path).unwrap().len(), newer.len());
+    }
+
+    fn fixture_0_12_4() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12.4/recovery/session.json")
+    }
+
+    /// Writes what 0.12.4 checkpoints, with an unsent request, by `checkpoint`. 0.12.4's writer is this one less the
+    /// fields this version passes over, which are empty here, so the bytes are the same. Run once:
+    /// `cargo test --manifest-path src-tauri/Cargo.toml write_0_12_4_fixture -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_0_12_4_fixture() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        let mut store = Store::default();
+        let mut with = session();
+        with.unsent = Some(request(Some("/notes/a.md")));
+        store.checkpoint(&path, with).unwrap();
+        fs::create_dir_all(fixture_0_12_4().parent().unwrap()).unwrap();
+        fs::copy(&path, fixture_0_12_4()).unwrap();
+    }
+
+    #[test]
+    fn a_checkpoint_0_12_4_wrote_with_an_unsent_request_is_read_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture_0_12_4()).unwrap()).unwrap();
+        value["savedAt"] = now().into();
+        fs::write(&path, value.to_string()).unwrap();
+        let mut store = Store::default();
+        let record = store.load(&path).unwrap();
+        assert!(record.enabled);
+        let session = record.session.clone().unwrap();
+        assert_eq!(session.unsent.as_ref().unwrap().kind, "request");
+        assert_eq!(store.status().unwrap().unsent.as_deref(), Some("request"));
+        // Written again as it was read.
+        store.checkpoint(&path, session).unwrap();
+        let mut written: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        written["savedAt"] = value["savedAt"].clone();
+        assert_eq!(written, value);
+        // A field a later version adds to the request is passed over, not refused as 0.12.4 refused it.
+        value["session"]["unsent"]["later"] = "kept or not, not refused".into();
+        fs::write(&path, value.to_string()).unwrap();
+        assert!(Store::default().load(&path).unwrap().session.is_some());
+    }
+
+    #[test]
+    fn newer_recovery_data_is_not_never_chose_and_turns_nothing_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery/session.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let newer = br#"{"version":2,"enabled":true,"sessions":[]}"#;
+        fs::write(&path, newer).unwrap();
+        let mut store = Store::default();
+        assert!(!store.load(&path).unwrap().enabled);
+        let status = store.status().unwrap();
+        assert!(!status.enabled && !status.by_default && !status.available);
+        assert_eq!(status.newer, Some(2));
+        assert!(store.checkpoint(&path, session()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), newer);
+        // Turning recovery off is the person's choice, and is remembered as before.
+        store.enable(&path, false).unwrap();
+        assert!(!path.exists() && path.parent().unwrap().exists());
+        let mut restarted = Store::default();
+        assert!(!restarted.load(&path).unwrap().enabled);
+        assert!(!restarted.status().unwrap().by_default);
     }
 }
