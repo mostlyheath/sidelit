@@ -14,6 +14,11 @@ use std::{
 
 const BIN: &str = env!("CARGO_BIN_EXE_sidelit-host");
 
+/// Each place's state folder, beside its runtime folder, so no test writes to the real one.
+fn state_of(runtime: &Path) -> PathBuf {
+    runtime.with_file_name("state")
+}
+
 struct Running {
     child: Child,
     stdout: Option<BufReader<ChildStdout>>,
@@ -34,6 +39,7 @@ fn start(root: &Path, runtime: &Path) -> Running {
         .arg(root)
         .args(["--listen", "127.0.0.1:0"])
         .env("XDG_RUNTIME_DIR", runtime)
+        .env("XDG_STATE_HOME", state_of(runtime))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -197,6 +203,7 @@ fn run(place: &Place, args: &[&str]) -> Output {
         .args(args)
         .current_dir(&place.root)
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .output()
         .unwrap()
 }
@@ -206,6 +213,7 @@ fn spawn(place: &Place, args: &[&str]) -> Child {
         .args(args)
         .current_dir(&place.root)
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -486,6 +494,7 @@ fn stdio_needs_no_token_and_ends_with_its_input() {
         .arg(&place.root)
         .arg("--stdio")
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -521,23 +530,56 @@ fn stdio_needs_no_token_and_ends_with_its_input() {
 }
 
 #[test]
-fn command_without_a_connected_mac_says_so_quickly() {
+fn command_without_a_host_says_nothing_was_opened_and_with_one_says_kept() {
     let place = place();
-    let expected = format!(
-        "sidelit: no Sidelit app is connected to {}; nothing was opened\n",
-        hostname()
-    );
     let start = Instant::now();
     let none = run(&place, &["--", "a.md"]);
     assert_eq!(none.status.code(), Some(1));
-    assert_eq!(stderr(&none), expected);
+    assert_eq!(
+        stderr(&none),
+        format!(
+            "sidelit: no Sidelit app is connected to {}; nothing was opened\n",
+            hostname()
+        )
+    );
     assert!(none.stdout.is_empty());
 
-    let _host = start_and(&place);
+    let host = start_and(&place);
     let unconnected = run(&place, &["--find", "A", "--", "a.md"]);
-    assert_eq!(unconnected.status.code(), Some(1));
-    assert_eq!(stderr(&unconnected), expected);
+    assert_eq!(
+        unconnected.status.code(),
+        Some(0),
+        "{}",
+        stderr(&unconnected)
+    );
+    assert_eq!(
+        stderr(&unconnected),
+        format!(
+            "sidelit: no Sidelit app is connected to {}; kept for when one connects\n",
+            hostname()
+        )
+    );
+    assert!(unconnected.stdout.is_empty());
     assert!(start.elapsed() < Duration::from_secs(5));
+
+    let (mut app, _) = Conn::hello(&host);
+    let listed = app.call(json!({"op": "waiting"}));
+    let entries = listed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0]["path"],
+        json!(canonical(&place.root.join("a.md")))
+    );
+    assert_eq!(entries[0]["stopCount"], 1);
+    assert_eq!(entries[0]["source"], false);
+    assert!(
+        entries[0].get("stops").is_none(),
+        "the list carries no stops"
+    );
+    assert!(
+        app.event(Duration::from_millis(300)).is_none(),
+        "nothing opens by itself"
+    );
 }
 
 fn start_and(place: &Place) -> Running {
@@ -579,16 +621,47 @@ fn command_hands_the_request_to_the_app() {
     assert_eq!(refused.status.code(), Some(1));
     assert!(stderr(&refused).contains("did not accept"));
 
+    assert!(
+        app.call(json!({"op": "waiting"}))["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "a refused request is not kept"
+    );
+
+    // An app that does not answer may still open it: the request is kept, and a late `queued`
+    // takes it off the list.
     let start = Instant::now();
     let silent = spawn(&place, &["a.md"]);
-    assert_eq!(
-        app.event(Duration::from_secs(5)).unwrap()["op"],
-        "openRequest"
-    );
+    let late = app.event(Duration::from_secs(5)).unwrap();
+    assert_eq!(late["op"], "openRequest");
     let silent = silent.wait_with_output().unwrap();
-    assert_eq!(silent.status.code(), Some(1));
-    assert!(stderr(&silent).contains("did not answer"));
+    assert_eq!(silent.status.code(), Some(0));
+    assert_eq!(
+        stderr(&silent),
+        "sidelit: the Sidelit app did not answer in time; kept in case it was not opened\n"
+    );
     assert!(start.elapsed() < Duration::from_secs(6));
+    assert_eq!(
+        app.event(Duration::from_secs(2)).unwrap()["op"],
+        "waitingChanged"
+    );
+    assert_eq!(
+        app.call(json!({"op": "waiting"}))["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    app.send(&json!({"v": 1, "id": late["id"], "queued": true}));
+    assert_eq!(
+        app.event(Duration::from_secs(2)).unwrap()["op"],
+        "waitingChanged"
+    );
+    assert!(app.call(json!({"op": "waiting"}))["entries"]
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     // The newest app to say hello receives the request.
     let (mut newer, _) = Conn::hello(&host);
@@ -660,6 +733,7 @@ fn host_refuses_bad_arguments() {
         let out = Command::new(BIN)
             .args(&args)
             .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(2), "{args:?}");
@@ -741,6 +815,7 @@ fn paths_that_are_not_utf8_are_refused_without_harm() {
         .arg(OsStr::from_bytes(b"caf\xe9.md"))
         .current_dir(&place.root)
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(2));
@@ -766,6 +841,7 @@ fn a_host_that_cannot_listen_leaves_the_running_one_be() {
         .arg(&place.root)
         .args(["--listen", &format!("127.0.0.1:{}", first.port)])
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .output()
         .unwrap();
     assert_eq!(second.status.code(), Some(1));
@@ -782,6 +858,7 @@ fn listening(place: &Place) -> Output {
     Command::new(BIN)
         .arg("listening")
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .output()
         .unwrap()
 }
@@ -791,6 +868,7 @@ fn host_command(place: &Place, home: &Path, args: &[&str]) -> Output {
         .args(args)
         .env("HOME", home)
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .env("PATH", "/usr/bin:/bin")
         .output()
         .unwrap()
@@ -835,6 +913,7 @@ fn a_host_on_standard_input_is_not_listening() {
         .arg(&place.root)
         .arg("--stdio")
         .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -909,10 +988,295 @@ fn doctor_says_whether_a_host_runs_and_an_app_is_connected() {
     assert_eq!(value["host"]["apps"], 0);
     assert_eq!(value["host"]["version"], env!("CARGO_PKG_VERSION"));
 
+    assert_eq!(value["waiting"]["count"], 0);
+
+    fs::write(place.root.join("report.md"), "r").unwrap();
+    assert_eq!(run(&place, &["a.md"]).status.code(), Some(0));
+    assert_eq!(run(&place, &["report.md"]).status.code(), Some(0));
     let (_app, _) = Conn::hello(&host);
     let connected = host_command(&place, home.path(), &["doctor"]);
     assert_eq!(connected.status.code(), Some(0));
     let text = String::from_utf8(connected.stdout).unwrap();
     assert!(text.contains("1 Sidelit app is connected"), "{text}");
+    assert!(
+        text.contains("Documents waiting: 2, kept until a Sidelit app connects and lists them."),
+        "{text}"
+    );
     assert!(!text.contains(place.root.to_str().unwrap()), "{text}");
+    assert!(!text.contains("report.md"), "{text}");
+    let value: Value =
+        serde_json::from_slice(&host_command(&place, home.path(), &["doctor", "--json"]).stdout)
+            .unwrap();
+    assert_eq!(value["waiting"], json!({"count": 2}));
+}
+
+fn waiting_file(place: &Place) -> PathBuf {
+    state_of(&place.runtime).join("sidelit/waiting.json")
+}
+
+fn waiting(app: &mut Conn) -> Vec<Value> {
+    let reply = app.call(json!({"op": "waiting"}));
+    reply["entries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .clone()
+}
+
+fn paths(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|e| {
+            Path::new(e["path"].as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn kept_requests_are_bounded_listed_once_private_and_survive_a_restart() {
+    let place = place();
+    for i in 0..200 {
+        fs::write(place.root.join(format!("r{i:03}.md")), "x").unwrap();
+    }
+    let host = start_and(&place);
+    assert!(
+        !state_of(&place.runtime).exists(),
+        "nothing is written until something is kept"
+    );
+    assert_eq!(run(&place, &["a.md"]).status.code(), Some(0));
+    for i in 0..200 {
+        let out = run(&place, &[&format!("r{i:03}.md")]);
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    }
+    // The same document again: once, as the newest, with the newest request's fields.
+    assert_eq!(
+        run(&place, &["--source", "--find", "x", "--", "r000.md"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let (mut app, _) = Conn::hello(&host);
+    let before = waiting(&mut app);
+    assert_eq!(before.len(), 200, "the oldest fell off");
+    assert_eq!(paths(&before)[0], "r000.md");
+    assert_eq!(before[0]["source"], true);
+    assert_eq!(before[0]["stopCount"], 1);
+    assert_eq!(paths(&before)[1], "r199.md");
+    assert_eq!(paths(&before)[199], "r001.md");
+    assert!(!paths(&before).contains(&"a.md".to_string()));
+    assert_eq!(paths(&before).iter().filter(|p| *p == "r000.md").count(), 1);
+    let at = before[0]["at"].as_u64().unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    assert!(at <= now && now - at < 120, "{at} {now}");
+    for entry in &before {
+        let id = entry["id"].as_str().unwrap();
+        assert!(!id.is_empty() && id.len() <= 64);
+    }
+
+    let mode = |p: &Path| fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777;
+    let file = waiting_file(&place);
+    assert_eq!(mode(file.parent().unwrap()), 0o700);
+    assert_eq!(mode(&file), 0o600);
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored["version"], 1);
+    assert_eq!(stored["entries"].as_array().unwrap().len(), 200);
+
+    drop(app);
+    drop(host);
+    let again = start_and(&place);
+    let (mut app, _) = Conn::hello(&again);
+    assert_eq!(waiting(&mut app), before, "the list outlives the host");
+}
+
+#[test]
+fn a_list_from_a_newer_host_is_left_alone_and_a_broken_one_set_aside() {
+    let place = place();
+    let file = waiting_file(&place);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let newer = r#"{"version":9,"entries":[{"shape":"unknown"}]}"#;
+    fs::write(&file, newer).unwrap();
+    let host = start_and(&place);
+    let out = run(&place, &["a.md"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).ends_with("nothing was opened\n"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), newer);
+    let (mut app, _) = Conn::hello(&host);
+    assert_eq!(app.code(json!({"op": "waiting"})), "unavailable");
+    let home = tempfile::tempdir().unwrap();
+    let doctor = host_command(&place, home.path(), &["doctor"]);
+    let text = String::from_utf8(doctor.stdout).unwrap();
+    assert!(
+        text.contains("Documents waiting: unknown; the list was written by a newer Sidelit host."),
+        "{text}"
+    );
+    drop(app);
+    drop(host);
+
+    fs::write(&file, "{\"version\":1,\"entries\":[{").unwrap();
+    let host = start_and(&place);
+    assert_eq!(run(&place, &["a.md"]).status.code(), Some(0));
+    let aside: Vec<PathBuf> = fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().contains("waiting.json.unreadable-"))
+        .collect();
+    assert_eq!(aside.len(), 1, "set aside, not deleted");
+    assert_eq!(
+        fs::read_to_string(&aside[0]).unwrap(),
+        "{\"version\":1,\"entries\":[{"
+    );
+    let (mut app, _) = Conn::hello(&host);
+    assert_eq!(paths(&waiting(&mut app)), ["a.md"]);
+}
+
+#[test]
+fn take_and_dismiss_are_seen_by_every_client_and_happen_once() {
+    let place = place();
+    for name in ["b.md", "c.md"] {
+        fs::write(place.root.join(name), "x").unwrap();
+    }
+    let host = start_and(&place);
+    let out = run(&place, &["--find", "A", "--note", "look", "--", "a.md"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(run(&place, &["b.md"]).status.code(), Some(0));
+    assert_eq!(run(&place, &["c.md"]).status.code(), Some(0));
+    let (mut one, _) = Conn::hello(&host);
+    let (mut two, _) = Conn::hello(&host);
+    let listed = waiting(&mut one);
+    assert_eq!(listed, waiting(&mut two));
+    let id = |name: &str| {
+        listed
+            .iter()
+            .find(|e| e["path"].as_str().unwrap().ends_with(name))
+            .unwrap()["id"]
+            .clone()
+    };
+
+    let taken = one.call(json!({"op": "take", "entry": id("a.md")}));
+    assert_eq!(
+        taken["entry"]["path"],
+        json!(canonical(&place.root.join("a.md")))
+    );
+    assert_eq!(
+        taken["entry"]["stops"],
+        json!([{"find": "A", "note": "look"}])
+    );
+    assert_eq!(taken["entry"]["append"], false);
+    let changed = json!({"v": 1, "op": "waitingChanged"});
+    assert_eq!(two.event(Duration::from_secs(2)), Some(changed.clone()));
+    assert_eq!(one.event(Duration::from_secs(2)), Some(changed.clone()));
+    assert_eq!(
+        two.code(json!({"op": "take", "entry": id("a.md")})),
+        "not_found"
+    );
+    assert_eq!(paths(&waiting(&mut two)), ["c.md", "b.md"]);
+
+    let dismissed = two.call(json!({"op": "dismiss", "entries": [id("b.md"), id("a.md")]}));
+    assert_eq!(dismissed["dismissed"], 1);
+    assert_eq!(one.event(Duration::from_secs(2)), Some(changed.clone()));
+    assert_eq!(paths(&waiting(&mut one)), ["c.md"]);
+    assert_eq!(
+        one.call(json!({"op": "dismiss", "entries": [id("b.md")]}))["dismissed"],
+        0
+    );
+    assert_eq!(
+        one.event(Duration::from_millis(300)),
+        None,
+        "nothing changed"
+    );
+
+    for bad in [
+        json!({"op": "take"}),
+        json!({"op": "take", "entry": 7}),
+        json!({"op": "take", "entry": "../x"}),
+        json!({"op": "take", "entry": "a".repeat(65)}),
+        json!({"op": "dismiss"}),
+        json!({"op": "dismiss", "entries": []}),
+        json!({"op": "dismiss", "entries": "c"}),
+        json!({"op": "dismiss", "entries": [1]}),
+        json!({"op": "dismiss", "entries": vec!["a"; 201]}),
+    ] {
+        assert_eq!(one.code(bad.clone()), "bad_request", "{bad}");
+    }
+    assert_eq!(paths(&waiting(&mut two)), ["c.md"]);
+}
+
+#[test]
+fn a_client_that_never_asks_works_as_before() {
+    let place = place();
+    let host = start_and(&place);
+    assert_eq!(run(&place, &["a.md"]).status.code(), Some(0));
+    let (mut old, _) = Conn::hello(&host);
+    let command = spawn(&place, &["--", "a.md"]);
+    let request = old.event(Duration::from_secs(5)).expect("openRequest");
+    assert_eq!(request["op"], "openRequest");
+    old.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    let done = command.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(0));
+    assert!(done.stderr.is_empty(), "queued says nothing");
+    assert_eq!(old.call(json!({"op": "ping"}))["pong"], true);
+    // What was kept before stays kept until a client takes or dismisses it.
+    let (mut new, _) = Conn::hello(&host);
+    assert_eq!(paths(&waiting(&mut new)), ["a.md"]);
+}
+
+#[test]
+fn no_document_text_or_name_reaches_standard_error() {
+    let place = place();
+    let secret = place.root.join("private-report.md");
+    fs::write(&secret, "# TOPSECRET\n").unwrap();
+    let log = place.runtime.with_file_name("host.err");
+    let mut child = Command::new(BIN)
+        .args(["serve", "--root"])
+        .arg(&place.root)
+        .args(["--listen", "127.0.0.1:0"])
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let started: Value = serde_json::from_str(&first).unwrap();
+    let host = Running {
+        child,
+        stdout: None,
+        port: started["port"].as_u64().unwrap() as u16,
+        token: started["token"].as_str().unwrap().to_string(),
+    };
+    let mut said = String::new();
+    let out = run(&place, &["--find", "TOP", "--", "private-report.md"]);
+    said += &stderr(&out);
+    let (mut app, _) = Conn::hello(&host);
+    let entry = waiting(&mut app)[0]["id"].clone();
+    app.call(json!({"op": "take", "entry": entry}));
+    said += &stderr(&run(&place, &["private-report.md"]));
+    let entry = waiting(&mut app)[0]["id"].clone();
+    app.call(json!({"op": "dismiss", "entries": [entry]}));
+    // A broken list is reported by the state file's name only.
+    fs::write(waiting_file(&place), "broken").unwrap();
+    assert_eq!(waiting(&mut app), Vec::<Value>::new());
+    drop(app);
+    drop(host);
+    said += &fs::read_to_string(&log).unwrap();
+    assert!(said.contains("set aside"), "{said}");
+    for private in ["private-report", "TOPSECRET", place.root.to_str().unwrap()] {
+        assert!(!said.contains(private), "{private} in: {said}");
+    }
+    let kept = fs::read_to_string(waiting_file(&place)).unwrap_or_default();
+    assert!(!kept.contains("TOPSECRET"));
 }
