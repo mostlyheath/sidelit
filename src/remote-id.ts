@@ -96,7 +96,7 @@ export function readRemembered(raw: string | null): string[] {
 }
 
 /** The one line the Sidelit host's install script is run with, as the user guide gives it. Running it also updates. */
-export const INSTALL_COMMAND = "curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh";
+export const INSTALL_COMMAND = "curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh";
 
 export interface StateWords {
   /** A few words for a list row. */

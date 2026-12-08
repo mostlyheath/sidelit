@@ -29,7 +29,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENDNjE3RjY1QTQ3OTQxRTAKUldUZ1FYbWtaWDloekUxMkFIZlhXQzhubEIyaC82SVdscUUvaWZ5Zk5ueHBkcHhScVByQ1F3ZE4K",
-      "endpoints": ["https://github.com/heath0xFF/sidelit/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json"],
       "requireSignedVersion": true
     }
   },

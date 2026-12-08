@@ -133,7 +133,7 @@ In this version you can read those documents but not edit or save them. Only `.m
 Install it on the other machine, as your own user. It runs on Linux on x86_64 or arm64:
 
 ```sh
-curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 ```
 
 The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use.
@@ -145,7 +145,7 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.0
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.0
 ```
 
 To remove the host, delete its folder and the two links:
@@ -205,7 +205,7 @@ If the document is deleted there, or the machine's host is replaced, by another 
 
 ## Set up
 
-1. Download the DMG from the [latest release](https://github.com/heath0xFF/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
+1. Download the DMG from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
 2. To use `sidelit` in a terminal, [add it to PATH](install.md#install-the-command-on-path).
 3. To connect Pi, run `sidelit setup --pi --skill`, then `/reload` and `/sidelit-status` in your Pi session. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup).
 4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation.

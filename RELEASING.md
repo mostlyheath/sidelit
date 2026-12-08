@@ -1,6 +1,6 @@
 # Release Sidelit
 
-Users install the DMG from [GitHub Releases](https://github.com/heath0xFF/sidelit/releases/latest). The repository and downloads are public. Users do not need build tools or a GitHub account.
+Users install the DMG from [GitHub Releases](https://github.com/mostlyheath/sidelit/releases/latest). The repository and downloads are public. Users do not need build tools or a GitHub account.
 
 ## Publish a version
 
@@ -48,7 +48,7 @@ These checks do not replace packaged desktop smoke tests or native-dialog checks
 The release lists the DMG, `Sidelit.app.tar.gz`, its `.sig`, `latest.json`, `install-host.sh`, the two `sidelit-host-VERSION-linux-*.tar.gz` archives, and `SHA256SUMS.txt` with a line for each of the others. On a Linux machine, as an ordinary user, check that the release installs its own host:
 
 ```sh
-curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 ~/.local/bin/sidelit --version
 ~/.local/bin/sidelit-host doctor
 ```

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Sidelit host for this user on a Linux machine:
 #
-#   curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
+#   curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 #
 # Give a version to install that one instead of the latest: `| sh -s -- 0.12.0`.
 #
@@ -12,7 +12,7 @@
 # It never uses sudo, never edits a shell profile, and never replaces a sidelit or sidelit-host
 # that is not its own link. Everything it changes, it prints.
 #
-# SIDELIT_HOST_BASE_URL replaces https://github.com/heath0xFF/sidelit/releases, for a mirror or a
+# SIDELIT_HOST_BASE_URL replaces https://github.com/mostlyheath/sidelit/releases, for a mirror or a
 # test. It must have the same layout: latest/download/FILE and download/vVERSION/FILE.
 #
 # The body is one function, called on the last line, so a download cut short runs nothing. The
@@ -29,7 +29,7 @@ sidelit_install_host() (
 		exit 1
 	}
 
-	base=${SIDELIT_HOST_BASE_URL:-https://github.com/heath0xFF/sidelit/releases}
+	base=${SIDELIT_HOST_BASE_URL:-https://github.com/mostlyheath/sidelit/releases}
 	base=${base%/}
 	case "$base" in
 	https://*) ;;

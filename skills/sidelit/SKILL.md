@@ -102,7 +102,7 @@ The explorer shows supported preview documents and folders, not every project so
 
 The command returns after the app queues the request, not after the person reads, edits, or saves it. It can wait up to 15 seconds for a launch receipt. Check its exit status and report a failure; do not claim the document was reviewed. Repeated calls focus the existing tab in one app instance.
 
-If Sidelit is not installed, direct the user to `https://github.com/heath0xFF/sidelit/releases/latest`. Downloads are public and do not require a GitHub account. Install the DMG in Applications. Do not bypass Gatekeeper or silently change system permissions.
+If Sidelit is not installed, direct the user to `https://github.com/mostlyheath/sidelit/releases/latest`. Downloads are public and do not require a GitHub account. Install the DMG in Applications. Do not bypass Gatekeeper or silently change system permissions.
 
 ## Work beside a human editor
 
