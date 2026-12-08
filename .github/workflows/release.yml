@@ -222,20 +222,30 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.10.3: tables and code blocks line up with the text.**
+          **New in 0.11.0: an error screen, Copy Diagnostics, and lighter typing in long documents.**
 
-          A table or a code block now sits on the same axis as the text around it, and the title bar is the color of the frame. Nothing was removed. Your documents, saved notes, and review marks are untouched.
+          When part of Sidelit fails, your drafts stay and you can still save them. Work on the whole document no longer runs on every key press. Nothing was removed. Your documents, saved notes, and review marks are untouched.
 
-          **This version was not opened on a Mac before release, and neither was 0.10.2.** It passed 607 frontend tests and 55 Rust tests, the release build starts and stays running on the release Mac, and every view was captured in headless Chromium at four window widths, from a quarter of a 6K display to all of it. The title bar cannot be drawn there, so nobody has seen that change. Nobody has used the packaged app, and the packaged smoke tests were not run. 0.10.1 and 0.10.0 stay available on the releases page.
+          **This version was not opened on a Mac before release.** It passed 680 frontend tests and 70 Rust tests, and the release build starts and stays running on the release Mac. New in this release, every pull request also runs 128 tests of the real interface in headless Chromium, with design checks on 40 views. Nobody has used the packaged app. The error screen, the pasteboard write behind Copy Diagnostics, and the dialogs' new place have not been seen in it. 0.10.3 stays available on the releases page.
+
+          - **When something fails.** A part of the window that fails (the sidebar, the document view, the request, Notes, a bar) shows one sentence and **Try again**; the rest keeps working, and so does Save. If the whole window fails, a screen lists each unsaved document with **Save** and **Save a copy…**, and a request you had not sent with **Copy its text**. Reload Window and Quit ask before anything is discarded.
+          - **Help → Copy Diagnostics.** Copies the version, the system, your settings, counts of open documents, and the last errors, for a bug report. It holds no document text, names, or paths. Sidelit now keeps a small error log on this Mac (at most 512 KiB, private to your account). Nothing leaves the machine.
+          - **Typing in a long document.** Change marks, the outline, and the unsaved changes attached to a request are worked out once typing pauses for a quarter of a second, not on every key. While they are behind, **Revert this** and **Mark reviewed** do nothing the first time and show the current list instead, so they only ever act on what the bar shows.
+          - **Quick Open, Search in Files, Check Links, and the palette** sit near the top of the window instead of the middle, and no longer move as results arrive. Quick Open keeps one height.
+          - **Diagrams.** A diagram nested more than 8 groups deep shows its source and “This diagram is too large to draw.”
+          - **Search in Files** is about twice as fast in a large folder.
+          - **Smaller.** Dialog text and checkboxes sit on the same spacing as everything else. The request panel no longer shifts when the Pi sessions load.
+
+          **Known in 0.11.0:** a document near 256 KiB is slow to open and to type in (measured on a Linux server, not yet on a Mac), and a larger one opens in Source only; closing the comparison after **Save Merged** sometimes writes a harmless error to the log; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
+
+          **Updating from 0.10.x:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change. An Intel Mac stays on 0.10.3.
+
+          **Included from 0.10.3: tables and code blocks line up with the text.**
 
           - **Tables and code blocks.** Each is at least as wide as the text, grows equally on both sides when its content is wider, and stops at the page's gutters. A table wider than that scrolls sideways; it no longer breaks words to fit. Columns take the width of their content. A long code block keeps one width while you scroll. **View → Full Width** still fills the pane.
           - **MDX preview.** Tables and code blocks follow the same rule. A callout, a card, and a diagram share the text's left edge in a wide pane.
           - **Title bar.** The title bar is the color of the toolbar under it, in every theme. The word “Sidelit” is not drawn there; the window keeps its name in Mission Control and the Window menu.
           - **Fixed.** A long session name in the request panel ends in an ellipsis; it was cut at the panel's edge. The hover fill and focus ring on that line are no longer cut on the left.
-
-          **Known in 0.10.3:** Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
-
-          **Updating from 0.10.2, 0.10.1, or 0.10.0:** only update Sidelit. The Pi extension, the skill, and the delivery protocol did not change.
 
           **Included from 0.10.2: in step with Stillwater for apps.**
 
