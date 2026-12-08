@@ -68,6 +68,7 @@ export function LinkCheckDialog({ doc, go, close }: {
     <div className="search-status" role="status">{loading ? <Waiting word="Checking links…" live={false} /> : error ? <ErrorText error={error} doing="check the links" /> : (checked
       ? problems.length ? `${problems.length} of ${checked} local ${checked === 1 ? "link needs" : "links need"} attention.` : `All ${checked} local ${checked === 1 ? "link works" : "links work"}.`
       : "This document has no local links. Web and email links are not checked.")}</div>
+    {problems.length === 0 && <div className="quick-results" aria-hidden />}
     {problems.length > 0 && <ul className="quick-results link-problems" aria-label="Links that need attention">
       {problems.map((problem, index) => <li key={index}>
         <button onClick={() => { go(problem); close(); }} title={problem.reference}>

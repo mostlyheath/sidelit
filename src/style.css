@@ -835,6 +835,7 @@ button.tree-row.selected {
 .feedback-body { min-height: 50px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
 .feedback-body > * { flex-shrink: 0; }
 .feedback-delivery { display: flex; flex-direction: column; gap: 8px; }
+.feedback-target-row { height: var(--control-height); }
 .feedback-heading, .feedback-target-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .feedback-heading [aria-pressed="true"] { background: var(--row-selected); color: var(--strong); }
 .feedback-heading [role="group"] { display: flex; gap: 2px; }
@@ -930,7 +931,8 @@ button.tree-row.selected {
 /* What hover shows in full, keyboard focus shows too: the clipped line opens out while it has focus. */
 .feedback-session:focus-visible, .walk-stop p:focus-visible { overflow: visible; white-space: normal; text-overflow: clip; }
 /* A long session name ends in an ellipsis inside the panel. */
-.feedback-session-line { align-self: flex-start; min-height: var(--compact-height); padding: 2px 8px; margin-left: -8px; max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+/* As tall as the picker row it replaces, so the sessions arriving moves nothing below. */
+.feedback-session-line { align-self: flex-start; min-height: var(--control-height); padding: 2px 8px; margin-left: -8px; max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .feedback-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; color: var(--text); }
 .feedback-state > span:last-child { color: var(--hint); }
 .feedback-target {
@@ -1390,6 +1392,12 @@ input[type="checkbox"] { margin: 0; }
 .quick-open,
 .command-palette {
   border-radius: var(--radius-palette);
+  /* A fixed distance from the top, not centred: a list that grows makes the dialog longer downward only. */
+  --dialog-top: min(12vh, 96px);
+  top: var(--dialog-top);
+  bottom: auto;
+  margin-block: 0;
+  max-height: calc(100vh - var(--dialog-top) - 24px);
 }
 .quick-mode {
   display: inline-flex;
@@ -1434,9 +1442,10 @@ input[type="checkbox"] { margin: 0; }
   list-style: none;
   padding: 0;
   margin: 0;
-  /* A whole number of rows, so the last one is never cut through its path line. */
-  max-height: calc(var(--quick-row) * 5);
-  max-height: max(var(--quick-row) * 2, round(down, 40vh, var(--quick-row)));
+  /* A whole number of rows, so the last one is never cut through its path line. The height is fixed, empty or full,
+     so what is under the list does not move when results arrive. */
+  height: calc(var(--quick-row) * 5);
+  height: max(var(--quick-row) * 2, round(down, 40vh, var(--quick-row)));
   overflow: auto;
 }
 .quick-results:focus { outline: none; }
@@ -1833,3 +1842,5 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 
 /* Footer and preview-action rows hold their last control at the narrowest widths, so their buttons take the compact side padding. */
 .feedback-footer > button:not(.primary), .preview-actions button:not(.primary) { padding-left: var(--space-2); padding-right: var(--space-2); }
+/* The running mark line is as tall as the text that replaces it, so a status that fills in moves nothing under it. */
+.search-status .waiting { vertical-align: top; }

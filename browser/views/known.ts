@@ -16,45 +16,12 @@ export interface Known {
   reason: string;
 }
 
-const ARRIVED = /^moved from \d+,\d+ \d+ wide to \d+,\d+ \d+ wide when the content arrived$/;
-
 export const KNOWN: Known[] = [
   // Empty
   {
     check: "empty", element: "main.main", measured: /^3 text blocks: /,
     views: ["welcome"],
     reason: "Welcome says its sentence, then a label and a command line for opening from the terminal.",
-  },
-  // Slow
-  {
-    check: "slow", element: "div.app dialog.prompt.quick-open", measured: ARRIVED,
-    views: ["Quick Open", "Search in Files"],
-    reason: "The dialog is centred in the window, so it moves up when results make it taller.",
-  },
-  {
-    check: "slow", element: 'dialog.prompt.quick-open div.dialog-actions "Close"', measured: ARRIVED,
-    views: ["Quick Open", "Search in Files"],
-    reason: "Close sits below the results, so it moves down as they arrive.",
-  },
-  {
-    check: "slow", element: "div.app dialog.prompt.tool-dialog", measured: ARRIVED,
-    views: ["Check Links"],
-    reason: "Centred like Quick Open, it moves when the list of links that need attention arrives.",
-  },
-  {
-    check: "slow", element: 'dialog.prompt.tool-dialog p.search-status "Checks this document as it is no"', measured: ARRIVED,
-    views: ["Check Links"],
-    reason: "The note under the list moves down when the list arrives.",
-  },
-  {
-    check: "slow", element: 'dialog.prompt.tool-dialog div.dialog-actions "Close"', measured: ARRIVED,
-    views: ["Check Links"],
-    reason: "Close moves down with the note.",
-  },
-  {
-    check: "slow", element: "div.feedback-delivery div.feedback-footer", measured: ARRIVED,
-    views: ["composer, whole document"],
-    reason: "The footer moves 5px when the Pi sessions arrive and the session control above it changes height.",
   },
   // Left alone
   {
