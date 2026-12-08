@@ -342,7 +342,7 @@ export function installMock(cfg: MockConfig) {
     send_feedback: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     feedback_status: ({ id }: { id: string }): DeliveryAck =>
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
-    load_review: (): ReviewRecord => cfg.review ?? { version: 1, notes: [] },
+    load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
     store_review: () => null,
     send_review: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     // The page is kept here for the fixture to serve. No fixture page loads assets of its own.

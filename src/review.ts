@@ -8,6 +8,8 @@ export const intentInstruction = (intent: FeedbackMessage['intent']) => intent =
   ? 'Explain the selected material. Answer in Pi without editing files.'
   : intent === 'review' ? 'Review the selected material. Report findings and suggestions in Pi without editing files.'
   : 'Make the requested edit. Re-read the current source before changing it and keep the change scoped to this request.';
+// Said where the notes would show, when the saved notes are a newer Sidelit's. Rust refuses the same writes.
+export const NOTES_LEFT_ALONE = 'Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.';
 export const NOT_STARTED = 'Pi did not start this request. Check its model and login in Pi, then retry. The message stays the same.';
 export interface FeedbackBatch { id: string; source: 'sidelit'; projectRoot?: string; notes: FeedbackMessage[] }
 export interface ReviewRecord {
@@ -33,14 +35,15 @@ export function batchMessage(notes: FeedbackMessage[], id: string): FeedbackBatc
   return message;
 }
 interface ReviewTransport {
-  loadReview(): Promise<ReviewRecord>;
+  /** `newer` is the format of notes from a newer Sidelit, which were not read. */
+  loadReview(): Promise<ReviewRecord & { newer?: number }>;
   storeReview(record: ReviewRecord): Promise<void>;
   sendReview(target: string, message: FeedbackBatch): Promise<DeliveryAck>;
   feedbackStatus(target: string, id: string): Promise<DeliveryAck>;
 }
 
 export class ReviewNotes {
-  private state: { record: ReviewRecord; ready: boolean; busy: boolean; error: string; errorDetails?: string } = { record: emptyReview(), ready: false, busy: false, error: '' };
+  private state: { record: ReviewRecord; ready: boolean; busy: boolean; error: string; errorDetails?: string; newer?: number } = { record: emptyReview(), ready: false, busy: false, error: '' };
   private listeners = new Set<() => void>();
   private restoredIds = new Set<string>();
   restored(id: string) { return this.restoredIds.has(id); }
@@ -52,10 +55,10 @@ export class ReviewNotes {
     if (this.state.ready || this.state.busy) return;
     this.update({ busy: true, error: '', errorDetails: undefined });
     try {
-      const record = await this.io.loadReview();
+      const { newer, ...record } = await this.io.loadReview();
       // In-memory revisions cannot prove identity across app restarts.
       this.restoredIds = new Set(record.notes.map(note => note.id));
-      this.update({ record, ready: true });
+      this.update({ record, ready: true, newer });
     }
     catch (error) { this.update(errorPair(error, 'load the notes')); }
     finally { this.update({ busy: false }); }
@@ -66,6 +69,7 @@ export class ReviewNotes {
   }
   private async run(action: () => Promise<void>) {
     if (!this.state.ready || this.state.busy) throw new Problem('Wait for review notes to finish loading or saving.');
+    if (this.state.newer) throw new Problem(NOTES_LEFT_ALONE);
     this.update({ busy: true, error: '', errorDetails: undefined });
     try { await action(); }
     catch (error) { this.update(errorPair(error, 'finish that step')); throw error; }
@@ -130,6 +134,7 @@ export class ReviewNotes {
   }
   async clear() {
     if (this.state.busy) throw new Problem('Wait for review notes to finish saving.');
+    if (this.state.newer) throw new Problem(NOTES_LEFT_ALONE);
     this.update({ busy: true, error: '', errorDetails: undefined });
     try { await this.commit(emptyReview()); this.update({ ready: true }); }
     catch (error) { this.update(errorPair(error, 'save the notes')); throw error; }

@@ -21,6 +21,9 @@ const MAX_NAME: usize = 80;
 const MAX_MESSAGE: usize = 300;
 const MAX_FRAME: usize = 200;
 const MAX_FRAMES: usize = 20;
+/// Each line's format, in its `v`. A line with no `v` is read as 1, which is what 0.12 wrote. Lines are only appended,
+/// and the oldest file is dropped whole past the bound, so no line is ever rewritten.
+pub const FORMAT: u64 = 1;
 const NAME: &str = "sidelit.log";
 const PREVIOUS: &str = "sidelit.log.1";
 
@@ -246,12 +249,13 @@ impl Writer {
         let home = home.as_deref();
         let time = timestamp(SystemTime::now());
         if self.dropped > 0 {
-            let note = json!({"time":time,"level":"error","source":"log","part":"log","name":"Dropped",
+            let note = json!({"v":FORMAT,"time":time,"level":"error","source":"log","part":"log","name":"Dropped",
                 "message":format!("{} entries were not written: more than {} a minute.", self.dropped, self.per_minute),"frames":[]});
             self.dropped = 0;
             self.write_line(&note.to_string())?;
         }
         let entry = json!({
+            "v": FORMAT,
             "time": time,
             "level": "error",
             "source": source,
@@ -375,6 +379,13 @@ pub async fn log_error(log: State<'_, Log>, report: Report) -> Result<()> {
 /// One entry as a line of plain text, with at most five frames under it.
 fn entry_text(entry: &Value) -> String {
     let field = |name: &str| entry[name].as_str().unwrap_or("");
+    // Its fields may not mean here what they say, so only its time is given.
+    if let Some(version) = files::newer_format(entry, "v", FORMAT) {
+        return format!(
+            "{} an entry from a newer Sidelit (log format {version})",
+            field("time")
+        );
+    }
     let mut text = format!(
         "{} {} ({}) {}: {}",
         field("time"),
@@ -390,12 +401,32 @@ fn entry_text(entry: &Value) -> String {
     text
 }
 
-/// What Copy Diagnostics takes from Rust: build, system, the integrations' state, and the end of the log.
+/// What Copy Diagnostics takes from Rust: build, system, the integrations' state, saved data from a newer Sidelit that
+/// was left alone (which and its version, never a path), and the end of the log.
 #[tauri::command]
-pub async fn diagnostics(log: State<'_, Log>) -> Result<Value> {
+pub async fn diagnostics(
+    app: tauri::AppHandle,
+    log: State<'_, Log>,
+    recovery: State<'_, crate::recovery::Recovery>,
+    baselines: State<'_, crate::baselines::Baselines>,
+) -> Result<Value> {
     let mut value = tauri::async_runtime::spawn_blocking(crate::integrations::diagnostics)
         .await
         .map_err(|e| e.to_string())?;
+    let notes = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::review::newer(&app))
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    let newer = newer_data(
+        notes,
+        recovery.0.lock().unwrap_or_else(|e| e.into_inner()).newer(),
+        baselines.newer(),
+    );
+    if !newer.as_object().is_some_and(|o| o.is_empty()) {
+        value["newer"] = newer;
+    }
     let guard = log.0.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(writer) = guard.as_ref() {
         value["log"] = json!({
@@ -404,6 +435,22 @@ pub async fn diagnostics(log: State<'_, Log>) -> Result<Value> {
         });
     }
     Ok(value)
+}
+
+/// Which saved data from a newer Sidelit was left alone: the notes' and recovery's versions, and how many documents'
+/// marks.
+fn newer_data(notes: Option<u64>, recovery: Option<u64>, marks: usize) -> Value {
+    let mut out = serde_json::Map::new();
+    if let Some(version) = notes {
+        out.insert("notes".into(), json!(version));
+    }
+    if let Some(version) = recovery {
+        out.insert("recovery".into(), json!(version));
+    }
+    if marks > 0 {
+        out.insert("marks".into(), json!(marks));
+    }
+    Value::Object(out)
 }
 
 #[cfg(test)]
@@ -650,25 +697,45 @@ mod tests {
         assert!(entry["frames"][0].as_str().unwrap().contains("log.rs:"));
     }
 
-    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    // Written by 0.12's own `append`, in the commit that added tests/fixtures/compat.
     #[test]
-    #[ignore]
-    fn write_0_12_fixture() {
-        let mut log = Writer::new(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../tests/fixtures/compat/0.12")
-                .join("logs"),
-            Some("/Users/someone".into()),
-        );
-        log.append(
-            "frontend",
-            "Rich editor",
-            "TypeError",
-            "x is undefined",
-            &["at render (Rich.tsx:10:5)".into()],
+    fn lines_0_12_wrote_are_read_and_new_ones_say_their_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = writer(dir.path());
+        fs::create_dir_all(log.dir.clone()).unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/compat/0.12/logs/sidelit.log"),
+            log.path(),
         )
         .unwrap();
-        log.append("rust", "panic", "panic", "index out of bounds", &[])
-            .unwrap();
+        let mut log = log;
+        log.append("rust", "panic", "panic", "later", &[]).unwrap();
+        let lines = log.tail(10);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].get("v").is_none());
+        assert_eq!(lines[2]["v"], FORMAT);
+        assert!(entry_text(&lines[0]).contains("TypeError: x is undefined"));
+        assert!(entry_text(&lines[2]).ends_with("panic: later"));
+    }
+
+    #[test]
+    fn a_line_with_unknown_fields_is_read_and_one_from_a_newer_sidelit_gives_only_its_time() {
+        let known = json!({"v":1,"time":"t","source":"rust","part":"p","name":"N","message":"m","frames":[],"later":1});
+        assert_eq!(entry_text(&known), "t rust (p) N: m");
+        let newer = json!({"v":2,"time":"t","source":"rust","message":"may mean something else"});
+        assert_eq!(
+            entry_text(&newer),
+            "t an entry from a newer Sidelit (log format 2)"
+        );
+    }
+
+    #[test]
+    fn diagnostics_name_what_was_left_alone_and_nothing_else() {
+        assert_eq!(newer_data(None, None, 0), json!({}));
+        assert_eq!(
+            newer_data(Some(2), Some(3), 4),
+            json!({"notes": 2, "recovery": 3, "marks": 4})
+        );
     }
 }

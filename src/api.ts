@@ -4,6 +4,7 @@ import type { FeedbackBatch, ReviewRecord } from "./review";
 import type { LinkTarget } from "./links";
 import { Problem } from "./messages";
 import { isRemote } from "./remote-id";
+export type SavedBaseline = Snapshot | { newer: number };
 export interface Snapshot {
   text: string;
   hash: string;
@@ -72,6 +73,8 @@ export interface RecoveryStatus {
   byDefault?: boolean;
   // What kind of unsent text the saved session holds, if any.
   unsent?: "request" | "note" | null;
+  /** Recovery data from a newer Sidelit, of this format, is on disk and was left alone; recovery stays off. */
+  newer?: number;
 }
 export interface SearchResults {
   paths: string[];
@@ -96,6 +99,8 @@ export interface AgentTarget {
   process?: string;
   busy: boolean;
   connected: boolean;
+  /** The session's extension speaks no protocol this app can use: it is older, or newer, than this app. */
+  protocolProblem?: "older" | "newer" | null;
 }
 export interface DeliveryAck {
   id: string;
@@ -167,6 +172,9 @@ export interface NativeDiagnostics {
   skill: { installed: boolean; current: boolean } | null;
   /** Where Pi's agent folder came from, never its path. */
   agentFolder?: { from: AgentSetup["folder"]["from"]; rememberedMissing: boolean } | null;
+  /** Saved data from a newer Sidelit that was left alone: the notes' and recovery's formats, and how many documents'
+   * marks. Never a path. */
+  newer?: { notes?: number; recovery?: number; marks?: number };
   rex: boolean;
   log?: { path: string; entries: string[] };
 }
@@ -262,7 +270,8 @@ export const api = {
     onThisMac([document], () => invoke<PreviewAsset>("preview_asset", { document, reference })),
   publishPreview: (id: string, html: string) => invoke<string>('publish_preview', { id, html }),
   releasePreview: (id: string) => invoke<void>('release_preview', { id }),
-  loadBaseline: (path: string) => onThisMac([path], () => invoke<Snapshot | null>("load_baseline", { path })),
+  /** The saved baseline, nothing, or `{ newer }` when one from a newer Sidelit was left alone. */
+  loadBaseline: (path: string) => onThisMac([path], () => invoke<SavedBaseline | null>("load_baseline", { path })),
   storeBaseline: (path: string, text: string | null) => onThisMac([path], () => invoke<void>("store_baseline", { path, text })),
   requestChanges: (id: string) => invoke<RequestReport | null>("request_changes", { id }),
   requestBaseline: (id: string, path: string) => onThisMac([path], () => invoke<Snapshot | null>("request_baseline", { id, path })),
@@ -276,7 +285,8 @@ export const api = {
     onThisMac([projectRoot], () => invoke<AgentTarget[]>("agent_targets", { projectRoot: projectRoot ?? null })),
   sendFeedback: (targetId: string, message: FeedbackMessage) =>
     onThisMac(messagePaths(message), () => invoke<DeliveryAck>("send_feedback", { targetId, message: { ...message, selection: feedbackSelection(message.selection) } })),
-  loadReview: () => invoke<ReviewRecord>('load_review'),
+  // Notes from a newer Sidelit are not read: the record is empty, and `newer` is their format.
+  loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
   storeReview: (record: ReviewRecord) => onThisMac(record.notes.flatMap(messagePaths), () => invoke<void>('store_review', { record })),
   sendReview: (targetId: string, message: FeedbackBatch) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),

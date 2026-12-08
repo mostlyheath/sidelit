@@ -1,6 +1,8 @@
 // The "Show" switches: what the quiet default hides and a person can bring back. Each is off by default and
 // remembered per device. This file is the one place that reads them from storage and the one that writes them.
 // A switch changes only what is drawn; it never reaches an editor or a document (safety invariant 10).
+import { windowStore } from "./storage";
+
 export const SWITCHES = [
   { name: "status-bar", label: "Status Bar" },
   { name: "request-details", label: "Request Details" },
@@ -43,14 +45,25 @@ export function parseShown(raw: string | null): Shown {
   return off;
 }
 
-export const serializeShown = (shown: Shown) => JSON.stringify(Object.fromEntries(SWITCHES.map((s) => [s.name, shown[s.name] === true])));
+/** The switches as saved. Names this version does not know, kept in `previous` by a later one, are kept as they were,
+ * as long as the whole stays within the bound. */
+export function serializeShown(shown: Shown, previous: string | null = null): string {
+  const known = Object.fromEntries(SWITCHES.map((s) => [s.name, shown[s.name] === true]));
+  let kept: Record<string, unknown> = {};
+  try {
+    const value: unknown = previous && previous.length <= MAX_SAVED ? JSON.parse(previous) : {};
+    if (value && typeof value === "object" && !Array.isArray(value)) kept = value as Record<string, unknown>;
+  } catch { /* Nothing to keep. */ }
+  const merged = JSON.stringify({ ...kept, ...known });
+  return merged.length <= MAX_SAVED ? merged : JSON.stringify(known);
+}
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 
-export function readShown(store: Store = localStorage): Shown {
+export function readShown(store: Store = windowStore): Shown {
   try { return parseShown(store.getItem(SHOWN_KEY)); } catch { return allShown(false); }
 }
 
-export function writeShown(shown: Shown, store: Store = localStorage): void {
-  try { store.setItem(SHOWN_KEY, serializeShown(shown)); } catch { /* A full or blocked store only loses the memory. */ }
+export function writeShown(shown: Shown, store: Store = windowStore): void {
+  try { store.setItem(SHOWN_KEY, serializeShown(shown, store.getItem(SHOWN_KEY))); } catch { /* A full or blocked store only loses the memory. */ }
 }

@@ -6,6 +6,7 @@ import { interfaceFont, savedFontSize, savedFullWidth, themePreference, READING_
 import { SWITCHES, readShown, type Shown } from "./shown";
 import { documents } from "./open-documents";
 import { copyText } from "./prompt";
+import { storageNewer, windowStore } from "./storage";
 
 export interface AppFacts {
   theme: string;
@@ -18,12 +19,14 @@ export interface AppFacts {
   unsaved: number;
   formats: Record<string, number>;
   recovery?: boolean;
+  /** The window's storage is a newer Sidelit's, of this format, and was left alone. */
+  storageNewer?: number;
 }
 
 type Store = Pick<Storage, "getItem">;
 
 /** What the window knows about itself, read from where it is kept, so the error screen can give it too. */
-export function appFacts(docs: readonly Document[], store: Store = localStorage, root: HTMLElement = document.documentElement): AppFacts {
+export function appFacts(docs: readonly Document[], store: Store = windowStore, root: HTMLElement = document.documentElement): AppFacts {
   const formats: Record<string, number> = {};
   for (const d of docs) formats[d.format] = (formats[d.format] ?? 0) + 1;
   const read = (key: string) => { try { return store.getItem(key); } catch { return null; } };
@@ -37,6 +40,7 @@ export function appFacts(docs: readonly Document[], store: Store = localStorage,
     open: docs.length,
     unsaved: docs.filter(dirty).length,
     formats,
+    storageNewer: storageNewer(),
   };
 }
 
@@ -59,6 +63,14 @@ export function diagnosticsText(native: NativeDiagnostics | null, app: AppFacts,
     `Documents: ${app.open} open, ${app.unsaved} unsaved${formats ? ` (${formats})` : ""}`,
   );
   if (app.recovery !== undefined) lines.push(`Recovery: ${yes(app.recovery, "on", "off")}`);
+  // What a newer Sidelit saved and this one left alone: which, and its format. Never a path or any of its text.
+  const left = [
+    native?.newer?.notes && `notes (format ${native.newer.notes})`,
+    native?.newer?.recovery && `recovery data (format ${native.newer.recovery})`,
+    native?.newer?.marks && `marks for ${native.newer.marks} ${native.newer.marks === 1 ? "document" : "documents"}`,
+    app.storageNewer && `window preferences (format ${app.storageNewer})`,
+  ].filter(Boolean);
+  if (left.length) lines.push(`Left alone, saved by a newer Sidelit: ${left.join(", ")}`);
   if (native) {
     lines.push(`${integration("Pi extension", native.pi)}; ${integration("agent skill", native.skill)}; Rex: ${yes(native.rex, "found", "not found")}`);
     const folder = native.agentFolder;

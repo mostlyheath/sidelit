@@ -2,6 +2,7 @@
 // dismissed or acted on for, and whether the welcome page's first-run offer has gone. This file is the one place
 // that reads them from storage and the one that writes them.
 import type { AgentSetup, PlaceState } from "./api";
+import { windowStore } from "./storage";
 
 export const SETUP_NOTICE_KEY = "setupNoticeSeen";
 export const WELCOME_OFFER_KEY = "welcomeSetupOffered";
@@ -22,12 +23,12 @@ function write(key: string, value: string, store: Store) {
 }
 
 /** The version the notice last said its piece for, or null. */
-export const readNoticeSeen = (store: Store = localStorage) => read(SETUP_NOTICE_KEY, store);
-export const writeNoticeSeen = (version: string, store: Store = localStorage) => write(SETUP_NOTICE_KEY, version, store);
+export const readNoticeSeen = (store: Store = windowStore) => read(SETUP_NOTICE_KEY, store);
+export const writeNoticeSeen = (version: string, store: Store = windowStore) => write(SETUP_NOTICE_KEY, version, store);
 
 /** True once the welcome page's offer was used or dismissed. */
-export const readWelcomeOffered = (store: Store = localStorage) => read(WELCOME_OFFER_KEY, store) === "1";
-export const writeWelcomeOffered = (store: Store = localStorage) => write(WELCOME_OFFER_KEY, "1", store);
+export const readWelcomeOffered = (store: Store = windowStore) => read(WELCOME_OFFER_KEY, store) === "1";
+export const writeWelcomeOffered = (store: Store = windowStore) => write(WELCOME_OFFER_KEY, "1", store);
 
 const older = (setup: AgentSetup) => setup.places.filter((p) => p.state === "older");
 
