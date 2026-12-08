@@ -113,7 +113,21 @@ pub fn agent_folder(home: &Path, choice: Option<&Choice>) -> AgentFolder {
 /// Remembers Pi's agent folder for later runs, or forgets it with `None`. The file is private and holds only the path.
 pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
     let file = remembered_file(home);
+    let directory = file.parent().ok_or("Invalid folder")?;
+    // Only a plain file of ours, in the private folder, is replaced or removed; anything else there is left alone.
+    let ours = || match fs::symlink_metadata(&file) {
+        Ok(m) if !m.is_file() => Err(format!(
+            "Something other than Sidelit's own file is at {}",
+            file.display()
+        )),
+        _ => Ok(()),
+    };
     let Some(folder) = folder else {
+        if !fs::symlink_metadata(directory).is_ok_and(|m| m.is_dir()) {
+            return Ok(());
+        }
+        private_directory(directory)?;
+        ours()?;
         return match fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
@@ -123,8 +137,8 @@ pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
         .to_str()
         .filter(|t| folder.is_absolute() && (t.len() as u64) < REMEMBERED_LIMIT)
         .ok_or("Sidelit can remember only a full folder path in plain text")?;
-    let directory = file.parent().ok_or("Invalid folder")?;
     private_directory(directory)?;
+    ours()?;
     // A named temporary file is readable only by its owner, and the rename replaces the old one whole.
     let mut temp = tempfile::NamedTempFile::new_in(directory).map_err(|e| e.to_string())?;
     temp.write_all(text.as_bytes())
@@ -401,8 +415,14 @@ pub fn agent_setup(home: &Path) -> AgentSetup {
     }
 }
 /// Installs or updates every place that is missing or older, as `sidelit setup` does, and keeps the person's own.
-pub fn install_agents(home: &Path) -> AgentSetup {
+/// `shown_folder` is Pi's agent folder as the dialog showed it; if it is no longer the folder, nothing is installed.
+pub fn install_agents(home: &Path, shown_folder: &str) -> Result<AgentSetup> {
     let folder = agent_folder(home, None);
+    if shown(home, &folder.path) != shown_folder {
+        return Err(
+            "Pi's agent folder changed while the dialog was open. Look at it again.".into(),
+        );
+    }
     let mut done = vec![];
     for (id, name, path, files) in targets(home, &folder.path) {
         let before = state(home, &path, files);
@@ -432,7 +452,7 @@ pub fn install_agents(home: &Path) -> AgentSetup {
             }
         }
     }
-    setup
+    Ok(setup)
 }
 
 pub fn build_info() -> Value {
@@ -915,6 +935,22 @@ mod tests {
         assert_eq!(remembered(h), None);
         fs::write(&file, "relative").unwrap();
         assert_eq!(remembered(h), None);
+        // Something other than a plain file there is neither replaced nor removed.
+        fs::remove_file(&file).unwrap();
+        let elsewhere = h.join("elsewhere");
+        fs::write(&elsewhere, "keep").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &file).unwrap();
+        assert!(remember(h, Some(&folder)).is_err());
+        assert!(remember(h, None).is_err());
+        assert_eq!(fs::read_link(&file).unwrap(), elsewhere);
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "keep");
+    }
+    #[test]
+    fn set_up_agents_installs_nothing_when_the_folder_changed_since_it_was_shown() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        assert!(install_agents(h, "~/Library/Application Support/Work/.pi/agent").is_err());
+        assert!(!h.join(".pi").exists() && !h.join(".agents").exists());
     }
     #[test]
     fn setup_remembers_the_folder_named_and_forgets_it_with_default() {
@@ -969,7 +1005,7 @@ mod tests {
         fs::create_dir_all(&claude).unwrap();
         fs::write(claude.join("SKILL.md"), "mine").unwrap();
         assert_eq!(state_of("claude"), Some("yours"));
-        let done = install_agents(h);
+        let done = install_agents(h, "~/.pi/agent").unwrap();
         let by = |id: &str| done.places.iter().find(|p| p.id == id).unwrap();
         assert_eq!(
             (by("pi").state, by("pi").outcome),
@@ -986,7 +1022,7 @@ mod tests {
         fs::remove_file(&pi).unwrap();
         install(h, &pi, "pi", &[("index.ts", "older")], false).unwrap();
         assert_eq!(state_of("pi"), Some("older"));
-        let done = install_agents(h);
+        let done = install_agents(h, "~/.pi/agent").unwrap();
         let pi_place = done.places.iter().find(|p| p.id == "pi").unwrap();
         assert_eq!(
             (pi_place.state, pi_place.outcome),
@@ -997,11 +1033,11 @@ mod tests {
         install(h, &pi, "pi", &[("index.ts", "older")], false).unwrap();
         fs::write(pi.join("index.ts"), "changed").unwrap();
         assert_eq!(state_of("pi"), Some("yours"));
-        let done = install_agents(h);
+        let done = install_agents(h, "~/.pi/agent").unwrap();
         assert_eq!(done.places[0].outcome, None);
         assert_eq!(fs::read_to_string(pi.join("index.ts")).unwrap(), "changed");
         // Nothing to do changes nothing.
-        let again = install_agents(h);
+        let again = install_agents(h, "~/.pi/agent").unwrap();
         assert!(again
             .places
             .iter()

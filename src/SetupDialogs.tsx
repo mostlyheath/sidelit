@@ -136,13 +136,14 @@ export function AgentSetupDialog({ close, onRead }: { close: () => void; onRead:
         </li>)}
       </ul>
       {!setup.claude && <p className="setup-quiet">Claude Code is not set up on this Mac, so it gets no skill.</p>}
-      {ran && <p role="status">In your Pi session, run <code>/reload</code>, then <code>/sidelit-status</code>. Sidelit never types into a terminal.</p>}
+      {ran && setup.places.some((p) => p.error) && <p className="setup-quiet" role="status">Setup did not change the places that say so above.</p>}
+      {ran && setup.places.some((p) => p.outcome) && <p role="status">In your Pi session, run <code>/reload</code>, then <code>/sidelit-status</code>. Sidelit never types into a terminal.</p>}
       {!ran && !label && <p className="setup-quiet" role="status">Nothing to install. {setup.places.some((p) => p.state === "yours") ? "What is yours stays as it is." : "Everything is current."}</p>}
     </>}
     {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="set up agents" /></div>}
     <div className="dialog-actions">
       <button className={label ? undefined : "primary"} ref={label ? undefined : primary} disabled={busy} onClick={close}>Close</button>
-      {label && <button className="primary" ref={primary} disabled={busy} title={wait} onClick={() => void run(api.installAgentSetup, true)}>{label}</button>}
+      {label && <button className="primary" ref={primary} disabled={busy} title={wait} onClick={() => void run(() => api.installAgentSetup(setup!.folder.path), true)}>{label}</button>}
     </div>
   </Dialog>;
 }

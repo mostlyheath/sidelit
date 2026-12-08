@@ -34,7 +34,6 @@ export default function Welcome({ report, onNew, offer }: { report: (e: unknown,
         <span>Or, from your terminal</span><code>sidelit path/to/notes.md</code>
       </div>
       {offer && <div className="setup-offer" role="group" aria-label="Set up">
-        <span>First time here?</span>
         <button onClick={offer.onCommandLine}>Install Command Line Tool…</button>
         <button onClick={offer.onAgents}>Set Up Agents…</button>
         <button aria-label="Dismiss the set-up offer" onClick={offer.onDismiss}>Not Now</button>

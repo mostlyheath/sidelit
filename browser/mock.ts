@@ -207,7 +207,8 @@ export function installMock(cfg: MockConfig) {
       return commandLine;
     },
     agent_setup_status: () => agentSetup(),
-    install_agent_setup: () => {
+    install_agent_setup: ({ folder }: { folder: string }) => {
+      if (folder !== agentFolder.path) throw "Pi's agent folder changed while the dialog was open. Look at it again.";
       const outcomes: Record<string, "installed" | "updated"> = {};
       for (const [id, state] of Object.entries(placeStates)) {
         if (state === "missing" || state === "older") { outcomes[id] = state === "older" ? "updated" : "installed"; placeStates[id] = "current"; }

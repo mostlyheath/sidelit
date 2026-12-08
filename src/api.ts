@@ -277,7 +277,8 @@ export const api = {
   /** Links this app's command. `replacing` is the other Sidelit's link the person was shown; Rust replaces only that. */
   installCommandLine: (replacing?: string | null) => invoke<CommandLine>("install_command_line", { replacing: replacing ?? null }),
   agentSetupStatus: () => invoke<AgentSetup>("agent_setup_status"),
-  installAgentSetup: () => invoke<AgentSetup>("install_agent_setup"),
+  /** `folder` is Pi's agent folder as the dialog showed it; Rust installs nothing if it is no longer the folder. */
+  installAgentSetup: (folder: string) => invoke<AgentSetup>("install_agent_setup", { folder }),
   /** Asks for Pi's agent folder in a native dialog and remembers it; null if the person declined. */
   chooseAgentFolder: () => invoke<AgentSetup | null>("choose_agent_folder"),
   useDefaultAgentFolder: () => invoke<AgentSetup>("use_default_agent_folder"),

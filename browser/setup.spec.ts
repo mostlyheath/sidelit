@@ -98,7 +98,8 @@ test.describe("Set Up Agents", () => {
     await expect(places(page).nth(2)).toContainText("Yours. Setup keeps it");
     await expect(d.getByText("In your Pi session, run /reload, then /sidelit-status.")).toBeVisible();
     await expect(d.getByRole("button", { name: /Install|Update/ })).toHaveCount(0);
-    expect((await mock.calls("install_agent_setup")).map((call) => call.args)).toEqual([{}]);
+    // The window names the folder it showed, only so Rust can refuse if that changed.
+    expect((await mock.calls("install_agent_setup")).map((call) => call.args)).toEqual([{ folder: "~/.pi/agent" }]);
   });
 
   test("chooses Pi's agent folder in Rust's dialog, and goes back to the default", async ({ page, mock }) => {
