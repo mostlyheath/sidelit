@@ -43,6 +43,13 @@ fn pi_directory(home: &Path) -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".pi/agent"))
 }
+/// Claude Code reads `~/.claude/skills` and not `~/.agents/skills`, so it gets its own link, only
+/// where `~/.claude` already exists. The host's setup has the same rule.
+fn claude_skill(home: &Path) -> Option<PathBuf> {
+    fs::metadata(home.join(".claude"))
+        .is_ok_and(|m| m.is_dir())
+        .then(|| home.join(".claude/skills/sidelit"))
+}
 fn private_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
@@ -337,11 +344,15 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
     }
 }
 fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
+    run_in(args, cwd, &home()?)
+}
+fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
     let command = args[0].as_str();
     let mut pi = false;
     let mut skill = false;
     let mut dry = false;
     let mut project = cwd.to_path_buf();
+    let mut agent_dir = None;
     let mut index = 1;
     while index < args.len() {
         match args[index].as_str() {
@@ -349,6 +360,17 @@ fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
             "--pi" if command == "setup" => pi = true,
             "--skill" if command == "setup" => skill = true,
             "--dry-run" if command == "setup" => dry = true,
+            // Pi's own name for it: a Pi started with another agent folder finds extensions there.
+            "--agent-dir" if command != "sessions" => {
+                index += 1;
+                let dir = cwd.join(args.get(index).ok_or("--agent-dir needs a folder")?);
+                if !dir.is_dir() {
+                    return Err(
+                        "--agent-dir must name Pi's agent folder, which was not found".into(),
+                    );
+                }
+                agent_dir = Some(dir);
+            }
             "--project" if command != "setup" => {
                 index += 1;
                 project = cwd.join(args.get(index).ok_or("--project needs a directory")?);
@@ -361,9 +383,11 @@ fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
         }
         index += 1;
     }
-    let home = home()?;
-    let pi_path = pi_directory(&home).join("extensions/sidelit");
+    let pi_path = agent_dir
+        .unwrap_or_else(|| pi_directory(home))
+        .join("extensions/sidelit");
     let skill_path = home.join(".agents/skills/sidelit");
+    let claude_path = claude_skill(home);
     if command == "setup" {
         if !pi && !skill {
             pi = true;
@@ -371,10 +395,14 @@ fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
         }
         let mut results = vec![];
         if pi {
-            results.push(install(&home, &pi_path, "pi", PI, dry)?);
+            results.push(install(home, &pi_path, "pi", PI, dry)?);
         }
         if skill {
-            results.push(install(&home, &skill_path, "skill", SKILL, dry)?);
+            results.push(install(home, &skill_path, "skill", SKILL, dry)?);
+            // The same name, so both links point to the one package.
+            if let Some(path) = &claude_path {
+                results.push(install(home, path, "skill", SKILL, dry)?);
+            }
         }
         let code = if results.iter().any(|r| r["status"] == "conflict") {
             1
@@ -416,7 +444,7 @@ fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
         vec!["Run sidelit setup --pi --skill, then /reload and /sidelit-status in the intended existing Pi session."]
     };
     Ok((
-        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(&home),"rex":{"available":rex_available,"pluginRequired":false},"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path}},"sessions":sessions,"nextSteps":steps}),
+        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path}))},"sessions":sessions,"nextSteps":steps}),
         if command == "doctor" && !ready { 1 } else { 0 },
     ))
 }
@@ -452,6 +480,69 @@ mod tests {
             "conflict"
         );
         assert_eq!(fs::read_to_string(dest.join("index.ts")).unwrap(), "custom");
+    }
+    fn setup(home: &Path, args: &[&str]) -> Result<(Value, i32)> {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        run_in(&args, home, home)
+    }
+    #[test]
+    fn setup_puts_the_extension_in_the_agent_folder_named() {
+        let home = tempfile::tempdir().unwrap();
+        let agent = home
+            .path()
+            .join("Library/Application Support/other tool/.pi/agent");
+        fs::create_dir_all(&agent).unwrap();
+        let dir = agent.to_str().unwrap();
+        let (value, code) = setup(
+            home.path(),
+            &["setup", "--pi", "--skill", "--agent-dir", dir],
+        )
+        .unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(value["results"].as_array().unwrap().len(), 2);
+        assert!(same_files(&agent.join("extensions/sidelit"), PI));
+        assert!(same_files(
+            &home.path().join(".agents/skills/sidelit"),
+            SKILL
+        ));
+        assert!(!home.path().join(".pi").exists());
+        assert!(!home.path().join(".claude").exists());
+        // A second run changes nothing, and a folder that is not there is refused, not made.
+        let (again, _) = setup(home.path(), &["setup", "--agent-dir", dir]).unwrap();
+        assert!(again["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["status"] == "current"));
+        assert!(setup(home.path(), &["setup", "--agent-dir", "missing"]).is_err());
+        assert!(!home.path().join("missing").exists());
+        assert!(setup(home.path(), &["sessions", "--agent-dir", dir]).is_err());
+    }
+    #[test]
+    fn setup_links_the_skill_for_claude_code_only_where_it_is_set_up() {
+        let home = tempfile::tempdir().unwrap();
+        let agent = home.path().join("agent");
+        fs::create_dir_all(&agent).unwrap();
+        fs::create_dir(home.path().join(".claude")).unwrap();
+        let dir = agent.to_str().unwrap();
+        let (value, code) = setup(home.path(), &["setup", "--skill", "--agent-dir", dir]).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(value["results"].as_array().unwrap().len(), 2);
+        let claude = home.path().join(".claude/skills/sidelit");
+        assert!(same_files(&claude, SKILL));
+        assert_eq!(
+            fs::read_link(&claude).unwrap(),
+            fs::read_link(home.path().join(".agents/skills/sidelit")).unwrap()
+        );
+        assert!(!agent.join("extensions").exists());
+        // A skill of the person's own there is kept, and setup says so.
+        fs::remove_file(&claude).unwrap();
+        fs::create_dir(&claude).unwrap();
+        fs::write(claude.join("SKILL.md"), "mine").unwrap();
+        let (value, code) = setup(home.path(), &["setup", "--skill", "--agent-dir", dir]).unwrap();
+        assert_eq!(code, 1);
+        assert_eq!(value["results"][1]["status"], "conflict");
+        assert_eq!(fs::read_to_string(claude.join("SKILL.md")).unwrap(), "mine");
     }
     #[test]
     fn existing_directory_and_broken_link_are_not_overwritten() {
