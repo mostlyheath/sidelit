@@ -1,5 +1,6 @@
 // The window's saved preferences, in localStorage: the theme, text size, interface font, reading width, the Show
-// switches, the set-up notice, remembered machines, and the Pi session chosen for each project. They are one format,
+// switches, the set-up notice, the notice that recovery is on, remembered machines, and the Pi session chosen for
+// each project. They are one format,
 // whose version is in `storageFormat`. Storage with none is what 0.12 wrote, format 1. The key is written with the
 // first preference this version saves. When it names a later format, a newer Sidelit wrote these keys: this version
 // reads none of them, so it starts from its defaults, and writes none, so they are left as they are.

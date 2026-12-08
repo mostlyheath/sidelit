@@ -4,6 +4,7 @@ import { FORMAT_KEY, STORAGE_FORMAT, storageNewer, windowStore } from '../src/st
 import { readShown, SHOWN_KEY, writeShown, allShown } from '../src/shown';
 import { batchMessage, emptyReview, NOTES_LEFT_ALONE, ReviewNotes } from '../src/review';
 import { diagnosticsText } from '../src/diagnostics';
+import { nextRecoveryNotice, RECOVERY_NOTICE_KEY, writeRecoveryNotice } from '../src/recovery-notice';
 import { Baselines } from '../src/baselines';
 import { Documents } from '../src/documents';
 import { targetBlocked } from '../src/agent-targets';
@@ -81,6 +82,15 @@ describe('saved data from a newer Sidelit', () => {
     documents.edit('/repo/doc.md', '# Later\n');
     await new Promise(resolve => setTimeout(resolve));
     expect(leftAlone).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not say recovery is on when a newer Sidelit\'s recovery data was left alone', () => {
+    expect(nextRecoveryNotice(null, { enabled: false, byDefault: false, newer: 2 } as any)).toBeNull();
+    // Kept due from before, it still shows only while recovery is on, which it is not.
+    expect(nextRecoveryNotice('due', { enabled: false, byDefault: false, newer: 2 } as any)).toBe('due');
+    memory.setItem(FORMAT_KEY, String(STORAGE_FORMAT + 1));
+    writeRecoveryNotice('seen');
+    expect(memory.getItem(RECOVERY_NOTICE_KEY)).toBeNull();
   });
 
   it('says in Copy Diagnostics what was left alone, without a path', () => {
