@@ -201,7 +201,6 @@ These are off, and refused if reached some other way:
 - **Save**, **Edit**, recovery checkpoints, session restore, and saved review baselines: nothing of the document is written on your Mac or on that machine.
 - **Save As…** saves a copy of the text as Sidelit last read it on your Mac, where you choose in the Save dialog, and opens the copy. The copy is a separate local document; it does not follow changes on the other machine.
 - **Compare with Commit**, **Check Links**, Git status, review notes, and Explain, Review, Change, and **Request**: these need the document on this Mac.
-- **Images** show a short line naming the image and the machine instead of the picture.
 
 Links: a link to another Markdown document on the same machine opens it there, asking first if you have not allowed it; a link to a heading moves to it; a web or mail link opens in your browser. Any other link, such as to an image or a file that is not Markdown, does nothing but say so.
 

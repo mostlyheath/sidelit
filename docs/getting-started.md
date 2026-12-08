@@ -1,0 +1,156 @@
+# Getting started with Sidelit
+
+[Overview](../README.md) · [Install, and how it works](install-and-how-it-works.md) · [User guide](user-guide.md)
+
+Sidelit is where you read what your terminal agents write. An agent writes a plan or a report as Markdown, opens it in Sidelit at the passage that matters, and you read it as a page: tables, diagrams, math, and code drawn in place. When the agent changes the file, the changed passages are marked until you say you have seen them.
+
+This guide has four parts. Each one works without the next, so stop wherever you have what you need.
+
+| Part | You get | Time | You need |
+| --- | --- | --- | --- |
+| [1. Read a document](#1-read-a-document) | The app, reading and editing files on your Mac | 2 minutes | An Apple Silicon Mac with macOS 15 or later |
+| [2. Have an agent show you something](#2-have-an-agent-show-you-something) | Agents open documents for you, at a passage, with notes | 5 minutes | Pi, Claude Code, or Codex on your Mac |
+| [3. Answer back](#3-answer-back) | Select a passage and send Explain, Review, or Change to your agent | 5 minutes | Pi |
+| [4. Read documents on another machine](#4-read-documents-on-another-machine) | Reports from agents on a Linux server, read on your Mac | 10 minutes | Rex on your Mac and on that machine |
+
+## 1. Read a document
+
+1. Download the `.dmg` from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest).
+2. Open it and drag **Sidelit** into **Applications**.
+3. Open Sidelit and choose **Open a document**. Pick any Markdown file.
+
+The file opens in **Read**. The switch at the top right has three views:
+
+- **Read** draws the page and changes nothing.
+- **Edit** lets you type in the drawn page.
+- **Source** shows the exact text.
+
+Three keys are worth knowing now:
+
+| Key | Does |
+| --- | --- |
+| ⌘K | Opens the palette: every action in the menus, by name. An action that does not apply says why. |
+| ⌘P | Opens a document in the open folder by its file name. |
+| ⌘F | Finds text in the page. |
+
+Nothing is written to your file until you press **Save**. Before every save, Sidelit reads the file again and stops if it changed, so it never overwrites something it has not shown you.
+
+Two more things to know:
+
+- **Unsaved work comes back.** If Sidelit or your Mac stops unexpectedly, the next launch offers your tabs and drafts again. This is on from the start; **File → Session & Recovery…** turns it off.
+- **A page can leave Sidelit.** **File → Export as HTML…** saves the page as you see it in one file that opens in any browser, with its diagrams, math, and pictures inside. **File → Print…** prints it, or saves a PDF from the print dialog.
+
+**You are done with this part when** a Markdown file of yours shows as a page.
+
+## 2. Have an agent show you something
+
+Two things make this work: the `sidelit` command, which opens a document in the app, and the agent skill, which teaches an agent to use it.
+
+1. Choose **Sidelit → Install Command Line Tool…**, then **Install**. This links `sidelit` into `~/.local/bin`. It never uses sudo and never edits your shell profile.
+2. Open a new terminal and run `sidelit --version`. If the shell says `command not found`, go back to the dialog, copy the one line it shows, and add it to your shell profile.
+3. Choose **Tools → Set Up Agents…**, then **Install**. This installs the skill for Codex and Pi, the skill for Claude Code if you use it, and the Pi extension that part 3 needs. Anything of your own in those places is kept.
+4. Start a new session in your agent, so that it loads the skill. In Pi, `/reload` does the same.
+
+Now ask your agent for something to read. For example:
+
+> Write a one-page plan for adding rate limiting to this service, in `plan.md`. Then open it in Sidelit and walk me through the three decisions I need to make.
+
+The agent writes the file and runs something like this:
+
+```sh
+sidelit --find 'Token bucket or sliding window' --note 'Decision 1: this sets the burst behavior' \
+        --find 'Where the counters live' --note 'Decision 2: Redis adds a dependency' \
+        -- plan.md
+```
+
+Sidelit opens `plan.md` at the first passage, with the note beside it and a bar to step through the rest. You can run the same command yourself.
+
+Leave the document open and ask the agent to revise it. When the file changes on disk, the page updates and the changed passages are marked. A bar at the bottom counts them and steps through them. **Mark reviewed** clears the marks; it does not change the file.
+
+A few things an agent can open for you:
+
+| The agent runs | You see |
+| --- | --- |
+| `sidelit -- report.md` | The report as a page |
+| `sidelit --find 'text' --note 'why' -- report.md` | The report, at that passage, with the note |
+| `sidelit --find 'fn main' -- src/main.rs` | A code file, read only, at that line |
+| `sidelit -- docs/` | The folder, in the sidebar |
+
+**You are done with this part when** your agent opens a document it wrote, at a passage it chose.
+
+## 3. Answer back
+
+This part needs [Pi](https://pi.dev). Sidelit sends requests to a Pi session that is already running; it never types into a terminal.
+
+1. In the Pi session for your project, run `/reload`, then `/sidelit-status`. The second one says whether the extension from step 3 above is loaded.
+2. In Sidelit, select a passage in a document from that project.
+3. Choose one of the three requests that appear:
+
+| Request | Asks Pi to |
+| --- | --- |
+| **Explain** | Answer a question about the passage |
+| **Review** | Report problems and suggestions |
+| **Change** | Edit the file, following your instruction |
+
+4. Choose the Pi session, write your instruction, and press **Send to Pi** (⌘Return).
+
+For Explain and Review, the answer appears in Pi. For Change, Pi edits the file, and Sidelit marks what changed, as in part 2. The request shows where it stands: queued, received, Pi is working on it, and then **Turn ended, not checked**. Sidelit tells you that Pi finished. It does not judge whether Pi did what you asked; you do, by reading the marked changes.
+
+If no session appears in the list, run `sidelit doctor --project .` in the project folder. It says what is installed and which sessions Sidelit can reach.
+
+**If your Pi keeps its files somewhere other than `~/.pi/agent`**, which some tools that wrap Pi do: in **Set Up Agents**, choose **Choose Another Folder…** and pick that agent folder before you install. Sidelit remembers it.
+
+**You are done with this part when** a Change request you sent from Sidelit comes back as marked changes in the page.
+
+## 4. Read documents on another machine
+
+If your agents work on a Linux server, their reports are there, not on your Mac. A small program on the server, the Sidelit host, lets the app on your Mac read them. Sidelit reaches the server through [Rex](https://www.superlogical.com/rex), so Rex must be on both machines and Rex on your Mac must list the server (`rex hosts` shows the list).
+
+1. **On the server**, as your own user, run:
+
+   ```sh
+   curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
+   ```
+
+   It installs the host and a `sidelit` command in `~/.local/bin`, and the agent skill for the agents it finds there. It never uses sudo. You do not start the host; the app does.
+
+2. **On your Mac**, choose **File → Open on Another Machine…** and choose the server. The first connection takes a few seconds.
+3. Choose a folder or a document. macOS asks you to confirm the machine and the path the first time.
+
+The document opens in a tab that says **on** and the server's name. It is read only. It updates when the file changes there, with the changes marked.
+
+Now an agent on the server can hand you a document the same way as in part 2:
+
+```sh
+sidelit --find 'the number that matters' --note 'Compare with last week' -- report.md
+```
+
+It opens on your Mac. If your Mac is asleep or Sidelit is closed, the server keeps the request, and the next time Sidelit connects, the footer says how many documents are waiting. Nothing opens by itself.
+
+What works there today: Markdown, with the images it names, read only. Editing, requests, and code files are for documents on your Mac.
+
+**You are done with this part when** an agent on the server runs `sidelit -- report.md` and the report opens on your Mac.
+
+## Keeping it current
+
+- **The app** checks for updates when it starts and once a day, and asks before it installs one.
+- **The skill and the Pi extension** come from the app. After an update, if they are from the older version, the footer says so with **Update…**. Choose it, then run `/reload` in Pi.
+- **The host** on a server updates when you run its install line again. Then end the running one with `pkill -x sidelit-host`; the app starts the new one when it reconnects.
+
+## When something does not work
+
+| You see | Do this |
+| --- | --- |
+| `sidelit: command not found` | **Sidelit → Install Command Line Tool…** says whether the link is there, and shows the line to add to your shell profile. |
+| The agent does not know about Sidelit | Start a new agent session after **Set Up Agents**. In Pi, `/skill:sidelit` shows whether the skill loaded. |
+| No Pi session to send to | `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` |
+| The other machine is not in the list | Add it to Rex on your Mac; `rex hosts` must show it. |
+| The dialog says the host is missing or too old | Run the install line on that machine, then **Try Again**. |
+| The agent on the server says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
+
+## Where to go next
+
+- [Install, and how it works](install-and-how-it-works.md): every step with a way to check it, what each piece does, where it keeps things, and what it never does.
+- [User guide](user-guide.md): every feature.
+- [Menus and keys](shortcuts.md).
+- [Safety](safety.md): the rules Sidelit follows with your files.
