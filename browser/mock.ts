@@ -64,6 +64,9 @@ export interface MockConfig {
     /** The folder the native folder dialog returns. Left out: the person cancels it. */
     chosen?: string;
   };
+  /** The person confirms the native dialog a link to a local file shows: `open_link` queues the file on the fake disk,
+   * with its anchor, as service.rs does. Left out: the call is only recorded. */
+  confirmLinks?: boolean;
 }
 
 /** An entry on a host's list of documents waiting, with the stops only `take` returns. */
@@ -287,7 +290,14 @@ export function installMock(cfg: MockConfig) {
       return typeof image === "string" ? { url: image, size: null } : image;
     },
     // The system browser or a confirmation is outside the page; the call is recorded.
-    open_link: () => null,
+    open_link: ({ document, reference }: { document: string; reference: string }) => {
+      if (!cfg.confirmLinks || /^[a-z][a-z\d+.-]*:|^\/\//i.test(reference)) return null;
+      const [file, anchor] = reference.split("#");
+      const path = file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
+      if (!(path in disk)) throw `No such file: ${path}`;
+      state.queue([{ path, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
+      return null;
+    },
     agent_targets: () => cfg.targets ?? [],
     send_feedback: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     feedback_status: ({ id }: { id: string }): DeliveryAck =>

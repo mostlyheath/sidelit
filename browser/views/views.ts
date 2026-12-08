@@ -225,6 +225,17 @@ export const VIEWS: View[] = [
     go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan"); },
   },
   {
+    // A code file: Source only, read only, highlighted; Read and Edit are off with their reasons.
+    name: "code file in Source",
+    config: { files: { ...BASE.files, [`${ROOT}/src/main.rs`]: "use std::env;\n\nfn main() {\n    let name = env::args().nth(1).unwrap_or_default();\n    println!(\"hello, {name}\");\n}\n" } },
+    go: async (page, mock) => {
+      await mock.queue([{ path: `${ROOT}/src/main.rs`, directory: false, source: false, stops: [{ find: "fn main" }], append: false }]);
+      await expect(tabButton(page, "main.rs")).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".monaco-editor .view-lines")).toContainText("println!", LAZY);
+      await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");
+    },
+  },
+  {
     // Over 256 KiB: it opens in Source, Read draws it on request, and Edit is off with its reason.
     name: "document over 256 KiB in Read",
     config: { files: { ...BASE.files, [LARGE]: LARGE_TEXT } },
