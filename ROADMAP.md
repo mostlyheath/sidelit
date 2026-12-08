@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07, not started. 0.10.3 is the current release; 0.10.1 is the last one used daily on a Mac. Its packaged smoke tests have not been run.
+Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.11 under way. 0.10.3 is the current release; 0.10.1 is the last one used daily on a Mac. Its packaged smoke tests have not been run.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
@@ -16,6 +16,7 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 - **Drafts survive a crash by default.** Recovery is on for new installations, said on the first-run page, and can be turned off in Settings. This changes invariant 12.
 - **1.0 is a public release.** The release candidate holds for seven days of daily use with no lost work and no interface change.
 - **Windows comes after 1.0.**
+- **Packaged smoke tests do not gate a release** (2026-12-08). The scripts stay in the repository as tools. Every pull request runs the browser suite and its view checks on Linux, and the release workflow checks that the signed, notarized build starts and stays running.
 
 ### What 1.0 promises
 
@@ -40,23 +41,21 @@ Each is rewritten in `AGENTS.md` by the step that changes it, with tests, and no
 
 ### 0.10.x: quieter, then seen
 
-Goal: less on the screen, and what daily use and the packaged tests show is fixed.
+Goal: less on the screen, and what daily use shows is fixed.
 
 - The subtraction pass agreed on 2026-12-03: steps 16 to 22 of the [design page](DESIGN.md#how-much-to-show). The toolbar goes from nine things to four, the footer is empty on a normal day, and a palette on ⌘K and a few named switches reach everything that left the surface. It comes first, because the steps below would otherwise inspect views that are about to change.
 
 - Sidelit is brought into step with Stillwater for apps version 4: spacing, the focus ring and shapes, tabs, the welcome page, empty and waiting views, color roles, and the original Stillwater theme. It is tracked as SID-65 to SID-71 and SID-77, and comes before the Mac inspection.
 - Go through every view in Stillwater Deep and Light, wide and at 720 by 480, by pointer and keyboard (step 15 of the [design rebuild](DESIGN.md#build-order)).
-- Run and repair the five smoke scripts, which were rewritten for the new labels without being run.
 - Confirm or reopen the ghost scroll bug.
 - Fix what 0.10.0 shipped knowing: the second bar row at 720 by 480, the composer over the selection in a narrow window, the toolbar Save with a panel open, Close Tab under an unsent request, and the MDX image beside text.
 
-Done when: every smoke script passes on the packaged app, the design page's "Built today, to be replaced" table is empty, and `DESIGN.md` lists no difference from the shared page that is not a recorded decision.
+Done when: the design page's "Built today, to be replaced" table is empty, and `DESIGN.md` lists no difference from the shared page that is not a recorded decision.
 
 ### 0.11: checked
 
 Goal: a machine opens the real app on every change.
 
-- Packaged smoke tests on a macOS runner, on pull requests and before a release can publish.
 - Done (SID-19): a browser-level test suite in the repository, `pnpm test:browser`: the real frontend with its real editors against a mocked backend in headless Chromium, clicking through open, read, request, review changes, save, and conflict. It runs on Linux in CI.
 - Done (SID-20): an error screen that still lets each draft be saved, a bounded local log, and **Help → Copy Diagnostics** with no document text in it.
 - A performance budget: benchmarks for opening, typing, and stepping changes in a 256 KiB document and a 50,000-file folder; the per-keystroke work delayed; a time limit on drawing a diagram.
@@ -65,7 +64,7 @@ Goal: a machine opens the real app on every change.
 - Done (SID-72): theme values come from Stillwater's `palette.js`. A copy of its export is checked in, and a test holds the three Stillwater themes to it.
 - Done (SID-23): Apple Silicon only builds, and the oldest macOS runner in CI. The release builds `aarch64-apple-darwin`, the minimum macOS is 15, and CI runs on `macos-15`. The release workflow has not run since.
 
-Done when: a release cannot publish unless the packaged smoke tests pass, the first notarized build opens without a warning, and the benchmarks have recorded numbers.
+Done when: the browser suite runs on every pull request, the first notarized build opens without a warning, and the benchmarks have recorded numbers.
 
 ### 0.12: promised
 
