@@ -201,6 +201,21 @@ fn skill_path(home: &Path) -> PathBuf {
     home.join(".agents/skills/sidelit")
 }
 
+/// Where each agent finds the skill: one link per place, all to the same package. Codex and Pi read
+/// `~/.agents/skills` (Codex's binary names it as its user skills folder; Pi's docs/skills.md says
+/// so). Claude Code reads `~/.claude/skills` and not `~/.agents/skills`, so it gets its own link,
+/// only when `~/.claude` already exists. Returns (agents, link, whether to install there).
+fn skill_places(home: &Path) -> Vec<(&'static str, PathBuf, bool)> {
+    vec![
+        ("Codex and Pi", skill_path(home), true),
+        (
+            "Claude Code",
+            home.join(".claude/skills/sidelit"),
+            fs::metadata(home.join(".claude")).is_ok_and(|m| m.is_dir()),
+        ),
+    ]
+}
+
 /// Where the install script puts each version, and where it links them.
 fn versions(home: &Path) -> PathBuf {
     home.join(".local/share/sidelit/host")
@@ -250,15 +265,33 @@ fn flags(args: &[String], allowed: &[&str]) -> Result<Vec<String>> {
 }
 
 fn setup_report(home: &Path, dry: bool, status: &Value) -> Result<(Value, i32)> {
-    let result = install(home, &skill_path(home), "skill", SKILL, dry)?;
-    let code = if result["status"] == "conflict" { 1 } else { 0 };
-    let mut notes = vec![
+    let mut results = vec![];
+    let mut notes = vec![];
+    for (agents, path, present) in skill_places(home) {
+        if !present {
+            notes.push(format!(
+                "{agents}: not set up on this machine, so the skill was not linked at {}.",
+                path.display()
+            ));
+            continue;
+        }
+        // The same name for every place, so every link points to the one package.
+        let mut result = install(home, &path, "skill", SKILL, dry)?;
+        result["agents"] = json!(agents);
+        results.push(result);
+    }
+    let code = if results.iter().any(|r| r["status"] == "conflict") {
+        1
+    } else {
+        0
+    };
+    notes.extend([
         "The Pi extension was not installed: Sidelit's requests to Pi on this machine are not available in this version.".to_string(),
-        "Nothing else was changed. Agents that read ~/.agents/skills find the skill the next time they load their skills.".to_string(),
-    ];
+        "Nothing else was changed. Agents find the skill the next time they load their skills.".to_string(),
+    ]);
     notes.extend(running_note(status));
     Ok((
-        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": notes}),
+        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": results, "notes": notes}),
         code,
     ))
 }
@@ -288,8 +321,8 @@ pub fn setup(args: &[String]) -> i32 {
                 );
                 for item in value["results"].as_array().into_iter().flatten() {
                     println!(
-                        "{}: {} — {}",
-                        item["component"].as_str().unwrap_or(""),
+                        "skill for {}: {} — {}",
+                        item["agents"].as_str().unwrap_or(""),
                         item["status"].as_str().unwrap_or(""),
                         item["path"].as_str().unwrap_or("")
                     );
@@ -363,8 +396,24 @@ fn on_path(path_var: Option<&OsStr>) -> Option<PathBuf> {
         })
 }
 
+/// The skill's state for each agent.
 fn skill_status(home: &Path) -> Value {
-    let path = skill_path(home);
+    Value::Array(
+        skill_places(home)
+            .into_iter()
+            .map(|(agents, path, present)| {
+                let mut state = skill_state(home, path);
+                if !present {
+                    state["status"] = json!("no_agent");
+                }
+                state["agents"] = json!(agents);
+                state
+            })
+            .collect(),
+    )
+}
+
+fn skill_state(home: &Path, path: PathBuf) -> Value {
     let status = if same_files(&path, SKILL) {
         "current"
     } else if fs::symlink_metadata(&path).is_err() {
@@ -454,15 +503,20 @@ fn doctor_text(value: &Value) {
         Some(found) => println!("PATH: sidelit runs {found}."),
         None => println!("PATH: no sidelit command found."),
     }
-    let skill = &value["skill"];
-    let skill_path = skill["path"].as_str().unwrap_or("");
-    match skill["status"].as_str().unwrap_or("") {
-        "current" => println!("Skill: current, {skill_path}"),
-        "missing" => println!("Skill: not installed; run sidelit-host setup."),
-        "other_version" => println!(
-            "Skill: from another Sidelit version, {skill_path}; run sidelit-host setup to update it."
-        ),
-        _ => println!("Skill: a custom installation, {skill_path}; setup leaves it as it is."),
+    for skill in value["skill"].as_array().into_iter().flatten() {
+        let agents = skill["agents"].as_str().unwrap_or("");
+        let path = skill["path"].as_str().unwrap_or("");
+        match skill["status"].as_str().unwrap_or("") {
+            "current" => println!("Skill for {agents}: current, {path}"),
+            "missing" => println!("Skill for {agents}: not installed; run sidelit-host setup."),
+            "no_agent" => println!("Skill for {agents}: not set up on this machine."),
+            "other_version" => println!(
+                "Skill for {agents}: from another Sidelit version, {path}; run sidelit-host setup to update it."
+            ),
+            _ => println!(
+                "Skill for {agents}: a custom installation, {path}; setup leaves it as it is."
+            ),
+        }
     }
 }
 
@@ -568,7 +622,7 @@ mod tests {
             fs::read_to_string(skill_path(home).join("SKILL.md")).unwrap(),
             SKILL[0].1
         );
-        assert_eq!(skill_status(home)["status"], "current");
+        assert_eq!(skill_status(home)[0]["status"], "current");
         let (again, _) = setup_report(home, false, &none).unwrap();
         assert_eq!(again["results"][0]["status"], "current");
         // The skill's link and its package, and nothing else in the home folder.
@@ -596,7 +650,7 @@ mod tests {
             fs::read_to_string(skill_path(custom).join("SKILL.md")).unwrap(),
             "mine"
         );
-        assert_eq!(skill_status(custom)["status"], "custom");
+        assert_eq!(skill_status(custom)[0]["status"], "custom");
         assert!(fs::symlink_metadata(base(custom)).is_err(), "made nothing");
     }
 
@@ -612,13 +666,94 @@ mod tests {
             false,
         )
         .unwrap();
-        assert_eq!(skill_status(home)["status"], "other_version");
+        assert_eq!(skill_status(home)[0]["status"], "other_version");
         let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
         assert_eq!(
             (value["results"][0]["status"].as_str(), code),
             (Some("installed"), 0)
         );
-        assert_eq!(skill_status(home)["status"], "current");
+        assert_eq!(skill_status(home)[0]["status"], "current");
+    }
+
+    fn claude(home: &Path) -> PathBuf {
+        home.join(".claude/skills/sidelit")
+    }
+
+    #[test]
+    fn claude_code_gets_a_link_only_when_it_is_set_up() {
+        let none = json!({"running": false});
+        let without = tempfile::tempdir().unwrap();
+        let without = without.path();
+        let (value, code) = setup_report(without, false, &none).unwrap();
+        assert_eq!(code, 0);
+        assert_eq!(value["results"].as_array().unwrap().len(), 1);
+        assert!(value["notes"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("Claude Code: not set up"));
+        assert!(
+            fs::symlink_metadata(without.join(".claude")).is_err(),
+            "never makes ~/.claude"
+        );
+        assert_eq!(skill_status(without)[1]["status"], "no_agent");
+
+        let with = tempfile::tempdir().unwrap();
+        let with = with.path();
+        fs::create_dir(with.join(".claude")).unwrap();
+        let (dry, _) = setup_report(with, true, &none).unwrap();
+        assert_eq!(dry["results"][1]["status"], "planned");
+        assert_eq!(dry["results"][1]["agents"], "Claude Code");
+        assert!(fs::symlink_metadata(with.join(".claude/skills")).is_err());
+        let (value, code) = setup_report(with, false, &none).unwrap();
+        assert_eq!(code, 0);
+        for result in value["results"].as_array().unwrap() {
+            assert_eq!(result["status"], "installed", "{result}");
+        }
+        assert_eq!(
+            fs::read_link(claude(with)).unwrap(),
+            fs::read_link(skill_path(with)).unwrap(),
+            "both links point to the one package"
+        );
+        assert_eq!(skill_status(with)[1]["status"], "current");
+    }
+
+    #[test]
+    fn a_foreign_claude_code_skill_is_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        fs::create_dir_all(home.join(".claude/skills")).unwrap();
+        let theirs = home.join("elsewhere");
+        fs::create_dir(&theirs).unwrap();
+        fs::write(theirs.join("SKILL.md"), "theirs").unwrap();
+        symlink(&theirs, claude(home)).unwrap();
+        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        assert_eq!(code, 1);
+        assert_eq!(value["results"][0]["status"], "installed");
+        assert_eq!(value["results"][1]["status"], "conflict");
+        assert_eq!(fs::read_link(claude(home)).unwrap(), theirs);
+        assert_eq!(skill_status(home)[1]["status"], "custom");
+    }
+
+    #[test]
+    fn an_update_switches_every_link() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        fs::create_dir(home.join(".claude")).unwrap();
+        let older = &[("SKILL.md", "older")];
+        install(home, &skill_path(home), "skill", older, false).unwrap();
+        install(home, &claude(home), "skill", older, false).unwrap();
+        for place in skill_status(home).as_array().unwrap() {
+            assert_eq!(place["status"], "other_version");
+        }
+        let (value, code) = setup_report(home, false, &json!({"running": false})).unwrap();
+        assert_eq!(code, 0, "{value}");
+        for place in skill_status(home).as_array().unwrap() {
+            assert_eq!(place["status"], "current");
+        }
+        assert_eq!(
+            fs::read_link(claude(home)).unwrap(),
+            fs::read_link(skill_path(home)).unwrap()
+        );
     }
 
     #[test]
@@ -645,7 +780,7 @@ mod tests {
         let (empty, code) = doctor_report(home, None, None, none.clone());
         assert_eq!(code, 1);
         assert_eq!(empty["links"]["sidelit"]["status"], "missing");
-        assert_eq!(empty["skill"]["status"], "missing");
+        assert_eq!(empty["skill"][0]["status"], "missing");
         assert_eq!(empty["path"]["binOnPath"], false);
 
         let one = versions(home).join("0.1.0");

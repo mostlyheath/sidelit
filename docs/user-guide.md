@@ -134,7 +134,7 @@ Install it on the other machine, as your own user. It runs on Linux on x86_64 or
 curl -fsSL https://github.com/heath0xFF/sidelit/releases/latest/download/install-host.sh | sh
 ```
 
-The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit` unless you have your own there. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use.
+The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use.
 
 It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub release, over HTTPS. The host is not signed yet, so this catches a damaged download, not a changed release.
 
@@ -153,7 +153,11 @@ rm -r ~/.local/share/sidelit/host
 rm ~/.local/bin/sidelit-host ~/.local/bin/sidelit
 ```
 
-If setup installed the skill (doctor says `Skill: current`), `rm ~/.agents/skills/sidelit` removes it too; its files are in `~/.local/share/sidelit/integrations`.
+If setup installed the skill (doctor says `current` for it), remove its links too; its files are in `~/.local/share/sidelit/integrations`:
+
+```sh
+rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
+```
 
 ## Set up
 

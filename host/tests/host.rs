@@ -863,7 +863,7 @@ fn setup_installs_the_skill_and_keeps_a_custom_one() {
     let done = host_command(&place, home.path(), &["setup"]);
     assert_eq!(done.status.code(), Some(0), "{}", stderr(&done));
     let text = String::from_utf8(done.stdout).unwrap();
-    assert!(text.contains("skill: installed"), "{text}");
+    assert!(text.contains("skill for Codex and Pi: installed"), "{text}");
     assert!(text.contains("Pi extension was not installed"), "{text}");
     assert_eq!(
         fs::read_to_string(&skill).unwrap(),
@@ -881,7 +881,7 @@ fn setup_installs_the_skill_and_keeps_a_custom_one() {
     assert_eq!(kept.status.code(), Some(1));
     assert!(String::from_utf8(kept.stdout)
         .unwrap()
-        .contains("skill: conflict"));
+        .contains("skill for Codex and Pi: conflict"));
     assert_eq!(fs::read_to_string(mine.join("SKILL.md")).unwrap(), "mine");
 
     let bad = host_command(&place, home.path(), &["setup", "--pi"]);
@@ -896,7 +896,10 @@ fn doctor_says_whether_a_host_runs_and_an_app_is_connected() {
     assert_eq!(alone.status.code(), Some(1));
     let text = String::from_utf8(alone.stdout).unwrap();
     assert!(text.contains("Host: not running"), "{text}");
-    assert!(text.contains("Skill: not installed"), "{text}");
+    assert!(
+        text.contains("Skill for Codex and Pi: not installed"),
+        "{text}"
+    );
 
     let host = start_and(&place);
     let unconnected = host_command(&place, home.path(), &["doctor", "--json"]);
