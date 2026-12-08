@@ -279,6 +279,16 @@ impl Place {
         ))
     }
 
+    /// Reads another file in this folder, named by the last name of `path`, bounded, refusing a
+    /// link or anything not regular.
+    pub fn read_named(&self, path: &Path, limit: u64) -> Result<Vec<u8>> {
+        let name =
+            c_name(path.file_name().ok_or("Missing file name")?).map_err(|e| e.to_string())?;
+        let file = open_at(&self.dir, &name, libc::O_RDONLY | libc::O_NONBLOCK)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        read_file(&file, limit)
+    }
+
     /// Writes and syncs a new temporary file beside the name, renames it over the name (or onto
     /// it only when it is free), and syncs the folder. The temporary file goes if anything fails.
     pub fn replace(

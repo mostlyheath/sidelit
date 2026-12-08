@@ -221,8 +221,20 @@ pub fn contents(root: &Path, query: &str) -> Result<ContentMatches> {
     let mut matches = Vec::new();
     let mut skipped = false;
     let mut total = 0u64;
+    // The walk visits a folder's files together; its folder is opened once for them.
+    let mut held: Option<(PathBuf, files::Place)> = None;
     let incomplete = walk(root, Duration::from_secs(3), |path| {
-        let Ok(bytes) = files::read_canonical(path, MAX_FILE_BYTES) else {
+        let parent = path.parent().unwrap_or(root);
+        if held.as_ref().is_none_or(|(dir, _)| dir != parent) {
+            held = files::Place::of(path)
+                .ok()
+                .map(|p| (parent.to_path_buf(), p));
+        }
+        let read = match &held {
+            Some((_, place)) => place.read_named(path, MAX_FILE_BYTES),
+            None => Err(String::new()),
+        };
+        let Ok(bytes) = read else {
             skipped = true;
             return Visit::Continue;
         };
