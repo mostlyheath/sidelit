@@ -446,6 +446,19 @@ pub struct PreviewAsset {
     mime: Option<&'static str>,
 }
 
+/// A `file:` URL's path on this machine. A URL naming another host is refused before anything touches the file
+/// system: on Windows it would become a UNC path, and resolving that can reach the network.
+fn local_file(target: &url::Url) -> Option<PathBuf> {
+    if target.scheme() != "file"
+        || target
+            .host_str()
+            .is_some_and(|host| !host.is_empty() && host != "localhost")
+    {
+        return None;
+    }
+    target.to_file_path().ok()
+}
+
 fn local_asset(state: &Service, document: &Path, reference: &str) -> Result<(PathBuf, PathBuf)> {
     let doc = state.document(document)?;
     let base = url::Url::from_file_path(&doc).map_err(|_| "Invalid document path")?;
@@ -453,7 +466,7 @@ fn local_asset(state: &Service, document: &Path, reference: &str) -> Result<(Pat
     if target.scheme() != "file" {
         return Err("Only local assets are allowed".into());
     }
-    let target = files::canonical(&target.to_file_path().map_err(|_| "Invalid asset path")?)?;
+    let target = files::canonical(&local_file(&target).ok_or("Invalid asset path")?)?;
     if !target.starts_with(doc.parent().unwrap())
         && !state
             .0
@@ -553,7 +566,7 @@ pub async fn open_link(
             .open_url(target.to_string(), None::<&str>)
             .map_err(|e| e.to_string()),
         "file" => {
-            let path = target.to_file_path().map_err(|_| "Invalid file link")?;
+            let path = local_file(&target).ok_or("Invalid file link")?;
             let mut request = cli::parse(
                 &["--".into(), path.to_string_lossy().into()],
                 Path::new("/"),
@@ -619,8 +632,7 @@ fn link_target(state: &Service, doc: &Path, reference: &str) -> LinkTarget {
     let Some(target) = url::Url::from_file_path(doc)
         .ok()
         .and_then(|base| base.join(reference).ok())
-        .filter(|target| target.scheme() == "file")
-        .and_then(|target| target.to_file_path().ok())
+        .and_then(|target| local_file(&target))
     else {
         return result("missing", None);
     };
@@ -820,6 +832,27 @@ pub fn quit(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_url_naming_another_host_is_refused_before_the_file_system() {
+        let base = url::Url::parse("file:///home/a/doc.md").unwrap();
+        for reference in [
+            "//attacker.invalid/share/a.png",
+            "file://attacker.invalid/share/a.png",
+            "\\\\attacker.invalid\\share\\a.png",
+        ] {
+            let target = base.join(reference).unwrap();
+            assert_eq!(super::local_file(&target), None, "{reference}");
+        }
+        assert_eq!(
+            super::local_file(&base.join("a.png").unwrap()),
+            Some(PathBuf::from("/home/a/a.png"))
+        );
+        assert_eq!(
+            super::local_file(&url::Url::parse("file://localhost/home/a/a.png").unwrap()),
+            Some(PathBuf::from("/home/a/a.png"))
+        );
+    }
+
     use super::*;
     use std::fs;
     #[test]
