@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "toolu_013WSf7WifPaMqxFYqX7UFG2",
+  "agent_id": "a961526e51c4c215f",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-30 recovery default + SID-96",
+  "files": [
+    "browser/recovery.spec.ts",
+    "browser/zz-sid30-shots.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 283,
+    "cache_creation_tokens": 288325,
+    "cache_read_tokens": 27273925,
+    "output_tokens": 101764,
+    "api_call_count": 139
+  },
+  "started_at": "2026-12-08T20:03:01.52943297Z",
+  "completed_at": "2026-12-08T20:23:48.287731957Z"
+}
