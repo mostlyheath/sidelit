@@ -783,4 +783,76 @@ mod tests {
         )
         .is_err());
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 sends to the Pi extension:
+    // `cargo test -- --ignored write_0_12`. A stand-in extension answers and records each line.
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12/wire");
+        fs::create_dir_all(&fixtures).unwrap();
+        let dir = registry_dir();
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let id = format!("fixture{}", std::process::id());
+        let socket = dir.join(format!("{id}.sock"));
+        let _ = fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let record = dir.join(format!("{id}.sock.json"));
+        fs::write(&record, serde_json::json!({"id":id,"socketPath":socket,"projectRoot":"/repo","label":"Pi · repo","process":"pi","pid":std::process::id(),"piSessionId":"session","busy":false}).to_string()).unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+        let lines = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            for stream in listener.incoming().take(4) {
+                let mut stream = stream.unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let value: Value = serde_json::from_str(&line).unwrap();
+                let reply = if value["op"] == "ping" {
+                    serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"busy":false,"pid":1})
+                } else {
+                    serde_json::json!({"id":value["id"],"status":"received","delivery":"queued"})
+                };
+                stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+                lines.push(line);
+            }
+            lines
+        });
+        let note = serde_json::json!({"id":"note-1","source":"sidelit","projectRoot":"/repo","intent":"edit",
+            "document":{"path":"/repo/doc.md","format":"markdown","diskHash":"abc","revision":3,"capturedAt":"2026-12-01T10:00:00.000Z","unsaved":false},
+            "selection":{"type":"text","text":"Keep this","prefix":"We ","suffix":" short.","sourceLine":4,"truncated":false},
+            "instruction":"Make the requested edit.\n\nShorter."});
+        let note: FeedbackMessage = serde_json::from_value(note).unwrap();
+        let mut second = note.clone();
+        second.id = "note-2".into();
+        second.intent = Some("explain".into());
+        let batch = FeedbackBatch {
+            id: "batch-1".into(),
+            source: "sidelit".into(),
+            project_root: Some("/repo".into()),
+            notes: vec![note.clone(), second],
+        };
+        bridge_health(&id).unwrap();
+        delivery(id.clone(), serde_json::to_value(&note).unwrap(), "note-1").unwrap();
+        delivery(id.clone(), serde_json::to_value(&batch).unwrap(), "batch-1").unwrap();
+        delivery(
+            id.clone(),
+            serde_json::json!({"op": "status", "id": "note-1"}),
+            "note-1",
+        )
+        .unwrap();
+        let lines = lines.join().unwrap();
+        for (name, line) in ["app-ping", "app-note", "app-batch", "app-status"]
+            .iter()
+            .zip(lines)
+        {
+            fs::write(fixtures.join(format!("{name}.json")), line).unwrap();
+        }
+        let _ = fs::remove_file(&socket);
+        let _ = fs::remove_file(&record);
+    }
 }

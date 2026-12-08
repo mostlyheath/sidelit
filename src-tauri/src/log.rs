@@ -649,4 +649,26 @@ mod tests {
         assert_eq!(entry["source"], "rust");
         assert!(entry["frames"][0].as_str().unwrap().contains("log.rs:"));
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let mut log = Writer::new(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/compat/0.12")
+                .join("logs"),
+            Some("/Users/someone".into()),
+        );
+        log.append(
+            "frontend",
+            "Rich editor",
+            "TypeError",
+            "x is undefined",
+            &["at render (Rich.tsx:10:5)".into()],
+        )
+        .unwrap();
+        log.append("rust", "panic", "panic", "index out of bounds", &[])
+            .unwrap();
+    }
 }

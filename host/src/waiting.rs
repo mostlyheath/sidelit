@@ -610,4 +610,23 @@ mod tests {
             Err(Problem::Unavailable)
         );
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12/host");
+        let store = Store::new(Some(dir.clone()));
+        let stops = vec![Stop {
+            find: "Results".into(),
+            note: Some("Start here".into()),
+        }];
+        store
+            .keep("/home/someone/notes/a.md", false, vec![], false)
+            .unwrap();
+        store
+            .keep("/home/someone/notes/b.md", true, stops, true)
+            .unwrap();
+        let _ = fs::remove_file(dir.join(LOCK));
+    }
 }

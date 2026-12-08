@@ -120,4 +120,16 @@ mod tests {
         fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
         assert_eq!(read(&path), None);
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        remember(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../tests/fixtures/compat/0.12")
+                .join("frame-color"),
+            "#eaedf6",
+        );
+    }
 }

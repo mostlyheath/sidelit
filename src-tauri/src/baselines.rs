@@ -199,4 +199,19 @@ mod tests {
         }
         assert_eq!(fs::read_dir(base).unwrap().count(), MAX_ENTRIES);
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/compat/0.12")
+            .join("review/baselines");
+        store(
+            &dir,
+            Path::new("/repo/doc.md"),
+            "# Before\n\nReviewed text.\n",
+        )
+        .unwrap();
+    }
 }

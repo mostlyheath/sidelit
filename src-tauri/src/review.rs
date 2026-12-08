@@ -256,4 +256,33 @@ mod tests {
         assert!(save(&path, &restored).is_err());
         save(&path, &Record::default()).unwrap();
     }
+
+    // Run once, before formats gained versions, to keep what 0.12 writes: `cargo test -- --ignored write_0_12`.
+    #[test]
+    #[ignore]
+    fn write_0_12_fixture() {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/compat/0.12");
+        let mut r = record();
+        let mut sent = r.notes[0].clone();
+        sent.id = "two".into();
+        sent.instruction = "Explain this".into();
+        sent.intent = Some("explain".into());
+        r.notes.push(sent.clone());
+        r.attempt = Some(Attempt {
+            target: "pi-1".into(),
+            message: FeedbackBatch {
+                id: "batch-1".into(),
+                source: "sidelit".into(),
+                project_root: Some("/repo".into()),
+                notes: vec![sent],
+            },
+            ack: Some(DeliveryAck {
+                id: "batch-1".into(),
+                status: "received".into(),
+                delivery: "queued".into(),
+            }),
+        });
+        save(&dir.join("review/notes.json"), &r).unwrap();
+    }
 }
