@@ -278,8 +278,6 @@ export function installMock(cfg: MockConfig) {
       remote.watched = remote.watched.filter((w) => w !== id);
       return null;
     },
-    // The fake disk holds text only: an image beside a local document is never found.
-    image_data: ({ reference }: { document: string; reference: string }) => { throw `No such file: ${reference}`; },
     open_web_link: ({ url }: { url: string }) => {
       if (!/^(https?|mailto):/.test(url)) throw "This link scheme is not allowed";
       return null;
