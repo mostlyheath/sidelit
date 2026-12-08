@@ -12,8 +12,8 @@ That is enough to read and edit documents. Each further step is optional:
 
 | To | Do this |
 | --- | --- |
-| Open documents from a terminal | Link the `sidelit` command onto your PATH |
-| Send requests to Pi, and teach agents the command | `sidelit setup --pi --skill` on your Mac |
+| Open documents from a terminal | **Sidelit → Install Command Line Tool…** |
+| Send requests to Pi, and teach agents the command | **Tools → Set Up Agents…** (or `sidelit setup --pi --skill`) |
 | Read documents on another machine | Run the one-line host install there, then **File → Open on Another Machine…** |
 
 **[Install Sidelit, and how it works](docs/install-and-how-it-works.md)** has every step with a way to check it, then what each piece does, what it keeps, and what it never does.

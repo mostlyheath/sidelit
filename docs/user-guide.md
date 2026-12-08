@@ -206,6 +206,6 @@ If the document is deleted there, or the machine's host is replaced, by another 
 ## Set up
 
 1. Download the DMG from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
-2. To use `sidelit` in a terminal, [add it to PATH](install.md#install-the-command-on-path).
-3. To connect Pi, run `sidelit setup --pi --skill`, then `/reload` and `/sidelit-status` in your Pi session. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup).
-4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation.
+2. To use `sidelit` in a terminal, choose **Sidelit → Install Command Line Tool…**. See [Install the command on PATH](install.md#install-the-command-on-path).
+3. To connect Pi, choose **Tools → Set Up Agents…**, then **Install**, then run `/reload` and `/sidelit-status` in your Pi session. For a Pi that keeps its files somewhere else, choose **Choose Another Folder…** first; Sidelit remembers the folder. From a terminal, `sidelit setup --pi --skill` does the same. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup). The first time, the welcome page offers both.
+4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation. After an update, if the Pi extension or skill is from the older Sidelit, the footer says so with **Update…**.

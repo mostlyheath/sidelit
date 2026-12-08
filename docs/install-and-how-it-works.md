@@ -35,40 +35,54 @@ The app is signed and notarized, so it opens without a warning. It checks for up
 
 ### 2. Put the command on your PATH
 
+Choose **Sidelit → Install Command Line Tool…**. The dialog says what is at `~/.local/bin/sidelit` now, then **Install** links it to the app's own command. It never uses sudo and never changes your shell profile. If a link to another Sidelit is there, such as a copy in Downloads, the dialog names it and offers **Replace**. Anything else there is kept: the dialog names it, and you move it aside yourself.
+
+If a new terminal then says `sidelit: command not found`, add the line the dialog shows to your shell profile, with **Copy**:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Or, from a terminal:
+
 ```sh
 mkdir -p "$HOME/.local/bin"
 ln -s /Applications/Sidelit.app/Contents/MacOS/sidelit "$HOME/.local/bin/sidelit"
 ```
 
-If `~/.local/bin` is not on your PATH, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile. If a `sidelit` is already there, look at it before replacing it.
+If a `sidelit` is already there, look at it before replacing it.
 
 **Check:** `sidelit --version` prints the version, and `sidelit -- README.md` opens that file in the app.
 
 ### 3. Set up agents on your Mac
 
+Choose **Tools → Set Up Agents…**. The dialog lists each place setup writes, with its state: not installed, current, from an older Sidelit (Install updates it), or yours (setup keeps it). One button installs or updates everything that is not current or yours, and each row then says what happened. It installs the Pi extension and the agent skill from the app itself, with no checkout: `~/.pi/agent/extensions/sidelit` for Pi, `~/.agents/skills/sidelit` for Codex and Pi, and, when `~/.claude` exists, `~/.claude/skills/sidelit` for Claude Code.
+
+Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`. Sidelit never types into a terminal.
+
+Or, from a terminal, once step 2 is done:
+
 ```sh
 sidelit setup --pi --skill
 ```
 
-This installs the Pi extension and the agent skill from the app itself, with no checkout. It links them into `~/.pi/agent/extensions/sidelit` and `~/.agents/skills/sidelit`, where Pi and Codex look, and, when `~/.claude` exists, into `~/.claude/skills/sidelit` for Claude Code. A skill or extension of your own in any of those places is kept, and setup says so. Add `--dry-run` to see what it would do.
+It does the same, and says what it kept. Add `--dry-run` to see what it would do.
 
-Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`.
-
-**A Pi that keeps its files somewhere else.** Some tools start Pi with their own agent folder instead of `~/.pi/agent`. Pi loads extensions only from that folder, so name it:
+**A Pi that keeps its files somewhere else.** Some tools start Pi with their own agent folder instead of `~/.pi/agent`. Pi loads extensions only from that folder. In **Set Up Agents**, choose **Choose Another Folder…** and pick that folder; in the folder dialog, press Command-Shift-Period to show hidden folders such as `.pi`. From a terminal, name it once:
 
 ```sh
 sidelit setup --pi --skill --agent-dir "/path/to/that/.pi/agent"
 ```
 
-The extension then goes in that folder's `extensions/sidelit`. `--agent-dir` is Pi's own name for the option, and setting `PI_CODING_AGENT_DIR` does the same. The skill still goes in `~/.agents/skills/sidelit`, which Pi reads whatever its agent folder is. Check with `/skill:sidelit` in that Pi. If it is not found there, link it into the agent folder's `skills`:
+Sidelit remembers the folder, in the dialog and on the command line alike, so later runs of setup and `sidelit doctor` use it without being told. **Use the Default** in the dialog, or `--agent-dir default`, forgets it. If the folder is gone, setup uses `~/.pi/agent` and says so. `PI_CODING_AGENT_DIR`, Pi's own setting, comes before a remembered folder, and `--agent-dir` comes before both for one run.
+
+The extension then goes in that folder's `extensions/sidelit`. The skill still goes in `~/.agents/skills/sidelit`, which Pi reads whatever its agent folder is. Check with `/skill:sidelit` in that Pi. If it is not found there, link it into the agent folder's `skills`:
 
 ```sh
 ln -s "$HOME/.agents/skills/sidelit" "/path/to/that/.pi/agent/skills/sidelit"
 ```
 
-Give `sidelit doctor` the same `--agent-dir`, and run the same setup line again after each Sidelit update.
-
-**Check:** `sidelit doctor --project .` in a project folder says what is installed and which Pi sessions it can reach.
+**Check:** `sidelit doctor --project .` in a project folder says what is installed, which Pi agent folder it used, and which Pi sessions it can reach.
 
 ### 4. Install the host on the other machine
 
@@ -250,8 +264,9 @@ On your Mac:
 | What | Where |
 | --- | --- |
 | The app | `/Applications/Sidelit.app` |
-| The command | A link you made, `~/.local/bin/sidelit` |
-| The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you named), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
+| The command | A link to the app, `~/.local/bin/sidelit`, made by **Install Command Line Tool** or by you |
+| The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you chose), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
+| The Pi agent folder you chose | `~/Library/Application Support/Sidelit/integrations/pi-agent-folder`, readable only by you, holding that one path |
 | Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
 | Recovery data, only if you turn it on | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
 | The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
@@ -279,7 +294,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 ## Update and remove
 
-**The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, run `sidelit setup --pi --skill` again (with the same `--agent-dir`, if you used one), then `/reload` in Pi, so the extension and skill match the app.
+**The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, when the Pi extension or skill is from the older Sidelit, the footer says so, once for each version, with **Update…**, which opens **Set Up Agents**. Nothing is installed until you choose its button. Then run `/reload` in Pi, so the extension and skill match the app. From a terminal, `sidelit setup --pi --skill` does the same, in the Pi agent folder it remembers. The command line tool needs nothing after an update: it is a link to the app, which the update replaces in place.
 
 **The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `pkill -x sidelit-host`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
 
@@ -299,7 +314,7 @@ To remove the app, quit it and delete it from Applications, with the `~/.local/b
 
 | What you see | What to do |
 | --- | --- |
-| `sidelit: command not found` on the Mac | Step 2. Check that `~/.local/bin` is on your PATH. |
+| `sidelit: command not found` on the Mac | Step 2. **Sidelit → Install Command Line Tool…** says whether the link is there; add the line it shows to your shell profile. |
 | No Pi session appears in the request panel | Run `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` in the project folder. |
 | The dialog says Rex was not found | Sidelit looks for `rex` on PATH and in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. Install Rex in one of those, then **Try Again**. |
 | The dialog lists no machines | Add the machine to Rex on your Mac. `rex hosts` must show it. |
