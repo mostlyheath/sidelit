@@ -739,11 +739,18 @@ fn command_refuses_what_it_cannot_open_without_naming_it() {
     let root = &place.root;
     fs::create_dir(root.join("docs")).unwrap();
     fs::write(root.join("page.html"), "<p>").unwrap();
+    // The app's command opens code read only; this machine's command still serves Markdown only.
+    fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
     symlink(place.outside.join("secret.md"), root.join("escape.md")).unwrap();
     let _host = start_and(&place);
     for (args, needle) in [
         (vec!["docs"], "folder"),
         (vec!["page.html"], ".md and .markdown"),
+        (vec!["main.rs"], ".md and .markdown"),
+        (
+            vec!["--find", "fn main", "--", "main.rs"],
+            ".md and .markdown",
+        ),
         (vec!["--", "missing-report.md"], "does not exist"),
         (vec!["escape.md"], "outside the folder"),
         (vec![], "give the Markdown file"),
