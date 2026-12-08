@@ -1,6 +1,9 @@
 // File → Export as HTML… and File → Print…: the page as Read draws it, made into one file that runs nothing and asks
 // the network for nothing, and printed without the window around it.
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Browser, Page } from "@playwright/test";
 import { BASE, ROOT, editor, expect, modeButton, test, typeAtEnd, type Mock } from "./fixtures";
 import type { MockConfig } from "./mock";
@@ -54,14 +57,18 @@ async function inert(browser: Browser, html: string): Promise<string[]> {
 
 /** Opens the file as a person would, from disk with no network: every request it makes is counted and refused. */
 async function opened(browser: Browser, html: string) {
+  const file = join(mkdtempSync(join(tmpdir(), "sidelit-export-")), "page.html");
+  writeFileSync(file, html);
+  const url = pathToFileURL(file).href;
   const context = await browser.newContext({ offline: true, javaScriptEnabled: true });
   const requests: string[] = [], errors: string[] = [];
-  await context.route("**/*", (route) => { requests.push(route.request().url()); return route.abort(); });
+  await context.route((target) => target.protocol !== "file:", (route) => { requests.push(route.request().url()); return route.abort(); });
   const page = await context.newPage();
+  // Any console error fails, a refusal by the file's own policy among them: nothing in it should try to load.
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("request", (request) => { if (!request.url().startsWith("data:")) requests.push(request.url()); });
-  await page.setContent(html, { waitUntil: "load" });
+  page.on("request", (request) => { if (!request.url().startsWith("data:") && request.url() !== url) requests.push(request.url()); });
+  await page.goto(url, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   return { page, requests, errors, close: () => context.close() };
 }
@@ -180,9 +187,28 @@ test.describe("hostile documents", () => {
       await image.hover({ force: true });
     }
     expect(file.requests).toEqual([]);
-    expect(file.errors.filter((error) => !/Content Security Policy/.test(error))).toEqual([]);
-    expect(file.page.url()).toBe("about:blank");
+    expect(file.errors).toEqual([]);
+    expect(file.page.url()).toMatch(/^file:.*page\.html$/);
     await file.close();
+  });
+});
+
+test.describe("a page whose images pass the limit", () => {
+  const DOC = `${ROOT}/large.md`;
+  // A short page naming one 2 MiB image nine times: the file would be over 18 MiB.
+  const LARGE = "data:image/png;base64," + "A".repeat(2 * 1024 * 1024);
+  const TEXT = "# Large\n\n" + Array.from({ length: 9 }, (_, i) => `![copy ${i}](big.png)`).join("\n\n") + "\n";
+  test.use({ config: { ...BASE, files: { ...BASE.files, [DOC]: TEXT, [`${ROOT}/big.png`]: "" }, images: { [`${ROOT}/big.png`]: LARGE }, open: [DOC] } });
+
+  test("is refused in one sentence before anything is built or the Save dialog opens", async ({ page, mock }) => {
+    await expect(editor(page).getByRole("heading", { name: "Large" })).toBeVisible();
+    await menu(mock, "export-html");
+    await expect(page.getByText("This page is too large to export: with its images inside, the file would pass 16 MiB.")).toBeVisible({ timeout: 30_000 });
+    expect(await mock.calls("export_html")).toEqual([]);
+    await expect(page.locator(".export-copy")).toHaveCount(0);
+    // Print has no file to bound, so it prints the page.
+    await menu(mock, "print");
+    await mock.waitForCall("print_page", 1);
   });
 });
 

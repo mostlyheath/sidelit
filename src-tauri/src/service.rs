@@ -464,6 +464,10 @@ pub async fn export_html(
 const TOO_LARGE_TO_EXPORT: &str =
     "This page is too large to export: with its images inside, the file would pass 16 MiB.";
 
+/// How every exported page begins (`exportFile` in src/export-page.ts, held to this by tests/export-page.test.ts): its
+/// policy comes before anything else in the file, so even a page the window got wrong could run and load nothing.
+pub const EXPORT_PREFIX: &str = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'\">\n";
+
 fn is_html(path: &Path) -> bool {
     path.extension()
         .and_then(|s| s.to_str())
@@ -486,10 +490,20 @@ fn write_export(state: &Service, selected: &Path, html: &str) -> Result<()> {
     if html.len() as u64 > files::MAX_BYTES {
         return Err(TOO_LARGE_TO_EXPORT.into());
     }
+    if !html.starts_with(EXPORT_PREFIX) {
+        return Err("This page could not be exported safely, so nothing was written.".into());
+    }
     if std::fs::symlink_metadata(selected).is_ok_and(|m| !m.is_file()) {
         return Err("Choose a file that is not a link or a folder; nothing was written.".into());
     }
-    let target = files::identity(selected)?;
+    // Only the folder is resolved. The name is never followed: a link put there after the check above is replaced by
+    // the rename, not written through, and files.rs opens the folder refusing a link at every step.
+    let name = selected.file_name().ok_or("Missing file name")?;
+    let folder = selected.parent().ok_or("Missing parent directory")?;
+    if !selected.is_absolute() {
+        return Err("Not an absolute path".into());
+    }
+    let target = files::canonical(folder)?.join(name);
     if !is_html(&target) {
         return Err("Use a .html or .htm extension; nothing was written.".into());
     }
@@ -501,8 +515,9 @@ fn write_export(state: &Service, selected: &Path, html: &str) -> Result<()> {
             );
         }
     }
-    // The Save dialog asked before replacing a file already there.
-    files::atomic_write(&target, html, !target.exists())
+    // The Save dialog asked before replacing a file already there; a name that was free takes only a free name.
+    let exists = std::fs::symlink_metadata(&target).is_ok();
+    files::atomic_write(&target, html, !exists)
 }
 
 /// Opens the system's print dialog for the window. Print put the page in the one part of the window that prints
@@ -1012,33 +1027,61 @@ mod tests {
         ] {
             assert_eq!(exported_name(bad), None, "{bad:?}");
         }
+        let page_of = |text: &str| format!("{EXPORT_PREFIX}{text}");
+        let (one, two, x) = (
+            page_of("<p>one</p>"),
+            page_of("<p>two</p>"),
+            page_of("<p>x</p>"),
+        );
         let dir = tempfile::tempdir().unwrap();
         let root = files::canonical(dir.path()).unwrap();
         let service = Service::default();
         let page = root.join("page.html");
-        write_export(&service, &page, "<p>one</p>").unwrap();
-        assert_eq!(fs::read_to_string(&page).unwrap(), "<p>one</p>");
+        write_export(&service, &page, &one).unwrap();
+        assert_eq!(fs::read_to_string(&page).unwrap(), one);
         // Writing a page grants nothing.
         assert!(service.allowed(&page).is_err());
         // The dialog asked before replacing it.
-        write_export(&service, &page, "<p>two</p>").unwrap();
-        assert_eq!(fs::read_to_string(&page).unwrap(), "<p>two</p>");
-        assert!(write_export(&service, &root.join("page.md"), "<p>x</p>").is_err());
+        write_export(&service, &page, &two).unwrap();
+        assert_eq!(fs::read_to_string(&page).unwrap(), two);
+        assert!(write_export(&service, &root.join("page.md"), &x).is_err());
         assert!(!root.join("page.md").exists());
-        assert!(write_export(&service, &root.join("absent/page.html"), "<p>x</p>").is_err());
+        assert!(write_export(&service, &root.join("absent/page.html"), &x).is_err());
         // A document open in Sidelit is never replaced, even when it is HTML.
         let open = root.join("open.html");
         create_selected(&service, &open, "<h1>Open</h1>").unwrap();
-        assert!(write_export(&service, &open, "<p>x</p>").is_err());
+        assert!(write_export(&service, &open, &x).is_err());
         assert_eq!(fs::read_to_string(&open).unwrap(), "<h1>Open</h1>");
         // Nor what a link points to, nor a folder.
         let elsewhere = root.join("elsewhere.html");
         fs::write(&elsewhere, "kept").unwrap();
         std::os::unix::fs::symlink(&elsewhere, root.join("link.html")).unwrap();
-        assert!(write_export(&service, &root.join("link.html"), "<p>x</p>").is_err());
+        assert!(write_export(&service, &root.join("link.html"), &x).is_err());
         assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "kept");
         fs::create_dir(root.join("folder.html")).unwrap();
-        assert!(write_export(&service, &root.join("folder.html"), "<p>x</p>").is_err());
+        assert!(write_export(&service, &root.join("folder.html"), &x).is_err());
+        // Only a page that begins with the export's policy is written.
+        assert!(write_export(&service, &root.join("bare.html"), "<p>x</p>").is_err());
+        assert!(write_export(
+            &service,
+            &root.join("bare.html"),
+            &format!("<script>x</script>{x}")
+        )
+        .is_err());
+        assert!(!root.join("bare.html").exists());
+        // A link put at the chosen name is replaced, never written through.
+        let target = root.join("target.html");
+        fs::write(&target, "kept").unwrap();
+        let swapped = root.join("swapped.html");
+        std::os::unix::fs::symlink(&target, &swapped).unwrap();
+        let folder_target = files::canonical(&root).unwrap().join("swapped.html");
+        files::atomic_write(&folder_target, &x, false).unwrap_err();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "kept");
+        // A name that was free when checked takes only a free name.
+        let late = root.join("late.html");
+        files::atomic_write(&late, &x, true).unwrap();
+        assert!(files::atomic_write(&late, &two, true).is_err());
+        assert_eq!(fs::read_to_string(&late).unwrap(), x);
         let large = "x".repeat(files::MAX_BYTES as usize + 1);
         assert!(write_export(&service, &root.join("large.html"), &large).is_err());
         assert!(!root.join("large.html").exists());

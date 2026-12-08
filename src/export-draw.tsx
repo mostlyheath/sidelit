@@ -75,8 +75,17 @@ export interface DrawnPage {
   heading: string;
 }
 
-/** Draws `text` as Read draws the document at `path`, off screen, and returns the checked page. */
-export async function drawPage(path: string, text: string): Promise<DrawnPage> {
+/** The length of the image a read brought, if it brought one: a data: URL, alone or with its size. */
+function imageLength(value: unknown): number {
+  const url = typeof value === "string" ? value : (value as { url?: unknown } | null)?.url;
+  return typeof url === "string" && url.startsWith("data:") ? url.length : 0;
+}
+
+/**
+ * Draws `text` as Read draws the document at `path`, off screen, and returns the checked page. With `bounded`, it
+ * stops as soon as the images read so far would pass the export's limit, before building anything from them.
+ */
+export async function drawPage(path: string, text: string, bounded = false): Promise<DrawnPage> {
   const host = document.createElement("div");
   host.className = "export-copy";
   host.setAttribute("aria-hidden", "true");
@@ -84,20 +93,31 @@ export async function drawPage(path: string, text: string): Promise<DrawnPage> {
   document.body.append(host);
   const root = createRoot(host);
   const reads: Promise<unknown>[] = [];
-  const deadline = Date.now() + DRAW_TIME;
+  // One stop for every wait: the deadline, a failed drawing, or images past the limit. A read that never answers
+  // cannot hold the export past the deadline.
+  let stop!: (reason: Problem) => void;
+  const stopped = new Promise<never>((_, failed) => { stop = failed; });
+  stopped.catch(() => {});
+  const timer = setTimeout(() => stop(new Problem("The page took too long to draw, so nothing was exported.")), DRAW_TIME);
+  let imageBytes = 0;
+  const reading = (read: Promise<unknown>) => {
+    reads.push(read);
+    if (bounded) void read.then((value) => {
+      imageBytes += imageLength(value);
+      if (imageBytes > EXPORT_LIMIT) stop(new Problem(TOO_LARGE_TO_EXPORT));
+    }, () => {});
+  };
   try {
-    const view = await new Promise<EditorView>((done, failed) => {
-      const timer = setTimeout(() => failed(new Problem("The page took too long to draw, so nothing was exported.")), DRAW_TIME);
-      const copy: DrawnCopy = { drawn: (view) => { clearTimeout(timer); done(view); }, reading: (read) => { reads.push(read); } };
-      root.render(<Rich path={path} text={text} onChange={() => {}} onError={(error) => { clearTimeout(timer); failed(error); }} history={createRef<EditorHistory>()} copy={copy} />);
-    });
+    const view = await Promise.race([stopped, new Promise<EditorView>((done, failed) => {
+      const copy: DrawnCopy = { drawn: done, reading };
+      root.render(<Rich path={path} text={text} onChange={() => {}} onError={failed} history={createRef<EditorHistory>()} copy={copy} />);
+    })]);
     // Images and math arrive after the page: wait for each read, and for any read that one leads to.
     for (;;) {
-      await frame(); await frame();
+      await Promise.race([stopped, frame().then(frame)]);
       const waiting = reads.splice(0);
       if (!waiting.length) break;
-      if (Date.now() > deadline) throw new Problem("The page's images took too long to read, so nothing was exported.");
-      await Promise.allSettled(waiting);
+      await Promise.race([stopped, Promise.allSettled(waiting)]);
     }
     const page = host.querySelector(".ProseMirror");
     if (!page) throw new Problem("The page could not be drawn, so nothing was exported.");
@@ -112,6 +132,7 @@ export async function drawPage(path: string, text: string): Promise<DrawnPage> {
     const math = page.querySelector(".katex") ? mathFamilies(page) : false;
     return { fragment, style: exportStyle(math), heading: fragment.querySelector("h1")?.textContent?.trim() ?? "" };
   } finally {
+    clearTimeout(timer);
     root.unmount();
     host.remove();
   }
@@ -119,7 +140,7 @@ export async function drawPage(path: string, text: string): Promise<DrawnPage> {
 
 /** The file Export as HTML writes for `text`, the draft of the document at `path`. */
 export async function exportHtml(path: string, text: string, title: string): Promise<string> {
-  const page = await drawPage(path, text);
+  const page = await drawPage(path, text, true);
   const html = exportFile(serialize(page.fragment), page.heading || title, page.style, themeRoles(EXPORT_THEME).paper);
   if (byteLength(html) > EXPORT_LIMIT) throw new Problem(TOO_LARGE_TO_EXPORT);
   return html;
