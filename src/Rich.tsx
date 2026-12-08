@@ -1,8 +1,10 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Crepe } from "@milkdown/crepe";
-import { editorViewCtx, parserCtx, serializerCtx } from "@milkdown/kit/core";
-import { $prose, replaceAll } from "@milkdown/kit/utils";
-import { Plugin, TextSelection } from "@milkdown/kit/prose/state";
+import { editorStateOptionsCtx, editorViewCtx, parserCtx, prosePluginsCtx, schemaCtx, serializerCtx } from "@milkdown/kit/core";
+import type { Ctx } from "@milkdown/kit/ctx";
+import { $prose } from "@milkdown/kit/utils";
+import { EditorState, Plugin, TextSelection } from "@milkdown/kit/prose/state";
+import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { undo, redo } from "@milkdown/kit/prose/history";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
@@ -85,6 +87,27 @@ function columnsOf(node: { textContent: string }) {
   if (count === undefined) columns.set(node, count = codeColumns(node.textContent));
   return count;
 }
+/**
+ * Milkdown's `replaceAll(markdown, true)`: a new document in a new editor state, so Undo cannot reach the replaced text.
+ * A block equal to one already in the editor keeps that one's node. ProseMirror's view keeps the node it drew a block
+ * from when the new one is equal, and unless the document holds that same node it compares the block in full on every
+ * later key press: after a reload, the whole document on each key.
+ */
+export const replaceText = (markdown: string) => (ctx: Ctx) => {
+  const view = ctx.get(editorViewCtx);
+  const parsed = ctx.get(parserCtx)(markdown);
+  if (!parsed) return;
+  const kept = new Map<string, ProseNode[]>();
+  view.state.doc.forEach((node) => {
+    const key = node.type.name + "\n" + node.textContent;
+    const same = kept.get(key);
+    if (same) same.push(node); else kept.set(key, [node]);
+  });
+  const blocks: ProseNode[] = [];
+  parsed.forEach((node) => { blocks.push(kept.get(node.type.name + "\n" + node.textContent)?.find((old) => old.eq(node)) ?? node); });
+  const doc = parsed.copy(Fragment.from(blocks));
+  view.updateState(EditorState.create(ctx.get(editorStateOptionsCtx)({ schema: ctx.get(schemaCtx), doc, plugins: ctx.get(prosePluginsCtx) })));
+};
 export function disposeRich(path: string) {
   positions.delete(path);
 }
@@ -395,7 +418,7 @@ export default function Rich({
         if (current.current !== applied.current) {
           changing.current = true;
           crepe.editor.action(
-            replaceAll(frontmatter(current.current).body.replaceAll("\r\n", "\n"), true),
+            replaceText(frontmatter(current.current).body.replaceAll("\r\n", "\n")),
           );
           changing.current = false;
           applied.current = current.current;
@@ -489,7 +512,7 @@ export default function Rich({
       const scroll = root.current!.scrollTop;
       changing.current = true;
       // Disk replacements start new history; Undo must not restore an obsolete version.
-      instance.current.editor.action(replaceAll(frontmatter(text).body.replaceAll("\r\n", "\n"), true));
+      instance.current.editor.action(replaceText(frontmatter(text).body.replaceAll("\r\n", "\n")));
       changing.current = false;
       applied.current = text;
       root.current!.scrollTop = scroll;
