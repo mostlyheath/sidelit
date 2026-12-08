@@ -15,7 +15,7 @@ A review by Codex found six things. Fixed with tests: a draft discarded at Quit 
 Checked, at a load of 10 to 13 on 4 cores: `pnpm check`; `pnpm test` with Node's web storage off (892; 3 timed out while the views ran and passed alone); `cargo fmt --check` and `cargo test` for `src-tauri` (130, 1 ignored, and 4); for `host` (the skill text changed), fmt, clippy with `-D warnings`, and tests (36 and 26); `pnpm test:browser` (249 passed, 2 failed: `document in Source` in two views, Monaco timeouts that passed run alone); `pnpm test:views` (130).
 
 Not checked: any of it on a Mac. The startup restore dialog under a real click in WKWebView: it sits in the window while the window is `inert`. In Chromium a modal dialog there takes a real mouse click (`browser/recovery.spec.ts` forces one past Playwright's own inert check), and the Quit question has always been shown the same way, but nobody has clicked this one on a Mac. A real update download and the restart that follows.
-## Export as HTML and Print (after 0.12.2)
+## Export as HTML and Print (after 0.12.3)
 
 Built on 2026-12-08 on arthur, headless Linux, shared with other agents' test runs (SID-54). None of it has run on a Mac: not the native Save dialog, not WKWebView's print panel, and not the exported file in Safari.
 
