@@ -279,7 +279,11 @@ export default function Rich({
       const remote = isRemote(path);
       // Until it loads, and if it cannot, the words say where the image is, as for a Markdown image there.
       const there = `Image on ${machineOf(path)}${alt ? `: ${alt}` : ""}`;
-      if (remote) { image.removeAttribute("src"); image.alt = there; }
+      if (remote) {
+        image.removeAttribute("src"); image.alt = there;
+        // Bytes Rust passed that the page still cannot draw show the words too, not a broken image.
+        image.addEventListener("error", () => { image.removeAttribute("src"); image.alt = there; });
+      }
       let read = 0;
       const reload = () => {
         if (read && !image.isConnected) { images.current.delete(reload); return; }
@@ -489,10 +493,15 @@ export default function Rich({
                         image.alt = node.attrs.alt ?? "";
                         image.title = node.attrs.title ?? "";
                         if (size) { const drawn = svgSize(size); image.width = drawn.width; image.height = drawn.height; }
+                        // Shown only once it has drawn, so bytes the page cannot draw never replace what is shown.
+                        image.addEventListener("load", () => {
+                          if (disposed || token !== read) return;
+                          box.className = "";
+                          box.replaceChildren(image);
+                          drawn = true;
+                        }, { once: true });
+                        image.addEventListener("error", () => { if (!disposed && token === read && !drawn) note(); }, { once: true });
                         image.src = url;
-                        box.className = "";
-                        box.replaceChildren(image);
-                        drawn = true;
                       // A drawn image stays when a later read fails, as the page keeps what Sidelit last read.
                       }).catch(() => { if (!disposed && token === read && !drawn) note(); });
                     };

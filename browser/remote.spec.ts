@@ -270,12 +270,16 @@ test.describe("images in a document there", () => {
 
 ![a web chart](https://example.com/chart.png)
 
+![a broken chart](broken.png)
+
 <p><img src="charts/run.png" alt="the run in HTML"> and <img src="../secret/key.png" alt="a secret in HTML"></p>
 `;
   const images = {
     "remote://arthur/home/me/charts/run.png": PNG,
     "remote://arthur/home/me/diagram.svg": { url: SVG, size: [40, 30] as [number, number] },
     "remote://arthur/home/secret/key.png": PNG,
+    // Passed by Rust, but the page cannot draw it.
+    "remote://arthur/home/me/broken.png": "data:image/png;base64,iVBORw0KGgoAAAA",
   };
   const at = (page: Page, alt: string) => editor(page).getByRole("img", { name: alt, exact: true });
   const handedOver = async (page: Page, mock: Mock) => {
@@ -293,6 +297,8 @@ test.describe("images in a document there", () => {
       await expect(page.locator(".sidelit-html img[alt='the run in HTML']")).toHaveAttribute("src", PNG);
       await expect(editor(page).getByText("Image on arthur: a secret", { exact: true })).toBeVisible();
       await expect(editor(page).getByText("Image on arthur: a web chart")).toBeVisible();
+      await expect(editor(page).getByText("Image on arthur: a broken chart")).toBeVisible();
+      await expect(at(page, "a broken chart")).toHaveCount(0);
       await expect(page.locator(".sidelit-html img[alt='Image on arthur: a secret in HTML']")).toHaveCount(1);
       expect(await page.locator(".sidelit-html img[alt='Image on arthur: a secret in HTML']").getAttribute("src")).toBeNull();
       expect(await mock.calls("image_data")).toEqual([]);

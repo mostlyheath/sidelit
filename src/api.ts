@@ -173,7 +173,17 @@ const HERE = "That is a document on another machine. Sidelit only reads it.";
 function onThisMac<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
   return paths.some(isRemote) ? Promise.reject(new Problem(HERE)) : run();
 }
-const sessionPaths = (session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path)];
+// At most four images are asked of other machines at once; the rest of a page of many images waits its turn. Each
+// read runs a blocking Rust job and a Rex listing, and can carry 16 MiB.
+const IMAGES_AT_ONCE = 4;
+let imagesAsked = 0;
+const imageTurns: (() => void)[] = [];
+async function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (imagesAsked < IMAGES_AT_ONCE) imagesAsked++;
+  else await new Promise<void>((go) => imageTurns.push(go));
+  try { return await run(); } finally { const next = imageTurns.shift(); if (next) next(); else imagesAsked--; }
+}
+const sessionPaths =(session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path)];
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
 
 export const api = {
@@ -243,7 +253,7 @@ export const api = {
   remoteRead: (id: string, ifHash?: string) => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null }),
   /** An image beside an open document on another machine, as `image` answers for one here. */
   remoteImage: (document: string, reference: string) =>
-    isRemote(document) ? invoke<LocalImage>("remote_image", { document, reference }) : Promise.reject(new Problem("Not a document on another machine.")),
+    isRemote(document) ? inTurn(() => invoke<LocalImage>("remote_image", { document, reference })) :Promise.reject(new Problem("Not a document on another machine.")),
   remoteList: (id: string) => invoke<RemoteListing>("remote_list", { id }),
   remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
   remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),

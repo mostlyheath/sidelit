@@ -210,8 +210,8 @@ export default function App() {
   const [selection, setSelection] = useState<SelectionContext | null>(null);
   const selectionSnapshot = useRef<FeedbackMessage | null>(null);
   const [previewRefresh, setPreviewRefresh] = useState(0);
-  // A remote document's images are read again when it is, not on every change on this Mac.
-  const [remoteRefresh, setRemoteRefresh] = useState(0);
+  // A remote document's images are read again when it is, not on every change on this Mac or to another document.
+  const [remoteRefresh, setRemoteRefresh] = useState<Record<string, number>>({});
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetError, setTargetError] = useState<unknown>('');
@@ -443,7 +443,7 @@ export default function App() {
   // as unavailable; while the machine is away, its state says so instead.
   // Its images are read again too; nothing watches them there.
   const catchUp = useCallback((path: string) => documents.refresh(path).then(
-    () => { setRemoteRefresh((n) => n + 1); return true; },
+    () => { setRemoteRefresh((all) => ({ ...all, [path]: (all[path] ?? 0) + 1 })); return true; },
     (e) => { if (!offline(e)) machines.lose(path); return false; },
   ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
@@ -1434,7 +1434,7 @@ export default function App() {
                   key={doc.path}
                   path={doc.path}
                   text={doc.text}
-                  refresh={(isRemote(doc.path) ? remoteRefresh : refresh) + previewRefresh}
+                  refresh={(isRemote(doc.path) ? remoteRefresh[doc.path] ?? 0 : refresh) + previewRefresh}
                   onChange={(text) => typeInto(doc.path, text)}
                   onError={report}
                   history={history}
