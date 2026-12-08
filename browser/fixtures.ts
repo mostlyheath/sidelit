@@ -1,6 +1,6 @@
 // The app on the mocked backend, and what a spec needs to drive it and ask what it did.
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
-import type { AgentTarget, OpenRequest } from "../src/api";
+import type { AgentTarget, OpenRequest, RemoteStatus } from "../src/api";
 import { PREVIEW_ORIGIN, installMock, type Call, type MockConfig } from "./mock";
 
 export const ROOT = "/work/notes";
@@ -67,6 +67,29 @@ export class Mock {
   }
   queue(requests: OpenRequest[]) {
     return this.page.evaluate((requests) => window.__mock.queue(requests), requests);
+  }
+  /** An agent on another machine asks for documents to open: Rust grants each and queues the request, as remote/mod.rs does. */
+  fromHost(machine: string, requests: Omit<OpenRequest, "machine">[]) {
+    return this.page.evaluate(({ machine, requests }) => {
+      const mock = window.__mock;
+      if (mock.remote.states[machine]?.state !== "connected") mock.setRemote({ machine, state: "connected", version: "0.11.1" });
+      for (const request of requests) mock.remote.grants.push(request.path);
+      mock.queue(requests.map((request) => ({ ...request, machine })));
+    }, { machine, requests });
+  }
+  /** Rust reports a machine's state; coming back, it reports each watched document that changed meanwhile. */
+  setRemote(status: RemoteStatus) {
+    return this.page.evaluate((status) => window.__mock.setRemote(status), status);
+  }
+  changeRemote(id: string, text: string) {
+    return this.page.evaluate(({ id, text }) => window.__mock.changeRemote(id, text), { id, text });
+  }
+  replaceRemote(machine: string) {
+    return this.page.evaluate((machine) => window.__mock.replaceRemote(machine), machine);
+  }
+  /** Calls to a command that is not a remote one with a remote identity anywhere in their arguments. None may exist. */
+  async localCallsWithRemote(): Promise<Call[]> {
+    return (await this.calls()).filter((call) => !call.cmd.startsWith("remote_") && call.cmd !== "plugin:event|listen" && JSON.stringify(call.args).includes("remote://"));
   }
   hold(cmd: string) {
     return this.page.evaluate((cmd) => window.__mock.hold(cmd), cmd);

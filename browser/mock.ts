@@ -97,7 +97,6 @@ export const NOT_MOCKED: Record<string, string> = {
   quit: "Exits the app.",
   open_link: "Hands a link to the system browser.",
   focus_agent: "Focuses a Rex pane outside the app.",
-  image_data: "No fixture document has an image.",
 };
 
 /** Where published previews are served. The fixture routes it to `MockState.previews`; the frame's sandbox makes its origin opaque. */
@@ -268,6 +267,8 @@ export function installMock(cfg: MockConfig) {
       remote.watched = remote.watched.filter((w) => w !== id);
       return null;
     },
+    // The fake disk holds text only: an image beside a local document is never found.
+    image_data: ({ reference }: { document: string; reference: string }) => { throw `No such file: ${reference}`; },
     open_web_link: ({ url }: { url: string }) => {
       if (!/^(https?|mailto):/.test(url)) throw "This link scheme is not allowed";
       return null;

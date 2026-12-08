@@ -1,0 +1,355 @@
+// Documents on another machine, on the mocked machine in mock.ts: opened by an agent's request and from the dialog,
+// read only, refreshed when they change there, and still readable when the link drops.
+import type { Page } from "@playwright/test";
+import { BASE, PLAN, dragSelect, editor, expect, modeButton, tabButton, tabs, test, toolbar, type Mock } from "./fixtures";
+import type { MockConfig } from "./mock";
+
+const NOTES = "remote://arthur/home/me/notes.md";
+const PLAN_THERE = "remote://arthur/home/me/reports/plan.md";
+const NOTES_TEXT = `# Notes on arthur
+
+First finding, written overnight.
+
+![chart of the run](chart.png)
+
+See [the plan](reports/plan.md#next-steps), [the pull request](https://example.com/pr/1), and [a picture](chart.png).
+
+Last finding.
+`;
+const PLAN_TEXT = "# Plan\n\n## Next steps\n\nRun it again.\n";
+const REMOTE: MockConfig["remote"] = { machines: ["arthur", "zaphod"], files: { [NOTES]: NOTES_TEXT, [PLAN_THERE]: PLAN_TEXT } };
+const CONFIG: MockConfig = { ...BASE, remote: REMOTE };
+
+const footer = (page: Page) => page.getByRole("region", { name: "Status" });
+const dialog = (page: Page) => page.getByRole("dialog");
+const menu = (mock: Mock, action: string) => mock.emit("menu-action", action);
+const READ_ONLY = "On arthur: read only";
+/** The tab of a document on arthur; a local document may have the same name. */
+const thereTab = (page: Page, name: string) => tabs(page).getByRole("button", { name: `${name} on arthur` });
+
+/** An agent on arthur runs `sidelit --find … --note … -- notes.md`. */
+async function handedOver(page: Page, mock: Mock, stops: { find: string; note?: string }[] = []) {
+  await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops, append: false }]);
+  await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
+  await expect(editor(page)).toContainText("First finding, written overnight.");
+}
+
+test.use({ config: CONFIG });
+
+// Whatever a test does, no local command is ever asked about a remote identity.
+test.afterEach(async ({ mock }) => {
+  expect(await mock.localCallsWithRemote()).toEqual([]);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("someone who never connects to a machine sees nothing of it", async ({ page, mock }) => {
+  await expect(editor(page)).toContainText("The first paragraph");
+  expect((await mock.calls()).filter((call) => call.cmd.startsWith("remote_"))).toEqual([]);
+  await expect(page.getByText(/arthur/)).toHaveCount(0);
+  await expect(footer(page)).toHaveCount(0);
+});
+
+test("an agent's request opens the document read only, with its walkthrough, and says where it lives", async ({ page, mock }) => {
+  await handedOver(page, mock, [{ find: "First finding", note: "Start here." }, { find: "Last finding", note: "Then this." }]);
+  await expect(page.getByText("Stop 1 of 2")).toBeVisible();
+  await expect(page.getByText("Start here.")).toBeVisible();
+  await expect(tabButton(page, "notes.md")).toContainText("on arthur");
+  await expect(tabButton(page, "notes.md")).toHaveAttribute("title", "/home/me/notes.md on arthur");
+  await expect(footer(page)).toContainText("On arthur · read only");
+  // It opens in Read; Edit is off with its reason, and the page cannot be typed into.
+  await expect(modeButton(page, "Read")).toHaveAttribute("aria-pressed", "true");
+  await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");
+  await expect(modeButton(page, "Edit")).toHaveAccessibleDescription(READ_ONLY);
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+  await page.keyboard.press("Control+2");
+  await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+  // The image is on that machine: a quiet line says so, and nothing reads it.
+  await expect(editor(page).getByText("Image on arthur: chart of the run")).toBeVisible();
+  expect(await mock.calls("image_data")).toEqual([]);
+  await page.keyboard.press("F9");
+  await expect(page.getByText("Stop 2 of 2")).toBeVisible();
+  await expect(page.getByText("Then this.")).toBeVisible();
+  // Rust granted it because the agent asked; the window opened and watched it without asking the person.
+  expect(await mock.calls("remote_choose")).toEqual([]);
+  expect((await mock.calls("remote_watch")).map((call) => call.args.id)).toContain(NOTES);
+  // Its text is in memory only: not in a checkpoint, a saved baseline, or recovery.
+  expect(await mock.calls("load_baseline")).not.toContainEqual(expect.objectContaining({ args: { path: NOTES } }));
+});
+
+test("Source shows it read only", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await modeButton(page, "Source").click();
+  const source = page.locator(".monaco-editor");
+  await expect(source.locator(".view-line").first()).toContainText("# Notes on arthur", { timeout: 30_000 });
+  await source.locator(".view-line").nth(2).click();
+  await page.keyboard.type("typed here");
+  await page.keyboard.press("Enter");
+  await expect(source).not.toContainText("typed here");
+  await expect(tabs(page).getByRole("img")).toHaveCount(0);
+  await expect(toolbar(page).getByRole("button", { name: /^Save/ })).toHaveCount(0);
+});
+
+test("a change there refreshes the page, marks it, and Mark reviewed clears the marks", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await mock.changeRemote(NOTES, NOTES_TEXT.replace("Last finding.", "Last finding, checked again."));
+  await expect(editor(page)).toContainText("Last finding, checked again.");
+  const bar = page.locator(".changes-summary");
+  await expect(bar).toContainText("1 change since you last reviewed");
+  await expect(bar).toContainText("Updated from arthur");
+  await expect(page.getByRole("button", { name: "Revert this" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(bar).toHaveCount(0);
+  // The next change is marked against the text as it was marked reviewed.
+  await mock.changeRemote(NOTES, NOTES_TEXT.replace("First finding, written overnight.", "First finding, rewritten."));
+  await expect(bar).toContainText("2 changes since you last reviewed");
+});
+
+test("a drop keeps the page and says so; Reconnect catches up with what changed meanwhile", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host closed." });
+  await expect(footer(page)).toContainText("Not connected to arthur. Showing what Sidelit last read.");
+  await expect(editor(page)).toContainText("First finding, written overnight.");
+  await expect(tabs(page).getByRole("img")).toHaveCount(0);
+  await mock.changeRemote(NOTES, NOTES_TEXT.replace("Last finding.", "Written while away."));
+  await expect(editor(page)).not.toContainText("Written while away.");
+  await footer(page).getByRole("button", { name: "Reconnect" }).click();
+  await expect(footer(page)).toContainText("On arthur · read only");
+  expect((await mock.calls("remote_connect")).at(-1)?.args).toEqual({ machine: "arthur" });
+  await expect(editor(page)).toContainText("Written while away.");
+  await expect(page.locator(".changes-summary")).toContainText("1 change");
+});
+
+test("when the link comes back on its own, the document catches up", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "connecting" });
+  await expect(footer(page)).toContainText("Connecting to arthur…");
+  await mock.changeRemote(NOTES, NOTES_TEXT.replace("Last finding.", "Written while away."));
+  await mock.setRemote({ machine: "arthur", state: "connected", version: "0.11.1" });
+  await expect(editor(page)).toContainText("Written while away.");
+});
+
+test("a replaced host leaves its documents marked unavailable, and Open Again asks Rust", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host closed." });
+  await mock.replaceRemote("arthur");
+  await expect(footer(page)).toContainText("No longer available from arthur. Showing what Sidelit last read.");
+  await expect(tabButton(page, "notes.md").getByRole("img", { name: "File unavailable" })).toBeVisible();
+  await footer(page).getByRole("button", { name: "Open Again" }).click();
+  await expect(footer(page)).toContainText("On arthur · read only");
+  expect((await mock.calls("remote_choose")).map((call) => call.args)).toEqual([{ id: NOTES, folder: false }]);
+  await expect(tabButton(page, "notes.md").getByRole("img")).toHaveCount(0);
+});
+
+test("closing the tab releases its watch", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await page.keyboard.press("Control+w");
+  await expect(tabButton(page, "notes.md")).toHaveCount(0);
+  expect((await mock.calls("remote_close")).map((call) => call.args)).toEqual([{ id: NOTES }]);
+  expect(await page.evaluate(() => window.__mock.remote.watched)).toEqual([]);
+  expect(await mock.calls("close_document")).toEqual([]);
+});
+
+test.describe("what is off", () => {
+  test.use({ config: { ...CONFIG, copyTo: "/work/notes/notes-from-arthur.md" } });
+  test("is refused by key, menu, and palette, with its reason; Save As keeps a copy on this Mac", async ({ page, mock }) => {
+    await handedOver(page, mock);
+    for (const action of ["save", "mode-edit", "compare", "links", "inspect", "request"]) await menu(mock, action);
+    await page.keyboard.press("Control+s");
+    await page.keyboard.press("Control+Shift+a");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(editor(page)).toHaveAttribute("contenteditable", "false");
+    for (const cmd of ["save_document", "git_references", "link_targets", "agent_targets", "request_baseline"]) expect(await mock.calls(cmd), cmd).toEqual([]);
+    await expect(toolbar(page).getByRole("button", { name: /^Request|^Inspect/ })).toHaveCount(0);
+    // Selecting text offers no Explain, Review, or Change.
+    await dragSelect(page, editor(page).getByText("First finding, written overnight."));
+    await expect(page.getByRole("group", { name: "Ask about selection" })).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("Save");
+    await expect(dialog(page).getByText(READ_ONLY)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("Compare with");
+    await expect(dialog(page).getByText("Not for a document on arthur")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+
+    // Save As goes through the native Save dialog with only a file name suggested.
+    await page.keyboard.press("Control+Shift+s");
+    await expect(tabButton(page, "notes-from-arthur.md")).toHaveAttribute("aria-current", "page");
+    expect((await mock.calls("save_copy")).map((call) => call.args)).toEqual([{ path: null, text: NOTES_TEXT, name: "notes.md" }]);
+    await expect(page.getByText("Saved a copy on this Mac.")).toBeVisible();
+    await expect(tabButton(page, "notes-from-arthur.md")).not.toContainText("on arthur");
+    await expect(tabButton(page, "notes.md")).toContainText("on arthur");
+    // That write is the person's copy, through the native dialog; nothing reached arthur.
+    expect(await mock.writes()).toEqual([{ path: "/work/notes/notes-from-arthur.md", text: NOTES_TEXT }]);
+    await page.evaluate(() => { window.__mock.calls = window.__mock.calls.filter((call) => call.cmd !== "save_copy"); window.__mock.writes = []; });
+  });
+});
+
+test("links: Markdown there opens there, a web address goes to the browser, anything else is refused", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await editor(page).getByRole("link", { name: "the pull request" }).click();
+  await expect.poll(async () => (await mock.calls("open_web_link")).map((call) => call.args)).toEqual([{ url: "https://example.com/pr/1" }]);
+  await editor(page).getByRole("link", { name: "a picture" }).click();
+  await expect(page.getByText("Only links to Markdown on arthur and web links open from a document there.")).toBeVisible();
+  await editor(page).getByRole("link", { name: "the plan" }).click();
+  await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
+  await expect(thereTab(page, "plan.md")).toContainText("on arthur");
+  await expect(editor(page)).toContainText("Run it again.");
+  // Not granted yet: Rust's own dialog asked, once.
+  expect((await mock.calls("remote_choose")).map((call) => call.args)).toEqual([{ id: PLAN_THERE, folder: false }]);
+  expect(await mock.calls("open_link")).toEqual([]);
+});
+
+test.describe("a remembered machine", () => {
+  test.use({ config: { ...CONFIG, storage: { remoteMachines: JSON.stringify(["arthur"]) } } });
+  test("is reconnected at start without holding up the window, and can be forgotten", async ({ page, mock }) => {
+    await expect(editor(page)).toContainText("The first paragraph");
+    expect((await mock.waitForCall("remote_connect")).map((call) => call.args)).toEqual([{ machine: "arthur" }]);
+    // Ready for an agent there: its request opens at once.
+    await handedOver(page, mock);
+    await menu(mock, "remote");
+    await expect(dialog(page).getByRole("button", { name: /^arthur/ })).toContainText("Connected");
+    await dialog(page).getByRole("button", { name: "Forget arthur" }).click();
+    await expect(dialog(page).getByRole("button", { name: "Forget arthur" })).toHaveCount(0);
+    expect((await mock.calls("remote_disconnect")).map((call) => call.args)).toEqual([{ machine: "arthur" }]);
+    expect(await page.evaluate(() => localStorage.getItem("remoteMachines"))).toBe("[]");
+    await dialog(page).getByRole("button", { name: "Close" }).click();
+    // Disconnected: the open document says so, and keeps its page.
+    await expect(footer(page)).toContainText("Not connected to arthur. Showing what Sidelit last read.");
+    await expect(editor(page)).toContainText("First finding, written overnight.");
+  });
+});
+
+test.describe("held at start", () => {
+  test.use({ config: { ...CONFIG, storage: { remoteMachines: JSON.stringify(["arthur"]) }, hold: ["remote_connect"] } });
+  test("a slow machine does not hold up anything local", async ({ page, mock }) => {
+    await expect(editor(page)).toContainText("The first paragraph");
+    await mock.waitForCall("remote_connect");
+    await tabButton(page, "plan.md").click();
+    await modeButton(page, "Edit").click();
+    await expect(editor(page)).toHaveAttribute("contenteditable", "true");
+    await mock.release("remote_connect");
+  });
+});
+
+test.describe("the dialog", () => {
+  test("lists the machines, connects, and opens a document from the folder the host serves, by keyboard", async ({ page, mock }) => {
+    await menu(mock, "remote");
+    const machines = dialog(page).getByRole("list", { name: "Machines" });
+    await expect(machines.getByRole("button", { name: /^arthur/ })).toContainText("Not connected");
+    await expect(machines.getByRole("button", { name: /^zaphod/ })).toBeVisible();
+    await expect(machines.getByRole("button", { name: /^arthur/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    // Rust's native dialog asks once to list the folder; then the list is there, the first row focused.
+    const list = dialog(page).getByRole("list", { name: /Folders and documents in \/home\/me/ });
+    await expect(list.getByRole("button", { name: /^notes\.md/ })).toBeVisible();
+    expect((await mock.calls("remote_choose")).map((call) => call.args)).toEqual([{ id: "remote://arthur/home/me", folder: true }]);
+    await expect(list.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(list.getByRole("button", { name: /^reports\// })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const inner = dialog(page).getByRole("list", { name: /in \/home\/me\/reports/ });
+    await expect(inner.getByRole("button", { name: /^plan\.md/ })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(inner.getByRole("button", { name: /^plan\.md/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
+    await expect(thereTab(page, "plan.md")).toContainText("on arthur");
+    await expect(editor(page)).toContainText("Run it again.");
+    // The folder's grant covers it: no second question.
+    expect(await mock.calls("remote_choose")).toHaveLength(1);
+    expect(await page.evaluate(() => localStorage.getItem("remoteMachines"))).toBe(JSON.stringify(["arthur"]));
+  });
+
+  test("opens a pasted path", async ({ page, mock }) => {
+    await menu(mock, "remote");
+    await dialog(page).getByRole("button", { name: /^arthur/ }).click();
+    await expect(dialog(page).getByRole("button", { name: /^notes\.md/ })).toBeVisible();
+    const field = dialog(page).getByRole("textbox", { name: "Or open a path on arthur" });
+    await field.fill("reports/../reports/plan.md");
+    await field.press("Enter");
+    await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
+    expect((await mock.calls("remote_open")).at(-1)?.args).toEqual({ id: PLAN_THERE });
+  });
+
+  test("says when the person declines to let Sidelit list the folder", async ({ page, mock }) => {
+    await page.evaluate(() => { window.__mock.handlers.remote_choose = () => null; });
+    await menu(mock, "remote");
+    await dialog(page).getByRole("button", { name: /^arthur/ }).click();
+    await expect(dialog(page).getByText("Sidelit was not allowed to list this folder on arthur.")).toBeVisible();
+    await expect(dialog(page).getByRole("button", { name: "Ask Again" })).toBeVisible();
+  });
+});
+
+test.describe("the dialog's states", () => {
+  const states: [string, MockConfig["remote"], RegExp, RegExp][] = [
+    ["Rex not found", { ...REMOTE, rex: false }, /Sidelit could not find Rex on this Mac/, /Install Rex, or put the rex command on your PATH/],
+    ["no machines", { ...REMOTE, machines: [] }, /Rex lists no machines/, /Add the machine to Rex on this Mac/],
+  ];
+  for (const [name, remote, said, next] of states) {
+    test.describe(name, () => {
+      test.use({ config: { ...CONFIG, remote } });
+      test("says so, with what to do next", async ({ page, mock }) => {
+        await menu(mock, "remote");
+        await expect(dialog(page).getByText(said)).toBeVisible();
+        await expect(dialog(page).getByText(next)).toBeVisible();
+        await expect(dialog(page).getByRole("button", { name: "Try Again" })).toBeVisible();
+      });
+    });
+  }
+
+  const machineStates: [string, NonNullable<MockConfig["remote"]>["states"], RegExp, RegExp, boolean][] = [
+    ["the host not installed", { arthur: { machine: "arthur", state: "notInstalled" } }, /The Sidelit host is not installed on arthur/, /Run this on arthur as your own user/, true],
+    ["the host too old", { arthur: { machine: "arthur", state: "tooOld", version: "0.10.0" } }, /too old for this Sidelit \(it is 0\.10\.0\)/, /Run this on arthur to update it/, true],
+    ["the host newer", { arthur: { machine: "arthur", state: "tooNew", version: "9.0.0" } }, /newer than this Sidelit \(it is 9\.0\.0\)/, /Check for Updates/, false],
+    ["not connected", { arthur: { machine: "arthur", state: "notConnected", reason: "Rex could not reach that machine." } }, /Not connected to arthur/, /Rex could not reach that machine/, false],
+  ];
+  for (const [name, outcome, said, next, install] of machineStates) {
+    test.describe(name, () => {
+      test.use({ config: { ...CONFIG, remote: { ...REMOTE, states: outcome } } });
+      test("says so, with what to do next", async ({ page, mock }) => {
+        await menu(mock, "remote");
+        await dialog(page).getByRole("button", { name: /^arthur/ }).click();
+        await expect(dialog(page).getByText(said)).toBeVisible();
+        await expect(dialog(page).getByText(next)).toBeVisible();
+        const copy = dialog(page).getByRole("button", { name: "Copy" });
+        if (install) {
+          await expect(dialog(page).locator("code")).toHaveText(/install-host\.sh \| sh$/);
+          await copy.click();
+          await expect(dialog(page).getByText("Copied.")).toBeVisible();
+          expect((await mock.calls("copy_text")).map((call) => call.args.text)).toEqual([expect.stringContaining("install-host.sh")]);
+        } else await expect(copy).toHaveCount(0);
+        // The app runs nothing on that machine; Try Again asks Rust to connect again.
+        if (name !== "the host newer") {
+          await dialog(page).getByRole("button", { name: "Try Again" }).click();
+          await expect.poll(async () => (await mock.calls("remote_connect")).length).toBe(2);
+        }
+      });
+    });
+  }
+
+  test.describe("connecting", () => {
+    test.use({ config: { ...CONFIG, remote: { ...REMOTE, states: { arthur: { machine: "arthur", state: "connecting" } } } } });
+    test("waits, then lists the folder once connected", async ({ page, mock }) => {
+      await menu(mock, "remote");
+      await dialog(page).getByRole("button", { name: /^arthur/ }).click();
+      await expect(dialog(page).getByText("Connecting to arthur…")).toBeVisible();
+      await mock.setRemote({ machine: "arthur", state: "connected", version: "0.11.1" });
+      await expect(dialog(page).getByRole("button", { name: /^notes\.md/ })).toBeVisible();
+    });
+  });
+});
+
+test("Read, the outline, Find, and appearance work on a document there", async ({ page, mock }) => {
+  await handedOver(page, mock);
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("finding");
+  await expect(page.locator(".find-count, .document-bar").first()).toContainText(/2/);
+  await page.keyboard.press("Escape");
+  await menu(mock, "theme-stillwater-light");
+  await menu(mock, "size-up");
+  await expect(editor(page)).toContainText("First finding, written overnight.");
+  await expect(tabButton(page, PLAN.split("/").pop()!)).toBeVisible();
+});
