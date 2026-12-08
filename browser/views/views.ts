@@ -1,6 +1,7 @@
 // Every view the view checks visit, each a function that drives the app on the mock to that state.
 // To add one: give it a name, the mock config it starts from (over BASE), and the steps that reach it.
 // Mark it `empty` if it is a view with no content, and give it `slow` if a backend answer fills it.
+import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import type { MockConfig } from "../mock";
 import { BASE, IDEAS, Mock, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
@@ -49,6 +50,9 @@ const BARE = `${ROOT}/bare.md`;
 // transform it, which on a loaded host takes longer than the default ten seconds.
 const LAZY = { timeout: 30_000 };
 const LINKS = `${ROOT}/links.md`;
+const NOTES_MD = `${ROOT}/Notes.md`;
+// The sample of GitHub alerts and footnotes, drawn while reading.
+export const NOTES_SAMPLE = readFileSync(new URL("../../samples/Notes.md", import.meta.url), "utf8");
 const LARGE = `${ROOT}/large.md`;
 // Just over the size limit for Edit, in few long paragraphs, so it draws quickly.
 const LARGE_TEXT = "# Large\n\n" + Array.from({ length: 260 }, (_, i) => `Paragraph ${i}. ${"A sentence of plain words. ".repeat(38)}\n\n`).join("");
@@ -172,6 +176,11 @@ export const VIEWS: View[] = [
   {
     name: "document in Read, all shown",
     config: { storage: { shown: ALL_SHOWN } },
+  },
+  {
+    name: "alerts and footnotes in Read",
+    config: { files: { ...BASE.files, [NOTES_MD]: NOTES_SAMPLE }, open: [NOTES_MD] },
+    go: async (page) => { await expect(editor(page).locator(".sidelit-alert-title").first()).toBeVisible(); },
   },
   { name: "document in Edit", go: async (page) => { await modeButton(page, "Edit").click(); await expect(editor(page)).toHaveAttribute("contenteditable", "true"); } },
   {

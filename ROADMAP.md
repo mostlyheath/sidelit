@@ -118,7 +118,7 @@ Goal: agent-written documents read as they will appear, and the editor forgives.
 
 - The safe part of raw HTML drawn while reading: a short allow-list, sanitized, drawn over the text as math is, never entering the draft.
 - Local SVG images in Markdown, as inert image data.
-- Footnotes and GitHub alerts drawn; the source stays byte for byte.
+- Done (SID-49): footnotes and GitHub alerts drawn; the source stays byte for byte.
 - Undo that survives a tab switch.
 - A VoiceOver pass over open, read, select, request, review changes, and save.
 - A read-only view of any text file, so links from a plan open and "what changed" can list code.
