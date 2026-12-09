@@ -149,7 +149,7 @@ fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_th
         world.pids.get(5),
     )
     .unwrap();
-    let listed = claude.list(Some(&world.dir), &world.document);
+    let listed = claude.list(Some(&world.dir), || true, &world.document);
     assert_eq!(listed.len(), 2);
     for target in &listed {
         assert_eq!(target.route, Some("claude"));
@@ -158,7 +158,12 @@ fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_th
         assert!(target.machine.is_none() && target.session_id.is_none());
     }
     // A document in the other folder lists only the session there.
-    assert_eq!(claude.list(Some(&world.dir), &other.join("x.md")).len(), 1);
+    assert_eq!(
+        claude
+            .list(Some(&world.dir), || true, &other.join("x.md"))
+            .len(),
+        1
+    );
     // A turn running, or no waiter, is said; the session stays listed.
     record(
         &world.place(0, &world.project),
@@ -171,7 +176,7 @@ fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_th
     drop(first);
     let mut world = world;
     world.pids.end(4);
-    let listed = claude.list(Some(&world.dir), &world.document);
+    let listed = claude.list(Some(&world.dir), || true, &world.document);
     let first = listed
         .iter()
         .find(|t| t.project_root == world.project.to_string_lossy())
@@ -184,12 +189,19 @@ fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_th
     assert_eq!((second.why, second.busy), (Some(NOT_WAITING), false));
     // A session whose Claude Code is gone is not listed.
     world.pids.end(1);
-    assert_eq!(claude.list(Some(&world.dir), &world.document).len(), 1);
+    assert_eq!(
+        claude
+            .list(Some(&world.dir), || true, &world.document)
+            .len(),
+        1
+    );
     // A folder that is not a private one of ours, or none that can be named, is said where a session would be, and
     // nothing can be sent there.
     std::fs::set_permissions(&world.dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     for dir in [Some(world.dir.as_path()), None] {
-        let listed = claude.list(dir, &world.document);
+        // Someone who never turned requests on hears nothing of them, whatever is in the folder.
+        assert!(claude.list(dir, || false, &world.document).is_empty());
+        let listed = claude.list(dir, || true, &world.document);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].why, Some(FOLDER_WHY));
         assert!(FOLDER_WHY.contains(NOTHING_SENT));
@@ -228,7 +240,9 @@ fn a_request_goes_once_to_a_listed_waiting_session_and_its_receipts_and_answer_f
             .unwrap_err(),
         NOT_LISTED
     );
-    let target = claude.list(Some(&world.dir), &world.document)[0].id.clone();
+    let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+        .id
+        .clone();
     let served = serving(waiter);
     let ack = claude
         .send(&world.dir, &world.document, &target, &message, &prompt)
@@ -277,7 +291,7 @@ fn a_request_goes_once_to_a_listed_waiting_session_and_its_receipts_and_answer_f
     assert!(claude.answer(&world.dir, &target, "e9").is_err());
     assert!(claude.status(&world.dir, &target, "e9").is_err());
     // A Change has no answer to ask for.
-    claude.list(Some(&world.dir), &world.document);
+    claude.list(Some(&world.dir), || true, &world.document);
     let (change, change_prompt) = request(&world, "c1", "edit");
     claude
         .send(
@@ -310,7 +324,9 @@ fn nothing_is_sent_to_a_session_in_a_turn_without_a_waiter_or_past_the_bound() {
         world.pids.get(1),
     )
     .unwrap();
-    let target = claude.list(Some(&world.dir), &world.document)[0].id.clone();
+    let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+        .id
+        .clone();
     let served = serving(waiter);
     let (message, prompt) = request(&world, "e1", "review");
     // Claude Code's own markers, in any case: refused, never cut or rewritten.
@@ -416,7 +432,9 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
             world.pids.get(pid),
         )
         .unwrap();
-        let target = claude.list(Some(&world.dir), &world.document)[0].id.clone();
+        let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+            .id
+            .clone();
         let served = serving(waiter);
         let (message, prompt) = request(&world, id, "explain");
         claude
@@ -459,7 +477,7 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         Answer::state("failed")
     );
     // No waiter is armed after a failed turn, and the list says why, and when it will take one again.
-    let listed = claude.list(Some(&world.dir), &world.document);
+    let listed = claude.list(Some(&world.dir), || true, &world.document);
     assert_eq!(listed[0].why, Some(LAST_FAILED));
     assert!(LAST_FAILED.contains(NOTHING_SENT));
     // Stopped (Esc), seen when the next turn starts.
@@ -488,7 +506,9 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         world.pids.get(4),
     )
     .unwrap();
-    let target = claude.list(Some(&world.dir), &world.document)[0].id.clone();
+    let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+        .id
+        .clone();
     let served = serving(waiter);
     let (message, prompt) = request(&world, "e4", "explain");
     claude
@@ -615,7 +635,9 @@ fn a_waiter_s_reply_is_used_only_when_it_is_whole_ours_and_about_the_request() {
         }
         seen
     });
-    let target = claude.list(Some(&world.dir), &world.document)[0].id.clone();
+    let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+        .id
+        .clone();
     let (message, prompt) = request(&world, "e1", "explain");
     assert_eq!(
         claude

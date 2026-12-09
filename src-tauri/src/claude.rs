@@ -131,11 +131,21 @@ fn why(dir: &Path, entry: &Entry) -> Result<(), &'static str> {
 }
 
 impl Claude {
-    /// The Claude Code sessions whose folder holds `holds`. The listing replaces the last one.
-    pub fn list(&self, dir: Option<&Path>, holds: &Path) -> Vec<AgentTarget> {
-        // A folder that cannot be used is said where a session would be, so the person learns why none is there.
+    /// The Claude Code sessions whose folder holds `holds`. The listing replaces the last one. `requests_on` says
+    /// whether this app's request entries are on in Claude Code's settings; it is asked at most once.
+    pub fn list(
+        &self,
+        dir: Option<&Path>,
+        requests_on: impl FnOnce() -> bool,
+        holds: &Path,
+    ) -> Vec<AgentTarget> {
+        // A folder that cannot be used is said where a session would be, so the person learns why none is there,
+        // but only to someone who turned requests on: anyone else hears nothing of them.
         let Some(dir) = dir.filter(|d| !link::unusable(Some(d))) else {
             self.0.lock().unwrap().listed = Vec::new();
+            if !requests_on() {
+                return Vec::new();
+            }
             return vec![AgentTarget {
                 id: "claude-folder".into(),
                 label: "Claude Code requests".into(),
@@ -521,9 +531,15 @@ pub async fn claude_targets(
 ) -> Result<Vec<AgentTarget>, String> {
     let holds = holds(&service, path.as_deref(), project_root.as_deref())?;
     let claude = claude.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || claude.list(link::folder().as_deref(), &holds))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        claude.list(
+            link::folder().as_deref(),
+            crate::integrations::requests_on,
+            &holds,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Sends a request to the session the person chose. What was in the project is captured first, once per request id,

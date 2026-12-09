@@ -140,6 +140,31 @@ test.describe("on this Mac", () => {
   });
 });
 
+// Someone who never turned requests on hears nothing of them, whatever is in the temporary folder; someone who did
+// learns why no session is there.
+test.describe("with Sidelit's folder for requests unusable", () => {
+  test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolderUnusable: true } });
+
+  test("with requests off, the composer says nothing of Claude Code", async ({ page, mock }) => {
+    await ask(page, "Explain", "The second paragraph explains");
+    await expect(composer(page)).toContainText("No connected Pi session");
+    await expect(composer(page)).not.toContainText(/Claude Code (hook|requests|session)|folder for requests|Set Up Agents/);
+    await expect(composer(page).getByRole("combobox")).toHaveCount(0);
+    expect((await mock.calls("claude_targets")).length).toBeGreaterThan(0);
+  });
+
+  test.describe("with requests on", () => {
+    test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolderUnusable: true, setup: { claude: true, requests: { state: "current" } } } });
+
+    test("the composer says why no session can take a request", async ({ page, mock }) => {
+      await ask(page, "Explain", "The second paragraph explains");
+      await expect(composer(page)).toContainText("Claude Code requests: Sidelit's folder for requests to Claude Code is not a private folder of yours");
+      await expect(composer(page).getByRole("button", { name: "Send to Claude Code" })).toBeDisabled();
+      expect(await mock.calls("claude_send")).toEqual([]);
+    });
+  });
+});
+
 test.describe("for a document on another machine", () => {
   const NOTES = "remote://arthur/home/me/notes.md";
   test.use({ config: { ...BASE, claude: [{ ...CLAUDE, projectRoot: "/" }], remote: { machines: ["arthur"], files: { [NOTES]: "# Notes on arthur\n\nFirst finding, written overnight.\n" }, panes: { arthur: [{ ...CLAUDE, id: "pane-arthur", route: "pane", projectRoot: "/home/me" }] } } } });

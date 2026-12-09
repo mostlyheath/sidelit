@@ -19,6 +19,9 @@ export interface MockConfig {
   /** Claude Code sessions on this Mac `claude_targets` lists, each with its Sidelit hook, for a document its folder
    * (`projectRoot`) holds. */
   claude?: AgentTarget[];
+  /** Sidelit's folder for requests to Claude Code cannot be used: `claude_targets` lists only its notice, and that only
+   * while this app's request entries are on (`setup.requests.state` "current"), as claude.rs. */
+  claudeFolderUnusable?: boolean;
   /** What `claude_answer` gives once the turn ended, for an Explain or Review sent from here. Default: none kept. */
   claudeAnswer?: AgentAnswer;
   /** Saved review baselines `load_baseline` returns, by path: the text a document was last reviewed at. */
@@ -568,6 +571,10 @@ export function installMock(cfg: MockConfig) {
     claude_targets: ({ path, projectRoot }: { path: string | null; projectRoot: string | null }): AgentTarget[] => {
       const holds = path ?? projectRoot ?? "";
       if (holds.startsWith("remote://")) throw "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
+      if (cfg.claudeFolderUnusable) {
+        claudeList = [];
+        return claudeRequests.state !== "current" ? [] : [{ id: "claude-folder", label: "Claude Code requests", projectRoot: "", busy: false, connected: true, route: "claude", agent: "claude", answers: false, why: "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again." }];
+      }
       const list = (cfg.claude ?? [])
         .filter((t) => holds.startsWith(t.projectRoot.replace(/\/$/, "") + "/") || holds === t.projectRoot)
         .map((t) => ({ ...t, route: "claude" as const, agent: "claude" as const, answers: true }));
