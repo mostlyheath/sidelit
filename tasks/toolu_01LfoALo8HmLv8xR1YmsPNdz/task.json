@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01LfoALo8HmLv8xR1YmsPNdz",
+  "agent_id": "af840b57c91bec7e3",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-40 Claude Code requests",
+  "token_usage": {
+    "input_tokens": 481,
+    "cache_creation_tokens": 671163,
+    "cache_read_tokens": 55174869,
+    "output_tokens": 236862,
+    "api_call_count": 240
+  },
+  "started_at": "2026-12-09T20:24:24.863927004Z",
+  "completed_at": "2026-12-09T21:37:25.043504246Z"
+}
