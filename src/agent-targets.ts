@@ -50,13 +50,15 @@ export function targetBlocked(id: string, target: AgentTarget | undefined): stri
 
 /** Rust's refusal when the session's extension, as it is at the moment of sending, speaks no protocol this app can
  * use. Nothing was written to the session, so the request never became a delivery attempt. */
-export const refusedForProtocol = (error: unknown) => /than this Sidelit can use, so nothing was sent/.test(rawText(error));
+export const refusedForProtocol = (error: unknown) => /than (this Sidelit|the Sidelit host on \S+) can use, so nothing was sent/.test(rawText(error));
 
 /** What to say when a session's extension speaks no protocol this app can use, and what to do: the extension is updated
  * by Set Up Agents, and Sidelit by Check for Updates. The words are Rust's, which refuses the same send. */
 export function protocolWords(problem: 'older' | 'newer', machine?: string) {
   // On another machine, setup is that machine's own command; Set Up Agents here would change this Mac.
   if (problem === 'older' && machine) return { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: `Update it with sidelit-host setup on ${machine}, then run /reload in Pi.`, setUp: false };
+  // A newer extension there is one the host on that machine cannot speak to: the host is what needs updating.
+  if (problem === 'newer' && machine) return { text: `The Pi extension in this session is newer than the Sidelit host on ${machine} can use, so nothing was sent`, next: `Run the install line on ${machine} again.`, setUp: false };
   return problem === 'older'
     ? { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: 'Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi.', setUp: true }
     : { text: 'The Pi extension in this session is newer than this Sidelit can use, so nothing was sent', next: 'Update Sidelit with Sidelit → Check for Updates….', setUp: false };

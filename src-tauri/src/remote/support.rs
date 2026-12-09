@@ -56,6 +56,12 @@ impl Place {
         self.runtime.with_file_name("state")
     }
 
+    /// The private registry this place's host reads in place of `/tmp/sidelit-pi-UID` (a debug build of the host
+    /// only), so stand-in sessions never join the person's own.
+    pub fn registry(&self) -> PathBuf {
+        self.runtime.join("pi")
+    }
+
     /// Runs the machine's `sidelit` command, as an agent there would.
     pub fn hand_over(&self, args: &[&str]) -> std::process::Output {
         Command::new(&self.opener)
@@ -104,6 +110,7 @@ impl Host {
             .args(["serve", "--root"])
             .arg(&place.root)
             .args(["--listen", "127.0.0.1:0"])
+            .env("SIDELIT_TEST_PI_REGISTRY", place.registry())
             .env("XDG_RUNTIME_DIR", &place.runtime)
             .env("XDG_STATE_HOME", place.state())
             .stdin(Stdio::null())
@@ -370,7 +377,7 @@ pub enum PiAnswers {
     Never,
 }
 
-/// A stand-in Pi session in the real registry folder, as the extension makes one: a registration
+/// A stand-in Pi session in the place's private registry, as the extension makes one: a registration
 /// and a socket, named uniquely and removed when dropped. It keeps every line it was sent.
 pub struct FakePi {
     pub id: String,
@@ -380,11 +387,11 @@ pub struct FakePi {
 }
 
 impl FakePi {
-    pub fn start(project: &Path, answers: PiAnswers) -> FakePi {
+    pub fn start(place: &Place, project: &Path, answers: PiAnswers) -> FakePi {
         use std::io::Write;
         use std::os::unix::net::UnixListener;
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let dir = PathBuf::from(format!("/tmp/sidelit-pi-{}", unsafe { libc::geteuid() }));
+        let dir = place.registry();
         if fs::create_dir(&dir).is_ok() {
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
         }

@@ -1532,7 +1532,7 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
     }
 }
 
-/// A stand-in Pi session in the real registry folder, as the extension makes one: a registration and a socket that
+/// A stand-in Pi session in the test's private registry, as the extension makes one: a registration and a socket that
 /// answers each line as the extension would, keeping what it was sent. Named uniquely, and removed when dropped.
 struct FakePi {
     id: String,
@@ -1542,9 +1542,9 @@ struct FakePi {
 }
 
 impl FakePi {
-    fn start(name: &str, project: &Path, answers: usize) -> FakePi {
+    fn start(place: &Place, name: &str, project: &Path, answers: usize) -> FakePi {
         use std::os::unix::net::UnixListener;
-        let dir = PathBuf::from(format!("/tmp/sidelit-pi-{}", unsafe { libc::geteuid() }));
+        let dir = registry_of(place);
         if fs::create_dir(&dir).is_ok() {
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
@@ -1600,6 +1600,12 @@ impl Drop for FakePi {
     }
 }
 
+/// The private registry a test's host reads in place of `/tmp/sidelit-pi-UID` (a debug build only), so stand-in
+/// sessions never join the person's own.
+fn registry_of(place: &Place) -> PathBuf {
+    place.runtime.join("pi")
+}
+
 /// One host on standard input and output, whose standard error is kept to be read at the end.
 struct OnStdio {
     child: Child,
@@ -1612,6 +1618,7 @@ impl OnStdio {
         let mut child = Command::new(BIN)
             .args(["serve", "--stdio", "--root"])
             .arg(&place.root)
+            .env("SIDELIT_TEST_PI_REGISTRY", registry_of(place))
             .env("XDG_RUNTIME_DIR", &place.runtime)
             .env("XDG_STATE_HOME", state_of(&place.runtime))
             .stdin(Stdio::piped())
@@ -1674,12 +1681,12 @@ fn a_request_reaches_only_a_pi_session_whose_project_holds_a_served_document() {
     fs::create_dir(&project).unwrap();
     fs::write(project.join("report.md"), "# Report\n").unwrap();
     let report = canonical(&project.join("report.md"));
-    let pi = FakePi::start("near", &project, 2);
+    let pi = FakePi::start(&place, "near", &project, 2);
     // A session of a project outside the served folder, and one of a project beside the document's.
-    let away = FakePi::start("away", &place.outside, 0);
+    let away = FakePi::start(&place, "away", &place.outside, 0);
     let beside = place.root.join("project-other");
     fs::create_dir(&beside).unwrap();
-    let other = FakePi::start("beside", &beside, 0);
+    let other = FakePi::start(&place, "beside", &beside, 0);
     let mut host = OnStdio::start(&place);
 
     let listed = host.call(json!({"op": "piSessions", "path": report}));

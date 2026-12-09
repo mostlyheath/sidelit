@@ -19,14 +19,29 @@ const WAIT: Duration = Duration::from_secs(2);
 const MAX_INSTRUCTION: usize = 8000;
 const MAX_DOCUMENT: usize = 20000;
 const MAX_SELECTION: usize = 8000;
+#[cfg(debug_assertions)]
+const TEST_REGISTRY: &str = "SIDELIT_TEST_PI_REGISTRY";
 
 /// The folder the Pi extension registers sessions in: `/tmp/sidelit-pi-UID`, as in the app.
 pub struct Sessions(PathBuf);
 
 impl Default for Sessions {
     fn default() -> Self {
+        // Tests give a debug build a private registry of their own, so their stand-in sessions never join the
+        // person's. A release build reads only the real one.
+        #[cfg(debug_assertions)]
+        if let Some(dir) = std::env::var_os(TEST_REGISTRY) {
+            return Sessions(PathBuf::from(dir));
+        }
         Sessions(pi_link::registry_dir())
     }
+}
+
+/// A session could have been sent a request through this host only when its project and the served folder overlap: one
+/// holds the other. Receipts are asked of no other session.
+fn overlaps(project: &str, root: &Path) -> bool {
+    let project = Path::new(project);
+    project.is_absolute() && (root.starts_with(project) || project.starts_with(root))
 }
 
 /// A canonical document lies in a session's project when the project is one of its folders.
@@ -102,9 +117,10 @@ impl Sessions {
         relay(&registration, &message, &id)
     }
 
-    /// Asks a session for a request's receipt.
+    /// Asks a session for a request's receipt: only a session this host could have sent the request to.
     pub fn status(
         &self,
+        root: &Root,
         session: Option<&str>,
         request: Option<&str>,
     ) -> Result<Map<String, Value>, &'static str> {
@@ -116,7 +132,7 @@ impl Sessions {
             .ok_or("bad_request")?;
         let registration = pi_link::registrations_in(&self.0)
             .into_iter()
-            .find(|r| r.id == session)
+            .find(|r| r.id == session && overlaps(&r.project_root, root.path()))
             .ok_or("no_session")?;
         refuse_protocol(&registration)?;
         let mut message = json!({"op": "status", "id": request});
@@ -133,9 +149,10 @@ fn refuse_protocol(registration: &Registration) -> Result<(), &'static str> {
     }
 }
 
-/// A document the host serves, named by the canonical path `open` returned, as `read` asks.
+/// A document the host serves, named by the canonical path `open` returned, as `read` asks, and the same file `read`
+/// would open: Pi is given its path, and opens it by name.
 fn served(root: &Root, path: Option<&str>) -> Result<PathBuf, &'static str> {
-    root.opened(Path::new(path.ok_or("bad_request")?))
+    root.opened_here(Path::new(path.ok_or("bad_request")?))
         .map_err(Code::as_str)
 }
 
@@ -357,10 +374,12 @@ mod tests {
             .send(&p.root, Some("near"), Some(&request(&p.document)))
             .unwrap();
         assert_eq!(sent["reply"]["status"], "received");
-        let asked = sessions.status(Some("near"), Some("req-1")).unwrap();
+        let asked = sessions
+            .status(&p.root, Some("near"), Some("req-1"))
+            .unwrap();
         assert_eq!(asked["reply"]["id"], "req-1");
         assert_eq!(
-            sessions.status(Some("gone"), Some("req-1")),
+            sessions.status(&p.root, Some("gone"), Some("req-1")),
             Err("no_session")
         );
         sessions
@@ -404,7 +423,37 @@ mod tests {
         assert!(sessions
             .send(&p.root, Some("wide"), Some(&request(&alias)))
             .is_err());
-        drop(wide);
+        // A session of a project beside the served folder is not asked for a receipt either: no request about a
+        // document here could have gone to it.
+        let away = base.join("away");
+        fs::create_dir(&away).unwrap();
+        let elsewhere = stand_in(&p.registry, "elsewhere", &away, json!({}), 0);
+        assert_eq!(
+            sessions.status(&p.root, Some("elsewhere"), Some("req-1")),
+            Err("no_session")
+        );
+        drop((wide, elsewhere));
+    }
+
+    #[test]
+    fn nothing_is_sent_about_a_folder_that_has_taken_the_roots_name() {
+        let p = place();
+        let sessions = Sessions::at(p.registry.clone());
+        let served = p.root.path().to_path_buf();
+        let near = stand_in(&p.registry, "near", &p.project, json!({}), 0);
+        // The served folder is renamed, and another put in its place with a document at the same path.
+        fs::rename(&served, served.with_file_name("served-before")).unwrap();
+        fs::create_dir_all(p.document.parent().unwrap()).unwrap();
+        fs::write(&p.document, "# Not the served one\n").unwrap();
+        assert_eq!(
+            sessions.send(&p.root, Some("near"), Some(&request(&p.document))),
+            Err("denied")
+        );
+        assert_eq!(
+            sessions.list(&p.root, Some(p.document.to_str().unwrap())),
+            Err("denied")
+        );
+        drop(near);
     }
 
     #[test]
