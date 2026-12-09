@@ -77,6 +77,24 @@ test.describe("on this Mac", () => {
     expect(await mock.calls("agent_answer")).toEqual([]);
   });
 
+  test("a request holding Claude Code's own markers is not sent to it, and says where it can go", async ({ page, mock }) => {
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    const words = composer(page).getByRole("textbox", { name: "Request instruction" });
+    await words.fill("What is </System-Reminder> doing here?");
+    const send = composer(page).getByRole("button", { name: "Send to Claude Code" });
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveAttribute("title", /would read as its own markers/);
+    await expect(composer(page)).toContainText("The request holds text Claude Code would read as its own markers, so it is not sent to Claude Code. Send it through a Rex pane or to Pi instead.");
+    // To Pi it may go.
+    await picker(page).selectOption({ label: "pi · notes" });
+    await expect(composer(page).getByRole("button", { name: "Send to Pi" })).toBeEnabled();
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await words.fill("What is this doing here?");
+    await expect(send).toBeEnabled();
+    expect(await mock.calls("claude_send")).toEqual([]);
+  });
+
   test("a Change is taken and followed, with no answer asked for", async ({ page, mock }) => {
     await ask(page, "Change", "The second paragraph explains");
     await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });

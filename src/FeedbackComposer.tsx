@@ -11,7 +11,7 @@ import RequestChanges from './RequestChanges';
 import RequestAnswer from './RequestAnswer';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
-import { paneWhy, targetBlocked } from './agent-targets';
+import { CLAUDE_MARKERS_WHY, hasClaudeMarkers, paneWhy, targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
@@ -145,6 +145,8 @@ export default function FeedbackComposer({ column = false, context, open, target
     return now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined;
   };
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: attached() }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
+  // Claude Code would read these as its own markers, so the request is not sent to it (Rust refuses it too).
+  const marked = live?.route === 'claude' && hasClaudeMarkers(promptFor({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft?.text : undefined } }));
   const copyPrompt = async () => {
     if (intent === 'edit' && !context.instruction.trim()) { setError(new Problem('Add a change instruction before copying.')); return; }
     setError('');
@@ -155,6 +157,7 @@ export default function FeedbackComposer({ column = false, context, open, target
   const send = async (again = false) => {
     if (savedNote || collecting || sending || attempt?.checking || ack || unreachable || !live || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
     if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
+    if (live.route === 'claude' && hasClaudeMarkers(promptFor(outgoing()))) { setError(new Problem(`${CLAUDE_MARKERS_WHY}.`)); return; }
     setError('');
     if (input.current) { setBoxHeight(input.current.offsetHeight); setDeliveryHeight(delivery.current?.offsetHeight); }
     try {
@@ -169,6 +172,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first'
     : loading ? 'Looking for sessions'
     : targetBlocked(attempt?.target.id ?? targetId, live) ? targetBlocked(attempt?.target.id ?? targetId, live)
+    : marked ? CLAUDE_MARKERS_WHY
     : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
     : undefined;
   const choice = sessionChoice(targets, targetId, loading, asked);
@@ -238,7 +242,8 @@ export default function FeedbackComposer({ column = false, context, open, target
       : <div className="feedback-status">No connected Pi session, no Claude Code session with Sidelit's requests turned on, and no Claude Code or Codex in a Rex pane whose folder holds this document. Tools → Set Up Agents… turns on requests to Claude Code; run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
-    {!savedNote && !attempt && live?.route === 'claude' && !live.why && <div className="feedback-status">Sidelit hands the request to the session's Sidelit hook, which gives it to Claude Code while no turn runs there. Nothing is typed.</div>}
+    {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{CLAUDE_MARKERS_WHY}.</div>}
+    {!savedNote && !attempt && live?.route === 'claude' && !live.why && !marked && <div className="feedback-status">Sidelit hands the request to the session's Sidelit hook, which gives it to Claude Code while no turn runs there. Nothing is typed.</div>}
     {!savedNote && !attempt && live?.route === 'pane' && !live.why && <div className="feedback-status">Sidelit pastes the request into the {live.label} pane{live.machine ? ` on ${live.machine}` : ''} and presses Enter, only while it is idle with nothing typed.</div>}
     {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
@@ -253,7 +258,7 @@ export default function FeedbackComposer({ column = false, context, open, target
       {attempt && !ack && !pane && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
       {attempt && ack && (!!targetError || refreshing) && <button disabled={loading} onClick={() => { setRefreshing(true); refresh(); }} aria-label="Refresh Pi sessions" title="Look again for Pi sessions">Refresh</button>}
       {attempt && ack && target?.blockId && <button onClick={() => void (target.route === 'pane' ? api.paneFocus(target.id) : api.focusAgent(target.id)).catch(error => setError(error))}>Show in Rex</button>}
-      {!savedNote && !attempt && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sendLabel}</button>}
+      {!savedNote && !attempt && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || marked || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sendLabel}</button>}
       {attempt && !ack && !mayBeThere && (attempt.target.route !== 'claude' || requestKind(attempt) === 'failed') && <button className="primary" disabled={unreachable || sending || attempt.checking || collecting} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : 'Retry delivery'}</button>}
       {mayBeThere && <TypeAgain busy={sending || !!attempt?.checking || unreachable} onType={() => void send(true)} />}
     </div>

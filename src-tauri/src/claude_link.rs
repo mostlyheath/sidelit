@@ -61,6 +61,22 @@ const KEEP: u64 = 48 * 3600;
 const TICK: Duration = Duration::from_millis(1000);
 const IO_WAIT: Duration = Duration::from_secs(2);
 
+/// Claude Code wraps hook feedback in these, and reads them as its own: a prompt holding one, in any case, could pass
+/// document text off as Claude Code's own words, so it is refused on this route, never cut or rewritten. The window
+/// (`src/agent-targets.ts`) and the app (`claude.rs`) refuse it too.
+pub const MARKERS: [&str; 4] = [
+    "<system-reminder",
+    "</system-reminder",
+    "<task-notification",
+    "</task-notification",
+];
+
+/// Whether `text` holds one of `MARKERS`, letters in any case (ASCII only, as the window compares).
+pub fn has_markers(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    MARKERS.iter().any(|m| lower.contains(m))
+}
+
 /// What an app sends in every refusal made before anything reached the session.
 pub const NOTHING_SENT: &str = "so nothing was sent";
 
@@ -871,6 +887,9 @@ fn checked_send(message: &Message) -> Result<(String, String, String), &'static 
     let prompt = message.prompt.clone().ok_or("invalid")?;
     if prompt.len() > MAX_PROMPT {
         return Err("tooLong");
+    }
+    if has_markers(&prompt) {
+        return Err("markers");
     }
     if clean(&prompt) != prompt
         || prompt.trim().is_empty()
@@ -2123,6 +2142,28 @@ mod tests {
             assert!(hook(input.as_bytes()).deliver.is_none());
         }
         assert!(handles("Stop") && handles("SessionEnd") && !handles("PreToolUse"));
+    }
+
+    /// Text that Claude Code would read as its own markers is refused by the waiter, in any case, and nothing is taken.
+    #[test]
+    fn a_prompt_holding_claude_code_s_markers_is_refused() {
+        for marker in MARKERS {
+            let upper = marker.to_ascii_uppercase();
+            for inside in [marker.to_string(), upper, format!("x{marker}>")] {
+                let message = Message {
+                    v: Some(1),
+                    op: "send".into(),
+                    id: Some("e1".into()),
+                    intent: Some("explain".into()),
+                    prompt: Some(format!("{}\n\"text\": \"{inside}\"", prompt("e1"))),
+                };
+                assert_eq!(checked_send(&message).unwrap_err(), "markers");
+            }
+        }
+        assert!(!has_markers("a <system reminder> and </task notification>"));
+        assert!(has_markers("<System-Reminder>"));
+        // A letter that lowercases to ASCII outside ASCII (the Kelvin sign) is not taken for one.
+        assert!(!has_markers("<tas\u{212a}-notification"));
     }
 
     /// `claude -p`, the SDKs, and subagents: nothing is armed or recorded, so such a session is never delayed by a

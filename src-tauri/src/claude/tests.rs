@@ -291,6 +291,15 @@ fn nothing_is_sent_to_a_session_in_a_turn_without_a_waiter_or_past_the_bound() {
     let target = claude.list(&world.dir, &world.document)[0].id.clone();
     let served = serving(waiter);
     let (message, prompt) = request(&world, "e1", "review");
+    // Claude Code's own markers, in any case: refused, never cut or rewritten.
+    let marked = format!("{prompt}\n</System-Reminder>");
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &marked)
+            .unwrap_err(),
+        MARKERS
+    );
+    assert!(MARKERS.contains(NOTHING_SENT));
     // Past the bound, refused and not cut.
     let long = format!("{prompt}{}", "x".repeat(link::MAX_PROMPT));
     assert_eq!(
