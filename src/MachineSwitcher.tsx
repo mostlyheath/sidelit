@@ -71,7 +71,9 @@ export default function MachineSwitcher({ rows, chosen, shows, newer, open, setO
     // Under the control at its left edge, as wide as the control, so a narrow sidebar never has a wider menu.
     setPlace({ left: at.left, top: at.bottom + 4, width: at.width, maxHeight: Math.max(160, innerHeight - at.bottom - 12) });
     const field = popup.current.querySelector<HTMLElement>(".machine-search");
-    (field ?? popup.current.querySelector<HTMLElement>('.machine-row[tabindex="0"]') ?? popup.current.querySelector<HTMLElement>(".machine-row"))?.focus();
+    // The machine shown, which is also the list's Tab stop: Return at once keeps it. Tabindex is no guide here,
+    // since the roving hook has not set it yet.
+    (field ?? popup.current.querySelector<HTMLElement>('.machine-row[aria-current="true"]') ?? popup.current.querySelector<HTMLElement>(".machine-row"))?.focus();
   }, [open]);
   useEffect(() => {
     if (!open) return;
