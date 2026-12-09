@@ -188,8 +188,9 @@ export default function Sidebar({
   documentMarks: Map<string, DocumentKind>;
   /** The machine switcher, in the heading's place. None with one Mac and no other machine: the heading is as it always was. */
   switcher?: ReactNode;
-  /** Files for the machine the switcher chose, around this Mac's own folder. */
-  files?: (local: ReactNode) => ReactNode;
+  /** Files for the machine the switcher chose, drawn above this Mac's own folder. The folder's tree stays mounted in its
+   *  one place whatever is shown, hidden while another machine is, so its open folders are as they were on return. */
+  files?: { list: ReactNode; hideLocal: boolean; localLabel?: string };
   /** The Changed view lists this Mac's folder, so it is offered only while the sidebar shows this Mac. */
   changedHere?: boolean;
 }) {
@@ -248,25 +249,32 @@ export default function Sidebar({
               </button>
             </li>)}
           </ul> : <div className="tree-empty">No documents have changed since the last commit.</div>
-        ) : (files ?? ((local: ReactNode) => local))(workspace ? (
-          <Folder
-            key={workspace}
-            path={workspace}
-            refresh={refresh}
-            active={active}
-            open={(p) => void open(p).catch(report)}
-            git={gitMarks}
-            marks={documentMarks}
-            menu={setMenu}
-          />
-        ) : (
-          <div className="sidebar-empty">
-            <p>Open a folder to see its documents.</p>
-            <button onClick={() => void api.choose(true).catch(report)}>
-              Open Folder…
-            </button>
+        ) : <>
+          {files?.list}
+          <div className={files?.localLabel ? "local-folder machine-section" : "local-folder"} hidden={files?.hideLocal}
+            role={files?.localLabel ? "region" : undefined} aria-label={files?.localLabel ? "Folder" : undefined}>
+            {files?.localLabel && <h3 className="machine-section-label" title={files.localLabel}>Folder<span>{files.localLabel}</span></h3>}
+            {workspace ? (
+              <Folder
+                key={workspace}
+                path={workspace}
+                refresh={refresh}
+                active={active}
+                open={(p) => void open(p).catch(report)}
+                git={gitMarks}
+                marks={documentMarks}
+                menu={setMenu}
+              />
+            ) : (
+              <div className="sidebar-empty">
+                <p>Open a folder to see its documents.</p>
+                <button onClick={() => void api.choose(true).catch(report)}>
+                  Open Folder…
+                </button>
+              </div>
+            )}
           </div>
-        ))}
+        </>}
         {menu && <Contained name="The menu">
           <ContextMenu label={name(menu.path)} at={menu.at} from={menu.row} onClose={() => setMenu(undefined)}
             items={[{ label: "Reveal in Finder", onSelect: () => void api.reveal(menu.path)

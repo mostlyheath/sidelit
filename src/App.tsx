@@ -1576,12 +1576,13 @@ export default function App() {
             switcher={switcher ? <MachineSwitcher rows={machineList} chosen={shownMachine} shows={remote.looks.shows} newer={!!remote.looks.newer}
               open={machineMenu} setOpen={setMachineMenu} onChoose={(machine) => { if (machine) machines.announce(machine); showMachine(machine); }} onShows={(shows) => machines.setShows(shows)}
               onTint={(machine, tint) => machines.setTint(machine, tint)} onRetry={reconnect} onConnect={() => setRemoteDialog({})} /> : undefined}
-            files={machineFilesShown ? (local) => <MachineFiles machine={shownMachine} shows={remote.looks.shows} remote={remote} reviews={waitingReviews}
-              docs={docs} active={active} tints={remote.looks.tints} report={report} local={local} folderName={workspace ? name(workspace) : "No folder open"}
+            files={machineFilesShown ? { list: <MachineFiles machine={shownMachine} shows={remote.looks.shows} remote={remote} reviews={waitingReviews}
+              docs={docs} active={active} tints={remote.looks.tints} report={report}
               onTake={async (machine, entry) => { await api.remoteTake(machine, entry.id); }}
               onActivate={(path) => { setActive(path); setServerUrl(''); setCompare(null); }}
               onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
-              onUngranted={(machine) => machines.ungranted(machine)} /> : undefined}
+              onUngranted={(machine) => machines.ungranted(machine)} />,
+              hideLocal: !!shownMachine, localLabel: shownMachine ? undefined : workspace ? name(workspace) : "No folder open" } : undefined}
             changedHere={!shownMachine}
           />
           </Contained>

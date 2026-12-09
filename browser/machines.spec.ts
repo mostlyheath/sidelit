@@ -74,6 +74,23 @@ test("with Changed chosen, a machine without one marks Files pressed, and This M
   await expect(views.getByRole("button", { name: "Files" })).toHaveAttribute("aria-pressed", "false");
 });
 
+test("this Mac's folder keeps its open folders through a switch to arthur and back, without listing them again", async ({ page, mock }) => {
+  const docs = sidebar(page).getByRole("button", { name: "docs" });
+  await docs.click();
+  await expect(sidebar(page).getByRole("button", { name: "guide.md" })).toBeVisible();
+  const listed = (await mock.calls("list_directory")).length;
+  await control(page).click();
+  await menu(page).getByRole("button", { name: /^arthur/ }).click();
+  await expect(section(page, "Waiting")).toBeVisible();
+  await expect(sidebar(page).getByRole("button", { name: "guide.md" })).toBeHidden();
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "All machines" }).click();
+  await menu(page).getByRole("button", { name: /^This Mac/ }).click();
+  await expect(sidebar(page).getByRole("button", { name: "guide.md" })).toBeVisible();
+  await expect(docs).toHaveAttribute("aria-expanded", "true");
+  expect((await mock.calls("list_directory")).length).toBe(listed);
+});
+
 test("choosing a document waiting takes it off arthur's list and opens it", async ({ page, mock }) => {
   await handOver(page, mock);
   await section(page, "Waiting").getByRole("button", { name: /^import-report\.md/ }).click();
