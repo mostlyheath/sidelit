@@ -31,13 +31,26 @@ const bare = (view: RemoteView): RemoteView => ({
   ...view, states: byLabel(view.states), waiting: byLabel(view.waiting), away: byLabel(view.away), folders: byLabel(view.folders), looks: { ...view.looks, tints: byLabel(view.looks.tints) },
 });
 
+/** The remembered key as one this Sidelit reads: absent, or an array. */
+const listOfLabels = (raw: string | null) => {
+  if (raw === null) return true;
+  try { return Array.isArray(JSON.parse(raw)); } catch { return false; }
+};
+
 export class Machines {
   private view: RemoteView;
   private listeners = new Set<() => void>();
   /** Entries the notice has announced, in this run only. */
   private announced = new Set<string>();
   constructor(private storage: Storage) {
-    this.view = bare({ states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, away: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} });
+    const raw = storage.getItem(REMEMBERED_KEY);
+    const remembered = readRemembered(raw);
+    const looks = readLooks(storage.getItem(LOOKS_KEY));
+    // A tint is kept only for a remembered machine, and an older Sidelit forgets without knowing of tints: drop the
+    // rest here, so no later write puts them back. A newer key stays whole; so does every tint when the remembered
+    // list is not one this Sidelit can read, since it cannot tell then who is remembered.
+    if (!looks.newer && listOfLabels(raw)) for (const machine of Object.keys(looks.tints)) if (!remembered.includes(machine)) delete looks.tints[machine];
+    this.view = bare({ states: {}, remembered, lost: [], waiting: {}, away: {}, looks, folders: {} });
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

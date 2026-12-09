@@ -98,6 +98,27 @@ describe("a machine's tint and what the sidebar shows", () => {
     expect(JSON.parse(store.get(LOOKS_KEY)!).tints).toEqual({});
   });
 
+  it("drop the tint of a machine an older Sidelit forgot, and never write it back", () => {
+    const { store, storage } = memory();
+    // 0.12 forgot arthur, and knows nothing of tints.
+    store.set(LOOKS_KEY, JSON.stringify({ v: 1, tints: { arthur: "teal", build: "lime" }, shows: "all" }));
+    store.set(REMEMBERED_KEY, JSON.stringify(["build"]));
+    const machines = new Machines(storage);
+    expect(machines.snapshot().looks).toEqual({ tints: { build: "lime" }, shows: "all" });
+    machines.setShows("this");
+    expect(JSON.parse(store.get(LOOKS_KEY)!)).toEqual({ v: 1, tints: { build: "lime" }, shows: "this" });
+    // Remembered again, it starts with no tint.
+    machines.remember("arthur");
+    expect(machines.snapshot().looks.tints.arthur).toBeUndefined();
+  });
+
+  it("leave tints alone when the remembered list is not one this Sidelit can read", () => {
+    const { storage, store } = memory();
+    store.set(LOOKS_KEY, JSON.stringify({ v: 1, tints: { arthur: "teal" }, shows: "this" }));
+    store.set(REMEMBERED_KEY, JSON.stringify({ v: 2, machines: ["arthur"] }));
+    expect(new Machines(storage).snapshot().looks.tints).toEqual({ arthur: "teal" });
+  });
+
   it("never write over what a newer Sidelit saved", () => {
     const { store, storage } = memory();
     const newer = JSON.stringify({ v: 2, tints: { arthur: "teal" }, shows: "all", more: true });
