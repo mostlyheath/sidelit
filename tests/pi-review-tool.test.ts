@@ -58,9 +58,42 @@ describe('sidelit_review', () => {
 
   it('finds sidelit on PATH, then in Applications, as the skill does', async () => {
     const found = (present: string[]) => findSidelit({ PATH: 'relative:/opt/bin:/usr/bin', HOME: '/Users/me' }, async (p: string) => present.includes(p));
-    expect(await found(['/usr/bin/sidelit', '/Applications/Sidelit.app/Contents/MacOS/sidelit'])).toBe('/usr/bin/sidelit');
-    expect(await found(['/Users/me/Applications/Sidelit.app/Contents/MacOS/sidelit'])).toBe('/Users/me/Applications/Sidelit.app/Contents/MacOS/sidelit');
+    // The app and ~/.local/bin come before PATH.
+    expect(await found(['/usr/bin/sidelit', '/Applications/Sidelit.app/Contents/MacOS/sidelit'])).toBe('/Applications/Sidelit.app/Contents/MacOS/sidelit');
+    expect(await found(['/usr/bin/sidelit', '/Users/me/Applications/Sidelit.app/Contents/MacOS/sidelit'])).toBe('/Users/me/Applications/Sidelit.app/Contents/MacOS/sidelit');
+    expect(await found(['/usr/bin/sidelit', '/Users/me/.local/bin/sidelit'])).toBe('/Users/me/.local/bin/sidelit');
+    expect(await found(['/opt/bin/sidelit', '/usr/bin/sidelit'])).toBe('/opt/bin/sidelit');
     expect(await found(['relative/sidelit'])).toBeUndefined();
+  });
+
+  it('never takes a sidelit inside the project, on PATH or by a link', async () => {
+    const env = { PATH: '/work/repo/bin:/work/repo/node_modules/.bin:/link/bin:/usr/bin', HOME: '/Users/me' };
+    // /link/bin/sidelit leads into the project; /alias is the project by another name.
+    const real = async (p: string) => p === '/link/bin/sidelit' ? '/work/repo/tools/sidelit' : p === '/alias' ? '/work/repo' : p;
+    const all = ['/work/repo/bin/sidelit', '/work/repo/node_modules/.bin/sidelit', '/link/bin/sidelit', '/usr/bin/sidelit'];
+    const find = (project?: string, present = all) => findSidelit(env, async (p: string) => present.includes(p), project, real);
+    expect(await find('/work/repo')).toBe('/usr/bin/sidelit');
+    expect(await find('/alias')).toBe('/usr/bin/sidelit');
+    expect(await find('/work/repo', all.slice(0, 3))).toBeUndefined();
+    // Without a project, PATH order as before.
+    expect(await find(undefined)).toBe('/work/repo/bin/sidelit');
+  });
+
+  it('looks for sidelit for the session\'s own folder', async () => {
+    const asked: string[] = [];
+    const tool = reviewTool({ exec: async () => ({ stdout: line('approved', APPROVED), stderr: '', code: 0 }) }, async (project: string) => { asked.push(project); return '/usr/bin/sidelit'; });
+    await tool.execute('call', { path: 'plan.md' }, undefined, undefined, { cwd: '/work/repo' });
+    expect(asked).toEqual(['/work/repo']);
+  });
+
+  it('takes output past 256 KiB as no verdict, whatever Pi\'s exec bounds', () => {
+    const long = APPROVED + 'x'.repeat(256 * 1024);
+    const result = reviewResult({ stdout: line('approved', long), stderr: '', code: 0 });
+    expect(result.details.verdict).toBeNull();
+    expect(result.content[0].text).toContain(NO_VERDICT_WORDS);
+    // Just under the bound is still read.
+    const near = APPROVED + 'x'.repeat(200 * 1024);
+    expect(reviewResult({ stdout: line('approved', near), stderr: '', code: 0 }).details.verdict).toBe('approved');
   });
 
   it('names who waits within the command bounds, without control characters', () => {

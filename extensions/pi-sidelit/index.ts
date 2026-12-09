@@ -51,12 +51,27 @@ const words = (content: Content) => typeof content === 'string' ? content
 // through `sidelit review`, as any agent would. Nothing is typed into a terminal. No verdict is never approval.
 export const NO_VERDICT_WORDS = 'There was no verdict, and no verdict is not approval; ask the person here. Do not go on as if it were approved, and do not run sidelit_review again on your own.';
 const isExecutable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
-/** The `sidelit` command, found as Sidelit's skill finds it: on PATH, then in the two places the app is installed. */
-export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executable = isExecutable): Promise<string | undefined> {
-  const candidates = (env.PATH ?? '').split(delimiter).filter(dir => isAbsolute(dir)).map(dir => join(dir, 'sidelit'));
-  candidates.push('/Applications/Sidelit.app/Contents/MacOS/sidelit');
-  if (env.HOME && isAbsolute(env.HOME)) candidates.push(join(env.HOME, 'Applications/Sidelit.app/Contents/MacOS/sidelit'));
-  for (const candidate of candidates) if (await executable(candidate)) return candidate;
+const realOrSelf = async (path: string) => { try { return await realpath(path); } catch { return path; } };
+const within = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
+/** The `sidelit` command: the app in the two places it is installed, then `~/.local/bin/sidelit`, then PATH. A PATH
+ * entry that is relative or lies inside the session's project folder is skipped, and so is any command that leads into
+ * that folder, so a repository's own `bin/sidelit` cannot stand in for Sidelit and forge a verdict. */
+export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executable = isExecutable, project?: string, real = realOrSelf): Promise<string | undefined> {
+  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : undefined;
+  const fixed = ['/Applications/Sidelit.app/Contents/MacOS/sidelit'];
+  if (home) fixed.push(join(home, 'Applications/Sidelit.app/Contents/MacOS/sidelit'), join(home, '.local/bin/sidelit'));
+  const onPath = (env.PATH ?? '').split(delimiter).filter(dir => isAbsolute(dir)).map(dir => join(dir, 'sidelit'));
+  const inside = project && isAbsolute(project) ? [project, await real(project)] : [];
+  const inProject = async (candidate: string) => {
+    if (!inside.length) return false;
+    if (inside.some(folder => within(candidate, folder))) return true;
+    const resolved = await real(candidate);
+    return inside.some(folder => within(resolved, folder));
+  };
+  for (const candidate of [...fixed, ...onPath]) {
+    if (await inProject(candidate)) continue;
+    if (await executable(candidate)) return candidate;
+  }
   return undefined;
 }
 /** Who waits, as the window names it: Pi, and the label the model gave, within the command's 40 characters. */
@@ -68,10 +83,14 @@ type ExecResult = { stdout: string; stderr: string; code: number; killed?: boole
 type ToolResult = { content: { type: 'text'; text: string }[]; details: { verdict: 'approved' | 'changes' | null }; isError?: boolean };
 const toolResult = (text: string, verdict: 'approved' | 'changes' | null, isError = false): ToolResult =>
   ({ content: [{ type: 'text', text }], details: { verdict }, ...(isError ? { isError } : {}) });
-/** What the tool tells the model for how `sidelit review` ended. Only exit 0 with a verdict line is a verdict. */
+// The verdict line holds at most 64 KiB of review text; anything much longer is not the documented line.
+export const MAX_REVIEW_OUTPUT = 256 * 1024;
+/** What the tool tells the model for how `sidelit review` ended. Only exit 0 with a verdict line is a verdict, and
+ * output over `MAX_REVIEW_OUTPUT` bytes is none, whatever bound Pi's exec keeps. */
 export function reviewResult(run: ExecResult, aborted = false): ToolResult {
   const said = run.stderr.split('\n').map(line => line.trim()).find(line => line.startsWith('sidelit:'))?.slice(0, 300);
   if (run.code === 0 && !aborted) {
+    if (Buffer.byteLength(run.stdout ?? '', 'utf8') > MAX_REVIEW_OUTPUT) return toolResult(`The person's verdict could not be read. ${NO_VERDICT_WORDS}`, null);
     try {
       const line = JSON.parse(run.stdout.trim());
       if (line?.schemaVersion === 1 && (line.verdict === 'approved' || line.verdict === 'changes') && typeof line.text === 'string') {
@@ -86,7 +105,7 @@ export function reviewResult(run: ExecResult, aborted = false): ToolResult {
   return toolResult(`Sidelit could not take the review: ${said ?? `sidelit review exited with ${run.code}`}. Only a .md or .markdown file that exists can be reviewed.`, null, true);
 }
 type Exec = (command: string, args: string[], options: { signal?: AbortSignal; cwd?: string; maxBuffer?: number }) => Promise<ExecResult>;
-export function reviewTool(pi: { exec: Exec }, find: () => Promise<string | undefined> = findSidelit) {
+export function reviewTool(pi: { exec: Exec }, find: (project: string) => Promise<string | undefined> = project => findSidelit(process.env, isExecutable, project)) {
   return {
     name: 'sidelit_review',
     label: 'Sidelit review',
@@ -108,9 +127,9 @@ export function reviewTool(pi: { exec: Exec }, find: () => Promise<string | unde
     async execute(_toolCallId: string, params: { path?: unknown; label?: unknown }, signal?: AbortSignal, _onUpdate?: unknown, ctx?: { cwd?: string }): Promise<ToolResult> {
       const path = typeof params?.path === 'string' ? params.path.replace(/^@/, '') : '';
       if (!path.trim()) return toolResult('Give the Markdown file to review as path.', null, true);
-      const command = await find();
-      if (!command) return toolResult(`The sidelit command was not found on PATH or in Applications, so nothing was opened. ${NO_VERDICT_WORDS}`, null);
       const cwd = ctx?.cwd ?? process.cwd();
+      const command = await find(cwd);
+      if (!command) return toolResult(`The sidelit command was not found in Applications, in ~/.local/bin, or on PATH outside this project, so nothing was opened. ${NO_VERDICT_WORDS}`, null);
       const run = await pi.exec(command, ['review', '--from', reviewFrom(params?.label), '--json', '--', isAbsolute(path) ? path : join(cwd, path)], { signal, cwd, maxBuffer: 1024 * 1024 });
       return reviewResult(run, !!signal?.aborted);
     },

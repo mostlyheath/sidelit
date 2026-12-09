@@ -812,14 +812,14 @@ Reviews (`sidelit review`) are new messages within protocol 1 ([Reviews](docs/ho
 | 0.12.12 or earlier | This version | This version | Has no `review`; `sidelit review` would open a file named `review` there. |
 | This version's app, on a Mac | | 0.12.12 or earlier running | The older app refuses the review's flag as an unknown option in its receipt; the command exits 1 at once, "the Sidelit app is too old for reviews". The receipt's mapping is tested (`main.rs`); the older app itself needs a Mac. |
 
-Pi's review tool, `sidelit_review`, is in the Pi extension from this version (after 0.12.13); an older extension has no such tool. It runs `sidelit review --from 'Pi: LABEL' --json -- PATH` through Pi and has no link or protocol of its own: the command's output and codes ([`sidelit review`](#sidelit-review)) are what it relies on. Its parameters are a JSON schema:
+Pi's review tool, `sidelit_review`, is in the Pi extension from this version (after 0.12.13); an older extension has no such tool. It runs `sidelit review --from 'Pi: LABEL' --json -- PATH` through Pi, finding `sidelit` in `/Applications/Sidelit.app`, then `~/Applications/Sidelit.app`, then `~/.local/bin/sidelit`, then on `PATH`, never through a relative `PATH` entry or one that is in, or leads into, the session's project folder. It has no link or protocol of its own: the command's output and codes ([`sidelit review`](#sidelit-review)) are what it relies on. Its parameters are a JSON schema:
 
 | Parameter | |
 | --- | --- |
 | `path` | Required. The Markdown file to review, relative to Pi's working folder or absolute; a leading `@` is dropped. |
 | `label` | Optional. A few words shown after `Pi:` in the window, control and direction characters made spaces, the whole cut at 40 characters. |
 
-Its result is `{"content": [{"type": "text", "text": TEXT}], "details": {"verdict": VERDICT}}`, with `"isError": true` added only when Sidelit could not take the review (no `path`, or the command exited with neither 0 nor 1). `VERDICT` is `approved` or `changes` only when the command exited 0 with its documented line and a text whose first line matches, and `TEXT` is then that text; in every other case `VERDICT` is null and `TEXT` says there was no verdict, that no verdict is not approval, and to ask the person.
+Its result is `{"content": [{"type": "text", "text": TEXT}], "details": {"verdict": VERDICT}}`, with `"isError": true` added only when Sidelit could not take the review (no `path`, or the command exited with neither 0 nor 1). `VERDICT` is `approved` or `changes` only when the command exited 0 with its documented line, at most 256 KiB of output, and a text whose first line matches, and `TEXT` is then that text; in every other case `VERDICT` is null and `TEXT` says there was no verdict, that no verdict is not approval, and to ask the person.
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 
