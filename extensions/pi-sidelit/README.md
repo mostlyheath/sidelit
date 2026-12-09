@@ -14,6 +14,15 @@ Alternatively start `pi -e /absolute/path/to/sidelit/extensions/pi-sidelit/index
 Run Pi in the project directory; Rex's inherited session/block IDs are advertised
 automatically. No Rex extension or terminal input API is used for delivery.
 
+The extension also gives Pi a tool, `sidelit_review` (path, optional label), that
+hands a Markdown plan or report to the person and waits for their one verdict. It
+runs `sidelit review --from 'Pi' --json -- PATH` (`Pi: LABEL` with a label) through
+`pi.exec` with the tool call's stop signal, finding `sidelit` on `PATH`, then in
+`/Applications/Sidelit.app`, then in `~/Applications/Sidelit.app`. It returns the
+review's Markdown only for exit 0 with the documented line; anything else returns a
+sentence saying there was no verdict, that no verdict is not approval, and to ask
+the person. A Pi without `registerTool` gets the link without the tool.
+
 On a machine with the Sidelit host instead of the app, `sidelit-host setup` installs
 this extension, and the host passes the app's requests about a document it serves to
 a session here whose project holds it, over the same socket, with the document named

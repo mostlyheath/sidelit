@@ -22,6 +22,10 @@ describe('sidelit_review', () => {
     expect(result).toEqual({ content: [{ type: 'text', text: CHANGES }], details: { verdict: 'changes' } });
   });
 
+  it('says the fixed words agents are told', () => {
+    expect(NO_VERDICT_WORDS).toContain('no verdict is not approval; ask the person');
+  });
+
   it('gives the verdict only for exit 0 with the documented line', () => {
     expect(reviewResult({ stdout: line('approved', APPROVED), stderr: '', code: 0 })).toEqual({ content: [{ type: 'text', text: APPROVED }], details: { verdict: 'approved' } });
     for (const stdout of ['', 'approved', line('approved', CHANGES), line('maybe', APPROVED), JSON.stringify({ schemaVersion: 2, verdict: 'approved', text: APPROVED })]) {
