@@ -257,7 +257,30 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.14: open a diagram larger.**
+          **New in 0.12.15: Claude Code's plans open in Sidelit by themselves.**
+
+          - **Turn it on once.** Choose **Tools → Set Up Agents…** and, under **Claude Code plans**, **Turn On**; or run `sidelit setup --claude-hook`. It is off until you do. Sidelit adds one entry to Claude Code's `settings.json` and keeps everything else in the file. **Turn Off** (or `sidelit setup --claude-hook --remove`) takes it out again. Claude Code sessions started after the change use it.
+          - **Then a plan opens when Claude Code asks you to approve it.** In plan mode, when Claude Code is ready, its plan opens in Sidelit as a review does, without taking the screen, and a bar under it says **Claude Code is waiting for your review.** Nothing is pasted into the prompt, and it needs nothing but Sidelit and Claude Code on one Mac: no Rex and no other machine.
+          - **You answer on the page.** **Approve** lets Claude Code go ahead with the plan. **Send back with notes** gives it your notes, each under the passage it is on; it revises the plan and asks again. Nothing is typed into its terminal.
+          - **Claude Code's own question stays in its terminal.** **Dismiss**, closing the tab, quitting, or anything else gives no verdict, and you answer there as you always did. No verdict is never approval.
+          - **Approve counts only for the plan you read.** If the plan's file was edited or removed while it was open, Approve answers nothing and Claude Code's terminal says so, since Claude Code would carry out the plan it sent, not the one on the page.
+          - **Set Up Agents says when something else answers plans first.** If another hook in that `settings.json` already takes plan approvals, Sidelit leaves the file alone and says why. If the file allows `ExitPlanMode` outright, Claude Code never asks, and the row says that too.
+          - **Pi has a tool for the same thing.** With Sidelit's Pi extension, Pi can call `sidelit_review` on a plan or report and wait for your verdict. Ask it to, for example "write the plan to plan.md and get my verdict in Sidelit". Install the newer extension from **Tools → Set Up Agents…**, then run `/reload` in Pi.
+          - **Copy says Copied.** Copy on a code block now answers when the code is on the clipboard: **Copied** rises into the button and goes back after a moment. Copy on Pi's answer and Copy Diagnostics do the same. The movement lasts under a fifth of a second and is off under Reduce Motion.
+
+          **How this was checked.** On Linux, a real Claude Code 2.1.340 in plan mode in a terminal, with the hook and a stand-in for the app: sent back with a note, it revised the plan as the note asked and asked again; approved, it went ahead; dismissed, its own question stayed. A real Pi 1.7.0 called the tool and took a sent-back review and a dismissal as it should. Two independent reviews read the change and found eighteen faults, among them a plan that could be swapped between reading and approval and a settings file whose line endings were rewritten; each is fixed with a test. Nothing here was run on a Mac.
+
+          **Known in 0.12.15:**
+
+          - **The hook has not run on a Mac.** The command the app installs was built and unit-tested, and the same code ran as the host's command on Linux, but Claude Code on a Mac has not yet read a `settings.json` that Set Up Agents wrote.
+          - **Answering in the terminal first is untried.** If you answer Claude Code's question in its terminal while the plan is open in Sidelit, what the bar in Sidelit then says has not been checked.
+          - **Sidelit checks one file.** It reads the `PermissionRequest` hooks of the `settings.json` it changes. A project's settings, managed settings, a plugin, or a permission rule can still answer Claude Code before the hook does.
+          - **`CLAUDE_CONFIG_DIR`.** Sidelit started from the Dock or Finder does not see a shell's variables and changes `~/.claude/settings.json`. If you start Claude Code with `CLAUDE_CONFIG_DIR` set, run `sidelit setup --claude-hook` in that shell instead.
+          - **Print mode has no plans to approve.** `claude -p` does not ask for plan approval, so the hook has nothing to answer there.
+          - **Codex has no hook.** Its hooks have no event for a plan. Codex, and any other agent, can still run `sidelit review` itself.
+          - **On another machine, update the host to use the hook there.** `sidelit-host setup --claude-hook` turns it on, and it works for plans inside the folder the host serves. Nothing else about the host changed.
+
+          **Included from 0.12.14: open a diagram larger.**
 
           - **Expand on a diagram.** A diagram is drawn as wide as the text, so a wide flowchart came out too small to read. Point at a diagram and choose **Expand**, over its bottom right corner, and it opens over the whole window. It is there in Read and in Edit, and Tab reaches it.
           - **It opens with the whole diagram in view,** up to twice its size.
@@ -267,7 +290,7 @@ jobs:
 
           **How this was checked.** On Linux: the view in a browser against a mocked backend, for opening, every zoom control and key, Control-scroll about the pointer, panning, closing, the keyboard alone, and that no document write is made; the view checks in both themes at 1280 and 720 wide; and looked at in WebKitGTK at three widths. Nothing here was run on a Mac.
 
-          **Known in 0.12.14:**
+          **Known from 0.12.14:**
 
           - **A trackpad pinch is untried.** It uses events only a Mac's WebKit sends, so it has run nowhere yet. If a pinch does nothing, Command-scroll and the buttons do the same.
           - **It shows the diagram as it was when you opened it.** If an agent rewrites the file meanwhile, close it and open it again.
