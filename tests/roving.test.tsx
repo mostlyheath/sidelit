@@ -186,6 +186,34 @@ describe('the file tree is one Tab stop', () => {
   });
 });
 
+function Split({ hide }: { hide: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+  useRoving(ref, '.tree-row', treeStep, '[aria-current="page"], .selected', true);
+  return <aside ref={ref}>
+    <ul><li><button className="tree-row">waiting.md</button></li><li><button className="tree-row">open.md</button></li></ul>
+    <div hidden={hide}><ul><li><button className="tree-row selected" aria-current="page">local.md</button></li></ul></div>
+  </aside>;
+}
+
+describe('rows in a hidden part of the list', () => {
+  it('are never items: the stop and the arrows stay on what is shown, and come back when it is shown again', async () => {
+    const host = await mount(<Split hide={true} />);
+    await until(() => stops(host, '.tree-row').length === 1);
+    expect(stops(host, '.tree-row').map(r => r.textContent)).toEqual(['waiting.md']);
+    const first = host.querySelector<HTMLElement>('.tree-row')!;
+    first.focus();
+    await press(first, 'End');
+    expect(document.activeElement?.textContent).toBe('open.md');
+    await press(document.activeElement!, 'ArrowDown');
+    expect(document.activeElement?.textContent).toBe('open.md');
+    // Shown again, its row is an item once more: End reaches it.
+    await act(async () => root!.render(<Split hide={false} />));
+    await press(document.activeElement!, 'End');
+    expect(document.activeElement?.textContent).toBe('local.md');
+    expect(stops(host, '.tree-row').map(r => r.textContent)).toEqual(['local.md']);
+  });
+});
+
 describe('focus stays visible', () => {
   it('gives a focused row, tab, and list stop the shared accent ring', async () => {
     const { readFileSync } = await import('node:fs');

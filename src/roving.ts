@@ -64,7 +64,9 @@ export function useRoving(
     // Focus is on an item here, and the items as they were, so a vanished one can hand focus to its neighbor.
     let held = false;
     let before: HTMLElement[] = [];
-    const items = () => [...root.querySelectorAll<HTMLElement>(selector)];
+    // A row inside a hidden part of the list (this Mac's tree while another machine is shown) is not an item: it cannot
+    // take focus, so neither the stop nor an arrow key may land on it.
+    const items = () => [...root.querySelectorAll<HTMLElement>(selector)].filter((item) => !item.closest("[hidden]"));
     const apply = () => {
       const all = items();
       let heir: HTMLElement | undefined;
@@ -109,7 +111,7 @@ export function useRoving(
     root.addEventListener("focusout", onBlur);
     root.addEventListener("keydown", onKey);
     const observer = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(apply);
-    observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "class"] });
+    observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "class", "hidden"] });
     return () => { root.removeEventListener("focusin", onFocus); root.removeEventListener("focusout", onBlur); root.removeEventListener("keydown", onKey); observer?.disconnect(); };
   }, [target, selector, step, selected, present]);
 }
