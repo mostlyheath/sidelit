@@ -689,7 +689,11 @@ mod tests {
             "not in the temporary folder"
         );
         // A command's TMPDIR need not be the app's: a private folder of the command's under another parent is used.
-        let elsewhere = tempfile::tempdir_in(outside.path()).unwrap();
+        // Under a short parent: a socket's path is at most 104 bytes on macOS, where the temporary folder's is long.
+        let elsewhere = tempfile::Builder::new()
+            .prefix("s")
+            .tempdir_in("/tmp")
+            .unwrap();
         let folder = tempfile::Builder::new()
             .prefix(FOLDER_PREFIX)
             .tempdir_in(elsewhere.path())
