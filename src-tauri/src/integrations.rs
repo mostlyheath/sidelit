@@ -1071,6 +1071,14 @@ mod tests {
             (setup.hook.state, setup.hook.outcome),
             ("current", Some("updated"))
         );
+        // This copy's entry with a key the person changed is on, and Install leaves it as it is.
+        let mut hand = crate::hooks::entry(&crate::hooks::command_line(&exe).unwrap());
+        hand["hooks"][0]["timeout"] = json!(600);
+        let hand = json!({"hooks": {"PermissionRequest": [hand]}}).to_string();
+        fs::write(&file, &hand).unwrap();
+        let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+        assert_eq!((setup.hook.state, setup.hook.outcome), ("current", None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), hand);
         // A test build mends nothing, and cannot turn the hook on, but can turn it off.
         let refused = Some("test build");
         let broken = with(&home.join("gone/sidelit"));
