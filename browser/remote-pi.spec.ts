@@ -35,9 +35,11 @@ async function ask(page: Page, intent: "Explain" | "Review" | "Change") {
 }
 
 // Whatever a test does, no local command is asked about a remote identity, and no document is written.
-test.afterEach(async ({ mock }) => {
+// A test about a local document sends locally on purpose and marks itself so.
+test.afterEach(async ({ mock }, testInfo) => {
   expect(await mock.localCallsWithRemote()).toEqual([]);
   expect(await mock.documentWrites()).toEqual([]);
+  if (testInfo.annotations.some((a) => a.type === "local delivery")) return;
   for (const cmd of ["send_feedback", "send_review", "feedback_status", "store_review"]) expect(await mock.calls(cmd), cmd).toEqual([]);
 });
 
@@ -155,6 +157,7 @@ test.describe("when Pi on that machine cannot take one", () => {
 test.describe("a local document", () => {
   test.use({ config: remote() });
   test("lists only this Mac's sessions", async ({ page, mock }) => {
+    test.info().annotations.push({ type: "local delivery" });
     await expect(editor(page)).toContainText("The first paragraph");
     await dragSelect(page, editor(page).getByText("The second paragraph explains"), 4, 300);
     await actions(page).getByRole("button", { name: "Explain" }).click();
@@ -163,8 +166,6 @@ test.describe("a local document", () => {
     await composer(page).getByRole("button", { name: "Send to Pi" }).click();
     await expect(composer(page).getByRole("status").filter({ hasText: /Received|Pi is working/ })).toBeVisible();
     expect(await mock.calls("remote_send")).toEqual([]);
-    // Checked here, so the afterEach's rule about local delivery does not apply to this one.
     expect((await mock.calls("send_feedback")).length).toBe(1);
-    await page.evaluate(() => { window.__mock.calls = window.__mock.calls.filter((c) => !["send_feedback", "feedback_status"].includes(c.cmd)); });
   });
 });

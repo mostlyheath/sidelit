@@ -490,7 +490,10 @@ fn usable(target_id: &str) -> Result<(), String> {
     }
 }
 
-fn delivery(target_id: String, mut message: Value, id: &str) -> Result<DeliveryAck, String> {
+/// Sends a request or a review batch, or with no message asks for the receipt of request `id`. Which one is the
+/// command's choice, never the message's: a message that names an operation is refused, so no request's text can go
+/// out as a receipt query that skips its checks.
+fn delivery(target_id: String, message: Option<Value>, id: &str) -> Result<DeliveryAck, String> {
     let registration = registrations()
         .into_iter()
         .find(|registration| registration.id == target_id)
@@ -499,7 +502,14 @@ fn delivery(target_id: String, mut message: Value, id: &str) -> Result<DeliveryA
     if let Some(problem) = registration.protocol_problem() {
         return Err(protocol_words(problem).into());
     }
-    if message.get("op").and_then(Value::as_str) != Some("status") {
+    let mut message = match message {
+        None => serde_json::json!({"op": "status", "id": id}),
+        Some(message) if message.get("op").is_some() => {
+            return Err("A request to Pi names no operation of its own.".into())
+        }
+        Some(message) => message,
+    };
+    if message.get("op").is_none() {
         let project = if message.get("notes").is_some() {
             let batch: FeedbackBatch = serde_json::from_value(message.clone())
                 .map_err(|e| format!("Invalid review batch: {e}"))?;
@@ -587,7 +597,7 @@ pub async fn send_feedback(
     tauri::async_runtime::spawn_blocking(move || {
         delivery(
             target_id,
-            serde_json::to_value(&message).map_err(|e| e.to_string())?,
+            Some(serde_json::to_value(&message).map_err(|e| e.to_string())?),
             &message.id,
         )
     })
@@ -623,7 +633,7 @@ pub async fn send_review(
     tauri::async_runtime::spawn_blocking(move || {
         delivery(
             target_id,
-            serde_json::to_value(&message).map_err(|e| e.to_string())?,
+            Some(serde_json::to_value(&message).map_err(|e| e.to_string())?),
             &message.id,
         )
     })
@@ -636,15 +646,9 @@ pub async fn feedback_status(target_id: String, id: String) -> Result<DeliveryAc
     if !safe_id(&id) {
         return Err("Invalid message ID".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        delivery(
-            target_id,
-            serde_json::json!({"op": "status", "id": id}),
-            &id,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || delivery(target_id, None, &id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -925,11 +929,28 @@ pub(crate) mod tests {
         assert_eq!(target.protocol_problem, Some("newer"));
         let error = delivery(
             stand_in.id.clone(),
-            serde_json::to_value(sample_note()).unwrap(),
+            Some(serde_json::to_value(sample_note()).unwrap()),
             "note-1",
         )
         .unwrap_err();
         assert_eq!(error, protocol_words("newer"));
+        assert!(stand_in.lines().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_cannot_name_its_own_operation_and_skip_its_checks() {
+        let stand_in = StandIn::start(
+            "op",
+            serde_json::json!({"protocol":1,"oldestProtocol":1}),
+            0,
+        );
+        // A request about a document on another machine, dressed as a receipt query.
+        let mut note = serde_json::to_value(sample_note()).unwrap();
+        note["op"] = serde_json::json!("status");
+        note["document"]["path"] = serde_json::json!("remote://arthur/srv/notes.md");
+        let error = delivery(stand_in.id.clone(), Some(note), "note-1").unwrap_err();
+        assert!(error.contains("names no operation"), "{error}");
         assert!(stand_in.lines().is_empty());
     }
 
@@ -940,16 +961,11 @@ pub(crate) mod tests {
         bridge_health(&old.id).unwrap();
         delivery(
             old.id.clone(),
-            serde_json::to_value(sample_note()).unwrap(),
+            Some(serde_json::to_value(sample_note()).unwrap()),
             "note-1",
         )
         .unwrap();
-        delivery(
-            old.id.clone(),
-            serde_json::json!({"op": "status", "id": "note-1"}),
-            "note-1",
-        )
-        .unwrap();
+        delivery(old.id.clone(), None, "note-1").unwrap();
         let lines = old.lines();
         assert_eq!(lines[1], fixture("app-note.json"), "as 0.12 sent it");
         assert_eq!(lines[2], fixture("app-status.json"));
@@ -960,7 +976,7 @@ pub(crate) mod tests {
         );
         delivery(
             current.id.clone(),
-            serde_json::to_value(sample_note()).unwrap(),
+            Some(serde_json::to_value(sample_note()).unwrap()),
             "note-1",
         )
         .unwrap();

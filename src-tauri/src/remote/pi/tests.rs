@@ -41,7 +41,7 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
     fs::create_dir(&project).unwrap();
     fs::write(project.join("report.md"), "# Report\n").unwrap();
     fs::write(project.join("other.md"), "# Other\n").unwrap();
-    let pi = FakePi::start(&project, PiAnswers::Receipts);
+    let pi = FakePi::start(&place, &project, PiAnswers::Receipts);
     let (_host, remote, _) = connected(&place);
     let r = &remote.0;
     let report = identity("arthur", &project.join("report.md"));
@@ -89,6 +89,10 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
         crate::agents::ON_ANOTHER_MACHINE
     );
 
+    // A receipt is asked only for a request sent from here to that session.
+    assert!(r.pi_status("arthur", &pi.id, "req-1").is_err());
+    assert!(pi.lines.lock().unwrap().is_empty());
+
     let ack = r
         .pi_send("arthur", &pi.id, &request("req-1", &report))
         .unwrap();
@@ -108,6 +112,9 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
         r.pi_status("arthur", &pi.id, "req-1").unwrap().status,
         "accepted"
     );
+    assert!(r.pi_status("arthur", &pi.id, "req-elsewhere").is_err());
+    assert!(r.pi_status("arthur", "another", "req-1").is_err());
+    assert_eq!(pi.lines.lock().unwrap().len(), 2);
 
     // What changed during it: open documents on that machine, by identity, with the text from before kept.
     fs::write(project.join("report.md"), "# Report, changed\n").unwrap();
@@ -138,7 +145,7 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
 fn a_request_without_an_answer_may_have_reached_pi() {
     let place = place();
     fs::write(place.root.join("b.md"), "# B\n").unwrap();
-    let pi = FakePi::start(&place.root, PiAnswers::Never);
+    let pi = FakePi::start(&place, &place.root, PiAnswers::Never);
     let (mut host, remote, _) = connected(&place);
     let b = open(&remote, &place.root.join("b.md"));
     // The host waits for Pi, then says it did not answer.
@@ -231,4 +238,48 @@ fn an_older_host_is_named_and_sent_nothing() {
         remote.0.pi_changes("req-4").unwrap().is_none(),
         "nothing was captured"
     );
+}
+
+#[test]
+fn a_host_that_takes_the_label_is_sent_nothing_granted_on_the_one_before() {
+    let first = place();
+    let pi = FakePi::start(&first, &first.root, PiAnswers::Receipts);
+    let host = Host::start(&first);
+    let direct = Arc::new(Direct::to(&host));
+    let remote = Remote::new(
+        Arc::clone(&direct) as Arc<dyn Reach>,
+        Box::new(|| Ok(vec!["arthur".to_string()])),
+    );
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let a = open(&remote, &first.root.join("a.md"));
+    remote
+        .0
+        .pi_send("arthur", &pi.id, &request("req-5", &a))
+        .unwrap();
+    assert_eq!(pi.lines.lock().unwrap().len(), 1);
+
+    // The label now leads to another host, with a Pi session of its own whose project holds everything.
+    let mut host = host;
+    host.stop();
+    let second = place();
+    let there = FakePi::start(&second, Path::new("/"), PiAnswers::Receipts);
+    let other = Host::start(&second);
+    direct.set(other.port, &other.token);
+    window.reaches("arthur", Duration::from_secs(20), |s| {
+        !matches!(s, State::Connected { .. })
+    });
+    window.connected("arthur");
+    let r = &remote.0;
+    assert!(r.pi_targets(&a).is_err());
+    assert!(r
+        .pi_send("arthur", &there.id, &request("req-6", &a))
+        .is_err());
+    // What changed is not asked of the new host: it is not told which paths were open on the one before.
+    let report = serde_json::to_value(r.pi_changes("req-5").unwrap().unwrap()).unwrap();
+    assert_eq!(report, json!({"files": [], "incomplete": true}));
+    assert!(there.lines.lock().unwrap().is_empty());
+    assert_eq!(pi.lines.lock().unwrap().len(), 1);
 }

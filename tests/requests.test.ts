@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
 import { MAX_REQUEST_HISTORY, Requests, requestKind, selectRequest } from '../src/requests';
+import { protocolWords } from '../src/agent-targets';
 
 const target: AgentTarget = { id: 'pi-1', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
 const context = (id = 'one'): FeedbackMessage => ({ id, source: 'sidelit', intent: 'edit', document: { path: '/repo/doc.md', format: 'markdown' }, selection: { type: 'text', text: id }, instruction: 'Make it clearer.' });
@@ -179,6 +180,14 @@ describe('a request about a document on another machine', () => {
     io.remoteSend.mockRejectedValueOnce('The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with sidelit-host setup on arthur, then run /reload in Pi.');
     await expect(store.send(remote(), there, remote())).rejects.toMatchObject({ next: 'Update it with sidelit-host setup on arthur, then run /reload in Pi.' });
     expect(store.snapshot()).toEqual([]);
+  });
+
+  it("says to update the host on that machine, not Sidelit here, when the extension there is newer than the host", async () => {
+    const { io, store } = remoteFixture();
+    io.remoteSend.mockRejectedValueOnce('The Pi extension in this session is newer than the Sidelit host on arthur can use, so nothing was sent. Run the install line on arthur again.');
+    await expect(store.send(remote(), there, remote())).rejects.toMatchObject({ next: 'Run the install line on arthur again.' });
+    expect(store.snapshot()).toEqual([]);
+    expect(protocolWords('newer', 'arthur').next).not.toMatch(/Check for Updates/);
   });
 
   it('cannot go anywhere from a window that has no way to reach another machine', async () => {

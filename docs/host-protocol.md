@@ -167,7 +167,7 @@ Explain, Review, Change, and a general request about a document the app read fro
 {"v":1,"id":20,"sessions":[{"id":"3be0…","label":"Pi · reports · 0193f1aa","projectRoot":"/home/me/reports","busy":false,"protocolProblem":null}]}
 ```
 
-`path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to.
+`path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. Since Pi opens it by name, it must also be the very file `read` opens beneath the root the host has held since it started, not one in a folder that has since taken the root's name; otherwise `denied`. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to.
 
 ```json
 {"v":1,"id":21,"op":"piSend","session":"3be0…","message":{"id":"7c2e…","source":"sidelit","document":{"path":"/home/me/reports/today.md","format":"markdown","revision":4,"diskHash":"<sha-256 hex>","unsaved":false,"capturedAt":"2026-12-08T10:00:00.000Z"},"selection":{"type":"text","text":"Results"},"instruction":"Explain the selected material. Answer in Pi without editing files.","intent":"explain"}}
@@ -181,9 +181,11 @@ Explain, Review, Change, and a general request about a document the app read fro
 {"v":1,"id":22,"reply":{"v":1,"id":"7c2e…","status":"accepted","delivery":"consumed"}}
 ```
 
-The session's receipt for a request, as the Pi link's `status` gives it.
+The session's receipt for a request, as the Pi link's `status` gives it. It is asked only of a session whose project and the served folder overlap, one holding the other, since only such a session could have been sent a request through this host; any other is `no_session`, and nothing is sent. The app asks only about a request it sent to that session on that machine.
 
-Errors besides the table's: `no_session` when no running session with that id holds the document (nothing was sent); `extension_older` or `extension_newer` when its extension speaks no protocol the host can use (nothing was sent); `pi_unreachable` when its socket could not be reached or is not a private one of this user's (nothing was sent); `pi_no_answer` when the request was written, or may have been, and no whole answer came back. Only `pi_no_answer`, and a connection that drops while the app waits, leave a request uncertain; the app then keeps its ID and payload for Retry, and the extension knows a resent request by them.
+Errors besides the table's: `no_session` when no running session with that id holds the document (nothing was sent); `extension_older` or `extension_newer` when its extension speaks no protocol the host can use (nothing was sent); `pi_unreachable` when its socket could not be reached or is not a private one of this user's (nothing was sent); `pi_no_answer` when the request was written, or may have been, and no whole answer came back. Only `pi_no_answer`, and a connection that drops while the app waits, mean the request may have reached Pi. The app keeps every attempt's ID and payload for Retry, as it does for a session on its own Mac, and the extension knows a resent request by them.
+
+The app holds one connection from its checks to its send: it checks that the document is open on it and sends the request, and later asks what changed, through that same connection, and asks a host that has taken the machine's label nothing about what was open on the one before.
 
 The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests`; the app says the host is older than this needs before asking.
 

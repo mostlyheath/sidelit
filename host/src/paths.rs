@@ -191,6 +191,23 @@ impl Root {
         Ok(p)
     }
 
+    /// A document named by the canonical path `open` returned that is also the very file `read` opens beneath the
+    /// root held since startup: not one in a folder that has since taken the root's name. For a path given to another
+    /// program, which opens it by name.
+    pub fn opened_here(&self, path: &Path) -> Result<PathBuf, Code> {
+        use std::os::unix::fs::MetadataExt;
+        let p = self.opened(path)?;
+        let held = self
+            .open_beneath(&p, false)
+            .and_then(|file| file.metadata())
+            .map_err(denied)?;
+        let named = fs::metadata(&p).map_err(denied)?;
+        if held.dev() != named.dev() || held.ino() != named.ino() {
+            return Err(Code::Denied);
+        }
+        Ok(p)
+    }
+
     /// Like `opened`, but the file may be absent, so a deleted document can be watched until it returns.
     pub fn watchable(&self, path: &Path) -> Result<PathBuf, Code> {
         if !path.is_absolute() {

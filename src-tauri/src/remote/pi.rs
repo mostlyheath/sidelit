@@ -6,7 +6,11 @@
 //! named by its path on that machine. A request about a remote document never reaches a session
 //! on this Mac (`agents::validate_note` refuses one), and one about a local document never leaves
 //! this Mac (its path is not a remote identity, which is refused here).
-use super::{clean, identity, link::Delivery, object, parse, verified, Inner, Result};
+use super::{
+    clean, identity,
+    link::{Delivery, Pinned, NOT_CONNECTED},
+    object, parse, verified, Inner, Result,
+};
 use crate::agents::{self, AgentTarget, DeliveryAck, FeedbackMessage};
 use crate::files::{self, Snapshot};
 use serde::Serialize;
@@ -27,6 +31,8 @@ const MAX_DOCUMENTS: usize = 32;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_KEPT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_REQUESTS: usize = 8;
+// As many requests as the window keeps in its history.
+const MAX_SENT: usize = 100;
 const BUDGET: Duration = Duration::from_secs(3);
 
 pub fn too_old(machine: &str) -> String {
@@ -41,7 +47,7 @@ fn refused(machine: &str, code: Option<&str>) -> String {
     match code {
         Some("no_session") => format!("That Pi session is no longer running on {machine}, or its project no longer holds this document."),
         Some("extension_older") => format!("The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with sidelit-host setup on {machine}, then run /reload in Pi."),
-        Some("extension_newer") => agents::protocol_words("newer").into(),
+        Some("extension_newer") => format!("The Pi extension in this session is newer than the Sidelit host on {machine} can use, so nothing was sent. Run the install line on {machine} again."),
         Some("pi_unreachable") => format!("Could not reach that Pi session on {machine}."),
         Some("pi_no_answer") => format!("Pi on {machine} did not acknowledge the request, so it may have reached Pi."),
         Some("unknown_op") => too_old(machine),
@@ -78,6 +84,8 @@ struct Captured {
 pub(super) struct Capture {
     id: String,
     machine: String,
+    /// The host the request went through: only it is asked what changed.
+    host: String,
     files: HashMap<PathBuf, Captured>,
     complete: bool,
     kept: usize,
@@ -102,15 +110,15 @@ pub struct Report {
 type Read = std::result::Result<Snapshot, bool>;
 
 pub(super) type Captures = std::sync::Mutex<VecDeque<Capture>>;
+/// Machine, session, and request id of each request sent to Pi on another machine, newest last.
+pub(super) type Sent = std::sync::Mutex<VecDeque<(String, String, String)>>;
 
 impl Inner {
     /// The Pi sessions on the document's machine whose project holds it, as the host lists them.
     pub fn pi_targets(&self, id: &str) -> Result<Vec<AgentTarget>> {
+        let (machine, _) = parse(id)?;
+        let link = self.pinned(&machine)?;
         let (machine, path) = self.opened(id)?;
-        let link = self.link(&machine)?;
-        if !link.pi_requests() {
-            return Err(too_old(&machine));
-        }
         let reply = link
             .call(
                 "piSessions",
@@ -164,6 +172,17 @@ impl Inner {
 
     /// Checks a request the window built about an open remote document, and returns it as the
     /// session on that machine is to read it: the document named by its path there.
+    /// The connection to the machine's host, held from the checks to the send. It is taken before the grants are
+    /// checked, so a host that has since taken the label, whose connection comes only after they are revoked, is never
+    /// sent what was granted on the one before (`Link::pinned`).
+    fn pinned(&self, machine: &str) -> Result<Pinned> {
+        let link = self.link(machine)?.pinned().ok_or(NOT_CONNECTED)?;
+        if !link.pi_requests {
+            return Err(too_old(machine));
+        }
+        Ok(link)
+    }
+
     fn pi_request(&self, machine: &str, message: &FeedbackMessage) -> Result<(PathBuf, Value)> {
         let id = message
             .document
@@ -211,12 +230,10 @@ impl Inner {
             return Err("That Pi session is no longer connected".into());
         }
         self.listed(machine)?;
+        let link = self.pinned(machine)?;
         let (_, request) = self.pi_request(machine, message)?;
-        let link = self.link(machine)?;
-        if !link.pi_requests() {
-            return Err(too_old(machine));
-        }
-        self.begin(machine, &message.id);
+        self.begin(&link, machine, &message.id);
+        self.sent(machine, session, &message.id);
         let answer = link.deliver(
             "piSend",
             object(json!({"session": session, "message": request})),
@@ -229,9 +246,14 @@ impl Inner {
             return Err("Invalid message ID".into());
         }
         self.listed(machine)?;
-        let link = self.link(machine)?;
-        if !link.pi_requests() {
-            return Err(too_old(machine));
+        let link = self.pinned(machine)?;
+        // Only a request sent from here, to that session on that machine, is asked about.
+        if !self.pi_sent.lock().unwrap().contains(&(
+            machine.to_string(),
+            session.to_string(),
+            id.to_string(),
+        )) {
+            return Err("No request with that ID went to that Pi session from here.".into());
         }
         let answer = link.deliver(
             "piStatus",
@@ -243,14 +265,10 @@ impl Inner {
     /// The documents open on that machine, each read by the host now. A document that cannot be read leaves the
     /// capture incomplete.
     fn read_open(
-        &self,
-        machine: &str,
+        link: &Pinned,
         paths: &[PathBuf],
         started: Instant,
     ) -> (Vec<(PathBuf, Read)>, bool) {
-        let Ok(link) = self.link(machine) else {
-            return (Vec::new(), false);
-        };
         let mut complete = paths.len() <= MAX_DOCUMENTS;
         let mut read = Vec::new();
         for path in paths.iter().take(MAX_DOCUMENTS) {
@@ -284,11 +302,23 @@ impl Inner {
         open
     }
 
-    fn begin(&self, machine: &str, id: &str) {
+    /// Remembers, bounded, which request went to which session on which machine, so a receipt is asked only of it.
+    fn sent(&self, machine: &str, session: &str, id: &str) {
+        let key = (machine.to_string(), session.to_string(), id.to_string());
+        let mut sent = self.pi_sent.lock().unwrap();
+        if !sent.contains(&key) {
+            sent.push_back(key);
+        }
+        while sent.len() > MAX_SENT {
+            sent.pop_front();
+        }
+    }
+
+    fn begin(&self, link: &Pinned, machine: &str, id: &str) {
         if self.requests.lock().unwrap().iter().any(|c| c.id == id) {
             return;
         }
-        let (read, mut complete) = self.read_open(machine, &self.open_on(machine), Instant::now());
+        let (read, mut complete) = Self::read_open(link, &self.open_on(machine), Instant::now());
         let (mut files, mut kept) = (HashMap::new(), 0);
         for (path, snapshot) in read {
             let Ok(snapshot) = snapshot else {
@@ -310,6 +340,7 @@ impl Inner {
         held.push_back(Capture {
             id: id.to_string(),
             machine: machine.to_string(),
+            host: link.host.clone(),
             files,
             complete,
             kept,
@@ -324,7 +355,7 @@ impl Inner {
 
     /// Which of the documents open on that machine when the request went differ now. The first answer stands.
     pub fn pi_changes(&self, id: &str) -> Result<Option<Report>> {
-        let (machine, before, complete) = {
+        let (machine, host, before, complete) = {
             let held = self.requests.lock().unwrap();
             let Some(found) = held.iter().find(|c| c.id == id) else {
                 return Ok(None);
@@ -337,12 +368,21 @@ impl Inner {
                 .iter()
                 .map(|(p, c)| (p.clone(), c.hash.clone()))
                 .collect();
-            (found.machine.clone(), before, found.complete)
+            (
+                found.machine.clone(),
+                found.host.clone(),
+                before,
+                found.complete,
+            )
         };
         self.listed(&machine)?;
         let mut paths: Vec<PathBuf> = before.iter().map(|(p, _)| p.clone()).collect();
         paths.sort();
-        let (now, all) = self.read_open(&machine, &paths, Instant::now());
+        // A host that has taken the label since is not told which paths were open on the one before.
+        let (now, all) = match self.link(&machine).ok().and_then(|l| l.pinned()) {
+            Some(link) if link.host == host => Self::read_open(&link, &paths, Instant::now()),
+            _ => (Vec::new(), false),
+        };
         let mut report = Report {
             incomplete: !complete || !all,
             ..Report::default()

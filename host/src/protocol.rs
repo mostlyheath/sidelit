@@ -522,6 +522,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 message.get("message"),
             ),
             "piStatus" => self.host.pi.status(
+                &self.host.root,
                 message.get("session").and_then(Value::as_str),
                 message.get("request").and_then(Value::as_str),
             ),

@@ -2,6 +2,7 @@ import { Documents, dirty, type Document } from "./documents";
 import { hasContent, type FeedbackMessage } from "./inspection";
 import type { ReviewNotes } from "./review";
 import { Problem } from "./messages";
+import { isRemote } from "./remote-id";
 
 export interface FeedbackCloseState {
   message: FeedbackMessage | null;
@@ -41,7 +42,8 @@ export async function approveFeedbackClose(
   const note = { ...before.message, id: before.editingId ?? before.message.id };
   if (noteIsSaved(reviews, note)) return { ...approval, savedNote: note };
   const choice = await choose(note, !!before.editingId);
-  if (choice !== 'Save to Notes' && choice !== 'Discard') return;
+  // A request about a document on another machine cannot be kept in Notes, so the only answers are Discard and Cancel.
+  if (choice !== 'Discard' && (choice !== 'Save to Notes' || isRemote(note.document.path))) return;
   if (!feedbackApprovalCurrent(current(), approval, reviews)) throw new Problem('The request changed during confirmation. Try again.');
   if (choice === 'Discard') return approval;
   await reviews.save(note);

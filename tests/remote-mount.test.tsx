@@ -35,6 +35,8 @@ vi.mock('../src/api', () => {
     gitStatus: () => ({ files: [], incomplete: false }),
     loadReview: () => ({ version: 1, notes: [] }),
     agentTargets: () => [],
+    // No Pi session on arthur: a request stays off.
+    remoteAgentTargets: () => [],
     checkUpdate: () => null,
     remoteStatus: () => [{ machine: 'arthur', state: 'connected', version: '0.12.0' }],
     remoteOpen: (id: string) => ({ path: id, parent: 'remote://arthur/home/me', snapshot: { text: stubs.__remoteText, hash: hash(stubs.__remoteText) } }),

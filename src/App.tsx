@@ -927,7 +927,11 @@ export default function App() {
     return ask(`Save changes to ${name(d.path)}?`,
       "Your unsaved changes will be lost if you discard this draft.", ["Discard", "Cancel", "Save"]);
   };
-  const chooseRequest = (leaving: string) => (note: FeedbackMessage, editing: boolean) => ask(
+  const chooseRequest = (leaving: string) => (note: FeedbackMessage, editing: boolean) => isRemote(note.document.path) ? ask(
+    `Discard this unsent request before ${leaving}?`,
+    `${name(note.document.path)}: this request will be lost. A request about a document on another machine cannot be kept in Notes.`,
+    ['Discard', 'Cancel'],
+  ) : ask(
     `${editing ? 'Save note changes' : 'Save this unsent request'} before ${leaving}?`,
     `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
     ['Discard', 'Cancel', 'Save to Notes'],

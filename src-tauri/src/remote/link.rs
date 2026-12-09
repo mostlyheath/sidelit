@@ -283,6 +283,29 @@ fn waiting_reply(reply: Result<Map<String, Value>, String>) -> Option<Vec<Waitin
     )
 }
 
+/// One connection to one host. See `Link::pinned`.
+pub struct Pinned {
+    conn: Arc<Conn>,
+    /// Which host it reached: its machine name and root.
+    pub host: String,
+    /// It can pass a request to a Pi session on its machine.
+    pub pi_requests: bool,
+}
+
+impl Pinned {
+    pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
+        self.conn.call(op, fields, CALL_WAIT)
+    }
+
+    pub fn deliver(
+        &self,
+        op: &str,
+        fields: Map<String, Value>,
+    ) -> Result<Map<String, Value>, Delivery> {
+        self.conn.exchange(op, fields, CALL_WAIT)
+    }
+}
+
 pub struct Link {
     pub machine: String,
     shared: Mutex<Shared>,
@@ -365,26 +388,16 @@ impl Link {
         self.shared.lock().unwrap().root.clone()
     }
 
-    /// Whether the host this link is connected to can pass a request to a Pi session on its machine.
-    pub fn pi_requests(&self) -> bool {
+    /// The connection as it is now, held for a whole exchange: what is checked against it and what is sent through it
+    /// reach the same host, or the exchange fails. A host that took the label since has a connection of its own, and
+    /// what was granted on the one before is revoked before that connection is ever handed out.
+    pub fn pinned(&self) -> Option<Pinned> {
         let shared = self.shared.lock().unwrap();
-        shared.conn.is_some() && shared.pi_requests
-    }
-
-    /// A call whose failure says whether anything reached the host.
-    pub fn deliver(
-        &self,
-        op: &str,
-        fields: Map<String, Value>,
-    ) -> Result<Map<String, Value>, Delivery> {
-        let conn = self
-            .shared
-            .lock()
-            .unwrap()
-            .conn
-            .clone()
-            .ok_or(Delivery::Unsent(NOT_CONNECTED))?;
-        conn.exchange(op, fields, CALL_WAIT)
+        Some(Pinned {
+            conn: Arc::clone(shared.conn.as_ref()?),
+            host: shared.host.clone()?,
+            pi_requests: shared.pi_requests,
+        })
     }
 
     pub fn call(&self, op: &str, fields: Map<String, Value>) -> Result<Map<String, Value>, String> {
@@ -619,14 +632,24 @@ impl Link {
             if replaced {
                 shared.watches.clear();
             }
+            replaced
+        };
+        // What was granted on the host before is void before anything can reach this one: a check made against
+        // those grants never finds this connection (`pinned`).
+        if replaced {
+            self.events.replaced(&self.machine);
+        }
+        {
+            let mut shared = self.shared.lock().unwrap();
+            if shared.generation != generation {
+                drop(shared);
+                conn.close();
+                return Err(retry(LOST));
+            }
             shared.host = Some(host);
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
-            replaced
-        };
-        if replaced {
-            self.events.replaced(&self.machine);
         }
         self.reader(Arc::clone(&conn), reader);
         // The list before the state: a window that hears `connected` and asks finds it here.

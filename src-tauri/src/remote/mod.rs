@@ -199,6 +199,7 @@ pub struct Inner {
     listed: Box<Lister>,
     /// What was open on a machine when a request went to Pi there, in memory only.
     requests: pi::Captures,
+    pi_sent: pi::Sent,
 }
 
 #[derive(Clone)]
@@ -223,6 +224,7 @@ impl Remote {
             reach,
             listed,
             requests: Default::default(),
+            pi_sent: Default::default(),
         }))
     }
 

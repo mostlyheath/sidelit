@@ -111,6 +111,18 @@ describe('empty requests', () => {
   });
 });
 
+describe('a request about a document on another machine', () => {
+  it('is never saved to Notes at close: Save to Notes there is no answer', async () => {
+    const { current, live, reviews, io, message } = await feedbackSetup();
+    live.state = { ...live.state, message: { ...message, projectRoot: undefined, document: { path: 'remote://arthur/srv/notes.md', format: 'markdown', revision: 1 } } };
+    expect(await approveFeedbackClose(current, reviews, async () => 'Save to Notes')).toBeUndefined();
+    expect(io.storeReview).not.toHaveBeenCalled();
+    const approval = await approveFeedbackClose(current, reviews, async () => 'Discard');
+    expect(approval?.savedNote).toBeUndefined();
+    expect(io.storeReview).not.toHaveBeenCalled();
+  });
+});
+
 describe('feedback exit approvals', () => {
   it('cancels safely and stages discard without deleting the draft', async () => {
     const { current, reviews, message, io } = await feedbackSetup();
