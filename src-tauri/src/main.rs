@@ -81,6 +81,16 @@ fn take_review(app: &tauri::AppHandle, review: cli::Review, socket: &Path) -> Re
     Ok(())
 }
 
+/// Why the app's handoff receipt refused a review. Its own refusals are fixed words; anything else is an app from
+/// before reviews, which refuses `--sidelit-review` as an unknown option.
+fn refusal(receipt: &str) -> &'static str {
+    match receipt {
+        "too_many" => "too_many",
+        verdicts::NOT_TAKEN => "refused",
+        _ => "reviews_unsupported",
+    }
+}
+
 /// `sidelit review`: hands the document to the app and waits, on a private socket of its own, for the one verdict.
 /// Exit 0 with the review on standard output, 1 with no verdict, 2 for an invalid request.
 fn review_command(args: &[String], cwd: &Path) -> i32 {
@@ -149,12 +159,7 @@ fn review_command(args: &[String], cwd: &Path) -> i32 {
             break;
         }
         if !receipt.is_empty() {
-            // The app's own refusals are fixed words; anything else is an app that does not know reviews.
-            return no_verdict(match receipt.as_str() {
-                "too_many" => "too_many",
-                verdicts::NOT_TAKEN => "refused",
-                _ => "reviews_unsupported",
-            });
+            return no_verdict(refusal(&receipt));
         }
         if start.elapsed() > Duration::from_secs(15) {
             return no_verdict("no_answer");
@@ -606,6 +611,28 @@ mod tests {
             .collect();
         codes.insert(0);
         assert_eq!(codes, crate::documented::exit_codes("sidelit"));
+    }
+
+    #[test]
+    fn the_receipt_of_a_review_names_why_the_app_refused_it() {
+        use crate::verdicts::receipt;
+        assert_eq!(super::refusal(&receipt("too_many")), "too_many");
+        assert_eq!(super::refusal(&receipt("refused")), "refused");
+        // An app from before reviews refuses the flag it does not know, as its parser words it.
+        let older = crate::cli::parse(
+            &[
+                "--sidelit-review".to_string(),
+                "/tmp/x/review.sock".to_string(),
+            ],
+            std::path::Path::new("/"),
+        )
+        .unwrap_err();
+        assert!(older.starts_with("Unknown option"), "{older}");
+        assert_eq!(super::refusal(&older), "reviews_unsupported");
+        assert_eq!(
+            crate::cli::no_verdict(super::refusal(&older)),
+            "sidelit: no verdict: the Sidelit app is too old for reviews; nothing was opened"
+        );
     }
 
     #[test]

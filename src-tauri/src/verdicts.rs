@@ -339,9 +339,17 @@ pub fn verdict_dismiss(state: State<Verdicts>, id: String, why: String) -> Resul
 pub const SOCKET_NAME: &str = "review.sock";
 pub const FOLDER_PREFIX: &str = "sidelit-review-";
 
+/// The handoff receipt's words for the command when the registry did not take a review: `too_many`, or not taken.
+pub fn receipt(code: &str) -> String {
+    match code {
+        "too_many" => code.to_string(),
+        _ => NOT_TAKEN.to_string(),
+    }
+}
+
 /// Connects to the socket a command on this Mac named. It must be a socket of this user's, directly in a private
-/// folder of this user's that the command made in the temporary folder, and the process at the other end must be
-/// this user's.
+/// folder of this user's that the command made in its temporary folder, whatever that is, and the process at the
+/// other end must be this user's.
 pub fn connect_local(socket: &Path) -> Result<UnixStream, &'static str> {
     let refused = NOT_TAKEN;
     let folder = socket.parent().ok_or(refused)?;
@@ -467,7 +475,7 @@ pub fn arrive_local(
         .add(&document, None, None, reply.clone())
         .map_err(|code| {
             reply.none(code);
-            NOT_TAKEN.to_string()
+            receipt(code)
         })?;
     if let Some(old) = replaced {
         ended(app, &old, "replaced");
