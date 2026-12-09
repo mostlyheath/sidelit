@@ -29,7 +29,7 @@ const Two = ({ name, detail }: { name: string; detail: string }) => <span classN
   <span className="tree-detail">{detail}</span>
 </span>;
 
-export default function MachineFiles({ machine, shows, remote, reviews, docs, active, tints, onTake, onActivate, onOpen, onUngranted, report, local, folderName }: {
+export default function MachineFiles({ machine, shows, remote, reviews, docs, active, tints, onTake, onActivate, onOpen, onUngranted, report }: {
   /** The machine the sidebar shows; none for This Mac. */
   machine?: string;
   shows: Shows;
@@ -45,9 +45,6 @@ export default function MachineFiles({ machine, shows, remote, reviews, docs, ac
   onOpen: (id: string) => Promise<void>;
   onUngranted: (machine: string) => void;
   report: (e: unknown, doing?: string) => void;
-  /** This Mac's own folder, as the sidebar always drew it, and its name. */
-  local: ReactNode;
-  folderName: string;
 }) {
   const [busy, setBusy] = useState(false);
   const now = Date.now() / 1000;
@@ -78,7 +75,8 @@ export default function MachineFiles({ machine, shows, remote, reviews, docs, ac
     </Section>}
   </> : null;
 
-  if (!machine) return <>{everywhere}<Section label="Folder" detail={folderName} list={false}>{local}</Section></>;
+  // This Mac's own folder is drawn by the sidebar, under this, so its tree is never mounted again.
+  if (!machine) return everywhere;
 
   const status = remote.states[machine];
   const connected = status?.state === "connected";
