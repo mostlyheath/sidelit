@@ -1,6 +1,6 @@
 # Sidelit
 
-Sidelit is a desktop app for reading and editing the documents a terminal agent writes. It opens Markdown, HTML, and MDX files as rendered pages. You select a passage and send an Explain, Review, or Change request to your Pi session, then look at what changed. It is a Tauri app, with no Electron or Node runtime, and it works on local files. It also opens and edits documents without Pi or Rex, and previews work offline.
+Sidelit is a desktop app for reading and editing the documents a terminal agent writes. It opens Markdown, HTML, and MDX files as rendered pages. You select a passage and send an Explain, Review, or Change request to your Pi session, then read Pi's answer beside the passage or look at what changed. The answer is one reply to one request, read only; Sidelit is not a chat. It is a Tauri app, with no Electron or Node runtime, and it works on local files. It also opens and edits documents without Pi or Rex, and previews work offline.
 
 ![Sidelit in dark mode showing a Markdown document with a Mermaid save-flow diagram and review checklist.](docs/images/sidelit.png)
 

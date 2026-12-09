@@ -56,10 +56,10 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests"]}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi). A host from before it (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
@@ -164,10 +164,10 @@ Explain, Review, Change, and a general request about a document the app read fro
 
 ```json
 {"v":1,"id":20,"op":"piSessions","path":"/home/me/reports/today.md"}
-{"v":1,"id":20,"sessions":[{"id":"3be0…","label":"Pi · reports · 0193f1aa","projectRoot":"/home/me/reports","busy":false,"protocolProblem":null}]}
+{"v":1,"id":20,"sessions":[{"id":"3be0…","label":"Pi · reports · 0193f1aa","projectRoot":"/home/me/reports","busy":false,"protocolProblem":null,"answers":true}]}
 ```
 
-`path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. Since Pi opens it by name, it must also be the very file `read` opens beneath the root the host has held since it started, not one in a folder that has since taken the root's name; otherwise `denied`. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to.
+`path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. Since Pi opens it by name, it must also be the very file `read` opens beneath the root the host has held since it started, not one in a folder that has since taken the root's name; otherwise `denied`. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to. `answers` is true when the session's extension says it gives Pi's answer to an Explain or Review (`answers: true` in its registration).
 
 ```json
 {"v":1,"id":21,"op":"piSend","session":"3be0…","message":{"id":"7c2e…","source":"sidelit","document":{"path":"/home/me/reports/today.md","format":"markdown","revision":4,"diskHash":"<sha-256 hex>","unsaved":false,"capturedAt":"2026-12-08T10:00:00.000Z"},"selection":{"type":"text","text":"Results"},"instruction":"Explain the selected material. Answer without editing files.","intent":"explain"}}
@@ -183,11 +183,18 @@ Explain, Review, Change, and a general request about a document the app read fro
 
 The session's receipt for a request, as the Pi link's `status` gives it. It is asked only of a session whose project and the served folder overlap, one holding the other, since only such a session could have been sent a request through this host; any other is `no_session`, and nothing is sent. The app asks only about a request it sent to that session on that machine.
 
-Errors besides the table's: `no_session` when no running session with that id holds the document (nothing was sent); `extension_older` or `extension_newer` when its extension speaks no protocol the host can use (nothing was sent); `pi_unreachable` when its socket could not be reached or is not a private one of this user's (nothing was sent); `pi_no_answer` when the request was written, or may have been, and no whole answer came back. Only `pi_no_answer`, and a connection that drops while the app waits, mean the request may have reached Pi. The app keeps every attempt's ID and payload for Retry, as it does for a session on its own Mac, and the extension knows a resent request by them.
+```json
+{"v":1,"id":23,"op":"piAnswer","session":"3be0…","request":"7c2e…"}
+{"v":1,"id":23,"reply":{"v":1,"id":"7c2e…","status":"answered","text":"The results section reports…","cut":false}}
+```
+
+Pi's answer to an Explain or Review, as the Pi link's `answer` gives it: `answered` with `text`, the text parts of Pi's last message in the run the request started, at most 64 KiB of UTF-8, and `cut` when it was longer; `waiting` while that run goes on; or `none` when Pi kept no answer for it (a Change, a run that ended with no words, or a session reloaded since). It is asked only of a session `piStatus` would ask, and only of one whose registration says `answers: true`; any other is `answers_unsupported`, and nothing is sent. The host reads one answer line of at most 6 × 64 KiB + 4 KiB (the text escaped as JSON), waiting at most 2 seconds each way, and passes it on whole when it is a JSON object about the same request. It keeps nothing of it and writes nothing of it to standard error. The app asks only about an Explain or Review it sent to that session on that machine, once when Pi's turn ends and again only when the person asks. One reply to one request: there is no message that answers back.
+
+Errors besides the table's: `no_session` when no running session with that id holds the document (nothing was sent); `answers_unsupported` when `piAnswer` names a session whose extension does not give answers (nothing was sent); `extension_older` or `extension_newer` when its extension speaks no protocol the host can use (nothing was sent); `pi_unreachable` when its socket could not be reached or is not a private one of this user's (nothing was sent); `pi_no_answer` when the request was written, or may have been, and no whole answer came back. Only `pi_no_answer`, and a connection that drops while the app waits, mean the request may have reached Pi. The app keeps every attempt's ID and payload for Retry, as it does for a session on its own Mac, and the extension knows a resent request by them.
 
 The app holds one connection from its checks to its send: it checks that the document is open on it and sends the request, and later asks what changed, through that same connection, and asks a host that has taken the machine's label nothing about what was open on the one before.
 
-The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests`; the app says the host is older than this needs before asking.
+The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests` (or, for `piAnswer`, `piAnswers`); the app says the host is older than this needs before asking, and for an answer, that Pi's answer stays in Pi there.
 
 ### Slow readers
 
@@ -215,6 +222,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `extension_older`, `extension_newer` | The session's Pi extension speaks no protocol this host can use. Nothing was sent. |
 | `pi_unreachable` | The session's socket could not be reached, or is not a private one of this user's. Nothing was sent. |
 | `pi_no_answer` | The request was written, or may have been, and no whole answer came back. It may have reached Pi. |
+| `answers_unsupported` | `piAnswer` named a session whose Pi extension does not give answers. Nothing was sent. |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
 | `too_long` | The line passed 64 KiB. The connection is closed. |
 
@@ -274,4 +282,5 @@ The list of documents waiting is the first state a host owns, and the only one. 
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
 - Logging. Nothing is written but the socket, the list of documents waiting, and the one line of each request to a Pi session's socket.
+- Keeping Pi's answers. `piAnswer` passes one on and forgets it.
 - Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.
