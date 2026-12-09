@@ -195,10 +195,12 @@ export interface AgentSetup {
  * `noClaude`: Claude Code's folder is not there. */
 export type HookState = "missing" | "current" | "broken" | "another" | "taken" | "unreadable" | "noClaude";
 export interface ClaudeHook {
-  /** The settings file, with the home folder as `~`. */
+  /** The settings file, in full. */
   path: string;
   state: HookState;
   reason: string | null;
+  /** One sentence about the same file, such as that it lets Claude Code approve plans without asking. */
+  note?: string | null;
   /** After a change. */
   outcome: "installed" | "updated" | "removed" | null;
   error: string | null;
