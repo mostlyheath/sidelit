@@ -1,5 +1,21 @@
 # Verification
 
+## A selection drawn over its text, and Open beside a waiting document (after 0.12.8)
+
+Built on 2026-12-09 on arthur, headless Linux. The owner tried 0.12.8 on their Mac the same night: the arrival banner showed, the window stayed behind, and a request reached Pi on arthur. They sent a picture of a selection across a heading and a list in Read: bands of the selection color ran out to the pane's edges beside the list and after the heading, while the list's own lines were marked tightly.
+
+Cause: WebKit fills the gaps beside and between selected blocks out to the edges of the selection's root, here the scrolling pane, and a list item's content is a flex item, which WebKit treats as a root of its own, so nothing was filled inside the list. Chromium fills none of this, which is why the browser suite never showed it.
+
+Changed: where the CSS Custom Highlight API is there, the rich editor's native selection keeps its range and loses its fill (`::selection` is clear under `:root[data-selection="drawn"]`), and `src/selection-paint.ts` draws the same range as a highlight, which paints text and nothing else. The highlight's colors are the theme's `--selected` and `--text`, read when they can have changed and written as one rule in a constructed stylesheet; if that rule does not parse, the attribute is not set and the native fill stays. Nothing is added to the page.
+
+Also changed: each document waiting in File → Open on Another Machine… has an **Open** button beside **Dismiss**. The owner closed the dialog meaning to open one: a row opened on a click, and nothing said so.
+
+Seen in WebKit, not only Chromium: `scripts/webkit-shot.py` (new) loads the real frontend in WebKitGTK 2.52 under GTK's Broadway display, with the specs' mocked backend. With the change off, the picture shows the owner's bands; with it on, the selection covers the heading's words and each list line's words and nothing else. WebKitGTK is not WKWebView, and the picture was of an unfocused window.
+
+Checked: `browser/read.spec.ts` (the highlight holds the selected text, the native fill is clear, the rule is there, nothing is added to the page or written, a selection that ends or lies outside the editor is not drawn); `browser/waiting.spec.ts` (Open on each row opens it as choosing the row does); `pnpm check`, `pnpm test`, `pnpm test:browser`, `pnpm test:views`.
+
+Not checked, on a Mac: the selection in WKWebView itself, in Edit as well as Read; a selection that includes a picture or a diagram, which no longer shows a tint over it; and the highlight's color after a theme change with text still selected.
+
 ## Requests to Pi on another machine (after 0.12.7)
 
 Built on 2026-12-09 on arthur, headless Linux (SID-37). None of it has run on a Mac or in WKWebView; the window was checked in headless Chromium against the mocked backend only.

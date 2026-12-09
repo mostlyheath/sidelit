@@ -90,6 +90,16 @@ test("Show lists them newest first; choosing one opens it with its walkthrough a
   await expect(row(page, "overnight.md")).toHaveCount(0);
 });
 
+test("each waiting document says Open, and the button opens it as choosing its row does", async ({ page, mock }) => {
+  await notice(page).getByRole("button", { name: "Show" }).click();
+  await expect(list(page).getByRole("button", { name: /^Open / })).toHaveCount(3);
+  await nothingOpened(mock);
+  await list(page).getByRole("button", { name: "Open overnight.md" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect((await mock.calls("remote_take")).map((call) => call.args)).toEqual([{ machine: "arthur", entry: "b2" }]);
+  await expect(thereTab(page, "overnight.md")).toHaveAttribute("aria-current", "page");
+});
+
 test("Dismiss takes one off; Dismiss All asks first, and Cancel keeps them", async ({ page, mock }) => {
   await notice(page).getByRole("button", { name: "Show" }).click();
   await list(page).getByRole("button", { name: "Dismiss notes.md" }).click();

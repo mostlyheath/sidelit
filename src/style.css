@@ -327,6 +327,12 @@ select.field { cursor: pointer; font-size: var(--text-label); }
   background: var(--selected);
   color: var(--text);
 }
+/* The rich editor's selection is drawn by `selection-paint.ts`, over the text alone: WebKit's own fill runs out to
+   the pane's edges beside and between blocks. */
+:root[data-selection="drawn"] .milkdown .ProseMirror::selection,
+:root[data-selection="drawn"] .milkdown .ProseMirror ::selection {
+  background: transparent;
+}
 * {
   scrollbar-color: var(--muted) transparent;
   scrollbar-width: thin;
@@ -2032,6 +2038,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .remote-dialog > button { align-self: flex-start; }
 .remote-dialog .remote-list .remote-item { display: flex; align-items: center; gap: var(--space-2); }
 .remote-dialog .remote-list .remote-item > .remote-row { flex: 1; min-width: 0; }
+.remote-dialog .remote-list .remote-open { flex: none; width: auto; height: auto; min-height: var(--compact-height); padding: 0 var(--space-2); font-weight: 600; }
 .remote-dialog .remote-list .remote-forget { flex: none; width: auto; height: auto; min-height: var(--compact-height); padding: 0 var(--space-2); color: var(--muted); font-weight: 500; }
 .remote-dialog .remote-list .remote-empty { padding: var(--space-3); color: var(--muted); font-size: var(--text-row); }
 .remote-dialog .remote-next { color: var(--muted); }
