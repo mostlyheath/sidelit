@@ -66,6 +66,8 @@ Select text, or press Cmd/Ctrl+Shift+I and click an element on an HTML, MDX, or 
 
 Choose the Pi session, then press **Send to Pi** (Cmd/Ctrl+Enter). Change needs an instruction. Explain and Review do not.
 
+The picker also lists Claude Code or Codex running in a Rex pane whose folder holds the document, as **Claude Code · Rex pane** or **Codex · Rex pane**. Choose one and the button reads **Send to Claude Code**. Nothing is installed in the agent: Sidelit pastes the request into the pane and presses Enter, and only while the agent is idle with nothing typed in its input. If it is working, asking a question, or has text in its input, Sidelit types nothing and says why. The request then says **Typed into the pane**, **A turn started in the pane**, and **Turn ended, not checked**; the answer appears in the pane. [The Rex pane route](requests.md#the-rex-pane-route-claude-code-and-codex) has the rules.
+
 - **Hide** or Esc clears the highlight and keeps the request. The toolbar's **Request** button shows a hollow ring while a draft is unsent.
 - **More** holds **Copy as prompt** and **Save as note**.
 - After sending, the request shows its state: sending, queued, received, Pi is working on it, or **Turn ended, not checked**. Delivery is not completion. Sidelit has not checked whether the request worked.
@@ -163,7 +165,7 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.10
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.11
 ```
 
 To remove the host, delete its folder and the two links:
@@ -204,7 +206,7 @@ Sidelit remembers each machine you connected to, by its Rex name only, and conne
 
 It opens in a normal tab that says **on** and the machine's name; the status footer, which shows for these documents, says it too. It opens in Read. Find, the outline, math, diagrams, appearance, zoom, and copying all work. Source shows the text, read only. Edit is off with the reason **On arthur: read only** (with the machine's name). Sidelit never writes a document there.
 
-Explain, Review, Change, and **Request** work when a Pi session of yours on that machine has the document's folder in its project and has Sidelit's Pi extension loaded: run `sidelit-host setup` there (the install line runs it too), then `/reload` in Pi. The request goes through the Sidelit host to that session, and its receipts, **Delivery uncertain** and **Retry delivery** included, mean what they do on your Mac. The picker lists only that machine's sessions, never one on your Mac; with several, you choose. Until one can take it, these are off, with why: no Pi session there holds the document, or the host there is older than this needs, in which case the footer offers **Copy Install Line** to run there. A request about a document there carries no unsaved changes, and cannot be saved as a note. When Pi's turn ends, Sidelit lists the documents open from that machine that changed during the request, whether Pi changed them or something else did.
+Explain, Review, Change, and **Request** work when a Pi session of yours on that machine has the document's folder in its project and has Sidelit's Pi extension loaded: run `sidelit-host setup` there (the install line runs it too), then `/reload` in Pi. The request goes through the Sidelit host to that session, and its receipts, **Delivery uncertain** and **Retry delivery** included, mean what they do on your Mac. The picker lists only that machine's sessions, never one on your Mac; with several, you choose. Claude Code or Codex in a Rex pane on that machine, in a folder that holds the document, is listed too, and needs nothing installed there. Until one can take it, these are off, with why: no Pi session there holds the document, or the host there is older than this needs, in which case the footer offers **Copy Install Line** to run there. A request about a document there carries no unsaved changes, and cannot be saved as a note. When Pi's turn ends, Sidelit lists the documents open from that machine that changed during the request, whether Pi changed them or something else did.
 
 When the document changes on that machine, the page shows the new text with the changes marked against the text you last marked reviewed, or as it was when you opened it. **Mark reviewed** clears the marks. **Revert this** is not offered: there is no draft to revert. That baseline is kept in memory only, never on disk, and goes when the tab closes or Sidelit quits.
 
@@ -212,7 +214,7 @@ These are off, and refused if reached some other way:
 
 - **Save**, **Edit**, recovery checkpoints, session restore, and saved review baselines: nothing of the document is written on your Mac or on that machine.
 - **Save As…** saves a copy of the text as Sidelit last read it on your Mac, where you choose in the Save dialog, and opens the copy. The copy is a separate local document; it does not follow changes on the other machine.
-- **Compare with Commit**, **Check Links**, Git status, review notes, and Explain, Review, Change, and **Request**: these need the document on this Mac.
+- **Compare with Commit**, **Check Links**, Git status, review notes, and **Save as note**: these need the document on this Mac.
 
 Links: a link to another Markdown document on the same machine opens it there, asking first if you have not allowed it; a link to a heading moves to it; a web or mail link opens in your browser. Any other link, such as to an image or a file that is not Markdown, does nothing but say so.
 
