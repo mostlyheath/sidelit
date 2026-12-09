@@ -20,6 +20,162 @@ pub struct Request {
     /// The machine a request from a Sidelit host came from; `path` is then a remote identity.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// An agent waits for the person's verdict on this document (`sidelit review`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<Waiting>,
+}
+
+/// A review the window is asked for: Rust's id for it, and who waits, as the agent named itself.
+#[derive(Clone, Debug, Serialize)]
+pub struct Waiting {
+    pub id: String,
+    pub from: Option<String>,
+}
+
+/// `sidelit review [--from NAME] [--timeout SECONDS] [--json] -- FILE.md`: hand a Markdown document over and wait for
+/// the person's one verdict on it. The same on a Mac and on a machine with only the Sidelit host.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Review {
+    pub path: PathBuf,
+    pub from: Option<String>,
+    pub timeout: u64,
+    pub json: bool,
+}
+
+pub const REVIEW_TIMEOUT: u64 = 3600;
+pub const MIN_REVIEW_TIMEOUT: u64 = 5;
+pub const MAX_REVIEW_TIMEOUT: u64 = 86400;
+pub const MAX_FROM_CHARS: usize = 40;
+/// The review the person sends back, assembled by the app: at most this many bytes of UTF-8, never cut.
+pub const MAX_REVIEW_TEXT: usize = 64 * 1024;
+/// A line that carries the review, escaped as JSON: quotes, backslashes, and line breaks double at most, since the
+/// app sends no other control character.
+pub const MAX_REVIEW_LINE: usize = 2 * MAX_REVIEW_TEXT + 4096;
+pub const APPROVED: &str = "# Review: approved";
+pub const CHANGES: &str = "# Review: changes requested";
+
+/// A name shown to the person: 1 to 40 characters, none of them a control or a direction override.
+pub fn from_ok(name: &str) -> bool {
+    let count = name.chars().count();
+    !name.trim().is_empty()
+        && count <= MAX_FROM_CHARS
+        && !name.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+}
+
+/// Whether the words are the review command. `sidelit -- review` still opens a file named review.
+pub fn is_review(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == "review")
+}
+
+/// The review command's arguments after `review`. Errors are fixed text and never name the file.
+pub fn parse_review(args: &[String], cwd: &Path) -> Result<Review> {
+    let mut from = None;
+    let mut timeout = None;
+    let mut json = false;
+    let mut path = None;
+    let mut literal = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if !literal {
+            match arg.as_str() {
+                "--" => {
+                    literal = true;
+                    continue;
+                }
+                "--json" => {
+                    json = true;
+                    continue;
+                }
+                "--from" if from.is_none() => {
+                    let name = args.next().ok_or("--from needs a name, such as Claude Code")?;
+                    if !from_ok(name) {
+                        return Err(format!(
+                            "--from needs 1 to {MAX_FROM_CHARS} characters, with no control characters"
+                        ));
+                    }
+                    from = Some(name.trim().to_string());
+                    continue;
+                }
+                "--timeout" if timeout.is_none() => {
+                    let seconds = args
+                        .next()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .filter(|s| (MIN_REVIEW_TIMEOUT..=MAX_REVIEW_TIMEOUT).contains(s))
+                        .ok_or(format!(
+                            "--timeout needs a whole number of seconds from {MIN_REVIEW_TIMEOUT} to {MAX_REVIEW_TIMEOUT}"
+                        ))?;
+                    timeout = Some(seconds);
+                    continue;
+                }
+                other if other.starts_with('-') => {
+                    return Err("unknown option; put -- before a file name that starts with a dash. Use --help.".into())
+                }
+                _ => {}
+            }
+        }
+        if path.is_some() {
+            return Err("give one Markdown file to review".into());
+        }
+        path = Some(cwd.join(arg));
+    }
+    let path = path.ok_or("give the Markdown file to review, after --")?;
+    let path =
+        canonical(&path).map_err(|_| "the file does not exist or cannot be read".to_string())?;
+    if path.is_dir() || !crate::files::markdown(&path) || path.to_str().is_none() {
+        return Err("only a .md or .markdown file can be reviewed".into());
+    }
+    Ok(Review {
+        path,
+        from,
+        timeout: timeout.unwrap_or(REVIEW_TIMEOUT),
+        json,
+    })
+}
+
+/// The person's verdict as it travels: `approved` or `changes`.
+pub fn verdict_ok(verdict: &str, text: &str) -> bool {
+    let first = match verdict {
+        "approved" => APPROVED,
+        "changes" => CHANGES,
+        _ => return false,
+    };
+    text.len() <= MAX_REVIEW_TEXT
+        && text
+            .strip_prefix(first)
+            .is_some_and(|rest| rest.starts_with('\n'))
+}
+
+/// What the command prints on standard output for a verdict.
+pub fn verdict_output(verdict: &str, text: &str, json: bool) -> String {
+    if json {
+        let line = serde_json::json!({"schemaVersion": 1, "verdict": verdict, "text": text});
+        format!("{line}\n")
+    } else if text.ends_with('\n') {
+        text.to_string()
+    } else {
+        format!("{text}\n")
+    }
+}
+
+/// The one sentence on standard error when the command ends with no verdict. `why` is the code the app or the host
+/// sent, or the command's own. Fixed text: never the file's name.
+pub fn no_verdict(why: &str) -> &'static str {
+    match why {
+        "dismissed" => "sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead",
+        "closed" => "sidelit: no verdict: the document was closed in Sidelit before a verdict was given",
+        "replaced" => "sidelit: no verdict: a newer review of the same document took this one's place",
+        "timeout" => "sidelit: no verdict: the wait timed out, and the review was withdrawn",
+        "not_connected" => "sidelit: no verdict: no Sidelit app is connected; nothing was opened",
+        "reviews_unsupported" => "sidelit: no verdict: the Sidelit app is too old for reviews; nothing was opened",
+        "host_too_old" => "sidelit: no verdict: the Sidelit host on this machine is too old for reviews; nothing was opened",
+        "too_many" => "sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened",
+        "refused" => "sidelit: no verdict: the Sidelit app did not take the review; nothing was opened",
+        "no_answer" => "sidelit: no verdict: the Sidelit app did not answer in time; the review was withdrawn",
+        _ => "sidelit: no verdict: the Sidelit app quit or the connection to it was lost",
+    }
 }
 
 const MAX_FIND_CHARS: usize = 300;
@@ -104,6 +260,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Option<Request>> {
             append,
             anchor: None,
             machine: None,
+            review: None,
         })
     })
     .transpose()
@@ -112,6 +269,97 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Option<Request>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_takes_one_markdown_file_and_bounded_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("plan.md"), "# Plan").unwrap();
+        std::fs::write(dir.path().join("page.html"), "<p>").unwrap();
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let review = parse_review(&args(&["--", "plan.md"]), dir.path()).unwrap();
+        assert_eq!(review.path, canonical(&dir.path().join("plan.md")).unwrap());
+        assert_eq!(
+            (review.from, review.timeout, review.json),
+            (None, REVIEW_TIMEOUT, false)
+        );
+        let review = parse_review(
+            &args(&[
+                "--from",
+                "Claude Code",
+                "--timeout",
+                "5",
+                "--json",
+                "--",
+                "plan.md",
+            ]),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(review.from.as_deref(), Some("Claude Code"));
+        assert_eq!((review.timeout, review.json), (5, true));
+        for bad in [
+            vec![],
+            vec!["--", "page.html"],
+            vec!["--", "absent.md"],
+            vec!["--", "."],
+            vec!["--", "plan.md", "plan.md"],
+            vec!["--timeout", "4", "--", "plan.md"],
+            vec!["--timeout", "86401", "--", "plan.md"],
+            vec!["--timeout", "soon", "--", "plan.md"],
+            vec!["--from", "", "--", "plan.md"],
+            vec!["--from", "a\u{7}b", "--", "plan.md"],
+            vec!["--from", "a\u{202e}b", "--", "plan.md"],
+            vec!["--wat", "plan.md"],
+        ] {
+            let error = parse_review(&args(&bad), dir.path()).unwrap_err();
+            assert!(
+                !error.contains("plan") && !error.contains("absent"),
+                "{error}"
+            );
+        }
+        assert!(from_ok(&"x".repeat(40)) && !from_ok(&"x".repeat(41)));
+        assert!(is_review(&args(&["review"])) && !is_review(&args(&["--", "review"])));
+    }
+
+    #[test]
+    fn a_verdict_starts_with_its_own_line_and_prints_as_markdown_or_one_json_line() {
+        assert!(verdict_ok("approved", "# Review: approved\n\nNo notes.\n"));
+        assert!(verdict_ok(
+            "changes",
+            "# Review: changes requested\n\n> a\n\nb\n"
+        ));
+        assert!(!verdict_ok("approved", "# Review: changes requested\n"));
+        assert!(!verdict_ok(
+            "changes",
+            "# Review: changes requested, sort of\n"
+        ));
+        assert!(!verdict_ok("maybe", "# Review: approved\n"));
+        assert!(!verdict_ok(
+            "approved",
+            &format!("# Review: approved\n{}", "x".repeat(MAX_REVIEW_TEXT))
+        ));
+        let text = "# Review: approved\n\nNo notes.\n";
+        assert_eq!(verdict_output("approved", text, false), text);
+        let line: serde_json::Value =
+            serde_json::from_str(verdict_output("approved", text, true).trim_end()).unwrap();
+        assert_eq!(
+            line,
+            serde_json::json!({"schemaVersion": 1, "verdict": "approved", "text": text})
+        );
+        for why in [
+            "dismissed",
+            "closed",
+            "timeout",
+            "quit",
+            "lost",
+            "not_connected",
+            "reviews_unsupported",
+            "host_too_old",
+        ] {
+            assert!(no_verdict(why).starts_with("sidelit: no verdict: "));
+        }
+    }
+
     #[test]
     fn caller_cwd_unicode_spaces_and_validation() {
         let dir = tempfile::tempdir().unwrap();

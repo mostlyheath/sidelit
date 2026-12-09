@@ -14,7 +14,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
     thread,
@@ -149,24 +149,45 @@ pub fn serve(bound: &Bound, host: Arc<Host>) {
                     self.0.fetch_sub(1, Ordering::SeqCst);
                 }
             }
-            let _slot = Slot(clients);
-            // The whole exchange ends by COMMAND_WAIT, however slowly the request arrives.
+            let slot = Slot(clients);
+            // The whole exchange ends by COMMAND_WAIT, however slowly the request arrives; only a review, once its
+            // request is read, lasts as long as its command waits.
+            let long = Arc::new(AtomicBool::new(false));
             if let Ok(watchdog) = stream.try_clone() {
+                let long = Arc::clone(&long);
                 thread::spawn(move || {
                     thread::sleep(COMMAND_WAIT);
-                    let _ = watchdog.shutdown(std::net::Shutdown::Both);
+                    if !long.load(Ordering::SeqCst) {
+                        let _ = watchdog.shutdown(std::net::Shutdown::Both);
+                    }
                 });
             }
             let _ = stream.set_read_timeout(Some(COMMAND_WAIT));
             let _ = stream.set_write_timeout(Some(COMMAND_WAIT));
-            let answer = request(&host, &stream);
-            let _ = (&stream).write_all(line(answer).as_bytes());
+            match request(&host, &stream, &long) {
+                Handled::Answer(answer) => {
+                    let _ = (&stream).write_all(line(answer).as_bytes());
+                }
+                Handled::Review(message) => {
+                    // Reviews are bounded by their own count, not by the command's slots.
+                    drop(slot);
+                    let _ = stream.set_read_timeout(None);
+                    crate::reviews::serve(&host, stream, &message);
+                }
+            }
         });
     }
 }
 
-fn request(host: &Host, stream: &UnixStream) -> Value {
-    let failed = |code: &str| json!({"v": VERSION, "error": {"code": code}});
+enum Handled {
+    Answer(Value),
+    /// A review: served for as long as its command waits.
+    Review(Map<String, Value>),
+}
+
+fn request(host: &Host, stream: &UnixStream, long: &AtomicBool) -> Handled {
+    let failed = |code: &str| Handled::Answer(json!({"v": VERSION, "error": {"code": code}}));
+    // The command writes nothing more until it is answered, so nothing past this line is read here.
     let text = match read_line(&mut BufReader::new(stream), MAX_REQUEST) {
         Ok(Line::Text(text)) => text,
         _ => return failed("bad_request"),
@@ -177,6 +198,15 @@ fn request(host: &Host, stream: &UnixStream) -> Value {
     if message.get("v") != Some(&json!(VERSION)) {
         return failed("bad_request");
     }
+    if message.get("op") == Some(&json!("review")) {
+        long.store(true, Ordering::SeqCst);
+        return Handled::Review(message);
+    }
+    Handled::Answer(answer(host, message))
+}
+
+fn answer(host: &Host, message: Map<String, Value>) -> Value {
+    let failed = |code: &str| json!({"v": VERSION, "error": {"code": code}});
     if message.get("op") == Some(&json!("listening")) {
         // Only this user reaches the socket, and this user can already read the host's memory.
         return match (&host.token, host.port) {
@@ -279,6 +309,33 @@ pub enum Outcome {
     NoHost,
     NotPrivate,
     NoAnswer,
+}
+
+/// Opens a connection to the running host and sends one request on it, for an exchange that goes on: a review.
+pub fn connect(request: &Value) -> Result<UnixStream, Outcome> {
+    let path = socket();
+    let Some(dir) = path.parent() else {
+        return Err(Outcome::NoHost);
+    };
+    match private(dir) {
+        Ok(()) => {}
+        Err("missing") => return Err(Outcome::NoHost),
+        Err(_) => return Err(Outcome::NotPrivate),
+    }
+    let Ok(stream) = UnixStream::connect(&path) else {
+        return Err(Outcome::NoHost);
+    };
+    if !peer_uid(&stream).is_ok_and(|peer| peer == uid()) {
+        return Err(Outcome::NotPrivate);
+    }
+    let _ = stream.set_write_timeout(Some(COMMAND_WAIT));
+    if (&stream)
+        .write_all(line(request.clone()).as_bytes())
+        .is_err()
+    {
+        return Err(Outcome::NoHost);
+    }
+    Ok(stream)
 }
 
 /// Sends one request to the running host and reads its one answer.
