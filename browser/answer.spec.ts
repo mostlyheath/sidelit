@@ -89,6 +89,14 @@ test.describe("from a session whose extension gives answers", () => {
     for (const words of ["The split is by person", "reviews another", "Bold** stays"]) expect(elsewhere).not.toContain(words);
   });
 
+  test("an answer from a turn that was stopped says so", async ({ page, mock }) => {
+    await page.evaluate(() => { (window.__mock.handlers as Record<string, unknown>).agent_answer = () => ({ state: "answered", text: "It looks fine, except", stopped: true }); });
+    await ask(page, "Review");
+    await sendAndSettle(page, mock);
+    await expect(answer(page)).toContainText("It looks fine, except");
+    await expect(answer(page)).toContainText("Pi’s turn stopped before it finished. This is the last thing it said.");
+  });
+
   test("a cut answer says so and that the whole answer is in Pi", async ({ page, mock }) => {
     await page.evaluate(() => { (window.__mock.handlers as Record<string, unknown>).agent_answer = () => ({ state: "answered", text: "Long answer, cut here", cut: true }); });
     await ask(page, "Review");

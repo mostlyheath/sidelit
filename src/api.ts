@@ -122,6 +122,8 @@ export interface AgentAnswer {
   state: "answered" | "waiting" | "none" | "older" | "hostOlder";
   text?: string;
   cut?: boolean;
+  /** Pi's turn was stopped or failed before it finished, so the text may be only part of what it meant to say. */
+  stopped?: boolean;
 }
 export interface DeliveryAck {
   id: string;

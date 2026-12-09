@@ -29,7 +29,7 @@ export const NOT_STARTED_AFTER_MS = 10_000;
 // this extension's memory only (the text is in Pi's own session file already), for the newest answers, each bounded.
 export const MAX_ANSWER_BYTES = 64 * 1024;
 export const MAX_ANSWERS = 200;
-type Held = { state: 'waiting' | 'running' | 'done'; text?: string; cut?: boolean };
+type Held = { state: 'waiting' | 'running' | 'done'; text?: string; cut?: boolean; stopped?: boolean };
 /** At most `MAX_ANSWER_BYTES` of UTF-8, cut at a character boundary. Lone surrogates come out as U+FFFD. */
 export function bounded(text: string): { text: string; cut: boolean } {
   const bytes = Buffer.from(text, 'utf8');
@@ -52,16 +52,16 @@ export default function sidelit(pi: ExtensionAPI) {
   let context: ExtensionContext;
   let seen = new Map<string, Record>();
   const answers = new Map<string, Held>();
-  // The request whose run is going on now, and the words of its latest assistant message.
-  let running: string | undefined, latest: string | undefined;
-  // The run ends at Pi settling or at the next user message, whichever comes first; what it last said is the answer.
-  const finish = () => {
-    const held = running ? answers.get(running) : undefined;
-    if (held?.state === 'running') {
-      const text = latest?.trim();
-      answers.set(running!, text ? { state: 'done', ...bounded(text) } : { state: 'done' });
-    }
-    running = undefined; latest = undefined;
+  // The requests whose run is going on now (more than one only when Pi took queued requests together), the words of the
+  // latest assistant message that had any, and how the latest assistant message ended.
+  let running: string[] = [], latest: string | undefined, ended: string | undefined;
+  // The run ends at Pi settling or at the next turn's first message, whichever comes first; the last words it said are
+  // the answer. A run that was stopped or failed says so, since those words may be half a sentence or only a preamble.
+  const finish = (aborted = false) => {
+    const text = latest?.trim(), stopped = aborted || ended === 'aborted' || ended === 'error';
+    for (const id of running) if (answers.get(id)?.state === 'running')
+      answers.set(id, text ? { state: 'done', ...bounded(text), ...(stopped ? { stopped } : {}) } : { state: 'done' });
+    running = []; latest = undefined; ended = undefined;
   };
   const sockets = new Set<Socket>();
   let writes = Promise.resolve();
@@ -81,7 +81,7 @@ export default function sidelit(pi: ExtensionAPI) {
     if (server) { const closing = server; server = undefined; await new Promise<void>(resolve => closing.close(() => resolve())); }
     await writes.catch(() => {}); writes = Promise.resolve();
     if (current) await Promise.all([current.socketPath, current.socketPath + '.json', current.socketPath + '.json.tmp'].map(p => unlink(p).catch(() => {})));
-    seen.clear(); answers.clear(); running = undefined; latest = undefined;
+    seen.clear(); answers.clear(); running = []; latest = undefined; ended = undefined;
   };
   const saveRecord = (id: string, record: Record) => {
     seen.set(id, record);
@@ -99,7 +99,7 @@ export default function sidelit(pi: ExtensionAPI) {
     saveRecord(message.id, { digest, receipt, sentAt: Date.now() });
     if (asksForAnswer(message) && !answers.has(message.id)) {
       answers.set(message.id, { state: 'waiting' });
-      for (const id of answers.keys()) { if (answers.size <= MAX_ANSWERS) break; if (id !== running) answers.delete(id); }
+      for (const id of answers.keys()) { if (answers.size <= MAX_ANSWERS) break; if (!running.includes(id)) answers.delete(id); }
     }
     return receipt;
   };
@@ -120,7 +120,7 @@ export default function sidelit(pi: ExtensionAPI) {
       const held = answers.get(id);
       if (held && held.state !== 'done') return { id, status: 'waiting' };
       // A Change, a batch, a run that ended with no words, or one this extension no longer holds since a reload.
-      return held?.text === undefined ? { id, status: 'none' } : { id, status: 'answered', text: held.text, cut: !!held.cut };
+      return held?.text === undefined ? { id, status: 'none' } : { id, status: 'answered', text: held.text, cut: !!held.cut, ...(held.stopped ? { stopped: true } : {}) };
     }
     if (!validFeedback(value, registration.projectRoot)) throw new Error('Invalid feedback or different project');
     const message: Feedback = value;
@@ -176,26 +176,38 @@ export default function sidelit(pi: ExtensionAPI) {
   pi.on('session_start', async (_event, ctx) => { try { await start(ctx); } catch (error) { await stop(); ctx.ui.notify(`Sidelit bridge: ${String(error)}`, 'error'); } });
   pi.on('session_shutdown', stop);
   pi.on('agent_start', () => publish(true));
-  pi.on('agent_settled', () => {
+  pi.on('agent_settled', event => {
     // Pi stopped working, which is not the same as the request succeeding. Its answer is fixed first, so an app that
     // sees `settled` finds it.
-    finish();
+    finish(event?.aborted === true);
     for (const [id, record] of seen) if (record.receipt.status === 'accepted') saveRecord(id, { ...record, receipt: { id, status: 'settled', delivery: 'consumed' } });
     return publish(false);
   });
   pi.on('message_start', event => {
-    if (event.message.role !== 'user') return;
+    const role: string = event.message.role;
+    if (role !== 'user') {
+      // Anything but Pi's own message or a tool's result (another extension's message, say) that comes after Pi had
+      // finished speaking starts a turn that is not this request's. One that comes while Pi is still at work does not.
+      if (role !== 'assistant' && role !== 'toolResult' && ended !== undefined && ended !== 'toolUse') finish();
+      return;
+    }
     const content = event.message.content;
     const text = typeof content === 'string' ? content : content.filter(c => c.type === 'text').map(c => c.text).join('\n');
     const id = /^Sidelit feedback \[([a-zA-Z0-9_.:-]+)\]/.exec(text)?.[1];
     const record = id && seen.get(id);
-    // Any user message ends the run before it, so a later turn never replaces an answer.
-    finish();
+    // Any user message ends the run before it, so a later turn never replaces an answer. The one exception: requests
+    // Pi takes together, with nothing said between them, are answered by one reply, which then shows under each.
+    const together = !!id && running.length > 0 && ended === undefined && answers.get(id)?.state === 'waiting';
+    if (!together) finish();
     if (id && record) saveRecord(id, { ...record, receipt: { id, status: 'accepted', delivery: 'consumed' } });
-    if (id && answers.get(id)?.state === 'waiting') { answers.set(id, { state: 'running' }); running = id; }
+    if (id && answers.get(id)?.state === 'waiting') { answers.set(id, { state: 'running' }); running.push(id); }
   });
   pi.on('message_end', event => {
-    if (running && event.message.role === 'assistant') latest = words(event.message.content as Content);
+    if (!running.length || event.message.role !== 'assistant') return;
+    // A last message with no words (a tool call, or one that failed before it said anything) does not erase the answer.
+    const text = words(event.message.content as Content);
+    if (text.trim()) latest = text;
+    ended = String((event.message as { stopReason?: unknown }).stopReason ?? 'stop');
   });
   pi.registerCommand('sidelit-status', { description: 'Show the Sidelit feedback bridge status', handler: async (_args, ctx) => { ctx.ui.notify(registration ? `Sidelit connected for ${registration.projectRoot}` : 'Sidelit bridge is not running', 'info'); } });
 }

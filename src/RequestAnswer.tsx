@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Requests, SentRequest } from './requests';
 import { copyText } from './prompt';
-import { ANSWER_CUT, ANSWER_NOTE, answerStatus } from './request-view';
+import { ANSWER_CUT, ANSWER_NOTE, ANSWER_STOPPED, answerStatus } from './request-view';
 
 /**
  * Pi's answer to an Explain or Review, under the request it answers. One reply to one request, read only: there is
@@ -26,6 +26,7 @@ export default function RequestAnswer({ request, store, onError }: { request: Se
       <button className="quiet" onClick={() => void copyText(text).then(() => setCopied(true), onError)}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
     <div className="request-answer-text" tabIndex={0}>{text}</div>
+    {request.answer?.stopped && <p className="request-answer-note">{ANSWER_STOPPED}</p>}
     {request.answer?.cut && <p className="request-answer-note">{ANSWER_CUT}</p>}
     <p className="request-answer-note">{ANSWER_NOTE}</p>
   </section>;
