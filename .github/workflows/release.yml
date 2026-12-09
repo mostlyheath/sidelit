@@ -257,7 +257,24 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.13: an agent can wait for your verdict.**
+          **New in 0.12.14: open a diagram larger.**
+
+          - **Expand on a diagram.** A diagram is drawn as wide as the text, so a wide flowchart came out too small to read. Point at a diagram and choose **Expand**, over its bottom right corner, and it opens over the whole window. It is there in Read and in Edit, and Tab reaches it.
+          - **It opens with the whole diagram in view,** up to twice its size.
+          - **Zoom** with the − and + buttons, the `-` and `+` keys, a pinch, or Command- or Control-scroll, which zooms about the pointer, from 10% to 800%. **Fit** (`0`) shows the whole diagram again, and **Actual size** (`1`) the size its text has in the document.
+          - **Pan** by scrolling, dragging, or the arrow keys. **Escape** or × closes it.
+          - **The diagram on the page is unchanged,** and so is the document: the larger view is a copy of the drawing already on the page. An exported or printed page has no button.
+
+          **How this was checked.** On Linux: the view in a browser against a mocked backend, for opening, every zoom control and key, Control-scroll about the pointer, panning, closing, the keyboard alone, and that no document write is made; the view checks in both themes at 1280 and 720 wide; and looked at in WebKitGTK at three widths. Nothing here was run on a Mac.
+
+          **Known in 0.12.14:**
+
+          - **A trackpad pinch is untried.** It uses events only a Mac's WebKit sends, so it has run nowhere yet. If a pinch does nothing, Command-scroll and the buttons do the same.
+          - **It shows the diagram as it was when you opened it.** If an agent rewrites the file meanwhile, close it and open it again.
+          - **A diagram in an MDX preview has no Expand yet.**
+          - **The host is unchanged from 0.12.13.** Updating it on another machine is not needed for this release.
+
+          **Included from 0.12.13: an agent can wait for your verdict.**
 
           - **`sidelit review -- plan.md` hands you a Markdown plan or report and waits.** The document opens as a handed-over one does, without taking the screen, and a bar under it says who is waiting, such as **Claude Code is waiting for your review.** Any agent that can run a command can use it: Claude Code, Codex, Pi, or a script. It needs nothing but Sidelit on your Mac.
           - **You answer on the page.** Select a passage and choose **Note** to write a note on it, or add a note on the whole document. **Approve** sends your approval. **Send back with notes** sends your notes, each under the passage it is on. **Dismiss** sends no verdict, and the agent asks you in its own terminal.
@@ -271,7 +288,7 @@ jobs:
 
           **How this was checked.** On Linux: the real host and the real `sidelit review` command against stand-in apps, for a verdict with notes, an approval, a dismissal, a timeout, a stopped command, a lost connection, an older app, an older host, and several apps connected at once; the window in a browser against a mocked backend. An independent review found seven faults, which were fixed with a test each before release.
 
-          **Known in 0.12.13:**
+          **Known from 0.12.13:**
 
           - **Untried on a Mac, and with a real agent.** The command against the running app has unit tests only. If `sidelit review` ends without a verdict, the line it prints says why; that line is the thing to send back.
           - **Nothing runs the command for an agent yet.** An agent uses it when its skill or you tell it to. Hooks for Claude Code's plans, a Pi tool, and Codex are next.
