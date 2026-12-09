@@ -429,8 +429,12 @@ fn setup_report(
 /// when that leads here.
 fn claude_hook(home: &Path) -> Result<(PathBuf, String)> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
-    let file = crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
-    Ok((file, crate::hooks::command_line(&crate::hooks::program(home, &exe))?))
+    let file =
+        crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
+    Ok((
+        file,
+        crate::hooks::command_line(&crate::hooks::program(home, &exe))?,
+    ))
 }
 
 /// `sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]`: adds or takes out the plan hook in Claude
@@ -448,10 +452,7 @@ fn setup_claude_hook(home: &Path, dry: bool, removing: bool) -> Result<(Value, i
 /// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else; with `--claude-hook`, only the
 /// plan hook.
 pub fn setup(args: &[String]) -> i32 {
-    let args = match flags(
-        args,
-        &["--dry-run", "--json", "--claude-hook", "--remove"],
-    ) {
+    let args = match flags(args, &["--dry-run", "--json", "--claude-hook", "--remove"]) {
         Ok(args) => args,
         Err(error) => return fail(&error, false),
     };
@@ -460,7 +461,10 @@ pub fn setup(args: &[String]) -> i32 {
     let hook = args.iter().any(|a| a == "--claude-hook");
     let removing = args.iter().any(|a| a == "--remove");
     if removing && !hook {
-        return fail("--remove takes out the Claude Code hook; use it with --claude-hook", as_json);
+        return fail(
+            "--remove takes out the Claude Code hook; use it with --claude-hook",
+            as_json,
+        );
     }
     if hook {
         return match home().and_then(|home| setup_claude_hook(&home, dry, removing)) {

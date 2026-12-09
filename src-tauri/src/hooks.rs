@@ -129,7 +129,8 @@ fn their_file(path: &Path, plan: Option<&str>) -> Option<PathBuf> {
     if !crate::files::markdown(&path) || !fs::metadata(&path).ok()?.is_file() {
         return None;
     }
-    let text = String::from_utf8(crate::files::read_bytes(&path, crate::files::MAX_BYTES).ok()?).ok()?;
+    let text =
+        String::from_utf8(crate::files::read_bytes(&path, crate::files::MAX_BYTES).ok()?).ok()?;
     plan.is_none_or(|plan| plan == text).then_some(path)
 }
 
@@ -398,8 +399,10 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
             )
         ),
         Some(settings) => {
-            let mut text = without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
-            text = with_entry(&text, &entry(command)).ok_or("settings.json could not be changed safely")?;
+            let mut text =
+                without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
+            text = with_entry(&text, &entry(command))
+                .ok_or("settings.json could not be changed safely")?;
             let mut expected = settings.value.clone();
             remove_ours(&mut expected);
             push_entry(&mut expected, entry(command));
@@ -539,7 +542,9 @@ fn write(file: &Path, before: Option<&[u8]>, text: &str) -> Result<(), String> {
         _ => Some(vec![]),
     };
     if now.as_deref() != before {
-        return Err("settings.json changed while setup ran; it was left alone. Run setup again".into());
+        return Err(
+            "settings.json changed while setup ran; it was left alone. Run setup again".into(),
+        );
     }
     match before {
         // A file that appeared since is never replaced.
@@ -872,7 +877,14 @@ fn with_entry(text: &str, entry: &Value) -> Option<String> {
     };
     let Some((_, hooks)) = member(members, "hooks") else {
         let value = json!({"PermissionRequest": [entry]});
-        return Some(append(text, *start, *end, &member_spans(members), &unit, named("hooks", value)));
+        return Some(append(
+            text,
+            *start,
+            *end,
+            &member_spans(members),
+            &unit,
+            named("hooks", value),
+        ));
     };
     let Node::Object {
         start,
@@ -884,13 +896,27 @@ fn with_entry(text: &str, entry: &Value) -> Option<String> {
     };
     let Some((_, list)) = member(members, "PermissionRequest") else {
         let value = json!([entry]);
-        return Some(append(text, *start, *end, &member_spans(members), &unit, named("PermissionRequest", value)));
+        return Some(append(
+            text,
+            *start,
+            *end,
+            &member_spans(members),
+            &unit,
+            named("PermissionRequest", value),
+        ));
     };
     let Node::Array { start, end, items } = list else {
         return None;
     };
     let spans: Vec<_> = items.iter().map(|n| (n.start(), n.end())).collect();
-    Some(append(text, *start, *end, &spans, &unit, item(entry.clone())))
+    Some(append(
+        text,
+        *start,
+        *end,
+        &spans,
+        &unit,
+        item(entry.clone()),
+    ))
 }
 
 /// The text with every group of setup's taken out, then a `PermissionRequest` list or `hooks` that leaves empty.
@@ -940,9 +966,21 @@ fn without_ours(text: &str) -> Option<String> {
         }
         // The list is empty: take it out, and `hooks` with it when nothing else is in it.
         if members.len() == 1 {
-            text = cut(&text, *root_start, *root_end, &member_spans(root_members), hooks_index);
+            text = cut(
+                &text,
+                *root_start,
+                *root_end,
+                &member_spans(root_members),
+                hooks_index,
+            );
         } else {
-            text = cut(&text, *hooks_start, *hooks_end, &member_spans(members), list_index);
+            text = cut(
+                &text,
+                *hooks_start,
+                *hooks_end,
+                &member_spans(members),
+                list_index,
+            );
         }
         return Some(text);
     }
@@ -975,7 +1013,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let plan_file = dir.path().join("refactor-auth.md");
         fs::write(&plan_file, "## Plan\n1. One\n").unwrap();
-        let input = json!({"plan": "## Plan\n1. One\n", "planFilePath": plan_file, "allowedPrompts": []});
+        let input =
+            json!({"plan": "## Plan\n1. One\n", "planFilePath": plan_file, "allowedPrompts": []});
         let approved = claude_code(&event(PLAN_TOOL, input.clone()), None, |path| {
             assert_eq!(path, crate::files::canonical(&plan_file).unwrap());
             verdict("approved", "# Review: approved\n\nNo notes.\n")
@@ -988,7 +1027,10 @@ mod tests {
                 "decision": {"behavior": "allow", "updatedInput": input}}})
         );
         let text = "# Review: changes requested\n\n> One\n\nTwo, not one.\n";
-        let denied = claude_code(&event(PLAN_TOOL, input.clone()), None, |_| verdict("changes", text)).unwrap();
+        let denied = claude_code(&event(PLAN_TOOL, input.clone()), None, |_| {
+            verdict("changes", text)
+        })
+        .unwrap();
         let line: Value = serde_json::from_str(&denied).unwrap();
         assert_eq!(
             line,
@@ -1005,7 +1047,10 @@ mod tests {
             verdict("maybe", "# Review: approved\n"),
             verdict("approved", "# Review: approved\n\u{1b}[2J\n"),
         ] {
-            assert_eq!(claude_code(&event(PLAN_TOOL, input.clone()), None, |_| outcome.clone()), None);
+            assert_eq!(
+                claude_code(&event(PLAN_TOOL, input.clone()), None, |_| outcome.clone()),
+                None
+            );
         }
     }
 
@@ -1024,8 +1069,12 @@ mod tests {
             event(PLAN_TOOL, json!({"plan": 7})),
             event(PLAN_TOOL, json!({"plan": "   "})),
             event(PLAN_TOOL, json!({})),
-            json!({"hook_event_name": "PreToolUse", "tool_name": PLAN_TOOL, "tool_input": plain}).to_string().into_bytes(),
-            json!({"tool_name": PLAN_TOOL, "tool_input": plain}).to_string().into_bytes(),
+            json!({"hook_event_name": "PreToolUse", "tool_name": PLAN_TOOL, "tool_input": plain})
+                .to_string()
+                .into_bytes(),
+            json!({"tool_name": PLAN_TOOL, "tool_input": plain})
+                .to_string()
+                .into_bytes(),
             b"not json".to_vec(),
             vec![],
         ] {
@@ -1055,7 +1104,10 @@ mod tests {
                 use std::os::unix::fs::MetadataExt;
                 assert_eq!(fs::read_to_string(path).unwrap(), "## New plan\n");
                 assert_eq!(fs::metadata(path).unwrap().mode() & 0o777, 0o600);
-                assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().mode() & 0o777, 0o700);
+                assert_eq!(
+                    fs::metadata(path.parent().unwrap()).unwrap().mode() & 0o777,
+                    0o700
+                );
                 assert_eq!(fs::metadata(&plans).unwrap().mode() & 0o777, 0o700);
                 assert!(path.starts_with(crate::files::canonical(&plans).unwrap()));
                 seen = Some(path.to_path_buf());
@@ -1064,15 +1116,35 @@ mod tests {
             .unwrap();
             let seen = seen.unwrap();
             let name = seen.file_name().unwrap().to_str().unwrap();
-            assert_eq!(name, if input.get("planFilePath").is_some_and(|p| p.as_str().unwrap().starts_with('/')) { "refactor-auth.md" } else { "plan.md" });
-            assert!(!seen.exists() && !seen.parent().unwrap().exists(), "removed after the review");
+            assert_eq!(
+                name,
+                if input
+                    .get("planFilePath")
+                    .is_some_and(|p| p.as_str().unwrap().starts_with('/'))
+                {
+                    "refactor-auth.md"
+                } else {
+                    "plan.md"
+                }
+            );
+            assert!(
+                !seen.exists() && !seen.parent().unwrap().exists(),
+                "removed after the review"
+            );
             let line: Value = serde_json::from_str(&out).unwrap();
-            assert_eq!(line["hookSpecificOutput"]["decision"]["updatedInput"], input);
+            assert_eq!(
+                line["hookSpecificOutput"]["decision"]["updatedInput"],
+                input
+            );
         }
         // A plans folder others can open is not used.
         fs::set_permissions(&plans, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            claude_code(&event(PLAN_TOOL, json!({"plan": "x"})), Some(&plans), |_| verdict("approved", "# Review: approved\n")),
+            claude_code(
+                &event(PLAN_TOOL, json!({"plan": "x"})),
+                Some(&plans),
+                |_| verdict("approved", "# Review: approved\n")
+            ),
             None
         );
     }
@@ -1081,9 +1153,17 @@ mod tests {
     fn the_review_is_asked_for_as_the_command_would_be() {
         let args = review_args(Path::new("/p/plan.md"));
         let review = crate::cli::parse_review(&args[1..], Path::new("/")).unwrap_err();
-        assert!(!review.contains("plan"), "the file need not exist here: {review}");
-        assert_eq!(args[..5], ["review", "--from", CLAUDE_FROM, "--timeout", "86340"]);
-        assert!(REVIEW_TIMEOUT <= crate::cli::MAX_REVIEW_TIMEOUT && REVIEW_TIMEOUT < CLAUDE_TIMEOUT);
+        assert!(
+            !review.contains("plan"),
+            "the file need not exist here: {review}"
+        );
+        assert_eq!(
+            args[..5],
+            ["review", "--from", CLAUDE_FROM, "--timeout", "86340"]
+        );
+        const _: () = assert!(
+            REVIEW_TIMEOUT <= crate::cli::MAX_REVIEW_TIMEOUT && REVIEW_TIMEOUT < CLAUDE_TIMEOUT
+        );
         assert!(crate::cli::from_ok(CLAUDE_FROM));
         assert!(is_hook(&["hook".into()]) && !is_hook(&["--".into(), "hook".into()]));
     }
@@ -1111,7 +1191,11 @@ mod tests {
             fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
             assert_eq!(state(&file, COMMAND).state, "missing");
             assert_eq!(add(&file, COMMAND, true), Ok("planned"));
-            assert_eq!(fs::read_to_string(&file).unwrap(), *original, "a dry run writes nothing");
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                *original,
+                "a dry run writes nothing"
+            );
             assert_eq!(add(&file, COMMAND, false), Ok("installed"), "{original}");
             let text = fs::read_to_string(&file).unwrap();
             let value: Value = serde_json::from_str(&text).unwrap();
@@ -1119,8 +1203,15 @@ mod tests {
             push_entry(&mut expected, entry(COMMAND));
             assert_eq!(value, expected, "{text}");
             // Everything before the place it was added is as it was.
-            let same = original.bytes().zip(text.bytes()).take_while(|(a, b)| a == b).count();
-            assert!(same * 2 >= original.len() || original.len() < 40, "{original}\n{text}");
+            let same = original
+                .bytes()
+                .zip(text.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            assert!(
+                same * 2 >= original.len() || original.len() < 40,
+                "{original}\n{text}"
+            );
             use std::os::unix::fs::MetadataExt;
             assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o640);
             assert_eq!(state(&file, COMMAND).state, "current");
@@ -1131,11 +1222,15 @@ mod tests {
             push_entry(&mut expected, entry(COMMAND));
             remove_ours(&mut expected);
             assert_eq!(serde_json::from_str::<Value>(&back).unwrap(), expected);
-            if !original.contains("\"PermissionRequest\": []") && !original.contains("\"hooks\":{}") {
+            if !original.contains("\"PermissionRequest\": []") && !original.contains("\"hooks\":{}")
+            {
                 assert_eq!(back, *original, "removing gives back the bytes");
             }
             assert_eq!(remove(&file, false), Ok("absent"));
-            assert!(fs::read_dir(dir.path()).unwrap().count() == 1, "no temporary file left");
+            assert!(
+                fs::read_dir(dir.path()).unwrap().count() == 1,
+                "no temporary file left"
+            );
         }
     }
 
@@ -1145,13 +1240,19 @@ mod tests {
         let file = dir.path().join("settings.json");
         assert_eq!(add(&file, COMMAND, false), Ok("installed"));
         let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(value, json!({"hooks": {"PermissionRequest": [entry(COMMAND)]}}));
+        assert_eq!(
+            value,
+            json!({"hooks": {"PermissionRequest": [entry(COMMAND)]}})
+        );
         // Another Sidelit's entry is setup's own, and is replaced in place of a second one.
         let other = "'/home/you/.local/bin/sidelit' hook claude-code";
         assert_eq!(state(&file, other).state, "older");
         assert_eq!(add(&file, other, false), Ok("updated"));
         let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert_eq!(value, json!({"hooks": {"PermissionRequest": [entry(other)]}}));
+        assert_eq!(
+            value,
+            json!({"hooks": {"PermissionRequest": [entry(other)]}})
+        );
         assert_eq!(remove(&file, false), Ok("removed"));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
         // No folder: Claude Code is not set up.
@@ -1190,14 +1291,19 @@ mod tests {
         let file = dir.path().join("settings.json");
         assert_eq!(state(&file, COMMAND).state, "unreadable");
         assert!(add(&file, COMMAND, false).is_err());
-        assert!(fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(&file)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read_to_string(&real).unwrap(), "{}");
     }
 
     #[test]
     fn only_a_quoted_sidelit_command_with_the_hooks_words_is_setups() {
         assert!(our_command(COMMAND));
-        assert!(our_command("'/home/you/.local/share/sidelit/host/0.12.14/sidelit-host' hook claude-code"));
+        assert!(our_command(
+            "'/home/you/.local/share/sidelit/host/0.12.14/sidelit-host' hook claude-code"
+        ));
         for other in [
             "sidelit hook claude-code",
             "'/usr/bin/other' hook claude-code",
@@ -1207,7 +1313,10 @@ mod tests {
         ] {
             assert!(!our_command(other), "{other}");
         }
-        assert_eq!(command_line(Path::new("/a b/sidelit")).unwrap(), "'/a b/sidelit' hook claude-code");
+        assert_eq!(
+            command_line(Path::new("/a b/sidelit")).unwrap(),
+            "'/a b/sidelit' hook claude-code"
+        );
         assert!(command_line(Path::new("/it's/sidelit")).is_err());
         assert!(command_line(Path::new("relative/sidelit")).is_err());
         let home = tempfile::tempdir().unwrap();
@@ -1218,9 +1327,21 @@ mod tests {
         assert_eq!(program(home.path(), &exe), exe);
         fs::create_dir_all(home.path().join(".local/bin")).unwrap();
         std::os::unix::fs::symlink(&exe, home.path().join(".local/bin/sidelit")).unwrap();
-        assert_eq!(program(home.path(), &exe), home.path().join(".local/bin/sidelit"));
-        assert_eq!(claude_folder(home.path(), None), home.path().join(".claude"));
-        assert_eq!(claude_folder(home.path(), Some("/c".into())), PathBuf::from("/c"));
-        assert_eq!(claude_folder(home.path(), Some("rel".into())), home.path().join(".claude"));
+        assert_eq!(
+            program(home.path(), &exe),
+            home.path().join(".local/bin/sidelit")
+        );
+        assert_eq!(
+            claude_folder(home.path(), None),
+            home.path().join(".claude")
+        );
+        assert_eq!(
+            claude_folder(home.path(), Some("/c".into())),
+            PathBuf::from("/c")
+        );
+        assert_eq!(
+            claude_folder(home.path(), Some("rel".into())),
+            home.path().join(".claude")
+        );
     }
 }

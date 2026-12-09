@@ -436,7 +436,8 @@ pub struct Hook {
 /// Claude Code's settings file, and the command the plan hook entry runs for this app: the `sidelit` link when it
 /// leads to this app, otherwise the app's own program.
 pub fn claude_hook(home: &Path, exe: &Path) -> Result<(PathBuf, String)> {
-    let file = crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
+    let file =
+        crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
     Ok((
         file,
         crate::hooks::command_line(&crate::hooks::program(home, exe))?,
@@ -445,8 +446,9 @@ pub fn claude_hook(home: &Path, exe: &Path) -> Result<(PathBuf, String)> {
 
 /// A test build never puts itself in Claude Code's settings, where real sessions would run it.
 fn hook_refused() -> Option<&'static str> {
-    cfg!(feature = "desktop-test")
-        .then_some("This is a test build of Sidelit, so it does not add itself to Claude Code's settings.")
+    cfg!(feature = "desktop-test").then_some(
+        "This is a test build of Sidelit, so it does not add itself to Claude Code's settings.",
+    )
 }
 
 fn hook_status(home: &Path, exe: &Path) -> Hook {
@@ -576,7 +578,8 @@ pub fn install_agents(home: &Path, shown_folder: &str) -> Result<AgentSetup> {
     let mut hook = None;
     if hook_status(home, &exe).state == "older" && hook_refused().is_none() {
         hook = Some(
-            claude_hook(home, &exe).and_then(|(file, command)| crate::hooks::add(&file, &command, false)),
+            claude_hook(home, &exe)
+                .and_then(|(file, command)| crate::hooks::add(&file, &command, false)),
         );
     }
     let mut setup = agent_setup_for(home, &exe);
@@ -835,7 +838,9 @@ fn run_with(args: &[String], cwd: &Path, home: &Path, exe: &Path) -> Result<(Val
     if hook {
         // Only the plan hook, which the person chose by name.
         if pi || skill || agent_dir.is_some() {
-            return Err("--claude-hook changes only Claude Code's settings; run it on its own".into());
+            return Err(
+                "--claude-hook changes only Claude Code's settings; run it on its own".into(),
+            );
         }
         if let (false, Some(reason)) = (removing, hook_refused()) {
             return Err(reason.into());
@@ -1365,7 +1370,11 @@ mod tests {
         fs::write(home.join(".claude/settings.json"), "{ // mine\n}").unwrap();
         keep("setup", run(&["setup", "--claude-hook", "--json"]), 1);
         fs::write(home.join(".claude/settings.json"), "{}\n").unwrap();
-        keep("setup", run(&["setup", "--claude-hook", "--pi", "--json"]), 2);
+        keep(
+            "setup",
+            run(&["setup", "--claude-hook", "--pi", "--json"]),
+            2,
+        );
         // A remembered folder that has gone.
         remember(&home, Some(&other)).unwrap();
         fs::remove_dir_all(&other).unwrap();

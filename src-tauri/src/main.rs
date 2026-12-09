@@ -146,7 +146,9 @@ fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
     use std::io::BufRead;
     use std::os::unix::{fs::PermissionsExt, net::UnixListener};
     if files::snapshot(&review.path).is_err() {
-        return cli::Outcome::Invalid("the file is not UTF-8 text, or is too large to review".into());
+        return cli::Outcome::Invalid(
+            "the file is not UTF-8 text, or is too large to review".into(),
+        );
     }
     let deadline = Instant::now() + Duration::from_secs(review.timeout);
     let no_verdict = |why: &str| cli::Outcome::NoVerdict(why.to_string());
@@ -253,7 +255,9 @@ fn hook_command(args: &[String]) -> i32 {
     let _ = std::io::stdin()
         .take(hooks::MAX_INPUT + 1)
         .read_to_end(&mut input);
-    let plans = integrations::home().ok().map(|home| hooks::plans_folder(&home));
+    let plans = integrations::home()
+        .ok()
+        .map(|home| hooks::plans_folder(&home));
     let output = hooks::claude_code(&input, plans.as_deref(), |path| {
         let args = hooks::review_args(path);
         match cli::parse_review(&args[1..], Path::new("/")) {
@@ -750,7 +754,10 @@ mod tests {
         let mac = std::path::Path::new("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/");
         assert_eq!(super::review_parent(mac), mac);
         let long = std::path::PathBuf::from(format!("/Users/someone/{}/tmp", "deep/".repeat(12)));
-        assert_eq!(super::review_parent(&long), std::path::PathBuf::from("/tmp"));
+        assert_eq!(
+            super::review_parent(&long),
+            std::path::PathBuf::from("/tmp")
+        );
         // Bound and fall-back both make a socket the system can bind, here as on macOS.
         let parent = super::review_parent(&long);
         let folder = tempfile::Builder::new()
@@ -766,7 +773,10 @@ mod tests {
         ));
         assert_eq!(super::review_parent(&edge), edge);
         let over = std::path::PathBuf::from(format!("{}y", edge.display()));
-        assert_eq!(super::review_parent(&over), std::path::PathBuf::from("/tmp"));
+        assert_eq!(
+            super::review_parent(&over),
+            std::path::PathBuf::from("/tmp")
+        );
     }
 
     #[test]
