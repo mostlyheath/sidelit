@@ -2,7 +2,7 @@
 // the active document, with each machine's state and what waits there in words, and the two choices kept on the
 // device. Someone with one Mac sees nothing of it (remote.spec.ts, "someone who never connects…").
 import type { Page } from "@playwright/test";
-import { BASE, editor, expect, tabButton, tabs, test, type Mock } from "./fixtures";
+import { BASE, PLAN, editor, expect, tabButton, tabs, test, type Mock } from "./fixtures";
 import type { MockConfig, MockWaiting } from "./mock";
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -222,6 +222,53 @@ test("All machines lists what waits everywhere first, newest first, and is remem
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem("remoteMachineLooks")))!)).toEqual({ v: 1, tints: { arthur: "teal" }, shows: "all" });
   // The list of machines an older Sidelit reads is untouched.
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem("remoteMachines")))!)).toEqual(["arthur", "zaphod", "build"]);
+});
+
+/** Counts contextmenu events the page did not cancel: the browser's own menu would open for each. */
+async function watchNative(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { native: number }).native = 0;
+    addEventListener("contextmenu", (event) => { if (!event.defaultPrevented) (window as unknown as { native: number }).native++; });
+  });
+}
+const nativeMenus = (page: Page) => page.evaluate(() => (window as unknown as { native: number }).native);
+const contextMenu = (page: Page) => page.locator(".menu-popup[role=menu]");
+
+test("a row from another machine has no Sidelit menu, and this Mac's rows keep Reveal in Finder under All machines", async ({ page, mock }) => {
+  await watchNative(page);
+  await handOver(page, mock);
+  // arthur's rows: waiting, open, and greyed once it is away. The browser's own menu is left to them.
+  const remoteRows = [
+    section(page, "Waiting").getByRole("button", { name: /^import-report\.md/ }),
+    section(page, "Open").getByRole("button", { name: "findings.md" }),
+  ];
+  for (const remoteRow of remoteRows) {
+    await remoteRow.click({ button: "right" });
+    await expect(contextMenu(page)).toHaveCount(0);
+    await remoteRow.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(contextMenu(page)).toHaveCount(0);
+  }
+  // Each right-click, and each Shift-F10, which Chromium turns into one too, was left to the browser.
+  expect(await nativeMenus(page)).toBe(4);
+  // All machines: what waits everywhere has no menu either; this Mac's own folder, drawn under it, does.
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "All machines" }).click();
+  await menu(page).getByRole("button", { name: /^This Mac/ }).click();
+  const everywhere = section(page, "Waiting on every machine").getByRole("button");
+  await everywhere.first().click({ button: "right" });
+  await expect(contextMenu(page)).toHaveCount(0);
+  await section(page, "Folder").getByRole("button", { name: "plan.md" }).click({ button: "right" });
+  await contextMenu(page).getByRole("menuitem", { name: "Reveal in Finder" }).click();
+  await expect.poll(() => mock.calls("reveal_in_finder")).toHaveLength(1);
+  expect((await mock.calls("reveal_in_finder"))[0].args).toEqual({ path: PLAN });
+  // Greyed rows of a machine that went away have none either.
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host was lost." });
+  const greyed = everywhere.filter({ hasText: "arthur · Not reachable" }).first();
+  await expect(greyed).toBeDisabled();
+  await greyed.dispatchEvent("contextmenu");
+  await expect(contextMenu(page)).toHaveCount(0);
+  expect(await mock.calls("reveal_in_finder")).toHaveLength(1);
 });
 
 test.describe("a tinted machine", () => {
