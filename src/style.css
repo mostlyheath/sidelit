@@ -1760,7 +1760,7 @@ input[type="checkbox"] { margin: 0; }
 .verdict-note-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
 .verdict-note-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
 .verdict-note-list li:last-child { border-bottom: 0; }
-.verdict-quote { margin: 0; padding-left: var(--space-2); border-left: 2px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.verdict-quote { margin: 0; padding-left: var(--space-2); border-left: 1px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .verdict-whole { margin: 0; color: var(--hint); }
 .verdict-note-list textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .verdict-notes-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }

@@ -1,6 +1,8 @@
 //! Reviews an agent on this machine waits for (`sidelit review`). The command's request arrives on the private
-//! socket; the host passes it to the connected app that takes reviews (`reviews` in its hello) as `reviewRequest`,
-//! and the app's one answer, `reviewVerdict` or `reviewDone`, back to the waiting command. The host keeps nothing:
+//! socket; the host passes it to every connected client that takes reviews (`reviews` in its hello) as
+//! `reviewRequest`, and to one that connects while it waits. The first verdict, `reviewVerdict`, goes back to the
+//! waiting command and ends the review for every client; a no verdict, `reviewDone`, ends it for that client only,
+//! and reaches the command when no client holds it any more. The host keeps nothing:
 //! a review lives only as long as the command's connection and the app's, and is never put on the list of documents
 //! waiting, since the agent would be blocked with no one to answer. Nothing about it reaches standard error.
 use crate::{
@@ -28,6 +30,8 @@ const GRACE: Duration = Duration::from_secs(5);
 pub struct Answer {
     pub out: Outbox,
     pub id: Value,
+    /// The client's connection.
+    pub conn: u64,
 }
 
 impl Answer {
@@ -36,6 +40,10 @@ impl Answer {
         fields["v"] = json!(VERSION);
         fields["id"] = self.id.clone();
         self.out.send(line(fields));
+    }
+
+    pub fn reply_done(&self) {
+        self.reply(json!({"done": true}));
     }
 
     pub fn error(&self, code: &str) {
@@ -148,7 +156,8 @@ pub fn serve(host: &Host, stream: UnixStream, message: &Map<String, Value>) {
                 let received = sent && received(&receive);
                 if received {
                     answer.reply(json!({"delivered": true}));
-                    host.hub.end_review(&key);
+                    // Every other client that holds it is told it was answered, so its bar goes.
+                    host.hub.close_review(&key, Some(answer.conn), "answered");
                 } else {
                     answer.error("withdrawn");
                     host.hub.withdraw_review(&key, "withdrawn");
@@ -157,8 +166,8 @@ pub fn serve(host: &Host, stream: UnixStream, message: &Map<String, Value>) {
             }
             Ok(Event::Done { why, answer }) => {
                 write(&stream, json!({"v": VERSION, "none": why}));
-                answer.reply(json!({"done": true}));
-                host.hub.end_review(&key);
+                answer.reply_done();
+                host.hub.close_review(&key, Some(answer.conn), "withdrawn");
                 break;
             }
             Ok(Event::AppGone) => {

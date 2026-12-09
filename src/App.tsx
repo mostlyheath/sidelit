@@ -882,7 +882,7 @@ export default function App() {
       // A review ended without a verdict from here: the agent stopped waiting, its machine was lost, or it was replaced.
       off.push(await listen<{ id: string; why: Ended }>("review-ended", (event) => {
         const { id, why } = event.payload ?? {};
-        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced")) verdicts.ended(id, why);
+        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced" || why === "answered")) verdicts.ended(id, why);
       }));
       if (stopped) off.forEach((fn) => fn());
       else { drainRef.current = drain; drain(); }
