@@ -1,5 +1,15 @@
 # Verification
 
+## A machine switcher in the sidebar (SID-102)
+
+Built on 2026-12-09 on arthur, headless Linux. Nothing of it has run on a Mac, in WKWebView, against a real Sidelit host, or through Rex to another machine; Control-M was pressed only in Chromium, never on a Mac keyboard, where macOS or an input method could take it first.
+
+Checked in headless Chromium on the mocked backend: `browser/machines.spec.ts` (the sidebar following the active tab between this Mac and arthur, a document waiting taken only on a click, the menu by Control-M with each machine's words and Retry under one not reachable, arrows through rows and Retry, Escape back to the control, a folder listed only after Rust's confirmation in the dialog, a machine going away keeping its open documents, All machines newest first, a tint on the switcher, rows, and tab, the palette's machine entries, and a newer Sidelit's choices left as they are), the updated `browser/waiting.spec.ts` (Show switches the sidebar and focuses the first document waiting), and `browser/remote.spec.ts`, whose "someone who never connects" now also checks the heading is the folder's name with no switcher, Control-M does nothing, the palette lists no machine, and no `remote_` command is called. Four views in `browser/views/views.ts`. Unit tests: `tests/machine-list.test.ts`, the tint contrast case in `tests/palette.test.ts`, and a case in `tests/app-mount.test.tsx` holding the editors to one mount through the switcher, a tint, and Sidebar shows.
+
+Looked at in WebKitGTK through `scripts/webkit-shot.py`, in Stillwater Deep and Light at 752, 1003, 1504, and 3008 (`~/.cache/sidelit-try/shots/switcher-*.png`): one Mac only, a machine chosen with documents waiting, the menu with one machine not reachable and one without a host, All machines, and tinted machines. Found and fixed after looking: names in the waiting rows cut to a few letters beside their folder and time (now two lines), tints not reaching glyphs in the sidebar's rows and tabs (an inherited icon colour), swatches wrapping in a narrow menu, and a right-pointing chevron on a control that opens downward.
+
+Not verified: how counts behave across a Mac's sleep or a network drop (they come from the one link per machine that `remote/link.rs` already keeps, which was not changed), and launch time with several remembered machines.
+
 ## Reveal in Finder on a sidebar row (SID-104)
 
 Built on 2026-12-09 on arthur, headless Linux. Nothing here ran on a Mac or in WKWebView: the Finder actually showing the file has not been seen. The macOS branch of `reveal_in_finder` (the opener plugin's `reveal_item_in_dir`, which calls NSWorkspace) was not compiled here either; CI's macOS job is the first to build it.
