@@ -701,7 +701,7 @@ Reviews (`sidelit review`) are new messages within protocol 1 ([Reviews](docs/ho
 | This version's host | This version | 0.12.12 or earlier | The host sends nothing; the command exits 1 at once, "the Sidelit app is too old for reviews". |
 | This version's host | 0.12.12 or earlier | Any | That host refuses an op it does not know; the command exits 1 at once, "the Sidelit host on this machine is too old for reviews". |
 | 0.12.12 or earlier | This version | This version | Has no `review`; `sidelit review` would open a file named `review` there. |
-| This version's app, on a Mac | | 0.12.12 or earlier running | The older app does not take the request; the command exits 1, "the Sidelit app did not take the review". Not tested here: it needs a Mac. |
+| This version's app, on a Mac | | 0.12.12 or earlier running | The older app refuses the review's flag as an unknown option in its receipt; the command exits 1 at once, "the Sidelit app is too old for reviews". The receipt's mapping is tested (`main.rs`); the older app itself needs a Mac. |
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 
