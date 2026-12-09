@@ -50,6 +50,10 @@ export interface MockConfig {
     waiting?: Record<string, MockWaiting[]>;
     /** Machines whose host is from before the list: it never has one. */
     older?: string[];
+    /** Pi sessions on each machine, as its host lists them; one is listed for a document its project holds. */
+    pi?: Record<string, AgentTarget[]>;
+    /** Machines whose host is from before requests to Pi: it lists no sessions and passes nothing on. */
+    noPi?: string[];
   };
   /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
   copyTo?: string;
@@ -433,6 +437,28 @@ export function installMock(cfg: MockConfig) {
       if (gone) state.emit("remote-waiting", listed(machine));
       return gone;
     },
+    // As remote/pi.rs: the document must be open, and the host must pass requests on. A request names its document by
+    // its remote identity and carries no project or unsaved changes.
+    remote_agent_targets: ({ id }: { id: string }): AgentTarget[] => {
+      const machine = machineOf(id);
+      if (!remote.open.includes(id)) throw "That document is not open.";
+      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
+      return (remoteCfg.pi?.[machine] ?? []).filter((t) => id.startsWith(t.projectRoot + "/")).map((t) => ({ ...t, machine }));
+    },
+    remote_send: ({ machine, session, message }: { machine: string; session: string; message: { id: string; projectRoot?: string; document: { path?: string; unsavedChanges?: string } } }): DeliveryAck => {
+      const path = message.document.path ?? "";
+      if (machineOf(path) !== machine || !remote.open.includes(path)) throw "That request is about a document on another machine.";
+      if (message.projectRoot || message.document.unsavedChanges !== undefined) throw "A request to Pi on another machine is one request about one document.";
+      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
+      if (!(remoteCfg.pi?.[machine] ?? []).some((t) => t.id === session && path.startsWith(t.projectRoot + "/"))) throw `That Pi session is no longer running on ${machine}, or its project no longer holds this document.`;
+      return { id: message.id, status: "received", delivery: "submitted" };
+    },
+    remote_feedback_status: ({ machine, id }: { machine: string; session: string; id: string }): DeliveryAck => {
+      machineOf(`remote://${machine}/`);
+      return state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" };
+    },
+    remote_request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
+    remote_request_baseline: ({ path }: { id: string; path: string }) => { machineOf(path); return null; },
     remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
     remote_close: ({ id }: { id: string }) => {
       remote.open = remote.open.filter((w) => w !== id);

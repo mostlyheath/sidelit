@@ -70,6 +70,8 @@ export interface Facts {
   historyReason?: string;
   // The machine the document on screen lives on, when it is on another machine. Nothing there can be written.
   remote?: string;
+  // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
+  remoteRequest?: string;
 }
 
 export const OPEN_FIRST = "Open a document first";
@@ -107,17 +109,19 @@ function textWhy(id: string): string | undefined {
   }
 }
 
-/** What is off for a document on another machine, and why. Save As stays: it keeps a copy on this Mac. */
-function remoteWhy(id: string, machine: string): string | undefined {
+/** What is off for a document on another machine, and why. Save As stays: it keeps a copy on this Mac. A request
+ * goes to Pi on that machine once a session there can take it. */
+function remoteWhy(id: string, machine: string, request: string | undefined): string | undefined {
   switch (id) {
     case "save":
     case "mode-edit":
       return readOnlyOn(machine);
     case "compare":
     case "links":
+      return notOn(machine);
     case "inspect":
     case "request":
-      return notOn(machine);
+      return request;
     default:
       return undefined;
   }
@@ -126,7 +130,7 @@ function remoteWhy(id: string, machine: string): string | undefined {
 export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
   if (f.doc && !f.serverUrl && f.remote) {
-    const off = remoteWhy(id, f.remote);
+    const off = remoteWhy(id, f.remote, f.remoteRequest);
     if (off) return off;
   }
   // Save and Save As act on the document even behind a server preview.

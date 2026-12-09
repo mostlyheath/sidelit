@@ -14,7 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
-import { isMarkdownName, isRemote, machineOf, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { HOST_TOO_OLD, hostTooOld, isMarkdownName, isRemote, machineOf, noPiOn, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import type { RecoveryFooter, RemoteFooter, WaitingFooter } from "./StatusFooter";
@@ -80,14 +80,14 @@ import FeedbackComposer from "./FeedbackComposer";
 import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
-import { nextTarget, rememberTarget, rememberedTarget, targetKey } from './agent-targets';
+import { nextTarget, rememberTarget, rememberedTarget, requestTargetKey } from './agent-targets';
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS } from './shortcuts';
 import { blockedReason, historyTarget, menuState, surfaceBlocks, why as whyOff, type Facts, type HistoryFacts, type Surface } from './availability';
 import { forgetPreviewPosition } from './preview-position';
 import { themeRoles } from './themes';
-import { Problem, explainError, notice, dismissAt, type Queued, type Message } from "./messages";
+import { Problem, explainError, notice, dismissAt, rawText, type Queued, type Message } from "./messages";
 import MessageBar from "./MessageView";
 
 // Why a Markdown document's size keeps it out of Read or Edit; other formats have no size limit here.
@@ -166,6 +166,9 @@ export default function App() {
   const requests = useMemo(() => new Requests({ ...api, sendFeedback: async (...args: Parameters<typeof api.sendFeedback>) => {
     await beforeDelivery.current();
     return api.sendFeedback(...args);
+  }, remoteSend: async (...args: Parameters<typeof api.remoteSend>) => {
+    await beforeDelivery.current();
+    return api.remoteSend(...args);
   } }), []);
   // A request or note edit from a restored session, until it is back in the composer.
   const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
@@ -337,6 +340,33 @@ export default function App() {
   const doc = docs.find((d) => d.path === active);
   // The machine the document on screen lives on, when it is on another machine. It is read only there.
   const docMachine = serverUrl ? undefined : (isRemote(doc?.path) ? machineOf(doc.path) ?? "another machine" : undefined);
+  // Whether a request about it can go to Pi on that machine: the host there can pass one, and a Pi session there has
+  // its folder as the project. Asked again when the document or its connection changes, on focus, and now and then.
+  const [remoteAgents, setRemoteAgents] = useState<{ path: string; why?: string; install?: boolean }>();
+  const remotePath_ = docMachine && doc ? doc.path : undefined;
+  const remoteConnected = !!docMachine && remote.states[docMachine]?.state === "connected";
+  useEffect(() => {
+    if (!remotePath_ || !remoteConnected) { setRemoteAgents(undefined); return; }
+    let live = true;
+    const machine = machineOf(remotePath_)!;
+    const check = () => void api.remoteAgentTargets(remotePath_).then(
+      (list) => { if (live) setRemoteAgents({ path: remotePath_, why: list.some((t) => t.connected) ? undefined : noPiOn(machine) }); },
+      (error) => {
+        if (!live) return;
+        const tooOld = HOST_TOO_OLD.test(rawText(error));
+        setRemoteAgents({ path: remotePath_, why: tooOld ? hostTooOld(machine) : `Sidelit could not ask ${machine} for its Pi sessions.`, install: tooOld });
+      });
+    check();
+    const timer = setInterval(check, 20_000);
+    addEventListener("focus", check);
+    return () => { live = false; clearInterval(timer); removeEventListener("focus", check); };
+  }, [remotePath_, remoteConnected, targetRefresh]);
+  const remoteAgent = remoteAgents && remoteAgents.path === remotePath_ ? remoteAgents : undefined;
+  // A request about the document on screen can go to Pi on its machine.
+  const remoteReady = !!remoteAgent && !remoteAgent.why;
+  // Why not, while it cannot.
+  const remoteRequestWhy = !docMachine || remoteReady ? undefined
+    : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a Pi session on ${docMachine}…`;
   const column =(feedback && feedbackOpen) || (reviewOpen && !locked)
     ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
   const reason = doc?.reason;
@@ -386,7 +416,7 @@ export default function App() {
     const document = serverUrl
       ? { url: selection.pageUrl ?? serverUrl, format: "url" as const }
       : doc
-        ? { path: doc.path, format: doc.format, revision: doc.revision, diskHash: doc.disk.hash, unsaved: dirty(doc) }
+        ? { path: doc.path, format: doc.format, revision: doc.revision, diskHash: doc.disk.hash, unsaved: !isRemote(doc.path) && dirty(doc) }
         : { format: "url" as const, url: serverUrl };
     return {
       id: globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + "-" + String(Math.random()),
@@ -404,8 +434,8 @@ export default function App() {
     setSelection(selected);
   };
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
-    // Requests to Pi are about documents on this Mac; a document on another machine is only read.
-    if (docMachine) return;
+    // A request about a document on another machine goes to Pi there, only once a session there can take it.
+    if (docMachine && !remoteReady) return;
     const next =selected === selection && selectionSnapshot.current
       ? { ...selectionSnapshot.current, intent } : captureFeedback(selected, intent);
     const opened = selectRequest(feedback, next, !!feedbackAttempt);
@@ -418,7 +448,7 @@ export default function App() {
     setSelection(null);
   };
   const resumeFeedback = () => {
-    if (!feedback && docMachine) return;
+    if (!feedback && docMachine && !remoteReady) return;
     if (!feedback) { openFeedback(selection ?? { type: 'document', text: '' }); return; }
     setFeedbackOpen(true); setReviewOpen(false); setReviewAttachmentId(undefined); setInspect(false); setSelection(null);
   };
@@ -444,10 +474,12 @@ export default function App() {
     if (!feedback) return;
     let valid = true;
     setTargetsLoading(true); setTargetError('');
-    void api.agentTargets(feedback.projectRoot).then((list) => {
+    // A request about a document on another machine lists only the sessions there; any other, only this Mac's.
+    const there = isRemote(feedback.document.path) ? feedback.document.path : undefined;
+    void (there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot)).then((list) => {
       if (!valid) return;
       setTargets(list);
-      setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(targetKey(feedback.projectRoot, feedback.document.url)), feedback.projectRoot));
+      setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(requestTargetKey(feedback)), feedback.projectRoot ?? (there && there.slice(0, there.lastIndexOf("/")))));
     }).catch(error => { if (valid) setTargetError(error); }).finally(() => { if (valid) setTargetsLoading(false); });
     return () => { valid = false; };
   }, [feedback?.id, targetRefresh]);
@@ -619,7 +651,7 @@ export default function App() {
   };
   const openFromRequest = async (id: string, path: string) => {
     await open(path);
-    const before = await api.requestBaseline(id, path);
+    const before = await (isRemote(path) ? api.remoteRequestBaseline(id, path) : api.requestBaseline(id, path));
     const opened = documents.get(path);
     setRequestScope(undefined);
     if (!before) say('No before-version is available for this document in this request.', 'Showing all unreviewed changes.');
@@ -1223,7 +1255,7 @@ export default function App() {
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
-    remote: docMachine,
+    remote: docMachine, remoteRequest: remoteRequestWhy,
   };
   useKeyHandler({
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
@@ -1286,7 +1318,7 @@ export default function App() {
   const bar = toolbarItems({
     doc: !!doc, serverUrl: !!serverUrl, request: !!feedback, format: doc?.format, inspecting: inspect,
     notes: reviewState.record.notes.length, notesError: !!reviewState.error, notesOpen: reviewOpen, saveLabel: saveButton?.label,
-    remote: !!docMachine,
+    remote: !!docMachine && !remoteReady,
   }, shown);
   useEffect(() => {
     if (bar.save || !savedFromButton.current) return;
@@ -1324,6 +1356,7 @@ export default function App() {
     machine: docMachine, path: remotePath(doc.path),
     connected: docStatus?.state === "connected", connecting: docStatus?.state === "connecting",
     words: stateWords(docStatus, docMachine), lost: remote.lost.includes(doc.path),
+    agents: remoteAgent?.install ? remoteAgent.why : undefined,
     onReconnect: () => reconnect(docMachine),
     onReopen: () => void openChosen(doc.path).catch(report),
   } : undefined;
@@ -1674,7 +1707,7 @@ export default function App() {
         currentDraft={draftNow}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         onSetUpAgents={() => setSetupDialog("agents")}
-        onCollect={async (includeDraft) => {
+        onCollect={isRemote(feedback.document.path) ? undefined : async (includeDraft) => {
           const now = includeDraft ? draftNow() : undefined;
           await reviews.save({ ...feedback, id: reviewEditingId ?? feedback.id, document: { ...feedback.document, unsavedChanges: now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined } });
           const edited = !!reviewEditingId;
@@ -1687,7 +1720,7 @@ export default function App() {
         loading={targetsLoading}
         targetError={targetError}
         onRefreshTargets={() => setTargetRefresh(value => value + 1)}
-        onTarget={id => { targetChosen.current = true; setTargetId(id); rememberTarget(targetKey(feedback.projectRoot, feedback.document.url), id); }}
+        onTarget={id => { targetChosen.current = true; setTargetId(id); rememberTarget(requestTargetKey(feedback), id); }}
         requests={requests}
         onClose={dismissFeedback}
       /></Contained>, panelSlot)}
@@ -1715,7 +1748,7 @@ export default function App() {
         serverUrl={serverUrl}
         onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
         onServerClose={() => setServerDialog(false)}
-        selectionActions={selection && !docMachine && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
+        selectionActions={selection && (!docMachine || remoteReady) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
         paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown) : undefined}
         onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
         onPaletteClose={() => setPalette(false)}

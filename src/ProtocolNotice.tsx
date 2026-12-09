@@ -5,7 +5,7 @@ import { protocolWords } from './agent-targets';
  * one to update, and, when it is the extension, a way to Set Up Agents. Sending stays off until it is updated. */
 export default function ProtocolNotice({ target, onSetUpAgents }: { target?: AgentTarget; onSetUpAgents?: () => void }) {
   if (!target?.connected || !target.protocolProblem) return null;
-  const words = protocolWords(target.protocolProblem);
+  const words = protocolWords(target.protocolProblem, target.machine);
   return <div className="feedback-notice" role="status">{words.text}. {words.next}
     {words.setUp && onSetUpAgents && <> <button onClick={onSetUpAgents}>Set Up Agents…</button></>}
   </div>;

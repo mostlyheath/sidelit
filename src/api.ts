@@ -101,6 +101,9 @@ export interface AgentTarget {
   connected: boolean;
   /** The session's extension speaks no protocol this app can use: it is older, or newer, than this app. */
   protocolProblem?: "older" | "newer" | null;
+  /** The machine a session on another machine runs on, reached through the Sidelit host there. Its `projectRoot` is
+   * then a remote identity, and it has no Rex pane this Mac can show. */
+  machine?: string;
 }
 export interface DeliveryAck {
   id: string;
@@ -234,6 +237,11 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   else await new Promise<void>((go) => imageTurns.push(go));
   try { return await run(); } finally { const next = imageTurns.shift(); if (next) next(); else imagesAsked--; }
 }
+// The commands for Pi on another machine take only a document on that machine.
+const THERE = "Not a document on another machine.";
+function onlyThere<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
+  return paths.every(isRemote) ? run() : Promise.reject(new Problem(THERE));
+}
 const sessionPaths =(session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path), session.unsent?.message.document.path];
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
 
@@ -337,4 +345,14 @@ export const api = {
   remoteTake: (machine: string, entry: string) => invoke<string>("remote_take", { machine, entry }),
   /** How many of these were still waiting. */
   remoteDismiss: (machine: string, entries: string[]) => invoke<number>("remote_dismiss", { machine, entries }),
+  /** The Pi sessions on an open remote document's machine whose project holds it. */
+  remoteAgentTargets: (id: string) => onlyThere([id], () => invoke<AgentTarget[]>("remote_agent_targets", { id })),
+  /** A request about an open remote document, to a Pi session on its machine. It carries no project and no draft. */
+  remoteSend: (machine: string, session: string, message: FeedbackMessage) =>
+    onlyThere([message.document.path], () => message.projectRoot || message.document.unsavedChanges !== undefined
+      ? Promise.reject(new Problem(THERE))
+      : invoke<DeliveryAck>("remote_send", { machine, session, message: { ...message, selection: feedbackSelection(message.selection) } })),
+  remoteFeedbackStatus: (machine: string, session: string, id: string) => invoke<DeliveryAck>("remote_feedback_status", { machine, session, id }),
+  remoteRequestChanges: (id: string) => invoke<RequestReport | null>("remote_request_changes", { id }),
+  remoteRequestBaseline: (id: string, path: string) => onlyThere([path], () => invoke<Snapshot | null>("remote_request_baseline", { id, path })),
 };
