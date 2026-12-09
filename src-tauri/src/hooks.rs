@@ -52,6 +52,20 @@ pub enum Takes {
     PlansOnly,
 }
 
+/// Before anything else in a hook: a panic prints nothing, since Rust's own message on standard error would reach
+/// Claude Code, and the hook ends as any failure inside it does.
+pub fn quiet_panics() {
+    std::panic::set_hook(Box::new(|_| {}));
+}
+
+/// Debug builds only, for tests: the hook panics as it starts its work.
+fn forced_panic() {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("SIDELIT_TEST_HOOK_PANIC").is_some() {
+        panic!("forced for a test");
+    }
+}
+
 pub fn command(
     args: &[std::ffi::OsString],
     home: Option<&Path>,
@@ -70,7 +84,10 @@ pub fn command(
         if takes == Takes::PlansOnly {
             return 0;
         }
-        let run = std::panic::AssertUnwindSafe(|| crate::claude_link::hook(&input));
+        let run = std::panic::AssertUnwindSafe(|| {
+            forced_panic();
+            crate::claude_link::hook(&input)
+        });
         return match std::panic::catch_unwind(run) {
             // The one exit 2 of the hook: a request's prompt, alone on standard error, which wakes the session.
             Ok(crate::claude_link::Hooked {
@@ -87,6 +104,7 @@ pub fn command(
         };
     }
     let run = std::panic::AssertUnwindSafe(|| {
+        forced_panic();
         let plans = home.map(plans_folder);
         claude_code(&input, plans.as_deref(), review)
     });
@@ -1610,6 +1628,56 @@ fn without_ours(original: &str, event: &str, ours: &dyn Fn(&Value) -> bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hook that panics prints nothing on standard error or output, as `main` sets it up: exit 0 for the events of
+    /// requests, and the documented exit 1 of a failure inside the plan hook. Run in a child process of this test
+    /// binary, since the panic hook is the process's.
+    #[test]
+    fn a_hook_that_panics_prints_nothing() {
+        const NAME: &str = "hooks::tests::a_hook_that_panics_prints_nothing";
+        if std::env::var_os("SIDELIT_TEST_HOOK_CHILD").is_some() {
+            quiet_panics();
+            let code = command(
+                &["claude-code".into()],
+                None,
+                Takes::PlansAndRequests,
+                |_| unreachable!(),
+            );
+            std::process::exit(code);
+        }
+        let plan = serde_json::json!({"hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "tool_input": {"plan": "Do it."}});
+        let stop =
+            serde_json::json!({"hook_event_name": "Stop", "session_id": "s-1", "prompt_id": "p1"});
+        for (input, code) in [(plan, WRONG_WORDS_CODE), (stop, 0)] {
+            use std::io::Write;
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAME, "--nocapture", "--test-threads=1", "-q"])
+                .env("SIDELIT_TEST_HOOK_CHILD", "1")
+                .env("SIDELIT_TEST_HOOK_PANIC", "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.to_string().as_bytes())
+                .unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.status.code(), Some(code), "{input}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{input}");
+            // Only the test harness's own line: no decision, no message.
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                stdout
+                    .lines()
+                    .all(|l| l.trim().is_empty() || l.starts_with("running ")),
+                "{stdout}"
+            );
+        }
+    }
     use std::os::unix::fs::PermissionsExt;
 
     const COMMAND: &str = "'/Applications/Sidelit.app/Contents/MacOS/sidelit' hook claude-code";
