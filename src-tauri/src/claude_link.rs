@@ -159,17 +159,42 @@ impl Entry {
 /// A file of ours in the folder, opened without following a link and judged by what was opened: a plain file of
 /// this user's that no one else can read or write, at most `MAX_FILE` bytes.
 fn private_bytes(path: &Path) -> Option<Vec<u8>> {
+    private_read(path).ok().flatten()
+}
+
+/// As `private_bytes`, telling a file that is not there (`Ok(None)`) from one that is there and cannot be read
+/// safely (`Err`): a link, another's, open to others, not a plain file, or too large. Such a file is left alone.
+fn private_read(path: &Path) -> Result<Option<Vec<u8>>, ()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let file = fs::OpenOptions::new()
+    let file = match fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
         .open(path)
-        .ok()?;
-    let meta = file.metadata().ok()?;
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
+    };
+    let meta = file.metadata().map_err(|_| ())?;
     if !meta.is_file() || meta.uid() != euid() || meta.mode() & 0o077 != 0 {
-        return None;
+        return Err(());
     }
-    crate::files::read_file(&file, MAX_FILE).ok()
+    crate::files::read_file(&file, MAX_FILE)
+        .map(Some)
+        .map_err(|_| ())
+}
+
+/// Whether a file of ours may be replaced or removed: not there, or read safely and in a format no newer than this
+/// side's. A newer Sidelit's file, or one that cannot be read safely, is left alone.
+fn replaceable(path: &Path) -> bool {
+    match private_read(path) {
+        Ok(None) => true,
+        Ok(Some(bytes)) => serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("v").and_then(Value::as_u64))
+            .is_some_and(|v| v <= FORMAT),
+        Err(()) => false,
+    }
 }
 
 /// Writes a file of ours by temporary file and rename, 0600.
@@ -273,20 +298,30 @@ pub struct Asked {
     pub at: u64,
 }
 
-/// The turns file, or none; `Err` when it is from a newer Sidelit, which is left alone.
-pub fn read_turns(dir: &Path, pid: u32) -> Result<Option<Turns>, ()> {
-    let Some(bytes) = private_bytes(&turns_path(dir, pid)) else {
+/// Why a turns file that is there is not read: from a newer Sidelit, or not one that can be read safely. Either is
+/// left alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unread {
+    Newer,
+    Unsafe,
+}
+
+/// The turns file, or none when it is not there.
+pub fn read_turns(dir: &Path, pid: u32) -> Result<Option<Turns>, Unread> {
+    let Some(bytes) = private_read(&turns_path(dir, pid)).map_err(|()| Unread::Unsafe)? else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| Unread::Unsafe)?;
     if value
         .get("v")
         .and_then(Value::as_u64)
         .is_none_or(|v| v > FORMAT)
     {
-        return Err(());
+        return Err(Unread::Newer);
     }
-    serde_json::from_value(value).map(Some).map_err(|_| ())
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(|_| Unread::Unsafe)
 }
 
 /// The lock on one Claude Code process's files, held while they change; let go when dropped.
@@ -364,7 +399,10 @@ pub fn sweep(dir: &Path) {
                 || (rest.starts_with('-')
                     && rest.ends_with(".sock")
                     && rest[1..rest.len() - 5].bytes().all(|b| b.is_ascii_digit())));
-        let gone = digits.parse::<u32>().is_ok_and(|pid| !alive(pid));
+        // A newer Sidelit's files, or ones that cannot be read safely, are left with everything of that process's.
+        let gone = digits.parse::<u32>().is_ok_and(|pid| {
+            !alive(pid) && replaceable(&entry_path(dir, pid)) && replaceable(&turns_path(dir, pid))
+        });
         let stale_temp = name.starts_with(".sidelit-")
             && meta
                 .modified()
@@ -510,7 +548,9 @@ pub fn record(place: &Place, input: &Input) {
         }
         "SessionEnd" => {
             let _held = lock(dir, pid);
-            if read_entry(dir, pid).is_some_and(|e| e.session_id == input.session_id) {
+            if replaceable(&entry_path(dir, pid))
+                && read_entry(dir, pid).is_some_and(|e| e.session_id == input.session_id)
+            {
                 let _ = fs::remove_file(entry_path(dir, pid));
             }
             drop(_held);
@@ -696,6 +736,10 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
     use std::os::unix::fs::PermissionsExt;
     let (dir, pid) = (&place.dir, place.pid);
     let folder = place.folder.as_ref()?;
+    // An entry from a newer Sidelit, or one that cannot be read safely, is not replaced.
+    if !replaceable(&entry_path(dir, pid)) {
+        return None;
+    }
     let source = input.source.as_deref().unwrap_or("");
     let session = input.session_id.clone();
     let held = change(dir, pid, |turns| {
@@ -786,6 +830,9 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
     };
     {
         let _held = lock(dir, pid)?;
+        if !replaceable(&entry_path(dir, pid)) {
+            return None;
+        }
         write_private(dir, &entry_path(dir, pid), &entry)?;
     }
     stop::arm(&socket);
@@ -1909,7 +1956,7 @@ mod tests {
         fs::write(&target, "{}").unwrap();
         fs::remove_file(&turns_file).unwrap();
         symlink(&target, &turns_file).unwrap();
-        assert_eq!(read_turns(dir, place.pid), Ok(None));
+        assert_eq!(read_turns(dir, place.pid), Err(Unread::Unsafe));
         // The folder itself, as a link, is not used.
         let alias = tmp.path().with_extension("alias");
         symlink(dir, &alias).unwrap();
@@ -1928,7 +1975,7 @@ mod tests {
             fs::Permissions::from_mode(0o600),
         )
         .unwrap();
-        assert!(read_turns(dir, place.pid).is_err());
+        assert_eq!(read_turns(dir, place.pid), Err(Unread::Newer));
         assert!(arm(
             &place,
             &event("SessionStart", json!({"source": "startup"})),
@@ -1957,6 +2004,76 @@ mod tests {
         assert_eq!(format_problem(0, None), Some("older"));
     }
 
+    /// The promise about newer files: one with `v` above this side's is not read, changed, or removed, by the sweep,
+    /// `SessionEnd`, or a waiter; and a turns file or entry that cannot be read safely is left as it is, the hook doing
+    /// nothing with it.
+    #[test]
+    fn newer_files_and_files_that_cannot_be_read_safely_are_never_changed_or_removed() {
+        let tmp = private_dir();
+        let dir = tmp.path();
+        let write = |path: &Path, text: &str, mode: u32| {
+            fs::write(path, text).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // A gone process's newer files stay, with its lock; its own format's go.
+        let gone = {
+            let mut child = std::process::Command::new("true").spawn().unwrap();
+            let pid = child.id();
+            child.wait().unwrap();
+            pid
+        };
+        let newer = json!({"v": 2, "sessionId": "s", "later": true}).to_string();
+        write(&entry_path(dir, gone), &newer, 0o600);
+        write(&lock_path(dir, gone), "", 0o600);
+        let gone_too = gone + 1_000_000;
+        write(
+            &turns_path(dir, gone_too),
+            &json!({"v": 1, "requests": []}).to_string(),
+            0o600,
+        );
+        sweep(dir);
+        assert_eq!(fs::read_to_string(entry_path(dir, gone)).unwrap(), newer);
+        assert!(lock_path(dir, gone).exists());
+        assert!(!turns_path(dir, gone_too).exists());
+        // SessionEnd leaves a newer entry of the same session, and a waiter does not replace it.
+        let place = place(dir);
+        let newer_entry = json!({"v": 2, "oldest": 2, "sessionId": "s-1", "folder": "/work/site", "pid": place.pid, "waiter": 9, "socketPath": "x", "answers": true}).to_string();
+        write(&entry_path(dir, place.pid), &newer_entry, 0o600);
+        record(&place, &event("SessionEnd", json!({"reason": "other"})));
+        assert!(arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1
+        )
+        .is_none());
+        assert_eq!(
+            fs::read_to_string(entry_path(dir, place.pid)).unwrap(),
+            newer_entry
+        );
+        fs::remove_file(entry_path(dir, place.pid)).unwrap();
+        // A turns file open to others, or too large, is neither read nor written, and no waiter is armed on it.
+        let ours = json!({"v": 1, "requests": []}).to_string();
+        for (text, mode) in [
+            (ours.clone(), 0o644),
+            (format!("{ours}{}", " ".repeat(MAX_FILE as usize)), 0o600),
+        ] {
+            write(&turns_path(dir, place.pid), &text, mode);
+            assert_eq!(read_turns(dir, place.pid), Err(Unread::Unsafe));
+            record(
+                &place,
+                &event("UserPromptSubmit", json!({"prompt": "x", "prompt_id": "p"})),
+            );
+            record(&place, &event("SessionEnd", json!({"reason": "other"})));
+            assert!(arm(&place, &event("Stop", json!({"prompt_id": "p"})), 1).is_none());
+            assert_eq!(
+                fs::read_to_string(turns_path(dir, place.pid)).unwrap(),
+                text
+            );
+            assert!(!entry_path(dir, place.pid).exists());
+            fs::remove_file(turns_path(dir, place.pid)).unwrap();
+        }
+    }
+
     #[test]
     fn what_a_gone_claude_code_left_is_swept_and_nothing_else() {
         let tmp = private_dir();
@@ -1975,7 +2092,8 @@ mod tests {
             "notes.txt".to_string(),
         ];
         for name in &names {
-            fs::write(dir.join(name), "{}").unwrap();
+            fs::write(dir.join(name), r#"{"v": 1}"#).unwrap();
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o600)).unwrap();
         }
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("keep"), "x").unwrap();
