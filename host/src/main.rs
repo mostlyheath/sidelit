@@ -302,7 +302,12 @@ fn run_review(review: &cli::Review) -> cli::Outcome {
     };
     let mut reader = io::BufReader::new(&stream);
     let mut read = |wait: Duration| -> Result<Value, &'static str> {
-        if wait.is_zero() || stream.set_read_timeout(Some(wait)).is_err() {
+        if wait.is_zero() {
+            return Err("timeout");
+        }
+        // macOS refuses a timeout on a socket whose other end has closed. What it sent is still there to read, so
+        // read without waiting: that is an answer or an end, never a timeout.
+        if stream.set_read_timeout(Some(wait)).is_err() && stream.set_nonblocking(true).is_err() {
             return Err("timeout");
         }
         match protocol::read_line(&mut reader, cli::MAX_REVIEW_LINE) {

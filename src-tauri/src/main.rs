@@ -212,7 +212,12 @@ fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
         return no_verdict("refused");
     }
     let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+    if left.is_zero() {
+        return no_verdict("timeout");
+    }
+    // macOS refuses a timeout on a socket whose other end has closed. What it sent is still there to read, so read
+    // without waiting: that is a verdict or the review withdrawn, never a timeout.
+    if stream.set_read_timeout(Some(left)).is_err() && stream.set_nonblocking(true).is_err() {
         return no_verdict("timeout");
     }
     let mut line = Vec::new();
