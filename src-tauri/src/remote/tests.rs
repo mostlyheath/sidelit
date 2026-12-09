@@ -197,6 +197,19 @@ fn an_open_request_is_queued_then_acknowledged() {
         ("arthur".to_string(), true)
     );
     window.focused.store(false, Ordering::SeqCst);
+    // With no notification to say so, each brought the window forward. With one, a document that arrives while
+    // the window is behind another app leaves it there; one that arrives while it is focused changes nothing.
+    assert_eq!(*window.forward.lock().unwrap(), [true, true]);
+    window.notifies.store(true, Ordering::SeqCst);
+    fs::write(place.root.join("d.md"), "# D\n").unwrap();
+    assert_eq!(run(&["d.md"]).status.code(), Some(0));
+    assert!(!window.forward.lock().unwrap()[2]);
+    window.focused.store(true, Ordering::SeqCst);
+    fs::write(place.root.join("e.md"), "# E\n").unwrap();
+    assert_eq!(run(&["e.md"]).status.code(), Some(0));
+    assert!(window.forward.lock().unwrap()[3]);
+    window.focused.store(false, Ordering::SeqCst);
+    window.notifies.store(false, Ordering::SeqCst);
 
     window.accept.store(false, Ordering::SeqCst);
     fs::write(place.root.join("b.md"), "# B\n").unwrap();
@@ -205,7 +218,7 @@ fn an_open_request_is_queued_then_acknowledged() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("did not accept"));
     assert_eq!(
         window.arrived.lock().unwrap().len(),
-        2,
+        4,
         "a refused request is not announced"
     );
     assert_eq!(

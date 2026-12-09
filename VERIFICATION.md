@@ -1,5 +1,17 @@
 # Verification
 
+## A document that arrives does not take over the screen (after 0.12.6)
+
+Built on 2026-12-09 on arthur, headless Linux. None of it has run on a Mac.
+
+Why: the owner tried 0.12.6 on their Mac on 2026-12-08. macOS asked its permission question and delivered the notification to Notification Center, but showed no banner, because the request had already brought Sidelit forward and macOS shows no banner for the app in front. The owner's words: "i don't want sidelit to take over the screen."
+
+Changed: a document that arrives (the `sidelit` command on this Mac, or a host's `openRequest`) while the window is on screen but not focused no longer brings it forward. The request is queued and the tab opens as before; the notification says so. `arrivals::held` is the rule, judged before the request is queued, and the window comes forward as it did whenever no notification can say so: the switch off or not yet known, macOS having refused the last one, the window hidden or minimized, a build that cannot post, and a notification that was asked for and not posted (macOS refused, or the switch was turned off meanwhile), in which case it comes forward when macOS answers. A folder, `sidelit` alone, a launch, a file opened from Finder, a link, and a document taken from the list of documents waiting bring the window forward as before.
+
+Checked: `arrivals::tests::stays_behind_only_when_a_notification_can_say_so` (each condition alone brings it forward); the host-request test in `remote::tests` now records each request's `forward` (forward with no notification, behind with one, forward when focused); `cargo clippy -D warnings`, `cargo test` (171 and 4). `arrivals/mac.rs` type-checked for `aarch64-apple-darwin` in a scratch crate.
+
+Not checked, on a Mac with a release build: with another app in front and Sidelit's window visible, an agent's `sidelit -- some.md` leaves the keyboard where it is, opens the tab, and shows a banner; clicking the banner brings Sidelit forward (the click has never been tried); with the switch off, or notifications off for Sidelit in System Settings, the window comes forward; with the window minimized, it comes forward. Whether the tab draws while the window is behind another app on a display where it is fully covered is also untried: WebKit may hold drawing until it is seen, which changes nothing the person can see.
+
 ## A notification when a document arrives (after 0.12.5)
 
 Built on 2026-12-08 on arthur, headless Linux (SID-99). None of it has run on a Mac: no notification has been seen, macOS's permission question has not been asked, and nobody has clicked one.

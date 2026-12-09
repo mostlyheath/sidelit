@@ -106,15 +106,18 @@ impl Grants {
 pub trait Sink: Send + Sync {
     fn status(&self, status: &Status);
     fn changed(&self, id: &str);
-    /// True once the request is queued for the window, as a command-line request is.
-    fn queue(&self, request: cli::Request) -> bool;
+    /// True once the request is queued for the window, as a command-line request is. `forward` brings the
+    /// window forward too.
+    fn queue(&self, request: cli::Request, forward: bool) -> bool;
     /// A machine's list of documents waiting changed.
     fn waiting(&self, list: &MachineWaiting);
     /// Whether the window is focused.
     fn focused(&self) -> bool;
+    /// Whether a document arriving now stays behind and is announced instead of bringing the window forward.
+    fn holds(&self, was_focused: bool) -> bool;
     /// A host's `openRequest` was queued: an agent there handed over a document. `was_focused` is `focused` from
-    /// before it was queued. Not called for one the person took from the list.
-    fn arrived(&self, machine: &str, was_focused: bool);
+    /// before it was queued, and `held` what `holds` said then. Not called for one the person took from the list.
+    fn arrived(&self, machine: &str, was_focused: bool, held: bool);
 }
 
 /// A document an agent on another machine handed over while no app took it, as the window sees
@@ -235,7 +238,7 @@ impl Remote {
 impl Inner {
     /// Grants the document an `openRequest` or the person's choice from the list names, and queues it for the
     /// window. True once it is queued.
-    fn grant_and_queue(&self, machine: &str, request: OpenRequest) -> bool {
+    fn grant_and_queue(&self, machine: &str, request: OpenRequest, forward: bool) -> bool {
         let Some(sink) = self.sink.get() else {
             return false;
         };
@@ -248,15 +251,18 @@ impl Inner {
             }
             new
         };
-        let queued = sink.queue(cli::Request {
-            path: PathBuf::from(identity(machine, &request.path)),
-            directory: false,
-            source: request.source,
-            stops: request.stops,
-            append: request.append,
-            anchor: None,
-            machine: Some(machine.to_string()),
-        });
+        let queued = sink.queue(
+            cli::Request {
+                path: PathBuf::from(identity(machine, &request.path)),
+                directory: false,
+                source: request.source,
+                stops: request.stops,
+                append: request.append,
+                anchor: None,
+                machine: Some(machine.to_string()),
+            },
+            forward,
+        );
         if !queued && new {
             if let Some(docs) = self.grants.lock().unwrap().documents.get_mut(machine) {
                 docs.remove(&request.path);
@@ -280,12 +286,14 @@ impl Events for Inner {
     }
 
     fn open_request(&self, machine: &str, request: OpenRequest) -> bool {
-        // Before queueing, which brings the window forward.
+        // Judged before queueing. A document that arrives while the window is behind another app stays there
+        // and is announced, when a notification can say so; otherwise queueing brings the window forward.
         let was_focused = self.sink.get().is_some_and(|sink| sink.focused());
-        let queued = self.grant_and_queue(machine, request);
+        let held = self.sink.get().is_some_and(|sink| sink.holds(was_focused));
+        let queued = self.grant_and_queue(machine, request, !held);
         if queued {
             if let Some(sink) = self.sink.get() {
-                sink.arrived(machine, was_focused);
+                sink.arrived(machine, was_focused, held);
             }
         }
         queued
@@ -699,7 +707,7 @@ impl Inner {
         }
         let id = identity(machine, &request.path);
         // The person chose it, so it is not announced.
-        if !self.grant_and_queue(machine, request) {
+        if !self.grant_and_queue(machine, request, true) {
             return Err("Sidelit could not open it. It is no longer on the list.".into());
         }
         Ok(id)
@@ -813,8 +821,8 @@ impl Sink for AppSink {
     fn changed(&self, id: &str) {
         let _ = self.0.emit("remote-changed", json!({"id": id}));
     }
-    fn queue(&self, request: cli::Request) -> bool {
-        crate::service::enqueue_remote(&self.0, request)
+    fn queue(&self, request: cli::Request, forward: bool) -> bool {
+        crate::service::enqueue_remote(&self.0, request, forward)
     }
     fn waiting(&self, list: &MachineWaiting) {
         let _ = self.0.emit("remote-waiting", list);
@@ -824,11 +832,15 @@ impl Sink for AppSink {
     fn focused(&self) -> bool {
         crate::arrivals::focused(&self.0)
     }
-    fn arrived(&self, machine: &str, was_focused: bool) {
+    fn holds(&self, was_focused: bool) -> bool {
+        crate::arrivals::holds(&self.0, was_focused)
+    }
+    fn arrived(&self, machine: &str, was_focused: bool, held: bool) {
         crate::arrivals::arrived(
             &self.0,
             crate::arrivals::Arrival::Remote(machine.to_string()),
             was_focused,
+            held,
         );
     }
 }

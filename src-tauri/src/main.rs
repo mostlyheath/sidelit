@@ -172,16 +172,22 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let (args, ack) = split_ack(args.into_iter().skip(1).collect());
             let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
+                let mut forward = true;
                 if let Some(r) = r {
-                    // Before the request brings the window forward: whether it was focused when it came.
+                    // Whether the window was focused when the request came. A document that arrives while it
+                    // is not stays behind and is announced; a folder, or `sidelit` alone, brings it forward.
                     let was_focused = arrivals::focused(app);
                     let document = !r.directory;
-                    service::enqueue(app, r);
+                    let held = document && arrivals::holds(app, was_focused);
+                    forward = !held;
+                    service::enqueue_then(app, r, forward);
                     if document {
-                        arrivals::arrived(app, arrivals::Arrival::Local, was_focused);
+                        arrivals::arrived(app, arrivals::Arrival::Local, was_focused, held);
                     }
                 }
-                service::bring_forward(app);
+                if forward {
+                    service::bring_forward(app);
+                }
             });
             acknowledge(ack.as_deref(), result);
         }))
@@ -314,7 +320,7 @@ fn main() {
                 let document = !request.directory;
                 service::enqueue(app.handle(), request);
                 if document {
-                    arrivals::arrived(app.handle(), arrivals::Arrival::Local, was_focused);
+                    arrivals::arrived(app.handle(), arrivals::Arrival::Local, was_focused, false);
                 }
             }
             acknowledge(ack.as_deref(), Ok(()));
