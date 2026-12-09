@@ -127,7 +127,7 @@ sidelit --find 'the number that matters' --note 'Compare with last week' -- repo
 
 It opens on your Mac. If your Mac is asleep or Sidelit is closed, the server keeps the request, and the next time Sidelit connects, the footer says how many documents are waiting. Nothing opens by itself.
 
-What works there today: Markdown, with the images it names, read only. Editing, requests, and code files are for documents on your Mac.
+What works there today: Markdown, with the images it names, read only: Sidelit never writes a document there. Explain, Review, and Change go to a Pi session of yours on that machine whose project holds the document, through the host, once Pi there has Sidelit's extension (`sidelit-host setup` installs it; then run `/reload` in Pi). Pi may then change files there, as it would for a request about a document on your Mac. Editing, Notes, and code files are for documents on your Mac.
 
 **You are done with this part when** an agent on the server runs `sidelit -- report.md` and the report opens on your Mac.
 

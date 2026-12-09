@@ -14,7 +14,7 @@ Two words are used carefully here. A **machine** is a computer. The **host** is 
 | `sidelit`, the command | Your Mac, and any machine with the host | How an agent, or you in a terminal, opens a document in the app. |
 | The **agent skill** | Wherever an agent runs | Tells an agent how to use the command and how to edit a file you may have open. |
 | The **Pi extension** | Your Mac, inside Pi | Lets the app send Explain, Review, and Change requests to a Pi session. |
-| `sidelit-host`, the host | Another machine, such as a Linux server | Serves that machine's Markdown to the app on your Mac, read only. |
+| `sidelit-host`, the host | Another machine, such as a Linux server | Serves that machine's Markdown to the app on your Mac, read only, and passes the app's requests about it to a Pi session of yours there. |
 | **Rex** | Your Mac and the other machine | The connection between them. Sidelit opens no network port of its own. |
 
 You need only the app to read and edit documents on your Mac. Each other piece adds one thing, and you can stop after any step.
@@ -215,6 +215,8 @@ Connecting, step by step:
 After that the app asks the host to list folders, read documents, and watch the ones you have open. When a watched document changes, the host says so and the app reads it again, with the changes marked.
 
 The host serves one folder, your home folder unless you start it with another. It serves only `.md` and `.markdown` documents, and the PNG, JPEG, GIF, WebP, and SVG images they name, read only. The app asks for an image only when it is in the document's folder or below it, or in a folder you allowed, and checks the bytes itself. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
+
+It can pass a request on. When you choose Explain, Review, or Change on a document from that machine, the app asks the host which Pi sessions there have the document's folder in their project, and sends the request to the one you choose. The host finds sessions the way the app does on your Mac: only your own, registered by Sidelit's Pi extension in a private folder of yours, never through a link, and only one whose project holds a document it serves. It writes the request as one line to that session's socket, waits for Pi's receipt, and keeps nothing about it: no copy, no list, no log, and nothing on its standard error. The request names the document by its path on that machine and carries no unsaved changes, since you cannot edit it. Pi may then change files there, as it would for a request about a document on your Mac; the app lists the documents open from that machine that changed during the request, which may have changed for another reason. `sidelit-host setup` installs the Pi extension in Pi's agent folder there (`PI_CODING_AGENT_DIR`, or `~/.pi/agent`) when it exists, and keeps one you changed.
 
 A document there has the name `remote://MACHINE/PATH`. The app refuses that name in every command that touches your Mac's disk, so a remote document cannot be saved, checkpointed, or given a saved baseline. You can read it, search it, copy from it, and use **Save As…** to keep a copy on your Mac.
 

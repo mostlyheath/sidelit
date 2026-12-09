@@ -32,7 +32,7 @@ What is different in this version:
 
 - Only `.md` and `.markdown` files open, and only inside the folder the host serves (the person's home folder unless they chose another). Write the report there. Folders, HTML, MDX, and other files do not open. Images a report names (relative PNG, JPEG, GIF, WebP, or SVG paths, up to 16 MiB) are drawn when they sit in the report's folder or below it; put charts there. Anything else shows a line of text where the image would be.
 - The person can read the file but cannot edit or save it from their Mac. They have no draft of it and there are no conflicts from their side, so you may rewrite the file; re-read it before each write all the same.
-- Explain, Review, and Change requests from the app, and Notes, do not reach an agent on this machine. Ask the person to reply to you here.
+- Explain, Review, and Change requests from the app reach a Pi session on this machine only: one of the person's, whose project folder holds the document, with Sidelit's Pi extension loaded (`sidelit-host setup` installs it, then `/reload` in Pi). They do not reach Claude Code, Codex, or any other agent here, and Notes do not reach any agent on this machine. If you are not that Pi session, ask the person to reply to you here.
 - `sidelit setup`, `sidelit doctor`, and `sidelit sessions` do not exist here; they exit 2.
 
 The command waits at most 5 seconds. Exit 0 means one of two things, and the output says which:
@@ -66,7 +66,7 @@ Exit 2 means the request was invalid and nothing was sent:
 
 Messages never name the file. A kept request needs nothing more from you. When the command exits 1 with nothing opened or kept, or exits 2 for a reason you cannot fix, tell the person the file's full path on this machine and the message, once. Whatever the exit code, run the command once per file: do not run it again in a loop, wait and retry later, hand the same file over again, or ask anything else to queue it. The person opens Sidelit and connects to this machine when they choose; run it once more only if they ask.
 
-`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, how many documents are waiting, where the links point, and whether this skill is installed. Exit 0 means the host that `sidelit` reaches has at least one connected client, normally the person's app; it is not a promise that the next request will be queued rather than kept.
+`sidelit-host doctor` (read only, names no document) says whether a host is running here, whether an app is connected, how many documents are waiting, where the links point, whether this skill and the Pi extension are installed, and how many Pi sessions run here with it loaded. Exit 0 means the host that `sidelit` reaches has at least one connected client, normally the person's app; it is not a promise that the next request will be queued rather than kept.
 
 Do not:
 
