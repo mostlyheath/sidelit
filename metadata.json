@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9C2HV490ZHCWHT7P732RA0K",
+  "strategy": "manual-commit",
+  "branch": "arrive-quietly",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/release.yml",
+    "VERIFICATION.md",
+    "docs/getting-started.md",
+    "docs/user-guide.md",
+    "src-tauri/src/arrivals.rs",
+    "src-tauri/src/arrivals/mac.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 6356,
+    "cache_read_tokens": 620644,
+    "output_tokens": 2092,
+    "api_call_count": 4,
+    "subagent_tokens": {
+      "input_tokens": 15,
+      "cache_creation_tokens": 21392,
+      "cache_read_tokens": 2396553,
+      "output_tokens": 3206,
+      "api_call_count": 7
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1585,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1593,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
