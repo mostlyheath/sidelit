@@ -484,8 +484,8 @@ fn taken_reason(group: &Value) -> String {
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// `missing`, `current`, `broken` (setup's entry runs a program that is no longer there, or this one in another
-    /// shape; Update mends it), `another` (setup's entry runs another Sidelit that is there, named in `reason`; only
+    /// `missing`, `current` (setup's entry runs this program, whatever other keys the person set in it), `broken`
+    /// (setup's entry runs a program that is no longer there; Update mends it), `another` (setup's entry runs another Sidelit that is there, named in `reason`; only
     /// the person's Turn On here takes it over), `taken` (another hook would answer plans; setup adds nothing),
     /// `unreadable` (setup leaves the file alone), or `noClaude` (Claude Code's folder does not exist).
     pub state: &'static str,
@@ -610,24 +610,32 @@ fn judge(value: &Value, command: &str) -> Found {
     if let Some(theirs) = list.iter().find(|g| !ours(g) && takes_plans(g)) {
         return found("taken", Some(taken_reason(theirs)));
     }
-    match mine.as_slice() {
-        [] => found("missing", None),
-        [only] if **only == entry(command) => found("current", None),
-        _ => {
-            // Another existing Sidelit's entry is that copy's: only the person's Turn On here takes it over. An
-            // entry whose program is gone, or this program's in another shape, is broken, and Update mends it.
-            let this = entry_program(command);
-            let other = mine.iter().find_map(|group| {
-                let program = entry_program(group["hooks"][0]["command"].as_str()?)?;
-                (Some(&program) != this.as_ref() && fs::metadata(&program).is_ok())
-                    .then_some(program)
-            });
-            match other {
-                Some(program) => found("another", Some(program.display().to_string())),
-                None => found("broken", None),
-            }
-        }
+    if mine.is_empty() {
+        return found("missing", None);
     }
+    // An entry that runs this program is on, whatever else the person set in it (a timeout,
+    // a status message); setup never rewrites it. One that runs another Sidelit that is there is that copy's, and
+    // only the person's Turn On here takes it over. Only an entry whose program is gone is broken, for Update.
+    let programs: Vec<PathBuf> = mine
+        .iter()
+        .filter_map(|group| entry_program(group["hooks"][0]["command"].as_str()?))
+        .collect();
+    let this = entry_program(command);
+    if this
+        .as_ref()
+        .is_some_and(|this| programs.iter().any(|p| same_program(p, this)))
+    {
+        return found("current", None);
+    }
+    match programs.iter().find(|p| fs::metadata(p).is_ok()) {
+        Some(program) => found("another", Some(program.display().to_string())),
+        None => found("broken", None),
+    }
+}
+
+/// Whether two paths name one program.
+fn same_program(a: &Path, b: &Path) -> bool {
+    a == b
 }
 
 /// The program an entry of setup's runs.
@@ -705,10 +713,17 @@ pub fn remove(file: &Path, dry: bool) -> Result<&'static str, String> {
     if dry {
         return Ok("planned");
     }
-    let text = without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
+    // An entry the person changed by hand is still taken out when the change can be proven to remove it alone.
+    let by_hand = || {
+        format!(
+            "The plan hook's entry in {} was changed by hand in a way Sidelit cannot take out safely, so nothing was changed. Remove it there yourself",
+            file.display()
+        )
+    };
+    let text = without_ours(&settings.text).ok_or_else(by_hand)?;
     let mut expected = settings.value.clone();
     remove_ours(&mut expected);
-    check(&text, &expected)?;
+    check(&text, &expected).map_err(|_| by_hand())?;
     write(file, Some(&settings.bytes), &text)?;
     Ok("removed")
 }
@@ -1842,15 +1857,17 @@ mod tests {
         );
         assert_eq!(add(&file, &gone_command, false), Ok("updated"));
         assert_eq!(state(&file, &here_command).state, "broken");
-        // This program's entry in another shape is broken too.
+        // This program's entry with keys the person changed is on, and setup leaves it as it is.
         let mut odd = entry(&here_command);
         odd["hooks"][0]["timeout"] = json!(60);
-        fs::write(
-            &file,
-            json!({"hooks": {"PermissionRequest": [odd]}}).to_string(),
-        )
-        .unwrap();
-        assert_eq!(state(&file, &here_command).state, "broken");
+        odd["hooks"][0]["statusMessage"] = json!("Waiting for Sidelit");
+        let hand = json!({"hooks": {"PermissionRequest": [odd]}}).to_string();
+        fs::write(&file, &hand).unwrap();
+        assert_eq!(state(&file, &here_command).state, "current");
+        assert_eq!(add(&file, &here_command, false), Ok("current"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), hand);
+        assert_eq!(remove(&file, false), Ok("removed"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
         // Another Sidelit that is there is that copy's, named; setup by name here still takes it over.
         let other = dir.path().join("other/sidelit");
         fs::create_dir_all(other.parent().unwrap()).unwrap();
