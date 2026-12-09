@@ -75,5 +75,6 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Italic | In rendered text | Cmd/Ctrl+I |
 | Find in Source | In Source | Cmd/Ctrl+F |
 | Replace in Source | In Source | Cmd/Ctrl+Alt+F |
+| Open the machine menu | With another machine | Control+M |
 
 One sidebar workspace is active at a time. Opening the first file uses its parent folder. Files outside that root become standalone tabs. Explicit Open Folder replaces only the sidebar root, not the open drafts.

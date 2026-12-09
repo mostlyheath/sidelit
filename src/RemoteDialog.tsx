@@ -24,7 +24,7 @@ function rowKeys(event: KeyboardEvent<HTMLElement>, up?: () => void) {
   if ((event.key === "ArrowLeft" || event.key === "Backspace") && up) { event.preventDefault(); up(); }
 }
 
-export default function RemoteDialog({ remote, at, onStatus, onRemember, onForget, onOpen, onSeen, confirm, close }: {
+export default function RemoteDialog({ remote, at, onStatus, onRemember, onForget, onOpen, onSeen, onGranted, confirm, close }: {
   remote: RemoteView;
   /** Open at this machine, as Show in the notice of documents waiting does. */
   at?: string;
@@ -36,6 +36,8 @@ export default function RemoteDialog({ remote, at, onStatus, onRemember, onForge
   onOpen: (id: string) => Promise<void>;
   /** The person saw a machine's documents waiting: the notice no longer needs to say so. */
   onSeen: () => void;
+  /** Rust's confirmation let Sidelit list this folder there: the sidebar lists it too. */
+  onGranted: (machine: string, folder: string) => void;
   /** Asks in the app's own prompt; true to go ahead. */
   confirm: (title: string, detail: string) => Promise<boolean>;
   close: () => void;
@@ -62,7 +64,7 @@ export default function RemoteDialog({ remote, at, onStatus, onRemember, onForge
   return <Dialog title={chosen ? `Open on ${chosen}` : "Open on Another Machine"} onClose={close} className={"tool-dialog remote-dialog" + (chosen && remote.states[chosen]?.state === "connected" && remote.waiting[chosen]?.length ? " has-waiting" : "")}>
     {chosen
       ? <MachineView key={chosen} machine={chosen} status={remote.states[chosen]} waiting={remote.waiting[chosen] ?? []} attempt={attempt}
-        onRetry={() => connect(chosen)} onOpen={onOpen} onSeen={onSeen} confirm={confirm} close={close} />
+        onRetry={() => connect(chosen)} onOpen={onOpen} onSeen={onSeen} onGranted={onGranted} confirm={confirm} close={close} />
       : <MachineList listed={listed} remote={remote} onChoose={choose} onForget={onForget} onReload={load} />}
     <div className="dialog-actions">
       {chosen && <button onClick={() => { setChosen(undefined); load(); }}>Other Machines</button>}
@@ -118,7 +120,7 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
   </>;
 }
 
-function MachineView({ machine, status, waiting, attempt, onRetry, onOpen, onSeen, confirm, close }: {
+function MachineView({ machine, status, waiting, attempt, onRetry, onOpen, onSeen, onGranted, confirm, close }: {
   machine: string;
   status: RemoteStatus | undefined;
   waiting: WaitingEntry[];
@@ -126,13 +128,14 @@ function MachineView({ machine, status, waiting, attempt, onRetry, onOpen, onSee
   onRetry: () => void;
   onOpen: (id: string) => Promise<void>;
   onSeen: () => void;
+  onGranted: (machine: string, folder: string) => void;
   confirm: (title: string, detail: string) => Promise<boolean>;
   close: () => void;
 }) {
   const words = stateWords(status, machine);
   if (status?.state === "connected") return <>
     {waiting.length > 0 && <HandedOver machine={machine} entries={waiting} onSeen={onSeen} confirm={confirm} close={close} />}
-    <Browse machine={machine} attempt={attempt} onOpen={onOpen} close={close} focus={!waiting.length} />
+    <Browse machine={machine} attempt={attempt} onOpen={onOpen} onGranted={onGranted} close={close} focus={!waiting.length} />
   </>;
   if (!status || status.state === "connecting") return <p className="search-status"><Waiting word={`Connecting to ${machine}…`} /></p>;
   return <>
@@ -155,8 +158,28 @@ function InstallLine({ onRetry }: { onRetry: () => void }) {
   </div>;
 }
 
-const nameOf = (id: string) => remotePath(id).split("/").pop() ?? "";
+export const nameOf = (id: string) => remotePath(id).split("/").pop() ?? "";
 const folderOf = (id: string) => { const path = remotePath(id); return path.slice(0, path.lastIndexOf("/")) || "/"; };
+/** Where and when a document waiting was handed over, as its row says it in the dialog and the sidebar. */
+export const waitingDetail = (entry: WaitingEntry, now: number) => `${folderOf(entry.path)} · ${whenWords(entry.at, now)}${entry.walk ? " · Walkthrough" : ""}`;
+
+/** A folder's rows, the folder above first: the dialog's list and the sidebar's draw the same. */
+export function EntryRows({ entries, up, onEntry, disabled, rowClass = "remote-row" }: {
+  entries: Entry[];
+  up?: () => void;
+  onEntry: (entry: Entry) => void;
+  disabled?: boolean;
+  rowClass?: string;
+}) {
+  return <>
+    {up && <li><button className={rowClass} onClick={up}><strong>..</strong><span>The folder above</span></button></li>}
+    {entries.map((entry) => <li key={entry.path}>
+      <button className={rowClass} disabled={disabled} onClick={() => onEntry(entry)}>
+        <strong>{entry.name}{entry.directory ? "/" : ""}</strong><span>{entry.directory ? "Folder" : "Markdown"}</span>
+      </button>
+    </li>)}
+  </>;
+}
 
 /** Documents an agent on the machine handed over while Sidelit was away, newest first. Each opens only when chosen. */
 function HandedOver({ machine, entries, onSeen, confirm, close }: {
@@ -202,7 +225,7 @@ function HandedOver({ machine, entries, onSeen, confirm, close }: {
         const name = nameOf(entry.path);
         return <li key={entry.id} className="remote-item">
           <button className="remote-row" disabled={busy} title={remotePath(entry.path)} onClick={() => void take(entry)}>
-            <strong>{name}</strong><span>{folderOf(entry.path)} · {whenWords(entry.at, now)}{entry.walk ? " · Walkthrough" : ""}</span>
+            <strong>{name}</strong><span>{waitingDetail(entry, now)}</span>
           </button>
           <button className="remote-open" disabled={busy} aria-label={`Open ${name}`} onClick={() => void take(entry)}>Open</button>
           <button className="remote-forget" aria-label={`Dismiss ${name}`} title="Take it off the list without opening it" onClick={() => void dismiss([entry.id])}>Dismiss</button>
@@ -214,7 +237,7 @@ function HandedOver({ machine, entries, onSeen, confirm, close }: {
   </section>;
 }
 
-function Browse({ machine, attempt, onOpen, close, focus }: { machine: string; attempt: number; onOpen: (id: string) => Promise<void>; close: () => void; focus: boolean }) {
+function Browse({ machine, attempt, onOpen, onGranted, close, focus }: { machine: string; attempt: number; onOpen: (id: string) => Promise<void>; onGranted: (machine: string, folder: string) => void; close: () => void; focus: boolean }) {
   const field = useId();
   const [root, setRoot] = useState<string>();
   const [listing, setListing] = useState<Listing>();
@@ -245,6 +268,7 @@ function Browse({ machine, attempt, onOpen, close, focus }: { machine: string; a
         if (token !== reads.current) return;
         if (!granted) { setDeclined(true); return; }
         listed = await api.remoteList(granted);
+        onGranted(machine, granted);
       }
       if (token !== reads.current) return;
       setListing({ folder: listed.path, entries: listed.entries, truncated: listed.truncated });
@@ -293,12 +317,7 @@ function Browse({ machine, attempt, onOpen, close, focus }: { machine: string; a
         </>
         : listing && <>
           <ul className="quick-results remote-list" ref={list} aria-label={`Folders and documents in ${remotePath(listing.folder)}`} onKeyDown={(event) => rowKeys(event, up)}>
-            {up && <li><button className="remote-row" onClick={up}><strong>..</strong><span>The folder above</span></button></li>}
-            {listing.entries.map((entry) => <li key={entry.path}>
-              <button className="remote-row" disabled={opening} onClick={() => entry.directory ? void show(entry.path, false) : void open(entry.path)}>
-                <strong>{entry.name}{entry.directory ? "/" : ""}</strong><span>{entry.directory ? "Folder" : "Markdown"}</span>
-              </button>
-            </li>)}
+            <EntryRows entries={listing.entries} up={up} disabled={opening} onEntry={(entry) => entry.directory ? void show(entry.path, false) : void open(entry.path)} />
             {!listing.entries.length && <li className="remote-empty">No Markdown or folders here.</li>}
           </ul>
           {listing.truncated && <p className="search-status">Showing the first {listing.entries.length}. Type a path below for the rest.</p>}

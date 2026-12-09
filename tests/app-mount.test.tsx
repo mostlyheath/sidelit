@@ -157,6 +157,20 @@ describe.each([
     }
   });
 
+  it('is not remounted by the machine switcher, a tint, or what the sidebar shows', async () => {
+    store.set('remoteMachines', JSON.stringify(['arthur']));
+    await opened();
+    await click('.machine-control');
+    await click('.machine-menu [role="radio"]:last-child');
+    await click('.machine-menu .machine-item:nth-child(2) .machine-row');
+    await click('.machine-control');
+    await click('.machine-menu .machine-swatch[data-tint="teal"]');
+    expect(document.querySelector('.machine-control .machine-glyph')?.getAttribute('data-tint')).toBe('teal');
+    await click('.machine-menu .machine-item:first-child .machine-row');
+    expect(mounted()).toBe(1);
+    expect(gone()).toBe(0);
+  });
+
   it('is not remounted by a change in the toolbar, and nor is the composer', async () => {
     await opened();
     const request = () => document.querySelector('button[aria-label^="Request"]') as HTMLElement;

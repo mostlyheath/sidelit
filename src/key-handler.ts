@@ -1,7 +1,9 @@
 import { useEffect } from "react";
-import { commandFor } from "./shortcuts";
+import { BY_ID, commandFor, matches } from "./shortcuts";
 import { surfaceBlocks, why as whyOff, type Facts, type Surface } from "./availability";
 import type { SelectionContext } from "./inspection";
+
+const MACHINE_KEY = BY_ID.get("machines")!.keys[0];
 
 // Every key is a row of the shortcut table, run through `actionRef` like a menu click. Re-bound after
 // each render so it reads the same state the render did.
@@ -21,11 +23,20 @@ export function useKeyHandler(s: {
   closeNotes: () => void;
   dismissFeedback: () => void;
   closeFind: () => void;
+  // Opens the machine switcher's menu; only while the switcher is drawn, so with one Mac the key is left alone.
+  machineMenu?: () => void;
 }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       // A key that confirms or moves within an input method's candidates is not a command.
       if (e.isComposing || e.keyCode === 229) return;
+      // The machine key has no menu item (shortcuts.ts), so it is not among the commands below.
+      if (s.machineMenu && !s.dialogOpen && matches(MACHINE_KEY, e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        s.machineMenu();
+        return;
+      }
       const command = commandFor(e);
       // Undo and Redo go to the active editor, not to WebKit's undo manager.
       if (command?.id === "undo" || command?.id === "redo") {
