@@ -60,7 +60,7 @@ The command returns once the running app has taken the request, not after anyone
 
 | Flag | What it does |
 | --- | --- |
-| `--claude-hook` | Adds Claude Code's plan hook ([`sidelit hook claude-code`](#sidelit-hook-claude-code)) to Claude Code's `settings.json`, and changes nothing else. Only on its own: not with `--pi`, `--skill`, or `--agent-dir`. Setup without it never touches Claude Code's settings. |
+| `--claude-hook` | In `CLAUDE_CONFIG_DIR/settings.json` when the shell sets it, otherwise `~/.claude/settings.json`: the app's Set Up Agents, started from Finder, sees no shell's variable and always uses `~/.claude`, so a person who sets `CLAUDE_CONFIG_DIR` runs this command in that shell. Adds Claude Code's plan hook ([`sidelit hook claude-code`](#sidelit-hook-claude-code)) to Claude Code's `settings.json`, and changes nothing else. Only on its own: not with `--pi`, `--skill`, or `--agent-dir`. Setup without it never touches Claude Code's settings. |
 | `--remove` | With `--claude-hook`, takes out setup's own entry. |
 | `--pi` | Installs only the Pi extension. With neither `--pi` nor `--skill`, both. |
 | `--skill` | Installs only the agent skill, in `~/.agents/skills/sidelit` and, when `~/.claude` exists, `~/.claude/skills/sidelit`. |
