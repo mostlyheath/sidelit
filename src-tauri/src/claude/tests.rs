@@ -724,6 +724,10 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
     let unstarted = claude.status(&world.dir, &target, "e6").unwrap_err();
     assert_eq!(unstarted, UNSTARTED);
     assert!(!unstarted.contains(NOTHING_SENT) && !unstarted.contains("did not reach"));
+    // True also when a signal ended the hook between taking the request and handing it over.
+    assert!(
+        unstarted.starts_with("Claude Code's hook took this request, and no turn started with it.")
+    );
     let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
     let mut turns: Value =
         serde_json::from_str(&std::fs::read_to_string(&turns_file).unwrap()).unwrap();
