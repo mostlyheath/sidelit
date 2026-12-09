@@ -186,6 +186,28 @@ test.describe("a tinted machine", () => {
   });
 });
 
+test.describe("a machine connected but no longer remembered", () => {
+  const EIGHT = ["arthur", "m2", "m3", "m4", "m5", "m6", "m7", "m8"];
+  test.use({ config: { ...CONFIG, remote: { ...REMOTE, machines: [...EIGHT, "zaphod"], states: {} }, storage: { remoteMachines: JSON.stringify(EIGHT) } } });
+  test("offers no tint, and says why", async ({ page, mock }) => {
+    await expect(control(page)).toBeVisible();
+    await mock.emit("menu-action", "remote");
+    const dialog = page.getByRole("dialog", { name: /Open on/ });
+    await dialog.getByRole("button", { name: /^zaphod/ }).click();
+    await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem("remoteMachines")))!)).not.toContain("arthur");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await control(page).click();
+    await menu(page).getByRole("button", { name: /^arthur/ }).click();
+    await control(page).click();
+    await expect(menu(page)).toContainText("Sidelit remembers the last 8 machines you connected to and keeps a tint only for those. arthur is not among them now.");
+    await expect(menu(page).getByRole("radiogroup", { name: /Tint for/ })).toHaveCount(0);
+    await menu(page).getByRole("button", { name: /^zaphod/ }).click();
+    await control(page).click();
+    await expect(menu(page).getByRole("radiogroup", { name: /Tint for zaphod/ })).toBeVisible();
+  });
+});
+
 test.describe("a newer Sidelit's choices", () => {
   const NEWER = JSON.stringify({ v: 2, tints: { arthur: "teal" }, shows: "all" });
   test.use({ config: { ...CONFIG, storage: { ...CONFIG.storage, remoteMachineLooks: NEWER } } });

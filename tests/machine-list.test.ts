@@ -145,6 +145,11 @@ describe("a machine named like a property of every object", () => {
     }
   });
 
+  it("says which machines can keep a tint", () => {
+    const view = { states: { zaphod: { machine: "zaphod", state: "connected" as const, version: "0.12.13" } }, remembered: ["arthur"], waiting: {} };
+    expect(machineRows(view, [], "", {}).slice(1).map((r) => [r.name, r.kept])).toEqual([["arthur", true], ["zaphod", false]]);
+  });
+
   it("keeps a tint, a list, and a folder of its own", () => {
     const { storage } = memory();
     const machines = new Machines(storage);

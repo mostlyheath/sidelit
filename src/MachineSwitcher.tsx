@@ -5,7 +5,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api";
 import Icon from "./Icon";
-import { INSTALL_COMMAND, own } from "./remote-id";
+import { INSTALL_COMMAND, MAX_REMEMBERED, own } from "./remote-id";
 import { SEARCH_FROM, SWATCHES, SWATCH_NAMES, filterRows, switcherHint, type MachineRow, type Reach, type Shows, type Swatch } from "./machine-list";
 import { stepTo, useRoving } from "./roving";
 import { glyphs, BY_ID } from "./shortcuts";
@@ -140,7 +140,8 @@ export default function MachineSwitcher({ rows, chosen, shows, newer, open, setO
           </button>)}
         </div>
       </div>
-      {tinted && <div className="machine-choice">
+      {tinted && !tinted.kept && <p className="machine-newer">Sidelit remembers the last {MAX_REMEMBERED} machines you connected to and keeps a tint only for those. {tinted.name} is not among them now.</p>}
+      {tinted?.kept && <div className="machine-choice">
         <span id={`${id}-tint`} className="field-label">Tint for {tinted.name}: {tinted.tint ? SWATCH_NAMES[tinted.tint] : "None"}</span>
         <div className="machine-tints" role="radiogroup" aria-labelledby={`${id}-tint`} ref={setTints}>
           <button role="radio" className="machine-swatch none" aria-checked={!tinted.tint} aria-label="None" title="None" onClick={() => onTint(tinted.name, undefined)} />
