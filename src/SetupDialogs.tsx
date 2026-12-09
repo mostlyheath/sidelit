@@ -187,6 +187,7 @@ function RequestsSection({ hook, busy, wait, onSet }: { hook: ClaudeHook; busy: 
       <span className="setup-path" title={hook.path}>{hook.path}</span>
       <span className={"setup-state" + (hook.error ? " is-error" : "")} role="status">{hookWords(hook, true)}</span>
     </div>
+    {hook.note && <p className="setup-quiet" role="note">{hook.note}.</p>}
     <p className="setup-quiet">When this is on, an Explain, Review, or Change you send from Sidelit can go to a Claude Code session already running on this Mac, in any terminal, whose folder holds the document. Nothing is typed: Sidelit&rsquo;s hook hands the request to the session when a turn there has ended, and an Explain&rsquo;s or Review&rsquo;s answer shows here. Sidelit adds its own entries under five of Claude Code&rsquo;s hook events and keeps everything else in this file, other hooks included. Claude Code reads it in sessions it starts from then on. If you start Claude Code with <code>CLAUDE_CONFIG_DIR</code> set, run <code>sidelit setup --claude-requests</code> in that shell instead.</p>
     <div className="setup-folder-actions">
       {on && <button className="standard" disabled={busy} title={wait} onClick={() => onSet(false)}>Turn Off</button>}

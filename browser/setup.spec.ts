@@ -188,6 +188,17 @@ test.describe("Claude Code requests whose Sidelit is gone", () => {
   });
 });
 
+test.describe("Claude Code requests whose folder cannot be used", () => {
+  const requests = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code requests" });
+  const note = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again (/tmp/sidelit-claude-501)";
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, requests: { state: "current", note } } } });
+  test("the row says so in Rust's words", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    await expect(requests(page).getByRole("note")).toHaveText(`${note}.`);
+    await expect(requests(page).getByRole("status")).toHaveText("On.");
+  });
+});
+
 test.describe("Claude Code plans whose Sidelit is gone", () => {
   test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "broken" } } } });
   test("Update points the hook the person turned on at this Sidelit, and the footer says so", async ({ page, mock }) => {

@@ -41,6 +41,7 @@ pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request b
 pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over, but Claude Code did not start a turn with it before another turn began or the session ended. Look in its terminal; it is not sent again.";
 pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
 pub const MARKERS: &str = "The request holds text Claude Code would read as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Send it through a Rex pane or to Pi instead.";
+pub const FOLDER_WHY: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
@@ -131,7 +132,27 @@ fn why(dir: &Path, entry: &Entry) -> Result<(), &'static str> {
 
 impl Claude {
     /// The Claude Code sessions whose folder holds `holds`. The listing replaces the last one.
-    pub fn list(&self, dir: &Path, holds: &Path) -> Vec<AgentTarget> {
+    pub fn list(&self, dir: Option<&Path>, holds: &Path) -> Vec<AgentTarget> {
+        // A folder that cannot be used is said where a session would be, so the person learns why none is there.
+        let Some(dir) = dir.filter(|d| !link::unusable(Some(d))) else {
+            self.0.lock().unwrap().listed = Vec::new();
+            return vec![AgentTarget {
+                id: "claude-folder".into(),
+                label: "Claude Code requests".into(),
+                project_root: String::new(),
+                session_id: None,
+                block_id: None,
+                process: Some("claude".into()),
+                busy: false,
+                connected: true,
+                protocol_problem: None,
+                machine: None,
+                route: Some("claude"),
+                agent: Some("claude"),
+                why: Some(FOLDER_WHY),
+                answers: false,
+            }];
+        };
         let mut listed = Vec::new();
         let mut targets = Vec::new();
         let entries = link::entries(dir);
@@ -500,7 +521,7 @@ pub async fn claude_targets(
 ) -> Result<Vec<AgentTarget>, String> {
     let holds = holds(&service, path.as_deref(), project_root.as_deref())?;
     let claude = claude.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || claude.list(&link::folder(), &holds))
+    tauri::async_runtime::spawn_blocking(move || claude.list(link::folder().as_deref(), &holds))
         .await
         .map_err(|e| e.to_string())
 }
@@ -534,7 +555,8 @@ pub async fn claude_send(
     .await;
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude.send(&link::folder(), &holds, &target_id, &message, &prompt)
+        let dir = link::folder().ok_or(FOLDER_WHY)?;
+        claude.send(&dir, &holds, &target_id, &message, &prompt)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -547,9 +569,11 @@ pub async fn claude_status(
     id: String,
 ) -> Result<DeliveryAck, String> {
     let claude = claude.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || claude.status(&link::folder(), &target_id, &id))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        claude.status(&link::folder().ok_or(FOLDER_WHY)?, &target_id, &id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Claude Code's answer to an Explain or Review sent from here. The window passes only the session id Rust listed
@@ -564,9 +588,11 @@ pub async fn claude_answer(
         return Err("Invalid message ID".into());
     }
     let claude = claude.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || claude.answer(&link::folder(), &target_id, &id))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        claude.answer(&link::folder().ok_or(FOLDER_WHY)?, &target_id, &id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
