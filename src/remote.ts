@@ -60,7 +60,9 @@ export class Machines {
   /** The machine stopped answering: its list cannot be taken from, so it is kept aside, to be drawn greyed. */
   wentAway(machine: string) {
     const list = own(this.view.waiting, machine);
-    if (!list) return;
+    // A machine the person forgot, and that is not connected, has nothing to come back to.
+    const used = this.view.remembered.includes(machine) || own(this.view.states, machine)?.state === "connected";
+    if (!list || !used) return;
     const waiting = byLabel(this.view.waiting);
     delete waiting[machine];
     this.keep({ waiting, away: { ...this.view.away, [machine]: list } });
@@ -102,7 +104,11 @@ export class Machines {
     delete folders[machine];
     const away = byLabel(this.view.away);
     delete away[machine];
-    this.set({ remembered, folders, away });
+    // Its list too: the disconnect that follows reports it away, and nothing of it may be kept aside then.
+    const waiting = byLabel(this.view.waiting);
+    delete waiting[machine];
+    this.keep({ waiting, away });
+    this.set({ remembered, folders });
     if (own(this.view.looks.tints, machine)) this.setTint(machine, undefined);
   }
   private setLooks(looks: Looks) {

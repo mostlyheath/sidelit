@@ -241,6 +241,24 @@ test("a machine that goes away says so and keeps its open documents listed", asy
   await expect(everywhere.filter({ hasText: "arthur" })).toBeEnabled();
 });
 
+test("a machine forgotten under All machines leaves nothing of its list behind", async ({ page, mock }) => {
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "All machines" }).click();
+  await page.keyboard.press("Escape");
+  const rows = section(page, "Waiting on every machine").getByRole("button");
+  await expect(rows).toHaveCount(3);
+  await mock.emit("menu-action", "remote");
+  const dialog = page.getByRole("dialog", { name: /Open on/ });
+  await dialog.getByRole("button", { name: "Forget arthur" }).click();
+  await expect.poll(async () => (await mock.calls("remote_disconnect")).length).toBe(1);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("build · 30 minutes ago");
+  await expect(section(page, "Waiting on every machine")).not.toContainText("arthur");
+  await page.waitForTimeout(300);
+  await expect(rows).toHaveCount(1);
+});
+
 test("All machines lists what waits everywhere first, newest first, and is remembered with a tint", async ({ page }) => {
   await control(page).click();
   await menu(page).getByRole("radio", { name: "All machines" }).click();

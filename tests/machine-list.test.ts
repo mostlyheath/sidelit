@@ -130,6 +130,33 @@ describe("a machine's tint and what the sidebar shows", () => {
     expect(machines.snapshot().notice).toBeUndefined();
   });
 
+  it("keep nothing of a forgotten machine's list, even when its disconnect reports it away", () => {
+    const { storage } = memory();
+    const machines = new Machines(storage);
+    machines.remember("arthur");
+    machines.status({ machine: "arthur", state: "connected", version: "0.12.13" });
+    machines.waitingList("arthur", [entry("a1", 20)]);
+    machines.forget("arthur");
+    expect(machines.snapshot().waiting.arthur).toBeUndefined();
+    // The disconnect that follows: Rust's away list, then the state.
+    machines.wentAway("arthur");
+    machines.status({ machine: "arthur", state: "notConnected", reason: "Disconnected." });
+    machines.wentAway("arthur");
+    expect(machines.snapshot().away.arthur).toBeUndefined();
+    expect(machines.snapshot().waiting.arthur).toBeUndefined();
+    expect(allWaiting(machines.snapshot().waiting, ["arthur"], machines.snapshot().away)).toEqual([]);
+  });
+
+  it("keep a list aside only for a machine still remembered or connected", () => {
+    const { storage } = memory();
+    const machines = new Machines(storage);
+    // Connected without being remembered, as one past the eight is: kept while connected, as any.
+    machines.status({ machine: "zaphod", state: "connected", version: "0.12.13" });
+    machines.waitingList("zaphod", [entry("z1", 5)]);
+    machines.wentAway("zaphod");
+    expect(machines.snapshot().away.zaphod).toHaveLength(1);
+  });
+
   it("keep the folder there in this run only", () => {
     const { store, storage } = memory();
     const machines = new Machines(storage);
