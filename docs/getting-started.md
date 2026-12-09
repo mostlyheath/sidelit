@@ -94,7 +94,7 @@ This part needs [Pi](https://pi.dev). Sidelit sends requests to a Pi session tha
 
 4. Choose the Pi session, write your instruction, and press **Send to Pi** (⌘Return).
 
-For Explain and Review, the answer appears in Pi. For Change, Pi edits the file, and Sidelit marks what changed, as in part 2. The request shows where it stands: queued, received, Pi is working on it, and then **Turn ended, not checked**. Sidelit tells you that Pi finished. It does not judge whether Pi did what you asked; you do, by reading the marked changes.
+For Explain and Review, Pi's answer shows under the request in Sidelit when its turn ends, and in Pi as always. For Change, Pi edits the file, and Sidelit marks what changed, as in part 2. The request shows where it stands: queued, received, Pi is working on it, and then **Turn ended, not checked**. Sidelit tells you that Pi finished. It does not judge whether Pi did what you asked; you do, by reading the marked changes.
 
 If no session appears in the list, run `sidelit doctor --project .` in the project folder. It says what is installed and which sessions Sidelit can reach.
 

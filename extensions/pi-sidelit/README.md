@@ -42,6 +42,18 @@ validates context and project ancestry, persists a receipt with `appendEntry`,
 and calls `sendUserMessage(prompt, { deliverAs: 'followUp' })`. Busy sessions use
 Pi's follow-up queue. No public port, authentication service, or cloud dependency.
 
+`{"op":"answer","id":"..."}` gives Pi's answer to an Explain or Review sent
+through this socket: `status: answered` with `text` (the text parts, not thinking
+or tool calls, of the last assistant message of the run the request started, up to
+the next user message or `agent_settled`; at most 64 KiB of UTF-8, cut at a
+character boundary, with `cut: true` when it was longer), `waiting` while that run
+goes on, or `none` for a Change, a batch, or a run that ended with no words. A
+later turn never replaces it. Answers are kept only in this extension's memory,
+for the newest 200 requests, and are gone after `/reload`; the receipt entries it
+appends to Pi's session hold no answer text. The registration says
+`answers: true`, so an app asks only an extension that gives them. It is one
+reply to one request; there is no operation that answers back.
+
 Review batches use `{id, source: "sidelit", projectRoot?, notes: [...]}`. Each note has the existing message shape and keeps its own ID and intent. The receiver validates every note, distinct IDs, one exact project or live-page origin, and a 30 KiB aggregate limit before recording one receipt and calling Pi once. Limits are 1–20 notes; nested batches are rejected. Existing single messages keep the same wire format. Update the installed extension and run `/reload` before using batches; older receivers reject them without sending a prompt.
 
 Acknowledgments:

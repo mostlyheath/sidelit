@@ -72,7 +72,7 @@ The picker also lists Claude Code or Codex running in a Rex pane whose folder ho
 - **More** holds **Copy as prompt** and **Save as note**.
 - After sending, the request shows its state: sending, queued, received, Pi is working on it, or **Turn ended, not checked**. Delivery is not completion. Sidelit has not checked whether the request worked.
 - If a session is gone, **Refresh** looks for it again, and **Retry delivery** sends the same request once the session is back. **Show in Rex** focuses its terminal when there is one.
-- Answers appear in Pi, not in Sidelit.
+- When Pi's turn for an Explain or Review ends, **Pi's answer** shows under the request: Pi's own words, as plain text you can select and copy, beside the passage it is about. Sidelit has not checked them. It is one reply, read only, with nothing to answer back; ask more with a new request. It stays until Sidelit closes. A Change's result is the files it changed; Notes batches, older Pi extensions, and agents in a Rex pane keep their answers where they ran.
 - Quit, closing the window, and Install & Restart ask about unsent requests and unsaved note edits: **Save to Notes**, **Discard**, or **Cancel**.
 - Explain and Review tell Pi not to edit files. That is an instruction, not a permission boundary. Save your work before a Change: Pi reads the file on disk, not your draft. With **Include my unsaved changes** on, a request also carries a diff of your draft, if it is under 12 KiB.
 
