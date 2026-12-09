@@ -110,6 +110,8 @@ export interface MockState {
   exports: { name: string; html: string }[];
   /** Whether `feedback_status` reports Pi's turn as ended. */
   settled: boolean;
+  /** What `verdict_send` refuses with, as verdicts.rs does when the command is gone or a write fails; null sends. */
+  verdictError: string | null;
   /** Pages handed to `publish_preview`, by id. The fixture serves them at `PREVIEW_ORIGIN`. */
   previews: Record<string, string>;
   handlers: Record<string, (args: any) => unknown>;
@@ -292,6 +294,12 @@ export function installMock(cfg: MockConfig) {
     set_menu_state: () => null,
     set_frame_color: () => null,
     set_notify: () => null,
+    // As verdicts.rs: one verdict per review, refused when `verdictError` says so.
+    verdict_send: ({ verdict }: { id: string; verdict: string; notes: { quote: string; note: string }[] }) => {
+      if (state.verdictError) throw state.verdictError;
+      return { verdict };
+    },
+    verdict_dismiss: () => null,
     log_error: () => null,
     copy_text: () => null,
     diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),
@@ -546,7 +554,7 @@ export function installMock(cfg: MockConfig) {
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, previews: {}, handlers, hash, remote,
+    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
       // Only while connected: a change made while the link is down is reported when the watch is armed again.

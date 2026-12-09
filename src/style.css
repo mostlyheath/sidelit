@@ -1751,6 +1751,20 @@ input[type="checkbox"] { margin: 0; }
 .doc-bar-switch { padding: 2px; border-radius: var(--radius-control); background: var(--paper); border: 1px solid var(--line); }
 .doc-bar-switch button { min-height: var(--compact-height); padding: 0 8px; border: 0; background: none; color: var(--muted); }
 .doc-bar-switch button[aria-pressed="true"] { background: var(--row-selected); color: var(--strong); }
+/* A review an agent waits for: who waits, and the one verdict. */
+.verdict-words { overflow-wrap: anywhere; color: var(--strong); }
+.verdict-bar button[aria-pressed="true"] { background: var(--row-selected); color: var(--strong); }
+.verdict-notes { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.verdict-notes h2 { margin: 0; font-size: var(--text-title); font-weight: 600; color: var(--strong); outline: none; }
+.verdict-notes h2 span { color: var(--hint); font-size: var(--text-label); font-weight: 400; font-variant-numeric: tabular-nums; }
+.verdict-note-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
+.verdict-note-list li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.verdict-note-list li:last-child { border-bottom: 0; }
+.verdict-quote { margin: 0; padding-left: var(--space-2); border-left: 2px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.verdict-whole { margin: 0; color: var(--hint); }
+.verdict-note-list textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.verdict-notes-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.verdict-notes-spacer { flex: 1; }
 .doc-bar-switch button[aria-pressed="false"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); color: var(--text); }
 .doc-bar-step button { min-width: 28px; padding-inline: 6px; }
 .doc-bar .changes-summary { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
