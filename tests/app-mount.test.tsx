@@ -133,6 +133,30 @@ describe.each([
     expect(gone()).toBe(0);
   });
 
+  it('is not remounted by a row\'s menu in the sidebar, and nor is the tree', async () => {
+    const calls = (globalThis as any).__calls;
+    calls.list = [{ path: '/work/notes.md', name: 'notes.md', directory: false }];
+    try {
+      await opened();
+      if (!sidebarShown()) await run('sidebar');
+      const row = document.querySelector('aside.sidebar .tree-row') as HTMLElement;
+      expect(row?.textContent).toContain('notes.md');
+      await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 80 })); });
+      await settle();
+      const item = document.querySelector('.context-menu [role="menuitem"]') as HTMLElement;
+      expect(item?.textContent).toBe('Reveal in Finder');
+      await act(async () => { item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      await settle();
+      expect(document.querySelector('.context-menu')).toBeNull();
+      expect(row.isConnected, 'the same row, so the tree was not remounted').toBe(true);
+      expect(document.activeElement).toBe(row);
+      expect(mounted()).toBe(1);
+      expect(gone()).toBe(0);
+    } finally {
+      calls.list = [];
+    }
+  });
+
   it('is not remounted by a change in the toolbar, and nor is the composer', async () => {
     await opened();
     const request = () => document.querySelector('button[aria-label^="Request"]') as HTMLElement;
