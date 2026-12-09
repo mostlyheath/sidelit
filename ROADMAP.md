@@ -217,9 +217,26 @@ Requirements for the Rex pane route:
 - Discovery only accepts a process named `pi`; Claude's process name is its version, so
   match on `argv0` or the status app.
 
-Unverified: `write` hasn't been tried. `program_status` has only been seen on one Claude
+Unverified before 2026-12-09: `write` hadn't been tried. `program_status` had only been seen on one Claude
 Code pane; Orca's matrix lists Codex and Pi as reporting it too. Paste timing differs by
 agent, so check Orca's `src/shared/agent-prompt-injection.ts` (MIT) first.
+
+### What Rex really does (tried on 2026-12-09)
+
+Tried on arthur (Linux, Rex 0.0.1795082071, API revision 19) in a scratch session of panes made for the purpose: a stand-in agent (a Python script that puts the terminal in raw mode, turns bracketed paste on or off, reports OSC 7501 statuses on demand, and logs every byte it reads), one real Claude Code 2.1.340 (`claude --model haiku`, two prompts) and one real Codex 0.171.0 (one prompt). Nothing was sent to any other pane. Not tried: `rex -S` to another machine, and anything on a Mac.
+
+- **`rex api list`** lists the block methods. The terminal's are `write`, `program_status`, `process`, `modes`, `input_mode`, `format`, `blob_read`, `pwd`, `title`, and others. A block method is called as `rex api call -s SESSION METHOD '{"block_id":…,"args":{…}}'`. A block that is not in that session fails with exit 3 and `not_found`; nothing happens to it.
+- **`process`** gives `foreground` (and `child`, `ancestors`) with `pid`, `name`, `argv0`, `path`, `cwd`, `user_id`. Claude Code's `name` is its version (`2.1.340`), its `argv0` is `claude`. Codex's `name` and `argv0` are both `codex`. Pi's `name` is `node` on Linux and its `argv0` is `pi`, so the old rule (a process named `pi`) never found Pi on Linux.
+- **`program_status`** lists records. The root record (no `id`) is the program's own state; records with an `id` are tasks inside it (Claude Code keeps one per background task, some left `working` for a day). Each record has `state`, `app`, `kind`, `msg`, `updated_at`, and `owner` (the foreground process's `pid` and `name` when the report came). Seen: Claude Code reports `app=claude-code`, `idle` on its empty prompt, `working` within half a second of Enter, then `done` when the turn ends; its folder-trust question is `blocked` with `kind=permission` and `msg` "trust this folder", and Enter there would answer it (the default is "No, exit"). Codex reports `app=codex`: `idle`, `working`, `done`, the same way. Pi reports `app=pi`. A program that reports nothing has no records; when the reporting program exits, its records go. The sequence is `ESC ] 7501 ; state=…:app=…:kind=…:msg=BASE64 BEL`.
+- **`modes`** lists each mode with `set`; `bracketed_paste` (2004) is on in Claude Code and Codex. `screen` is `alternate` for Codex and `primary` for Claude Code.
+- **`input_mode`** gives `echo`, `canonical`, `signals`. All three are false for any full-screen agent, so it says nothing about the agent's own input box.
+- **`rex capture`** prints the screen and all scrollback; `--format=vt` keeps styles. `format` is the same as a method, with `max_bytes`; the rest is read with `blob_read` from any `offset`, so the end of a long scrollback can be read without the whole of it. An empty Claude Code input reads `❯` and a hint in dim text between two rules of `─`; text typed there is not dim. Codex's reads `›` and a dim hint; typed text is not dim. This is the only way found to tell half-typed text, and it needs a reader for each agent.
+- **`rex send`** and **`com.superlogical.terminal.write`** type bytes exactly as given: no bracketed paste, so a newline in the text is a newline as if typed, and `rex send` with no `-b` types into `REX_BLOCK`. Neither is safe for text from a document.
+- **`block.event` with a `paste` event** (`rex api call block.event '{"session_id":…,"block_id":…,"event":{"type":"paste","payload":{"text":…}}}'`) pastes as the terminal would: with bracketed paste on, the text arrives inside `ESC [ 200 ~` … `ESC [ 201 ~`, a newline stays a newline, and Rex replaces ESC and DEL in the text with spaces, so a `ESC [ 201 ~` in the text arrived as ` [201~` and did not end the paste. Rex kept other control characters (`\r`, `\x01`) and C1 characters, so Sidelit removes them itself. With bracketed paste off, Rex turned each newline into `\r`, and the stand-in submitted every line: so a paste goes only to a pane with bracketed paste on. 30 KiB arrived whole in one paste.
+- **Enter** is a separate `write` of `\r` after the paste, as Orca does (Orca waits 50 ms at least, 500 ms plus size to be safe). Claude Code showed a three-line paste as `[Pasted text #1 +3 lines]` and Enter sent it whole; Codex showed the lines and Enter sent them whole.
+- **Focus:** pasting and writing did not change the session's focused pane or active window, and no client action is involved.
+
+What Sidelit does with it (SID-41): see the rules under "The Rex pane route" in `docs/requests.md`.
 
 ## Ghost scroll bug
 
