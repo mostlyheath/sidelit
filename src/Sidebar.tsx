@@ -1,5 +1,5 @@
 import { useEffect, useState, type Ref } from "react";
-import { api, isRemote, type Entry, type GitFile } from "./api";
+import { api, type Entry, type GitFile } from "./api";
 import Contained from "./Contained";
 import Icon from "./Icon";
 import { ContextMenu, menuPoint, type MenuPoint } from "./Menu";
@@ -8,6 +8,7 @@ import RequestsPanel from "./RequestsPanel";
 import { Mark, type DocumentKind } from "./marks";
 import { ErrorText } from "./MessageView";
 import { Problem } from "./messages";
+import { isRemote } from "./remote-id";
 import type { Heading } from "./headings";
 import type { Requests } from "./requests";
 
