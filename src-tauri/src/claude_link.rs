@@ -99,10 +99,59 @@ pub fn alive(pid: u32) -> bool {
             || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
 
-/// `/tmp/sidelit-claude-UID`: short, so a socket's path stays inside macOS's 104 bytes whatever the temporary
-/// folder is, and the same for the app and every hook process, whatever their environment.
-pub fn folder() -> PathBuf {
-    PathBuf::from(format!("/tmp/sidelit-claude-{}", euid()))
+/// The longest path a socket may have (macOS's `sun_path` is 104 bytes with its closing NUL; Linux's 108), and the
+/// longest name this module gives one: two process ids of up to ten digits, a dash, and `.sock`.
+pub const SOCKET_PATH_MAX: usize = 103;
+const LONGEST_SOCKET_NAME: usize = 10 + 1 + 10 + ".sock".len();
+
+/// Whether every socket this module could name in `dir` has a path within `SOCKET_PATH_MAX`.
+pub fn sockets_fit(dir: &Path) -> bool {
+    dir.as_os_str().len() + 1 + LONGEST_SOCKET_NAME <= SOCKET_PATH_MAX
+}
+
+/// The folder kept between the hook's processes, the same for the app and every hook whatever their environment.
+/// On macOS, `sidelit-claude` in the person's own temporary folder, as `confstr(_CS_DARWIN_USER_TEMP_DIR)` names it
+/// (not `TMPDIR`, which the app started from Finder and a hook under a terminal may see differently), so no other user
+/// can make it first; elsewhere `/tmp/sidelit-claude-UID`. None when it cannot be named, or a socket's path in it
+/// would be too long.
+pub fn folder() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let dir = darwin_temp()?.join("sidelit-claude");
+    #[cfg(not(target_os = "macos"))]
+    let dir = PathBuf::from(format!("/tmp/sidelit-claude-{}", euid()));
+    sockets_fit(&dir).then_some(dir)
+}
+
+/// The person's own temporary folder, which macOS makes private to them.
+#[cfg(target_os = "macos")]
+fn darwin_temp() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let mut buf = vec![0u8; 1024];
+    let n = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if n < 2 || n > buf.len() {
+        return None;
+    }
+    buf.truncate(n - 1);
+    let path = PathBuf::from(std::ffi::OsString::from_vec(buf));
+    path.is_absolute().then_some(path)
+}
+
+/// Said by doctor, Set Up Agents, and the picker when the folder is there but cannot be used, or cannot be named.
+pub const FOLDER_UNUSABLE: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again";
+
+/// Whether the folder cannot be used: it cannot be named, or it is there and is not a private folder of ours. One
+/// that is not there yet is made by the first hook.
+pub fn unusable(dir: Option<&Path>) -> bool {
+    match dir {
+        None => true,
+        Some(dir) => fs::symlink_metadata(dir).is_ok() && !crate::pi_link::private_owned(dir, true),
+    }
 }
 
 /// The folder, made private if it is not there; None when it is there and not a private folder of ours.
@@ -495,7 +544,7 @@ impl Place {
             .filter(|p| p.is_absolute())
             .or_else(|| Some(PathBuf::from(&input.cwd)).filter(|p| p.is_absolute()));
         Place {
-            dir: folder(),
+            dir: folder().unwrap_or_default(),
             pid,
             folder: project,
         }
@@ -518,7 +567,7 @@ pub fn hook(input: &[u8]) -> Hooked {
         return nothing;
     }
     let place = Place::here(&input);
-    if ensure(&place.dir).is_none() {
+    if place.dir.as_os_str().is_empty() || ensure(&place.dir).is_none() {
         return nothing;
     }
     sweep(&place.dir);
@@ -2142,6 +2191,56 @@ mod tests {
             assert!(hook(input.as_bytes()).deliver.is_none());
         }
         assert!(handles("Stop") && handles("SessionEnd") && !handles("PreToolUse"));
+    }
+
+    /// Every socket name fits within macOS's limit in the folder, wherever the person's temporary folder is, and a
+    /// folder that is there but not a private one of ours is said to be unusable.
+    #[test]
+    fn the_folder_holds_every_socket_path_and_is_said_unusable_when_not_ours() {
+        let longest = socket_path(Path::new("/d"), u32::MAX, u32::MAX);
+        assert_eq!(longest.as_os_str().len(), 2 + 1 + LONGEST_SOCKET_NAME);
+        // A temporary folder as macOS names one, and the longest that still fits.
+        let mac = Path::new("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/sidelit-claude");
+        assert!(sockets_fit(mac));
+        let edge = PathBuf::from(format!(
+            "/{}",
+            "x".repeat(SOCKET_PATH_MAX - 1 - LONGEST_SOCKET_NAME - 1)
+        ));
+        assert!(sockets_fit(&edge));
+        assert_eq!(
+            socket_path(&edge, u32::MAX, u32::MAX).as_os_str().len(),
+            SOCKET_PATH_MAX
+        );
+        assert!(!sockets_fit(&edge.with_file_name(format!(
+            "{}y",
+            edge.file_name().unwrap().to_str().unwrap()
+        ))));
+        let dir = folder().unwrap();
+        assert!(sockets_fit(&dir));
+        #[cfg(target_os = "macos")]
+        {
+            let temp = std::process::Command::new("getconf")
+                .arg("DARWIN_USER_TEMP_DIR")
+                .output()
+                .unwrap();
+            let temp = String::from_utf8(temp.stdout).unwrap();
+            assert_eq!(dir, Path::new(temp.trim()).join("sidelit-claude"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(
+            dir,
+            PathBuf::from(format!("/tmp/sidelit-claude-{}", euid()))
+        );
+        // Not there yet: usable. Private and ours: usable. Open to others: not.
+        let tmp = private_dir();
+        let made = tmp.path().join("f");
+        assert!(!unusable(Some(&made)));
+        fs::create_dir(&made).unwrap();
+        fs::set_permissions(&made, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!unusable(Some(&made)));
+        fs::set_permissions(&made, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(unusable(Some(&made)));
+        assert!(unusable(None));
     }
 
     /// Text that Claude Code would read as its own markers is refused by the waiter, in any case, and nothing is taken.

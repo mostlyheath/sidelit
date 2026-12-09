@@ -2279,8 +2279,19 @@ fn the_hosts_hook_takes_no_request_events() {
     // A process standing in for Claude Code, whose id the hook would name its files by.
     let mut claude = Command::new("sleep").arg("60").spawn().unwrap();
     let pid = claude.id();
-    let uid = unsafe { libc::geteuid() };
-    let folder = PathBuf::from(format!("/tmp/sidelit-claude-{uid}"));
+    // Where the app's hook would keep them (`claude_link::folder`).
+    #[cfg(target_os = "macos")]
+    let folder = {
+        let temp = Command::new("getconf")
+            .arg("DARWIN_USER_TEMP_DIR")
+            .output()
+            .unwrap();
+        PathBuf::from(String::from_utf8(temp.stdout).unwrap().trim()).join("sidelit-claude")
+    };
+    #[cfg(not(target_os = "macos"))]
+    let folder = PathBuf::from(format!("/tmp/sidelit-claude-{}", unsafe {
+        libc::geteuid()
+    }));
     for program in [place.opener.as_path(), Path::new(BIN)] {
         for event in [
             "SessionStart",

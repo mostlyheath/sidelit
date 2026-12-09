@@ -276,7 +276,7 @@ For the plan hook it never exits 2, which blocks or denies in Claude Code's hook
 
 The hook relies only on these fields of Claude Code's hook input: `hook_event_name`, `session_id`, `source` (`SessionStart`), `prompt` and `prompt_id` (`UserPromptSubmit`), `prompt_id` and `last_assistant_message` (`Stop`), `prompt_id` (`StopFailure`), and the environment's `CLAUDE_PID` and `CLAUDE_PROJECT_DIR` (else its parent process and working folder). On `SessionStart` and `Stop` it runs in the background as a waiter, which Claude Code wakes the session with when it exits 2.
 
-What it keeps, all in `/tmp/sidelit-claude-UID` (0700, owned by the person; never a link), named by Claude Code's process id, each 0600 and written by temporary file and rename:
+What it keeps, all in `sidelit-claude` in the person's own temporary folder on macOS (`getconf DARWIN_USER_TEMP_DIR`), `/tmp/sidelit-claude-UID` elsewhere (0700, owned by the person; never a link; when it is there but not that, nothing is kept or sent, and doctor's `claudeRequests` has a `note` saying so), named by Claude Code's process id, each 0600 and written by temporary file and rename:
 
 | File | Holds | Version |
 | --- | --- | --- |

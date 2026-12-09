@@ -490,11 +490,27 @@ fn switch_status(switch: crate::hooks::Switch, home: &Path, exe: &Path) -> Hook 
         path,
         state: found.state,
         reason: found.reason,
-        note: found.note,
+        note: found.note.or_else(|| folder_note(switch)),
         outcome: None,
         error: None,
         refused: hook_refused(),
     }
+}
+
+/// For requests, the sentence saying their folder cannot be used, naming it when it can be named.
+fn folder_note(switch: crate::hooks::Switch) -> Option<String> {
+    if switch != crate::hooks::Switch::Requests {
+        return None;
+    }
+    let dir = crate::claude_link::folder();
+    crate::claude_link::unusable(dir.as_deref()).then(|| match dir {
+        Some(dir) => format!(
+            "{} ({})",
+            crate::claude_link::FOLDER_UNUSABLE,
+            dir.display()
+        ),
+        None => crate::claude_link::FOLDER_UNUSABLE.to_string(),
+    })
 }
 
 /// Turns the plan hook on or off, as Set Up Agents asks. Only the entry setup writes is added or taken out. Turn On
@@ -1037,7 +1053,12 @@ fn run_with(args: &[String], cwd: &Path, home: &Path, exe: &Path) -> Result<(Val
     };
     let claude_requests = match &claude_settings {
         Ok((file, line)) => {
-            crate::hooks::switch_doctor_value(crate::hooks::Switch::Requests, file, line)
+            let mut value =
+                crate::hooks::switch_doctor_value(crate::hooks::Switch::Requests, file, line);
+            if let Some(note) = folder_note(crate::hooks::Switch::Requests) {
+                value["note"] = json!(note);
+            }
+            value
         }
         Err(error) => json!({"state": null, "reason": error}),
     };

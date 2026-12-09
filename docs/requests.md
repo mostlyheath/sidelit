@@ -91,7 +91,7 @@ What it says. **Claude Code's hook took it**, then **Claude Code started a turn 
 
 The answer. When the turn an Explain or Review started ends, **Claude Code's answer** shows under the request: its last message of that turn, as plain text, at most 64 KiB, which Sidelit has not checked, kept only until Sidelit closes. A Change has none; read what changed instead. If the turn ended with no words, on an error, was stopped, or Claude Code took the request into a turn that was already running, Sidelit says that instead of showing an empty answer. Claude Code's hook holds the answers of the last 4 requests (256 KiB in all) in memory, passing them on from one turn to the next, so a turn you type in the meantime does not lose them; Sidelit takes an answer as soon as it sees the turn end, and before it sends the next request. When the session ends, answers Sidelit has not taken go with it.
 
-What Sidelit keeps. In `/tmp/sidelit-claude-UID` (private to you): for each running session, its id, folder, process ids, and the hook's socket, and the ids and states of the requests sent to it. Never a request's or an answer's text. The files of a session that ended are removed by the next hook to run.
+What Sidelit keeps. In a folder private to you (`sidelit-claude` in your own temporary folder on a Mac; if it is there but not private to you, Set Up Agents, `sidelit doctor`, and the session list say so, and nothing is sent): for each running session, its id, folder, process ids, and the hook's socket, and the ids and states of the requests sent to it. Never a request's or an answer's text. The files of a session that ended are removed by the next hook to run.
 
 ### The Rex pane route: Claude Code and Codex
 
