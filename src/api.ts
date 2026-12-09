@@ -317,6 +317,8 @@ export const api = {
     onThisMac([document], () => invoke<void>("open_link", { document, reference })),
   /** Opens an http, https, or mailto address in the browser. For a link in a document on another machine. */
   webLink: (url: string) => invoke<void>("open_web_link", { url }),
+  /** Shows a granted file or folder on this Mac selected in the Finder. */
+  reveal: (path: string) => onThisMac([path], () => invoke<void>("reveal_in_finder", { path })),
   previewAsset: (document: string, reference: string) =>
     onThisMac([document], () => invoke<PreviewAsset>("preview_asset", { document, reference })),
   publishPreview: (id: string, html: string) => invoke<string>('publish_preview', { id, html }),

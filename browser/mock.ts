@@ -34,6 +34,8 @@ export interface MockConfig {
   images?: Record<string, string | { url: string; size: [number, number] | null }>;
   /** Commands held from the start, as `hold` would, so even the first calls wait for `release`. */
   hold?: string[];
+  /** What `reveal_in_finder` refuses with, as service.rs does on a system that is not macOS. Default: it shows the file. */
+  revealError?: string;
   /** Machines Rex lists and the files their Sidelit hosts serve. Defaults to `arthur` with one document. */
   remote?: {
     /** False as when the rex command is not found. */
@@ -544,6 +546,13 @@ export function installMock(cfg: MockConfig) {
     remote_close: ({ id }: { id: string }) => {
       remote.open = remote.open.filter((w) => w !== id);
       remote.watched = remote.watched.filter((w) => w !== id);
+      return null;
+    },
+    // The Finder is outside the page; the call is recorded. As service.rs: only a file or folder on the fake disk.
+    reveal_in_finder: ({ path }: { path: string }) => {
+      if (path.startsWith("remote://")) throw "That file is on another machine, so the Finder cannot show it.";
+      if (!Object.keys(disk).some((file) => file === path || file.startsWith(path + "/"))) throw "That file is no longer there.";
+      if (cfg.revealError) throw cfg.revealError;
       return null;
     },
     open_web_link: ({ url }: { url: string }) => {

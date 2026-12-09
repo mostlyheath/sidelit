@@ -32,6 +32,8 @@ export const ROVING = [...app.matchAll(/useRoving\(\s*\w+,\s*'([^']+)'/g)].map((
 export const REACHED_OTHERWISE: { selector: string; how: string }[] = [
   { selector: ".tab-close", how: "Delete or Backspace on the focused tab closes it (DESIGN.md, Navigation)" },
   { selector: '[role="listbox"] [role="option"]', how: "the arrow keys in the combobox that owns the list (Quick Open, Search in Files, the palette)" },
+  // Tab leaves a menu and closes it, as a menu does; the walk starts on its first item, which it does not count.
+  { selector: '.context-menu [role="menuitem"]', how: "Shift-F10 or the menu key on a sidebar row opens it on its first item, and the arrow keys move inside" },
 ];
 
 // Not chrome: the rendered page, the Source editor's content, and a preview's content, which is in its own frame.

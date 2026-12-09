@@ -264,7 +264,7 @@ describe("local commands refuse a remote identity in the window", () => {
     const calls: Promise<unknown>[] = [
       api.open(ID), api.read(ID), api.save(ID, "h", "x"), api.copy(ID, "x"), api.close(ID), api.workspace("remote://arthur/home/me"),
       api.list("remote://arthur/home/me"), api.collapse("remote://arthur/home/me"), api.image(ID, "a.png"), api.link(ID, "b.md"),
-      api.previewAsset(ID, "a.css"), api.loadBaseline(ID), api.storeBaseline(ID, "x"), api.requestBaseline("r", ID), api.gitStatus(ID),
+      api.reveal(ID), api.reveal("remote://arthur/home/me"), api.previewAsset(ID, "a.css"), api.loadBaseline(ID), api.storeBaseline(ID, "x"), api.requestBaseline("r", ID), api.gitStatus(ID),
       api.gitCommitted(ID), api.gitReferences(ID), api.search(ID, "q"), api.searchContents(ID, "q"), api.linkTargets(ID, ["b.md"]),
       api.agentTargets("remote://arthur/home/me"),
       api.storeSession({ documents: [{ path: ID, text: "x", disk: snap("x"), mode: "rendered" }], workspace: null, active: null }),

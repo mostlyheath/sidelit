@@ -1,16 +1,41 @@
 import { useEffect, useState, type Ref } from "react";
-import { api, type Entry, type GitFile } from "./api";
+import { api, isRemote, type Entry, type GitFile } from "./api";
+import Contained from "./Contained";
 import Icon from "./Icon";
+import { ContextMenu, menuPoint, type MenuPoint } from "./Menu";
 import Outline from "./Outline";
 import RequestsPanel from "./RequestsPanel";
 import { Mark, type DocumentKind } from "./marks";
 import { ErrorText } from "./MessageView";
+import { Problem } from "./messages";
 import type { Heading } from "./headings";
 import type { Requests } from "./requests";
 
 const name = (path: string) => path.split("/").pop() ?? path;
 
 export type SidebarView = "files" | "outline" | "changed" | "requests";
+
+/** A context menu open on a row: what it is for, where it opened, and the row that gets focus back. */
+interface RowMenu { path: string; at: MenuPoint; row: HTMLElement }
+type ShowMenu = (menu: RowMenu) => void;
+
+// A right-click, Control-click, Shift-F10, or the menu key on the row of a file or folder on this Mac opens its
+// menu. The browser's own menu is held back on these rows only.
+function rowMenu(path: string, show: ShowMenu) {
+  if (isRemote(path)) return {};
+  return {
+    onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      show({ path, at: menuPoint(event, event.currentTarget), row: event.currentTarget });
+    },
+    onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+      const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+      if (!plain || !(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) return;
+      event.preventDefault();
+      show({ path, at: menuPoint(event, event.currentTarget), row: event.currentTarget });
+    },
+  };
+}
 
 function GitMark({ status }: { status?: GitFile["status"] | "folder" }) {
   if (!status) return null;
@@ -26,6 +51,7 @@ function Folder({
   open,
   git,
   marks,
+  menu,
 }: {
   path: string;
   level?: number;
@@ -34,6 +60,7 @@ function Folder({
   open: (path: string) => void;
   git: Map<string, GitFile["status"] | "folder">;
   marks: Map<string, DocumentKind>;
+  menu: ShowMenu;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState<unknown>("");
@@ -80,6 +107,7 @@ function Folder({
             onClick={() =>
               entry.directory ? toggle(entry.path) : open(entry.path)
             }
+            {...rowMenu(entry.path, menu)}
           >
             {entry.directory ? (
               <span
@@ -106,6 +134,7 @@ function Folder({
               open={open}
               git={git}
               marks={marks}
+              menu={menu}
             />
           )}
         </li>
@@ -157,6 +186,7 @@ export default function Sidebar({
   gitMarks: Map<string, GitFile["status"] | "folder">;
   documentMarks: Map<string, DocumentKind>;
 }) {
+  const [menu, setMenu] = useState<RowMenu>();
   const resize = (e: React.PointerEvent) => {
     const start = e.clientX;
     const initial = width;
@@ -200,7 +230,8 @@ export default function Sidebar({
         ) : view === "changed" ? (
           gitFiles.length ? <ul className="tree-list">
             {gitFiles.map((file) => <li key={file.path}>
-              <button className={`tree-row ${active === file.path ? "selected" : ""}`} title={file.path} onClick={() => void onOpenChanged(file.path).catch(report)}>
+              <button className={`tree-row ${active === file.path ? "selected" : ""}`} title={file.path} onClick={() => void onOpenChanged(file.path).catch(report)}
+                {...rowMenu(file.path, setMenu)}>
                 <Icon type="file" />
                 <span className="tree-name">{workspace && file.path.startsWith(workspace + "/") ? file.path.slice(workspace.length + 1) : name(file.path)}</span>
                 <GitMark status={file.status} />
@@ -216,6 +247,7 @@ export default function Sidebar({
             open={(p) => void open(p).catch(report)}
             git={gitMarks}
             marks={documentMarks}
+            menu={setMenu}
           />
         ) : (
           <div className="sidebar-empty">
@@ -225,6 +257,12 @@ export default function Sidebar({
             </button>
           </div>
         )}
+        {menu && <Contained name="The menu">
+          <ContextMenu label={name(menu.path)} at={menu.at} from={menu.row} onClose={() => setMenu(undefined)}
+            items={[{ label: "Reveal in Finder", onSelect: () => void api.reveal(menu.path)
+              // Rust's refusals are sentences for the person that name no file.
+              .catch((e) => report(typeof e === "string" ? new Problem(e) : e, "show it in the Finder")) }]} />
+        </Contained>}
       </aside>
       <div
         className="resize-handle"
