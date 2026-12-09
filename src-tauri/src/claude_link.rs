@@ -391,6 +391,19 @@ pub struct Input {
     pub prompt_id: Option<String>,
     #[serde(default)]
     pub last_assistant_message: Option<String>,
+    /// Set when the event comes from inside a subagent.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+}
+
+/// Whether the hook should do anything for this session: not for a subagent's event, and not for a session no person
+/// is at. Seen on Claude Code 2.1.341: `claude -p` sets `CLAUDE_CODE_ENTRYPOINT` to `sdk-cli` (the SDKs to `sdk-…`) and
+/// `CLAUDE_CODE_SESSION_ATTENDED` to `0` in its hooks' environment, and waits for a waiter before it exits; an
+/// interactive session sets `cli` and `1`. Such a session is never delayed by Sidelit and never listed.
+pub fn for_a_person(input: &Input, entrypoint: Option<&str>, attended: Option<&str>) -> bool {
+    input.agent_id.is_none()
+        && !entrypoint.is_some_and(|e| e.starts_with("sdk"))
+        && attended != Some("0")
 }
 
 /// The events this module answers; `hooks.rs` passes each of them here.
@@ -439,6 +452,11 @@ pub fn hook(input: &[u8]) -> Hooked {
         return nothing;
     };
     if !handles(&input.hook_event_name) || !safe_id(&input.session_id) {
+        return nothing;
+    }
+    let entrypoint = std::env::var("CLAUDE_CODE_ENTRYPOINT").ok();
+    let attended = std::env::var("CLAUDE_CODE_SESSION_ATTENDED").ok();
+    if !for_a_person(&input, entrypoint.as_deref(), attended.as_deref()) {
         return nothing;
     }
     let place = Place::here(&input);
@@ -1979,5 +1997,20 @@ mod tests {
             assert!(hook(input.as_bytes()).deliver.is_none());
         }
         assert!(handles("Stop") && handles("SessionEnd") && !handles("PreToolUse"));
+    }
+
+    /// `claude -p`, the SDKs, and subagents: nothing is armed or recorded, so such a session is never delayed by a
+    /// waiter and never listed.
+    #[test]
+    fn nothing_is_done_for_print_mode_the_sdk_or_a_subagent() {
+        let stop = event("Stop", json!({"prompt_id": "p1"}));
+        let inside = event("Stop", json!({"prompt_id": "p1", "agent_id": "a1"}));
+        assert!(for_a_person(&stop, Some("cli"), Some("1")));
+        assert!(for_a_person(&stop, None, None));
+        assert!(!for_a_person(&stop, Some("sdk-cli"), Some("0")));
+        assert!(!for_a_person(&stop, Some("sdk-ts"), None));
+        assert!(!for_a_person(&stop, Some("sdk-py"), None));
+        assert!(!for_a_person(&stop, Some("cli"), Some("0")));
+        assert!(!for_a_person(&inside, Some("cli"), Some("1")));
     }
 }
