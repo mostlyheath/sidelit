@@ -29,6 +29,24 @@ test("typing marks the tab dirty, and Save sends the baseline hash and clears it
   expect(await mock.writes()).toEqual([{ path: PLAN, text: expectedText }]);
 });
 
+// Crepe draws the caret as an element. The native caret stays hidden while it does, or two carets show.
+test("the editor shows one caret, in the theme's cursor color", async ({ page }) => {
+  await typeAtEnd(page, editor(page).getByText(FIRST), " x");
+  const caret = editor(page).locator(".prosemirror-virtual-cursor");
+  await expect(caret).toHaveCount(1);
+  const seen = await editor(page).evaluate((root) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--cursor)";
+    root.ownerDocument.body.append(probe);
+    const cursor = getComputedStyle(probe).color;
+    probe.remove();
+    const drawn = root.querySelector(".prosemirror-virtual-cursor")!;
+    return { native: getComputedStyle(root).caretColor, drawn: getComputedStyle(drawn).borderLeftColor, cursor };
+  });
+  expect(seen.native).toBe("rgba(0, 0, 0, 0)");
+  expect(seen.drawn).toBe(seen.cursor);
+});
+
 test("two empty lines typed at the end are saved, though one alone writes nothing", async ({ page, mock }) => {
   const last = "The last paragraph is a short summary.";
   await typeAtEnd(page, editor(page).getByText(last), " Done.");

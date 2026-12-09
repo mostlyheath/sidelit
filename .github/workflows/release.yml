@@ -267,6 +267,8 @@ jobs:
           - **Your notes on a review are kept only in memory,** until the verdict is sent. They are not written to Notes, recovery, the error log, or Copy Diagnostics.
           - **Fixed: `sidelit -- file` in a shell with its own temporary folder waited 15 seconds and said the app did not answer,** though the document had opened. The app now replies to the command wherever its temporary folder is. This matters for agents whose shells set `TMPDIR`.
 
+          - **Fixed: two cursors in Edit.** The rich editor draws its own cursor, and the theme had turned the system's back on under it, so a faint second cursor overlapped the coloured one. There is one now, in the theme's cursor colour.
+
           **How this was checked.** On Linux: the real host and the real `sidelit review` command against stand-in apps, for a verdict with notes, an approval, a dismissal, a timeout, a stopped command, a lost connection, an older app, an older host, and several apps connected at once; the window in a browser against a mocked backend. An independent review found seven faults, which were fixed with a test each before release.
 
           **Known in 0.12.13:**

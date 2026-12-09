@@ -1013,6 +1013,14 @@ button.tree-row.selected {
   line-height: 1.5;
   caret-color: var(--cursor);
 }
+/* Crepe draws the caret itself, as an element, and hides the native one. One caret, in the theme's color: with the
+   native caret left on, both showed, the drawn one in the line color over it. */
+.milkdown .ProseMirror.virtual-cursor-enabled {
+  caret-color: transparent;
+}
+.milkdown .ProseMirror.ProseMirror-focused {
+  --prosemirror-virtual-cursor-color: var(--cursor);
+}
 .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
   padding: 0;
 }
