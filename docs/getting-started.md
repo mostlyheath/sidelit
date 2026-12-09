@@ -78,6 +78,15 @@ A few things an agent can open for you:
 
 **You are done with this part when** your agent opens a document it wrote, at a passage it chose.
 
+### Approve plans in Sidelit
+
+An agent can also wait for your verdict on what it wrote. Two agents do it by themselves, on one Mac, in any terminal:
+
+- **Claude Code.** In **Tools → Set Up Agents…**, under **Claude Code plans**, choose **Turn On**. It stays off until you do. Start a new Claude Code session, put it in plan mode (Shift+Tab), and ask for a plan. When Claude Code asks you to approve it, the plan opens in Sidelit with a bar: **Approve** lets Claude Code go ahead, **Send back with notes** sends your notes on passages so it revises the plan, and **Dismiss** leaves the question to Claude Code's own prompt in the terminal.
+- **Pi.** The extension that step 3 installed gives Pi a `sidelit_review` tool. Ask Pi: "write the plan to plan.md and get my verdict in Sidelit".
+
+Any other agent can run `sidelit review -- plan.md`, which the skill teaches.
+
 ## 3. Answer back
 
 This part needs [Pi](https://pi.dev). Sidelit sends requests to a Pi session that is already running. Sidelit types into a terminal only to send a request you chose to Claude Code or Codex in a Rex pane, and only while that agent is idle with nothing typed; it never types into Pi, and setup never types into a terminal. (See [The Rex pane route](requests.md#the-rex-pane-route-claude-code-and-codex).)
@@ -134,7 +143,7 @@ What works there today: Markdown, with the images it names, read only: Sidelit n
 ## Keeping it current
 
 - **The app** checks for updates when it starts and once a day, and asks before it installs one.
-- **The skill and the Pi extension** come from the app. After an update, if they are from the older version, the footer says so with **Update…**. Choose it, then run `/reload` in Pi.
+- **The skill and the Pi extension** come from the app. After an update, if they are from the older version, the footer says so with **Update…**. Choose it, then run `/reload` in Pi. If you turned on Claude Code's plan hook and Sidelit has moved since, the footer says so too, and **Update** points the hook at this copy.
 - **The host** on a server updates when you run its install line again. Then end the running one with `pkill -x sidelit-host`; the app starts the new one when it reconnects.
 
 ## When something does not work

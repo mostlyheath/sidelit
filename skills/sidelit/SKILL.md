@@ -99,9 +99,15 @@ sidelit review --from 'Codex' --timeout 1800 --json -- 'plan.md'
   - `sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened`
   - `sidelit: no verdict: the Sidelit app did not take the review; nothing was opened`
   - `sidelit: no verdict: the Sidelit app did not answer in time; the review was withdrawn`
+  - `sidelit: no verdict: the Sidelit host's socket folder is not private to you; nothing was opened`
 - **Exit 2:** the request was invalid and nothing was sent, with a message such as `sidelit: the file does not exist or cannot be read`.
 
 Run it once per document. A review is never kept for later: with no app connected it ends at once. Handing the same document over again replaces the review waiting for it, and the earlier command gets no verdict. If you are stopped while waiting, the review is withdrawn and the person sees that you stopped waiting. Nothing is typed into your terminal; the verdict reaches you only as this command's output.
+
+Two agents have this without running the command:
+
+- **Claude Code**, when the person turned on Sidelit's plan hook (`sidelit setup --claude-hook`): leaving plan mode with your plan asks for their verdict in Sidelit. If they send it back, the denial's message is their review, starting `# Review: changes requested`: revise the plan as their notes say and present it again. If the plan was approved, go ahead. If Claude Code's own approval prompt appears instead, there was no verdict in Sidelit; that is not approval. Do not also run `sidelit review` on the same plan.
+- **Pi**, with Sidelit's extension: call the `sidelit_review` tool with the Markdown file's path, once, and wait for its result. A result that says there was no verdict is not approval.
 
 ## Open a document
 

@@ -745,6 +745,31 @@ mod tests {
     }
 
     #[test]
+    fn a_review_folder_goes_under_tmp_when_the_temporary_folders_path_is_too_long_for_a_socket() {
+        // macOS's own temporary folder, as `confstr` gives it: short enough.
+        let mac = std::path::Path::new("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/");
+        assert_eq!(super::review_parent(mac), mac);
+        let long = std::path::PathBuf::from(format!("/Users/someone/{}/tmp", "deep/".repeat(12)));
+        assert_eq!(super::review_parent(&long), std::path::PathBuf::from("/tmp"));
+        // Bound and fall-back both make a socket the system can bind, here as on macOS.
+        let parent = super::review_parent(&long);
+        let folder = tempfile::Builder::new()
+            .prefix(crate::verdicts::FOLDER_PREFIX)
+            .tempdir_in(&parent)
+            .unwrap();
+        let socket = folder.path().join(crate::verdicts::SOCKET_NAME);
+        assert!(socket.as_os_str().len() <= super::MAX_SOCKET_PATH);
+        std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let edge = std::path::PathBuf::from(format!(
+            "/{}",
+            "x".repeat(super::MAX_SOCKET_PATH - "/sidelit-review-XXXXXX/review.sock".len() - 1)
+        ));
+        assert_eq!(super::review_parent(&edge), edge);
+        let over = std::path::PathBuf::from(format!("{}y", edge.display()));
+        assert_eq!(super::review_parent(&over), std::path::PathBuf::from("/tmp"));
+    }
+
+    #[test]
     fn the_wait_for_a_reviews_receipt_ends_at_the_reviews_own_deadline() {
         use std::time::{Duration, Instant};
         let mut ack = tempfile::tempfile().unwrap();

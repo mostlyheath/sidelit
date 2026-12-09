@@ -133,6 +133,15 @@ An agent can hand you a Markdown plan or report and wait for your verdict, with 
 - The agent gets your verdict as its command's output. Nothing is typed into its terminal.
 - Notes are kept only in memory, never in Notes, recovery, or the log. Closing the tab, Quit, and Install & Restart ask once, then send no verdict. If the agent stops waiting or the connection to its machine is lost, the bar says so and nothing is sent.
 
+### Plans from Claude Code and Pi, by themselves
+
+With one Mac, Sidelit, and Claude Code or Pi in any terminal (no Rex, no other machine), an agent's plan can open in Sidelit by itself and your verdict goes straight back:
+
+- **Claude Code.** Choose **Tools → Set Up Agents…** and, under **Claude Code plans**, **Turn On** (or run `sidelit setup --claude-hook`). It is off until you do. From then on, when Claude Code in plan mode asks you to approve its plan, the plan opens here instead. **Approve** lets Claude Code go ahead with it. **Send back with notes** gives Claude Code your notes, and it revises the plan. **Dismiss**, closing the tab, or anything else gives no verdict, and Claude Code asks you in its own terminal as it always did. Sidelit adds one entry to Claude Code's `settings.json` and keeps everything else in it; **Turn Off** (or `sidelit setup --claude-hook --remove`) takes it out. Sessions started after the change use it. Notes you write with **Approve** do not reach Claude Code, which has no place for them; to send notes, use **Send back with notes**.
+- **Pi.** With Sidelit's Pi extension (step 3 of [Set up](#set-up)), Pi has a tool, `sidelit_review`, that hands you a plan or report and waits. Ask Pi to use it, for example "write the plan to plan.md and get my verdict in Sidelit". Pi gets your verdict as the tool's result; with no verdict, it is told that is not approval and to ask you.
+
+On a machine with only the Sidelit host, the same works through the app connected to it: `sidelit-host setup --claude-hook` turns the hook on there. Only Claude Code and Pi have this; any other agent can run `sidelit review` itself.
+
 More: [Reviews for an agent in detail](reviewing.md#reviews-for-an-agent).
 
 ## Preview HTML, MDX, and live pages
@@ -240,5 +249,5 @@ If the document is deleted there, or the machine's host is replaced, by another 
 
 1. Download the DMG from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.
 2. To use `sidelit` in a terminal, choose **Sidelit → Install Command Line Tool…**. See [Install the command on PATH](install.md#install-the-command-on-path).
-3. To connect Pi, choose **Tools → Set Up Agents…**, then **Install**, then run `/reload` and `/sidelit-status` in your Pi session. For a Pi that keeps its files somewhere else, choose **Choose Another Folder…** first; Sidelit remembers the folder. From a terminal, `sidelit setup --pi --skill` does the same. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup). The first time, the welcome page offers both.
+3. To connect Pi, choose **Tools → Set Up Agents…**, then **Install**, then run `/reload` and `/sidelit-status` in your Pi session. For a Pi that keeps its files somewhere else, choose **Choose Another Folder…** first; Sidelit remembers the folder. From a terminal, `sidelit setup --pi --skill` does the same. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup). The first time, the welcome page offers both. **Set Up Agents** also turns on Claude Code's plan reviews, which stay off until you choose them (see [Plans from Claude Code and Pi](#plans-from-claude-code-and-pi-by-themselves)).
 4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation. After an update, if the Pi extension or skill is from the older Sidelit, the footer says so with **Update…**.
