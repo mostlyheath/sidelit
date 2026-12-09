@@ -443,7 +443,7 @@ fn ours(group: &Value) -> bool {
         })
 }
 
-/// Whether another group would answer plans too. Claude Code reads a matcher as every tool when it is missing,
+/// Whether another group could answer plans too. Claude Code reads a matcher as every tool when it is missing,
 /// empty, or `*`; as exact names when it holds only letters, digits, `_`, `-`, spaces, `,`, and `|` (names split at
 /// `|` or `,`); and as an unanchored regular expression otherwise, which may match ExitPlanMode in ways setup does
 /// not try to judge. So only a plain list of names, none of them the plan tool, leaves plans to setup's entry.
@@ -470,13 +470,24 @@ fn taken_reason(group: &Value) -> String {
             format!("the matcher {}, which matches every tool", json!(m))
         }
         Some(Value::String(m)) => {
+            let plain =
+                |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' ' | ',' | '|');
+            let names: Vec<&str> = m.trim().split(['|', ',']).map(str::trim).collect();
+            let what = if !m.trim().chars().all(plain) {
+                "a pattern, which may match ExitPlanMode"
+            } else if names.contains(&PLAN_TOOL) {
+                "which names ExitPlanMode"
+            } else {
+                // Another case, an empty name, or a name with a space inside.
+                "and Sidelit cannot tell what it matches"
+            };
             let m: String = m.chars().take(80).collect();
-            format!("the matcher {}, which can match ExitPlanMode", json!(m))
+            format!("the matcher {}, {what}", json!(m))
         }
         Some(_) => "a matcher setup cannot read".to_string(),
     };
     format!(
-        "Another PermissionRequest hook in settings.json has {shown}, so it would answer plans too"
+        "Another PermissionRequest hook in settings.json has {shown}, so it could answer plans too"
     )
 }
 
@@ -485,8 +496,8 @@ fn taken_reason(group: &Value) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct Found {
     /// `missing`, `current` (setup's entry runs this program, whatever other keys the person set in it), `broken`
-    /// (setup's entry runs a program that is no longer there; Update mends it), `another` (setup's entry runs another Sidelit that is there, named in `reason`; only
-    /// the person's Turn On here takes it over), `taken` (another hook would answer plans; setup adds nothing),
+    /// (setup's entry runs a program that is no longer there; Update mends it), `another` (setup's entry runs
+    /// another Sidelit that is there, named in `reason`; only the person's Turn On here takes it over), `taken` (another hook would answer plans; setup adds nothing),
     /// `unreadable` (setup leaves the file alone), or `noClaude` (Claude Code's folder does not exist).
     pub state: &'static str,
     pub reason: Option<String>,
@@ -1767,6 +1778,28 @@ mod tests {
         }
     }
 
+    /// The reason names what the matcher is, and never claims a plain list matches ExitPlanMode when Sidelit cannot
+    /// tell.
+    #[test]
+    fn a_taken_matcher_is_described_as_what_it_is() {
+        let reason = |matcher: Value| taken_reason(&json!({"matcher": matcher, "hooks": []}));
+        assert!(reason(json!("*")).contains("matches every tool"));
+        assert!(reason(json!("Exit.*")).contains("a pattern, which may match ExitPlanMode"));
+        assert!(reason(json!("Bash|ExitPlanMode")).contains("which names ExitPlanMode"));
+        for unclear in ["Bash Edit", "exitplanmode", "Bash||Edit", "Bash,"] {
+            let said = reason(json!(unclear));
+            assert!(
+                said.contains("Sidelit cannot tell what it matches"),
+                "{said}"
+            );
+            assert!(
+                !said.contains("may match") && !said.contains("names ExitPlanMode"),
+                "{said}"
+            );
+        }
+        assert!(taken_reason(&json!({"hooks": []})).contains("no matcher"));
+    }
+
     /// A file that allows ExitPlanMode outright is said so, in doctor and the dialog, and is not rewritten.
     #[test]
     fn a_file_that_allows_plans_outright_says_so_and_is_left_as_it_is() {
@@ -2013,7 +2046,7 @@ mod tests {
             let file = settings(dir.path(), &text);
             let found = state(&file, COMMAND);
             assert_eq!(found.state, "taken", "{matcher:?}");
-            assert!(found.reason.unwrap().contains("would answer plans"));
+            assert!(found.reason.unwrap().contains("could answer plans"));
             let error = add(&file, COMMAND, false).unwrap_err();
             assert!(error.contains("leaves the file alone"), "{error}");
             assert_eq!(fs::read_to_string(&file).unwrap(), text, "{matcher:?}");

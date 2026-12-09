@@ -84,7 +84,7 @@ const HOOK_WORDS: Record<HookState, string> = {
   current: "On.",
   broken: "On, but the copy of Sidelit it runs is gone. Update points it at this one.",
   another: "On, for another copy of Sidelit. Turn On points it at this one.",
-  taken: "Another hook would answer Claude Code's plans, so Sidelit adds nothing.",
+  taken: "Another hook could answer Claude Code's plans, so Sidelit adds nothing.",
   unreadable: "Sidelit could not read this file, so it leaves it alone.",
   noClaude: "Claude Code is not set up on this Mac.",
 };
