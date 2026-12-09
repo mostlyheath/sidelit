@@ -334,14 +334,20 @@ fn bin(home: &Path) -> PathBuf {
 
 const LINKS: [&str; 2] = ["sidelit-host", "sidelit"];
 
-/// Asks the running host, if any, for its version and how many apps it has. Read only.
+/// Asks the running host, if any, for its version, how many apps it has, its process id, and whether it runs in the
+/// background. Read only.
 fn status() -> Value {
     match local::send(&json!({"v": 1, "op": "status"})) {
         local::Outcome::Answer(answer) if answer["apps"].is_u64() => {
-            json!({"running": true, "version": answer["version"], "apps": answer["apps"]})
+            // A host from before `--detach` says neither of the last two.
+            let pid = answer["pid"].as_u64().filter(|&pid| pid > 1);
+            let detached = answer["detached"].as_bool();
+            json!({"running": true, "version": answer["version"], "apps": answer["apps"], "pid": pid, "detached": detached})
         }
         // A host from before `status` answers bad_request: it runs, but cannot say more.
-        local::Outcome::Answer(_) => json!({"running": true, "version": null, "apps": null}),
+        local::Outcome::Answer(_) => {
+            json!({"running": true, "version": null, "apps": null, "pid": null, "detached": null})
+        }
         local::Outcome::NoHost => json!({"running": false}),
         local::Outcome::NotPrivate => {
             json!({"running": null, "problem": "the host's socket folder is not private to you"})
@@ -350,6 +356,22 @@ fn status() -> Value {
             json!({"running": null, "problem": "a host is listening but did not answer"})
         }
     }
+}
+
+/// Where the running host runs and how to stop it, for doctor's text.
+fn running_how(status: &Value) -> Option<String> {
+    if status["running"] != true {
+        return None;
+    }
+    Some(match (status["pid"].as_u64(), status["detached"].as_bool()) {
+        (Some(pid), Some(true)) => format!(
+            "It runs in the background, as process {pid}, with no terminal or tab. To stop it: pkill -x sidelit-host. The Sidelit app starts it again when it connects."
+        ),
+        (Some(pid), _) => format!(
+            "It runs as process {pid}, in the terminal or Rex tab that started it. To stop it, close that, or: pkill -x sidelit-host."
+        ),
+        _ => "To stop it: pkill -x sidelit-host.".to_string(),
+    })
 }
 
 fn running_note(status: &Value) -> Option<String> {
@@ -675,6 +697,9 @@ fn doctor_text(value: &Value) {
                 println!("Host: running, version {version}; {n} Sidelit apps are connected.")
             }
         }
+    }
+    if let Some(how) = running_how(host) {
+        println!("  {how}");
     }
     if let Some(note) = running_note(host) {
         println!("  {note}");
@@ -1123,6 +1148,38 @@ mod tests {
             .unwrap()
             .iter()
             .any(|n| n.as_str().unwrap().contains("0.0.1. It keeps running")));
+    }
+
+    #[test]
+    fn doctor_says_where_the_host_runs_and_how_to_stop_it() {
+        let running = |pid: Value, detached: Value| {
+            running_how(
+                &json!({"running": true, "version": "0.2.0", "apps": 0, "pid": pid, "detached": detached}),
+            )
+            .unwrap()
+        };
+        let away = running(json!(4242), json!(true));
+        assert!(
+            away.starts_with("It runs in the background, as process 4242,"),
+            "{away}"
+        );
+        assert!(
+            away.contains("To stop it: pkill -x sidelit-host."),
+            "{away}"
+        );
+        let tab = running(json!(4242), json!(false));
+        assert!(
+            tab.contains("process 4242, in the terminal or Rex tab"),
+            "{tab}"
+        );
+        assert!(tab.contains("pkill -x sidelit-host"), "{tab}");
+        // A host from before says neither.
+        assert_eq!(
+            running(Value::Null, Value::Null),
+            "To stop it: pkill -x sidelit-host."
+        );
+        assert_eq!(running_how(&json!({"running": false})), None);
+        assert_eq!(running_how(&json!({"running": null, "problem": "x"})), None);
     }
 
     #[test]
