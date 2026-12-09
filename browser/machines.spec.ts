@@ -429,3 +429,31 @@ test.describe("with eight other machines, nine entries", () => {
     await expect(control(page)).toContainText("marvin");
   });
 });
+
+test("the Reveal menu closes when the sidebar turns to another machine, and focus stays where it can be seen", async ({ page, mock }) => {
+  const row = sidebar(page).locator(".local-folder .tree-row", { hasText: "plan.md" });
+  const visibleFocus = () => page.evaluate(() => {
+    const at = document.activeElement as HTMLElement | null;
+    return !!at && at !== document.body && !at.closest("[hidden]") && at.getClientRects().length > 0;
+  });
+  // A document handed over from arthur turns the sidebar to it while the menu is open.
+  await row.click({ button: "right" });
+  await expect(contextMenu(page).getByRole("menuitem", { name: "Reveal in Finder" })).toBeFocused();
+  await handOver(page, mock);
+  await expect(control(page)).toContainText("arthur");
+  await expect(contextMenu(page)).toHaveCount(0);
+  await expect(control(page)).toBeFocused();
+  expect(await visibleFocus()).toBe(true);
+  // Control-M chooses arthur from the menu while it is open on a row of this Mac.
+  await control(page).click();
+  await menu(page).getByRole("button", { name: /^This Mac/ }).click();
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(contextMenu(page).getByRole("menuitem", { name: "Reveal in Finder" })).toBeFocused();
+  await page.keyboard.press("Control+m");
+  await menu(page).getByRole("button", { name: /^arthur/ }).click();
+  await expect(control(page)).toContainText("arthur");
+  await expect(contextMenu(page)).toHaveCount(0);
+  expect(await visibleFocus()).toBe(true);
+  expect(await mock.calls("reveal_in_finder")).toHaveLength(0);
+});
