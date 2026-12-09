@@ -1813,7 +1813,7 @@ export default function App() {
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} /></Contained>, panelSlot)}
-      {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel verdict-panel">
+      {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
       {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
         <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}

@@ -106,3 +106,19 @@ test("closing the tab asks once and gives no verdict", async ({ page, mock }) =>
   await expect(tab).toHaveCount(0);
   expect((await mock.calls("verdict_dismiss")).map((c) => c.args)).toEqual([{ id: "r5", why: "closed" }]);
 });
+
+test("a review on another machine takes notes the same way, and losing the link gives no verdict", async ({ page, mock }) => {
+  const there = "remote://arthur/home/me/notes.md";
+  await mock.fromHost("arthur", [{ path: there, directory: false, source: false, stops: [], append: false, review: { id: "h1", from: "Claude Code" } }]);
+  await expect(bar(page)).toContainText("Claude Code on arthur is waiting for your review.");
+  await dragSelect(page, editor(page).getByText("Notes on arthur"), 2, 120);
+  // No Pi session there: only Note is offered.
+  await expect(actions(page).getByRole("button")).toHaveText(["Note"]);
+  await actions(page).getByRole("button", { name: "Note" }).click();
+  await notes(page).getByRole("textbox", { name: "Note 1" }).fill("Say which machine.");
+  await mock.emit("review-ended", { id: "h1", why: "lost" });
+  await expect(bar(page)).toContainText("The connection to arthur was lost, so Claude Code on arthur is no longer waiting. No verdict was sent.");
+  await expect(notes(page).getByRole("textbox", { name: "Note 1" })).toHaveAttribute("readonly", "");
+  expect(await mock.calls("verdict_send")).toEqual([]);
+  expect(await mock.localCallsWithRemote()).toEqual([]);
+});
