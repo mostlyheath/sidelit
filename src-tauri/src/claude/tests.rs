@@ -445,35 +445,92 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         claude.status(&world.dir, &target, "e3").unwrap().status,
         "settled"
     );
-    // Claude Code took it into a turn already running (as a request that arrives inside one is recorded).
-    drop(arm(
+    // Claude Code took it into a turn already running: the person's turn started after the hook handed it over, and
+    // the request came in while that turn ran.
+    let waiter = arm(
         &place,
         &event("Stop", "s-1", json!({"prompt_id": "p4"})),
         world.pids.get(4),
-    ));
-    let target = start("e4", "p5", 4);
-    let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
-    let mut turns: Value =
-        serde_json::from_str(&std::fs::read_to_string(&turns_file).unwrap()).unwrap();
-    for asked in turns["requests"].as_array_mut().unwrap() {
-        if asked["id"] == "e4" {
-            asked["state"] = json!("joined");
-        }
-    }
-    std::fs::write(&turns_file, turns.to_string()).unwrap();
-    assert_eq!(
-        claude.answer(&world.dir, &target, "e4").unwrap(),
-        Answer::state("joined")
-    );
+    )
+    .unwrap();
+    let target = claude.list(&world.dir, &world.document)[0].id.clone();
+    let served = serving(waiter);
+    let (message, prompt) = request(&world, "e4", "explain");
+    claude
+        .send(&world.dir, &world.document, &target, &message, &prompt)
+        .unwrap();
+    served.join().unwrap().unwrap();
+    let typed = |prompt: &str| {
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                "s-1",
+                json!({"prompt": prompt, "prompt_id": "p5"}),
+            ),
+        )
+    };
+    typed("typed first");
+    // Another turn began first: handed over, never said not to have been sent.
+    let unstarted = claude.status(&world.dir, &target, "e4").unwrap_err();
+    assert_eq!(unstarted, UNSTARTED);
+    assert!(!unstarted.contains(NOTHING_SENT) && !unstarted.contains("did not reach"));
+    typed(&woken(&prompt));
     assert_eq!(
         claude.status(&world.dir, &target, "e4").unwrap().status,
         "started"
     );
+    // The turn it joined ends: it settles, with no answer of its own.
     drop(arm(
         &place,
-        &event("Stop", "s-1", json!({"prompt_id": "p5"})),
+        &event(
+            "Stop",
+            "s-1",
+            json!({"prompt_id": "p5", "last_assistant_message": "Both done."}),
+        ),
         world.pids.get(1),
     ));
+    assert_eq!(
+        claude.status(&world.dir, &target, "e4").unwrap().status,
+        "settled"
+    );
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e4").unwrap(),
+        Answer::state("joined")
+    );
+    // A request handed over when the session ends started no turn; one whose record the hook let go was still taken.
+    let waiter = arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "p5"})),
+        world.pids.get(2),
+    )
+    .unwrap();
+    let served = serving(waiter);
+    let (message, prompt) = request(&world, "e6", "review");
+    claude
+        .send(&world.dir, &world.document, &target, &message, &prompt)
+        .unwrap();
+    served.join().unwrap().unwrap();
+    record(
+        &place,
+        &event("SessionEnd", "s-1", json!({"reason": "other"})),
+    );
+    assert_eq!(
+        claude.status(&world.dir, &target, "e6").unwrap_err(),
+        UNSTARTED
+    );
+    let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
+    let mut turns: Value =
+        serde_json::from_str(&std::fs::read_to_string(&turns_file).unwrap()).unwrap();
+    turns["requests"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|a| a["id"] != "e6");
+    std::fs::write(&turns_file, turns.to_string()).unwrap();
+    assert_eq!(
+        claude.status(&world.dir, &target, "e6").unwrap_err(),
+        NO_LONGER_KEPT
+    );
     // The session ends: what was open can no longer be followed once its Claude Code is gone.
     let target = start("e5", "p6", 5);
     world.pids.end(0);

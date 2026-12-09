@@ -252,7 +252,10 @@ pub struct Turn {
 /// A request a waiter took. `state`: `taken` (handed to Claude Code), `started` (a turn started with it), `joined`
 /// (Claude Code took it into a turn already running), `ended` (its turn ended; an Explain's or Review's answer is held
 /// by `holder`), `empty` (its turn ended with no words), `failed` (its turn ended on an error), `interrupted` (another
-/// turn started, or the session ended, before Claude Code said this one ended).
+/// turn started, or the session ended, before Claude Code said this one ended), `unstarted` (another turn started, or
+/// the session ended, before Claude Code started a turn with it: it was handed over, so it is never said not to have
+/// been), and `joinedEnded`, `joinedFailed`, `joinedInterrupted` (the turn it joined ended, failed, or was stopped;
+/// it has no answer of its own).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Asked {
@@ -473,9 +476,11 @@ pub fn record(place: &Place, input: &Input) {
                 if let Some(turn) = turns.turn.as_mut() {
                     turn.ended = true;
                 }
-                for asked in &mut turns.requests {
-                    if asked.state == "started" && asked.prompt_id == id {
-                        asked.state = "failed".into();
+                for asked in turns.requests.iter_mut().filter(|a| a.prompt_id == id) {
+                    match asked.state.as_str() {
+                        "started" => asked.state = "failed".into(),
+                        "joined" => asked.state = "joinedFailed".into(),
+                        _ => {}
                     }
                 }
             });
@@ -489,9 +494,7 @@ pub fn record(place: &Place, input: &Input) {
             change(dir, pid, |turns| {
                 turns.turn = None;
                 for asked in &mut turns.requests {
-                    if matches!(asked.state.as_str(), "taken" | "started") {
-                        asked.state = "interrupted".into();
-                    }
+                    settle_unfinished(asked);
                 }
             });
         }
@@ -511,8 +514,10 @@ fn open_turn(turns: &Turns) -> Option<String> {
 /// that took such a request into a turn already running, or any other.
 fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
     let running = open_turn(turns);
+    // A request said not to have started, because another turn began first, may still start after it.
     let ours = turns.requests.iter().position(|a| {
-        a.state == "taken" && prompt.contains(&format!(": Sidelit feedback [{}]\n", a.id))
+        matches!(a.state.as_str(), "taken" | "unstarted")
+            && prompt.contains(&format!(": Sidelit feedback [{}]\n", a.id))
     });
     match ours {
         Some(i) if running.as_deref() == Some(prompt_id) => {
@@ -543,13 +548,25 @@ fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
 }
 
 /// A new turn started, so any request whose turn never said it ended was stopped (as Esc stops one: Claude Code runs
-/// no hook for that).
+/// no hook for that), and one handed over that no turn started with did not start.
 fn interrupt_others(turns: &mut Turns, prompt_id: &str) {
     for asked in &mut turns.requests {
-        if asked.state == "started" && asked.prompt_id.as_deref() != Some(prompt_id) {
-            asked.state = "interrupted".into();
+        if asked.prompt_id.as_deref() != Some(prompt_id) {
+            settle_unfinished(asked);
         }
     }
+}
+
+/// What a request not yet settled becomes when its turn can no longer end as Claude Code says: another began, or the
+/// session ended.
+fn settle_unfinished(asked: &mut Asked) {
+    let settled = match asked.state.as_str() {
+        "taken" => "unstarted",
+        "started" => "interrupted",
+        "joined" => "joinedInterrupted",
+        _ => return,
+    };
+    asked.state = settled.into();
 }
 
 /// At most `MAX_ANSWER_TEXT` bytes, cut at a character boundary, and whether it was cut.
@@ -649,42 +666,48 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
     let folder = place.folder.as_ref()?;
     let source = input.source.as_deref().unwrap_or("");
     let session = input.session_id.clone();
-    let held = change(dir, pid, |turns| {
-        let new_session = turns.session_id.as_deref() != Some(session.as_str());
-        turns.session_id = Some(session.clone());
-        if input.hook_event_name == "SessionStart" {
-            // Compacting can happen in the middle of a turn; the others start the session idle.
-            if source != "compact" || new_session {
-                turns.turn = None;
+    let held =
+        change(dir, pid, |turns| {
+            let new_session = turns.session_id.as_deref() != Some(session.as_str());
+            turns.session_id = Some(session.clone());
+            if input.hook_event_name == "SessionStart" {
+                // Compacting can happen in the middle of a turn; the others start the session idle.
+                if source != "compact" || new_session {
+                    turns.turn = None;
+                }
+                return None;
             }
-            return None;
-        }
-        let prompt_id = input.prompt_id.clone()?;
-        if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
-            turn.ended = true;
-        }
-        let asked = turns
-            .requests
-            .iter_mut()
-            .find(|a| a.state == "started" && a.prompt_id.as_deref() == Some(prompt_id.as_str()))?;
-        let text = input.last_assistant_message.as_deref().unwrap_or("");
-        if !matches!(asked.intent.as_str(), "explain" | "review") {
+            let prompt_id = input.prompt_id.clone()?;
+            if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
+                turn.ended = true;
+            }
+            // A request taken into this turn while it ran ends with it, with no answer of its own.
+            for asked in turns.requests.iter_mut().filter(|a| {
+                a.state == "joined" && a.prompt_id.as_deref() == Some(prompt_id.as_str())
+            }) {
+                asked.state = "joinedEnded".into();
+            }
+            let asked = turns.requests.iter_mut().find(|a| {
+                a.state == "started" && a.prompt_id.as_deref() == Some(prompt_id.as_str())
+            })?;
+            let text = input.last_assistant_message.as_deref().unwrap_or("");
+            if !matches!(asked.intent.as_str(), "explain" | "review") {
+                asked.state = "ended".into();
+                return None;
+            }
+            if text.trim().is_empty() {
+                asked.state = "empty".into();
+                return None;
+            }
             asked.state = "ended".into();
-            return None;
-        }
-        if text.trim().is_empty() {
-            asked.state = "empty".into();
-            return None;
-        }
-        asked.state = "ended".into();
-        asked.holder = Some(me);
-        let (text, cut) = bounded(text);
-        Some(Held {
-            id: asked.id.clone(),
-            text,
-            cut,
-        })
-    })?;
+            asked.holder = Some(me);
+            let (text, cut) = bounded(text);
+            Some(Held {
+                id: asked.id.clone(),
+                text,
+                cut,
+            })
+        })?;
     // The older waiter's answers come over before it is retired; this turn's answer is the newest.
     let mut kept = taken_over(dir, pid, me);
     kept.extend(held);
@@ -1385,8 +1408,12 @@ mod tests {
         // A prompt that merely quotes a request's first line, without the hook's words, starts nothing of ours.
         take("e5", "explain");
         arm(&place, &event("Stop", json!({"prompt_id": "p5"})), 4).unwrap();
+        // The turn it joined ended, and so did it, with no answer of its own.
+        assert_eq!(asked(&turns(dir), "e4").state, "joinedEnded");
+        assert_eq!(asked(&turns(dir), "e4").holder, None);
         submit(prompt("e5"), "p6");
-        assert_eq!(asked(&turns(dir), "e5").state, "taken");
+        // That turn began before any with the request: it did not start, and may still.
+        assert_eq!(asked(&turns(dir), "e5").state, "unstarted");
         // The session ending ends what was open, and removes the entry only when it is that session's.
         submit(woken(&prompt("e5")), "p7");
         record(
