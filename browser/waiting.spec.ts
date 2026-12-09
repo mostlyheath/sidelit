@@ -152,6 +152,31 @@ test("Show takes focus once: a sidebar hidden and shown again leaves it where th
   await expect(editor(page)).toBeFocused();
 });
 
+test.describe("two machines, one chosen in the menu", () => {
+  const zaphod: MockWaiting = { id: "z1", path: "remote://zaphod/home/me/z.md", at: NOW, walk: false };
+  test.use({ config: { ...CONFIG, remote: { ...REMOTE, waiting: { arthur: WAITING, zaphod: [zaphod] } }, storage: { remoteMachines: JSON.stringify(["arthur", "zaphod"]) } } });
+  test("marks only that machine's documents seen", async ({ page }) => {
+    await expect(notice(page)).toHaveText(/4 documents from 2 machines are waiting\./);
+    await sidebar(page).locator(".machine-control").click();
+    await page.getByRole("dialog", { name: "Machines" }).getByRole("button", { name: /^arthur/ }).click();
+    await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(3);
+    // zaphod's is still news; arthur's is on screen.
+    await expect(notice(page)).toBeVisible();
+    await sidebar(page).locator(".machine-control").click();
+    await page.getByRole("dialog", { name: "Machines" }).getByRole("button", { name: /^zaphod/ }).click();
+    await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(1);
+    await expect(notice(page)).toHaveCount(0);
+  });
+});
+
+test("choosing the machine in the menu counts as seeing its list", async ({ page }) => {
+  await expect(notice(page)).toBeVisible();
+  await sidebar(page).locator(".machine-control").click();
+  await page.getByRole("dialog", { name: "Machines" }).getByRole("button", { name: /^arthur/ }).click();
+  await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(3);
+  await expect(notice(page)).toHaveCount(0);
+});
+
 test("closing the notice keeps it away until something new is handed over", async ({ page, mock }) => {
   await notice(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(notice(page)).toHaveCount(0);
@@ -179,11 +204,16 @@ test("a machine that goes away takes its list with it, and brings it back on ret
 test.describe("two machines", () => {
   const zaphod: MockWaiting = { id: "z1", path: "remote://zaphod/home/me/z.md", at: NOW, walk: false };
   test.use({ config: { ...CONFIG, remote: { ...REMOTE, waiting: { arthur: WAITING, zaphod: [zaphod] } }, storage: { remoteMachines: JSON.stringify(["arthur", "zaphod"]) } } });
-  test("are counted together; Show goes to the first, and the switcher counts each", async ({ page, mock }) => {
+  test("are counted together; Show lists what waits on both, and the switcher counts each", async ({ page, mock }) => {
     await expect(notice(page)).toHaveText(/4 documents from 2 machines are waiting\./);
     await notice(page).getByRole("button", { name: "Show" }).click();
-    await expect(sidebar(page).locator(".machine-control")).toContainText("arthur3 waiting");
-    await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(3);
+    await expect(sidebar(page).locator(".machine-control")).toContainText("All machines");
+    const everywhere = sidebar(page).getByRole("region", { name: "Waiting on every machine" }).getByRole("button");
+    await expect(everywhere).toHaveCount(4);
+    await expect(everywhere.nth(0)).toContainText("z.md");
+    await expect(everywhere.nth(0)).toBeFocused();
+    // Every list the notice counted is on screen, so it has said what it had to.
+    await expect(notice(page)).toHaveCount(0);
     await sidebar(page).locator(".machine-control").click();
     const menu = page.getByRole("dialog", { name: "Machines" });
     await expect(menu.getByRole("button", { name: /^arthur/ })).toContainText("3 waiting");
