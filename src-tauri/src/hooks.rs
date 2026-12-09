@@ -613,7 +613,7 @@ fn judge(value: &Value, command: &str) -> Found {
     if mine.is_empty() {
         return found("missing", None);
     }
-    // An entry that runs this program is on, whatever else the person set in it (a timeout,
+    // An entry that runs this program, by any path to it, is on, whatever else the person set in it (a timeout,
     // a status message); setup never rewrites it. One that runs another Sidelit that is there is that copy's, and
     // only the person's Turn On here takes it over. Only an entry whose program is gone is broken, for Update.
     let programs: Vec<PathBuf> = mine
@@ -633,9 +633,12 @@ fn judge(value: &Value, command: &str) -> Found {
     }
 }
 
-/// Whether two paths name one program.
+/// Whether two paths name one program: compared with every link resolved, or as written when either cannot be.
 fn same_program(a: &Path, b: &Path) -> bool {
-    a == b
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
 }
 
 /// The program an entry of setup's runs.
@@ -1868,6 +1871,25 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), hand);
         assert_eq!(remove(&file, false), Ok("removed"));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
+        // The same program by another path: a link to it, or the program a link names.
+        let link = dir.path().join("bin/sidelit");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&here, &link).unwrap();
+        let link_command = command_line(&link).unwrap();
+        for (written, running) in [
+            (&here_command, &link_command),
+            (&link_command, &here_command),
+        ] {
+            let text = json!({"hooks": {"PermissionRequest": [entry(written)]}}).to_string();
+            fs::write(&file, &text).unwrap();
+            assert_eq!(
+                state(&file, running).state,
+                "current",
+                "{written} for {running}"
+            );
+            assert_eq!(add(&file, running, false), Ok("current"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), text, "not rewritten");
+        }
         // Another Sidelit that is there is that copy's, named; setup by name here still takes it over.
         let other = dir.path().join("other/sidelit");
         fs::create_dir_all(other.parent().unwrap()).unwrap();
