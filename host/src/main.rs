@@ -18,6 +18,7 @@ mod pi;
 #[path = "../../src-tauri/src/pi_link.rs"]
 mod pi_link;
 mod protocol;
+mod reviews;
 mod setup;
 mod waiting;
 mod watch;
@@ -48,6 +49,7 @@ const COMMAND_HELP: &str =
     "Sidelit: opens a Markdown file on this machine in a connected Sidelit app, read only.
 
 Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
+       sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH
        sidelit --help
        sidelit --version
 
@@ -56,7 +58,14 @@ The command returns once the app has queued the request, not after anyone reads 
 With no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
 Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the app refused
-it, or no answer), 2 invalid request.";
+it, or no answer), 2 invalid request.
+
+review hands PATH to the connected app and waits until the person gives one verdict: exit 0 with
+the review on standard output (Markdown whose first line is # Review: approved or # Review:
+changes requested; one JSON line with --json), 1 with no verdict (dismissed, closed, timed out,
+no app connected, or an app or host too old), 2 for an invalid request. A review is never kept
+for later. --from names who waits (up to 40 characters); --timeout is 5 to 86400 seconds, 3600
+by default. Run it once and wait; no verdict is not approval.";
 
 const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only, and passes the
@@ -115,6 +124,7 @@ fn main() {
                 eprintln!("sidelit: {name} is not available on this machine; see sidelit-host --help. Use -- before a path named {name}.");
                 USAGE
             }
+            Some("review") => review(&args),
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
@@ -241,6 +251,107 @@ fn command(args: &[String]) -> i32 {
             NOT_OPENED
         }
     }
+}
+
+/// `sidelit review`: hands the document to the connected app through the host and waits for the one verdict.
+fn review(args: &[String]) -> i32 {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    let review = match cli::parse_review(&args[1..], &cwd) {
+        Ok(review) => review,
+        Err(error) => {
+            eprintln!("sidelit: {error}");
+            return USAGE;
+        }
+    };
+    if files::snapshot(&review.path).is_err() {
+        eprintln!("sidelit: the file is not UTF-8 text, or is too large to review");
+        return USAGE;
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(review.timeout);
+    let no_verdict = |why: &str| {
+        eprintln!("{}", cli::no_verdict(why));
+        NOT_OPENED
+    };
+    let message = json!({
+        "v": protocol::VERSION,
+        "op": "review",
+        "path": review.path.to_string_lossy(),
+        "from": review.from,
+        "timeout": review.timeout,
+    });
+    let stream = match local::connect(&message) {
+        Ok(stream) => stream,
+        Err(local::Outcome::NotPrivate) => {
+            eprintln!(
+                "sidelit: the Sidelit host's socket folder is not private to you; nothing was opened"
+            );
+            return NOT_OPENED;
+        }
+        Err(_) => return no_verdict("not_connected"),
+    };
+    let mut reader = io::BufReader::new(&stream);
+    let mut read = |wait: Duration| -> Result<Value, &'static str> {
+        if wait.is_zero() || stream.set_read_timeout(Some(wait)).is_err() {
+            return Err("timeout");
+        }
+        match protocol::read_line(&mut reader, cli::MAX_REVIEW_LINE) {
+            Ok(protocol::Line::Text(text)) => Ok(serde_json::from_slice(&text).unwrap_or_default()),
+            Ok(_) => Err("quit"),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Err("timeout")
+            }
+            Err(_) => Err("quit"),
+        }
+    };
+    // The host answers once the app has queued the review, or refused it, within its own wait.
+    let first = match read(local::COMMAND_WAIT + protocol::ACK_WAIT) {
+        Ok(first) => first,
+        Err("timeout") => return no_verdict("no_answer"),
+        Err(_) => return no_verdict("not_connected"),
+    };
+    if first.get("queued") != Some(&Value::Bool(true)) {
+        return match first["error"]["code"].as_str().unwrap_or("") {
+            // A host from before reviews refuses an op it does not know.
+            "bad_request" => no_verdict("host_too_old"),
+            "denied" => {
+                eprintln!(
+                    "sidelit: the file is outside the folder the Sidelit host serves; nothing was opened"
+                );
+                USAGE
+            }
+            "not_found" => {
+                eprintln!("sidelit: the file does not exist or cannot be read");
+                USAGE
+            }
+            "not_supported" | "invalid" => {
+                eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
+                USAGE
+            }
+            code @ ("not_connected" | "reviews_unsupported" | "too_many" | "no_answer") => {
+                no_verdict(code)
+            }
+            _ => no_verdict("refused"),
+        };
+    }
+    let message = match read(deadline.saturating_duration_since(std::time::Instant::now())) {
+        Ok(message) => message,
+        Err(why) => return no_verdict(why),
+    };
+    let verdict = message["verdict"].as_str().unwrap_or("");
+    let text = message["text"].as_str().unwrap_or("");
+    if cli::verdict_ok(verdict, text) {
+        let received = protocol::line(json!({"v": protocol::VERSION, "received": true}));
+        let _ = (&stream).write_all(received.as_bytes());
+        print!("{}", cli::verdict_output(verdict, text, review.json));
+        let _ = io::stdout().flush();
+        return 0;
+    }
+    no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
 
 enum Transport {

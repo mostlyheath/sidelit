@@ -2,6 +2,7 @@ use crate::{
     files::MAX_BYTES,
     paths::{Code, Root},
     pi,
+    reviews::{self, Answer, Event},
     waiting::{self, Store},
     watch::Watches,
 };
@@ -20,8 +21,11 @@ use std::{
 };
 
 pub const VERSION: u64 = 1;
-// Requests are short: a path and a few flags. Snapshots go only the other way.
-pub const MAX_LINE: usize = 64 * 1024;
+/// The capability a host lists, and an app lists in its own hello, for reviews.
+pub const REVIEWS: &str = "reviews";
+// Requests are short: a path and a few flags, or a review's verdict (64 KiB of text, escaped). Snapshots go only
+// the other way.
+pub const MAX_LINE: usize = 256 * 1024;
 // How long the host waits for the app to answer an openRequest. The command waits a little longer.
 pub const ACK_WAIT: Duration = Duration::from_secs(3);
 // Bytes of answers waiting for a slow reader before the next request waits too. One answer may
@@ -194,6 +198,15 @@ struct App {
     conn: u64,
     hello: u64,
     out: Outbox,
+    /// It said `reviews` in its hello: it takes `reviewRequest`.
+    reviews: bool,
+}
+
+/// A review waiting for its app's answer: the app's connection, and the thread that serves its command.
+struct Review {
+    conn: u64,
+    out: Outbox,
+    events: mpsc::Sender<Event>,
 }
 
 // openRequests that went unanswered, so a late `queued` can take the entry kept for one off the list.
@@ -215,6 +228,8 @@ pub struct Hub {
     /// Locked after `pending` when both are held, so an answer finds its request in one or the
     /// other, never in neither.
     late: Mutex<VecDeque<Late>>,
+    /// Reviews whose commands wait, by the host's id for each.
+    reviews: Mutex<HashMap<String, Review>>,
     sequence: AtomicU64,
 }
 
@@ -239,9 +254,14 @@ impl Hub {
         self.sequence.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    fn join(&self, conn: u64, out: Outbox) {
+    fn join(&self, conn: u64, out: Outbox, reviews: bool) {
         let hello = self.next();
-        self.apps.lock().unwrap().push(App { conn, hello, out });
+        self.apps.lock().unwrap().push(App {
+            conn,
+            hello,
+            out,
+            reviews,
+        });
     }
 
     /// How many apps have said hello and are still connected.
@@ -251,6 +271,13 @@ impl Hub {
 
     fn leave(&self, conn: u64) {
         self.apps.lock().unwrap().retain(|app| app.conn != conn);
+        // Each review the app had ends with no verdict; its command is told the connection was lost.
+        self.reviews.lock().unwrap().retain(|_, review| {
+            if review.conn == conn {
+                let _ = review.events.send(Event::AppGone);
+            }
+            review.conn != conn
+        });
         // Dropping the senders wakes any request waiting on this app.
         self.pending
             .lock()
@@ -320,6 +347,112 @@ impl Hub {
     pub fn broadcast(&self, text: &str) {
         for app in self.apps.lock().unwrap().iter() {
             app.out.notify(text.to_string());
+        }
+    }
+
+    /// Sends a reviewRequest to the app whose `hello` came last, when it takes reviews, and waits briefly for it to
+    /// queue it. Returns the host's id for the review, which then belongs to that app's connection; `events` hears
+    /// its answer. Nothing is kept anywhere else, and an app that does not take reviews is sent nothing.
+    pub fn review_request(
+        &self,
+        mut request: Value,
+        events: mpsc::Sender<Event>,
+    ) -> Result<String, &'static str> {
+        let (conn, out, takes) = self
+            .apps
+            .lock()
+            .unwrap()
+            .iter()
+            .max_by_key(|app| app.hello)
+            .map(|app| (app.conn, app.out.clone(), app.reviews))
+            .ok_or("not_connected")?;
+        if !takes {
+            return Err("reviews_unsupported");
+        }
+        let id = format!("h{}", self.next());
+        {
+            let mut reviews = self.reviews.lock().unwrap();
+            if reviews.len() >= reviews::MAX_REVIEWS {
+                return Err("too_many");
+            }
+            reviews.insert(
+                id.clone(),
+                Review {
+                    conn,
+                    out: out.clone(),
+                    events,
+                },
+            );
+        }
+        let (send, receive): (Sender<Value>, Receiver<Value>) = mpsc::channel();
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(id.clone(), (conn, send));
+        request["v"] = json!(VERSION);
+        request["id"] = json!(id);
+        request["op"] = json!("reviewRequest");
+        let answer = if out.notify(line(request)) {
+            receive.recv_timeout(ACK_WAIT)
+        } else {
+            Err(RecvTimeoutError::Disconnected)
+        };
+        self.pending.lock().unwrap().remove(&id);
+        let outcome = match answer {
+            Ok(answer) if answer.get("queued") == Some(&json!(true)) => Ok(id.clone()),
+            Ok(answer) => Err(match answer["error"]["code"].as_str() {
+                Some("too_many") => "too_many",
+                _ => "refused",
+            }),
+            Err(RecvTimeoutError::Timeout) => Err("no_answer"),
+            Err(RecvTimeoutError::Disconnected) => Err("not_connected"),
+        };
+        match outcome {
+            Ok(id) if self.reviews.lock().unwrap().contains_key(&id) => Ok(id),
+            // The app left as it answered.
+            Ok(_) => Err("not_connected"),
+            // An app that may queue it after the host stopped waiting is told it was withdrawn.
+            Err("no_answer") => {
+                self.withdraw_review(&id, "withdrawn");
+                Err("no_answer")
+            }
+            Err(code) => {
+                self.end_review(&id);
+                Err(code)
+            }
+        }
+    }
+
+    /// Passes the app's answer to the review its command waits for. False when the app has no such review.
+    fn review_event(&self, conn: u64, key: &str, event: Event) -> bool {
+        let reviews = self.reviews.lock().unwrap();
+        match reviews.get(key).filter(|review| review.conn == conn) {
+            Some(review) => match review.events.send(event) {
+                Ok(()) => true,
+                Err(mpsc::SendError(
+                    Event::Verdict { answer, .. } | Event::Done { answer, .. },
+                )) => {
+                    drop(reviews);
+                    answer.out.send(error(&answer.id, "no_review"));
+                    true
+                }
+                Err(_) => false,
+            },
+            None => false,
+        }
+    }
+
+    /// The review is over; nothing more is sent about it.
+    pub fn end_review(&self, key: &str) {
+        self.reviews.lock().unwrap().remove(key);
+    }
+
+    /// The command stopped waiting, or its time ran out: the app is told, and takes the review off its window.
+    pub fn withdraw_review(&self, key: &str, why: &str) {
+        if let Some(review) = self.reviews.lock().unwrap().remove(key) {
+            review.out.notify(line(
+                json!({"v": VERSION, "op": "reviewWithdrawn", "request": key, "why": why}),
+            ));
         }
     }
 
@@ -477,6 +610,11 @@ impl<F: FnOnce()> Session<'_, F> {
         if !self.greeted() {
             return op == Some("hello") && self.hello(&id, &message);
         }
+        // A review's answer is replied to once its command has it, from the thread that serves the command.
+        if matches!(op, Some("reviewVerdict" | "reviewDone")) && !id.is_null() {
+            self.review_answer(op == Some("reviewVerdict"), id, &message);
+            return true;
+        }
         let Some(op) = op else {
             // A message without `op` answers one of the host's own requests.
             if let Some(entry) = self.host.hub.answer(self.conn, &id, Value::Object(message)) {
@@ -551,7 +689,13 @@ impl<F: FnOnce()> Session<'_, F> {
         if let Some(authenticated) = self.authenticated.take() {
             authenticated();
         }
-        self.host.hub.join(self.conn, self.out.clone());
+        let takes_reviews = message
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().take(32).any(|c| c == "reviews"));
+        self.host
+            .hub
+            .join(self.conn, self.out.clone(), takes_reviews);
         self.send(reply(
             id,
             object(json!({
@@ -560,10 +704,49 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
-                "capabilities": [pi::CAPABILITY, pi::ANSWERS],
+                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS],
             })),
         ));
         true
+    }
+
+    fn review_answer(&self, verdict: bool, id: Value, message: &Map<String, Value>) {
+        let answer = Answer {
+            out: self.out.clone(),
+            id,
+        };
+        let key = message.get("request").and_then(Value::as_str).unwrap_or("");
+        let event = if verdict {
+            let kind = message.get("verdict").and_then(Value::as_str).unwrap_or("");
+            let text = message.get("text").and_then(Value::as_str).unwrap_or("");
+            // The same bound and first line as the command holds it to.
+            if !crate::cli::verdict_ok(kind, text) {
+                return answer.error("bad_request");
+            }
+            Event::Verdict {
+                verdict: kind.to_string(),
+                text: text.to_string(),
+                answer,
+            }
+        } else {
+            let Some(why) = message
+                .get("why")
+                .and_then(Value::as_str)
+                .and_then(reviews::why)
+            else {
+                return answer.error("bad_request");
+            };
+            Event::Done { why, answer }
+        };
+        let (out, id) = match &event {
+            Event::Verdict { answer, .. } | Event::Done { answer, .. } => {
+                (answer.out.clone(), answer.id.clone())
+            }
+            _ => unreachable!(),
+        };
+        if !self.host.hub.review_event(self.conn, key, event) {
+            out.send(error(&id, "no_review"));
+        }
     }
 
     fn open(&self, path: Option<PathBuf>) -> Result<Map<String, Value>, &'static str> {
@@ -766,8 +949,8 @@ mod tests {
         assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
         let first = Outbox::default();
         let second = Outbox::default();
-        hub.join(1, first.clone());
-        hub.join(2, second.clone());
+        hub.join(1, first.clone(), false);
+        hub.join(2, second.clone(), false);
         let next = |out: &Outbox| loop {
             if let Some(text) = out.0 .0.lock().unwrap().lines.pop_front() {
                 return text;
@@ -800,7 +983,7 @@ mod tests {
     fn a_late_queued_answer_is_never_lost_between_waiting_and_keeping() {
         let hub = Hub::default();
         let out = Outbox::default();
-        hub.join(1, out.clone());
+        hub.join(1, out.clone(), false);
         let unanswered = |hub: &Hub| {
             let Delivery::NoAnswer(sent) = hub.open_request(Map::new()) else {
                 panic!("expected no answer");

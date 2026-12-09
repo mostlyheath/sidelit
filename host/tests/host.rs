@@ -1861,3 +1861,226 @@ fn pi_answer_is_passed_on_whole_only_from_a_session_that_gives_one_and_kept_nowh
     }
     drop(away);
 }
+
+/// A stand-in app that takes reviews: it says so in its hello, as the app does.
+fn reviewer(host: &Running) -> Conn {
+    let mut conn = Conn::new(host);
+    let reply = conn.call(
+        json!({"op": "hello", "token": host.token, "client": "test", "capabilities": ["reviews"]}),
+    );
+    assert!(reply.get("error").is_none(), "{reply}");
+    assert!(reply["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("reviews")));
+    conn
+}
+
+fn review_request(app: &mut Conn) -> Value {
+    let request = app.event(Duration::from_secs(5)).expect("a reviewRequest");
+    assert_eq!(request["op"], "reviewRequest", "{request}");
+    app.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    request
+}
+
+fn output_of(child: Child) -> (Option<i32>, String, String) {
+    let done = child.wait_with_output().unwrap();
+    (
+        done.status.code(),
+        String::from_utf8(done.stdout).unwrap(),
+        String::from_utf8(done.stderr).unwrap(),
+    )
+}
+
+/// The review the app assembles from two notes, as `verdicts::assemble` writes it.
+const TWO_NOTES: &str = "# Review: changes requested\n\n## Note 1\n\n> Step 2 runs twice\n\nRun it once.\n\n## Note 2, on the whole document\n\nAdd a test for the empty case.\n\nEach quoted passage above is from the document you handed over for review; the words under it are the person's.\n";
+const APPROVED: &str = "# Review: approved\n\nNo notes.\n\nEach quoted passage above is from the document you handed over for review; the words under it are the person's.\n";
+
+/// The whole round: a verdict with two notes, approve, dismiss, a timeout, a killed command, a lost app, no app, an
+/// app that does not take reviews, and a host from before them. The real binary, real sockets, private folders.
+#[test]
+fn a_review_waits_for_one_verdict_and_returns_it_as_the_commands_output() {
+    let place = place();
+    let path = canonical(&place.root.join("a.md"));
+    let not_connected = "sidelit: no verdict: no Sidelit app is connected; nothing was opened\n";
+
+    // No host running, and then a host with no app: at once, exit 1, and nothing is kept for later.
+    let start = Instant::now();
+    let none = run(&place, &["review", "--", "a.md"]);
+    assert_eq!(
+        (none.status.code(), stderr(&none).as_str()),
+        (Some(1), not_connected)
+    );
+    let host = start_and(&place);
+    let unconnected = run(&place, &["review", "--from", "Codex", "--", "a.md"]);
+    assert_eq!(unconnected.status.code(), Some(1));
+    assert!(unconnected.stdout.is_empty());
+    assert_eq!(stderr(&unconnected), not_connected);
+    assert!(start.elapsed() < Duration::from_secs(3));
+
+    // An app that does not say it takes reviews is sent nothing, and the command ends at once.
+    let (mut old, _) = Conn::hello(&host);
+    let refused = run(&place, &["review", "--", "a.md"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(
+        stderr(&refused),
+        "sidelit: no verdict: the Sidelit app is too old for reviews; nothing was opened\n"
+    );
+    assert!(old.event(Duration::from_millis(300)).is_none());
+    assert!(
+        old.call(json!({"op": "waiting"}))["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "a review is never on the list of documents waiting"
+    );
+    drop(old);
+
+    // A verdict with two notes, as one JSON line.
+    let mut app = reviewer(&host);
+    let command = spawn(
+        &place,
+        &["review", "--from", "Claude Code", "--json", "--", "a.md"],
+    );
+    let request = review_request(&mut app);
+    assert_eq!(request["path"], json!(path));
+    assert_eq!(request["from"], "Claude Code");
+    assert_eq!(request["timeout"], 3600);
+    let sent = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "changes", "text": TWO_NOTES}));
+    assert_eq!(sent["delivered"], true, "{sent}");
+    let (code, out, err) = output_of(command);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.is_empty(), "{err}");
+    assert_eq!(out.lines().count(), 1);
+    let line: Value = serde_json::from_str(out.trim_end()).unwrap();
+    assert_eq!(
+        line,
+        json!({"schemaVersion": 1, "verdict": "changes", "text": TWO_NOTES})
+    );
+    // One verdict: a second finds no review.
+    let again = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
+    assert_eq!(again["error"]["code"], "no_review");
+
+    // Approve, as Markdown. A verdict whose first line does not match it never reaches the command.
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let request = review_request(&mut app);
+    assert_eq!(request["from"], Value::Null);
+    let wrong = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": TWO_NOTES}));
+    assert_eq!(wrong["error"]["code"], "bad_request");
+    let sent = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
+    assert_eq!(sent["delivered"], true);
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), APPROVED, ""));
+
+    // Dismiss: no verdict, nothing on standard output.
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let request = review_request(&mut app);
+    let done = app.call(json!({"op": "reviewDone", "request": request["id"], "why": "dismissed"}));
+    assert_eq!(done["done"], true);
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead\n"
+    );
+
+    // The wait times out: the command says so, and the app is told the review was withdrawn.
+    let start = Instant::now();
+    let command = spawn(&place, &["review", "--timeout", "5", "--", "a.md"]);
+    let request = review_request(&mut app);
+    let (code, out, err) = output_of(command);
+    let took = start.elapsed();
+    assert!(
+        took >= Duration::from_secs(5) && took < Duration::from_secs(9),
+        "{took:?}"
+    );
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the wait timed out, and the review was withdrawn\n"
+    );
+    let withdrawn = app.event(Duration::from_secs(3)).expect("reviewWithdrawn");
+    assert_eq!(withdrawn["op"], "reviewWithdrawn");
+    assert_eq!(withdrawn["request"], request["id"]);
+    let late = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
+    assert_eq!(late["error"]["code"], "no_review");
+
+    // The command is killed: the review is withdrawn.
+    let mut command = spawn(&place, &["review", "--", "a.md"]);
+    let request = review_request(&mut app);
+    command.kill().unwrap();
+    command.wait().unwrap();
+    let withdrawn = app.event(Duration::from_secs(3)).expect("reviewWithdrawn");
+    assert_eq!(withdrawn["op"], "reviewWithdrawn");
+    assert_eq!(withdrawn["request"], request["id"]);
+
+    // The app's connection is lost while the command waits.
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    review_request(&mut app);
+    // Once the host has its `queued`: an app that leaves as it answers has not taken it.
+    app.call(json!({"op": "ping"}));
+    std::thread::sleep(Duration::from_millis(200));
+    drop(app);
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the Sidelit app quit or the connection to it was lost\n"
+    );
+
+    // The app refuses one past its bound.
+    let mut app = reviewer(&host);
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let request = app.event(Duration::from_secs(5)).unwrap();
+    app.send(&json!({"v": 1, "id": request["id"], "error": {"code": "too_many"}}));
+    let (code, _, err) = output_of(command);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened\n"
+    );
+
+    // Invalid requests are refused before anything is sent, and the file is never named.
+    let secret = place.outside.join("secret.md");
+    for args in [
+        vec!["review", "--", "absent.md"],
+        vec!["review", "--timeout", "4", "--", "a.md"],
+        vec!["review", "--from", "", "--", "a.md"],
+        vec!["review"],
+        vec!["review", "--", secret.to_str().unwrap()],
+    ] {
+        let invalid = run(&place, &args);
+        assert_eq!(invalid.status.code(), Some(2), "{args:?}");
+        let said = stderr(&invalid);
+        assert!(
+            !said.contains("a.md") && !said.contains("absent") && !said.contains("secret"),
+            "{said}"
+        );
+    }
+    assert!(app.event(Duration::from_millis(300)).is_none());
+    drop(host);
+
+    // A host from before reviews answers an op it does not know with bad_request: too old, at once.
+    let socket_dir = place.runtime.join("sidelit");
+    let _ = fs::remove_dir_all(&socket_dir);
+    fs::create_dir(&socket_dir).unwrap();
+    fs::set_permissions(&socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(socket_dir.join("host.sock")).unwrap();
+    let older = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        (&stream)
+            .write_all(b"{\"v\":1,\"error\":{\"code\":\"bad_request\"}}\n")
+            .unwrap();
+        line
+    });
+    let too_old = run(&place, &["review", "--", "a.md"]);
+    assert_eq!(too_old.status.code(), Some(1));
+    assert_eq!(
+        stderr(&too_old),
+        "sidelit: no verdict: the Sidelit host on this machine is too old for reviews; nothing was opened\n"
+    );
+    let asked: Value = serde_json::from_str(&older.join().unwrap()).unwrap();
+    assert_eq!(asked["op"], "review");
+}
