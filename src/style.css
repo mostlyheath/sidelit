@@ -33,6 +33,14 @@
   --inline-code: var(--syntax-variable);
   --diff-inserted: #98c379;
   --diff-removed: #e06c75;
+  --tint-orange: #aa470e;
+  --tint-clay: #84513e;
+  --tint-olive: #6a671b;
+  --tint-lime: #44741b;
+  --tint-teal: #0c7a5e;
+  --tint-slate: #506a7c;
+  --tint-purple: #98389f;
+  --tint-stone: #70685c;
   --shadow-floating: 0 14px 36px -12px #242a3e38, 0 2px 6px #242a3e14;
   --space-1: 4px;
   --space-2: 8px;
@@ -90,6 +98,14 @@
   --syntax-function: #61afef;
   --syntax-variable: #f08c95;
   --syntax-type: #e5c07b;
+  --tint-orange: #ed905a;
+  --tint-clay: #c79e8f;
+  --tint-olive: #bab86d;
+  --tint-lime: #95ce64;
+  --tint-teal: #51b8aa;
+  --tint-slate: #95a3bb;
+  --tint-purple: #c594f0;
+  --tint-stone: #b1aaa0;
   --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
   color-scheme: dark;
   color: var(--text);
@@ -135,6 +151,14 @@
   --inline-code: #70d689;
   --diff-inserted: #70d689;
   --diff-removed: #ec7368;
+  --tint-orange: #ed905a;
+  --tint-clay: #bf8f7d;
+  --tint-olive: #bab86d;
+  --tint-lime: #95ce64;
+  --tint-teal: #51b8aa;
+  --tint-slate: #95a3bb;
+  --tint-purple: #c594f0;
+  --tint-stone: #b1aaa0;
   --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
   color-scheme: dark;
 }
@@ -170,6 +194,14 @@
   --inline-code: #70d689;
   --diff-inserted: #70d689;
   --diff-removed: #ec7368;
+  --tint-orange: #ed905a;
+  --tint-clay: #bf8f7d;
+  --tint-olive: #bab86d;
+  --tint-lime: #95ce64;
+  --tint-teal: #51b8aa;
+  --tint-slate: #95a3bb;
+  --tint-purple: #c594f0;
+  --tint-stone: #b1aaa0;
   --shadow-floating: 0 18px 44px -12px #000000b3, 0 2px 8px #00000066;
   color-scheme: dark;
 }
@@ -205,6 +237,14 @@
   --inline-code: #124428;
   --diff-inserted: #124428;
   --diff-removed: #a4392c;
+  --tint-orange: #aa470e;
+  --tint-clay: #84513e;
+  --tint-olive: #6a671b;
+  --tint-lime: #44741b;
+  --tint-teal: #0c7a5e;
+  --tint-slate: #506a7c;
+  --tint-purple: #98389f;
+  --tint-stone: #70685c;
   --shadow-floating: 0 14px 36px -12px #242a3e38, 0 2px 6px #242a3e14;
   color-scheme: light;
 }
@@ -2202,6 +2242,84 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   color: var(--muted);
 }
 .tab.active .tab-machine { color: var(--text); }
+.tab .tab-machine .machine-glyph { margin-right: var(--space-1); vertical-align: -2px; }
+/* The machine switcher (SID-102), Plait's control at the top of the sidebar: one row 30 high, the state mark, the
+   machine glyph, the name in emphasis text, a hint, and a chevron. Drawn only once another machine is in use. */
+.machine-switcher { padding: var(--space-1) var(--space-2); }
+.machine-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  font-size: var(--text-row);
+  text-align: left;
+}
+.machine-control[aria-expanded="true"] { background: var(--row-selected); }
+/* Hint text is too faint for the hover wash and the open fill. */
+.machine-control:hover .machine-hint { color: var(--muted); }
+.machine-control[aria-expanded="true"] .machine-hint { color: var(--text); }
+.machine-control .chevron { margin-left: auto; color: var(--hint); transform: rotate(90deg); }
+.machine-control .chevron.expanded { transform: rotate(-90deg); }
+.machine-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--strong); }
+.machine-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hint); font-size: var(--text-label); }
+.machine-glyph { display: inline-flex; flex: none; color: var(--hint); }
+.machine-glyph svg { width: 14px; height: 14px; }
+.machine-glyph[data-tint="orange"], .machine-swatch[data-tint="orange"] { --tint: var(--tint-orange); }
+.machine-glyph[data-tint="clay"], .machine-swatch[data-tint="clay"] { --tint: var(--tint-clay); }
+.machine-glyph[data-tint="olive"], .machine-swatch[data-tint="olive"] { --tint: var(--tint-olive); }
+.machine-glyph[data-tint="lime"], .machine-swatch[data-tint="lime"] { --tint: var(--tint-lime); }
+.machine-glyph[data-tint="teal"], .machine-swatch[data-tint="teal"] { --tint: var(--tint-teal); }
+.machine-glyph[data-tint="slate"], .machine-swatch[data-tint="slate"] { --tint: var(--tint-slate); }
+.machine-glyph[data-tint="purple"], .machine-swatch[data-tint="purple"] { --tint: var(--tint-purple); }
+.machine-glyph[data-tint="stone"], .machine-swatch[data-tint="stone"] { --tint: var(--tint-stone); }
+.machine-glyph[data-tint], .tab .machine-glyph[data-tint] svg, .tree-row .machine-glyph[data-tint] svg { color: var(--tint); }
+/* The menu opens under the control and is as wide as it, so a narrow sidebar never has a wider menu. */
+.menu-popup.machine-menu { min-width: 0; gap: var(--space-1); overflow: auto; }
+.machine-list { list-style: none; margin: 0; padding: 0; }
+.menu-popup .machine-row { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: var(--space-1) var(--space-2); white-space: normal; }
+.machine-row-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.machine-row-text .machine-name { font-size: var(--text-row); }
+.machine-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-small); }
+.machine-row[aria-current="true"] { background: var(--row-selected); }
+.machine-row[aria-current="true"] .machine-line { color: var(--text); }
+.machine-chosen { flex: none; color: var(--strong); }
+.machine-item.unreachable .machine-name { color: var(--muted); }
+.machine-failure { padding: 0 var(--space-2) var(--space-2) var(--space-6); color: var(--muted); font-size: var(--text-small); line-height: 1.45; overflow-wrap: anywhere; }
+.machine-failure p { margin: 0 0 var(--space-1); }
+.machine-failure code { display: block; margin-bottom: var(--space-1); padding: var(--space-1); background: var(--panel); border-radius: var(--radius-chip); font-size: var(--text-small); white-space: pre-wrap; overflow-wrap: anywhere; }
+.machine-failure-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.menu-popup .machine-failure-actions button { width: auto; min-height: var(--compact-height); padding: 0 var(--space-2); }
+.machine-choice { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); border-top: 1px solid var(--rule); }
+.machine-choice .field-label { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-segments { display: flex; padding: 2px; background: var(--panel); border-radius: var(--radius-control); }
+.menu-popup .machine-segments button { flex: 1 1 0; min-width: 0; width: auto; min-height: var(--compact-height); padding: 0 var(--space-1); justify-content: center; overflow: hidden; text-overflow: ellipsis; }
+.machine-segments [aria-checked="true"] { background: var(--row-selected); color: var(--strong); }
+.machine-tints { display: flex; flex-wrap: wrap; gap: 4px; }
+.menu-popup .machine-swatch { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 50%; background: var(--tint); border: 2px solid var(--raised); box-shadow: 0 0 0 1px var(--line); }
+.menu-popup .machine-swatch.none { background: none; box-shadow: 0 0 0 1px var(--outline); background-image: linear-gradient(135deg, transparent 45%, var(--hint) 45%, var(--hint) 55%, transparent 55%); }
+.menu-popup .machine-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--strong); }
+.machine-newer { margin: 0; padding: 0 var(--space-2); color: var(--muted); font-size: var(--text-small); line-height: 1.45; }
+.machine-none { padding: var(--space-2); color: var(--muted); }
+.menu-popup .machine-connect { border-top: 1px solid var(--rule); border-radius: 0 0 var(--radius-chip) var(--radius-chip); }
+.machine-search { margin: var(--space-1); width: auto; }
+/* The sidebar's lists for a machine: what waits there, what is open from it, and its folder, each under a label. */
+.machine-section { padding-bottom: var(--space-2); }
+.machine-section-label { display: flex; gap: var(--space-2); margin: var(--space-2) var(--space-4) 2px; color: var(--hint); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.machine-section-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.machine-section .tree-row { padding-left: 12px; }
+.tree-row.machine-two-row { height: auto; min-height: 40px; padding-top: 2px; padding-bottom: 2px; }
+.tree-two { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.tree-two > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-two .tree-detail { color: var(--hint); font-size: var(--text-small); }
+.tree-row.selected .tree-detail { color: var(--text); }
+.machine-section.unreachable .tree-row { color: var(--muted); }
+.remote-tree-row strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.remote-tree-row span { display: none; }
+.machine-state { padding-top: 0; }
 .statusbar .status-remote { color: var(--muted); }
 /* An image beside a remote document is not fetched from there; a quiet line holds its place. */
 .milkdown .ProseMirror .remote-image {

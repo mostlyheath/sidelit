@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { mdxStyle } from '../src/preview-html';
 import { DEFAULT_THEME, THEMES, THEME_NAMES, isLightTheme } from '../src/appearance';
 import { ownRoles, themeRoles } from '../src/themes';
+import { SWATCHES } from '../src/machine-list';
 // --hover is a translucent wash (#rrggbbaa), so it is measured laid over each ground (`over`).
 import { BANDS, contrast, over } from './contrast';
 
@@ -41,6 +42,16 @@ describe('theme contrast', () => {
       for (const foreground of ['accent', 'sand', 'mint', 'error']) {
         for (const background of ['paper', 'chrome', 'panel', 'raised', 'row-selected', ...GROUNDS.map(ground => `hover@${ground}`)]) {
           expect(contrast(colors[foreground], colors[background]), `${theme}: ${foreground} on ${background}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    });
+    // A machine's tint marks its glyph in the switcher, its menu (raised), the sidebar's rows, and a tab.
+    it(`keeps ${theme} machine tints at 3:1 on every ground a machine glyph sits on`, () => {
+      for (const swatch of SWATCHES) {
+        const tint = colors[`tint-${swatch}`];
+        expect(tint, `${theme}: tint-${swatch}`).toMatch(/^#[\da-f]{6}$/);
+        for (const ground of ['sidebar', 'chrome', 'paper', 'panel', 'raised', 'row-selected', ...GROUNDS.map(g => `hover@${g}`)]) {
+          expect(contrast(tint, colors[ground]), `${theme}: tint-${swatch} on ${ground}`).toBeGreaterThanOrEqual(3);
         }
       }
     });
