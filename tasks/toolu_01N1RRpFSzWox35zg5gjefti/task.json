@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01N1RRpFSzWox35zg5gjefti",
+  "agent_id": "aab69cdb709316f60",
+  "subagent_type": "general-purpose",
+  "task_description": "How leaf's plan review works",
+  "token_usage": {
+    "input_tokens": 32,
+    "cache_creation_tokens": 144145,
+    "cache_read_tokens": 1447834,
+    "output_tokens": 13918,
+    "api_call_count": 15
+  },
+  "started_at": "2026-12-09T14:41:39.835844242Z",
+  "completed_at": "2026-12-09T14:45:08.504740853Z"
+}
