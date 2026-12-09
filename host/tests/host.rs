@@ -1450,7 +1450,8 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
             .env("XDG_STATE_HOME", state_of(&place.runtime))
             .env("PATH", "/usr/bin:/bin")
             .env_remove("HOME")
-            .env_remove("PI_CODING_AGENT_DIR");
+            .env_remove("PI_CODING_AGENT_DIR")
+            .env_remove("CLAUDE_CONFIG_DIR");
         if let Some(home) = home {
             command.env("HOME", home);
         }
@@ -1487,6 +1488,21 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
     keep("setup", host_cmd(&["setup", "--json"], h), 1, true);
     keep("setup", host_cmd(&["setup", "--json"], None), 2, true);
     keep("setup", host_cmd(&["setup", "--bogus"], h), 2, false);
+    // Claude Code's plan hook: added, then a settings file it leaves alone.
+    keep(
+        "setup",
+        host_cmd(&["setup", "--claude-hook", "--json"], h),
+        0,
+        true,
+    );
+    fs::write(home.join(".claude/settings.json"), "{ // mine\n}").unwrap();
+    keep(
+        "setup",
+        host_cmd(&["setup", "--claude-hook", "--json"], h),
+        1,
+        true,
+    );
+    fs::write(home.join(".claude/settings.json"), "{}\n").unwrap();
     keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
     keep("doctor", host_cmd(&["doctor", "--json"], None), 2, true);
     keep("listening", host_cmd(&["listening"], h), 1, false);
