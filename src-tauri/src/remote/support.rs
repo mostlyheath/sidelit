@@ -305,7 +305,7 @@ case "$1 $2" in
   "hosts --json") reply hosts.json '{"hosts":[]}' ;;
   "whoami --json") if [ -n "$server" ]; then reply remote.json '{"instance_id":"there"}'; else echo '{"instance_id":"here"}'; fi ;;
   "ls --json") reply ls.json '{"sessions":[]}' ;;
-  "new Sidelit") echo '{"session_id":"session:made-1","initial_windows":[]}' ;;
+  "new sidelit-link") echo '{"session_id":"session:made-1","initial_windows":[]}' ;;
   "run -s")
     case "$*" in
       *"--label sidelit-host-query"*)
@@ -319,7 +319,7 @@ case "$1 $2" in
   "capture -s") reply capture.txt '' ;;
   "block close"|"forward close") ;;
   "block ls") reply blocks.json '{"blocks":[]}' ;;
-  "block call") echo '{"child":null}' ;;
+  "block call") reply "process.$6.json" '{"child":null}' ;;
   "forward ls") reply forwards.json '{"forwards":[]}' ;;
   "forward new")
     trap 'echo stopped >> "$dir/stopped"; exit 0' TERM

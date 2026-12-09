@@ -894,13 +894,17 @@ impl Reach for ThroughRex {
         let mut asked = rex.ask(machine, &session).map_err(retry)?;
         if asked == Asked::NotRunning {
             rex.tidy(machine, &session);
-            rex.start_host(machine, &session).map_err(retry)?;
+            let pane = rex.start_host(machine, &session).map_err(retry)?;
             for _ in 0..10 {
                 thread::sleep(Duration::from_millis(500));
                 asked = rex.ask(machine, &session).map_err(retry)?;
                 if asked != Asked::NotRunning {
                     break;
                 }
+            }
+            // A host in the background has left its pane by now; one from before `--detach` runs in it.
+            if let Some(pane) = pane {
+                rex.close_if_ended(machine, &session, &pane);
             }
         }
         let listening = match asked {
