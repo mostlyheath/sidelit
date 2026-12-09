@@ -1173,6 +1173,75 @@ mod tests {
         );
     }
 
+    /// Update mends requests only where they are this copy's or their program is gone: another copy that is there, under
+    /// one event or all, alone or with an event missing, or beside a third copy, is left byte for byte.
+    #[test]
+    fn install_never_takes_requests_over_from_another_copy_that_is_there() {
+        use crate::hooks::{Switch, REQUEST_EVENTS};
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        fs::create_dir(home.join(".claude")).unwrap();
+        let program = |name: &str| {
+            let path = home.join(name).join("sidelit");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            path
+        };
+        let exe = program("this");
+        let other = program("other");
+        let third = program("third");
+        let gone = home.join("gone/sidelit");
+        let file = home.join(".claude/settings.json");
+        let folder = shown(&home, &agent_folder(&home, None).path);
+        // Each event's entry runs the program given for it; None leaves the event out.
+        let with = |programs: [Option<&Path>; 5]| {
+            let mut hooks = serde_json::Map::new();
+            for (event, path) in REQUEST_EVENTS.iter().zip(programs) {
+                if let Some(path) = path {
+                    let command = crate::hooks::command_line(path).unwrap();
+                    hooks.insert(
+                        event.to_string(),
+                        json!([Switch::Requests.entry(event, &command)]),
+                    );
+                }
+            }
+            let text = json!({ "hooks": hooks }).to_string();
+            fs::write(&file, &text).unwrap();
+            text
+        };
+        let (o, t, x, g) = (
+            Some(other.as_path()),
+            Some(third.as_path()),
+            Some(exe.as_path()),
+            Some(gone.as_path()),
+        );
+        for (programs, said) in [
+            ([o, o, o, o, None], "one event missing"),
+            ([o, o, t, t, t], "two other copies"),
+            ([x, x, x, x, o], "this copy beside another"),
+            ([o, o, o, o, g], "another beside one that is gone"),
+        ] {
+            let theirs = with(programs);
+            let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+            assert_eq!(setup.requests.state, "another", "{said}");
+            assert_eq!(setup.requests.outcome, None, "{said}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), theirs, "{said}");
+        }
+        // Mended: this copy's with an event missing, or a program that is gone.
+        for programs in [[x, x, None, x, x], [g, g, g, g, g], [x, x, x, g, x]] {
+            with(programs);
+            let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+            assert_eq!(
+                (setup.requests.state, setup.requests.outcome),
+                ("current", Some("updated"))
+            );
+        }
+        // Only the person's Turn On here takes another copy's over.
+        with([o, o, o, o, None]);
+        let setup = set_switch_in(Switch::Requests, &home, &exe, true, None).unwrap();
+        assert_eq!(setup.requests.state, "current");
+    }
+
     fn setup(home: &Path, args: &[&str]) -> Result<(Value, i32)> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         run_in(&args, home, home)
