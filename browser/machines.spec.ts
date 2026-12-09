@@ -241,6 +241,21 @@ test("a machine that goes away says so and keeps its open documents listed", asy
   await expect(everywhere.filter({ hasText: "arthur" })).toBeEnabled();
 });
 
+test("the menu opens on the machine shown, so Return at once keeps it", async ({ page, mock }) => {
+  await handOver(page, mock);
+  await expect(control(page)).toContainText("arthur");
+  await page.keyboard.press("Control+m");
+  await expect(menu(page)).toBeVisible();
+  const row = menu(page).getByRole("button", { name: /^arthur/ });
+  await expect(row).toBeFocused();
+  await expect(row).toHaveAttribute("tabindex", "0");
+  await expect(menu(page).locator('.machine-row[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(control(page)).toContainText("arthur");
+  await expect(section(page, "Open")).toContainText("findings.md");
+});
+
 test("a machine forgotten under All machines leaves nothing of its list behind", async ({ page, mock }) => {
   await control(page).click();
   await menu(page).getByRole("radio", { name: "All machines" }).click();
