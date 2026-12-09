@@ -58,6 +58,9 @@ struct Sent {
     id: String,
     pid: u32,
     intent: String,
+    /// The answer, once taken from the waiter that held it: a waiter holds it only until the session takes its next
+    /// request, so it is taken before that one is sent. Memory only.
+    answer: Option<Answer>,
 }
 
 #[derive(Default)]
@@ -226,6 +229,8 @@ impl Claude {
             return Err(NOT_HELD.into());
         }
         why(dir, &entry)?;
+        // The waiter that takes this request goes with it, and with any answer it holds: take that first.
+        self.keep_held(dir, &entry);
         let text = link::clean(prompt);
         if text.len() > link::MAX_PROMPT || text.trim().is_empty() {
             return Err(TOO_LONG.into());
@@ -238,6 +243,7 @@ impl Claude {
                 id: id.to_string(),
                 pid: listed.pid,
                 intent: intent.clone(),
+                answer: None,
             });
             while state.sent.len() > MAX_SENT {
                 state.sent.pop_front();
@@ -278,6 +284,45 @@ impl Claude {
             self.forget(id);
         }
         Err(refused.into())
+    }
+
+    /// Takes from the session's waiter the answer it holds to an Explain or Review sent from here, if any, and keeps it.
+    fn keep_held(&self, dir: &Path, entry: &Entry) {
+        let Ok(Some(turns)) = link::read_turns(dir, entry.pid) else {
+            return;
+        };
+        let held: Vec<String> = turns
+            .requests
+            .iter()
+            .filter(|a| a.state == "ended" && a.holder == Some(entry.waiter))
+            .map(|a| a.id.clone())
+            .collect();
+        for id in held {
+            let wanted = {
+                let state = self.0.lock().unwrap();
+                state.sent.iter().any(|s| {
+                    s.id == id
+                        && s.pid == entry.pid
+                        && s.answer.is_none()
+                        && matches!(s.intent.as_str(), "explain" | "review")
+                })
+            };
+            if !wanted {
+                continue;
+            }
+            if let Ok(answer) = Self::ask_waiter(dir, entry, &id) {
+                if answer.state == "answered" {
+                    self.keep(&id, entry.pid, answer);
+                }
+            }
+        }
+    }
+
+    fn keep(&self, id: &str, pid: u32, answer: Answer) {
+        let mut state = self.0.lock().unwrap();
+        if let Some(sent) = state.sent.iter_mut().find(|s| s.id == id && s.pid == pid) {
+            sent.answer = Some(answer);
+        }
     }
 
     fn sent(&self, target: &str, id: &str) -> Option<Sent> {
@@ -332,6 +377,9 @@ impl Claude {
             .ok_or(
                 "No Explain or Review with that ID went to that Claude Code session from here.",
             )?;
+        if let Some(answer) = sent.answer.clone() {
+            return Ok(answer);
+        }
         let asked = Self::asked(dir, &sent)?;
         let holder = match asked.state.as_str() {
             "taken" | "started" => return Ok(Answer::state("waiting")),
@@ -348,8 +396,17 @@ impl Claude {
         else {
             return Ok(Answer::state("gone"));
         };
+        let answer = Self::ask_waiter(dir, &entry, id)?;
+        if answer.state == "answered" {
+            self.keep(id, sent.pid, answer.clone());
+        }
+        Ok(answer)
+    }
+
+    /// Asks the waiter for the answer it holds to `id`.
+    fn ask_waiter(dir: &Path, entry: &Entry, id: &str) -> Result<Answer, String> {
         let message = json!({"v": link::FORMAT, "op": "answer", "id": id});
-        let reply = match link::exchange(dir, &entry, &message, link::MAX_ANSWER_LINE) {
+        let reply = match link::exchange(dir, entry, &message, link::MAX_ANSWER_LINE) {
             Ok(reply) => reply,
             Err(link::Failed::Unreachable) => return Ok(Answer::state("gone")),
             Err(_) => return Err("Could not get Claude Code's answer from its hook".into()),
