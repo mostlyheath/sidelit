@@ -50,10 +50,13 @@ export class Machines {
     for (const key of this.announced) if (!present.has(key)) this.announced.delete(key);
     this.set({ waiting });
   }
-  /** The person saw the notice or the list: it comes back only for entries that arrive after this. */
-  announce() {
+  /** The person saw the notice or a machine's list: it comes back only for entries that arrive after this. Only the
+   *  machine named, when one is: what waits on another is still news. */
+  announce(only?: string) {
     const before = this.announced.size;
-    for (const [machine, list] of Object.entries(this.view.waiting)) for (const e of list) this.announced.add(waitingKey(machine, e.id));
+    for (const [machine, list] of Object.entries(this.view.waiting)) {
+      if (only === undefined || machine === only) for (const e of list) this.announced.add(waitingKey(machine, e.id));
+    }
     if (this.announced.size !== before) this.set({});
   }
   /** Returns the state the machine was in before. */

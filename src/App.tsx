@@ -1466,9 +1466,13 @@ export default function App() {
   const waitingNotice = remote.notice;
   const waitingFooter: WaitingFooter | undefined = waitingNotice ? {
     words: waitingWords(waitingNotice),
-    // Show switches the sidebar to the first machine with documents waiting, whose list it then lists first; the
-    // switcher's menu has the others' counts.
-    onShow: () => { machines.announce(); showMachine(waitingNotice.machines[0], true); },
+    // Show switches the sidebar to the machine with documents waiting, or, when several have some, to All machines,
+    // which lists what waits on each first. Either way every list the notice counted is then on screen.
+    onShow: () => {
+      machines.announce();
+      if (waitingNotice.machines.length > 1) { machines.setShows("all"); showMachine(shownMachine, true); }
+      else showMachine(waitingNotice.machines[0], true);
+    },
     onDismiss: () => machines.announce(),
   } : undefined;
   const remoteFooter: RemoteFooter | undefined = doc && docMachine ? {
@@ -1570,7 +1574,7 @@ export default function App() {
             gitMarks={gitMarks}
             documentMarks={documentMarks}
             switcher={switcher ? <MachineSwitcher rows={machineList} chosen={shownMachine} shows={remote.looks.shows} newer={!!remote.looks.newer}
-              open={machineMenu} setOpen={setMachineMenu} onChoose={(machine) => showMachine(machine)} onShows={(shows) => machines.setShows(shows)}
+              open={machineMenu} setOpen={setMachineMenu} onChoose={(machine) => { if (machine) machines.announce(machine); showMachine(machine); }} onShows={(shows) => machines.setShows(shows)}
               onTint={(machine, tint) => machines.setTint(machine, tint)} onRetry={reconnect} onConnect={() => setRemoteDialog({})} /> : undefined}
             files={machineFilesShown ? (local) => <MachineFiles machine={shownMachine} shows={remote.looks.shows} remote={remote} reviews={waitingReviews}
               docs={docs} active={active} tints={remote.looks.tints} report={report} local={local} folderName={workspace ? name(workspace) : "No folder open"}
