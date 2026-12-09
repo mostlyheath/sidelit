@@ -1,5 +1,16 @@
 # Verification
 
+## Requests typed into Claude Code or Codex in a Rex pane (after 0.12.8)
+
+Built on 2026-12-09 on arthur, headless Linux (SID-41). None of it has run on a Mac or in WKWebView; the window was checked in headless Chromium against the mocked backend only.
+
+Changed: Explain, Review, Change, and a general request can go to Claude Code or Codex in a Rex pane whose folder holds the document, on this Mac or, through `rex --server`, on a remote document's machine (`panes.rs`; commands `pane_targets`, `pane_send`, `pane_status`, `pane_focus`). Rust checks the pane again just before typing (same program and folder, its own program status idle or done with nothing blocked, bracketed paste on, an empty input box read from the screen), pastes the cleaned prompt as one Rex paste event, reads the pane again, and only then writes Enter. The window says Typed into the pane, A turn started in the pane, The pane is asking you something, or Turn ended, not checked. The no-edit words of Explain and Review no longer name Pi. The user guide's "Sidelit never writes into an active terminal as a delivery mechanism" is rewritten (see `docs/requests.md`, "The Rex pane route"), and invariant 20 is new.
+
+What Rex does was tried first, in a scratch session of panes made for it, with a stand-in agent, one real Claude Code 2.1.340 (two prompts), and one real Codex 0.171.0 (one prompt); see `ROADMAP.md`, "What Rex really does". End to end: `panes::tests::end_to_end_through_real_rex_into_a_stand_in` (ignored by default) ran twice through the real `rex` into a scratch pane running `scripts/pane-standin.py`, which reports itself as Claude Code: the listing found the pane, one paste of the cleaned hostile text (ESC, CR, ETX, DEL, and CSI removed) and one separate Enter reached it, a second send without the person's word was refused, and the status went typed, started, settled. Not tried: the Sidelit route into a real Claude Code or Codex, `rex --server` to another machine, and anything on a Mac.
+
+Checked on arthur, with Rex's environment removed: `pnpm check`; `pnpm test` with Node's web storage off (994, 80 files; `tests/tab-strip.test.tsx`'s observer test timed out in two of four full runs under load and passed alone and in the other two); `pnpm test:browser` (273: 272, and the one that failed, an export test that counted `pane_targets` as a local command with a remote path, passed after it was taught otherwise); `pnpm test:views` (130); `src-tauri` fmt, clippy `-D warnings`, `cargo test` (197 and 4, 3 ignored); the host's `cargo test` (48 and 29), since the skill it embeds changed.
+
+Not checked: on a Mac with a release build, into Claude Code and Codex in Rex panes on the Mac and on another machine.
 ## The reading page, looked at in WebKit (0.12.10)
 
 Built on 2026-12-09 on arthur, headless Linux. After 0.12.9, `scripts/webkit-shot.py` was used to look at the window in WebKitGTK 2.52 for the first time: a document holding every kind of block Read draws, in both Stillwater themes, at 752, 1003, 1504, and 3008 wide; Source; the request composer; the command palette; Find; the welcome page; the waiting-documents dialog; and a document of wide tables, long code lines, and blocks inside list items.

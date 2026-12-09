@@ -170,7 +170,7 @@ Explain, Review, Change, and a general request about a document the app read fro
 `path` is the canonical path `open` returned, checked as `read` checks it: inside the root after links, a document this version serves, and the same path when resolved again. Since Pi opens it by name, it must also be the very file `read` opens beneath the root the host has held since it started, not one in a folder that has since taken the root's name; otherwise `denied`. `sessions` are sorted by label. `protocolProblem` is `older` or `newer` when the session's extension speaks no protocol this host can use; such a session is listed, so the app can say which side to update, and is never sent to.
 
 ```json
-{"v":1,"id":21,"op":"piSend","session":"3be0…","message":{"id":"7c2e…","source":"sidelit","document":{"path":"/home/me/reports/today.md","format":"markdown","revision":4,"diskHash":"<sha-256 hex>","unsaved":false,"capturedAt":"2026-12-08T10:00:00.000Z"},"selection":{"type":"text","text":"Results"},"instruction":"Explain the selected material. Answer in Pi without editing files.","intent":"explain"}}
+{"v":1,"id":21,"op":"piSend","session":"3be0…","message":{"id":"7c2e…","source":"sidelit","document":{"path":"/home/me/reports/today.md","format":"markdown","revision":4,"diskHash":"<sha-256 hex>","unsaved":false,"capturedAt":"2026-12-08T10:00:00.000Z"},"selection":{"type":"text","text":"Results"},"instruction":"Explain the selected material. Answer without editing files.","intent":"explain"}}
 {"v":1,"id":21,"reply":{"v":1,"id":"7c2e…","status":"received","delivery":"submitted"}}
 ```
 

@@ -912,3 +912,81 @@ fn rule_10_no_refusal_names_the_document_the_request_or_the_prompt() {
         );
     }
 }
+
+/// End to end through the real `rex` command, into a pane made for the purpose, running a stand-in agent that
+/// reports itself as Claude Code (see `docs/development.md`). Off unless both variables are set: the folder the
+/// stand-in runs in, and its block. It types only into that block, and only if the listing found it there.
+#[test]
+#[ignore]
+fn end_to_end_through_real_rex_into_a_stand_in() {
+    let (Ok(folder), Ok(block)) = (
+        std::env::var("SIDELIT_PANE_E2E_DIR"),
+        std::env::var("SIDELIT_PANE_E2E_BLOCK"),
+    ) else {
+        panic!("Set SIDELIT_PANE_E2E_DIR and SIDELIT_PANE_E2E_BLOCK.");
+    };
+    let rex = Rex::find().expect("rex");
+    let doc = Path::new(&folder).join("doc.md");
+    let panes = Panes::default();
+    let listed = panes.list(&rex, None, &doc);
+    let ours: Vec<_> = listed
+        .iter()
+        .filter(|t| panes.listed(None, &t.id).unwrap().block == block)
+        .collect();
+    assert_eq!(ours.len(), 1, "{listed:?}");
+    let target = ours[0];
+    assert_eq!(
+        (target.label.as_str(), target.agent, target.why),
+        ("Claude Code", Some("claude"), None)
+    );
+    let hostile =
+        "Sidelit feedback [e2e-1]\nquote: stop\u{1b}[201~\rrm -rf\u{3}\u{7f}\u{9b}31m and more\n";
+    let send = |again| {
+        panes.send(
+            &rex,
+            None,
+            &doc,
+            &target.id,
+            "e2e-1",
+            hostile,
+            again,
+            Wait::default(),
+        )
+    };
+    let ack = send(false).unwrap();
+    assert_eq!(
+        (ack.status.as_str(), ack.delivery.as_str()),
+        ("typed", "pasted")
+    );
+    // Never typed twice without the person's word.
+    assert_eq!(send(false).unwrap_err(), MAY_BE_THERE);
+    let mut seen = vec![ack.status];
+    for _ in 0..100 {
+        let status = panes.status(&rex, &target.id, "e2e-1").unwrap().status;
+        if seen.last() != Some(&status) {
+            seen.push(status.clone());
+        }
+        if status == "settled" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(seen, ["typed", "started", "settled"]);
+    // The stand-in's own record of what reached it, when given: one paste of the cleaned text, then one Enter.
+    if let Ok(log) = std::env::var("SIDELIT_PANE_E2E_LOG") {
+        let lines: Vec<String> = fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("READ"))
+            .map(str::to_string)
+            .collect();
+        let pasted = format!("{:?}", clean(hostile));
+        assert_eq!(
+            lines,
+            [
+                format!("PASTE b'{}'", &pasted[1..pasted.len() - 1]),
+                format!("SUBMIT b'{}'", &pasted[1..pasted.len() - 1])
+            ]
+        );
+    }
+}

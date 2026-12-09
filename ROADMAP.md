@@ -37,7 +37,7 @@ Each is rewritten in `AGENTS.md` by the step that changes it, with tests, and no
 
 - Invariant 6 named Pele and KaTeX as the only renderers of document content in the privileged webview. Drawing a safe part of raw HTML added a third; rewritten by SID-47.
 - Invariant 12 said recovery is opt-in. Recovery on by default, with the unsent request in the checkpoint; rewritten by SID-30.
-- "Sidelit never writes into an active terminal as a delivery mechanism" (user guide).
+- "Sidelit never writes into an active terminal as a delivery mechanism" (user guide). Typing a request into Claude Code or Codex in a Rex pane, only while it is idle with nothing typed; rewritten by SID-41: "Sidelit types into a terminal only to send a request you chose to Claude Code or Codex in a Rex pane, and only while that agent is idle with nothing typed; it never types into Pi, and setup never types into a terminal."
 - "Answers stay in Pi" (README, user guide, and the split with Plait). Showing an answer beside its passage must not become a conversation: one reply to one request, read-only, with no way to answer back from Sidelit.
 
 ### 0.10.x: quieter, then seen
