@@ -26,6 +26,7 @@ mod svg;
 #[cfg(feature = "desktop-test")]
 mod test_window;
 mod updates;
+mod verdicts;
 
 use std::{
     env, fs,
@@ -37,15 +38,175 @@ use std::{
 use tauri::{Emitter, Manager};
 
 const ACK_FLAG: &str = "--sidelit-handoff";
-fn split_ack(mut args: Vec<String>) -> (Vec<String>, Option<PathBuf>) {
-    let ack = if args.len() >= 2 && args[args.len() - 2] == ACK_FLAG {
+/// The socket a waiting `sidelit review` listens on, passed to the app beside the handoff receipt.
+const REVIEW_FLAG: &str = "--sidelit-review";
+fn split_flag(mut args: Vec<String>, flag: &str) -> (Vec<String>, Option<PathBuf>) {
+    let value = if args.len() >= 2 && args[args.len() - 2] == flag {
         let path = PathBuf::from(args.pop().unwrap());
         args.pop();
         Some(path)
     } else {
         None
     };
-    (args, ack)
+    (args, value)
+}
+fn split_ack(args: Vec<String>) -> (Vec<String>, Option<PathBuf>) {
+    split_flag(args, ACK_FLAG)
+}
+
+/// What a run of the command asks the app for.
+enum Asked {
+    Open(Option<cli::Request>),
+    /// A review, and the socket its command waits on.
+    Review(cli::Review, PathBuf),
+}
+
+fn asked(args: Vec<String>, cwd: &Path) -> Result<Asked, String> {
+    let (args, socket) = split_flag(args, REVIEW_FLAG);
+    match socket {
+        Some(socket) if cli::is_review(&args) => {
+            Ok(Asked::Review(cli::parse_review(&args[1..], cwd)?, socket))
+        }
+        Some(_) => Err(verdicts::NOT_TAKEN.into()),
+        None => Ok(Asked::Open(cli::parse(&args, cwd)?)),
+    }
+}
+
+/// Takes a review in the running app as a document arrives: no focus taken while a notification can say so.
+fn take_review(app: &tauri::AppHandle, review: cli::Review, socket: &Path) -> Result<(), String> {
+    let was_focused = arrivals::focused(app);
+    let held = arrivals::holds(app, was_focused);
+    verdicts::arrive_local(app, review, socket, !held)?;
+    arrivals::arrived(app, arrivals::Arrival::Review(None), was_focused, held);
+    Ok(())
+}
+
+/// `sidelit review`: hands the document to the app and waits, on a private socket of its own, for the one verdict.
+/// Exit 0 with the review on standard output, 1 with no verdict, 2 for an invalid request.
+fn review_command(args: &[String], cwd: &Path) -> i32 {
+    use std::io::BufRead;
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+    let review = match cli::parse_review(&args[1..], cwd) {
+        Ok(review) => review,
+        Err(error) => {
+            eprintln!("sidelit: {error}");
+            return 2;
+        }
+    };
+    if files::snapshot(&review.path).is_err() {
+        eprintln!("sidelit: the file is not UTF-8 text, or is too large to review");
+        return 2;
+    }
+    let deadline = Instant::now() + Duration::from_secs(review.timeout);
+    let no_verdict = |why: &str| {
+        eprintln!("{}", cli::no_verdict(why));
+        1
+    };
+    // A folder only this user can open, made 0700 from the start, holding a socket made 0600.
+    let Ok(folder) = tempfile::Builder::new()
+        .prefix(verdicts::FOLDER_PREFIX)
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+    else {
+        return no_verdict("refused");
+    };
+    let socket = folder.path().join(verdicts::SOCKET_NAME);
+    let Ok(listener) = UnixListener::bind(&socket) else {
+        return no_verdict("refused");
+    };
+    if fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).is_err() {
+        return no_verdict("refused");
+    }
+    let Ok(mut ack) = tempfile::Builder::new()
+        .prefix("sidelit-handoff-")
+        .tempfile()
+    else {
+        return no_verdict("refused");
+    };
+    let child = env::current_exe()
+        .and_then(fs::canonicalize)
+        .and_then(|executable| {
+            Command::new(executable)
+                .args(args)
+                .arg(REVIEW_FLAG)
+                .arg(&socket)
+                .arg(ACK_FLAG)
+                .arg(ack.path())
+                .env("SIDELIT_GUI", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+        });
+    if child.is_err() {
+        return no_verdict("not_connected");
+    }
+    let start = Instant::now();
+    loop {
+        let mut receipt = String::new();
+        let _ = ack.read_to_string(&mut receipt);
+        if receipt == "OK" {
+            break;
+        }
+        if !receipt.is_empty() {
+            // The app's own refusals are fixed words; anything else is an app that does not know reviews.
+            return no_verdict(match receipt.as_str() {
+                "too_many" => "too_many",
+                verdicts::NOT_TAKEN => "refused",
+                _ => "reviews_unsupported",
+            });
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            return no_verdict("no_answer");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The app connects before it acknowledges, so the connection is already waiting.
+    let _ = listener.set_nonblocking(true);
+    let accepting = Instant::now();
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(_) if accepting.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(_) => return no_verdict("reviews_unsupported"),
+        }
+    };
+    let ours = pi_link::peer_uid(&stream).is_ok_and(|uid| uid == unsafe { libc::geteuid() });
+    if !ours || stream.set_nonblocking(false).is_err() {
+        return no_verdict("refused");
+    }
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+        return no_verdict("timeout");
+    }
+    let mut line = Vec::new();
+    let read = std::io::BufReader::new(&stream)
+        .take(cli::MAX_REVIEW_LINE as u64)
+        .read_until(b'\n', &mut line);
+    match read {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) =>
+        {
+            return no_verdict("timeout")
+        }
+        Err(_) | Ok(0) => return no_verdict("quit"),
+        Ok(_) => {}
+    }
+    let message: serde_json::Value = serde_json::from_slice(&line).unwrap_or_default();
+    let verdict = message["verdict"].as_str().unwrap_or("");
+    let text = message["text"].as_str().unwrap_or("");
+    if cli::verdict_ok(verdict, text) {
+        let _ = (&stream).write_all(b"{\"v\":1,\"received\":true}\n");
+        print!("{}", cli::verdict_output(verdict, text, review.json));
+        let _ = std::io::stdout().flush();
+        return 0;
+    }
+    no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
 fn acknowledge(path: Option<&Path>, result: Result<(), String>) {
     if let Some(path) = path {
@@ -88,6 +249,9 @@ fn main() {
     // Rex names its command's folder only in its own terminals, so a run there notes it for an
     // app started from Finder. Not before `dispatch`: doctor, sessions, and a dry run write nothing.
     remote::rex::remember_folder();
+    if env::var_os("SIDELIT_GUI").is_none() && cli::is_review(&args) {
+        std::process::exit(review_command(&args, &cwd));
+    }
     // Launch Services sends file-open events to its child, so only detach terminal launches.
     #[cfg(target_os = "macos")]
     let native_launch = unsafe { libc::getppid() == 1 };
@@ -149,7 +313,7 @@ fn main() {
         }
     }
     let (args, ack) = split_ack(args);
-    let request = match cli::parse(&args, &cwd) {
+    let request = match asked(args, &cwd) {
         Ok(r) => r,
         Err(e) => {
             acknowledge(ack.as_deref(), Err(e));
@@ -172,9 +336,18 @@ fn main() {
         .manage(log::Log::default())
         .manage(remote::Remote::default())
         .manage(arrivals::Arrivals::default())
+        .manage(verdicts::Verdicts::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let (args, ack) = split_ack(args.into_iter().skip(1).collect());
-            let result = cli::parse(&args, Path::new(&cwd)).map(|r| {
+            let parsed = match asked(args, Path::new(&cwd)) {
+                Ok(Asked::Review(review, socket)) => {
+                    acknowledge(ack.as_deref(), take_review(app, review, &socket));
+                    return;
+                }
+                Ok(Asked::Open(request)) => Ok(request),
+                Err(error) => Err(error),
+            };
+            let result = parsed.map(|r| {
                 let mut forward = true;
                 if let Some(r) = r {
                     // Whether the window was focused when the request came. A document that arrives while it
@@ -231,6 +404,8 @@ fn main() {
             service::link_targets,
             agents::agent_targets,
             arrivals::set_notify,
+            verdicts::verdict_send,
+            verdicts::verdict_dismiss,
             agents::send_feedback,
             agents::send_review,
             review::load_review,
@@ -329,15 +504,27 @@ fn main() {
             let _ = window;
             remote::attach(app.handle(), &app.state::<remote::Remote>());
             menu::install(app.handle())?;
-            if let Some(request) = request {
-                let was_focused = arrivals::focused(app.handle());
-                let document = !request.directory;
-                service::enqueue(app.handle(), request);
-                if document {
-                    arrivals::arrived(app.handle(), arrivals::Arrival::Local, was_focused, false);
+            let mut taken = Ok(());
+            match request {
+                Asked::Open(Some(request)) => {
+                    let was_focused = arrivals::focused(app.handle());
+                    let document = !request.directory;
+                    service::enqueue(app.handle(), request);
+                    if document {
+                        arrivals::arrived(
+                            app.handle(),
+                            arrivals::Arrival::Local,
+                            was_focused,
+                            false,
+                        );
+                    }
+                }
+                Asked::Open(None) => {}
+                Asked::Review(review, socket) => {
+                    taken = verdicts::arrive_local(app.handle(), review, &socket, true);
                 }
             }
-            acknowledge(ack.as_deref(), Ok(()));
+            acknowledge(ack.as_deref(), taken);
             Ok(())
         });
     #[cfg(feature = "desktop-test")]

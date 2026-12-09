@@ -36,6 +36,8 @@ pub enum Arrival {
     Local,
     /// An `openRequest` from the Sidelit host on this machine.
     Remote(String),
+    /// A review an agent waits for (`sidelit review`): from this Mac, or from the Sidelit host on that machine.
+    Review(Option<String>),
 }
 
 /// What arrived while the window was not focused, since the burst began.
@@ -45,6 +47,8 @@ pub struct Burst {
     last: Instant,
     local: usize,
     remote: BTreeMap<String, usize>,
+    /// Reviews waiting, by machine: `None` for this Mac's.
+    reviews: BTreeMap<Option<String>, usize>,
     /// Each machine that connected with documents waiting, and how many its list holds.
     waiting: BTreeMap<String, usize>,
     /// A document in it stayed behind another app to be announced. If nothing is posted after all, the window
@@ -59,6 +63,7 @@ impl Burst {
             last: now,
             local: 0,
             remote: BTreeMap::new(),
+            reviews: BTreeMap::new(),
             waiting: BTreeMap::new(),
             held: false,
         }
@@ -69,6 +74,7 @@ impl Burst {
         match arrival {
             Arrival::Local => self.local += 1,
             Arrival::Remote(machine) => *self.remote.entry(machine).or_default() += 1,
+            Arrival::Review(machine) => *self.reviews.entry(machine).or_default() += 1,
         }
     }
 
@@ -117,9 +123,35 @@ fn documents(count: usize) -> String {
     }
 }
 
-/// The notification for a burst. Requests come first: each one is already open in a tab. Documents waiting
-/// are announced only in a burst without requests.
+fn reviews(count: usize) -> String {
+    if count == 1 {
+        "A review".into()
+    } else {
+        format!("{count} reviews")
+    }
+}
+
+/// The notification for a burst. Reviews come first, since an agent is waiting; then requests, each already open in
+/// a tab. Documents waiting are announced only in a burst without either.
 pub fn words(burst: &Burst) -> Option<Notice> {
+    let asked: usize = burst.reviews.values().sum();
+    if asked > 0 {
+        let verb = if asked == 1 { "is" } else { "are" };
+        let from = match burst.reviews.keys().collect::<Vec<_>>()[..] {
+            [Some(machine)] => format!(" from {}", machine_words(machine)),
+            _ => String::new(),
+        };
+        let documents = burst.local + burst.remote.values().sum::<usize>();
+        let also = match documents {
+            0 => String::new(),
+            1 => ", and a document is ready".into(),
+            n => format!(", and {n} documents are ready"),
+        };
+        return Some(Notice {
+            kind: "review",
+            body: format!("{}{from} {verb} waiting in Sidelit{also}.", reviews(asked)),
+        });
+    }
     let remote: usize = burst.remote.values().sum();
     let total = burst.local + remote;
     if total > 0 {
@@ -458,6 +490,31 @@ mod tests {
         ] {
             assert!(!held(forward), "{forward:?}");
         }
+    }
+
+    #[test]
+    fn a_review_says_one_is_waiting_and_never_who_asked() {
+        let body = |arrivals: &[Arrival]| words(&burst(arrivals)).unwrap().body;
+        assert_eq!(
+            body(&[Arrival::Review(None)]),
+            "A review is waiting in Sidelit."
+        );
+        assert_eq!(
+            body(&[Arrival::Review(Some("arthur".into()))]),
+            "A review from arthur is waiting in Sidelit."
+        );
+        assert_eq!(
+            body(&[
+                Arrival::Review(None),
+                Arrival::Review(Some("arthur".into())),
+                Arrival::Local
+            ]),
+            "2 reviews are waiting in Sidelit, and a document is ready."
+        );
+        assert_eq!(
+            body(&[Arrival::Review(Some("bad/label".into()))]),
+            "A review from another machine is waiting in Sidelit."
+        );
     }
 
     #[test]
