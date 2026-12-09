@@ -48,7 +48,7 @@ The host writes nothing about documents to standard error: no text, names, or pa
 
 Newline-delimited JSON, UTF-8, one message per line. Every message carries `"v":1`. Every request carries an `id`, a string or number, and its reply carries the same `id`. A message with an `op` is a request or an event; a message without one is a reply.
 
-Readers ignore fields they do not know. A request line may be at most 64 KiB; a longer one is answered with `too_long` and the connection is closed, without reading the rest of it.
+Readers ignore fields they do not know. A request line may be at most 256 KiB, room for a review's verdict escaped as JSON; a longer one is answered with `too_long` and the connection is closed, without reading the rest of it.
 
 ### hello
 
@@ -56,10 +56,10 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers"]}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, and `reviews` is [Reviews](#reviews). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews"]`; an app that lists nothing is sent no review. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
@@ -196,6 +196,32 @@ The app holds one connection from its checks to its send: it checks that the doc
 
 The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests` (or, for `piAnswer`, `piAnswers`); the app says the host is older than this needs before asking, and for an answer, that Pi's answer stays in Pi there.
 
+### Reviews
+
+`sidelit review` on this machine asks the person for one verdict on a Markdown document and waits for it (see [The command on the machine](#the-command-on-the-machine)). The host passes the request to the app and the verdict back, and keeps nothing: a review is never on the list of documents waiting, and none outlives the command's connection. Only an app whose `hello` listed `reviews` is asked; with none connected, or only an older one, the command is answered at once. The host asks the app that said `hello` last, as for `openRequest`.
+
+host → app, a request the app answers like `openRequest`:
+
+```json
+{"v":1,"id":"h4","op":"reviewRequest","path":"/home/me/plans/plan.md","from":"Claude Code","timeout":3600}
+```
+
+`path` is canonical and inside the root, checked as `open` checks it; `from` is who waits, at most 40 characters with no control characters, or `null`; `timeout` is how long the command waits, 5 to 86400 seconds. The app answers `{"v":1,"id":"h4","queued":true}`, or an error: `too_many` when 20 reviews already wait in its window, or any other code, which the command reports as not taken. An answer that does not come within the `openRequest` wait is `no_answer`, and the app is sent `reviewWithdrawn` in case it queued it late.
+
+app → host, the one verdict, at most 64 KiB of text whose first line is `# Review: approved` or `# Review: changes requested` to match `verdict` (`approved` or `changes`):
+
+```json
+{"v":1,"id":9,"op":"reviewVerdict","request":"h4","verdict":"changes","text":"# Review: changes requested\n\n…"}
+```
+
+The host answers `{"v":1,"id":9,"delivered":true}` once the command has written that it received it, within 5 seconds; `no_review` when that review is not waiting (withdrawn, ended, or already answered); `withdrawn` when the command went before it received it; or `bad_request` when the verdict and its first line do not match. The text is passed on whole and never written to standard error.
+
+app → host, no verdict: `{"v":1,"id":10,"op":"reviewDone","request":"h4","why":"dismissed"}`, with `why` one of `dismissed`, `closed`, `quit`, or `replaced`, answered `{"v":1,"id":10,"done":true}` or `no_review`. The command says why it got no verdict.
+
+host → app, an event: `{"v":1,"op":"reviewWithdrawn","request":"h4","why":"withdrawn"}`, when the command stopped waiting: it timed out, was killed, or its connection closed. The app's bar says the agent is no longer waiting, and a verdict sent after it is `no_review`. When the app's connection closes, every review it held ends, and each waiting command says the app quit or the connection was lost.
+
+Each review waits at most its `timeout` and 5 seconds more on the host's side; the command gives up at its `timeout`, and its connection closing withdraws the review.
+
 ### Slow readers
 
 Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone, such as a large snapshot or image. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
@@ -224,7 +250,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `pi_no_answer` | The request was written, or may have been, and no whole answer came back. It may have reached Pi. |
 | `answers_unsupported` | `piAnswer` named a session whose Pi extension does not give answers. Nothing was sent. |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
-| `too_long` | The line passed 64 KiB. The connection is closed. |
+| `too_long` | The line passed 256 KiB. The connection is closed. |
 
 ## Versions
 
@@ -242,6 +268,8 @@ The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared,
 {"v":1,"op":"open","path":"/home/me/reports/today.md","source":false,"stops":[],"append":false}
 ```
 
+For `sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH` the command sends `{"v":1,"op":"review","path":…,"from":…,"timeout":…}` and keeps the connection open. The host checks the path as for `open`, sends [`reviewRequest`](#reviews), and answers `{"v":1,"queued":true}`, or an error: `not_connected` (no app), `reviews_unsupported` (no app that lists `reviews`), `too_many`, `refused`, `no_answer`, or a code from the table above. A host from before reviews answers `bad_request`, which the command reports as a host too old for reviews. After `queued` the host sends one more line, the verdict `{"v":1,"verdict":…,"text":…}` or `{"v":1,"none":WHY}` (`dismissed`, `closed`, `quit`, `replaced`, `lost`, or `timeout`), and the command answers a verdict with `{"v":1,"received":true}` before it prints it. Exit 0 with the verdict on standard output; 1 with no verdict and one sentence on standard error that starts `sidelit: no verdict:`; 2 for an invalid request. Nothing is kept, and the 5-second bound applies only until `queued`.
+
 The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N}`, the host's version and how many apps are connected. For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}`; `{"v":1,"kept":true,"because":"not_connected"}` or `"no_answer"` when it kept the request for the list; or `{"v":1,"error":{"code":…}}` with `not_connected` or `no_answer` (only when the list could not take it), `refused`, or a code from the table above. The whole exchange ends within 5 seconds.
 
 Exit codes are the app's: 0 when a client has queued the request or the host kept it (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. A queued request prints nothing. A kept one prints one line on standard error, like the command's other lines, and exits 0:
@@ -257,7 +285,7 @@ With no host running, or a list the host cannot use, nothing is kept:
 sidelit: no Sidelit app is connected to arthur; nothing was opened
 ```
 
-A request the app refused is not kept (`the Sidelit app did not accept the request; nothing was opened`, exit 1). The command never waits more than 5 seconds. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
+A request the app refused is not kept (`the Sidelit app did not accept the request; nothing was opened`, exit 1). The command never waits more than 5 seconds, except `sidelit review` once its review is queued. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
 
 A host that starts while another holds the socket takes it over once it is listening, so the command reaches the newest host; the older one keeps its clients but receives no more requests from the command. A host that cannot listen leaves the socket alone. A host removes its socket when it exits normally, if the socket is still its own.
 

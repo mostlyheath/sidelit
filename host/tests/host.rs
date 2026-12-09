@@ -1957,6 +1957,7 @@ fn a_review_waits_for_one_verdict_and_returns_it_as_the_commands_output() {
         line,
         json!({"schemaVersion": 1, "verdict": "changes", "text": TWO_NOTES})
     );
+    documented::assert_shape("sidelit review", std::slice::from_ref(&line));
     // One verdict: a second finds no review.
     let again = app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
     assert_eq!(again["error"]["code"], "no_review");
@@ -2083,4 +2084,9 @@ fn a_review_waits_for_one_verdict_and_returns_it_as_the_commands_output() {
     );
     let asked: Value = serde_json::from_str(&older.join().unwrap()).unwrap();
     assert_eq!(asked["op"], "review");
+    // Each code this run saw, as the page lists them.
+    assert_eq!(
+        documented::exit_codes("sidelit review"),
+        [0, 1, 2].into_iter().collect()
+    );
 }

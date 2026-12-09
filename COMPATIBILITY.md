@@ -389,6 +389,39 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 | 1 | Not opened or kept: no Sidelit host running, the app refused it, or no answer. |
 | 2 | An invalid request. |
 
+### `sidelit review`
+
+`sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH`, the same on a Mac and on a machine with the Sidelit host. It hands one `.md` or `.markdown` file over, with the same path, size, and root rules as opening one, and waits for the person's one verdict. On a Mac it may start the app. A review is never kept for later: with no app connected it ends at once, and it is never on a host's list of documents waiting.
+
+| Flag | What it does |
+| --- | --- |
+| `--from NAME` | Who waits, as the window names it: 1 to 40 characters, no control characters. Without it the window says "An agent". |
+| `--timeout SECONDS` | How long to wait: 5 to 86400, 3600 by default. Past it the review is withdrawn. |
+| `--json` | The verdict as one JSON line instead of Markdown. |
+| `--` | Ends the options. `sidelit -- review` opens a file named `review`. |
+
+With a verdict, standard output is Markdown whose first line is exactly `# Review: approved` or `# Review: changes requested`, then each note (its quoted passage as a block quote, at most 600 characters and cut with an ellipsis, and the person's words under it; or a note on the whole document), then a closing line saying the quotes are from the document handed over. The text is at most 64 KiB, at most 100 notes of at most 2,000 characters each; the window refuses to send more and says to shorten it, and nothing is cut but a quote. With `--json`:
+
+<!-- json: sidelit review -->
+```json
+{
+  "schemaVersion": 1,
+  "text": "# Review: approved\n\nNo notes.\n\nEach quoted passage above is from the document you handed over for review; the words under it are the person's.\n",
+  "verdict": "approved"
+}
+```
+
+`verdict` is `approved` or `changes`.
+
+<!-- exit: sidelit review -->
+| Code | When |
+| --- | --- |
+| 0 | The person gave a verdict; it is on standard output. |
+| 1 | No verdict: dismissed, the document closed, replaced by a newer review of it, timed out, the app quit or the connection was lost, no app connected, the app or the host too old for reviews, too many reviews waiting (20 in a window), or the app did not take it. Nothing on standard output, and one sentence on standard error that starts `sidelit: no verdict:` and never names the file. |
+| 2 | An invalid request: an unknown option, a bad `--from` or `--timeout`, or a file that does not exist, is not Markdown, is not UTF-8, is too large, or is outside the host's root. |
+
+The sentences, which agents may match: the person dismissed the review in Sidelit; ask them here instead · the document was closed in Sidelit before a verdict was given · a newer review of the same document took this one's place · the wait timed out, and the review was withdrawn · the Sidelit app quit or the connection to it was lost · no Sidelit app is connected; nothing was opened · the Sidelit app is too old for reviews; nothing was opened · the Sidelit host on this machine is too old for reviews; nothing was opened · too many reviews are waiting in Sidelit; nothing was opened · the Sidelit app did not take the review; nothing was opened · the Sidelit app did not answer in time; the review was withdrawn.
+
 ### `sidelit-host`
 
 | Command | What it does |
@@ -612,6 +645,7 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Host protocol | The Sidelit host's connection and socket | `v`, 1; see [docs/host-protocol.md](docs/host-protocol.md#versions) | Passed over | The app says the host is newer and to update Sidelit. |
 | Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1 | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
 | `--json` output | Standard output | `schemaVersion`, 1 | Not applicable | Not applicable. |
+| Review channel on a Mac | A socket `review.sock` in a private folder `sidelit-review-*` the command makes in the temporary folder, one JSON line each way | `v`, 1 | Passed over | A verdict line of another version is not used, and the command says it got no verdict. |
 | Handoff receipt | A temporary file between the command and the running app | None | Not applicable | **Left without a version.** The command waits for exactly `OK`; a version would break an older command handing over to a newer app. |
 
 The unsent request in the recovery checkpoint (`session.unsent`, written by 0.12.4 only when there is one) did not change the version. 0.12.3 and earlier refuse a checkpoint with a field they do not know: they say the data cannot be read and offer to delete it, and write nothing over it, so they do not misread it. Version 2 would not have helped them, since they refuse that too, and 0.12.4 already writes `unsent` under version 1. From this version on, readers pass over fields they do not know, so this is the last field that locks out an earlier release once that release reads with this version's rules; 0.12.4 itself still refuses one.
@@ -658,6 +692,16 @@ Pi's answer to an Explain or Review is a new message within protocol 1, so no ol
 | This version | An extension from 0.12.11 or earlier | It is never sent `answer`. The request says "Answers appear in Pi.", as before, with no error. |
 | This version | A host from 0.12.8 to 0.12.11 | It is never sent `piAnswer`. The request says the host on that machine is older than this needs to bring Pi's answer here, and that answers appear in Pi there. |
 | 0.12.11 or earlier | This version's extension or host | That app passes over `answers` and `piAnswers` and never asks; it says what it always said. |
+
+Reviews (`sidelit review`) are new messages within protocol 1 ([Reviews](docs/host-protocol.md#reviews)), so no older reader could misread one. An app that takes reviews lists `reviews` under `capabilities` in its `hello`, and so does a host that can pass them; a host sends `reviewRequest` only to an app that listed it. Tested in the host's tests with a stand-in app of each kind and a stand-in for an older host:
+
+| Command | Host | App | What happens |
+| --- | --- | --- | --- |
+| This version's host | This version | This version | The review shows in the window; the verdict returns as the command's output. |
+| This version's host | This version | 0.12.12 or earlier | The host sends nothing; the command exits 1 at once, "the Sidelit app is too old for reviews". |
+| This version's host | 0.12.12 or earlier | Any | That host refuses an op it does not know; the command exits 1 at once, "the Sidelit host on this machine is too old for reviews". |
+| 0.12.12 or earlier | This version | This version | Has no `review`; `sidelit review` would open a file named `review` there. |
+| This version's app, on a Mac | | 0.12.12 or earlier running | The older app does not take the request; the command exits 1, "the Sidelit app did not take the review". Not tested here: it needs a Mac. |
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 

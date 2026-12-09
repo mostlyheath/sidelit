@@ -230,7 +230,7 @@ fn acknowledge(path: Option<&Path>, result: Result<(), String>) {
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--help"] || args == ["-h"] {
-        println!("Sidelit — a visual companion for terminal development.\n\nUsage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]\n       sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]\n       sidelit doctor [--project DIR] [--agent-dir DIR] [--json]\n       sidelit sessions [--project DIR] [--json]\n       sidelit --help\n       sidelit --version\n\nPATH is a Markdown, MDX, or HTML file, or a folder, relative to your current directory.\nAny other UTF-8 text file, such as code or configuration, opens read only.\nRequests reuse the running app. The command returns after handoff.\nSetup installs bundled integrations without a checkout. Existing custom installations are preserved.\n--agent-dir names the agent folder of a Pi that does not use ~/.pi/agent. Setup remembers it for later runs,\nand --agent-dir default forgets it. PI_CODING_AGENT_DIR comes before a remembered folder.\nThe app's Tools → Set Up Agents… does the same as setup.\nDoctor is read-only; it never sends an agent instruction. JSON schema version: 1.\nExit codes: 0 success, 1 setup conflict or no healthy matching Pi (doctor), 2 invalid request/error.\nUse -- before a path named setup, doctor, or sessions.");
+        println!("Sidelit — a visual companion for terminal development.\n\nUsage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]\n       sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]\n       sidelit doctor [--project DIR] [--agent-dir DIR] [--json]\n       sidelit sessions [--project DIR] [--json]\n       sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH\n       sidelit --help\n       sidelit --version\n\nPATH is a Markdown, MDX, or HTML file, or a folder, relative to your current directory.\nAny other UTF-8 text file, such as code or configuration, opens read only.\nRequests reuse the running app. The command returns after handoff.\nSetup installs bundled integrations without a checkout. Existing custom installations are preserved.\n--agent-dir names the agent folder of a Pi that does not use ~/.pi/agent. Setup remembers it for later runs,\nand --agent-dir default forgets it. PI_CODING_AGENT_DIR comes before a remembered folder.\nThe app's Tools → Set Up Agents… does the same as setup.\nDoctor is read-only; it never sends an agent instruction. JSON schema version: 1.\nExit codes: 0 success, 1 setup conflict or no healthy matching Pi (doctor), 2 invalid request/error.\nReview hands a Markdown file over and waits for the person's one verdict: exit 0 with the review on standard output\n(first line # Review: approved or # Review: changes requested; one JSON line with --json), 1 with no verdict\n(dismissed, closed, timed out, or the app too old), 2 invalid request. --from names who waits (up to 40 characters);\n--timeout is 5 to 86400 seconds, 3600 by default. Run it once; no verdict is not approval.\nUse -- before a path named setup, doctor, sessions, or review.");
         return;
     }
     if args == ["--version"] {
@@ -606,5 +606,15 @@ mod tests {
             .collect();
         codes.insert(0);
         assert_eq!(codes, crate::documented::exit_codes("sidelit"));
+    }
+
+    #[test]
+    fn a_review_prints_the_documented_json_line() {
+        let text = crate::verdicts::assemble("approved", &[]).unwrap();
+        let out = crate::cli::verdict_output("approved", &text, true);
+        assert_eq!(out.lines().count(), 1);
+        let line: serde_json::Value = serde_json::from_str(out.trim_end()).unwrap();
+        assert_eq!(crate::documented::json("sidelit review"), vec![line.clone()]);
+        crate::documented::assert_shape("sidelit review", &[line]);
     }
 }
