@@ -936,6 +936,7 @@ fn host_command(place: &Place, home: &Path, args: &[&str]) -> Output {
         .args(args)
         .env("HOME", home)
         .env_remove("PI_CODING_AGENT_DIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("XDG_RUNTIME_DIR", &place.runtime)
         .env("XDG_STATE_HOME", state_of(&place.runtime))
         .env("PATH", "/usr/bin:/bin")
@@ -1033,6 +1034,47 @@ fn setup_installs_the_skill_and_keeps_a_custom_one() {
     assert_eq!(fs::read_to_string(mine.join("SKILL.md")).unwrap(), "mine");
 
     let bad = host_command(&place, home.path(), &["setup", "--pi"]);
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+/// SID-101: the plan hook is off unless the person asks for it by name, and setup adds and removes only its entry.
+#[test]
+fn setup_adds_the_claude_code_plan_hook_only_when_asked_and_takes_it_out() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = "{\n  \"model\": \"opus\"\n}\n";
+    fs::write(&settings, original).unwrap();
+    // Plain setup never touches it.
+    host_command(&place, home.path(), &["setup"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    let doctor = host_command(&place, home.path(), &["doctor", "--json"]);
+    let doctor: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(doctor["claudeHook"]["state"], "missing");
+    let added = host_command(&place, home.path(), &["setup", "--claude-hook", "--json"]);
+    assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(added["results"][0]["status"], "installed");
+    let value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(value["model"], "opus");
+    let entry = &value["hooks"]["PermissionRequest"][0];
+    assert_eq!(entry["matcher"], "ExitPlanMode");
+    assert_eq!(entry["hooks"][0]["timeout"], 86400);
+    let command = entry["hooks"][0]["command"].as_str().unwrap();
+    assert!(command.starts_with('\'') && command.ends_with("/sidelit-host' hook claude-code"), "{command}");
+    let doctor = host_command(&place, home.path(), &["doctor", "--json"]);
+    let doctor: Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(doctor["claudeHook"]["state"], "current");
+    let removed = host_command(&place, home.path(), &["setup", "--claude-hook", "--remove"]);
+    assert_eq!(removed.status.code(), Some(0));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    // A file it cannot read is left alone, with exit 1.
+    fs::write(&settings, "{ // mine\n}").unwrap();
+    let kept = host_command(&place, home.path(), &["setup", "--claude-hook"]);
+    assert_eq!(kept.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), "{ // mine\n}");
+    let bad = host_command(&place, home.path(), &["setup", "--remove"]);
     assert_eq!(bad.status.code(), Some(2));
 }
 
@@ -2092,6 +2134,118 @@ fn a_review_waits_for_one_verdict_and_returns_it_as_the_commands_output() {
         documented::exit_codes("sidelit review"),
         [0, 1, 2].into_iter().collect()
     );
+}
+
+/// Claude Code's input for ExitPlanMode, as its hooks documentation gives it.
+fn plan_event(tool: &str, tool_input: Value) -> String {
+    json!({"session_id": "abc123", "transcript_path": "/x/t.jsonl", "cwd": "/x", "permission_mode": "plan",
+        "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": tool_input})
+    .to_string()
+}
+
+/// `sidelit hook claude-code` as Claude Code runs it: the input on standard input, the home folder the host serves.
+fn hook(place: &Place, input: &str) -> Child {
+    let mut child = Command::new(&place.opener)
+        .args(["hook", "claude-code"])
+        .current_dir(&place.root)
+        .env("HOME", &place.root)
+        .env_remove("XDG_CACHE_HOME")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child
+}
+
+/// SID-101: Claude Code's plan hook through the host. Only the person's Approve allows, with the input unchanged;
+/// changes requested denies with the review; everything else prints nothing and exits 0.
+#[test]
+fn the_plan_hook_decides_only_for_the_persons_verdict() {
+    let place = place();
+    fs::create_dir(place.root.join("plans")).unwrap();
+    let plan = "# Plan\n\n1. Step one\n";
+    fs::write(place.root.join("plans/refactor.md"), plan).unwrap();
+    let named = json!({"plan": plan, "planFilePath": place.root.join("plans/refactor.md")});
+    let host = start_and(&place);
+
+    // No app connected: at once, nothing printed.
+    let start = Instant::now();
+    let (code, out, err) = output_of(hook(&place, &plan_event("ExitPlanMode", named.clone())));
+    assert_eq!((code, out.as_str()), (Some(0), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: no Sidelit app is connected; nothing was opened\n"
+    );
+    assert!(start.elapsed() < Duration::from_secs(5));
+
+    let mut app = reviewer(&host);
+
+    // Approve: allow, with updatedInput the very input Claude Code gave.
+    let command = hook(&place, &plan_event("ExitPlanMode", named.clone()));
+    let request = review_request(&mut app);
+    assert_eq!(request["path"], json!(canonical(&place.root.join("plans/refactor.md"))));
+    assert_eq!(request["from"], "Claude Code");
+    assert_eq!(request["timeout"], 86340);
+    app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
+    let (code, out, _) = output_of(command);
+    assert_eq!(code, Some(0));
+    let line: Value = serde_json::from_str(out.trim_end()).unwrap();
+    assert_eq!(
+        line,
+        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+            "decision": {"behavior": "allow", "updatedInput": named}}})
+    );
+
+    // A plan with no file that holds it is written out privately, inside the folder the host serves, and goes after.
+    let bare = json!({"plan": "# Other plan\n"});
+    let command = hook(&place, &plan_event("ExitPlanMode", bare));
+    let request = review_request(&mut app);
+    let staged = PathBuf::from(request["path"].as_str().unwrap());
+    assert!(staged.starts_with(&place.root), "{staged:?}");
+    assert_eq!(staged.file_name().unwrap(), "plan.md");
+    assert_eq!(fs::read_to_string(&staged).unwrap(), "# Other plan\n");
+    app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "changes", "text": TWO_NOTES}));
+    let (code, out, _) = output_of(command);
+    assert_eq!(code, Some(0));
+    let line: Value = serde_json::from_str(out.trim_end()).unwrap();
+    assert_eq!(
+        line,
+        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+            "decision": {"behavior": "deny", "message": TWO_NOTES}}})
+    );
+    assert!(!staged.exists() && !staged.parent().unwrap().exists());
+
+    // Dismiss: nothing, so Claude Code asks in its own terminal.
+    let command = hook(&place, &plan_event("ExitPlanMode", named.clone()));
+    let request = review_request(&mut app);
+    app.call(json!({"op": "reviewDone", "request": request["id"], "why": "dismissed"}));
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(0), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead\n"
+    );
+
+    // Another tool, or input it does not read: nothing is sent to the app, and nothing is printed.
+    for input in [
+        plan_event("Bash", json!({"command": "ls"})),
+        "not json".to_string(),
+    ] {
+        let (code, out, _) = output_of(hook(&place, &input));
+        assert_eq!((code, out.as_str()), (Some(0), ""));
+    }
+    assert!(app.event(Duration::from_millis(300)).is_none());
+    drop(app);
+    drop(host);
 }
 
 /// Whether the command is still waiting, a moment after the last thing that might have ended it.
