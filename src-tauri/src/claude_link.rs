@@ -513,7 +513,14 @@ fn open_turn(turns: &Turns) -> Option<String> {
 /// A turn Claude Code started: one a request of Sidelit's started (its own first line, after the hook's words), one
 /// that took such a request into a turn already running, or any other.
 fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
-    let running = open_turn(turns);
+    // The turn recorded last, ended or not: another `Stop` hook can block its end, and it goes on under the same
+    // `prompt_id`, so a prompt in it means it is still running.
+    let running = turns.turn.as_ref().map(|t| t.prompt_id.clone());
+    if running.as_deref() == Some(prompt_id) {
+        if let Some(turn) = turns.turn.as_mut() {
+            turn.ended = false;
+        }
+    }
     // A request said not to have started, because another turn began first, may still start after it.
     let ours = turns.requests.iter().position(|a| {
         matches!(a.state.as_str(), "taken" | "unstarted")
@@ -534,7 +541,7 @@ fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
                 at: now(),
             });
         }
-        // The same turn going on (a message taken in while it runs) changes nothing.
+        // The same turn going on (a message taken in while it runs) changes nothing more.
         None if running.as_deref() == Some(prompt_id) => {}
         None => {
             interrupt_others(turns, prompt_id);
@@ -689,18 +696,25 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
         }
         // `UserPromptSubmit` is recorded at once and `Stop` by this background process, so the next turn (a message
         // queued, a background task's) can be seen to start first and mark this one stopped: its `Stop` still ends
-        // it, with its answer.
+        // it, with its answer. A turn whose end another `Stop` hook blocked goes on under the same `prompt_id` and
+        // stops again: its last message then replaces the one held, as the last message of the run.
         let asked = turns.requests.iter_mut().find(|a| {
-            matches!(a.state.as_str(), "started" | "interrupted")
-                && a.prompt_id.as_deref() == Some(prompt_id.as_str())
+            matches!(
+                a.state.as_str(),
+                "started" | "interrupted" | "ended" | "empty"
+            ) && a.prompt_id.as_deref() == Some(prompt_id.as_str())
         })?;
+        let again = matches!(asked.state.as_str(), "ended" | "empty");
         let text = input.last_assistant_message.as_deref().unwrap_or("");
         if !matches!(asked.intent.as_str(), "explain" | "review") {
             asked.state = "ended".into();
             return None;
         }
+        // A last message with no words does not erase an answer held.
         if text.trim().is_empty() {
-            asked.state = "empty".into();
+            if !again {
+                asked.state = "empty".into();
+            }
             return None;
         }
         asked.state = "ended".into();
@@ -1435,6 +1449,97 @@ mod tests {
         assert!(read_entry(dir, place.pid).is_none());
         assert_eq!(asked(&turns(dir), "e5").state, "interrupted");
         assert!(turns(dir).turn.is_none());
+    }
+
+    /// Seen on Claude Code 2.1.341: another `Stop` hook of the person's blocks the end of the turn a request started, which
+    /// goes on under the same `prompt_id`; a request that comes in meanwhile is taken into that turn (its
+    /// `UserPromptSubmit` has the same `prompt_id`), and the turn stops again with a new last message.
+    #[test]
+    fn a_turn_whose_end_another_hook_blocked_goes_on_and_its_last_message_is_the_answer() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        let take = |id: &str| {
+            change(dir, place.pid, |t| {
+                t.requests.push(Asked {
+                    id: id.into(),
+                    intent: "explain".into(),
+                    state: "taken".into(),
+                    prompt_id: None,
+                    holder: None,
+                    at: now(),
+                })
+            })
+            .unwrap();
+        };
+        let submit = |prompt: String| {
+            record(
+                &place,
+                &event(
+                    "UserPromptSubmit",
+                    json!({"prompt": prompt, "prompt_id": "p1"}),
+                ),
+            )
+        };
+        let stop = |message: &str, me: u32| {
+            arm(
+                &place,
+                &event(
+                    "Stop",
+                    json!({"prompt_id": "p1", "last_assistant_message": message, "stop_hook_active": true}),
+                ),
+                me,
+            )
+            .unwrap()
+        };
+        take("b2");
+        submit(woken(&prompt("b2")));
+        // The first Stop: the other hook blocks it, which this hook cannot see.
+        let first = stop("People, not tasks, own parts.", 2);
+        assert_eq!(first.held[0].text, "People, not tasks, own parts.");
+        // A request comes in while the turn goes on: it joins it, and the turn is running again.
+        take("b3");
+        submit(woken(&prompt("b3")));
+        let now = turns(dir);
+        assert_eq!(asked(&now, "b3").state, "joined");
+        assert_eq!(now.turn.as_ref().map(|t| t.ended), Some(false));
+        drop(first);
+        // The turn stops again: its last message is b2's answer now, and b3 has none of its own.
+        let second = stop("No.", 3);
+        assert_eq!(
+            second.held,
+            vec![Held {
+                id: "b2".into(),
+                text: "No.".into(),
+                cut: false
+            }]
+        );
+        let now = turns(dir);
+        assert_eq!(asked(&now, "b2").holder, Some(3));
+        assert_eq!(asked(&now, "b3").state, "joinedEnded");
+        assert!(now.turn.unwrap().ended);
+        // A later stop with no words does not erase the answer: the newer waiter takes it over as it was.
+        let served = serving(second);
+        let third = stop("  ", 4);
+        assert_eq!(
+            third.held,
+            vec![Held {
+                id: "b2".into(),
+                text: "No.".into(),
+                cut: false
+            }]
+        );
+        assert_eq!(served.join().unwrap(), None);
+        let now = turns(dir);
+        assert_eq!(
+            (asked(&now, "b2").state.as_str(), asked(&now, "b2").holder),
+            ("ended", Some(4))
+        );
     }
 
     /// The next turn's `UserPromptSubmit`, recorded at once, can come before the background `Stop` of the turn a request
