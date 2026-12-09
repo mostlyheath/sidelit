@@ -121,7 +121,7 @@ If your agents work on a Linux server, their reports are there, not on your Mac.
    curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
    ```
 
-   It installs the host and a `sidelit` command in `~/.local/bin`, and the agent skill for the agents it finds there. It never uses sudo. You do not start the host; the app does.
+   It installs the host and a `sidelit` command in `~/.local/bin`, and the agent skill for the agents it finds there. It never uses sudo. You do not start the host; the app does, in the background, so no tab for it appears in Rex. It keeps running after you disconnect, so it can keep documents an agent hands over while your Mac is away.
 
 2. **On your Mac**, choose **File → Open on Another Machine…** and choose the server. The first connection takes a few seconds.
 3. Choose a folder or a document. macOS asks you to confirm the machine and the path the first time.
@@ -144,7 +144,7 @@ What works there today: Markdown, with the images it names, read only: Sidelit n
 
 - **The app** checks for updates when it starts and once a day, and asks before it installs one.
 - **The skill and the Pi extension** come from the app. After an update, if they are from the older version, the footer says so with **Update…**. Choose it, then run `/reload` in Pi. If you turned on Claude Code's plan hook and Sidelit has moved since, the footer says so too, and **Update** points the hook at this copy.
-- **The host** on a server updates when you run its install line again. Then end the running one with `pkill -x sidelit-host`; the app starts the new one when it reconnects.
+- **The host** on a server updates when you run its install line again. Then end the running one with `pkill -x sidelit-host` (or close its `sidelit-host` tab, if an older Sidelit started it in one); the app starts the new one in the background when it reconnects.
 
 ## When something does not work
 
