@@ -165,3 +165,31 @@ describe("where Pi's answer is said to be", () => {
     expect(ANSWER_NOTE).toMatch(/new request/);
   });
 });
+
+describe('what a request to Claude Code through its hook says', () => {
+  const claude = target('claude-1', { label: 'Claude Code', route: 'claude', agent: 'claude', why: null, answers: true });
+  const explain: FeedbackMessage = { ...message(), intent: 'explain' };
+  const ack = (status: DeliveryAck['status']): DeliveryAck => ({ id: 'r', status, delivery: 'hook' });
+  const base = { sending: false, error: '', target: claude };
+  it('says only what its hooks showed, and never that it worked', () => {
+    expect(sentLine({ ...base, ack: ack('taken') }).text).toBe('Claude Code’s hook took it');
+    expect(sentLine({ ...base, ack: ack('started') }).text).toBe('Claude Code started a turn with it');
+    expect(sentLine({ ...base, ack: ack('settled') }).text).toBe(TURN_ENDED);
+    expect(sentLine({ ...base, ack: ack('started'), lost: 'That Claude Code session has ended.' }).text).toBe('Taken by Claude Code’s hook, no longer followed');
+    expect(sentLine({ ...base, error: 'It started a turn, so nothing was sent.' }).text).toBe('Not sent');
+    expect(sentLine({ ...base, error: 'Sidelit could not confirm that the hook took it.' }).text).toBe('May have reached Claude Code');
+  });
+  it('names Claude Code for the answer and says what became of a turn with none', () => {
+    const settled = { context: explain, target: claude, ack: ack('settled') };
+    expect(answerLine({ ...settled, ack: ack('started') })).toBe('Claude Code’s answer will show here when its turn ends.');
+    expect(answerLine({ ...settled, context: message() , ack: ack('started') })).toBe('Answers appear in Claude Code.');
+    expect(answerStatus({ ...settled, answering: true })?.text).toBe('Getting Claude Code’s answer…');
+    for (const [state, words] of [['none', /no words/], ['joined', /already running/], ['failed', /on an error/], ['interrupted', /stopped, or another began/], ['gone', /no longer held/]] as const) {
+      const said = answerStatus({ ...settled, answer: { state } });
+      expect(said?.text, state).toMatch(words);
+      expect(said?.again, state).toBe(false);
+      expect(said?.text, state).not.toMatch(/\bPi\b/);
+    }
+    expect(answerStatus({ ...settled, answer: { state: 'waiting' } })).toEqual({ text: 'Claude Code’s answer is not ready yet.', again: true });
+  });
+});

@@ -7,6 +7,7 @@ import { allShown } from '../src/shown';
 const setup = (states: Partial<Record<'pi' | 'skill' | 'claude', PlaceState>>, version = '0.13.0', hook: HookState = 'missing'): AgentSetup => ({
   version, claude: 'claude' in states, folder: { path: '~/.pi/agent', from: 'default', missing: null },
   hook: { path: '~/.claude/settings.json', state: hook, reason: null, outcome: null, error: null, refused: null },
+  requests: { path: '~/.claude/settings.json', state: 'missing', reason: null, outcome: null, error: null, refused: null },
   places: Object.entries(states).map(([id, state]) => ({ id: id as 'pi', path: '', state: state!, outcome: null, error: null })),
 });
 const store = () => { const map = new Map<string, string>(); return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) }; };

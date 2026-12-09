@@ -432,6 +432,18 @@ export const VIEWS: View[] = [
   },
   { name: "composer, answered", config: ANSWERS, go: answered },
   {
+    // An Explain sent to a Claude Code session through its Sidelit hook, answered: Claude Code's words under it.
+    name: "request to Claude Code, answered",
+    config: { claude: [{ id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: true }], claudeAnswer: { state: "answered", text: ANSWER_TEXT } },
+    go: async (page, mock) => {
+      await quote(page, "Explain");
+      await composer(page).getByRole("combobox").selectOption({ label: "Claude Code · Claude Code hook" });
+      await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+      await mock.settle();
+      await expect(composer(page).getByRole("region", { name: "Claude Code’s answer" })).toBeVisible();
+    },
+  },
+  {
     name: "sidebar Requests, answered",
     config: ANSWERS,
     go: async (page, mock) => {

@@ -325,3 +325,68 @@ describe("Pi's answer to a sent request", () => {
     expect(store.snapshot()[0].answerError).toBeUndefined();
   });
 });
+
+describe('a request to a Claude Code session through its Sidelit hook', () => {
+  const claude: AgentTarget = { id: 'claude-1', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'claude', agent: 'claude', why: null, answers: true };
+  const WORKING = 'It started a turn and has not said it ended. Send when a turn in it ends, so nothing was sent.';
+  const explain = (id = 'one'): FeedbackMessage => ({ ...context(id), intent: 'explain' });
+  function hooked() {
+    const io = {
+      sendFeedback: vi.fn(async (_t: string, message: FeedbackMessage) => receipt(message.id)),
+      feedbackStatus: vi.fn(async (_t: string, id: string) => receipt(id, 'settled')),
+      requestChanges: vi.fn(async () => ({ files: [], incomplete: false })),
+      paneSend: vi.fn(async (_t: string, message: FeedbackMessage): Promise<DeliveryAck> => ({ id: message.id, status: 'typed', delivery: 'pasted' })),
+      agentAnswer: vi.fn(async () => ({ state: 'none' as const })),
+      claudeSend: vi.fn(async (_t: string, message: FeedbackMessage): Promise<DeliveryAck> => ({ id: message.id, status: 'taken', delivery: 'hook' })),
+      claudeStatus: vi.fn(async (_t: string, id: string): Promise<DeliveryAck> => ({ id, status: 'started', delivery: 'hook' })),
+      claudeAnswer: vi.fn(async () => ({ state: 'answered' as const, text: 'It is a heading.', cut: false })),
+    };
+    return { io, store: new Requests(io) };
+  }
+  it('goes only through the hook, is followed by its receipts, and its answer is asked of Claude Code', async () => {
+    const { io, store } = hooked();
+    await store.send(explain(), claude, explain());
+    expect(io.claudeSend).toHaveBeenCalledWith('claude-1', expect.objectContaining({ id: 'one' }));
+    for (const other of [io.sendFeedback, io.paneSend]) expect(other).not.toHaveBeenCalled();
+    expect(store.snapshot()[0].ack?.status).toBe('taken');
+    await store.check('one');
+    expect(store.snapshot()[0].ack?.status).toBe('started');
+    io.claudeStatus.mockResolvedValueOnce({ id: 'one', status: 'settled', delivery: 'hook' });
+    await store.check('one');
+    await vi.waitFor(() => expect(store.snapshot()[0].answer?.state).toBe('answered'));
+    expect(io.claudeAnswer).toHaveBeenCalledWith('claude-1', 'one');
+    expect(io.agentAnswer).not.toHaveBeenCalled();
+  });
+  it('is refused before anything is recorded while a turn runs, and a refusal leaves it unsent', async () => {
+    const { io, store } = hooked();
+    await expect(store.send(explain(), { ...claude, why: WORKING, busy: true }, explain())).rejects.toThrow(/started a turn/);
+    expect(io.claudeSend).not.toHaveBeenCalled();
+    io.claudeSend.mockRejectedValueOnce(WORKING);
+    await expect(store.send(explain(), claude, explain())).rejects.toThrow(/nothing was sent/);
+    expect(store.snapshot()).toEqual([]);
+    await store.send(explain(), claude, explain());
+    expect(store.snapshot()[0].ack?.status).toBe('taken');
+  });
+  it('is uncertain when the hook may have taken it', async () => {
+    const { io, store } = hooked();
+    io.claudeSend.mockRejectedValueOnce("Sidelit could not confirm that Claude Code's hook took the request.");
+    await store.send(explain(), claude, explain());
+    expect(requestKind(store.snapshot()[0])).toBe('uncertain');
+  });
+  it('a session that ended is said, and following the request stops', async () => {
+    const { io, store } = hooked();
+    await store.send(explain(), claude, explain());
+    io.claudeStatus.mockRejectedValueOnce('That Claude Code session has ended, so this request can no longer be followed.');
+    await store.check('one');
+    expect(store.snapshot()[0].lost).toMatch(/has ended/);
+    store.poll();
+    expect(io.claudeStatus).toHaveBeenCalledTimes(1);
+  });
+  it('a Change has no answer to ask for', async () => {
+    const { io, store } = hooked();
+    await store.send(context(), claude, context());
+    io.claudeStatus.mockResolvedValueOnce({ id: 'one', status: 'settled', delivery: 'hook' });
+    await store.check('one');
+    expect(io.claudeAnswer).not.toHaveBeenCalled();
+  });
+});

@@ -10,7 +10,7 @@ const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 const footer = (page: Page) => page.getByRole("region", { name: "Status" });
 const notice = (page: Page) => footer(page).getByRole("status").filter({ hasText: "older Sidelit" });
 const places = (page: Page) => dialog(page, "Set Up Agents").getByRole("list", { name: "What setup installs" }).getByRole("listitem");
-const INSTALLS = ["install_command_line", "install_agent_setup", "choose_agent_folder", "use_default_agent_folder", "set_claude_hook"];
+const INSTALLS = ["install_command_line", "install_agent_setup", "choose_agent_folder", "use_default_agent_folder", "set_claude_hook", "set_claude_requests"];
 const plans = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code plans" });
 async function installed(mock: Mock) {
   return (await mock.calls()).filter((call) => INSTALLS.includes(call.cmd));
@@ -150,6 +150,41 @@ test.describe("Claude Code plans in Set Up Agents", () => {
     await expect(plans(page).getByRole("status")).toHaveText("Off. Sidelit took out its entry.");
     // The window says only on or off: Rust names the file and the command.
     expect((await mock.calls("set_claude_hook")).map((call) => call.args)).toEqual([{ on: true }, { on: false }]);
+  });
+});
+
+test.describe("Claude Code requests in Set Up Agents", () => {
+  const requests = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code requests" });
+  test.use({ config: { ...BASE, setup: { claude: true, places: { pi: "missing", skill: "current", claude: "current" } } } });
+  test("are a choice of their own: off, untouched by Install and by the plan hook, turned on and off only by their buttons", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    const d = dialog(page, "Set Up Agents");
+    await expect(requests(page)).toContainText("Claude Code requests~/.claude/settings.jsonOff.");
+    await expect(requests(page)).toContainText("Nothing is typed");
+    await d.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(places(page).nth(0)).toContainText("Installed.");
+    await plans(page).getByRole("button", { name: "Turn On" }).click();
+    await expect(requests(page).getByRole("status")).toHaveText("Off.");
+    expect(await mock.calls("set_claude_requests")).toEqual([]);
+    await requests(page).getByRole("button", { name: "Turn On" }).click();
+    await expect(requests(page).getByRole("status")).toHaveText("On.");
+    await requests(page).getByRole("button", { name: "Turn Off" }).click();
+    await expect(requests(page).getByRole("status")).toHaveText("Off. Sidelit took out its entries.");
+    await expect(plans(page).getByRole("status")).toHaveText("On.");
+    expect((await mock.calls("set_claude_requests")).map((call) => call.args)).toEqual([{ on: true }, { on: false }]);
+  });
+});
+
+test.describe("Claude Code requests whose Sidelit is gone", () => {
+  const requests = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code requests" });
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, requests: { state: "broken" } } } });
+  test("Update mends the entries the person turned on", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    const d = dialog(page, "Set Up Agents");
+    await expect(requests(page)).toContainText("On, but some of its entries are missing");
+    await d.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(requests(page).getByRole("status")).toHaveText("Updated.");
+    expect(await mock.calls("set_claude_requests")).toEqual([]);
   });
 });
 
