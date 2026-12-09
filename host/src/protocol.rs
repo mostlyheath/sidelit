@@ -211,9 +211,10 @@ struct Review {
 }
 
 /// A client's answer to a reviewRequest: one sent with the review waits for it; one sent to a client that connected
-/// later makes that client a holder when it is `queued`.
+/// later makes that client a holder when it is `queued`. Either way the client holds the review from the moment its
+/// `queued` is read, on its own connection's thread, so its verdict or dismissal straight after finds the review.
 enum Ack {
-    First(Sender<Value>),
+    First(Sender<Value>, Outbox),
     Joining(Outbox),
 }
 
@@ -341,7 +342,10 @@ impl Hub {
             .unwrap()
             .remove(&(id.to_string(), conn));
         match ack {
-            Some(Ack::First(waiter)) => {
+            Some(Ack::First(waiter, out)) => {
+                if message.get("queued") == Some(&json!(true)) {
+                    self.hold(id, conn, out);
+                }
                 let _ = waiter.send(message);
                 return None;
             }
@@ -465,7 +469,7 @@ impl Hub {
             self.review_acks
                 .lock()
                 .unwrap()
-                .insert((id.clone(), conn), Ack::First(send));
+                .insert((id.clone(), conn), Ack::First(send, out.clone()));
             if out.notify(line(request.clone())) {
                 asked.push((conn, out, receive));
             } else {
@@ -479,9 +483,8 @@ impl Hub {
             match receive
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
             {
-                Ok(answer) if answer.get("queued") == Some(&json!(true)) => {
-                    self.hold(&id, conn, out);
-                }
+                // Held already, when its answer was read.
+                Ok(answer) if answer.get("queued") == Some(&json!(true)) => {}
                 Ok(answer) => codes.push(match answer["error"]["code"].as_str() {
                     Some("too_many") => "too_many",
                     _ => "refused",

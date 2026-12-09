@@ -2301,6 +2301,37 @@ fn a_client_sent_a_review_late_is_told_when_it_ends_before_it_queued_it() {
     assert!(a.event(Duration::from_millis(300)).is_none());
 }
 
+/// A client holds a review from the moment its `queued` is read, not when the host has finished waiting for the
+/// others: its answer straight after finds the review, while a client asked before it has still said nothing.
+#[test]
+fn a_client_that_queues_a_review_and_answers_at_once_is_heard() {
+    let place = place();
+    let host = start_and(&place);
+    // Asked first, and silent: the host waits for it a while.
+    let mut silent = reviewer(&host);
+    let mut quick = reviewer(&host);
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let key = review_request(&mut quick)["id"].clone();
+    let done = quick.call(json!({"op": "reviewDone", "request": key, "why": "dismissed"}));
+    assert_eq!(done["done"], true, "{done}");
+    // It was the only client holding it, so the review ends with no verdict, and the silent one is told.
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.contains("dismissed"), "{err}");
+    let asked = silent.event(Duration::from_secs(5)).expect("the review");
+    assert_eq!(
+        (asked["op"].as_str(), &asked["id"]),
+        (Some("reviewRequest"), &key)
+    );
+    let over = silent
+        .event(Duration::from_secs(5))
+        .expect("reviewWithdrawn");
+    assert_eq!(
+        (over["op"].as_str(), &over["request"]),
+        (Some("reviewWithdrawn"), &key)
+    );
+}
+
 /// `--timeout` bounds the whole wait, the wait for the app to take the review included.
 #[test]
 fn the_commands_timeout_bounds_the_wait_for_the_app_to_take_the_review() {
