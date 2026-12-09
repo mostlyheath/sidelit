@@ -9,9 +9,13 @@ const sidebar = (page: Page) => page.getByRole("complementary", { name: "Documen
 const row = (page: Page, name: string | RegExp) => sidebar(page).getByRole("button", { name, exact: typeof name === "string" ? true : undefined });
 const contextMenu = (page: Page) => page.locator(".menu-popup[role=menu]");
 
-/** What the app asked of the backend from `since` on, by command, leaving out event listeners. */
+/**
+ * What the app asked of the backend from `since` on, by command, leaving out event listeners and the Changed list's
+ * own refresh, a read on a short timer that can land at any moment.
+ */
 async function asked(mock: Mock, since: number) {
-  return (await mock.calls()).slice(since).map((call) => call.cmd).filter((cmd) => !cmd.startsWith("plugin:event"));
+  return (await mock.calls()).slice(since).map((call) => call.cmd)
+    .filter((cmd) => !cmd.startsWith("plugin:event") && cmd !== "git_status");
 }
 
 /** Holds a contextmenu event the page did not cancel, as the browser's own menu would open for it. */
