@@ -186,7 +186,9 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 
 `sidelit-host doctor` says whether a host is running, whether Sidelit is connected, where the links point, and whether the skill is installed.
 
-To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
+You do not start the host. When Sidelit connects and finds none running, it starts one in the background, so no tab for it appears in Rex: it briefly opens a tab to start it, which goes as soon as the host is running. Sidelit's own session there is named `sidelit-link`; it holds the port forward while you are connected, and you can leave it alone. The host keeps running after you disconnect or quit Sidelit, so it can keep documents an agent hands over while your Mac is away, until the machine restarts or you stop it. `sidelit-host doctor` says that it runs in the background and gives its process id; `pkill -x sidelit-host` stops it, and Sidelit starts it again the next time it connects. A host from Sidelit 0.12.18 or earlier cannot run in the background, so Sidelit still starts one of those in a `sidelit-host` tab, as before, until you update the host on that machine.
+
+To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted: run `pkill -x sidelit-host`, and Sidelit starts the new one when it reconnects. To install one version, put it after `sh -s --`:
 
 ```sh
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.18
@@ -204,6 +206,10 @@ If setup installed the skill (doctor says `current` for it), remove its links to
 ```sh
 rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
 ```
+
+### A host tab from an earlier Sidelit
+
+Sidelit 0.12.18 and earlier started the host in a tab labelled `sidelit-host`, in a Rex session named `Sidelit`, and closing that tab ended the host. That host keeps working as it is: Sidelit finds a running host wherever it runs, and never touches the session named `Sidelit`, its tabs, or its forwards, since that name reads like a project and you may be working in it. To move to a host in the background, update the host on that machine (run the install line again), then close the old `sidelit-host` tab, or run `pkill -x sidelit-host`. The next time Sidelit connects, it starts the new host in the background. If the session named `Sidelit` is now empty and not yours, you can close it.
 
 ### Connect and open
 
