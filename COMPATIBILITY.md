@@ -220,7 +220,7 @@ With `--claude-hook`:
 
 ### `sidelit hook claude-code`
 
-Run by Claude Code, not by a person: the `PermissionRequest` hook for `ExitPlanMode` that `setup --claude-hook` adds, on a Mac and, as `sidelit hook claude-code` or `sidelit-host hook claude-code`, on a machine with the Sidelit host. It reads one JSON object on standard input, at most 8 MiB, and relies only on these fields of [Claude Code's hook input](https://code.claude.com/docs/en/hooks): `hook_event_name` is `PermissionRequest`, `tool_name` is `ExitPlanMode`, and `tool_input` is an object whose `plan` is a string and whose `planFilePath`, if any, is a string. Anything else in the input is passed over.
+Run by Claude Code, not by a person: the `PermissionRequest` hook for `ExitPlanMode` that `setup --claude-hook` adds, on a Mac and, as `sidelit hook claude-code` or `sidelit-host hook claude-code`, on a machine with the Sidelit host. It reads one JSON object on standard input, at most 8 MiB, and relies only on these fields of [Claude Code's hook input](https://code.claude.com/docs/en/hooks): `hook_event_name` is `PermissionRequest`, `tool_name` is `ExitPlanMode`, and `tool_input` is an object whose `plan` is a string that is not empty or only white space, and whose `planFilePath`, if any, is a string. Without such a `plan` the hook reviews nothing and prints nothing, whatever `planFilePath` names. Anything else in the input is passed over.
 
 The entry `setup --claude-hook` adds, under `hooks.PermissionRequest` in Claude Code's `settings.json` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`), is below. The command names `~/.local/bin/sidelit` when that link leads to this app, otherwise the app's own `sidelit`, in single quotes. Setup knows its own entry by a command that is one quoted absolute path ending in `/sidelit` or `/sidelit-host`, then ` hook claude-code`; it never changes or removes another.
 
@@ -237,7 +237,7 @@ The entry `setup --claude-hook` adds, under `hooks.PermissionRequest` in Claude 
 }
 ```
 
-It reviews the plan as `sidelit review --from 'Claude Code' --timeout 86340` would: the file `planFilePath` names when it is an absolute path to a Markdown file whose text is exactly `plan`, otherwise a private copy of `plan` in `~/Library/Caches/Sidelit/plans` (a Mac) or `$XDG_CACHE_HOME/sidelit/plans`, else `~/.cache/sidelit/plans`, removed when the review ends. It always exits 0, and prints at most one JSON line:
+It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would: the file `planFilePath` names only when that is an absolute path to a Markdown file whose text is exactly `plan`, byte for byte; in every other case a private copy of `plan` in `~/Library/Caches/Sidelit/plans` (a Mac) or `$XDG_CACHE_HOME/sidelit/plans`, else `~/.cache/sidelit/plans`, removed when the review ends. It always exits 0, and prints at most one JSON line:
 
 | The review ends with | Standard output |
 | --- | --- |
