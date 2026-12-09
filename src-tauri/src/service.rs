@@ -779,6 +779,54 @@ pub fn open_web_link(app: AppHandle, url: String) -> Result<()> {
         .map_err(|e| e.to_string())
 }
 
+/// What Reveal in Finder may show: a granted file or folder on this Mac, by its canonical path. A document on
+/// another machine is refused. Nothing is read. The sentences name no path, so none reaches a message.
+fn reveal_target(state: &Service, path: &Path) -> Result<PathBuf> {
+    if path.to_string_lossy().starts_with(crate::remote::PREFIX) {
+        return Err("That file is on another machine, so the Finder cannot show it.".into());
+    }
+    let target = state.allowed(path).map_err(|_| {
+        if path.is_absolute() && std::fs::symlink_metadata(path).is_err() {
+            "That file is no longer there.".to_string()
+        } else {
+            "Sidelit was not given that file. Open its folder first.".to_string()
+        }
+    })?;
+    if std::fs::symlink_metadata(&target).is_err() {
+        return Err("That file is no longer there.".into());
+    }
+    Ok(target)
+}
+
+#[tauri::command]
+pub async fn reveal_in_finder(
+    app: AppHandle,
+    state: State<'_, Service>,
+    path: PathBuf,
+) -> Result<()> {
+    let target = reveal_target(&state, &path)?;
+    reveal(&app, &target)
+}
+
+#[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
+fn reveal(app: &AppHandle, target: &Path) -> Result<()> {
+    // NSWorkspace through the opener plugin, called from Rust: the window has no opener permission.
+    app.opener()
+        .reveal_item_in_dir(target)
+        .map_err(|_| "The Finder could not show that file.".into())
+}
+
+// A test build does every check and stops there: the Finder would come forward and take focus.
+#[cfg(all(target_os = "macos", feature = "desktop-test"))]
+fn reveal(_app: &AppHandle, _target: &Path) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn reveal(_app: &AppHandle, _target: &Path) -> Result<()> {
+    Err("Reveal in Finder works only on a Mac.".into())
+}
+
 const MAX_LINK_TARGETS: usize = 500;
 const MAX_LINKED_TEXT: u64 = 2 * 1024 * 1024;
 
@@ -1137,6 +1185,61 @@ mod tests {
         ] {
             assert!(suggested_name(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn reveal_shows_only_granted_files_on_this_mac() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = files::canonical(dir.path()).unwrap();
+        let folder = root.join("granted");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("a.md"), "# A").unwrap();
+        std::fs::write(root.join("outside.md"), "# B").unwrap();
+        let service = Service::default();
+        let refused = reveal_target(&service, &folder.join("a.md")).unwrap_err();
+        assert!(refused.contains("not given"), "{refused}");
+        assert!(!refused.contains(root.to_str().unwrap()));
+        service.0.lock().unwrap().roots.insert(folder.clone());
+        assert_eq!(
+            reveal_target(&service, &folder.join("a.md")).unwrap(),
+            folder.join("a.md")
+        );
+        assert_eq!(reveal_target(&service, &folder).unwrap(), folder);
+        // Granting a folder does not grant its parent or a sibling, nor `..` out of it.
+        for outside in [
+            root.join("outside.md"),
+            folder.join("../outside.md"),
+            root.clone(),
+        ] {
+            assert!(reveal_target(&service, &outside).is_err(), "{outside:?}");
+        }
+        let gone = reveal_target(&service, &folder.join("gone.md")).unwrap_err();
+        assert!(gone.contains("no longer there"), "{gone}");
+        for remote in [
+            "remote://arthur/x.md",
+            "remote://arthur/home/me/a.md",
+            "notes.md",
+        ] {
+            let error = reveal_target(&service, Path::new(remote)).unwrap_err();
+            assert!(!error.contains("arthur"), "{error}");
+        }
+        assert!(reveal_target(&service, Path::new("remote://arthur/x.md"))
+            .unwrap_err()
+            .contains("another machine"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reveal_refuses_a_link_that_leads_out_of_the_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = files::canonical(dir.path()).unwrap();
+        let folder = root.join("granted");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(root.join("secret.md"), "x").unwrap();
+        std::os::unix::fs::symlink(root.join("secret.md"), folder.join("link.md")).unwrap();
+        let service = Service::default();
+        service.0.lock().unwrap().roots.insert(folder.clone());
+        assert!(reveal_target(&service, &folder.join("link.md")).is_err());
     }
 
     #[test]
