@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { api, type Entry, type GitFile } from "./api";
 import Contained from "./Contained";
 import Icon from "./Icon";
@@ -156,7 +156,7 @@ function Folder({
 export default function Sidebar({
   asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
   docPath, hasDoc, serverUrl, outline, onPickHeading, details, requestsNote, onRequestsNoted, onInspect, report,
-  onReveal, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks,
+  onReveal, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks, switcher, files, changedHere = true,
 }: {
   asideRef: Ref<HTMLElement>;
   width: number;
@@ -186,6 +186,12 @@ export default function Sidebar({
   open: (path: string) => Promise<void>;
   gitMarks: Map<string, GitFile["status"] | "folder">;
   documentMarks: Map<string, DocumentKind>;
+  /** The machine switcher, in the heading's place. None with one Mac and no other machine: the heading is as it always was. */
+  switcher?: ReactNode;
+  /** Files for the machine the switcher chose, around this Mac's own folder. */
+  files?: (local: ReactNode) => ReactNode;
+  /** The Changed view lists this Mac's folder, so it is offered only while the sidebar shows this Mac. */
+  changedHere?: boolean;
 }) {
   const [menu, setMenu] = useState<RowMenu>();
   const resize = (e: React.PointerEvent) => {
@@ -209,16 +215,16 @@ export default function Sidebar({
         style={{ width }}
         aria-label="Document sidebar"
       >
-        <div className="workspace-heading">
+        {switcher ?? <div className="workspace-heading">
           <Icon type="folder" />
           <span title={workspace}>
             {workspace ? name(workspace) : "No folder open"}
           </span>
-        </div>
+        </div>}
         {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
           <button aria-pressed={view === "files"} onClick={() => setView("files")}>Files</button>
           <button aria-pressed={view === "outline"} onClick={() => setView("outline")}>Outline</button>
-          <button aria-pressed={view === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>
+          {changedHere && <button aria-pressed={view === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>}
           {requestCount > 0 && <button className="views-late" title="Requests" aria-pressed={view === "requests"} onClick={() => setView("requests")}>Requests</button>}
         </div>}
         {nothingOpen ? null : view === "requests" && requestCount > 0 ? (
@@ -228,7 +234,7 @@ export default function Sidebar({
             onReveal={onReveal} onOpenChange={onOpenChange} />
         ) : view === "outline" ? (
           hasDoc && !serverUrl ? <Outline items={outline} onPick={onPickHeading} /> : <div className="tree-empty">Open a document to see its headings.</div>
-        ) : view === "changed" ? (
+        ) : view === "changed" && changedHere ? (
           gitFiles.length ? <ul className="tree-list">
             {gitFiles.map((file) => <li key={file.path}>
               <button className={`tree-row ${active === file.path ? "selected" : ""}`} title={file.path} onClick={() => void onOpenChanged(file.path).catch(report)}
@@ -239,7 +245,7 @@ export default function Sidebar({
               </button>
             </li>)}
           </ul> : <div className="tree-empty">No documents have changed since the last commit.</div>
-        ) : workspace ? (
+        ) : (files ?? ((local: ReactNode) => local))(workspace ? (
           <Folder
             key={workspace}
             path={workspace}
@@ -257,7 +263,7 @@ export default function Sidebar({
               Open Folder…
             </button>
           </div>
-        )}
+        ))}
         {menu && <Contained name="The menu">
           <ContextMenu label={name(menu.path)} at={menu.at} from={menu.row} onClose={() => setMenu(undefined)}
             items={[{ label: "Reveal in Finder", onSelect: () => void api.reveal(menu.path)

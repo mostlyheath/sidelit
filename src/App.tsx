@@ -17,6 +17,9 @@ import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRec
 import { HOST_TOO_OLD, hostTooOld, isMarkdownName, isRemote, machineOf, noPiOn, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
+import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
+import MachineFiles from "./MachineFiles";
+import { machineRows, machinesOf, switcherShown } from "./machine-list";
 import type { RecoveryFooter, RemoteFooter, WaitingFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
@@ -70,7 +73,7 @@ import { Mark, Waiting, documentKind, type DocumentKind } from "./marks";
 import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, feedbackApprovalCurrent, type CloseApproval, type FeedbackCloseState } from "./closing";
 import { RECOVERY_LEFT_ALONE, RecoveryWriter, sessionSnapshot } from "./recovery";
 import { windowStore } from "./storage";
-import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
+import { MACHINE_ENTRY, SHOW_EVERYTHING, SHOW_LESS, buildEntries, machineEntries } from "./command-list";
 import { requestHere, sentLine } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { saveWhy, statusBar, toolbarItems } from "./frame";
@@ -152,6 +155,12 @@ export default function App() {
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
   const machines = useMemo(() => new Machines(windowStore), []);
   const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
+  // The machine the sidebar lists (none for This Mac) and whether its switcher's menu is open. With one Mac and no other
+  // machine there is no switcher, and this stays at This Mac.
+  const [sidebarMachine, setSidebarMachine] = useState<string>();
+  const [machineMenu, setMachineMenu] = useState(false);
+  const switcher = switcherShown(remote);
+  const shownMachine = sidebarMachine && machinesOf(remote).includes(sidebarMachine) ? sidebarMachine : undefined;
   const [initialized, setInitialized] = useState(false);
   const initializedRef = useRef(false);
   const drainRef = useRef(() => {});
@@ -351,6 +360,9 @@ export default function App() {
   const activeRef = useRef(active);
   activeRef.current = active;
   const doc = docs.find((d) => d.path === active);
+  // The sidebar follows the document: activating a tab from arthur shows arthur, and one from this Mac shows This Mac.
+  const activePath = doc?.path;
+  useEffect(() => { if (activePath) setSidebarMachine(machineOf(activePath)); }, [activePath]);
   // The machine the document on screen lives on, when it is on another machine. It is read only there.
   const docMachine = serverUrl ? undefined : (isRemote(doc?.path) ? machineOf(doc.path) ?? "another machine" : undefined);
   // Whether a request about it can go to Pi on that machine: the host there can pass one, and a Pi session there has
@@ -904,6 +916,19 @@ export default function App() {
         .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
     }
   }, [machines, applyStatus]);
+  // Shows a machine's lists in the sidebar, opening the sidebar if a narrow window closed it. From the footer's Show,
+  // focus goes to what waits there, as it did in the dialog's list.
+  const [toWaiting, setToWaiting] = useState(0);
+  const showMachine = (machine: string | undefined, waiting = false) => {
+    setSidebarMachine(machine);
+    setSidebarView("files");
+    if (!sidebar) setSidebarState(sidebarToggled);
+    if (waiting) setToWaiting((n) => n + 1);
+  };
+  useEffect(() => {
+    if (toWaiting) sidebarElement?.querySelector<HTMLElement>(".machine-waiting .tree-row")?.focus();
+  }, [toWaiting, sidebarElement]);
+  const openMachineMenu = () => { if (!sidebar) setSidebarState(sidebarToggled); setMachineMenu(true); };
   const forgetMachine = (machine: string) => {
     machines.forget(machine);
     void api.remoteDisconnect(machine).catch(report);
@@ -1126,6 +1151,12 @@ export default function App() {
     }
     // The two palette-only entries are preferences like the switches: they work behind a panel.
     if ((action === SHOW_EVERYTHING || action === SHOW_LESS) && !locked && initialized) { setShown(allShown(action === SHOW_EVERYTHING)); return; }
+    // What the sidebar lists is a view, like the sidebar itself: it works behind a panel. Only a machine listed now.
+    if (action.startsWith(MACHINE_ENTRY)) {
+      const machine = action.slice(MACHINE_ENTRY.length) || undefined;
+      if (switcher && !surface.dialog && (!machine || machinesOf(remote).includes(machine))) showMachine(machine);
+      return;
+    }
     // One check for a key and a menu item: no dialog, no lock, and no request panel for what it does not serve.
     if (surfaceBlocks(action, surface)) return;
     // The menu greys these out, but a key or a late event can still arrive.
@@ -1155,6 +1186,7 @@ export default function App() {
     if (action === "inspect") setInspect(value => !value);
     if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path).catch(report); }
     if (action === "sidebar") toggleSidebar();
+    if (action === "machines" && switcher) openMachineMenu();
     if (action === "mode-read") showRead();
     if (action === "mode-edit") showEdit();
     if (action === "mode-source") showSource();
@@ -1338,6 +1370,7 @@ export default function App() {
   useKeyHandler({
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
     findOpen: find.open, findable, closeNotes: () => setReviewOpen(false), dismissFeedback, closeFind,
+    machineMenu: switcher ? openMachineMenu : undefined,
   });
   // Opening a comparison from a menu leaves focus on a page that is no longer there: move it to the comparison's first control.
   const reviewing = comparison?.kind === "review";
@@ -1352,6 +1385,10 @@ export default function App() {
   const shownMode = shownChoice(mode, editing, comparison?.kind);
   // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
   const nothingOpen = !workspace && !doc && !serverUrl;
+  // This Mac and every other machine, each with its state in words and what waits there, for the switcher and the palette.
+  const waitingReviews = verdictList.filter(reviewOpenFor);
+  const machineList = machineRows(remote, waitingReviews, workspace, remote.looks.tints);
+  const machineFilesShown = switcher && (!!shownMachine || remote.looks.shows === "all");
   const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
@@ -1426,8 +1463,9 @@ export default function App() {
   const waitingNotice = remote.notice;
   const waitingFooter: WaitingFooter | undefined = waitingNotice ? {
     words: waitingWords(waitingNotice),
-    // Show goes to the list itself when one machine has documents waiting, or to the machines when several do.
-    onShow: () => { machines.announce(); setRemoteDialog({ at: waitingNotice.machines.length === 1 ? waitingNotice.machines[0] : undefined }); },
+    // Show switches the sidebar to the first machine with documents waiting, whose list it then lists first; the
+    // switcher's menu has the others' counts.
+    onShow: () => { machines.announce(); showMachine(waitingNotice.machines[0], true); },
     onDismiss: () => machines.announce(),
   } : undefined;
   const remoteFooter: RemoteFooter | undefined = doc && docMachine ? {
@@ -1504,7 +1542,7 @@ export default function App() {
             width={width}
             setWidth={setWidth}
             workspace={workspace}
-            nothingOpen={nothingOpen}
+            nothingOpen={nothingOpen && !machineFilesShown}
             view={sidebarView}
             setView={setSidebarView}
             gitFiles={gitFiles}
@@ -1528,6 +1566,16 @@ export default function App() {
             open={open}
             gitMarks={gitMarks}
             documentMarks={documentMarks}
+            switcher={switcher ? <MachineSwitcher rows={machineList} chosen={shownMachine} shows={remote.looks.shows} newer={!!remote.looks.newer}
+              open={machineMenu} setOpen={setMachineMenu} onChoose={(machine) => showMachine(machine)} onShows={(shows) => machines.setShows(shows)}
+              onTint={(machine, tint) => machines.setTint(machine, tint)} onRetry={reconnect} onConnect={() => setRemoteDialog({})} /> : undefined}
+            files={machineFilesShown ? (local) => <MachineFiles machine={shownMachine} shows={remote.looks.shows} remote={remote} reviews={waitingReviews}
+              docs={docs} active={active} tints={remote.looks.tints} report={report} local={local} folderName={workspace ? name(workspace) : "No folder open"}
+              onTake={async (machine, entry) => { await api.remoteTake(machine, entry.id); }}
+              onActivate={(path) => { setActive(path); setServerUrl(''); setCompare(null); }}
+              onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
+              onUngranted={(machine) => machines.ungranted(machine)} /> : undefined}
+            changedHere={!shownMachine}
           />
           </Contained>
         )}
@@ -1555,7 +1603,7 @@ export default function App() {
                     <Icon type="file" />
                     <span>{name(d.path)}</span>
                     {/* Where it lives, in words: the tab of a document on another machine names the machine. */}
-                    {isRemote(d.path) && <span className="tab-machine">on {machineOf(d.path)}</span>}
+                    {isRemote(d.path) && <span className="tab-machine">{remote.looks.tints[machineOf(d.path)!] && <MachineGlyph tint={remote.looks.tints[machineOf(d.path)!]} />}on {machineOf(d.path)}</span>}
                     {documentMarks.has(d.path) && <Mark kind={documentMarks.get(d.path)!} />}
                   </button>
                   <button
@@ -1826,6 +1874,7 @@ export default function App() {
         <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
           onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
           onSeen={() => machines.announce()}
+          onGranted={(machine, folder) => machines.granted(machine, folder)}
           confirm={async (title, detail) => (await ask(title, detail, ["Cancel", "Dismiss All"])) === "Dismiss All"}
           close={() => setRemoteDialog(false)} />
       </Contained>}
@@ -1843,7 +1892,8 @@ export default function App() {
             const id = verdicts.addNote(verdict.id, quote);
             if (id) { setFeedbackOpen(false); setReviewOpen(false); setVerdictNotes({ focus: id }); }
           } : undefined} />}
-        paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown) : undefined}
+        paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown)
+          .concat(switcher ? machineEntries(machineList, shownMachine) : []) : undefined}
         onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
         onPaletteClose={() => setPalette(false)}
         quick={quick}

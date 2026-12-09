@@ -9,6 +9,8 @@ const paths = {
   sun: "M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.93 4.93l1.42 1.42 M17.65 17.65l1.42 1.42 M4.93 19.07l1.42-1.42 M17.65 6.35l1.42-1.42",
   moon: "M20.9 13.1A9 9 0 0 1 10.9 3.1a7 7 0 1 0 10 10Z",
   system: "M3 4h18v12H3z M8 21h8 M12 16v5",
+  // A machine in the switcher, its menu, the sidebar's lists, and a tab: a computer, drawn as a laptop.
+  machine: "M5 6h14v9H5z M3 18h18",
   open: "M3 7h6l2 2h9l-3 11H3z M3 7V4h7l2 2h8v3",
   server: "M3 4h18v16H3z M3 9h18 M7 6.5h.01 M10 6.5h.01 M9 12l-3 2.5 3 2.5 M15 12l3 2.5-3 2.5",
   inspect: "M8 3H3v5 M16 3h5v5 M3 16v5h5 M8 8l5 13 2-6 6-2z",

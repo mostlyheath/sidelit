@@ -11,6 +11,8 @@ export interface Key {
   alt?: boolean;
   // Control together with Command, for the second bindings that must not collide with an editor's own.
   ctrl?: boolean;
+  // Control alone, without Command, as Plait's machine key is. `cmd` reads Control as Command (Ctrl-1 is Read).
+  control?: boolean;
   // Other values of `event.key` that count as this key (Shift-= types a plus).
   also?: string[];
   // Shift may be down or not.
@@ -107,6 +109,8 @@ export const COMMANDS: Command[] = [
   c("italic", "Italic", "", [cmd("i")], { where: "In rendered text" }),
   c("find-source", "Find in Source", "", [cmd("f")], { where: "In Source" }),
   c("replace-source", "Replace in Source", "", [{ key: "f", cmd: true, alt: true }], { where: "In Source" }),
+  // No menu item, so someone with one Mac sees nothing of other machines; the key handler takes it while the switcher is drawn.
+  c("machines", "Open the machine menu", "", [{ key: "m", control: true }], { where: "With another machine" }),
 ];
 
 export const BY_ID = new Map(COMMANDS.map((command) => [command.id, command]));
@@ -123,8 +127,11 @@ export const FRAME_KEYS: Record<string, string> = Object.fromEntries(
 );
 
 export function matches(key: Key, event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): boolean {
-  const primary = key.ctrl ? event.metaKey && event.ctrlKey : event.metaKey || event.ctrlKey;
-  if (!!key.cmd !== primary) return false;
+  if (key.control) { if (!event.ctrlKey || event.metaKey) return false; }
+  else {
+    const primary = key.ctrl ? event.metaKey && event.ctrlKey : event.metaKey || event.ctrlKey;
+    if (!!key.cmd !== primary) return false;
+  }
   if (!!key.alt !== event.altKey) return false;
   if (!key.anyShift && !!key.shift !== event.shiftKey) return false;
   const pressed = event.key.toLowerCase();
@@ -140,7 +147,7 @@ const GLYPH: Record<string, string> = { ArrowUp: "↑", ArrowDown: "↓", ArrowL
 
 /** The key as the menu draws it: ⌃⌥⇧⌘ then the key. */
 export function glyphs(key: Key): string {
-  const mods = (key.ctrl ? "⌃" : "") + (key.alt ? "⌥" : "") + (key.shift ? "⇧" : "") + (key.cmd ? "⌘" : "");
+  const mods = (key.ctrl || key.control ? "⌃" : "") + (key.alt ? "⌥" : "") + (key.shift ? "⇧" : "") + (key.cmd ? "⌘" : "");
   return mods + (GLYPH[key.key] ?? key.key.toUpperCase());
 }
 
@@ -148,7 +155,7 @@ const NAME: Record<string, string> = { Escape: "Esc", "=": "Plus", "-": "Minus",
 
 /** The key as the user guide writes it: Cmd/Ctrl+Shift+F. */
 export function words(key: Key): string {
-  const parts = [key.cmd && key.ctrl ? "Cmd+Ctrl" : key.cmd ? "Cmd/Ctrl" : "", key.alt ? "Alt" : "", key.shift ? "Shift" : ""].filter(Boolean);
+  const parts = [key.cmd && key.ctrl ? "Cmd+Ctrl" : key.cmd ? "Cmd/Ctrl" : key.control ? "Control" : "", key.alt ? "Alt" : "", key.shift ? "Shift" : ""].filter(Boolean);
   parts.push(NAME[key.key] ?? (key.key.length === 1 ? key.key.toUpperCase() : key.key));
   return parts.join("+");
 }
