@@ -17,9 +17,12 @@ once the page has settled, to put it in the state to draw. The page's console go
 page's title is printed when the picture is taken, so --after can report through `document.title`.
 """
 import argparse
+import atexit
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -58,8 +61,12 @@ def main():
                 WebKit2.UserScriptInjectionTime.START, None, None))
     window = Gtk.OffscreenWindow()
     window.set_default_size(args.width, args.height)
-    # A context of its own that keeps nothing: one run's localStorage must not choose the next run's theme.
-    view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral(), user_content_manager=content)
+    # A store of its own, thrown away after: one run's localStorage must not choose the next run's theme. Not an
+    # ephemeral view, which would also keep the page's console lines from standard output.
+    store = tempfile.mkdtemp(prefix="webkit-shot-")
+    atexit.register(shutil.rmtree, store, ignore_errors=True)
+    data = WebKit2.WebsiteDataManager(base_data_directory=store, base_cache_directory=store)
+    view = WebKit2.WebView(web_context=WebKit2.WebContext.new_with_website_data_manager(data), user_content_manager=content)
     settings = view.get_settings()
     settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
     settings.set_enable_write_console_messages_to_stdout(True)

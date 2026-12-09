@@ -1,5 +1,22 @@
 # Verification
 
+## The reading page, looked at in WebKit (0.12.10)
+
+Built on 2026-12-09 on arthur, headless Linux. After 0.12.9, `scripts/webkit-shot.py` was used to look at the window in WebKitGTK 2.52 for the first time: a document holding every kind of block Read draws, in both Stillwater themes, at 752, 1003, 1504, and 3008 wide; Source; the request composer; the command palette; Find; the welcome page; the waiting-documents dialog; and a document of wide tables, long code lines, and blocks inside list items.
+
+Found and changed:
+
+- A code block in Read looked like an editor: the stripe of a caret's line on its first line, a fold arrow beside it, and an empty band above the code where its language and Copy wait for the pointer. In Read those are gone: the language is a label, not a menu (choosing another would be an edit, which Read refuses), and it sits with Copy over the block's top right corner. Edit is unchanged.
+- A table followed directly by a code block, or one code block by another, had 4px between them (Crepe's margin) and read as one block. At the top level of the page they now keep a paragraph's 12px. Inside a list item nothing changed: everything there is 4px apart.
+
+Found and left: a one-line code block shows the line number 1.
+
+Nothing else looked wrong. `webkit-shot.py` now draws from a data store of its own that it throws away: a run that set the light theme had chosen the next run's theme through WebKit's kept localStorage.
+
+Checked: `browser/read.spec.ts` (in Read no stripe, no visible fold gutter, no band, and a language that takes no click; Copy shows under the pointer; Edit has all four); `pnpm check`, `pnpm test`, `pnpm test:browser`, `pnpm test:views`.
+
+Not checked: WKWebView on a Mac.
+
 ## A selection drawn over its text, and Open beside a waiting document (after 0.12.8)
 
 Built on 2026-12-09 on arthur, headless Linux. The owner tried 0.12.8 on their Mac the same night: the arrival banner showed, the window stayed behind, and a request reached Pi on arthur. They sent a picture of a selection across a heading and a list in Read: bands of the selection color ran out to the pane's edges beside the list and after the heading, while the list's own lines were marked tightly.
