@@ -206,6 +206,73 @@ describe("Pi's answer on the socket", () => {
     expect(await exchange(path, { op: 'answer', id: silent.id })).toEqual({ id: silent.id, status: 'none' });
   });
 
+  it('keeps the last words Pi said when its last message had none, and says when the turn was stopped', async () => {
+    const { path, sent, ask, user, assistant, hooks } = await start();
+    const whole = ask('explain'), stopped = ask('review'), failed = ask('explain'), escaped = ask('explain');
+    for (const request of [whole, stopped, failed, escaped]) await exchange(path, request);
+    // A full answer, then a last message that is only a tool call: the answer stays, and nothing says it was stopped.
+    user(sent[0][0]);
+    assistant([{ type: 'text', text: 'The whole explanation.' }], 'toolUse');
+    assistant([{ type: 'toolCall', id: 't', name: 'read', arguments: {} }], 'toolUse');
+    hooks.get('agent_settled')!({ aborted: false });
+    expect(await exchange(path, { op: 'answer', id: whole.id })).toEqual({ id: whole.id, status: 'answered', text: 'The whole explanation.', cut: false });
+    // Stopped in the middle of a sentence: the words so far, said to be from a stopped turn.
+    user(sent[1][0]); assistant([{ type: 'text', text: 'It looks fine, except' }], 'aborted');
+    hooks.get('agent_settled')!({ aborted: true });
+    expect(await exchange(path, { op: 'answer', id: stopped.id })).toEqual({ id: stopped.id, status: 'answered', text: 'It looks fine, except', cut: false, stopped: true });
+    // A last message that failed before it said anything: the preamble is all there is, and it is not called the answer.
+    user(sent[2][0]);
+    assistant([{ type: 'text', text: 'Let me read the file.' }, { type: 'toolCall', id: 't', name: 'read', arguments: {} }], 'toolUse');
+    assistant([], 'error');
+    hooks.get('agent_settled')!({ aborted: false });
+    expect(await exchange(path, { op: 'answer', id: failed.id })).toMatchObject({ status: 'answered', text: 'Let me read the file.', stopped: true });
+    // Stopped during a tool, after a message that ended whole: Pi's word that the run was aborted is enough.
+    user(sent[3][0]); assistant([{ type: 'text', text: 'First I will look.' }, { type: 'toolCall', id: 't', name: 'read', arguments: {} }], 'toolUse');
+    hooks.get('agent_settled')!({ aborted: true });
+    expect(await exchange(path, { op: 'answer', id: escaped.id })).toMatchObject({ text: 'First I will look.', stopped: true });
+  });
+
+  it('gives requests Pi took together the one reply, and none to a request whose turn another message ended', async () => {
+    const { path, sent, ask, user, assistant, settle } = await start();
+    const first = ask('explain', 'First'), second = ask('review', 'Second'), change = ask('edit', 'Third'), alone = ask('explain', 'Fourth');
+    for (const request of [first, second, change, alone]) await exchange(path, request);
+    // Pi's follow-up mode "all": both requests start before Pi says anything, and one reply answers both.
+    user(sent[0][0]); user(sent[1][0]);
+    assistant([{ type: 'text', text: 'First: this. Second: that.' }]);
+    user(sent[2][0]); assistant([{ type: 'text', text: 'Changed it.' }]);
+    settle();
+    for (const request of [first, second]) expect(await exchange(path, { op: 'answer', id: request.id })).toEqual({ id: request.id, status: 'answered', text: 'First: this. Second: that.', cut: false });
+    expect(await exchange(path, { op: 'answer', id: change.id })).toEqual({ id: change.id, status: 'none' });
+    // The person's own message, taken with a request before Pi spoke, ends that request's run: the reply is to both,
+    // so it is not shown as the answer to one.
+    user(sent[3][0]); user('And also tell me a joke');
+    assistant([{ type: 'text', text: 'Fourth, and a joke.' }]);
+    settle();
+    expect(await exchange(path, { op: 'answer', id: alone.id })).toEqual({ id: alone.id, status: 'none' });
+  });
+
+  it('ends the run at a turn another extension starts, but not at its message while Pi is still at work', async () => {
+    const { path, sent, ask, user, assistant, settle, hooks } = await start();
+    const custom = () => hooks.get('message_start')!({ message: { role: 'custom', customType: 'other', content: 'From another extension', display: true } });
+    const early = ask('explain'), late = ask('review');
+    await exchange(path, early); await exchange(path, late);
+    // A message another extension adds when the run begins, and one while a tool runs, leave the run going.
+    user(sent[0][0]); custom();
+    assistant([{ type: 'text', text: 'Looking.' }, { type: 'toolCall', id: 't', name: 'read', arguments: {} }], 'toolUse');
+    hooks.get('message_start')!({ message: { role: 'toolResult', content: [] } });
+    custom();
+    assistant([{ type: 'text', text: 'The answer.' }]);
+    // Pi had finished speaking: the extension's message starts a turn that is not the request's.
+    custom();
+    assistant([{ type: 'text', text: 'A reply to the other extension.' }]);
+    settle();
+    expect(await exchange(path, { op: 'answer', id: early.id })).toEqual({ id: early.id, status: 'answered', text: 'The answer.', cut: false });
+    // The request after it is untouched.
+    user(sent[1][0]); assistant([{ type: 'text', text: 'Reviewed.' }]); settle();
+    expect(await exchange(path, { op: 'answer', id: late.id })).toMatchObject({ text: 'Reviewed.' });
+    expect(await exchange(path, { op: 'answer', id: early.id })).toMatchObject({ text: 'The answer.' });
+  });
+
   it('bounds an answer at 64 KiB of UTF-8, cut at a character boundary, and says it was cut', async () => {
     const { path, sent, ask, user, assistant, settle, MAX_ANSWER_BYTES } = await start();
     expect(MAX_ANSWER_BYTES).toBe(64 * 1024);

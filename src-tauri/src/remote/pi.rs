@@ -309,6 +309,10 @@ impl Inner {
             Err(Delivery::Refused(code)) if code.as_deref() == Some("unknown_op") => {
                 Ok(agents::Answer::state("hostOlder"))
             }
+            // The request itself was delivered long before; only the answer did not come.
+            Err(Delivery::Refused(code)) if code.as_deref() == Some("pi_no_answer") => Err(format!(
+                "The Sidelit host on {machine} got no answer it could read from Pi"
+            )),
             Err(Delivery::Refused(code)) => Err(refused(machine, code.as_deref())),
             Err(Delivery::Unsent(words)) => Err(words.into()),
             Err(Delivery::Uncertain(_)) => Err(format!(

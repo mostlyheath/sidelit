@@ -616,6 +616,9 @@ pub struct Answer {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// Pi's turn was stopped or failed before it finished, so the text may be part of what it meant to say.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 impl Answer {
@@ -624,6 +627,7 @@ impl Answer {
             state,
             text: None,
             cut: false,
+            stopped: false,
         }
     }
 }
@@ -670,6 +674,7 @@ pub(crate) fn parse_answer(response: &str, id: &str) -> Result<Answer, String> {
                 state: "answered",
                 text: Some(text),
                 cut: cut || value.get("cut") == Some(&Value::Bool(true)),
+                stopped: value.get("stopped") == Some(&Value::Bool(true)),
             })
         }
         Some("waiting") => Ok(Answer::state("waiting")),
@@ -1172,9 +1177,18 @@ pub(crate) mod tests {
             Answer {
                 state: "answered",
                 text: Some("It means this.".into()),
-                cut: false
+                cut: false,
+                stopped: false
             }
         );
+        // So is its word that the turn was stopped; anything but `true` is not that word.
+        let stopped = |value: Value| parse_answer(&line(value), "one").unwrap().stopped;
+        assert!(stopped(
+            serde_json::json!({"id":"one","status":"answered","text":"x","cut":false,"stopped":true})
+        ));
+        assert!(!stopped(
+            serde_json::json!({"id":"one","status":"answered","text":"x","cut":false,"stopped":"true"})
+        ));
         // The extension's cut flag is kept.
         assert!(
             parse_answer(

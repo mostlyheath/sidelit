@@ -47,8 +47,14 @@ through this socket: `status: answered` with `text` (the text parts, not thinkin
 or tool calls, of the last assistant message of the run the request started, up to
 the next user message or `agent_settled`; at most 64 KiB of UTF-8, cut at a
 character boundary, with `cut: true` when it was longer), `waiting` while that run
-goes on, or `none` for a Change, a batch, or a run that ended with no words. A
-later turn never replaces it. Answers are kept only in this extension's memory,
+goes on, or `none` for a Change, a batch, or a run that ended with no words. The
+text is that of the last assistant message that had any, so a last message that
+is only a tool call does not erase it, and `stopped: true` says the run was
+aborted or its last message failed, so the text may be part of an answer. A
+later turn never replaces it: a message from another extension that arrives after
+Pi finished speaking ends the run too. Requests Pi takes together (follow-up mode
+`all`), with nothing said between them, get the one reply each; a request taken
+together with the person's own message gets `none`. Answers are kept only in this extension's memory,
 for the newest 200 requests, and are gone after `/reload`; the receipt entries it
 appends to Pi's session hold no answer text. The registration says
 `answers: true`, so an app asks only an extension that gives them. It is one

@@ -62,6 +62,7 @@ export const ANSWER_LATER = 'Pi’s answer will show here when its turn ends.';
 /** Under an answer: whose words they are, that nothing checked them, how long they stay, and that it is not a conversation. */
 export const ANSWER_NOTE = 'Pi’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
 export const ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Pi.';
+export const ANSWER_STOPPED = 'Pi’s turn stopped before it finished. This is the last thing it said.';
 
 type AnswerFacts = Pick<SentRequest, 'context' | 'target' | 'ack' | 'answer' | 'answering' | 'answerError'>;
 
