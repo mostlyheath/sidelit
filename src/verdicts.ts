@@ -31,6 +31,8 @@ export interface WaitingReview {
   sent?: Verdict;
   ended?: Ended;
   error?: string;
+  /** A send was tried: it may have reached the command, so its notes never move to another review. */
+  tried?: boolean;
 }
 
 /** The review request the queue carries, as cli.rs's `Waiting`. */
@@ -102,10 +104,13 @@ export class Verdicts {
   waiting = () => this.list.filter(open);
 
   /** A review arrived. It replaces any earlier one of the same document, whose command Rust already gave no verdict;
-   * notes written there carry over, since they are about the same document. */
+   * notes written there carry over, since they are about the same document. Rust says the old one was replaced before
+   * the new one arrives, so those carry too; never one whose verdict was tried, which may have reached its command. */
   arrive(tag: ReviewTag, path: string, machine: string | null) {
     if (this.get(tag.id)) return;
-    const notes = this.list.filter((r) => r.path === path && open(r)).flatMap((r) => r.notes);
+    const notes = this.list
+      .filter((r) => r.path === path && !r.tried && (r.state === "waiting" || (r.state === "ended" && r.ended === "replaced")))
+      .flatMap((r) => r.notes);
     this.set([...this.list.filter((r) => r.path !== path), { id: tag.id, path, from: tag.from ?? null, machine, notes, state: "waiting" }]);
   }
   /** Rust says it ended: the agent stopped waiting, the link was lost, or a newer review replaced it. */
@@ -138,7 +143,7 @@ export class Verdicts {
     if (!review || !open(review)) return;
     if (verdict === "changes" && sendBackWhy(review)) return;
     const notes = verdict === "changes" ? review.notes.map(({ quote, note }) => ({ quote, note })) : [];
-    this.update(id, (r) => ({ ...r, state: "sending", error: undefined }));
+    this.update(id, (r) => ({ ...r, state: "sending", error: undefined, tried: true }));
     try {
       await this.backend.send(id, verdict, notes);
       this.update(id, (r) => ({ ...r, state: "sent", sent: verdict }));
