@@ -1,5 +1,15 @@
 # Verification
 
+## Expand on a diagram: zoom and pan over the whole window
+
+Built on 2026-12-09 on arthur, headless Linux. Not run on a Mac or in WKWebView.
+
+In headless Chromium on the mocked backend (`browser/diagram.spec.ts`, 3 tests, and the view "a diagram opened larger" in the view checks, both themes at 1280 and 720): Expand shows on a drawn diagram and not on one that could not be drawn; the view opens with the whole drawing in the pane and larger than the column allowed; the buttons and the `+`, `-`, `0`, and `1` keys zoom, and zoom stops at 10% and 800%; Control-scroll zooms with the point under the pointer staying under it; a plain scroll, a drag, and the arrow keys pan; Escape and Close close it and the focus returns to Expand; it works from Edit and by keyboard; and through all of it no document write is made, the tab is not marked changed, and the file on disk is unchanged. The exported page has no button (`browser/export.spec.ts`). `tests/diagram-zoom.test.ts` holds the arithmetic, and `tests/mermaid.test.tsx` that the button is fixed words after a drawing only, which a diagram's label cannot write.
+
+Looked at in WebKitGTK (`scripts/webkit-shot.py`) at 720, 1003, and 1504 wide in Stillwater Deep: the button on the page, a wide flowchart opened to fit, and a small sequence diagram opened at twice its size. At 720 a shallow diagram's Expand lay under the block's Copy; the drawing's box now has a least height, and the button was measured clear of the tools there.
+
+Not checked: a trackpad pinch. WebKit on a Mac reports it as gesture events, which neither Chromium nor WebKitGTK here sends, so that path has run nowhere; Command- or Control-scroll and the buttons do not depend on it. Stillwater Light was checked by the view checks only, not looked at. A diagram in an MDX preview has no Expand.
+
 ## `sidelit review`: an agent waits for the person's verdict (SID-101, steps 1 and 2)
 
 Built on 2026-12-09 on arthur, headless Linux. None of it has run on a Mac, in WKWebView, with a real agent, or through Rex to another machine.

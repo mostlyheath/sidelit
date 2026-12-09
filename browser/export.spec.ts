@@ -91,6 +91,10 @@ test.describe("a report", () => {
     await expect(shown.locator("table tr")).toHaveCount(4);
     await expect(shown.locator("pre.sidelit-code .tok-keyword").first()).toHaveText("export");
     await expect(shown.locator("figure.sidelit-diagram svg.pele")).toBeVisible();
+    // The page's Expand button is Read's own, and no part of the exported page.
+    await expect(editor(page).getByRole("button", { name: "Expand" })).toHaveCount(1);
+    await expect(shown.locator("button")).toHaveCount(0);
+    expect(html).not.toContain("sidelit-diagram-expand");
     await expect(shown.locator(".katex")).toHaveCount(3);
     await expect(shown.locator(".sidelit-alert-note")).toContainText("Note");
     await expect(shown.locator("sup.sidelit-note-ref a")).toHaveAttribute("href", "#sidelit-note-1");

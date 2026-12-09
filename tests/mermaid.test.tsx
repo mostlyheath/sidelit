@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'pele';
 import { PreviewCodeBlock } from '../src/preview-mermaid';
 import { compileStandaloneMdx } from '../src/mdx';
-import { renderMermaidBlock } from '../src/mermaid-block';
+import { EXPAND_CLASS, renderDiagramPreview, renderMermaidBlock } from '../src/mermaid-block';
 import { MAX_GROUP_DEPTH, TOO_LARGE, groupDepth, mermaidOptions, tooLarge } from '../src/mermaid-options';
 import { nestedGroups, nestedStates } from '../bench/diagrams';
 import guide from '../docs/user-guide.md?raw';
@@ -45,6 +45,23 @@ describe('Mermaid preview', () => {
     expect(() => render('flowchart LR\n' + ' '.repeat(20_000), mermaidOptions)).toThrow(/limit/i);
     expect(() => render('flowchart LR\n' + Array.from({ length: 501 }, (_, i) => `A${i} --> A${i + 1}`).join('\n'), mermaidOptions)).toThrow(/limit|edges/i);
     expect(() => render('flowchart LR\n A --> B', { ...mermaidOptions, outputLimit: 1 })).toThrow(/limit/i);
+  });
+  it('offers Expand after a drawing, and never beside a sentence shown in a drawing\'s place', async () => {
+    const draw = (language: string, source: string) => new Promise<string | null>(resolve => { if (renderDiagramPreview(language, source, resolve) === null) resolve(null); });
+    const drawn = await draw('mermaid', 'flowchart LR\n A --> B');
+    expect(drawn).toMatch(new RegExp(`^<div class="sidelit-diagram-drawn"><svg[\\s\\S]*</svg><button type="button" class="${EXPAND_CLASS}"[^>]*>Expand</button></div>$`));
+    // The button is fixed words after the drawing: a label cannot write one, or anything else, outside the SVG.
+    const hostile = await draw('mermaid', `flowchart LR\n A["</svg><button class='${EXPAND_CLASS}'>x</button>"] --> B`);
+    expect(hostile!.match(/<button/g)).toHaveLength(1);
+    expect(hostile!.indexOf('<button')).toBe(hostile!.lastIndexOf('</svg>') + '</svg>'.length);
+    for (const source of ['not a diagram', 'flowchart LR\n' + ' '.repeat(20_001)]) {
+      const sentence = await draw('mermaid', source);
+      expect(sentence).toMatch(/^<p role="status">/);
+      expect(sentence).not.toContain('button');
+    }
+    expect(await draw('js', 'let a = 1')).toBeNull();
+    // Export and Print draw through the plain function, which has no button.
+    expect(await new Promise<string | null>(resolve => { renderMermaidBlock('mermaid', 'flowchart LR\n A --> B', resolve); })).not.toContain('button');
   });
   it('counts how deeply groups nest, and nothing else', () => {
     expect(groupDepth(nestedGroups(MAX_GROUP_DEPTH, 10))).toBe(MAX_GROUP_DEPTH);

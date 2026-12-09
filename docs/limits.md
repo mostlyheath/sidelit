@@ -9,6 +9,11 @@ Sizes, counts, and things Sidelit does not do.
 Fenced `mermaid` blocks draw offline with [Pele](https://github.com/obsidianmd/pele) inside the rich editor and in MDX previews, and their source stays unchanged. In the rich editor, Pele runs in the app's main window with links and images off, and its output is sanitized.
 
 - Use the block's toggle to switch between the diagram and its code. A failed diagram shows an error, and the surrounding prose stays visible.
+- A diagram is drawn as wide as the text. **Expand**, which shows over its bottom right corner when you point at it or reach it with Tab, opens it over the whole window. It opens with the whole diagram in view, up to twice its size.
+  - **Zoom:** the − and + buttons or the `-` and `+` keys, a pinch, or Control- or Command-scroll, which zoom about the pointer, from 10% to 800%. **Fit** (`0`) shows the whole diagram again, and **Actual size** (`1`) the size its text has in the document.
+  - **Pan:** scroll, drag, or the arrow keys.
+  - **Close:** Escape or the × button.
+  - It shows the diagram as it was when you opened it, and changes nothing in the document. It is in Read and Edit; a diagram in an MDX preview has no Expand yet.
 - Diagrams follow the theme. Links, external images, custom icons, and math renderers are not enabled.
 - Each diagram is limited to 20,000 source characters, 500 flowchart edges, and 1,000,000 SVG characters. These bounds are not a CPU time limit, so an extremely complex diagram can stall the whole window. MDX previews also render at most 32 diagrams per page.
 - Pele uses its own layout; it does not promise the same appearance as Mermaid.js.

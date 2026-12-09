@@ -46,6 +46,7 @@ import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Docu
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
+import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts } from "./held";
 import { verdicts, waiter, open as reviewOpenFor, type Ended, type WaitingReview } from "./verdicts";
@@ -146,6 +147,8 @@ export default function App() {
   }, []);
   // Open on Another Machine, at the machine list or, from the notice of documents waiting, at one machine.
   const [remoteDialog, setRemoteDialog] = useState<false | { at?: string }>(false);
+  // A copy of a diagram's drawing, shown larger. Reader state: it is not the document and is never saved.
+  const [diagram, setDiagram] = useState<{ drawing: SVGSVGElement; from: HTMLElement }>();
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
   const machines = useMemo(() => new Machines(windowStore), []);
   const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
@@ -1101,7 +1104,7 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog || setupDialog), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog || setupDialog || diagram), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine,
   });
@@ -1690,6 +1693,7 @@ export default function App() {
                   inspect={inspect}
                   onTextSelection={captureSelection}
                   onElementInspect={openFeedback}
+                  onDiagram={setDiagram}
                   editable={editing && !docMachine}
                   attachment={attachment}
                   reveal={reveal}
@@ -1815,6 +1819,9 @@ export default function App() {
         }} /></Contained>, panelSlot)}
       {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
+      {diagram && <Contained name="The diagram" note="The document is not affected.">
+        <DiagramView drawing={diagram.drawing} from={diagram.from} onClose={() => setDiagram(undefined)} />
+      </Contained>}
       {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
         <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
           onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
