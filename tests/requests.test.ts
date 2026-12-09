@@ -259,3 +259,69 @@ describe('a request to an agent in a Rex pane', () => {
     expect(io.paneStatus).toHaveBeenCalledOnce();
   });
 });
+
+describe("Pi's answer to a sent request", () => {
+  const explain = (id = 'ask', intent: FeedbackMessage['intent'] = 'explain'): FeedbackMessage => ({ ...context(id), intent, instruction: '' });
+  const settle = async (store: Requests, id: string) => {
+    await store.check(id);
+    await vi.waitFor(() => expect(store.snapshot().find(r => r.context.id === id)?.answering).toBeFalsy());
+  };
+  it('asks once when the turn ends, keeps the text in memory, and again only when the person asks', async () => {
+    const { io, store } = fixture();
+    const answers = [{ state: 'waiting' as const }, { state: 'answered' as const, text: 'It means this.', cut: false }];
+    const agentAnswer = vi.fn(async () => answers.shift()!);
+    Object.assign(io, { agentAnswer });
+    await store.send(explain(), { ...target, answers: true }, explain());
+    // Not before the turn ends.
+    expect(agentAnswer).not.toHaveBeenCalled();
+    await settle(store, 'ask');
+    expect(agentAnswer).toHaveBeenCalledTimes(1);
+    expect(agentAnswer).toHaveBeenCalledWith('pi-1', 'ask');
+    expect(store.snapshot()[0].answer).toEqual({ state: 'waiting' });
+    store.poll();
+    await store.check('ask');
+    expect(agentAnswer).toHaveBeenCalledTimes(1);
+    // The person asks again.
+    await store.answer('ask');
+    expect(store.snapshot()[0].answer).toEqual({ state: 'answered', text: 'It means this.', cut: false });
+    // An answer once given is not asked for again.
+    await store.answer('ask');
+    expect(agentAnswer).toHaveBeenCalledTimes(2);
+  });
+  it('never asks for a Change, a pane, or a request whose turn has not ended', async () => {
+    const { io, store } = fixture();
+    const agentAnswer = vi.fn(async () => ({ state: 'none' as const }));
+    const paneSend = vi.fn(async (_t: string, message: FeedbackMessage) => ({ id: message.id, status: 'typed' as const, delivery: 'pasted' as const }));
+    const paneStatus = vi.fn(async (_t: string, id: string) => receipt(id, 'settled'));
+    Object.assign(io, { agentAnswer, paneSend, paneStatus });
+    await store.send(explain('change', 'edit'), target, explain('change', 'edit'));
+    await settle(store, 'change');
+    await store.send(explain('pane'), { ...target, id: 'pane-1', route: 'pane', agent: 'claude' }, explain('pane'));
+    await settle(store, 'pane');
+    io.feedbackStatus.mockImplementation(async (_target: string, id: string) => receipt(id, 'accepted'));
+    await store.send(explain('open'), target, explain('open'));
+    await store.check('open');
+    for (const id of ['change', 'pane', 'open']) await store.answer(id);
+    expect(agentAnswer).not.toHaveBeenCalled();
+    expect(store.snapshot().every(request => request.answer === undefined)).toBe(true);
+  });
+  it('asks a session on another machine through its host, and keeps a failure as words, not text', async () => {
+    const { io, store } = fixture();
+    const remoteFeedbackStatus = vi.fn(async (_m: string, _s: string, id: string) => receipt(id, 'settled'));
+    const remoteSend = vi.fn(async (_m: string, _s: string, message: FeedbackMessage) => receipt(message.id));
+    const remoteRequestChanges = vi.fn(async () => null);
+    const remoteAnswer = vi.fn().mockRejectedValueOnce(new Error('That Pi session is no longer running on arthur.')).mockResolvedValueOnce({ state: 'hostOlder' });
+    const agentAnswer = vi.fn();
+    Object.assign(io, { remoteSend, remoteFeedbackStatus, remoteRequestChanges, remoteAnswer, agentAnswer });
+    const there = { ...target, id: 'there', machine: 'arthur' };
+    await store.send(explain('far', 'review'), there, explain('far', 'review'));
+    await settle(store, 'far');
+    expect(remoteAnswer).toHaveBeenCalledWith('arthur', 'there', 'far');
+    expect(agentAnswer).not.toHaveBeenCalled();
+    expect(store.snapshot()[0].answer).toBeUndefined();
+    expect(store.snapshot()[0].answerError).toContain('no longer running');
+    await store.answer('far');
+    expect(store.snapshot()[0].answer).toEqual({ state: 'hostOlder' });
+    expect(store.snapshot()[0].answerError).toBeUndefined();
+  });
+});

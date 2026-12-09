@@ -8,6 +8,7 @@ import { LOOK_AT_THE_PANE, Requests } from './requests';
 import { TypeAgain } from './RequestsPanel';
 import { MAX_DRAFT_BYTES } from './changes';
 import RequestChanges from './RequestChanges';
+import RequestAnswer from './RequestAnswer';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
 import { paneWhy, targetBlocked } from './agent-targets';
@@ -15,7 +16,7 @@ import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
-import { contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
+import { answerLine, contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
 import { machineOf, noPiOn } from './remote-id';
 
 /** A whole-document request is titled with the document's name. */
@@ -217,8 +218,9 @@ export default function FeedbackComposer({ column = false, context, open, target
     </div><div ref={delivery} className="feedback-delivery" style={attempt && deliveryHeight ? { minHeight: deliveryHeight } : undefined}>
     {attempt && state && <div className="feedback-sent">
       <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
-      <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{ack && <span>{pane ? 'Answers appear in the pane. Rex cannot tie a turn there to this request.' : 'Answers appear in Pi.'}</span>}</div>
+      <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{answerLine(attempt) && <span>{answerLine(attempt)}</span>}</div>
       {attempt.lost && <p className="feedback-notice">Sidelit can no longer follow this pane: {attempt.lost}</p>}
+      <RequestAnswer request={attempt} store={requests} onError={setError} />
       {ack?.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
     {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}

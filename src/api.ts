@@ -111,6 +111,17 @@ export interface AgentTarget {
   agent?: "claude" | "codex" | "other";
   /** For a pane: why nothing can be typed into it now, as the last look found it. Rust checks again before typing. */
   why?: string | null;
+  /** The session's extension gives Pi's answer to an Explain or Review, and on another machine its host passes it on. */
+  answers?: boolean;
+}
+/** Pi's answer to an Explain or Review, as agents.rs reads it: `answered` with its text (`cut` when it was longer than
+ * 64 KiB), `waiting` while the request's run goes on, `none` when Pi kept none for it, `older` when the session's
+ * extension does not give answers, `hostOlder` when the Sidelit host on that machine does not pass them on. Untrusted
+ * text, held in memory only. */
+export interface AgentAnswer {
+  state: "answered" | "waiting" | "none" | "older" | "hostOlder";
+  text?: string;
+  cut?: boolean;
 }
 export interface DeliveryAck {
   id: string;
@@ -308,6 +319,8 @@ export const api = {
   // `first`: the attempt was saved just now, not by an earlier try that may have reached Pi.
   sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message, first })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
+  /** Pi's answer to an Explain or Review sent from here to a session on this Mac: only ids pass. */
+  agentAnswer: (targetId: string, id: string) => invoke<AgentAnswer>('agent_answer', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
   /** The agents in Rex panes whose folder holds the document: this Mac's for a document here, its machine's for one
    * there. A live page is named by its project folder. */
@@ -375,6 +388,8 @@ export const api = {
       ? Promise.reject(new Problem(THERE))
       : invoke<DeliveryAck>("remote_send", { machine, session, message: { ...message, selection: feedbackSelection(message.selection) } })),
   remoteFeedbackStatus: (machine: string, session: string, id: string) => invoke<DeliveryAck>("remote_feedback_status", { machine, session, id }),
+  /** Pi's answer to an Explain or Review sent from here to a session on that machine, through its host. */
+  remoteAnswer: (machine: string, session: string, id: string) => invoke<AgentAnswer>("remote_answer", { machine, session, id }),
   remoteRequestChanges: (id: string) => invoke<RequestReport | null>("remote_request_changes", { id }),
   remoteRequestBaseline: (id: string, path: string) => onlyThere([path], () => invoke<Snapshot | null>("remote_request_baseline", { id, path })),
 };

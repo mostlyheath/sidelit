@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentSetup, AgentTarget, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
+import type { AgentAnswer, AgentSetup, AgentTarget, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -22,6 +22,9 @@ export interface MockConfig {
   git?: GitFile[];
   /** Saved notes `load_review` returns. */
   review?: ReviewRecord;
+  /** What `agent_answer` and `remote_answer` give, once the turn ended, for an Explain or Review sent from here to a
+   * session whose extension gives answers (`answers` on its target). Default: none kept. */
+  answer?: AgentAnswer;
   /** What `request_changes` reports for a sent request. */
   report?: RequestReport;
   /** localStorage entries set before the app starts: the theme, the Show switches. */
@@ -56,6 +59,8 @@ export interface MockConfig {
     pi?: Record<string, AgentTarget[]>;
     /** Machines whose host is from before requests to Pi: it lists no sessions and passes nothing on. */
     noPi?: string[];
+    /** Machines whose host passes requests to Pi but is from before answers: `remote_answer` says `hostOlder`. */
+    noAnswers?: string[];
     /** Agents in Rex panes on each machine, as `pane_targets` lists them there; `projectRoot` is the folder there. */
     panes?: Record<string, AgentTarget[]>;
   };
@@ -170,6 +175,8 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
   const remoteCfg = cfg.remote ?? {};
+  // The Explain and Review requests sent from here, by session (and machine), as agents.rs and remote/pi.rs remember them.
+  const asked = new Set<string>();
   // The ids of the last `pane_targets` list for each machine ("" for this Mac), as panes.rs keeps them.
   const paneLists: Record<string, string[]> = {};
   const remoteRoot = remoteCfg.root ?? "/home/me";
@@ -350,7 +357,19 @@ export function installMock(cfg: MockConfig) {
       return null;
     },
     agent_targets: () => cfg.targets ?? [],
-    send_feedback: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
+    send_feedback: ({ targetId, message }: { targetId: string; message: { id: string; intent?: string } }): DeliveryAck => {
+      if (message.intent === "explain" || message.intent === "review") asked.add(targetId + "|" + message.id);
+      return { id: message.id, status: "received", delivery: "submitted" };
+    },
+    // As agents.rs: only an Explain or Review sent from here to that session is asked about, and an extension that does
+    // not say it gives answers is never asked.
+    agent_answer: ({ targetId, id }: { targetId: string; id: string }): AgentAnswer => {
+      const target = (cfg.targets ?? []).find((t) => t.id === targetId);
+      if (!target) throw "That Pi session is no longer connected";
+      if (!asked.has(targetId + "|" + id)) throw "No Explain or Review with that ID went to that Pi session from here.";
+      if (!target.answers) return { state: "older" };
+      return state.settled ? cfg.answer ?? { state: "none" } : { state: "waiting" };
+    },
     feedback_status: ({ id }: { id: string }): DeliveryAck =>
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
     load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
@@ -451,13 +470,20 @@ export function installMock(cfg: MockConfig) {
       if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
       return (remoteCfg.pi?.[machine] ?? []).filter((t) => id.startsWith(t.projectRoot + "/")).map((t) => ({ ...t, machine }));
     },
-    remote_send: ({ machine, session, message }: { machine: string; session: string; message: { id: string; projectRoot?: string; document: { path?: string; unsavedChanges?: string } } }): DeliveryAck => {
+    remote_send: ({ machine, session, message }: { machine: string; session: string; message: { id: string; intent?: string; projectRoot?: string; document: { path?: string; unsavedChanges?: string } } }): DeliveryAck => {
       const path = message.document.path ?? "";
       if (machineOf(path) !== machine || !remote.open.includes(path)) throw "That request is about a document on another machine.";
       if (message.projectRoot || message.document.unsavedChanges !== undefined) throw "A request to Pi on another machine is one request about one document.";
       if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
       if (!(remoteCfg.pi?.[machine] ?? []).some((t) => t.id === session && path.startsWith(t.projectRoot + "/"))) throw `That Pi session is no longer running on ${machine}, or its project no longer holds this document.`;
+      if (message.intent === "explain" || message.intent === "review") asked.add(machine + "|" + session + "|" + message.id);
       return { id: message.id, status: "received", delivery: "submitted" };
+    },
+    remote_answer: ({ machine, session, id }: { machine: string; session: string; id: string }): AgentAnswer => {
+      if (!asked.has(machine + "|" + session + "|" + id)) throw "No Explain or Review with that ID went to that Pi session from here.";
+      if ((remoteCfg.noAnswers ?? []).includes(machine)) return { state: "hostOlder" };
+      if (!(remoteCfg.pi?.[machine] ?? []).find((t) => t.id === session)?.answers) return { state: "older" };
+      return state.settled ? cfg.answer ?? { state: "none" } : { state: "waiting" };
     },
     remote_feedback_status: ({ machine, id }: { machine: string; session: string; id: string }): DeliveryAck => {
       machineOf(`remote://${machine}/`);

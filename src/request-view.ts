@@ -2,7 +2,7 @@
 // Pure, so each rule has a test. Nothing here sends, saves, or changes what Pi receives (invariants 10, 15, 16).
 import type { AgentTarget } from './api';
 import type { FeedbackMessage } from './inspection';
-import { requestKind, type RequestKind, type SentRequest } from './requests';
+import { requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
 
 /** The one phrase for a turn Pi ended. Nothing in it reads as success (invariant 16). */
 export const TURN_ENDED = 'Turn ended, not checked';
@@ -52,6 +52,41 @@ export function contextLines(context: FeedbackMessage, time: (iso: string) => st
   if (context.selection.sourceLine) lines.push({ key: 'match', text: `Possible source line ${context.selection.sourceLine} · inferred text match` });
   if (context.document.capturedAt) lines.push({ key: 'captured', text: 'Captured ' + time(context.document.capturedAt) });
   return lines;
+}
+
+/** Where an agent's answer is, said beside a sent request's state. Pi's own answer to an Explain or Review shows under
+ * the request once its turn ends; until then, and for anything else, this says where to read it. */
+export const ANSWERS_IN_PI = 'Answers appear in Pi.';
+export const ANSWERS_IN_PANE = 'Answers appear in the pane. Rex cannot tie a turn there to this request.';
+export const ANSWER_LATER = 'Pi’s answer will show here when its turn ends.';
+/** Under an answer: whose words they are, that nothing checked them, how long they stay, and that it is not a conversation. */
+export const ANSWER_NOTE = 'Pi’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
+export const ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Pi.';
+
+type AnswerFacts = Pick<SentRequest, 'context' | 'target' | 'ack' | 'answer' | 'answering' | 'answerError'>;
+
+/** The sentence beside the state, or none when the answer itself, or a line about it, shows under the request. */
+export function answerLine(request: AnswerFacts): string | undefined {
+  if (!request.ack) return undefined;
+  if (request.target.route === 'pane') return ANSWERS_IN_PANE;
+  if (!wantsAnswer(request)) return ANSWERS_IN_PI;
+  if (request.ack.status !== 'settled') return request.target.answers ? ANSWER_LATER : ANSWERS_IN_PI;
+  return undefined;
+}
+
+/** What shows under a settled Explain or Review in place of an answer, and whether the person may ask again. */
+export function answerStatus(request: AnswerFacts): { text: string; again: boolean } | undefined {
+  if (!request.ack || request.ack.status !== 'settled' || !wantsAnswer(request)) return undefined;
+  if (request.answering && request.answer?.state !== 'answered') return { text: 'Getting Pi’s answer…', again: false };
+  if (request.answerError) return { text: `Sidelit could not get Pi’s answer: ${request.answerError.replace(/\.?$/, '.')} Anything Pi said is in Pi.`, again: true };
+  switch (request.answer?.state) {
+    case undefined: return undefined;
+    case 'answered': return undefined;
+    case 'waiting': return { text: 'Pi’s answer is not ready yet.', again: true };
+    case 'none': return { text: 'Pi left no answer for Sidelit to show. Anything it said is in Pi.', again: false };
+    case 'older': return { text: ANSWERS_IN_PI, again: false };
+    case 'hostOlder': return { text: `The Sidelit host on ${request.target.machine ?? 'that machine'} is older than this needs to bring Pi’s answer here, so answers appear in Pi there. Run the install line there again.`, again: false };
+  }
 }
 
 export interface SentLine { kind: RequestKind; text: string }

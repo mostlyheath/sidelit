@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import { LOOK_AT_THE_PANE } from '../src/requests';
 import type { FeedbackMessage } from '../src/inspection';
-import { requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from '../src/request-view';
+import { requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
 
 const target = (id: string, extra: Partial<AgentTarget> = {}): AgentTarget => ({ id, label: 'Pi', projectRoot: '/work/sidelit', connected: true, busy: false, ...extra });
 const message = (extra: Partial<FeedbackMessage['document']> = {}, selection: Partial<FeedbackMessage['selection']> = {}): FeedbackMessage => ({
@@ -133,5 +133,35 @@ describe('the notes heading', () => {
     expect(sentLine({ ...pane, error: LOOK_AT_THE_PANE })).toEqual({ kind: 'uncertain', text: 'May be in the pane' });
     expect(sentLine({ ...pane, lost: 'The pane closed.', ack: { id: 'r', status: 'typed', delivery: 'pasted' } }).text).toBe('Typed into the pane, no longer followed');
     for (const status of ['typed', 'started', 'waiting', 'settled'] as const) expect(at(status)).not.toMatch(/success|done|complete|finished|received|delivered/i);
+  });
+});
+
+describe("where Pi's answer is said to be", () => {
+  const ack = (status: DeliveryAck['status']): DeliveryAck => ({ id: 'r', status, delivery: 'consumed' });
+  const sent = (intent: FeedbackMessage['intent'], extra: Partial<AgentTarget> = {}) => ({ context: { ...message(), intent }, target: target('a', extra) });
+  it('is beside the state until the turn ends, and for a Change or a pane always', () => {
+    expect(answerLine({ ...sent('explain', { answers: true }) })).toBeUndefined();
+    expect(answerLine({ ...sent('explain', { answers: true }), ack: ack('accepted') })).toBe(ANSWER_LATER);
+    // An extension from before answers: what it always said.
+    expect(answerLine({ ...sent('review'), ack: ack('accepted') })).toBe(ANSWERS_IN_PI);
+    expect(answerLine({ ...sent('edit', { answers: true }), ack: ack('settled') })).toBe(ANSWERS_IN_PI);
+    expect(answerLine({ ...sent('explain', { route: 'pane' }), ack: ack('settled') })).toBe(ANSWERS_IN_PANE);
+    // Once the turn ends, what shows is under the request.
+    expect(answerLine({ ...sent('explain', { answers: true }), ack: ack('settled') })).toBeUndefined();
+  });
+  it('says plainly why there is none, and offers to ask again only when asking again could help', () => {
+    const settled = { ...sent('explain', { answers: true }), ack: ack('settled') };
+    expect(answerStatus({ ...sent('explain'), ack: ack('accepted') })).toBeUndefined();
+    expect(answerStatus({ ...settled, answer: { state: 'answered', text: 'x' } })).toBeUndefined();
+    expect(answerStatus({ ...settled, answering: true })).toEqual({ text: 'Getting Pi’s answer…', again: false });
+    expect(answerStatus({ ...settled, answer: { state: 'waiting' } })).toMatchObject({ again: true });
+    expect(answerStatus({ ...settled, answer: { state: 'none' } })).toMatchObject({ text: expect.stringContaining('is in Pi'), again: false });
+    expect(answerStatus({ ...settled, answer: { state: 'older' } })).toEqual({ text: ANSWERS_IN_PI, again: false });
+    expect(answerStatus({ ...sent('explain', { machine: 'arthur' }), ack: ack('settled'), answer: { state: 'hostOlder' } })?.text).toMatch(/^The Sidelit host on arthur is older/);
+    expect(answerStatus({ ...settled, answerError: 'That Pi session is no longer connected' })).toEqual({ text: 'Sidelit could not get Pi’s answer: That Pi session is no longer connected. Anything Pi said is in Pi.', again: true });
+    // Nothing here calls the answer right, and nothing asks for a reply.
+    for (const words of [ANSWER_NOTE, ANSWER_CUT, ANSWER_LATER]) expect(words).not.toMatch(/success|correct|verified|reply to|answer back/i);
+    expect(ANSWER_NOTE).toMatch(/not checked/);
+    expect(ANSWER_NOTE).toMatch(/new request/);
   });
 });

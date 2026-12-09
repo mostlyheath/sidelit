@@ -154,6 +154,39 @@ test.describe("when Pi on that machine cannot take one", () => {
   });
 });
 
+// Pi's answer comes back the way the request went: through the host on that machine, never from a session here.
+test.describe("Pi's answer from that machine", () => {
+  const GIVES = { ...THERE, answers: true };
+  test.describe("through a host that passes answers on", () => {
+    test.use({ config: { ...remote({ pi: { arthur: [GIVES] } }), answer: { state: "answered", text: "Overnight means the batch job.\nIt runs at two." } } });
+    test("shows under the request once the turn ends", async ({ page, mock }) => {
+      await handedOver(page, mock);
+      await ask(page, "Review");
+      await composer(page).getByRole("button", { name: "Send to Pi" }).click();
+      await expect(composer(page)).toContainText("Pi’s answer will show here when its turn ends.");
+      await mock.settle();
+      const answer = composer(page).getByRole("region", { name: "Pi’s answer" });
+      await expect(answer.locator(".request-answer-text")).toHaveText("Overnight means the batch job.\nIt runs at two.", { useInnerText: true });
+      const [call] = await mock.calls("remote_answer");
+      expect(call.args).toEqual({ machine: "arthur", session: THERE.id, id: ((await mock.calls("remote_send"))[0].args.message as { id: string }).id });
+      expect(await mock.calls("agent_answer")).toEqual([]);
+    });
+  });
+  test.describe("through a host from before answers", () => {
+    test.use({ config: { ...remote({ pi: { arthur: [THERE] }, noAnswers: ["arthur"] }), answer: { state: "answered", text: "Never shown" } } });
+    test("says in plain words that the host there is too old to bring it, and shows no error", async ({ page, mock }) => {
+      await handedOver(page, mock);
+      await ask(page, "Explain");
+      await composer(page).getByRole("button", { name: "Send to Pi" }).click();
+      await expect(composer(page)).toContainText("Answers appear in Pi.");
+      await mock.settle();
+      await expect(composer(page)).toContainText("The Sidelit host on arthur is older than this needs to bring Pi’s answer here, so answers appear in Pi there.");
+      await expect(composer(page)).not.toContainText("Never shown");
+      await expect(composer(page).getByRole("alert")).toHaveCount(0);
+    });
+  });
+});
+
 test.describe("a local document", () => {
   test.use({ config: remote() });
   test("lists only this Mac's sessions", async ({ page, mock }) => {

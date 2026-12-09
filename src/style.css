@@ -1788,6 +1788,30 @@ input[type="checkbox"] { margin: 0; }
 .rich-editor .sidelit-find.active { background: var(--accent); outline-color: var(--accent); color: var(--paper); }
 .rich-editor .ProseMirror .sidelit-find-block { outline: 1.5px solid var(--text); outline-offset: 2px; }
 .rich-editor .ProseMirror .sidelit-find-block.active { outline: 2px solid var(--accent); }
+/* Pi's answer under its request: the agent's text, read only and selectable, its line breaks kept. It scrolls in its
+   own box, so a long answer leaves the request's controls in reach. */
+.request-answer { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-1) 0 0; }
+.request-answer-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.request-answer-heading h3 { margin: 0; font-size: var(--text-label); font-weight: 600; color: var(--muted); }
+.request-answer-heading button { min-height: var(--compact-height); padding: 2px 8px; }
+.request-answer-text {
+  max-height: min(320px, 40vh);
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-left: 1px solid var(--line);
+  font-family: var(--font-prose);
+  font-size: var(--text-row);
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.request-answer-where { margin: var(--space-2) 0; color: var(--muted); line-height: 1.5; }
+.request-answer-note { margin: 0; color: var(--hint); font-size: var(--text-small); line-height: 1.5; }
+.request-answer-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--muted); line-height: 1.5; }
+.request-answer-status button { min-height: var(--compact-height); padding: 2px 8px; }
 .request-changes { margin: var(--space-2) 0 0; }
 .request-changes p { margin: 0 0 var(--space-1); }
 .request-changes ul { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow-y: auto; }

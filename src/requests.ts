@@ -1,4 +1,4 @@
-import type { AgentTarget, DeliveryAck, RequestReport } from './api';
+import type { AgentAnswer, AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
 import { Problem, deliveryError, rawText } from './messages';
@@ -21,6 +21,12 @@ export interface SentRequest {
   seen?: boolean;
   // A request typed into a pane whose turn can no longer be followed, with why: its program changed or the pane closed.
   lost?: string;
+  // Pi's answer to an Explain or Review: asked for once when its turn ended, again only when the person asks. Untrusted
+  // text, kept here only, with the history; it is never saved, checkpointed, noted, or logged.
+  answer?: AgentAnswer;
+  answering?: boolean;
+  // Why asking failed, in Rust's words; never the answer's text.
+  answerError?: string;
 }
 interface RequestTransport {
   sendFeedback(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
@@ -33,6 +39,9 @@ interface RequestTransport {
   // An agent in a Rex pane, by typing (panes.rs). `again`: the person knows it may already be there.
   paneSend?(target: string, message: FeedbackMessage, again: boolean): Promise<DeliveryAck>;
   paneStatus?(target: string, id: string): Promise<DeliveryAck>;
+  // Pi's answer, from a session here or through the host on its machine. A pane has none.
+  agentAnswer?(target: string, id: string): Promise<AgentAnswer>;
+  remoteAnswer?(machine: string, session: string, id: string): Promise<AgentAnswer>;
 }
 const NO_ROUTE = 'This Sidelit cannot reach Pi on another machine.';
 /** Rust's refusals before anything was typed into a pane end with these words (panes.rs, NOTHING_TYPED). */
@@ -67,6 +76,11 @@ export function selectRequest(current: FeedbackMessage | null, next: FeedbackMes
   return { feedback: current, candidate: changed && next.selection.type !== 'document' ? next : null };
 }
 
+/** Only an Explain or Review sent to Pi has an answer to show: a Change's result is the files it changed, and Rex cannot
+ * tie a turn in a pane to a request. */
+export const wantsAnswer = (request: Pick<SentRequest, 'context' | 'target'>) =>
+  request.target.route !== 'pane' && (request.context.intent === 'explain' || request.context.intent === 'review');
+
 // Delivery outlives the composer, so a new selection cannot lose an earlier receipt.
 export class Requests {
   private state: SentRequest[] = [];
@@ -90,6 +104,10 @@ export class Requests {
     if (!target.machine) return this.io.feedbackStatus(target.id, id);
     return this.io.remoteFeedbackStatus ? this.io.remoteFeedbackStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
+  private asked(target: AgentTarget, id: string) {
+    if (!target.machine) return this.io.agentAnswer ? this.io.agentAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
+    return this.io.remoteAnswer ? this.io.remoteAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
+  }
   private changes(target: AgentTarget, id: string) {
     if (!target.machine) return this.io.requestChanges(id);
     return this.io.remoteRequestChanges ? this.io.remoteRequestChanges(id) : Promise.resolve(null);
@@ -100,6 +118,17 @@ export class Requests {
     // Capture the first comparison when Pi settles, not when history is opened later.
     const report = ack.status === 'settled' ? await this.changes(target, id).catch(() => null) : undefined;
     this.update(id, { ack, error: '', errorDetails: undefined, report });
+    // Asked for once, when the turn ends; again only on the person's word.
+    if (ack.status === 'settled') void this.answer(id);
+  }
+  /** Asks for Pi's answer to a settled Explain or Review. An answer once given is not asked for again. */
+  async answer(id: string) {
+    const request = this.state.find(item => item.context.id === id);
+    if (!request || request.answering || request.ack?.status !== 'settled' || !wantsAnswer(request) || request.answer?.state === 'answered') return;
+    this.update(id, { answering: true, answerError: undefined });
+    try { this.update(id, { answer: await this.asked(request.target, id) }); }
+    catch (error) { this.update(id, { answerError: rawText(error) }); }
+    finally { this.update(id, { answering: false }); }
   }
   markSeen(id: string) {
     const request = this.state.find(item => item.context.id === id);
