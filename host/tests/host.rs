@@ -2270,7 +2270,69 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     drop(host);
 }
 
-/// SID-101: exit 2 blocks or denies in Claude Code's hooks, so no words reached through `hook` exit 2, by either
+/// SID-40: requests from Sidelit reach Claude Code only on the app's Mac. Given any of their five events, the host's
+/// hook prints nothing, makes no socket, entry, or turns file, and exits 0 at once, by either name.
+#[test]
+fn the_hosts_hook_takes_no_request_events() {
+    use std::io::Write;
+    let place = place();
+    // A process standing in for Claude Code, whose id the hook would name its files by.
+    let mut claude = Command::new("sleep").arg("60").spawn().unwrap();
+    let pid = claude.id();
+    let uid = unsafe { libc::geteuid() };
+    let folder = PathBuf::from(format!("/tmp/sidelit-claude-{uid}"));
+    for program in [place.opener.as_path(), Path::new(BIN)] {
+        for event in [
+            "SessionStart",
+            "Stop",
+            "UserPromptSubmit",
+            "StopFailure",
+            "SessionEnd",
+        ] {
+            let input = serde_json::json!({"hook_event_name": event, "session_id": "s-1", "cwd": place.root, "source": "startup", "prompt": "hi", "prompt_id": "p1", "last_assistant_message": "done", "reason": "other"});
+            let mut child = Command::new(program)
+                .args(["hook", "claude-code"])
+                .env("HOME", &place.root)
+                .env("XDG_RUNTIME_DIR", &place.runtime)
+                .env("XDG_STATE_HOME", state_of(&place.runtime))
+                .env("CLAUDE_PID", pid.to_string())
+                .env("CLAUDE_PROJECT_DIR", &place.root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.to_string().as_bytes())
+                .unwrap();
+            let started = std::time::Instant::now();
+            while child.try_wait().unwrap().is_none() {
+                if started.elapsed() > std::time::Duration::from_secs(10) {
+                    let _ = child.kill();
+                    panic!("{event}: the host's hook waited, as a waiter would");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let done = child.wait_with_output().unwrap();
+            assert_eq!(done.status.code(), Some(0), "{program:?} {event}");
+            assert!(done.stdout.is_empty() && done.stderr.is_empty(), "{event}");
+            for name in [
+                format!("{pid}.json"),
+                format!("{pid}.turns.json"),
+                format!("{pid}.lock"),
+            ] {
+                assert!(!folder.join(&name).exists(), "{event} made {name}");
+            }
+        }
+    }
+    let _ = claude.kill();
+    let _ = claude.wait();
+}
+
+/// SID-101: exit 2 blocks or denies in Claude Code's hooks, so nothing reached through `hook` exits 2, by either
 /// name: wrong or extra words, another agent, words that are not UTF-8.
 #[test]
 fn the_hook_never_exits_2_whatever_its_words() {
@@ -2317,9 +2379,11 @@ fn the_hook_never_exits_2_whatever_its_words() {
         assert_eq!((done.status.code(), done.stdout.len()), (Some(0), 0));
         codes.insert(0);
     }
-    // 2 only for a request from Sidelit that a waiter delivers (`claude_link.rs`), which this host's setup never adds.
-    codes.insert(2);
-    assert_eq!(codes, documented::exit_codes("sidelit hook claude-code"));
+    // The page lists 2 for the app's requests; the host never exits 2.
+    assert!(!codes.contains(&2));
+    let mut documented = documented::exit_codes("sidelit hook claude-code");
+    documented.remove(&2);
+    assert_eq!(codes, documented);
 }
 
 /// SID-101: a hook stopped while its copy of the plan is under review removes the copy and its folder, prints no
