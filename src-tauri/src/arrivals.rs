@@ -284,8 +284,16 @@ fn flush(app: AppHandle) {
     }
 }
 
-/// Whether a notification can be posted from this build at all.
-const CAN_POST: bool = cfg!(all(target_os = "macos", not(feature = "desktop-test")));
+/// Whether this process can post a notification at all: a macOS app bundle that is not a `desktop-test` build.
+#[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
+fn can_post() -> bool {
+    mac::bundled()
+}
+
+#[cfg(not(all(target_os = "macos", not(feature = "desktop-test"))))]
+fn can_post() -> bool {
+    false
+}
 
 /// What became of a notification that was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -329,7 +337,7 @@ pub fn holds(app: &AppHandle, was_focused: bool) -> bool {
     let inner = state.0.lock().unwrap();
     held(Standing {
         enabled: inner.enabled,
-        can_post: CAN_POST,
+        can_post: can_post(),
         refused: inner.refused,
         shown,
         was_focused,
