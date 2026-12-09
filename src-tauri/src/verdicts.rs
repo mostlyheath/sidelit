@@ -167,6 +167,11 @@ impl Verdicts {
             if before.is_none() && inner.entries.len() >= MAX_WAITING {
                 return Err("too_many");
             }
+            // A verdict on the same document is on its way: it is neither replaced nor shut while it goes, so its
+            // command never prints a verdict the window says was not sent. The newer one is not taken.
+            if before.is_some_and(|at| inner.entries[at].sending) {
+                return Err("refused");
+            }
             inner.next += 1;
             let id = format!("r{}", inner.next);
             let replaced = before.map(|at| inner.entries.remove(at));
@@ -275,13 +280,18 @@ impl Verdicts {
             "quit" => "quit",
             _ => return Err("That is not a reason.".into()),
         };
-        {
-            let inner = self.0.lock().unwrap();
-            if inner.entries.iter().any(|e| e.id == id && e.sending) {
-                return Err("This verdict is being sent.".into());
+        // One step: a send cannot begin between the check and the removal.
+        let reply = {
+            let mut inner = self.0.lock().unwrap();
+            match inner.entries.iter().position(|e| e.id == id) {
+                Some(at) if inner.entries[at].sending => {
+                    return Err("This verdict is being sent.".into())
+                }
+                Some(at) => Some(inner.entries.remove(at).reply),
+                None => None,
             }
-        }
-        if let Some(reply) = self.forget(id) {
+        };
+        if let Some(reply) = reply {
             reply.none(why);
         }
         Ok(())
@@ -335,7 +345,10 @@ pub const FOLDER_PREFIX: &str = "sidelit-review-";
 pub fn connect_local(socket: &Path) -> Result<UnixStream, &'static str> {
     let refused = NOT_TAKEN;
     let folder = socket.parent().ok_or(refused)?;
-    let named = folder.parent() == Some(std::env::temp_dir().as_path())
+    // Not held to this app's own temporary folder: a command started from a shell may have another TMPDIR than an
+    // app started from Finder. The folder's name, its owner and mode, the socket's, and the peer's user are checked.
+    let named = socket.is_absolute()
+        && socket.as_os_str().len() <= 1024
         && folder
             .file_name()
             .and_then(|n| n.to_str())
@@ -453,8 +466,8 @@ pub fn arrive_local(
     let (id, replaced) = verdicts
         .add(&document, None, None, reply.clone())
         .map_err(|code| {
-            reply.none("too_many");
-            code.to_string()
+            reply.none(code);
+            NOT_TAKEN.to_string()
         })?;
     if let Some(old) = replaced {
         ended(app, &old, "replaced");
@@ -635,6 +648,30 @@ mod tests {
     }
 
     #[test]
+    fn a_review_whose_verdict_is_being_sent_is_neither_replaced_nor_dismissed() {
+        let verdicts = Verdicts::default();
+        let first = Fake::new(vec![]);
+        let (id, _) = verdicts.add("/a.md", None, None, first.clone()).unwrap();
+        verdicts.begin(&id).unwrap();
+        let second = Fake::new(vec![]);
+        assert_eq!(
+            verdicts
+                .add("/a.md", None, None, second.clone())
+                .unwrap_err(),
+            "refused"
+        );
+        assert!(verdicts.dismiss(&id, "dismissed").is_err());
+        assert!(
+            first.none.lock().unwrap().is_empty(),
+            "its command still waits for the verdict"
+        );
+        assert_eq!(verdicts.count(), 1);
+        verdicts.end(&id, true);
+        assert!(verdicts.add("/a.md", None, None, second).is_ok());
+        assert_eq!(*first.none.lock().unwrap(), vec!["replaced"]);
+    }
+
+    #[test]
     fn the_local_socket_is_used_only_in_a_private_folder_of_the_commands() {
         let outside = tempfile::tempdir().unwrap();
         let socket = outside.path().join(SOCKET_NAME);
@@ -643,10 +680,13 @@ mod tests {
             connect_local(&socket).is_err(),
             "not in the temporary folder"
         );
+        // A command's TMPDIR need not be the app's: a private folder of the command's under another parent is used.
+        let elsewhere = tempfile::tempdir_in(outside.path()).unwrap();
         let folder = tempfile::Builder::new()
             .prefix(FOLDER_PREFIX)
-            .tempdir_in(std::env::temp_dir())
+            .tempdir_in(elsewhere.path())
             .unwrap();
+        assert_ne!(folder.path().parent(), Some(std::env::temp_dir().as_path()));
         let socket = folder.path().join(SOCKET_NAME);
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         use std::os::unix::fs::PermissionsExt;
