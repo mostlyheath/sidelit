@@ -39,6 +39,7 @@ pub const NO_RECORD: &str =
 pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request but no longer keeps its record (it keeps the last 20, for 48 hours), so it can no longer be followed. Look in Claude Code.";
 /// A request the hook handed to Claude Code, which started no turn with it before another began or the session ended.
 pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over, but Claude Code did not start a turn with it before another turn began or the session ended. Look in its terminal; it is not sent again.";
+pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
@@ -115,7 +116,8 @@ fn why(dir: &Path, entry: &Entry) -> Result<(), &'static str> {
         return Err(format_words(problem));
     }
     let turns = match link::read_turns(dir, entry.pid) {
-        Err(()) => return Err(format_words("newer")),
+        Err(link::Unread::Newer) => return Err(format_words("newer")),
+        Err(link::Unread::Unsafe) => return Err(UNSAFE_FILES),
         Ok(Some(turns)) if turns.turn.as_ref().is_some_and(|t| !t.ended) => return Err(WORKING),
         Ok(turns) => turns,
     };
@@ -141,9 +143,9 @@ impl Claude {
             }
             let id = target_id(entry.pid, &entry.session_id);
             let why = why(dir, entry).err();
-            let problem = entry
-                .problem()
-                .or_else(|| link::read_turns(dir, entry.pid).err().map(|()| "newer"));
+            let problem = entry.problem().or_else(|| {
+                (link::read_turns(dir, entry.pid) == Err(link::Unread::Newer)).then_some("newer")
+            });
             // Two sessions in one folder read the same otherwise.
             let twins = entries
                 .iter()
@@ -349,7 +351,10 @@ impl Claude {
     }
 
     fn asked(dir: &Path, sent: &Sent) -> Result<link::Asked, String> {
-        let turns = link::read_turns(dir, sent.pid).map_err(|()| format_words("newer"))?;
+        let turns = link::read_turns(dir, sent.pid).map_err(|why| match why {
+            link::Unread::Newer => format_words("newer").to_string(),
+            link::Unread::Unsafe => UNSAFE_FILES.to_string(),
+        })?;
         let asked = turns.and_then(|t| t.requests.into_iter().find(|a| a.id == sent.id));
         match asked {
             Some(asked) => Ok(asked),
