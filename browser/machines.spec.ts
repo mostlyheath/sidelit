@@ -103,6 +103,14 @@ test("Control-M opens the menu: every machine's state and what waits, in words, 
   expect(await mock.calls("remote_open")).toEqual([]);
 });
 
+test("Help lists the machine key under a heading of its own", async ({ page, mock }) => {
+  await expect(control(page)).toBeVisible();
+  await mock.emit("menu-action", "shortcuts");
+  const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(keys.getByRole("region", { name: "With another machine" })).toContainText("Open the machine menu");
+  await expect(keys.getByRole("region", { name: "In an editor or a request" })).not.toContainText("machine");
+});
+
 test("the folder the person let Sidelit list there is listed under arthur, and only after Rust's confirmation", async ({ page, mock }) => {
   await control(page).click();
   await menu(page).getByRole("button", { name: /^arthur/ }).click();

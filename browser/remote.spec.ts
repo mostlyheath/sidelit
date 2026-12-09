@@ -59,6 +59,12 @@ test("someone who never connects to a machine sees nothing of it", async ({ page
   await page.keyboard.press("Control+k");
   await page.keyboard.type("machine");
   await expect(page.getByRole("dialog").getByText(/Machine Menu|in the Sidebar/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // Help's list of keys has no machine key, under any heading.
+  await mock.emit("menu-action", "shortcuts");
+  const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(keys).toContainText("Send the request");
+  await expect(keys).not.toContainText(/machine/i);
   expect((await mock.calls()).filter((call) => call.cmd.startsWith("remote_"))).toEqual([]);
 });
 

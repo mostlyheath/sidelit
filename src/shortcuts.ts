@@ -110,7 +110,7 @@ export const COMMANDS: Command[] = [
   c("find-source", "Find in Source", "", [cmd("f")], { where: "In Source" }),
   c("replace-source", "Replace in Source", "", [{ key: "f", cmd: true, alt: true }], { where: "In Source" }),
   // No menu item, so someone with one Mac sees nothing of other machines; the key handler takes it while the switcher is drawn.
-  c("machines", "Open the machine menu", "", [{ key: "m", control: true }], { where: "With another machine" }),
+  c("machines", "Open the machine menu", "", [{ key: "m", control: true }], { where: "Once another machine is in use" }),
 ];
 
 export const BY_ID = new Map(COMMANDS.map((command) => [command.id, command]));

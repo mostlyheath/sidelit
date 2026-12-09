@@ -57,7 +57,7 @@ export default function Dialogs({
   selectionActions,
   paletteEntries, onPaletteRun, onPaletteClose,
   quick, workspace, open, onQuickFind, onQuickClose,
-  tool, doc, onToolClose, onCompare, onLinkGo,
+  tool, doc, onToolClose, onCompare, onLinkGo, machinesInUse,
   sessionDialog, recovery, recoveryStored, startup, restore, changeRecovery, onSessionClose,
   setupDialog, onSetupClose, onAgentSetup,
   prompt, onPromptDone,
@@ -81,6 +81,8 @@ export default function Dialogs({
   tool: "compare" | "links" | "shortcuts" | undefined;
   doc: Document | undefined;
   onToolClose: () => void;
+  /** Another machine is remembered or connected: Help lists the machine switcher's key. */
+  machinesInUse: boolean;
   onCompare: ComponentProps<typeof CompareDialog>["compare"];
   onLinkGo: ComponentProps<typeof LinkCheckDialog>["go"];
   sessionDialog: boolean;
@@ -107,7 +109,7 @@ export default function Dialogs({
       {selectionActions}
       {paletteEntries && <CommandPalette entries={paletteEntries} run={onPaletteRun} close={onPaletteClose} />}
       {quick && <QuickOpen workspace={workspace} open={open} initialContents={quick === "contents"} close={onQuickClose} find={onQuickFind} />}
-      {tool === "shortcuts" && <ShortcutsDialog close={onToolClose} />}
+      {tool === "shortcuts" && <ShortcutsDialog close={onToolClose} machines={machinesInUse} />}
       {tool === "compare" && doc && <CompareDialog doc={doc} close={onToolClose} compare={onCompare} />}
       {tool === "links" && doc && <LinkCheckDialog doc={doc} close={onToolClose} go={onLinkGo} />}
       {sessionDialog && <SessionDialog status={recovery} stored={recoveryStored} startup={startup} restore={restore}
