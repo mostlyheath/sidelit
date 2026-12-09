@@ -1880,6 +1880,9 @@ fn review_request(app: &mut Conn) -> Value {
     let request = app.event(Duration::from_secs(5)).expect("a reviewRequest");
     assert_eq!(request["op"], "reviewRequest", "{request}");
     app.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    // The host reads a connection's messages in order, so once this is answered the client holds the review:
+    // what another client does next never races with it.
+    assert_eq!(app.call(json!({"op": "ping"}))["pong"], true);
     request
 }
 
