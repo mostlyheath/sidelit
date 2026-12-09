@@ -2,11 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api } from './api';
 import type { FeedbackMessage } from './inspection';
 import RequestChanges from './RequestChanges';
+import RequestAnswer from './RequestAnswer';
 import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
 import { Requests, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
-import { sentLine, sessionName } from './request-view';
+import { ANSWERS_IN_PANE, answerLine, sentLine, sessionName } from './request-view';
 import { LOOK_AT_THE_PANE } from './requests';
 
 /** Typing a request again into a pane where it may already be needs the person's word that they looked. */
@@ -39,7 +40,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
   }, [history, opened, store]);
   const requests = history.filter(item => url ? item.context.document.url === url : path && item.context.document.path === path);
   return <section className="request-history" aria-label="Requests for current document">
-    {introduce && <p className="request-history-note">Requests sent in this app session, for this document. Answers stay in Pi.</p>}
+    {introduce && <p className="request-history-note">Requests sent in this app session, for this document. Pi’s answer to an Explain or Review shows under it when Pi’s turn ends, until Sidelit closes; other answers stay with the agent.</p>}
     {!requests.length && <p className="tree-empty">{path || url ? 'No requests sent for this document yet.' : 'Open a document to see its requests.'}</p>}
     <ul>{requests.map(request => {
       const { context, target, ack } = request;
@@ -63,7 +64,8 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {context.selection.type !== 'document' && <button className="quiet" onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
           {request.lost && <p className="request-history-note">Sidelit can no longer follow this pane: {request.lost}</p>}
-          {target.route === 'pane' && ack && <p className="request-history-note">Rex cannot tie a turn in the pane to this request. Answers appear in the pane.</p>}
+          {answerLine(request) && <p className="request-answer-where">{target.route === 'pane' ? ANSWERS_IN_PANE : answerLine(request)}</p>}
+          <RequestAnswer request={request} store={store} onError={onError} />
           {ack?.status === 'settled'
             ? <RequestChanges id={context.id} root={context.projectRoot} machine={target.machine} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
             : <div className="request-history-actions">

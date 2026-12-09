@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import type { MockConfig } from "../mock";
-import { BASE, IDEAS, Mock, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
+import { BASE, IDEAS, Mock, PI, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
 import { SWITCHES } from "../../src/shown";
 import type { FeedbackMessage } from "../../src/inspection";
 
@@ -137,6 +137,22 @@ async function send(page: Page) {
   await composer(page).getByRole("button", { name: "Send to Pi" }).click();
   // The mock accepts on the first poll; the view is the request Pi is working on.
   await expect(composer(page).getByRole("status").filter({ hasText: "Pi is working on it" })).toBeVisible();
+}
+// Pi's answer to an Explain, as an agent writes one: paragraphs, a list, a code span, and a long line.
+export const ANSWER_TEXT = `The second paragraph splits the work by person rather than by task, so each owner carries one part from outline to review.
+
+Read that way, the plan says three things:
+  1. Each person writes the part they own.
+  2. Someone else reviews it, so no part is reviewed by its writer.
+  3. The summary is written last, after both reviews.
+
+The split is clear about ownership but quiet about deadlines: nothing says when the outline review must finish, which is the step every later one waits on. A line such as \x60Review the outline by Friday\x60 would close that gap without changing the structure.`;
+const ANSWERS = { targets: [{ ...PI, answers: true }], answer: { state: "answered" as const, text: ANSWER_TEXT } };
+async function answered(page: Page, mock: Mock) {
+  await quote(page, "Explain");
+  await composer(page).getByRole("button", { name: "Send to Pi" }).click();
+  await mock.settle();
+  await expect(composer(page).getByRole("region", { name: "Pi’s answer" })).toBeVisible();
 }
 async function conflict(page: Page, mock: Mock) {
   await modeButton(page, "Edit").click();
@@ -375,6 +391,18 @@ export const VIEWS: View[] = [
       await send(page);
       await mock.settle();
       await expect(composer(page).getByRole("status").filter({ hasText: "Turn ended, not checked" })).toBeVisible();
+    },
+  },
+  { name: "composer, answered", config: ANSWERS, go: answered },
+  {
+    name: "sidebar Requests, answered",
+    config: ANSWERS,
+    go: async (page, mock) => {
+      await answered(page, mock);
+      await composer(page).getByRole("button", { name: "Hide" }).click();
+      await sidebarView(page, mock, "Requests");
+      await sidebar(page).locator(".request-history summary").first().click();
+      await expect(sidebar(page).getByRole("region", { name: "Pi’s answer" })).toBeVisible();
     },
   },
   {

@@ -17,7 +17,7 @@ export interface Held {
   active: string;
   // Startup finished: a session offered for restore was restored or declined, so a checkpoint may replace it.
   initialized: boolean;
-  // The words of saved notes and sent requests, which the error log's filter must also drop.
+  // The words of saved notes, sent requests, and Pi's answers to them, which the error log's filter must also drop.
   texts: string[];
 }
 

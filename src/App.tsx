@@ -930,7 +930,8 @@ export default function App() {
     hold({
       unsent: unsentFeedback && feedback ? { kind: reviewEditingId ? "note" : "request", id: reviewEditingId ?? feedback.id, instruction: feedback.instruction, quote: feedback.selection.text } : undefined,
       workspace, active, initialized,
-      texts: messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]),
+      // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
+      texts: [...messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]), ...requestHistory.flatMap(item => item.answer?.text ? [item.answer.text] : [])],
     });
   }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory]);
   const save = async (d = doc) => {
