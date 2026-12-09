@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_0151F1NAqAqA9qMkzyogXZde",
+  "agent_id": "a4ce7c84e33d5898d",
+  "subagent_type": "general-purpose",
+  "task_description": "Review machine switcher branch",
+  "token_usage": {
+    "input_tokens": 36,
+    "cache_creation_tokens": 110904,
+    "cache_read_tokens": 1636186,
+    "output_tokens": 16631,
+    "api_call_count": 18
+  },
+  "started_at": "2026-12-09T19:51:25.169933427Z",
+  "completed_at": "2026-12-09T19:54:34.353677995Z"
+}
