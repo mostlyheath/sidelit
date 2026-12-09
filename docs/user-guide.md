@@ -10,6 +10,7 @@ This guide follows what you do, in the order you meet it. Rules, limits, and eve
 - From a terminal: `sidelit path/to/file.md` or `sidelit path/to/folder`. See [Install, command line, and agent skill](install.md).
 - **Quick Open** (Cmd/Ctrl+P) finds a document by file name. **Tools → Search in Files…** (Cmd/Ctrl+Shift+F) finds text inside the workspace.
 - The sidebar has Files, Outline, and Changed. A Requests tab appears after you send a request. Click a file to open it in a tab. Tabs keep their unsaved drafts.
+- Right-click (or Control-click) a file or folder in **Files**, or a file in **Changed**, and choose **Reveal in Finder** to show it selected in the Finder. From the keyboard, Shift-F10 on the focused row opens the same menu.
 - **File → New File…** makes an empty Markdown file. **Save As…** saves a copy and keeps the original draft.
 - Any other UTF-8 text file, such as code or configuration, opens read only in **Source**, with highlighting for common languages. Open it with **Open File…**, the `sidelit` command, or a link in a Markdown document (`src/main.rs`, or `src/main.rs#L42` for a line). Read, Edit, Save, Save As, Check Links, and requests are off for it. A change on disk shows at once and is marked. The sidebar and Quick Open list only Markdown, HTML, and MDX.
 
