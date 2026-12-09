@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSetup, PlaceState } from '../src/api';
+import type { AgentSetup, HookState, PlaceState } from '../src/api';
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered, SETUP_NOTICE_KEY } from '../src/setup-notice';
 import { statusBar } from '../src/frame';
 import { allShown } from '../src/shown';
 
-const setup = (states: Partial<Record<'pi' | 'skill' | 'claude', PlaceState>>, version = '0.13.0'): AgentSetup => ({
+const setup = (states: Partial<Record<'pi' | 'skill' | 'claude', PlaceState>>, version = '0.13.0', hook: HookState = 'missing'): AgentSetup => ({
   version, claude: 'claude' in states, folder: { path: '~/.pi/agent', from: 'default', missing: null },
+  hook: { path: '~/.claude/settings.json', state: hook, reason: null, outcome: null, error: null, refused: null },
   places: Object.entries(states).map(([id, state]) => ({ id: id as 'pi', path: '', state: state!, outcome: null, error: null })),
 });
 const store = () => { const map = new Map<string, string>(); return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) }; };
@@ -17,6 +18,13 @@ describe('the notice after an update', () => {
     expect(noticeWords(setup({ pi: 'older', skill: 'older' }), null)).toBe('The Pi extension and agent skill are from an older Sidelit.');
     expect(noticeWords(setup({ pi: 'missing', skill: 'yours' }), null)).toBeUndefined();
     expect(noticeWords(undefined, null)).toBeUndefined();
+  });
+  it('speaks of a plan hook the person turned on that runs another copy, and never of one that is off', () => {
+    expect(noticeWords(setup({ pi: 'current' }, '0.13.0', 'older'), null)).toBe("Claude Code's plan hook runs another copy of Sidelit.");
+    expect(noticeWords(setup({ pi: 'older' }, '0.13.0', 'older'), null)).toBe("The Pi extension is from an older Sidelit. Claude Code's plan hook runs another copy of Sidelit.");
+    for (const state of ['missing', 'current', 'taken', 'unreadable', 'noClaude'] as const) {
+      expect(noticeWords(setup({ pi: 'current' }, '0.13.0', state), null)).toBeUndefined();
+    }
   });
   it('is said once per version', () => {
     const s = store();
