@@ -1668,10 +1668,12 @@ mod tests {
     fn a_turn_whose_end_another_hook_blocked_goes_on_and_its_last_message_is_the_answer() {
         let tmp = private_dir();
         let (dir, place) = (tmp.path(), place(tmp.path()));
+        // Waiters that are running processes: a newer one asks an older one only while it is alive.
+        let pids = Pids::new(4);
         arm(
             &place,
             &event("SessionStart", json!({"source": "startup"})),
-            1,
+            pids.get(0),
         )
         .unwrap();
         let take = |id: &str| {
@@ -1712,7 +1714,7 @@ mod tests {
         take("b2");
         submit(woken(&prompt("b2")));
         // The first Stop: the other hook blocks it, which this hook cannot see.
-        let first = stop("People, not tasks, own parts.", 2);
+        let first = stop("People, not tasks, own parts.", pids.get(1));
         assert_eq!(first.held[0].text, "People, not tasks, own parts.");
         // A request comes in while the turn goes on: it joins it, and the turn is running again.
         take("b3");
@@ -1722,7 +1724,7 @@ mod tests {
         assert_eq!(now.turn.as_ref().map(|t| t.ended), Some(false));
         drop(first);
         // The turn stops again: its last message is b2's answer now, and b3 has none of its own.
-        let second = stop("No.", 3);
+        let second = stop("No.", pids.get(2));
         assert_eq!(
             second.held,
             vec![Held {
@@ -1732,12 +1734,12 @@ mod tests {
             }]
         );
         let now = turns(dir);
-        assert_eq!(asked(&now, "b2").holder, Some(3));
+        assert_eq!(asked(&now, "b2").holder, Some(pids.get(2)));
         assert_eq!(asked(&now, "b3").state, "joinedEnded");
         assert!(now.turn.unwrap().ended);
         // A later stop with no words does not erase the answer: the newer waiter takes it over as it was.
         let served = serving(second);
-        let third = stop("  ", 4);
+        let third = stop("  ", pids.get(3));
         assert_eq!(
             third.held,
             vec![Held {
@@ -1750,7 +1752,7 @@ mod tests {
         let now = turns(dir);
         assert_eq!(
             (asked(&now, "b2").state.as_str(), asked(&now, "b2").holder),
-            ("ended", Some(4))
+            ("ended", Some(pids.get(3)))
         );
     }
 
