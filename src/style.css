@@ -2316,7 +2316,7 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .tree-two > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-two .tree-detail { color: var(--hint); font-size: var(--text-small); }
 .tree-row.selected .tree-detail { color: var(--text); }
-.machine-section.unreachable .tree-row { color: var(--muted); }
+.machine-section.unreachable .tree-row, .machine-section li.unreachable .tree-row { color: var(--muted); }
 .remote-tree-row strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .remote-tree-row span { display: none; }
 .machine-state { padding-top: 0; }

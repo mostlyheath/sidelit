@@ -13,6 +13,9 @@ export interface RemoteView {
   lost: string[];
   /** Each connected machine's documents waiting, newest first, as its host last listed them. */
   waiting: Record<string, WaitingEntry[]>;
+  /** The last list of a machine that stopped answering, in this run only: drawn greyed, never taken, and replaced by
+   *  the list its host gives when it answers again. Not counted by the notice. */
+  away: Record<string, WaitingEntry[]>;
   /** What the notice says, while documents wait that it has not announced. */
   notice?: WaitingNotice;
   /** Each machine's tint and what the sidebar shows. */
@@ -25,7 +28,7 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
 /** Every record keyed by a machine's label, with no prototype. */
 const bare = (view: RemoteView): RemoteView => ({
-  ...view, states: byLabel(view.states), waiting: byLabel(view.waiting), folders: byLabel(view.folders), looks: { ...view.looks, tints: byLabel(view.looks.tints) },
+  ...view, states: byLabel(view.states), waiting: byLabel(view.waiting), away: byLabel(view.away), folders: byLabel(view.folders), looks: { ...view.looks, tints: byLabel(view.looks.tints) },
 });
 
 export class Machines {
@@ -34,7 +37,7 @@ export class Machines {
   /** Entries the notice has announced, in this run only. */
   private announced = new Set<string>();
   constructor(private storage: Storage) {
-    this.view = bare({ states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} });
+    this.view = bare({ states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, away: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} });
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -46,14 +49,28 @@ export class Machines {
     this.view = { ...view, notice: waitingNotice(view.waiting, view.remembered, this.announced) };
     this.listeners.forEach((fn) => fn());
   }
-  /** A machine's list as Rust last gave it. An empty one, or a machine away, lists nothing. */
+  /** A machine's list as Rust last gave it, which replaces any list kept from when it was away. */
   waitingList(machine: string, entries: WaitingEntry[]) {
     const waiting = byLabel(this.view.waiting);
     if (entries.length) waiting[machine] = entries; else delete waiting[machine];
-    // Keys of entries gone from every list are forgotten, so the set is never larger than the lists.
-    const present = new Set(Object.entries(waiting).flatMap(([m, list]) => list.map((e) => waitingKey(m, e.id))));
+    const away = byLabel(this.view.away);
+    delete away[machine];
+    this.keep({ waiting, away });
+  }
+  /** The machine stopped answering: its list cannot be taken from, so it is kept aside, to be drawn greyed. */
+  wentAway(machine: string) {
+    const list = own(this.view.waiting, machine);
+    if (!list) return;
+    const waiting = byLabel(this.view.waiting);
+    delete waiting[machine];
+    this.keep({ waiting, away: { ...this.view.away, [machine]: list } });
+  }
+  private keep(lists: Pick<RemoteView, "waiting" | "away">) {
+    // Keys of entries gone from every list are forgotten, so the set is never larger than the lists. One kept while its
+    // machine is away stays announced, so a short drop does not bring the notice back for what was seen.
+    const present = new Set([lists.waiting, lists.away].flatMap((all) => Object.entries(all)).flatMap(([m, list]) => list.map((e) => waitingKey(m, e.id))));
     for (const key of this.announced) if (!present.has(key)) this.announced.delete(key);
-    this.set({ waiting });
+    this.set(lists);
   }
   /** The person saw the notice or a machine's list: it comes back only for entries that arrive after this. Only the
    *  machine named, when one is: what waits on another is still news. */
@@ -83,7 +100,9 @@ export class Machines {
     this.storage.setItem(REMEMBERED_KEY, JSON.stringify(remembered));
     const folders = byLabel(this.view.folders);
     delete folders[machine];
-    this.set({ remembered, folders });
+    const away = byLabel(this.view.away);
+    delete away[machine];
+    this.set({ remembered, folders, away });
     if (own(this.view.looks.tints, machine)) this.setTint(machine, undefined);
   }
   private setLooks(looks: Looks) {

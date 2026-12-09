@@ -193,10 +193,10 @@ export function installMock(cfg: MockConfig) {
     waiting: Object.fromEntries(Object.entries(remoteCfg.waiting ?? {}).filter(([machine]) => !(remoteCfg.older ?? []).includes(machine))),
   };
   // As remote/mod.rs tells the window: entries without their stops, and none while the machine is away.
-  const listed = (machine: string): MachineWaiting => ({
-    machine,
-    entries: remote.states[machine]?.state === "connected" ? (remote.waiting[machine] ?? []).map(({ id, path, at, walk }) => ({ id, path, at, walk })) : [],
-  });
+  const listed = (machine: string): MachineWaiting => remote.states[machine]?.state === "connected"
+    ? { machine, entries: (remote.waiting[machine] ?? []).map(({ id, path, at, walk }) => ({ id, path, at, walk })) }
+    // As remote/mod.rs says it when the link drops: empty because none can be taken now.
+    : { machine, entries: [], away: true };
   const machineOf = (id: string) => {
     const match = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
     if (!match) throw "Not a document on another machine.";

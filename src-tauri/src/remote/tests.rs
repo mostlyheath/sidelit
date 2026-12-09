@@ -662,6 +662,22 @@ fn documents_waiting_are_listed_taken_with_their_stops_and_dismissed() {
     remote.0.disconnect("arthur");
     window.waiting_reaches("arthur", |l| l.is_empty());
     assert!(r.waiting_lists().is_empty());
+    // Emptied because the machine went away, which the window tells apart from a list another Mac emptied.
+    let lists = window.waiting.lock().unwrap();
+    let arthur: Vec<_> = lists.iter().filter(|l| l.machine == "arthur").collect();
+    assert!(arthur.last().unwrap().away);
+    assert!(
+        arthur.iter().any(|l| l.entries.is_empty() && !l.away),
+        "the dismissal from another Mac"
+    );
+    assert_eq!(
+        serde_json::to_value(arthur.last().unwrap()).unwrap()["away"],
+        true
+    );
+    assert!(serde_json::to_value(arthur[0])
+        .unwrap()
+        .get("away")
+        .is_none());
 }
 
 /// A host from before the list: it answers hello, ping, and nothing else.

@@ -53,10 +53,16 @@ export default function MachineFiles({ machine, shows, remote, reviews, docs, ac
     setBusy(true);
     void onTake(on, entry).catch((e) => report(e, `open that from ${on}`)).finally(() => setBusy(false));
   };
-  const waitingRow = (on: string, entry: WaitingEntry, glyph: boolean) => <li key={`${on}\n${entry.id}`}>
-    <button className="tree-row machine-two-row" disabled={busy} title={`${remotePath(entry.path)} on ${on}`} onClick={() => take(on, entry)}>
+  // A machine away keeps its last list, greyed and not to be chosen, its state in words beside the machine's name.
+  const stateOf = (on: string) => machineRow(on, own(remote.states, on), 0, 0).line;
+  const waitingRow = (on: string, entry: WaitingEntry, glyph: boolean, away = false) => <li key={`${on}\n${entry.id}`} className={away ? "unreachable" : undefined}>
+    <button className="tree-row machine-two-row" disabled={busy || away}
+      title={`${remotePath(entry.path)} on ${on}${away ? `. ${stateOf(on)}: it can be opened when ${on} answers again.` : ""}`} onClick={() => take(on, entry)}>
       {glyph ? <MachineGlyph tint={own(tints, on)} /> : <Icon type="file" />}
-      <Two name={nameOf(entry.path)} detail={glyph ? `${on} · ${whenWords(entry.at, now)}${entry.walk ? " · Walkthrough" : ""}` : waitingDetail(entry, now)} />
+      <Two name={nameOf(entry.path)} detail={[
+        glyph ? on : "", away ? stateOf(on) : "",
+        glyph ? `${whenWords(entry.at, now)}${entry.walk ? " · Walkthrough" : ""}` : waitingDetail(entry, now),
+      ].filter(Boolean).join(" · ")} />
     </button>
   </li>;
   const reviewRow = (review: WaitingReview, glyph: boolean) => <li key={review.id}>
@@ -68,29 +74,32 @@ export default function MachineFiles({ machine, shows, remote, reviews, docs, ac
   </li>;
 
   // Every machine's, newest first. Reviews have no time of their own: an agent is waiting on each now, so they lead.
+  const everyList = allWaiting(remote.waiting, [...new Set([...Object.keys(remote.waiting), ...Object.keys(remote.away)])], remote.away);
   const everywhere = shows === "all" ? <>
-    {(reviews.length > 0 || Object.values(remote.waiting).some((l) => l.length > 0)) && <Section label="Waiting on every machine" className="machine-waiting">
+    {(reviews.length > 0 || everyList.length > 0) && <Section label="Waiting on every machine" className="machine-waiting">
       {reviews.map((r) => reviewRow(r, true))}
-      {allWaiting(remote.waiting, Object.keys(remote.waiting)).map(({ machine: on, entry }) => waitingRow(on, entry, true))}
+      {everyList.map(({ machine: on, entry, away }) => waitingRow(on, entry, true, away))}
     </Section>}
   </> : null;
 
   // This Mac's own folder is drawn by the sidebar, under this, so its tree is never mounted again.
   if (!machine) return everywhere;
 
-  const status = remote.states[machine];
+  const status = own(remote.states, machine);
   const connected = status?.state === "connected";
   const row = machineRow(machine, status, 0, 0);
-  const waiting = connected ? remote.waiting[machine] ?? [] : [];
+  const waiting = connected ? own(remote.waiting, machine) ?? [] : [];
+  const kept = connected ? [] : own(remote.away, machine) ?? [];
   const theirReviews = reviews.filter((r) => r.machine === machine);
   const open = docs.filter((d) => machineOf(d.path) === machine);
-  const folder = remote.folders[machine];
+  const folder = own(remote.folders, machine);
   return <>
     {everywhere}
     {!connected && <p className="tree-empty machine-state" role="status">{row.line}{row.failure ? `: ${row.failure.text}` : ""}</p>}
-    {shows === "this" && (waiting.length > 0 || theirReviews.length > 0) && <Section label="Waiting" className="machine-waiting">
+    {shows === "this" && (waiting.length > 0 || kept.length > 0 || theirReviews.length > 0) && <Section label="Waiting" className="machine-waiting">
       {theirReviews.map((r) => reviewRow(r, false))}
       {waiting.map((entry) => waitingRow(machine, entry, false))}
+      {kept.map((entry) => waitingRow(machine, entry, false, true))}
     </Section>}
     {open.length > 0 && <Section label="Open" className={connected ? "" : "unreachable"}>
       {open.map((d) => <li key={d.path}>
