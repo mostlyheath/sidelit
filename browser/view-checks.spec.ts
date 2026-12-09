@@ -99,11 +99,12 @@ test("slow: content that pushes what was drawn is named", async ({ page, mock })
   let before = await boxes(page);
   await mock.release("search_documents");
   await expect(dialog.getByRole("option").first()).toBeVisible();
-  expect(about(await checkSlow(page, before), "tree-list")).toEqual([]);
+  // The file tree is named by the box around it, this Mac's folder, which moves with it.
+  expect(about(await checkSlow(page, before), "local-folder")).toEqual([]);
   // A late banner above the file tree pushes it down.
   before = await boxes(page);
   await add(page, ".sidebar-views", '<div style="height: 40px">Late</div>');
-  expect(about(await checkSlow(page, before), "tree-list")).toEqual([expect.objectContaining({ check: "slow", measured: expect.stringMatching(/^moved from .* when the content arrived$/) })]);
+  expect(about(await checkSlow(page, before), "local-folder")).toEqual([expect.objectContaining({ check: "slow", measured: expect.stringMatching(/^moved from .* when the content arrived$/) })]);
 });
 
 test.describe("idle", () => {

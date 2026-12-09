@@ -492,6 +492,12 @@ textarea {
   background: var(--sidebar);
   font-size: var(--text-label);
 }
+/* This Mac's folder under the machine lists: laid out as the sidebar lays out its children, so a row's margins do not
+   collapse into it and the tree sits where it did before the wrapper. */
+.local-folder:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
 .workspace-heading {
   display: flex;
   gap: var(--space-2);
