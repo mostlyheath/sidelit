@@ -216,8 +216,24 @@ fn private_folder(plans: &Path) -> bool {
     })
 }
 
+/// The folder at `path`, opened without following a link and locked for this process alone: the lock is the sign a
+/// hook is still waiting on the copy in it, and the kernel lets it go when the process ends, however it ends. None
+/// when it is not a folder, or another holds the lock.
+fn lock_folder(path: &Path) -> Option<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let folder = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    (unsafe { libc::flock(folder.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0)
+        .then_some(folder)
+}
+
 /// Removes copies a hook killed outright left: each `plan-*` folder in the plans folder that is a real folder of
-/// this user's, not changed for `LEFT_OVER`. Links are never followed, and nothing else there is touched.
+/// this user's, not changed for `LEFT_OVER`, and not locked by a hook still waiting on it (a machine that slept can
+/// make a live copy look old). Links are never followed, and nothing else there is touched.
 pub fn sweep(plans: &Path, now: std::time::SystemTime) {
     use std::os::unix::fs::MetadataExt;
     if !private_folder(plans) {
@@ -241,6 +257,9 @@ pub fn sweep(plans: &Path, now: std::time::SystemTime) {
             .and_then(|at| now.duration_since(at).ok())
             .is_some_and(|age| age > LEFT_OVER);
         if meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && old {
+            let Some(_held) = lock_folder(&path) else {
+                continue;
+            };
             // remove_dir_all removes a link inside, never what it leads to.
             let _ = fs::remove_dir_all(&path);
         }
@@ -308,15 +327,18 @@ mod stop {
     }
 }
 
-/// A copy of the plan, in its own folder, which goes when this is dropped.
+/// A copy of the plan, in its own folder, which goes when this is dropped. The folder stays locked while it lives,
+/// so a later hook's sweep leaves it alone.
 struct Staged {
     folder: Option<tempfile::TempDir>,
+    lock: Option<fs::File>,
 }
 
 impl Drop for Staged {
     fn drop(&mut self) {
         stop::disarm();
         drop(self.folder.take());
+        drop(self.lock.take());
     }
 }
 
@@ -340,10 +362,12 @@ fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(Staged, Path
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(plans)
         .ok()?;
+    let lock = lock_folder(folder.path())?;
     let path = folder.path().join(plan_name(named));
     stop::arm(folder.path(), &path)?;
     let folder = Staged {
         folder: Some(folder),
+        lock: Some(lock),
     };
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -1550,6 +1574,37 @@ mod tests {
         fs::set_permissions(&plans, fs::Permissions::from_mode(0o700)).unwrap();
         claude_code(b"{}", Some(&plans), |_| unreachable!());
         assert!(!plans.join("plan-recent").exists());
+    }
+
+    /// A hook still waiting holds a lock on its folder, so its copy outlives a sweep however old the folder looks;
+    /// once the lock goes, the sweep removes it.
+    #[test]
+    fn a_sweep_keeps_a_locked_copy_however_old() {
+        use std::time::{Duration, SystemTime};
+        let home = tempfile::tempdir().unwrap();
+        let plans = home.path().join("plans");
+        fs::create_dir(&plans).unwrap();
+        fs::set_permissions(&plans, fs::Permissions::from_mode(0o700)).unwrap();
+        let folder = plans.join("plan-waiting");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("plan.md"), "# Plan\n").unwrap();
+        let held = lock_folder(&folder).expect("a folder locks");
+        assert!(lock_folder(&folder).is_none(), "a second lock is refused");
+        let old = SystemTime::now() - LEFT_OVER * 2;
+        fs::File::open(&folder).unwrap().set_modified(old).unwrap();
+        sweep(&plans, SystemTime::now());
+        assert!(folder.join("plan.md").exists());
+        drop(held);
+        sweep(&plans, SystemTime::now() + Duration::from_secs(1));
+        assert!(!folder.exists());
+        // A staged copy is locked from the start.
+        let (staged, path) = stage(&plans, "# Plan\n", None).unwrap();
+        assert!(lock_folder(path.parent().unwrap()).is_none());
+        drop(staged);
+        assert!(!path.exists());
+        // A link is not opened as a folder.
+        std::os::unix::fs::symlink(home.path(), plans.join("plan-link")).unwrap();
+        assert!(lock_folder(&plans.join("plan-link")).is_none());
     }
 
     #[test]
