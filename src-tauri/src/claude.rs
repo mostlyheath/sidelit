@@ -28,7 +28,7 @@ pub const ALREADY: &str = "This request already went to Claude Code, so it was n
 pub const REFUSED: &str = "Claude Code's Sidelit hook refused the request, so nothing was sent.";
 pub const UNSAFE: &str =
     "That session's socket is not a private one of yours, so nothing was sent.";
-pub const UNSURE: &str = "Sidelit could not confirm that Claude Code's hook took the request. It may have: check the receipt.";
+pub const UNSURE: &str = "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code.";
 pub const SESSION_ENDED: &str =
     "That Claude Code session has ended, so this request can no longer be followed.";
 pub const NO_RECORD: &str =

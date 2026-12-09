@@ -107,11 +107,13 @@ export interface AgentTarget {
   /** The machine a session on another machine runs on, reached through the Sidelit host there. Its `projectRoot` is
    * then a remote identity, and it has no Rex pane this Mac can show. */
   machine?: string;
-  /** `pane` for an agent reached by pasting into its Rex pane (panes.rs); left out for Pi's own bridge. */
-  route?: "pane";
-  /** For a pane: the agent Rex says runs in it. Only Claude Code and Codex can be typed into. */
+  /** `pane` for an agent reached by pasting into its Rex pane (panes.rs); `claude` for a Claude Code session on this
+   * Mac reached through its Sidelit hook (claude.rs), in any terminal; left out for Pi's own bridge. */
+  route?: "pane" | "claude";
+  /** For a pane: the agent Rex says runs in it. Only Claude Code and Codex can be typed into. `claude` for a hook. */
   agent?: "claude" | "codex" | "other";
-  /** For a pane: why nothing can be typed into it now, as the last look found it. Rust checks again before typing. */
+  /** For a pane or a Claude Code session: why nothing can be sent to it now, as the last look found it. Rust checks
+   * again before sending. */
   why?: string | null;
   /** The session's extension gives Pi's answer to an Explain or Review, and on another machine its host passes it on. */
   answers?: boolean;
@@ -121,7 +123,10 @@ export interface AgentTarget {
  * extension does not give answers, `hostOlder` when the Sidelit host on that machine does not pass them on. Untrusted
  * text, held in memory only. */
 export interface AgentAnswer {
-  state: "answered" | "waiting" | "none" | "older" | "hostOlder";
+  /** For Claude Code also: `joined` (it took the request into a turn already running, so no answer is its alone),
+   * `failed` (the turn ended on an error), `interrupted` (stopped, or another turn began, before it said it ended), and
+   * `gone` (the hook that held the answer has ended). */
+  state: "answered" | "waiting" | "none" | "older" | "hostOlder" | "joined" | "failed" | "interrupted" | "gone";
   text?: string;
   cut?: boolean;
   /** Pi's turn was stopped or failed before it finished, so the text may be only part of what it meant to say. */
@@ -130,9 +135,10 @@ export interface AgentAnswer {
 export interface DeliveryAck {
   id: string;
   /** For a pane: `typed` (pasted and Enter pressed), `started` (a turn started since), `waiting` (it asks the person
-   * something in the pane), `settled` (a turn ended). None of these is tied to the request. */
-  status: "received" | "accepted" | "duplicate" | "settled" | "failed" | "typed" | "started" | "waiting";
-  delivery: "submitted" | "queued" | "consumed" | "none" | "pasted";
+   * something in the pane), `settled` (a turn ended). None of these is tied to the request. For Claude Code: `taken`
+   * (its hook took it, delivery `hook`), `started` (a turn started with it), `settled` (that turn ended). */
+  status: "received" | "accepted" | "duplicate" | "settled" | "failed" | "typed" | "started" | "waiting" | "taken";
+  delivery: "submitted" | "queued" | "consumed" | "none" | "pasted" | "hook";
 }
 export interface PreviewAsset {
   kind: "style" | "script" | "data";
@@ -189,6 +195,9 @@ export interface AgentSetup {
   claude: boolean;
   /** Claude Code's plan hook, off unless the person turns it on. */
   hook: ClaudeHook;
+  /** Requests from Sidelit to Claude Code sessions running on this Mac (claude.rs): off until the person turns them on.
+   * Never `taken`: other hooks under the same events are kept and run beside Sidelit's. */
+  requests: ClaudeHook;
 }
 /** The plan hook's one entry in Claude Code's settings.json. `older`: setup's entry for another copy of Sidelit, which
  * Install updates; `taken`: another hook answers plans, so nothing is added; `unreadable`: the file is left alone;
@@ -361,6 +370,17 @@ export const api = {
     return invoke<DeliveryAck>("pane_send", { targetId, message: sent, prompt, again });
   },
   paneStatus: (targetId: string, id: string) => invoke<DeliveryAck>("pane_status", { targetId, id }),
+  /** Claude Code sessions on this Mac whose folder holds the document, each with its Sidelit hook (claude.rs). */
+  claudeTargets: (path?: string, projectRoot?: string) =>
+    onThisMac([path, projectRoot], () => invoke<AgentTarget[]>("claude_targets", { path: path ?? null, projectRoot: projectRoot ?? null })),
+  /** Sends a request to a session Rust listed, as the prompt Copy as prompt gives; only its id and the request pass. */
+  claudeSend: (targetId: string, message: FeedbackMessage) => {
+    const sent = { ...message, selection: feedbackSelection(message.selection) };
+    return onThisMac(messagePaths(sent), () => invoke<DeliveryAck>("claude_send", { targetId, message: sent, prompt: promptFor(sent) }));
+  },
+  claudeStatus: (targetId: string, id: string) => invoke<DeliveryAck>("claude_status", { targetId, id }),
+  /** Claude Code's answer to an Explain or Review sent from here: only ids pass. */
+  claudeAnswer: (targetId: string, id: string) => invoke<AgentAnswer>("claude_answer", { targetId, id }),
   paneFocus: (targetId: string) => invoke<void>("pane_focus", { targetId }),
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
   recoveryStored: () => invoke<boolean>("recovery_stored"),
@@ -386,6 +406,7 @@ export const api = {
   useDefaultAgentFolder: () => invoke<AgentSetup>("use_default_agent_folder"),
   /** Turns Claude Code's plan hook on or off. Rust names the file and the command. */
   setClaudeHook: (on: boolean) => invoke<AgentSetup>("set_claude_hook", { on }),
+  setClaudeRequests: (on: boolean) => invoke<AgentSetup>("set_claude_requests", { on }),
   remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
   remoteStatus: () => invoke<RemoteStatus[]>("remote_status"),
   remoteConnect: (machine: string) => invoke<RemoteStatus>("remote_connect", { machine }),

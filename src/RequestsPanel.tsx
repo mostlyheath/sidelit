@@ -53,7 +53,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
         <summary>
           <span className="request-history-heading"><strong>{INTENT_LABEL[intent]}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>
-          <span className="request-history-status"><Mark kind={requestKind(request)} word text={target.route === 'pane' ? sentLine(request).text : undefined} /></span>
+          <span className="request-history-status"><Mark kind={requestKind(request)} word text={target.route === 'pane' || target.route === 'claude' ? sentLine(request).text : undefined} /></span>
         </summary>
         <div className="request-history-detail">
           <p className="request-history-note">{sessionName(target, history.map(item => item.target), details)}</p>
@@ -63,7 +63,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {request.message.document.unsavedChanges && <p>Unsaved changes were included.</p>}
           {context.selection.type !== 'document' && <button className="quiet" onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
-          {request.lost && <p className="request-history-note">Sidelit can no longer follow this pane: {request.lost}</p>}
+          {request.lost && <p className="request-history-note">Sidelit can no longer follow this {target.route === 'claude' ? 'session' : 'pane'}: {request.lost}</p>}
           {answerLine(request) && <p className="request-answer-where">{target.route === 'pane' ? ANSWERS_IN_PANE : answerLine(request)}</p>}
           <RequestAnswer request={request} store={store} onError={onError} />
           {ack?.status === 'settled'
@@ -71,7 +71,8 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
             : <div className="request-history-actions">
               {/* A pane has no receipt: only a request typed for certain has a turn to look for, until the pane changes. */}
               {(target.route !== 'pane' || (ack && !request.lost)) && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : target.route === 'pane' ? 'Check the pane' : 'Check receipt'}</button>}
-              {!ack && target.route !== 'pane' && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
+              {/* A request Claude Code's hook may have taken is never sent again; only one that nothing reached. */}
+              {!ack && target.route !== 'pane' && (target.route !== 'claude' || requestKind(request) === 'failed') && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
               {!ack && target.route === 'pane' && request.error && request.error === LOOK_AT_THE_PANE && <TypeAgain onType={() => void store.send(context, target, request.message, true).catch(onError)} busy={request.sending || request.checking} />}
               {!ack && target.route === 'pane' && requestKind(request) === 'failed' && <button className="quiet" disabled={request.sending} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
             </div>}

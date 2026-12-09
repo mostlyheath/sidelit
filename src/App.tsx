@@ -186,6 +186,9 @@ export default function App() {
   }, paneSend: async (...args: Parameters<typeof api.paneSend>) => {
     await beforeDelivery.current();
     return api.paneSend(...args);
+  }, claudeSend: async (...args: Parameters<typeof api.claudeSend>) => {
+    await beforeDelivery.current();
+    return api.claudeSend(...args);
   } }), []);
   // A request or note edit from a restored session, until it is back in the composer.
   const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
@@ -197,8 +200,8 @@ export default function App() {
   const requestBegun = !!feedbackAttempt || unsentFeedback;
   // The button opens the request in hand, so its mark and name describe that one, not the most urgent in history.
   const requestMark = buttonMark(feedbackAttempt, unsentFeedback);
-  // A request typed into a pane says what Rex showed, not Pi's words.
-  const requestWord = feedbackAttempt?.target.route === "pane" && requestMark && requestMark !== "draft" ? sentLine(feedbackAttempt).text : undefined;
+  // A request typed into a pane says what Rex showed, and one sent to Claude Code what its hooks showed, not Pi's words.
+  const requestWord = (feedbackAttempt?.target.route === "pane" || feedbackAttempt?.target.route === "claude") && requestMark && requestMark !== "draft" ? sentLine(feedbackAttempt).text : undefined;
   // The request or note edit as a checkpoint keeps it: only while unsent, and never once delivery has begun. One
   // restored and not yet back in the composer (Notes still loading) stays in the checkpoint meanwhile.
   const savedUnsent = useMemo<SavedUnsent | undefined>(() => unsentFeedback && feedback
@@ -521,9 +524,11 @@ export default function App() {
     const there = isRemote(feedback.document.path) ? feedback.document.path : undefined;
     // And the agents in Rex panes whose folder holds the document, on the same machine. A page is named by its project.
     const panes = feedback.document.path ? api.paneTargets(feedback.document.path) : feedback.projectRoot ? api.paneTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
-    void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes]).then(([pi, inPanes]) => {
+    // And, for a document on this Mac, the Claude Code sessions whose Sidelit hook waits for a request, in any terminal.
+    const hooked = there ? Promise.resolve([]) : feedback.document.path ? api.claudeTargets(feedback.document.path) : feedback.projectRoot ? api.claudeTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
+    void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes, hooked]).then(([pi, inPanes, claude]) => {
       if (!valid) return;
-      const shown = inPanes.status === "fulfilled" ? inPanes.value : [];
+      const shown = [...(claude.status === "fulfilled" ? claude.value : []), ...(inPanes.status === "fulfilled" ? inPanes.value : [])];
       // Pi's lookup failing is said only when no pane can take the request either.
       if (pi.status === "rejected" && !shown.length) throw pi.reason;
       const list = [...(pi.status === "fulfilled" ? pi.value : []), ...shown];

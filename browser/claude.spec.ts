@@ -1,0 +1,136 @@
+// Requests to a Claude Code session on this Mac through its Sidelit hook (claude.rs), on the mocked backend in mock.ts.
+// The picker lists each session whose folder holds the document and chooses none; nothing is typed and Rex is not
+// asked; the receipts say only what the hooks showed; and the answer to an Explain shows under it as Claude Code's
+// unchecked words. A document on another machine never lists this Mac's sessions.
+import type { Page } from "@playwright/test";
+import { BASE, PLAN, ROOT, dragSelect, editor, expect, tabButton, test, toolbar } from "./fixtures";
+import type { AgentTarget } from "../src/api";
+
+const CLAUDE: AgentTarget = { id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: true };
+const WORKING: AgentTarget = { ...CLAUDE, id: "claude-working", label: "Claude Code · 5d1e9a07", busy: true, why: "It started a turn and has not said it ended. It may be working, or asking you something in its terminal, or the turn was stopped with Esc, which Claude Code does not tell its hooks. Send when a turn in it ends, so nothing was sent." };
+const ELSEWHERE: AgentTarget = { ...CLAUDE, id: "claude-elsewhere", projectRoot: "/work/other" };
+
+const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
+const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
+const picker = (page: Page) => composer(page).getByRole("combobox");
+const state = (page: Page, text: string | RegExp) => composer(page).getByRole("status").filter({ hasText: text });
+
+async function ask(page: Page, intent: "Explain" | "Review" | "Change", words: string) {
+  await dragSelect(page, editor(page).getByText(words));
+  await expect(actions(page)).toBeVisible();
+  await actions(page).getByRole("button", { name: intent }).click();
+  await expect(composer(page)).toBeVisible();
+}
+
+// Nothing reaches Pi's bridge, a pane, or a document on disk from a request meant for Claude Code's hook.
+test.afterEach(async ({ mock }) => {
+  expect(await mock.localCallsWithRemote()).toEqual([]);
+  expect(await mock.documentWrites()).toEqual([]);
+  for (const cmd of ["send_feedback", "remote_send", "pane_send"]) expect(await mock.calls(cmd), cmd).toEqual([]);
+});
+
+test.describe("on this Mac", () => {
+  test.use({ config: { ...BASE, claude: [CLAUDE, WORKING, ELSEWHERE], claudeAnswer: { state: "answered", text: "It splits the plan into steps.\n\n<b>not markup</b>", cut: false } } });
+
+  test("the picker lists each session whose folder holds the document, and an Explain is taken, followed, and answered", async ({ page, mock }) => {
+    await ask(page, "Explain", "The second paragraph explains");
+    const options = await picker(page).locator("option").allTextContents();
+    expect(options).toEqual(["Choose a session…", "pi · notes", "Claude Code · Claude Code hook", "Claude Code · 5d1e9a07 · Claude Code hook · working"]);
+    await expect(picker(page)).toHaveValue("");
+    expect((await mock.calls("claude_targets")).map((c) => c.args)).toContainEqual({ path: PLAN, projectRoot: null });
+    // A session in a turn can be chosen, and says why nothing can be sent.
+    await picker(page).selectOption({ label: "Claude Code · 5d1e9a07 · Claude Code hook · working" });
+    await expect(composer(page).getByRole("button", { name: "Send to Claude Code" })).toBeDisabled();
+    await expect(composer(page)).toContainText("Claude Code · 5d1e9a07: It started a turn and has not said it ended.");
+
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await expect(composer(page)).toContainText("Nothing is typed.");
+    await mock.hold("claude_status");
+    await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Why split it?");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
+    await expect(composer(page)).toContainText("Claude Code’s answer will show here when its turn ends.");
+    await expect(toolbar(page).getByRole("button", { name: "Request. Claude Code’s hook took it" })).toBeVisible();
+
+    const [call] = await mock.calls("claude_send");
+    expect(Object.keys(call.args).sort()).toEqual(["message", "prompt", "targetId"]);
+    expect(call.args.targetId).toBe(CLAUDE.id);
+    const message = call.args.message as { id: string; instruction: string; document: { path: string } };
+    expect(message.document.path).toBe(PLAN);
+    expect(message.instruction).toBe("Explain the selected material. Answer without editing files.\n\nWhy split it?");
+    const prompt = call.args.prompt as string;
+    expect(prompt.startsWith(`Sidelit feedback [${message.id}]\nDocument: `)).toBe(true);
+    expect(prompt).toContain("Explain the selected material. Answer without editing files.");
+
+    await mock.release("claude_status");
+    await expect(state(page, "Claude Code started a turn with it")).toBeVisible();
+    await mock.settle();
+    await expect(state(page, "Turn ended, not checked")).toBeVisible();
+    const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
+    await expect(answer.getByRole("heading", { name: "Claude Code’s answer" })).toBeVisible();
+    // Drawn as text, its line breaks kept: markup in it stays words.
+    await expect(answer).toContainText("<b>not markup</b>");
+    await expect(answer.locator("b")).toHaveCount(0);
+    await expect(answer).toContainText("Claude Code’s words when its turn ended. Sidelit has not checked them");
+    await expect(composer(page)).not.toContainText(/success|succeeded|delivered|complete/i);
+    expect((await mock.calls("claude_answer")).map((c) => c.args)).toEqual([{ targetId: CLAUDE.id, id: message.id }]);
+    expect(await mock.calls("agent_answer")).toEqual([]);
+  });
+
+  test("a Change is taken and followed, with no answer asked for", async ({ page, mock }) => {
+    await ask(page, "Change", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Make it shorter.");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, /Claude Code’s hook took it|Claude Code started a turn with it/)).toBeVisible();
+    await expect(composer(page)).toContainText("Answers appear in Claude Code.");
+    await mock.settle();
+    await expect(state(page, "Turn ended, not checked")).toBeVisible();
+    expect(await mock.calls("claude_answer")).toEqual([]);
+  });
+
+  test("when Rust sent nothing, the request stays unsent and says why", async ({ page, mock }) => {
+    await page.evaluate(() => {
+      const handlers = window.__mock.handlers;
+      const send = handlers.claude_send;
+      let first = true;
+      handlers.claude_send = (args) => {
+        if (first) { first = false; throw "Its Sidelit hook is not waiting now. It waits again when a turn in that session ends, so nothing was sent."; }
+        return send(args);
+      };
+    });
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(composer(page)).toContainText("Its Sidelit hook is not waiting now.");
+    await expect(toolbar(page).getByRole("button", { name: /Request\. (Delivery|May have)/ })).toHaveCount(0);
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
+    expect((await mock.calls("claude_send")).length).toBe(2);
+  });
+
+  test("a request the hook may have taken is never sent again", async ({ page }) => {
+    await page.evaluate(() => {
+      window.__mock.handlers.claude_send = () => { throw "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code."; };
+    });
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(composer(page).getByText("May have reached Claude Code", { exact: true })).toBeVisible();
+    await expect(composer(page).getByRole("button", { name: "Retry delivery" })).toHaveCount(0);
+    await expect(composer(page).getByRole("button", { name: "Check receipt" })).toBeVisible();
+  });
+});
+
+test.describe("for a document on another machine", () => {
+  const NOTES = "remote://arthur/home/me/notes.md";
+  test.use({ config: { ...BASE, claude: [{ ...CLAUDE, projectRoot: "/" }], remote: { machines: ["arthur"], files: { [NOTES]: "# Notes on arthur\n\nFirst finding, written overnight.\n" }, panes: { arthur: [{ ...CLAUDE, id: "pane-arthur", route: "pane", projectRoot: "/home/me" }] } } } });
+
+  test("this Mac's Claude Code sessions are never asked about it", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
+    await ask(page, "Explain", "First finding, written overnight.");
+    await expect(picker(page).locator("option", { hasText: "Claude Code hook" })).toHaveCount(0);
+    expect(await mock.calls("claude_targets")).toEqual([]);
+  });
+});

@@ -2,7 +2,7 @@
 // Pure, so each rule has a test. Nothing here sends, saves, or changes what Pi receives (invariants 10, 15, 16).
 import type { AgentTarget } from './api';
 import type { FeedbackMessage } from './inspection';
-import { requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
+import { agentName, requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
 
 /** The one phrase for a turn Pi ended. Nothing in it reads as success (invariant 16). */
 export const TURN_ENDED = 'Turn ended, not checked';
@@ -63,6 +63,15 @@ export const ANSWER_LATER = 'Pi’s answer will show here when its turn ends.';
 export const ANSWER_NOTE = 'Pi’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
 export const ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Pi.';
 export const ANSWER_STOPPED = 'Pi’s turn stopped before it finished. This is the last thing it said.';
+/** Claude Code's words, as for Pi's: whose they are, unchecked, kept only until Sidelit closes, and not a conversation. */
+export const CLAUDE_ANSWER_NOTE = 'Claude Code’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
+export const CLAUDE_ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Claude Code.';
+export const ANSWERS_IN_CLAUDE = 'Answers appear in Claude Code.';
+export const CLAUDE_ANSWER_LATER = 'Claude Code’s answer will show here when its turn ends.';
+/** The notes under an answer, in the words for whoever gave it. */
+export const answerNotes = (target: Pick<AgentTarget, 'route'>) => target.route === 'claude'
+  ? { note: CLAUDE_ANSWER_NOTE, cut: CLAUDE_ANSWER_CUT, stopped: ANSWER_STOPPED }
+  : { note: ANSWER_NOTE, cut: ANSWER_CUT, stopped: ANSWER_STOPPED };
 
 type AnswerFacts = Pick<SentRequest, 'context' | 'target' | 'ack' | 'answer' | 'answering' | 'answerError'>;
 
@@ -70,21 +79,31 @@ type AnswerFacts = Pick<SentRequest, 'context' | 'target' | 'ack' | 'answer' | '
 export function answerLine(request: AnswerFacts): string | undefined {
   if (!request.ack) return undefined;
   if (request.target.route === 'pane') return ANSWERS_IN_PANE;
-  if (!wantsAnswer(request)) return ANSWERS_IN_PI;
-  if (request.ack.status !== 'settled') return request.target.answers ? ANSWER_LATER : ANSWERS_IN_PI;
+  const claude = request.target.route === 'claude';
+  if (!wantsAnswer(request)) return claude ? ANSWERS_IN_CLAUDE : ANSWERS_IN_PI;
+  if (request.ack.status !== 'settled') return request.target.answers ? (claude ? CLAUDE_ANSWER_LATER : ANSWER_LATER) : ANSWERS_IN_PI;
   return undefined;
 }
 
 /** What shows under a settled Explain or Review in place of an answer, and whether the person may ask again. */
 export function answerStatus(request: AnswerFacts): { text: string; again: boolean } | undefined {
   if (!request.ack || request.ack.status !== 'settled' || !wantsAnswer(request)) return undefined;
-  if (request.answering && request.answer?.state !== 'answered') return { text: 'Getting Pi’s answer…', again: false };
-  if (request.answerError) return { text: `Sidelit could not get Pi’s answer: ${request.answerError.replace(/\.?$/, '.')} Anything Pi said is in Pi.`, again: true };
+  const name = agentName(request.target);
+  // Where anything it said can still be read.
+  const there = request.target.route === 'claude' ? 'Anything it said is in its terminal.' : 'Anything Pi said is in Pi.';
+  if (request.answering && request.answer?.state !== 'answered') return { text: `Getting ${name}’s answer…`, again: false };
+  if (request.answerError) return { text: `Sidelit could not get ${name}’s answer: ${request.answerError.replace(/\.?$/, '.')} ${there}`, again: true };
   switch (request.answer?.state) {
     case undefined: return undefined;
     case 'answered': return undefined;
-    case 'waiting': return { text: 'Pi’s answer is not ready yet.', again: true };
-    case 'none': return { text: 'Pi left no answer for Sidelit to show. Anything it said is in Pi.', again: false };
+    case 'waiting': return { text: `${name}’s answer is not ready yet.`, again: true };
+    case 'none': return request.target.route === 'claude'
+      ? { text: 'Claude Code ended its turn with no words for Sidelit to show. Anything it did is in its terminal.', again: false }
+      : { text: 'Pi left no answer for Sidelit to show. Anything it said is in Pi.', again: false };
+    case 'joined': return { text: `Claude Code took this request into a turn that was already running, so its answer is not this request’s alone. ${there}`, again: false };
+    case 'failed': return { text: `Claude Code’s turn ended on an error. ${there}`, again: false };
+    case 'interrupted': return { text: `Claude Code’s turn was stopped, or another began, before it said it ended. ${there}`, again: false };
+    case 'gone': return { text: `Claude Code’s answer is no longer held: its Sidelit hook has ended, as when the session ends or is cleared. ${there}`, again: false };
     case 'older': return { text: ANSWERS_IN_PI, again: false };
     case 'hostOlder': return { text: `The Sidelit host on ${request.target.machine ?? 'that machine'} is older than this needs to bring Pi’s answer here, so answers appear in Pi there. Run the install line there again.`, again: false };
   }
@@ -100,6 +119,13 @@ export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' 
   if (kind === 'unread' || kind === 'finished') return { kind, text: TURN_ENDED };
   // A pane says only what Rex can confirm: the text was typed, a turn started, or the pane asks something. None of
   // these is tied to the request.
+  // Claude Code says only what its hooks showed: the hook took it, a turn started with it, or that turn ended.
+  if (request.target?.route === 'claude') {
+    if (ack && request.lost) return { kind, text: 'Taken by Claude Code’s hook, no longer followed' };
+    if (kind === 'waiting' && ack) return { kind, text: ack.status === 'started' ? 'Claude Code started a turn with it' : 'Claude Code’s hook took it' };
+    if (kind === 'failed') return { kind, text: 'Not sent' };
+    if (kind === 'uncertain') return { kind, text: 'May have reached Claude Code' };
+  }
   if (request.target?.route === 'pane') {
     if (ack && request.lost) return { kind, text: 'Typed into the pane, no longer followed' };
     if (kind === 'waiting' && ack) return { kind, text: ack.status === 'started' ? 'A turn started in the pane' : ack.status === 'waiting' ? 'The pane is asking you something' : 'Typed into the pane' };

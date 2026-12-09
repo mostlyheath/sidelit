@@ -16,6 +16,11 @@ export interface MockConfig {
   targets?: AgentTarget[];
   /** Agents in this Mac's Rex panes `pane_targets` lists, each for a document its folder (`projectRoot`) holds. */
   panes?: AgentTarget[];
+  /** Claude Code sessions on this Mac `claude_targets` lists, each with its Sidelit hook, for a document its folder
+   * (`projectRoot`) holds. */
+  claude?: AgentTarget[];
+  /** What `claude_answer` gives once the turn ended, for an Explain or Review sent from here. Default: none kept. */
+  claudeAnswer?: AgentAnswer;
   /** Saved review baselines `load_baseline` returns, by path: the text a document was last reviewed at. */
   baselines?: Record<string, string>;
   /** What `git_status` reports as changed since the last commit. */
@@ -82,6 +87,8 @@ export interface MockConfig {
     chosen?: string;
     /** Claude Code's plan hook as hooks.rs finds it. Default: off, in ~/.claude/settings.json. */
     hook?: Partial<ClaudeHook>;
+    /** Requests to Claude Code, as Set Up Agents shows them. */
+    requests?: Partial<ClaudeHook>;
   };
   /** The person confirms the native dialog a link to a local file shows: `open_link` queues the file on the fake disk,
    * with its anchor, as service.rs does. Left out: the call is only recorded. */
@@ -185,6 +192,10 @@ export function installMock(cfg: MockConfig) {
   const asked = new Set<string>();
   // The ids of the last `pane_targets` list for each machine ("" for this Mac), as panes.rs keeps them.
   const paneLists: Record<string, string[]> = {};
+  // The ids of the last `claude_targets` list, and the requests sent to each session with their intent, as claude.rs
+  // keeps them.
+  let claudeList: string[] = [];
+  const claudeSent = new Map<string, string>();
   const remoteRoot = remoteCfg.root ?? "/home/me";
   const machines = remoteCfg.machines ?? ["arthur"];
   const remote: MockState["remote"] = {
@@ -225,9 +236,11 @@ export function installMock(cfg: MockConfig) {
   let agentFolder: AgentSetup["folder"] = setupCfg.folder ?? { path: "~/.pi/agent", from: "default", missing: null };
   const placeStates: Record<string, PlaceState> = { pi: "missing", skill: "missing", ...(setupCfg.claude ? { claude: "missing" as PlaceState } : {}), ...setupCfg.places };
   let hook: ClaudeHook = { path: "~/.claude/settings.json", state: "missing", reason: null, outcome: null, error: null, refused: null, ...setupCfg.hook };
-  const agentSetup = (outcomes: Record<string, "installed" | "updated"> = {}, hookOutcome: ClaudeHook["outcome"] = null): AgentSetup => ({
+  let claudeRequests: ClaudeHook = { path: "~/.claude/settings.json", state: "missing", reason: null, outcome: null, error: null, refused: null, ...setupCfg.requests };
+  const agentSetup = (outcomes: Record<string, "installed" | "updated"> = {}, hookOutcome: ClaudeHook["outcome"] = null, requestsOutcome: ClaudeHook["outcome"] = null): AgentSetup => ({
     version: setupCfg.version ?? "0.0.0",
     hook: { ...hook, outcome: hookOutcome },
+    requests: { ...claudeRequests, outcome: requestsOutcome },
     folder: agentFolder,
     claude: !!setupCfg.claude,
     places: (["pi", "skill", "claude"] as const).filter((id) => id in placeStates).map((id) => ({
@@ -276,7 +289,10 @@ export function installMock(cfg: MockConfig) {
       // stays as it is.
       const updated = hook.state === "broken" && !hook.refused;
       if (updated) hook = { ...hook, state: "current" };
-      return agentSetup(outcomes, updated ? "updated" : null);
+      // Requests are mended the same way, and never turned on here.
+      const mended = claudeRequests.state === "broken" && !claudeRequests.refused;
+      if (mended) claudeRequests = { ...claudeRequests, state: "current" };
+      return agentSetup(outcomes, updated ? "updated" : null, mended ? "updated" : null);
     },
     set_claude_hook: ({ on }: { on: boolean }) => {
       if (on && hook.refused) throw hook.refused;
@@ -284,6 +300,13 @@ export function installMock(cfg: MockConfig) {
       if (on ? before !== "missing" && before !== "another" : before !== "current" && before !== "broken" && before !== "another") return agentSetup();
       hook = { ...hook, state: on ? "current" : "missing", reason: null };
       return agentSetup({}, on ? (before === "another" ? "updated" : "installed") : "removed");
+    },
+    set_claude_requests: ({ on }: { on: boolean }) => {
+      if (on && claudeRequests.refused) throw claudeRequests.refused;
+      const before = claudeRequests.state;
+      if (on ? before !== "missing" && before !== "another" : before !== "current" && before !== "broken" && before !== "another") return agentSetup();
+      claudeRequests = { ...claudeRequests, state: on ? "current" : "missing", reason: null };
+      return agentSetup({}, null, on ? (before === "another" ? "updated" : "installed") : "removed");
     },
     choose_agent_folder: () => {
       if (!setupCfg.chosen) return null;
@@ -540,6 +563,36 @@ export function installMock(cfg: MockConfig) {
     pane_status: ({ id }: { targetId: string; id: string }): DeliveryAck =>
       state.settled ? { id, status: "settled", delivery: "pasted" } : { id, status: "started", delivery: "pasted" },
     pane_focus: () => null,
+    // As claude.rs: only this Mac's sessions whose folder holds the document, sent to by an id of the last list, once
+    // each. Receipts say only what the hooks showed: taken, a turn started, then the turn ended.
+    claude_targets: ({ path, projectRoot }: { path: string | null; projectRoot: string | null }): AgentTarget[] => {
+      const holds = path ?? projectRoot ?? "";
+      if (holds.startsWith("remote://")) throw "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
+      const list = (cfg.claude ?? [])
+        .filter((t) => holds.startsWith(t.projectRoot.replace(/\/$/, "") + "/") || holds === t.projectRoot)
+        .map((t) => ({ ...t, route: "claude" as const, agent: "claude" as const, answers: true }));
+      claudeList = list.map((t) => t.id);
+      return list;
+    },
+    claude_send: ({ targetId, message, prompt }: { targetId: string; message: { id: string; intent?: string; document: { path?: string } }; prompt: string }): DeliveryAck => {
+      if ((message.document.path ?? "").startsWith("remote://")) throw "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
+      if (!claudeList.includes(targetId)) throw "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
+      if (claudeSent.has(targetId + "|" + message.id)) throw "This request already went to Claude Code, so it was not sent again.";
+      const target = (cfg.claude ?? []).find((t) => t.id === targetId);
+      if (target?.why) throw target.why;
+      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\n`)) throw "The request is not one Sidelit can send, so nothing was sent.";
+      claudeSent.set(targetId + "|" + message.id, message.intent ?? "edit");
+      return { id: message.id, status: "taken", delivery: "hook" };
+    },
+    claude_status: ({ targetId, id }: { targetId: string; id: string }): DeliveryAck => {
+      if (!claudeSent.has(targetId + "|" + id)) throw "Claude Code's Sidelit hook has no record of this request, so it did not reach the session.";
+      return state.settled ? { id, status: "settled", delivery: "hook" } : { id, status: "started", delivery: "hook" };
+    },
+    claude_answer: ({ targetId, id }: { targetId: string; id: string }): AgentAnswer => {
+      const intent = claudeSent.get(targetId + "|" + id);
+      if (intent !== "explain" && intent !== "review") throw "No Explain or Review with that ID went to that Claude Code session from here.";
+      return state.settled ? cfg.claudeAnswer ?? { state: "none" } : { state: "waiting" };
+    },
     remote_request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
     remote_request_baseline: ({ path }: { id: string; path: string }) => { machineOf(path); return null; },
     remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
