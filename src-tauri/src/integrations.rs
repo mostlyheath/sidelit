@@ -1360,6 +1360,12 @@ mod tests {
         keep("setup", run(&["setup", "--skill", "--json"]), 1);
         assert!(resource.exists());
         keep("setup", run(&["setup", "--bogus", "--json"]), 2);
+        // Claude Code's plan hook: added, then a settings file it leaves alone, and never with other setup.
+        keep("setup", run(&["setup", "--claude-hook", "--json"]), 0);
+        fs::write(home.join(".claude/settings.json"), "{ // mine\n}").unwrap();
+        keep("setup", run(&["setup", "--claude-hook", "--json"]), 1);
+        fs::write(home.join(".claude/settings.json"), "{}\n").unwrap();
+        keep("setup", run(&["setup", "--claude-hook", "--pi", "--json"]), 2);
         // A remembered folder that has gone.
         remember(&home, Some(&other)).unwrap();
         fs::remove_dir_all(&other).unwrap();

@@ -56,10 +56,12 @@ The command returns once the running app has taken the request, not after anyone
 
 ### `sidelit setup`
 
-`sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]`
+`sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]`, or `sidelit setup --claude-hook [--remove] [--dry-run] [--json]`
 
 | Flag | What it does |
 | --- | --- |
+| `--claude-hook` | Adds Claude Code's plan hook ([`sidelit hook claude-code`](#sidelit-hook-claude-code)) to Claude Code's `settings.json`, and changes nothing else. Only on its own: not with `--pi`, `--skill`, or `--agent-dir`. Setup without it never touches Claude Code's settings. |
+| `--remove` | With `--claude-hook`, takes out setup's own entry. |
 | `--pi` | Installs only the Pi extension. With neither `--pi` nor `--skill`, both. |
 | `--skill` | Installs only the agent skill, in `~/.agents/skills/sidelit` and, when `~/.claude` exists, `~/.claude/skills/sidelit`. |
 | `--agent-dir DIR` | Pi's agent folder, when Pi does not use `~/.pi/agent`. Setup remembers it; `--agent-dir default` forgets it. `PI_CODING_AGENT_DIR` comes before a remembered folder. |
@@ -70,8 +72,10 @@ The command returns once the running app has taken the request, not after anyone
 | Code | When |
 | --- | --- |
 | 0 | Everything asked for is installed or current. |
-| 1 | A place held a custom or changed installation, which was kept. |
+| 1 | A place held a custom or changed installation, which was kept; or, with `--claude-hook`, Claude Code's settings were left alone. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
+
+With `--claude-hook`, `results` holds one result, `claudeHook`, shown last below. Its `status` is `installed`, `updated` (setup's own older entry, which named another copy of Sidelit, was replaced), `current`, `planned` (dry run), `removed`, `absent` (nothing of setup's to remove), or `conflict`, with an `error` saying why the file was left alone: it is not plain JSON (comments, a byte order mark, a repeated key), is a link or not a regular file, is over 1 MiB, holds `hooks` or `hooks.PermissionRequest` of another kind, or another hook already answers `ExitPlanMode`. `command` is the command the entry runs.
 
 `status` is `planned` (dry run), `installed`, `current`, or `conflict`. `state`, in a dry run only, is `missing`, `current`, `older` (a package setup made that differs from this one), or `yours`. `from` is `given`, `environment`, `remembered`, or `default`. `rememberedMissing` is the remembered folder when it is gone, otherwise null. `remembered` and `forgotten` appear only when this run changed what setup remembers. `resource` is where the files are kept, when setup installed or plans to install them; `error` comes with a conflict.
 
@@ -188,6 +192,61 @@ With `--agent-dir default --pi`:
 }
 ```
 
+With `--claude-hook`:
+
+```json
+{
+  "build": {
+    "buildId": "a0f44aa-1796762235",
+    "desktopTest": false,
+    "executable": "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+    "version": "0.12.2"
+  },
+  "dryRun": false,
+  "nextSteps": [
+    "Claude Code reads the change in sessions it starts from now on. Setup never types into a terminal."
+  ],
+  "results": [
+    {
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "component": "claudeHook",
+      "path": "/Users/you/.claude/settings.json",
+      "status": "installed"
+    }
+  ],
+  "schemaVersion": 1
+}
+```
+
+### `sidelit hook claude-code`
+
+Run by Claude Code, not by a person: the `PermissionRequest` hook for `ExitPlanMode` that `setup --claude-hook` adds, on a Mac and, as `sidelit hook claude-code` or `sidelit-host hook claude-code`, on a machine with the Sidelit host. It reads one JSON object on standard input, at most 8 MiB, and relies only on these fields of [Claude Code's hook input](https://code.claude.com/docs/en/hooks): `hook_event_name` is `PermissionRequest`, `tool_name` is `ExitPlanMode`, and `tool_input` is an object whose `plan` is a string and whose `planFilePath`, if any, is a string. Anything else in the input is passed over.
+
+The entry `setup --claude-hook` adds, under `hooks.PermissionRequest` in Claude Code's `settings.json` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`), is below. The command names `~/.local/bin/sidelit` when that link leads to this app, otherwise the app's own `sidelit`, in single quotes. Setup knows its own entry by a command that is one quoted absolute path ending in `/sidelit` or `/sidelit-host`, then ` hook claude-code`; it never changes or removes another.
+
+```json
+{
+  "matcher": "ExitPlanMode",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "timeout": 86400
+    }
+  ]
+}
+```
+
+It reviews the plan as `sidelit review --from 'Claude Code' --timeout 86340` would: the file `planFilePath` names when it is an absolute path to a Markdown file whose text is exactly `plan`, otherwise a private copy of `plan` in `~/Library/Caches/Sidelit/plans` (a Mac) or `$XDG_CACHE_HOME/sidelit/plans`, else `~/.cache/sidelit/plans`, removed when the review ends. It always exits 0, and prints at most one JSON line:
+
+| The review ends with | Standard output |
+| --- | --- |
+| `approved` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":TOOL_INPUT}}}`, where `TOOL_INPUT` is the `tool_input` it was given, unchanged. |
+| `changes` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":TEXT}}}`, where `TEXT` is the review's Markdown, as `sidelit review` prints it. |
+| Anything else | Nothing. No verdict of any kind, an invalid request, input it does not read, another event or tool: Claude Code shows its own question. Standard error has `sidelit review`'s sentence when there is one. |
+
+The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
+
 ### `sidelit doctor` and `sidelit sessions`
 
 `sidelit doctor [--project DIR] [--agent-dir DIR] [--json]` and `sidelit sessions [--project DIR] [--json]`. Both are read only and never send an agent an instruction; doctor pings each connected Pi session in the project.
@@ -211,7 +270,7 @@ With `--agent-dir default --pi`:
 | 0 | The list was made, even if it is empty. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
 
-Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `answers` is true when its extension gives Pi's answer to an Explain or Review (extensions after 0.12.11), and left out otherwise. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist.
+Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `answers` is true when its extension gives Pi's answer to an Explain or Review (extensions after 0.12.11), and left out otherwise. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist. `integrations.claudeHook` is Claude Code's plan hook: `state` is `missing`, `current`, `older` (setup's own entry naming another copy of Sidelit), `taken` (another hook answers `ExitPlanMode`), `unreadable` (with a `reason`), or `noClaude` (Claude Code's folder does not exist); `reason` is otherwise null; `command` is what setup's entry would run. When the command cannot be named (no usable path to this app), `state` is null and `reason` says why, with no `path` or `command`.
 
 <!-- json: sidelit doctor -->
 ```json
@@ -233,6 +292,12 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
       "current": true,
       "installed": true,
       "path": "/Users/you/.claude/skills/sidelit"
+    },
+    "claudeHook": {
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "path": "/Users/you/.claude/settings.json",
+      "reason": null,
+      "state": "missing"
     },
     "pi": {
       "current": true,
@@ -310,6 +375,12 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
       "current": true,
       "installed": true,
       "path": "/Users/you/.claude/skills/sidelit"
+    },
+    "claudeHook": {
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "path": "/Users/you/.claude/settings.json",
+      "reason": null,
+      "state": "missing"
     },
     "pi": {
       "current": true,
@@ -420,7 +491,7 @@ With a verdict, standard output is Markdown whose first line is exactly `# Revie
 | 1 | No verdict: dismissed, the document closed, replaced by a newer review of it, timed out, the app quit or the connection was lost, no app connected, the app or the host too old for reviews, too many reviews waiting (20 in a window), or the app did not take it. Nothing on standard output, and one sentence on standard error that starts `sidelit: no verdict:` and never names the file. |
 | 2 | An invalid request: an unknown option, a bad `--from` or `--timeout`, or a file that does not exist, is not Markdown, is not UTF-8, is too large, or is outside the host's root. |
 
-The sentences, which agents may match: the person dismissed the review in Sidelit; ask them here instead · the document was closed in Sidelit before a verdict was given · a newer review of the same document took this one's place · the wait timed out, and the review was withdrawn · the Sidelit app quit or the connection to it was lost · no Sidelit app is connected; nothing was opened · the Sidelit app is too old for reviews; nothing was opened · the Sidelit host on this machine is too old for reviews; nothing was opened · too many reviews are waiting in Sidelit; nothing was opened · the Sidelit app did not take the review; nothing was opened · the Sidelit app did not answer in time; the review was withdrawn.
+The sentences, which agents may match: the person dismissed the review in Sidelit; ask them here instead · the document was closed in Sidelit before a verdict was given · a newer review of the same document took this one's place · the wait timed out, and the review was withdrawn · the Sidelit app quit or the connection to it was lost · no Sidelit app is connected; nothing was opened · the Sidelit app is too old for reviews; nothing was opened · the Sidelit host on this machine is too old for reviews; nothing was opened · too many reviews are waiting in Sidelit; nothing was opened · the Sidelit app did not take the review; nothing was opened · the Sidelit app did not answer in time; the review was withdrawn · the Sidelit host's socket folder is not private to you; nothing was opened.
 
 ### `sidelit-host`
 
@@ -429,6 +500,8 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | `serve [--root DIR] (--listen 127.0.0.1:0 \| --stdio)` | Serves documents under `DIR` (`HOME` if not given). The app starts it through Rex. |
 | `listening` | Prints the port and token of the host this machine's `sidelit` reaches. The app asks this when it connects. |
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
+| `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
+| `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code). |
 | `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, and how many Pi sessions run here. Read only. |
 
 <!-- exit: sidelit-host serve -->
@@ -458,7 +531,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | The skill, and the Pi extension where Pi is set up, are installed or current. |
-| 1 | A custom skill or extension was kept. |
+| 1 | A custom skill or extension was kept; or, with `--claude-hook`, Claude Code's settings were left alone. |
 | 2 | An invalid request or an error. |
 
 <!-- json: sidelit-host setup -->
@@ -503,6 +576,27 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 
 The Pi extension is installed only where Pi's agent folder exists: `PI_CODING_AGENT_DIR`, the folder the app's setup remembers, or `~/.pi/agent`, decided as the app decides it. Without one, there is no `pi` result, and a note says where setup looked.
 
+With `--claude-hook`, one `claudeHook` result, as for [`sidelit setup --claude-hook`](#sidelit-setup):
+
+```json
+{
+  "dryRun": false,
+  "notes": [
+    "Claude Code reads the change in sessions it starts from now on. Nothing else was changed."
+  ],
+  "results": [
+    {
+      "command": "'/home/you/.local/bin/sidelit-host' hook claude-code",
+      "component": "claudeHook",
+      "path": "/home/you/.claude/settings.json",
+      "status": "installed"
+    }
+  ],
+  "schemaVersion": 1,
+  "version": "0.12.2"
+}
+```
+
 <!-- exit: sidelit-host doctor -->
 | Code | When |
 | --- | --- |
@@ -510,11 +604,17 @@ The Pi extension is installed only where Pi's agent folder exists: `PI_CODING_AG
 | 1 | Not: no host, no app, or the host could not be asked. |
 | 2 | An error; with `--json`, the [error shape](#errors). |
 
-`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read.
+`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions); doctor's code does not depend on it.
 
 <!-- json: sidelit-host doctor -->
 ```json
 {
+  "claudeHook": {
+    "command": "'/home/you/.local/share/sidelit/host/0.12.2/sidelit-host' hook claude-code",
+    "path": "/home/you/.claude/settings.json",
+    "reason": null,
+    "state": "current"
+  },
   "executable": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
   "host": {
     "apps": 1,
