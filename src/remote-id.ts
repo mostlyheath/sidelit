@@ -32,7 +32,7 @@ export const notOn = (machine: string) => `Not for a document on ${machine}`;
 
 /** Why a request about a document on another machine cannot go yet: no Pi session there holds it. */
 export const noPiOn = (machine: string) => `No Pi session on ${machine} has this document's folder as its project. Start Pi there in a folder that holds it, with the Sidelit extension (sidelit-host setup installs it), then try again.`;
-/** Rust's words when the host there cannot pass a request to Pi: it is from before 0.13. The install line updates it. */
+/** Rust's words when the host there cannot pass a request to Pi: it is from before 0.12.8. The install line updates it. */
 export const HOST_TOO_OLD = /is older than this needs\. Run the install line there again\./;
 export const hostTooOld = (machine: string) => `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
 

@@ -1,12 +1,12 @@
 # Verification
 
-## Requests to Pi on another machine (after 0.12.6)
+## Requests to Pi on another machine (after 0.12.7)
 
 Built on 2026-12-09 on arthur, headless Linux (SID-37). None of it has run on a Mac or in WKWebView; the window was checked in headless Chromium against the mocked backend only.
 
 Changed: Explain, Review, Change, and a general request about a document opened from another machine go to a Pi session on that machine, through the Sidelit host there (`piSessions`, `piSend`, `piStatus`; `hello` lists `capabilities: ["piRequests"]`; protocol stays 1). The host lists and sends only to sessions of its own user whose project holds a document it serves, under the app's registry rules (`pi_link.rs`, shared by `#[path]`). The app captures what was open on that machine in memory only, names the document by its path there, sends no unsaved changes, and keeps request IDs, receipts, and Retry as on this Mac. `sidelit-host setup` installs the Pi extension where Pi keeps its agent folder; `doctor` reports it and the session count. A host of 0.12.6 or earlier is named with the install line, and nothing is asked of it.
 
-Checked on arthur: `pnpm check`; `pnpm test` with Node's web storage off (985, 79 files); `pnpm test:browser` (268); `pnpm test:views` (130); `src-tauri` fmt, clippy `-D warnings`, `cargo test` (179, 2 ignored, and 4); host fmt, clippy, `cargo test` (48 and 29); `scripts/test-install-host.py`, with a stub and with the static musl build; the static musl release build. Browser and view runs had Rex's environment removed.
+Checked on arthur: `pnpm check`; `pnpm test` with Node's web storage off (985, 79 files); `pnpm test:browser` (268); `pnpm test:views` (130); `src-tauri` fmt, clippy `-D warnings`, `cargo test` (179, 2 ignored, and 4; 180 after 0.12.7 was merged in); host fmt, clippy, `cargo test` (48 and 29); `scripts/test-install-host.py`, with a stub and with the static musl build; the static musl release build. Browser and view runs had Rex's environment removed.
 
 End to end on arthur, in a temporary HOME: the static host's `setup` installed the extension; a real Pi 1.7.0 (`--mode rpc`) with it registered; `doctor` counted one session; `hello` listed `piRequests`; `piSessions` listed the session for a served document; `piSend` was received and a retry was received again; `piStatus` answered (failed/none, since that Pi had no model); a path outside the root was `denied`; the host wrote nothing to standard error. The temporary folder was removed.
 

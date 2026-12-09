@@ -59,7 +59,7 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 {"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi). A host from before it (0.12.6 and earlier) sends no `capabilities`, and the app takes that as none. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi). A host from before it (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
