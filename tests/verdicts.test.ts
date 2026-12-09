@@ -40,10 +40,32 @@ describe("a review an agent waits for", () => {
     expect(s.get("r1")!.state).toBe("failed");
     expect(send).toHaveBeenCalledTimes(1);
     s.addNote("r1", "kept");
+    expect(s.texts()).toEqual(["kept"]);
     s.arrive({ id: "r2" }, "/a.md", "arthur");
     expect(s.get("r1")).toBeUndefined();
-    expect(s.get("r2")!.notes.map((n) => n.quote)).toEqual(["kept"]);
-    expect(s.texts()).toEqual(["kept"]);
+    // Its send was tried, so its notes do not move.
+    expect(s.get("r2")!.notes).toEqual([]);
+  });
+
+  it("carries notes to a newer review in the order Rust tells it, but never from one whose verdict went out", async () => {
+    const { store: s } = store(vi.fn(async () => { throw "The verdict could not be sent. Try again."; }));
+    s.arrive({ id: "old" }, "/a.md", null);
+    s.addNote("old", "kept passage");
+    // Rust ends the old one first, then the new one arrives.
+    s.ended("old", "replaced");
+    s.arrive({ id: "new" }, "/a.md", null);
+    expect(s.get("new")!.notes.map((n) => n.quote)).toEqual(["kept passage"]);
+    // A send that failed may have reached the command: its notes stay with it.
+    await s.send("new", "approved");
+    expect(s.get("new")!.state).toBe("failed");
+    s.ended("new", "replaced");
+    s.arrive({ id: "newer" }, "/a.md", null);
+    expect(s.get("newer")!.notes).toEqual([]);
+    // Nor from one that ended any other way.
+    s.addNote("newer", "x");
+    s.ended("newer", "withdrawn");
+    s.arrive({ id: "last" }, "/a.md", null);
+    expect(s.get("last")!.notes).toEqual([]);
   });
 
   it("gives no verdict on dismiss, close, or quit, and says when the agent went", async () => {
