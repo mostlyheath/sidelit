@@ -766,9 +766,11 @@ fn event_groups<'a>(value: &'a Value, event: &str) -> &'a [Value] {
         .unwrap_or(&[])
 }
 
-/// Requests are on when every event has a group of setup's and all of them run this program. Some there and some
-/// not, or one whose program is gone, is broken, for Update to mend; all of them for another Sidelit that is there is
-/// that copy's. Other groups under the same events are the person's and never count against it.
+/// Requests are on when every event has one group of setup's and all of them run this program. Any of them running
+/// another Sidelit that is there, under any event, alone or beside others, is that copy's: only the person's Turn On
+/// here takes it over, never Update. Broken, for Update to mend, is only a group whose program is gone, or groups that
+/// all run this program with an event missing or doubled. Other groups under the same events are the person's and
+/// never count against it.
 fn judge_requests(value: &Value, command: &str) -> Found {
     let mine: Vec<Vec<&Value>> = REQUEST_EVENTS
         .iter()
@@ -787,19 +789,17 @@ fn judge_requests(value: &Value, command: &str) -> Found {
         .flatten()
         .filter_map(|group| entry_program(group["hooks"][0]["command"].as_str()?))
         .collect();
-    let every_event = mine.iter().all(|groups| groups.len() == 1);
     let this = entry_program(command);
-    if every_event
-        && this
-            .as_ref()
-            .is_some_and(|this| programs.iter().all(|p| same_program(p, this)))
+    let is_this = |p: &PathBuf| this.as_ref().is_some_and(|this| same_program(p, this));
+    if let Some(other) = programs
+        .iter()
+        .find(|p| !is_this(p) && fs::metadata(p).is_ok())
     {
-        return found("current", None);
+        return found("another", Some(other.display().to_string()));
     }
-    let first = &programs[0];
-    if every_event && fs::metadata(first).is_ok() && programs.iter().all(|p| same_program(p, first))
-    {
-        return found("another", Some(first.display().to_string()));
+    let every_event = mine.iter().all(|groups| groups.len() == 1);
+    if every_event && programs.iter().all(is_this) {
+        return found("current", None);
     }
     found("broken", None)
 }
