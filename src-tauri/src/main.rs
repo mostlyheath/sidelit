@@ -244,32 +244,17 @@ fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
     no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
 
-/// `sidelit hook claude-code`: Claude Code's PermissionRequest hook for ExitPlanMode. It prints a decision only for the
-/// person's verdict and always exits 0; see `hooks.rs`.
-fn hook_command(args: &[String]) -> i32 {
-    if args.len() != 2 || args[1] != "claude-code" {
-        eprintln!("sidelit: hook takes one agent: claude-code");
-        return 2;
-    }
-    let mut input = Vec::new();
-    let _ = std::io::stdin()
-        .take(hooks::MAX_INPUT + 1)
-        .read_to_end(&mut input);
-    let plans = integrations::home()
-        .ok()
-        .map(|home| hooks::plans_folder(&home));
-    let output = hooks::claude_code(&input, plans.as_deref(), |path| {
+/// `sidelit hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for ExitPlanMode. It prints a
+/// decision only for the person's verdict, and exits 0 or 1, never 2; see `hooks.rs`.
+fn hook_command(args: &[std::ffi::OsString]) -> i32 {
+    let home = integrations::home().ok();
+    hooks::command(args, home.as_deref(), |path| {
         let args = hooks::review_args(path);
         match cli::parse_review(&args[1..], Path::new("/")) {
             Ok(review) => run_review(&args, &review),
             Err(error) => cli::Outcome::Invalid(error),
         }
-    });
-    if let Some(line) = output {
-        println!("{line}");
-        let _ = std::io::stdout().flush();
-    }
-    0
+    })
 }
 /// The receipt file a command made for this handoff, opened for writing: named as the command names it, a regular
 /// file of this user's that no one else can open, and never a link. Its folder is the command's temporary folder,
@@ -311,6 +296,12 @@ fn acknowledge(path: Option<&Path>, result: Result<(), String>) {
     }
 }
 fn main() {
+    // Claude Code's hook first, before anything that could open the app or exit 2, whatever the environment says,
+    // and before reading the words as UTF-8.
+    let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
+    if hooks::is_hook(&words) {
+        std::process::exit(hook_command(&words[1..]));
+    }
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--help"] || args == ["-h"] {
         println!("Sidelit — a visual companion for terminal development.\n\nUsage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]\n       sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]\n       sidelit setup --claude-hook [--remove] [--dry-run] [--json]\n       sidelit doctor [--project DIR] [--agent-dir DIR] [--json]\n       sidelit sessions [--project DIR] [--json]\n       sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH\n       sidelit --help\n       sidelit --version\n\nPATH is a Markdown, MDX, or HTML file, or a folder, relative to your current directory.\nAny other UTF-8 text file, such as code or configuration, opens read only.\nRequests reuse the running app. The command returns after handoff.\nSetup installs bundled integrations without a checkout. Existing custom installations are preserved.\n--agent-dir names the agent folder of a Pi that does not use ~/.pi/agent. Setup remembers it for later runs,\nand --agent-dir default forgets it. PI_CODING_AGENT_DIR comes before a remembered folder.\nThe app's Tools → Set Up Agents… does the same as setup.\nDoctor is read-only; it never sends an agent instruction. JSON schema version: 1.\nExit codes: 0 success, 1 setup conflict or no healthy matching Pi (doctor), 2 invalid request/error.\nReview hands a Markdown file over and waits for the person's one verdict: exit 0 with the review on standard output\n(first line # Review: approved or # Review: changes requested; one JSON line with --json), 1 with no verdict\n(dismissed, closed, timed out, or the app too old), 2 invalid request. --from names who waits (up to 40 characters);\n--timeout is 5 to 86400 seconds, 3600 by default. Run it once; no verdict is not approval.\nsetup --claude-hook adds Claude Code's plan hook to its settings.json (CLAUDE_CONFIG_DIR, or ~/.claude), so a plan\nClaude Code asks you to approve opens here for your verdict; --remove takes it out. It is off until you add it.\nClaude Code runs it as sidelit hook claude-code; only your Approve allows the plan.\nUse -- before a path named setup, doctor, sessions, review, or hook.");
@@ -334,9 +325,6 @@ fn main() {
     remote::rex::remember_folder();
     if env::var_os("SIDELIT_GUI").is_none() && cli::is_review(&args) {
         std::process::exit(review_command(&args, &cwd));
-    }
-    if env::var_os("SIDELIT_GUI").is_none() && hooks::is_hook(&args) {
-        std::process::exit(hook_command(&args));
     }
     // Launch Services sends file-open events to its child, so only detach terminal launches.
     #[cfg(target_os = "macos")]
@@ -746,6 +734,41 @@ mod tests {
             .collect();
         codes.insert(0);
         assert_eq!(codes, crate::documented::exit_codes("sidelit"));
+    }
+
+    /// Exit 2 blocks or denies in Claude Code's hooks: nothing reached through `sidelit hook` exits 2, and the hook
+    /// is dispatched before anything else in `main`, whatever SIDELIT_GUI says and before the words are read as UTF-8.
+    #[test]
+    fn the_hook_never_exits_2_and_is_dispatched_first() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        let mut codes = std::collections::BTreeSet::new();
+        for words in [
+            vec![],
+            vec![OsString::from("codex")],
+            vec![OsString::from("claude-code"), OsString::from("extra")],
+            vec![OsString::from("--help")],
+            vec![OsString::from_vec(vec![0xff, 0xfe])],
+        ] {
+            let code = super::hook_command(&words);
+            assert_eq!(code, crate::hooks::WRONG_WORDS_CODE, "{words:?}");
+            codes.insert(code);
+        }
+        codes.insert(0);
+        assert_eq!(
+            codes,
+            crate::documented::exit_codes("sidelit hook claude-code")
+        );
+        let source = include_str!("main.rs");
+        let body = &source[source.find("\nfn main() {").unwrap()..];
+        let hook = body.find("hooks::is_hook(&words)").unwrap();
+        for later in [
+            "env::args()",
+            "SIDELIT_GUI",
+            "integrations::dispatch",
+            "--help",
+        ] {
+            assert!(body.find(later).unwrap() > hook, "{later}");
+        }
     }
 
     #[test]

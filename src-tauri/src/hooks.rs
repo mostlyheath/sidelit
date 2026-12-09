@@ -27,9 +27,46 @@ const ARGUMENTS: &str = "hook claude-code";
 /// The most of `settings.json` setup reads; Claude Code's is a few kilobytes.
 const MAX_SETTINGS: u64 = 1024 * 1024;
 
-/// Whether the words are the hook command. `sidelit -- hook` still opens a file named hook.
-pub fn is_hook(args: &[String]) -> bool {
+/// Whether the words are the hook command, whatever follows. `sidelit -- hook` still opens a file named hook.
+pub fn is_hook(args: &[std::ffi::OsString]) -> bool {
     args.first().is_some_and(|a| a == "hook")
+}
+
+/// What the hook says, and its only exit code but 0, when it is run with words it does not take. Exit 2 blocks or
+/// denies in Claude Code's hooks, so nothing reached through `hook` ever exits 2.
+pub const WRONG_WORDS: &str =
+    "sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided";
+pub const WRONG_WORDS_CODE: i32 = 1;
+
+/// `sidelit hook …` in either crate: `args` are the words after `hook`, `home` where the plans folder goes, and
+/// `review` runs the review. Exit 0 with at most a decision on standard output; exit 1 with `WRONG_WORDS` and nothing
+/// on standard output for words it does not take, or should anything in it fail outright.
+pub fn command(
+    args: &[std::ffi::OsString],
+    home: Option<&Path>,
+    review: impl FnOnce(&Path) -> Outcome,
+) -> i32 {
+    use std::io::Read;
+    if args.len() != 1 || args[0] != "claude-code" {
+        eprintln!("{WRONG_WORDS}");
+        return WRONG_WORDS_CODE;
+    }
+    let run = std::panic::AssertUnwindSafe(|| {
+        let mut input = Vec::new();
+        let _ = std::io::stdin().take(MAX_INPUT + 1).read_to_end(&mut input);
+        let plans = home.map(plans_folder);
+        claude_code(&input, plans.as_deref(), review)
+    });
+    match std::panic::catch_unwind(run) {
+        Ok(output) => {
+            if let Some(line) = output {
+                let mut out = std::io::stdout();
+                let _ = writeln!(out, "{line}").and_then(|_| out.flush());
+            }
+            0
+        }
+        Err(_) => WRONG_WORDS_CODE,
+    }
 }
 
 /// The review command's words for a plan, as `sidelit review` would be run for it.

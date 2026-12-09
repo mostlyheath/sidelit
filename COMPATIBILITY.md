@@ -247,6 +247,15 @@ It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would
 
 The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
 
+It never exits 2, which blocks or denies in Claude Code's hooks, by either name:
+
+<!-- exit: sidelit hook claude-code -->
+| Code | When |
+| --- | --- |
+| 0 | It ran to the end, with a decision on standard output or nothing. |
+| 1 | Words it does not take (anything after `hook` but the one word `claude-code`, including words that are not UTF-8), or a failure inside it; nothing on standard output, and on standard error only `sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided` for the words. |
+| 128 plus the signal's number | Stopped by SIGTERM (143), SIGINT (130), or SIGHUP (129), after removing its copy of the plan; nothing on standard output. |
+
 ### `sidelit doctor` and `sidelit sessions`
 
 `sidelit doctor [--project DIR] [--agent-dir DIR] [--json]` and `sidelit sessions [--project DIR] [--json]`. Both are read only and never send an agent an instruction; doctor pings each connected Pi session in the project.
