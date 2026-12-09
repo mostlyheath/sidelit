@@ -246,6 +246,7 @@ test.describe("a document on another machine", () => {
     expect(html).toContain(`<img src="${PNG}" alt="the run"`);
     expect(html).toContain('<span class="sidelit-image-missing">Image on arthur: a secret</span>');
     expect(await mock.calls("image_data")).toEqual([]);
-    for (const call of await mock.calls()) expect(JSON.stringify(call.args ?? {}).includes("remote://") && !call.cmd.startsWith("remote_"), call.cmd).toBe(false);
+    // The pane commands take either kind of path; panes.rs keeps them apart by the identity.
+    for (const call of await mock.calls()) expect(JSON.stringify(call.args ?? {}).includes("remote://") && !call.cmd.startsWith("remote_") && !call.cmd.startsWith("pane_"), call.cmd).toBe(false);
   });
 });

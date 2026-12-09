@@ -6,7 +6,17 @@ import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
 import { Requests, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
-import { sessionName } from './request-view';
+import { sentLine, sessionName } from './request-view';
+import { LOOK_AT_THE_PANE } from './requests';
+
+/** Typing a request again into a pane where it may already be needs the person's word that they looked. */
+export function TypeAgain({ onType, busy }: { onType: () => void; busy: boolean }) {
+  const [sure, setSure] = useState(false);
+  return <span className="type-again">
+    <label><input type="checkbox" checked={sure} onChange={event => setSure(event.target.checked)} />I looked at the pane; it is not there</label>
+    <button className="quiet" disabled={!sure || busy} title={!sure ? 'Look at the pane first, then tick the box' : undefined} onClick={() => { setSure(false); onType(); }}>Type it again</button>
+  </span>;
+}
 
 export default function RequestsPanel({ store, path, url, onReveal, onOpenChange, onInspect, onError, note = false, onNoted, details = false }: {
   store: Requests; path?: string; url?: string;
@@ -42,7 +52,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
         <summary>
           <span className="request-history-heading"><strong>{INTENT_LABEL[intent]}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{new Date(request.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>
-          <span className="request-history-status"><Mark kind={requestKind(request)} word /></span>
+          <span className="request-history-status"><Mark kind={requestKind(request)} word text={target.route === 'pane' ? sentLine(request).text : undefined} /></span>
         </summary>
         <div className="request-history-detail">
           <p className="request-history-note">{sessionName(target, history.map(item => item.target), details)}</p>
@@ -52,13 +62,18 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {request.message.document.unsavedChanges && <p>Unsaved changes were included.</p>}
           {context.selection.type !== 'document' && <button className="quiet" onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
+          {request.lost && <p className="request-history-note">Sidelit can no longer follow this pane: {request.lost}</p>}
+          {target.route === 'pane' && ack && <p className="request-history-note">Rex cannot tie a turn in the pane to this request. Answers appear in the pane.</p>}
           {ack?.status === 'settled'
             ? <RequestChanges id={context.id} root={context.projectRoot} machine={target.machine} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
             : <div className="request-history-actions">
-              <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : 'Check receipt'}</button>
-              {!ack && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
+              {/* A pane has no receipt: only a request typed for certain has a turn to look for, until the pane changes. */}
+              {(target.route !== 'pane' || (ack && !request.lost)) && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : target.route === 'pane' ? 'Check the pane' : 'Check receipt'}</button>}
+              {!ack && target.route !== 'pane' && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Checking the receipt' : undefined} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
+              {!ack && target.route === 'pane' && request.error && request.error === LOOK_AT_THE_PANE && <TypeAgain onType={() => void store.send(context, target, request.message, true).catch(onError)} busy={request.sending || request.checking} />}
+              {!ack && target.route === 'pane' && requestKind(request) === 'failed' && <button className="quiet" disabled={request.sending} onClick={() => void store.send(context, target, request.message).catch(onError)}>Retry delivery</button>}
             </div>}
-          {target.blockId && <button className="quiet" onClick={() => void api.focusAgent(target.id).catch(onError)}>Show in Rex</button>}
+          {target.blockId && <button className="quiet" onClick={() => void (target.route === 'pane' ? api.paneFocus(target.id) : api.focusAgent(target.id)).catch(onError)}>Show in Rex</button>}
         </div>
       </details></li>;
     })}</ul>

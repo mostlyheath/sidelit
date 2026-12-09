@@ -40,8 +40,12 @@ export const requestTargetKey = (message: { projectRoot?: string; document: { pa
 export const rememberedTarget = (key: string) => { try { return windowStore.getItem(key) ?? ''; } catch { return ''; } };
 export const rememberTarget = (key: string, id: string) => { try { windowStore.setItem(key, id); } catch { /* the choice just is not kept */ } };
 
+/** A pane's reason, as the list says it: Rust's words without the ending its refusal at sending carries. */
+export const paneWhy = (why: string) => why.replace(/,? so nothing was typed\.?/, '.').replace(/\.\./g, '.');
+
 /** Why sending is off for the destination, or nothing when it can go. */
 export function targetBlocked(id: string, target: AgentTarget | undefined): string | undefined {
+  if (target?.route === 'pane' && target.why) return paneWhy(target.why);
   if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem, target.machine).text;
   if (target?.connected) return undefined;
   if (target) return 'This session needs setup. Run sidelit doctor';

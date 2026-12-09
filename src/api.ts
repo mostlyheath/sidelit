@@ -3,7 +3,8 @@ import { feedbackSelection, type FeedbackMessage } from "./inspection";
 import type { FeedbackBatch, ReviewRecord } from "./review";
 import type { LinkTarget } from "./links";
 import { Problem } from "./messages";
-import { isRemote } from "./remote-id";
+import { isRemote, remotePath } from "./remote-id";
+import { promptFor } from "./prompt";
 export type SavedBaseline = Snapshot | { newer: number };
 export interface Snapshot {
   text: string;
@@ -104,11 +105,19 @@ export interface AgentTarget {
   /** The machine a session on another machine runs on, reached through the Sidelit host there. Its `projectRoot` is
    * then a remote identity, and it has no Rex pane this Mac can show. */
   machine?: string;
+  /** `pane` for an agent reached by pasting into its Rex pane (panes.rs); left out for Pi's own bridge. */
+  route?: "pane";
+  /** For a pane: the agent Rex says runs in it. Only Claude Code and Codex can be typed into. */
+  agent?: "claude" | "codex" | "other";
+  /** For a pane: why nothing can be typed into it now, as the last look found it. Rust checks again before typing. */
+  why?: string | null;
 }
 export interface DeliveryAck {
   id: string;
-  status: "received" | "accepted" | "duplicate" | "settled" | "failed";
-  delivery: "submitted" | "queued" | "consumed" | "none";
+  /** For a pane: `typed` (pasted and Enter pressed), `started` (a turn started since), `waiting` (it asks the person
+   * something in the pane), `settled` (a turn ended). None of these is tied to the request. */
+  status: "received" | "accepted" | "duplicate" | "settled" | "failed" | "typed" | "started" | "waiting";
+  delivery: "submitted" | "queued" | "consumed" | "none" | "pasted";
 }
 export interface PreviewAsset {
   kind: "style" | "script" | "data";
@@ -300,6 +309,19 @@ export const api = {
   sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message, first })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
+  /** The agents in Rex panes whose folder holds the document: this Mac's for a document here, its machine's for one
+   * there. A live page is named by its project folder. */
+  paneTargets: (path?: string, projectRoot?: string) => invoke<AgentTarget[]>("pane_targets", { path: path ?? null, projectRoot: projectRoot ?? null }),
+  /** Types a request into a pane Rust listed, as the prompt Copy as prompt gives, with a document on another machine
+   * named by its path there. `again` is the person's word that it may already be in the pane. */
+  paneSend: (targetId: string, message: FeedbackMessage, again = false) => {
+    const sent = { ...message, selection: feedbackSelection(message.selection) };
+    const path = sent.document.path;
+    const prompt = promptFor(path && isRemote(path) ? { ...sent, document: { ...sent.document, path: remotePath(path) } } : sent);
+    return invoke<DeliveryAck>("pane_send", { targetId, message: sent, prompt, again });
+  },
+  paneStatus: (targetId: string, id: string) => invoke<DeliveryAck>("pane_status", { targetId, id }),
+  paneFocus: (targetId: string) => invoke<void>("pane_focus", { targetId }),
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
   recoveryStored: () => invoke<boolean>("recovery_stored"),
   setRecovery: (enabled: boolean) => invoke<RecoveryStatus>("set_recovery", { enabled }),

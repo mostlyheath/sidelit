@@ -57,11 +57,19 @@ export function contextLines(context: FeedbackMessage, time: (iso: string) => st
 export interface SentLine { kind: RequestKind; text: string }
 
 /** A sent request's state as one phrase. A turn that ended says it was not checked; nothing says it worked. */
-export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' | 'seen'>): SentLine {
+export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' | 'seen' | 'lost'> & { target?: Pick<AgentTarget, 'route'> }): SentLine {
   const kind = requestKind(request as SentRequest);
   if (request.sending) return { kind, text: 'Sending…' };
   const ack = request.ack;
   if (kind === 'unread' || kind === 'finished') return { kind, text: TURN_ENDED };
+  // A pane says only what Rex can confirm: the text was typed, a turn started, or the pane asks something. None of
+  // these is tied to the request.
+  if (request.target?.route === 'pane') {
+    if (ack && request.lost) return { kind, text: 'Typed into the pane, no longer followed' };
+    if (kind === 'waiting' && ack) return { kind, text: ack.status === 'started' ? 'A turn started in the pane' : ack.status === 'waiting' ? 'The pane is asking you something' : 'Typed into the pane' };
+    if (kind === 'failed') return { kind, text: 'Not typed' };
+    if (kind === 'uncertain') return { kind, text: 'May be in the pane' };
+  }
   if (kind === 'waiting' && ack) return { kind, text: ack.status === 'received' ? (ack.delivery === 'queued' ? 'Queued for Pi’s next turn' : 'Received, waiting for Pi to accept') : 'Pi is working on it' };
   if (kind === 'waiting') return { kind, text: 'Waiting for Pi' };
   return { kind, text: kind === 'failed' ? 'Delivery failed' : 'Delivery uncertain' };

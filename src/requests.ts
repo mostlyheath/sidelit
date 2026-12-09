@@ -2,7 +2,7 @@ import type { AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
 import { Problem, deliveryError, rawText } from './messages';
-import { protocolWords, refusedForProtocol } from './agent-targets';
+import { paneWhy, protocolWords, refusedForProtocol } from './agent-targets';
 
 export const MAX_REQUEST_HISTORY = 100;
 export interface SentRequest {
@@ -19,6 +19,8 @@ export interface SentRequest {
   report?: RequestReport | null;
   // Pi's finish has been looked at: the composer was open on it, or its entry was opened.
   seen?: boolean;
+  // A request typed into a pane whose turn can no longer be followed, with why: its program changed or the pane closed.
+  lost?: string;
 }
 interface RequestTransport {
   sendFeedback(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
@@ -28,14 +30,22 @@ interface RequestTransport {
   remoteSend?(machine: string, session: string, message: FeedbackMessage): Promise<DeliveryAck>;
   remoteFeedbackStatus?(machine: string, session: string, id: string): Promise<DeliveryAck>;
   remoteRequestChanges?(id: string): Promise<RequestReport | null>;
+  // An agent in a Rex pane, by typing (panes.rs). `again`: the person knows it may already be there.
+  paneSend?(target: string, message: FeedbackMessage, again: boolean): Promise<DeliveryAck>;
+  paneStatus?(target: string, id: string): Promise<DeliveryAck>;
 }
 const NO_ROUTE = 'This Sidelit cannot reach Pi on another machine.';
+/** Rust's refusals before anything was typed into a pane end with these words (panes.rs, NOTHING_TYPED). */
+export const nothingTyped = (error: unknown) => /so nothing was typed/.test(rawText(error));
+/** What to do when a request may already be in a pane: look before typing it again. */
+export const LOOK_AT_THE_PANE = 'Look at the pane: the request may already be in its input, or sent. Type it again only if it is not there.';
 
 // What a request is, as one state. Pi finishing a turn is not success, so no state says it.
 export type RequestKind = 'draft' | 'waiting' | 'unread' | 'finished' | 'failed' | 'uncertain';
 export const requestKind = (request: SentRequest): RequestKind => request.sending ? 'waiting'
-  : request.error ? (request.error === NOT_STARTED ? 'failed' : 'uncertain')
+  : request.error ? (request.error === NOT_STARTED || nothingTyped(request.error) ? 'failed' : 'uncertain')
   : request.ack?.status === 'settled' ? (request.seen ? 'finished' : 'unread')
+  : request.lost ? 'uncertain'
   : request.ack ? 'waiting' : 'uncertain';
 // A request Pi finished and the person has read needs nothing more, so it has no place in the toolbar.
 const URGENCY: RequestKind[] = ['failed', 'uncertain', 'unread', 'waiting', 'draft'];
@@ -70,11 +80,13 @@ export class Requests {
     this.publish();
   }
   // Where a request goes: a session on this Mac, or one on another machine through its host. Never the other way.
-  private deliver(target: AgentTarget, message: FeedbackMessage) {
+  private deliver(target: AgentTarget, message: FeedbackMessage, again: boolean) {
+    if (target.route === 'pane') return this.io.paneSend ? this.io.paneSend(target.id, message, again) : Promise.reject(new Problem(NO_ROUTE));
     if (!target.machine) return this.io.sendFeedback(target.id, message);
     return this.io.remoteSend ? this.io.remoteSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_ROUTE));
   }
   private receipt(target: AgentTarget, id: string) {
+    if (target.route === 'pane') return this.io.paneStatus ? this.io.paneStatus(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     if (!target.machine) return this.io.feedbackStatus(target.id, id);
     return this.io.remoteFeedbackStatus ? this.io.remoteFeedbackStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
@@ -93,10 +105,12 @@ export class Requests {
     const request = this.state.find(item => item.context.id === id);
     if (request && request.ack?.status === 'settled' && !request.seen) this.update(id, { seen: true });
   }
-  async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage) {
+  /** `again` only from the person's own word that a request which may be in its pane should be typed again. */
+  async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage, again = false) {
     // Refused before anything is recorded or frozen. A retry is checked against the session as it is now.
     if (!target.connected) throw new Problem('That Pi session is not connected.', 'Refresh the list and choose a connected session.');
     if (target.protocolProblem) { const words = protocolWords(target.protocolProblem, target.machine); throw new Problem(words.text + '.', words.next); }
+    if (target.route === 'pane' && target.why) throw new Problem(paneWhy(target.why), 'Refresh the list when it is ready.');
     let request = this.state.find(item => item.context.id === context.id);
     if (request?.sending || request?.checking || request?.ack) return;
     const created = !request;
@@ -111,8 +125,19 @@ export class Requests {
     }
     const id = request.context.id;
     this.update(id, { sending: true, error: '', errorDetails: undefined });
-    try { await this.acknowledge(id, await this.deliver(request.target, request.message), request.target); }
+    try { await this.acknowledge(id, await this.deliver(request.target, request.message, again), request.target); }
     catch (error) {
+      // Nothing reached the pane: a new request stays unsent, to send again once the pane is ready.
+      if (created && request.target.route === 'pane' && nothingTyped(error)) {
+        this.state = this.state.filter(item => item.context.id !== id);
+        this.publish();
+        throw new Problem(rawText(error));
+      }
+      if (request.target.route === 'pane') {
+        const typed = nothingTyped(error);
+        this.update(id, { error: typed ? rawText(error) : LOOK_AT_THE_PANE, errorDetails: typed ? undefined : rawText(error) });
+        return;
+      }
       // The session's extension changed since the list was made: nothing reached it, so a new request is not kept as
       // an attempt.
       if (created && refusedForProtocol(error)) {
@@ -129,9 +154,13 @@ export class Requests {
   async check(id: string) {
     const request = this.state.find(item => item.context.id === id);
     if (!request || request.sending || request.checking || request.ack?.status === 'settled') return;
+    // Rust keeps no record of a request that may or may not be in a pane, so there is nothing to ask about it.
+    if (request.target.route === 'pane' && (!request.ack || request.lost)) return;
     this.update(id, { checking: true });
     try { await this.acknowledge(id, await this.receipt(request.target, id), request.target); }
     catch (error) {
+      // Typed into a pane for certain; only following its turn failed, as when its program changed.
+      if (request.target.route === 'pane' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
       const failure = deliveryError(error, 'The receipt could not be checked, and the request may already be in Pi. Try Check receipt again.', 'check the receipt');
       this.update(id, { error: failure.text, errorDetails: failure.details });
     }
@@ -139,7 +168,7 @@ export class Requests {
   }
   poll = () => {
     for (const request of this.state) {
-      if (request.ack && request.ack.status !== 'settled') void this.check(request.context.id);
+      if (request.ack && request.ack.status !== 'settled' && !request.lost) void this.check(request.context.id);
     }
   };
 }

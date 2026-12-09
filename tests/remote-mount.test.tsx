@@ -37,6 +37,8 @@ vi.mock('../src/api', () => {
     agentTargets: () => [],
     // No Pi session on arthur: a request stays off.
     remoteAgentTargets: () => [],
+    // Nor an agent in a Rex pane there.
+    paneTargets: () => [],
     checkUpdate: () => null,
     remoteStatus: () => [{ machine: 'arthur', state: 'connected', version: '0.12.0' }],
     remoteOpen: (id: string) => ({ path: id, parent: 'remote://arthur/home/me', snapshot: { text: stubs.__remoteText, hash: hash(stubs.__remoteText) } }),
@@ -82,7 +84,8 @@ const emit = async (event: string, payload: unknown) => { await act(async () => 
 const footer = () => document.querySelector('footer.statusbar')?.textContent ?? '';
 /** Every call any local command got with a remote identity in its arguments. */
 const localCallsWithRemote = (api: any) => Object.entries(api as Record<string, any>)
-  .filter(([name]) => !name.startsWith('remote'))
+  // The pane commands take either kind of path; panes.rs keeps them apart by the identity.
+  .filter(([name]) => !name.startsWith('remote') && !name.startsWith('pane'))
   .flatMap(([name, fn]) => (fn.mock?.calls ?? []).filter((args: unknown[]) => JSON.stringify(args).includes('remote://')).map(() => name));
 
 describe.each([

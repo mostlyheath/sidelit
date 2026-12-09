@@ -11,7 +11,7 @@ const COMMAND_KEY: Record<string, string> = Object.fromEntries(COMMANDS.filter((
 
 export default function Toolbar({
   bar, sidebar, onToggleSidebar, report, onDevServer,
-  requestMark, hasSelection, hasRequest, requestBegun, unsentRequest, requestOpen, onRequest,
+  requestMark, requestWord, hasSelection, hasRequest, requestBegun, unsentRequest, requestOpen, onRequest,
   notesCount, notesError, notesOpen, onNotes,
   inspect, onInspect,
   saveButton, saveWhy, onSaveFocus, onSaveBlur, onSave,
@@ -25,6 +25,8 @@ export default function Toolbar({
   report: (e: unknown, doing?: string) => void;
   onDevServer: () => void;
   requestMark: keyof typeof MARKS | undefined;
+  /** The words for the mark, where they differ from its usual word: a request typed into a pane. */
+  requestWord?: string;
   hasSelection: boolean;
   hasRequest: boolean;
   requestBegun: boolean;
@@ -71,8 +73,8 @@ export default function Toolbar({
       {bar.devServer && <button className="toolbar-action" aria-label="Dev Server" onClick={onDevServer} title="Connect to a running local development server">
         <Icon type="server" /><span>Dev Server</span>
       </button>}
-      {bar.request && <button className={'toolbar-action feedback-button' + (hasSelection || hasRequest ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${MARKS[requestMark].word}` : 'Request'} aria-expanded={requestOpen} onClick={onRequest} title={unsentRequest ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : hasSelection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
-        <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} />}</span>
+      {bar.request && <button className={'toolbar-action feedback-button' + (hasSelection || hasRequest ? ' tool-active' : '')} data-state={requestMark ?? 'none'} aria-label={requestMark ? `Request. ${requestWord ?? MARKS[requestMark].word}` : 'Request'} aria-expanded={requestOpen} onClick={onRequest} title={unsentRequest ? `Resume unsent draft${hint('request')}. Kept until app exit.` : requestBegun ? `View request and delivery status${hint('request')}` : hasSelection ? `Request about the selection${hint('request')}` : `Request about this document${hint('request')}`}>
+        <Icon type="feedback" /><span>Request</span><span className="mark-slot">{requestMark && <Mark kind={requestMark} text={requestWord} />}</span>
       </button>}
       {bar.notes && <button className="toolbar-action" aria-label={`Notes (${notesCount})`} aria-expanded={notesOpen} title={`Saved notes${hint("notes")}`} onClick={onNotes}>
         <Icon type="notes" /><span>Notes{notesCount ? ` (${notesCount})` : ''}{notesError ? ' · error' : ''}</span>
