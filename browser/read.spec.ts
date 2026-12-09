@@ -113,6 +113,33 @@ test.describe("code blocks while editing", () => {
   });
 });
 
+// A code block being read is not an editor: no stripe for a caret that is not there, no fold arrow, and no empty
+// band above the code where its language and Copy wait for the pointer. Editing keeps all three.
+test.describe("code blocks while reading", () => {
+  const TEXT = "# Code\n\nA paragraph.\n\n```js\nfunction first() {\n  return 1;\n}\n```\n";
+  test.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: TEXT } } });
+
+  test("show the code alone, and the editor's marks only in Edit", async ({ page }) => {
+    const block = editor(page).locator(".milkdown-code-block");
+    await expect(block.locator(".cm-line").first()).toHaveText("function first() {");
+    const drawn = () => block.evaluate((el) => {
+      const top = (name: string) => el.querySelector(name)!.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const style = (name: string) => getComputedStyle(el.querySelector(name)!);
+      return {
+        stripe: style(".cm-activeLine").backgroundColor !== "rgba(0, 0, 0, 0)",
+        fold: style(".cm-foldGutter").visibility === "visible",
+        band: Math.round(top(".cm-content") - top(".tools")) >= 24,
+        language: style(".language-button").pointerEvents !== "none",
+      };
+    });
+    expect(await drawn()).toEqual({ stripe: false, fold: false, band: false, language: false });
+    await block.hover();
+    await expect(block.getByRole("button", { name: "Copy" })).toHaveCSS("opacity", "1");
+    await modeButton(page, "Edit").click();
+    await expect.poll(drawn).toEqual({ stripe: true, fold: true, band: true, language: true });
+  });
+});
+
 // WebKit fills the gaps beside and between selected blocks out to the pane's edges; the editor's selection is drawn
 // over its text alone instead (`src/selection-paint.ts`). It is paint: nothing enters the document.
 test("the editor's selection is drawn as a highlight over its text, and the native fill is clear", async ({ page, mock }) => {
