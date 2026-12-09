@@ -640,6 +640,8 @@ impl Panes {
                     route: Some("pane"),
                     agent: Some(agent.word()),
                     why,
+                    // Rex cannot tie a turn in a pane to a request, so a pane has no answer to give.
+                    answers: false,
                 });
                 panes.push(Pane {
                     id,

@@ -1237,7 +1237,7 @@ mod tests {
         {
             let _pi = crate::agents::tests::StandIn::start(
                 "documented",
-                json!({"projectRoot": project, "protocol": 1, "oldestProtocol": 1}),
+                json!({"projectRoot": project, "protocol": 1, "oldestProtocol": 1, "answers": true}),
                 2,
             );
             keep(

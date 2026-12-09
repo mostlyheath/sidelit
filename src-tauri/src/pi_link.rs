@@ -17,6 +17,10 @@ pub const MAX_SESSIONS: usize = 64;
 const MAX_SCAN: usize = 1000;
 /// The longest answer the extension gives, with its newline.
 pub const MAX_ANSWER: usize = 8192;
+/// The most of Pi's own answer to an Explain or Review the extension gives, in bytes of UTF-8.
+pub const MAX_ANSWER_TEXT: usize = 64 * 1024;
+/// The longest reply to `answer`, with its newline: the text escaped as JSON (at most six bytes for one) and the rest.
+pub const MAX_ANSWER_LINE: usize = 6 * MAX_ANSWER_TEXT + 4096;
 /// The Pi link's protocol, newest and oldest this side speaks. A registration or reply with no `protocol` is from the
 /// 0.12 extension, which speaks 1. The number changes only when an older side could misread a message.
 pub const PROTOCOL: u64 = 1;
@@ -37,6 +41,8 @@ pub struct Registration {
     /// The newest and oldest protocol the extension speaks; both absent from the 0.12 extension.
     pub protocol: Option<u64>,
     pub oldest_protocol: Option<u64>,
+    /// The extension gives Pi's answer to an Explain or Review (`op: "answer"`). Absent from 0.12.11 and earlier.
+    pub answers: Option<bool>,
 }
 
 impl Registration {
@@ -241,6 +247,16 @@ pub fn exchange(
     message: &Value,
     wait: Duration,
 ) -> Result<String, Failed> {
+    exchange_within(registration, message, wait, MAX_ANSWER)
+}
+
+/// As `exchange`, reading at most `limit` bytes of the answer line with its newline.
+pub fn exchange_within(
+    registration: &Registration,
+    message: &Value,
+    wait: Duration,
+    limit: usize,
+) -> Result<String, Failed> {
     #[cfg(unix)]
     {
         let socket = Path::new(&registration.socket_path);
@@ -260,14 +276,14 @@ pub fn exchange(
         line.push('\n');
         stream.write_all(line.as_bytes()).map_err(Failed::Unsent)?;
         let mut answer = String::new();
-        BufReader::new(stream.take(MAX_ANSWER as u64 + 1))
+        BufReader::new(stream.take(limit as u64 + 1))
             .read_line(&mut answer)
             .map_err(Failed::NoAnswer)?;
         Ok(answer)
     }
     #[cfg(not(unix))]
     {
-        let _ = (registration, message, wait);
+        let _ = (registration, message, wait, limit);
         Err(Failed::Unsafe)
     }
 }
