@@ -666,48 +666,52 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
     let folder = place.folder.as_ref()?;
     let source = input.source.as_deref().unwrap_or("");
     let session = input.session_id.clone();
-    let held =
-        change(dir, pid, |turns| {
-            let new_session = turns.session_id.as_deref() != Some(session.as_str());
-            turns.session_id = Some(session.clone());
-            if input.hook_event_name == "SessionStart" {
-                // Compacting can happen in the middle of a turn; the others start the session idle.
-                if source != "compact" || new_session {
-                    turns.turn = None;
-                }
-                return None;
+    let held = change(dir, pid, |turns| {
+        let new_session = turns.session_id.as_deref() != Some(session.as_str());
+        turns.session_id = Some(session.clone());
+        if input.hook_event_name == "SessionStart" {
+            // Compacting can happen in the middle of a turn; the others start the session idle.
+            if source != "compact" || new_session {
+                turns.turn = None;
             }
-            let prompt_id = input.prompt_id.clone()?;
-            if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
-                turn.ended = true;
-            }
-            // A request taken into this turn while it ran ends with it, with no answer of its own.
-            for asked in turns.requests.iter_mut().filter(|a| {
-                a.state == "joined" && a.prompt_id.as_deref() == Some(prompt_id.as_str())
-            }) {
-                asked.state = "joinedEnded".into();
-            }
-            let asked = turns.requests.iter_mut().find(|a| {
-                a.state == "started" && a.prompt_id.as_deref() == Some(prompt_id.as_str())
-            })?;
-            let text = input.last_assistant_message.as_deref().unwrap_or("");
-            if !matches!(asked.intent.as_str(), "explain" | "review") {
-                asked.state = "ended".into();
-                return None;
-            }
-            if text.trim().is_empty() {
-                asked.state = "empty".into();
-                return None;
-            }
-            asked.state = "ended".into();
-            asked.holder = Some(me);
-            let (text, cut) = bounded(text);
-            Some(Held {
-                id: asked.id.clone(),
-                text,
-                cut,
-            })
+            return None;
+        }
+        let prompt_id = input.prompt_id.clone()?;
+        if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
+            turn.ended = true;
+        }
+        // A request taken into this turn while it ran ends with it, with no answer of its own.
+        for asked in turns.requests.iter_mut().filter(|a| {
+            matches!(a.state.as_str(), "joined" | "joinedInterrupted")
+                && a.prompt_id.as_deref() == Some(prompt_id.as_str())
+        }) {
+            asked.state = "joinedEnded".into();
+        }
+        // `UserPromptSubmit` is recorded at once and `Stop` by this background process, so the next turn (a message
+        // queued, a background task's) can be seen to start first and mark this one stopped: its `Stop` still ends
+        // it, with its answer.
+        let asked = turns.requests.iter_mut().find(|a| {
+            matches!(a.state.as_str(), "started" | "interrupted")
+                && a.prompt_id.as_deref() == Some(prompt_id.as_str())
         })?;
+        let text = input.last_assistant_message.as_deref().unwrap_or("");
+        if !matches!(asked.intent.as_str(), "explain" | "review") {
+            asked.state = "ended".into();
+            return None;
+        }
+        if text.trim().is_empty() {
+            asked.state = "empty".into();
+            return None;
+        }
+        asked.state = "ended".into();
+        asked.holder = Some(me);
+        let (text, cut) = bounded(text);
+        Some(Held {
+            id: asked.id.clone(),
+            text,
+            cut,
+        })
+    })?;
     // The older waiter's answers come over before it is retired; this turn's answer is the newest.
     let mut kept = taken_over(dir, pid, me);
     kept.extend(held);
@@ -1431,6 +1435,64 @@ mod tests {
         assert!(read_entry(dir, place.pid).is_none());
         assert_eq!(asked(&turns(dir), "e5").state, "interrupted");
         assert!(turns(dir).turn.is_none());
+    }
+
+    /// The next turn's `UserPromptSubmit`, recorded at once, can come before the background `Stop` of the turn a request
+    /// started: that `Stop` still ends the request with its answer.
+    #[test]
+    fn a_stop_seen_after_the_next_turn_began_still_ends_its_request_with_its_answer() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        change(dir, place.pid, |t| {
+            t.requests.push(Asked {
+                id: "e1".into(),
+                intent: "explain".into(),
+                state: "taken".into(),
+                prompt_id: None,
+                holder: None,
+                at: now(),
+            })
+        })
+        .unwrap();
+        let submit = |prompt: String, id: &str| {
+            record(
+                &place,
+                &event(
+                    "UserPromptSubmit",
+                    json!({"prompt": prompt, "prompt_id": id}),
+                ),
+            )
+        };
+        submit(woken(&prompt("e1")), "p1");
+        // A queued message starts its turn before the first turn's Stop is recorded.
+        submit("queued while it ran".into(), "p2");
+        assert_eq!(asked(&turns(dir), "e1").state, "interrupted");
+        let waiter = arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "p1", "last_assistant_message": "It means the plan."}),
+            ),
+            2,
+        )
+        .unwrap();
+        let now = turns(dir);
+        assert_eq!(
+            (asked(&now, "e1").state.as_str(), asked(&now, "e1").holder),
+            ("ended", Some(2))
+        );
+        assert_eq!(waiter.held[0].text, "It means the plan.");
+        // The queued turn is still the one running.
+        assert_eq!(
+            now.turn.as_ref().map(|t| (t.prompt_id.as_str(), t.ended)),
+            Some(("p2", false))
+        );
     }
 
     #[test]
