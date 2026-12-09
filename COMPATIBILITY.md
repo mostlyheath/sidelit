@@ -274,25 +274,25 @@ For the plan hook it never exits 2, which blocks or denies in Claude Code's hook
 }
 ```
 
-The hook relies only on these fields of Claude Code's hook input: `hook_event_name`, `session_id`, `source` (`SessionStart`), `prompt` and `prompt_id` (`UserPromptSubmit`), `prompt_id` and `last_assistant_message` (`Stop`), `prompt_id` (`StopFailure`), and the environment's `CLAUDE_PID` and `CLAUDE_PROJECT_DIR` (else its parent process and working folder). On `SessionStart` and `Stop` it runs in the background as a waiter, which Claude Code wakes the session with when it exits 2.
+The hook relies only on these fields of Claude Code's hook input: `hook_event_name`, `session_id`, `source` (`SessionStart`), `prompt` and `prompt_id` (`UserPromptSubmit`), `prompt_id` and `last_assistant_message` (`Stop`), `prompt_id` (`StopFailure`), and `agent_id` (any event from inside a subagent, which it does nothing for); and on the environment's `CLAUDE_PID` and `CLAUDE_PROJECT_DIR` (else its parent process and working folder), and `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SESSION_ATTENDED`: it does nothing at all when the first begins `sdk` (`claude -p` sets `sdk-cli`) or the second is `0`, so print mode and the SDKs are never delayed and never listed. A `Stop` whose `prompt_id` is that of a turn already recorded as ended is that turn going on after another `Stop` hook blocked its end, and a `UserPromptSubmit` with that `prompt_id` means it is running again. On `SessionStart` and `Stop` it runs in the background as a waiter, which Claude Code wakes the session with when it exits 2.
 
 What it keeps, all in `sidelit-claude` in the person's own temporary folder on macOS (`getconf DARWIN_USER_TEMP_DIR`), `/tmp/sidelit-claude-UID` elsewhere (0700, owned by the person; never a link; when it is there but not that, nothing is kept or sent, and doctor's `claudeRequests` has a `note` saying so), named by Claude Code's process id, each 0600 and written by temporary file and rename:
 
 | File | Holds | Version |
 | --- | --- | --- |
 | `PID.json` | The session's waiter: `v`, `oldest`, `sessionId`, `folder`, `pid`, `waiter`, `socketPath`, `answers`. | `v` 1 |
-| `PID.turns.json` | Ids and states only: the turn running (`promptId`, `ended`), and at most 20 requests (`id`, `intent`, `state`, `promptId`, `holder`, `at`), pruned after 48 hours. Never a prompt's or an answer's text. | `v` 1 |
+| `PID.turns.json` | Ids and states only: the turn running (`promptId`, `ended`, and `failed` when it ended on an error), and at most 20 requests (`id`, `intent`, `state`, `promptId`, `holder`, `at`), pruned after 48 hours. `state` is `taken`, `started`, `joined`, `ended`, `empty`, `failed`, `interrupted`, `unstarted` (handed over, but another turn began or the session ended before any started with it), `joinedEnded`, `joinedFailed`, or `joinedInterrupted`; a reader passes over one it does not know. Never a prompt's or an answer's text. | `v` 1 |
 | `PID.lock` | Empty; a `flock` serializing the hooks of one session. | none |
 | `PID-WAITER.sock` | The waiter's socket, 0600; one newline-ended JSON message in and one out, from a peer of the same user only. | `v` 1 |
 
-A file from a newer Sidelit (`v` above 1) is not read, changed, or removed by this one; the app says to update. The files of a Claude Code that is no longer running are removed by the next hook to run.
+A file from a newer Sidelit (`v` above 1) is not read, changed, or removed by this one, by the sweep, `SessionEnd`, or a waiter; the app says to update. A turns file or entry that cannot be read safely (a link, another's, open to others, or past 64 KiB) is left as it is and the hook does nothing with it. The files of a Claude Code that is no longer running are removed by the next hook to run, unless one of them is such a file.
 
 Messages on the socket (each with `"v": 1`):
 
 | Message | Reply |
 | --- | --- |
 | `{"op": "ping"}` | `{"v": 1, "status": "ready", "oldest": 1}` |
-| `{"op": "send", "id", "intent", "prompt"}` | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, or `tooLong` (more than 48 KiB, refused and not cut). |
+| `{"op": "send", "id", "intent", "prompt"}` | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, `tooLong` (more than 48 KiB, refused and not cut), or `markers` (it holds `<system-reminder`, `</system-reminder`, `<task-notification`, or `</task-notification` in any case of ASCII letters, which Claude Code reads as its own; refused and never rewritten). |
 | `{"op": "answer", "id"}` | `status` `answered` with `text` (at most 64 KiB, cut at a character, `cut` true when cut), or `notHeld`. |
 | `{"op": "held"}` | `status` `held` with `answers`, each `{"id", "text", "cut"}`: every answer the waiter holds, for the newer waiter of the same Claude Code that takes them over. |
 
