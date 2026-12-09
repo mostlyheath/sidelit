@@ -84,6 +84,8 @@ export interface MachineRow {
   /** A failure stays on its row: the reason, what to do, and whether Retry and the install line help. */
   failure?: { text: string; next?: string; install?: boolean; retry: boolean };
   tint?: Swatch;
+  /** Remembered on this device, so a tint can be kept for it. */
+  kept?: boolean;
 }
 
 /** One machine's row: its state in words, never by the mark's colour alone. */
@@ -107,7 +109,7 @@ export function machineRows(view: Known, reviews: { machine: string | null }[], 
   return [here, ...machinesOf(view).map((m) => {
     const status = own(view.states, m);
     const waiting = status?.state === "connected" ? own(view.waiting, m)?.length ?? 0 : 0;
-    return machineRow(m, status, waiting, reviews.filter((r) => r.machine === m).length, own(tints, m));
+    return { ...machineRow(m, status, waiting, reviews.filter((r) => r.machine === m).length, own(tints, m)), kept: view.remembered.includes(m) };
   })];
 }
 
