@@ -125,7 +125,8 @@ export async function checkHover(page: Page): Promise<Finding[]> {
   await away(page);
   const count = await page.evaluate(() => window.__probe.hoverTargets());
   for (let target = 1; target <= count; target++) {
-    const box = await page.locator(`[data-vc-hover="${target}"]`).boundingBox();
+    // A menu closes when focus leaves it, as an earlier hover's focus may have made it: what went with it is skipped.
+    const box = await page.locator(`[data-vc-hover="${target}"]`).boundingBox({ timeout: 1000 }).catch(() => null);
     if (!box) continue;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const revealed = await page.evaluate(() => window.__probe.revealed());

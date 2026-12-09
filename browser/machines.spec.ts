@@ -116,6 +116,22 @@ test("Control-M opens the menu: every machine's state and what waits, in words, 
   expect(await mock.calls("remote_open")).toEqual([]);
 });
 
+test("Tab past the end of the menu closes it; a press inside keeps it open", async ({ page }) => {
+  await control(page).click();
+  await expect(menu(page)).toBeVisible();
+  await menu(page).locator(".machine-section-label, .field-label").first().click();
+  await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole("button", { name: "Connect a machine…" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu(page)).toHaveCount(0);
+  // Shift-Tab out of the control's open menu, back before it, closes it too.
+  await control(page).click();
+  await expect(menu(page)).toBeVisible();
+  await control(page).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu(page)).toHaveCount(0);
+});
+
 test("Help lists the machine key under a heading of its own", async ({ page, mock }) => {
   await expect(control(page)).toBeVisible();
   await mock.emit("menu-action", "shortcuts");
