@@ -257,7 +257,31 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.16: Reveal in Finder.**
+          **New in 0.12.17: a machine switcher in the sidebar.**
+
+          - **With only this Mac, nothing changes.** The sidebar's heading is your folder's name, as always, Help lists no new key, and Sidelit never looks for Rex.
+          - **Once you have connected to another machine, the heading becomes the switcher.** It shows **This Mac** with your folder's name, or the machine with what waits there, such as **arthur 2 waiting**, or its state in words: **Checking…**, **Connecting…**, **Not reachable**.
+          - **The sidebar follows the document.** Choosing a tab from arthur shows arthur; a tab from this Mac shows This Mac. Switching opens, closes, and moves nothing.
+          - **For a machine, Files lists three things:** what waits from it (documents handed over while Sidelit was away, and reviews an agent is waiting on), the documents open from it, and the folder there you let Sidelit list. Nothing opens by being listed.
+          - **Click the switcher, or press Control-M, for the menu.** It lists This Mac and every machine you use, each with its state and what waits. A machine that cannot be reached says why, with **Retry**; a host that is missing or too old shows the install line to copy. With nine entries or more, the menu opens on a field to find a machine by name.
+          - **Sidebar shows → All machines** lists what waits on every machine first, newest first, then the chosen machine's own lists.
+          - **A tint for each machine,** if you want one: a colour of your own on its glyph in the switcher, the lists, and its tabs. It is yours, never a state.
+          - **The footer's Show goes to the list.** When documents are waiting, **Show** switches the sidebar to that machine, or to All machines when more than one has some.
+          - **A machine that stops answering keeps its lists.** Its open documents stay under **Open**, and what waited there stays listed, greyed, with **Not reachable** beside it, until the machine answers again.
+          - **In the ⌘K palette:** **Show arthur in the Sidebar** for each machine, and **Machine Menu…**.
+          - **Fixed: `sidelit review` could give the wrong reason for no verdict on a Mac.** When the other end answered and closed at once, the command could say the app did not answer in time. It now reads the answer that was sent. The exit code was 1 either way, and a verdict was never affected.
+
+          **How this was checked.** On Linux: the sidebar, the menu, the keys, and the waiting notice in a browser against a mocked backend, including with one Mac, with nine machines, and with a machine that drops; the view checks in both themes; and looked at in WebKitGTK in both themes at four widths. Two independent reviews found fourteen faults, each fixed with a test; the last round's included Tab skipping another machine's lists and a forgotten machine's list coming back greyed. Nothing here was run on a Mac, and nothing went through Rex to a real machine.
+
+          **Known in 0.12.17:**
+
+          - **Not tried against a real machine.** The switcher was tested with stand-ins for the machines. What it shows for a real host through Rex has not been seen.
+          - **Changed is for this Mac.** While another machine is shown, the sidebar shows Files in its place.
+          - **A tint is kept for the last eight machines you connected to.** For one still connected past those, the menu says so in place of the colours.
+          - **The folder on another machine is remembered only until Sidelit quits.**
+          - **The host has one fix, for a host on a Mac.** It is the `sidelit review` fix above. A host on Linux behaves as in 0.12.15, and updating it is not needed for this release.
+
+          **Included from 0.12.16: Reveal in Finder.**
 
           - **Right-click a file in the sidebar and choose Reveal in Finder.** The Finder opens with that file selected. It works on a file or folder in **Files** and on a file in **Changed**. A Control-click is the same.
           - **From the keyboard,** Shift-F10 on the focused row opens the same menu, Enter chooses, and Escape closes it with the focus back on the row.
@@ -265,7 +289,7 @@ jobs:
 
           **How this was checked.** On Linux: the menu in a browser against a mocked backend, for a file, a folder, and a changed file, by mouse and by keyboard, at the window's edges, and that choosing it makes one request and no document write; the check of the path in Rust, which refuses a file Sidelit was not given; and looked at in WebKitGTK in both themes. Nothing here was run on a Mac.
 
-          **Known in 0.12.16:**
+          **Known from 0.12.16:**
 
           - **The Finder opening has not been seen.** The part that asks the Finder was first built by the release's own Mac build, and nobody has clicked it yet. If nothing happens, or a message shows instead, its words are what to send.
           - **Only the sidebar has the menu.** A tab and the Outline do not.
