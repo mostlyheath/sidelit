@@ -224,23 +224,43 @@ fn review_command(args: &[String], cwd: &Path) -> i32 {
     }
     no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
+/// The receipt file a command made for this handoff, opened for writing: named as the command names it, a regular
+/// file of this user's that no one else can open, and never a link. Its folder is the command's temporary folder,
+/// which is not always the app's (a shell with another TMPDIR), so the folder is not compared.
+fn receipt_file(path: &Path) -> Option<fs::File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let named = path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("sidelit-handoff-"));
+    if !named || !path.is_absolute() || path.as_os_str().len() > 1024 {
+        return None;
+    }
+    let ours = |meta: &fs::Metadata| {
+        meta.file_type().is_file()
+            && meta.uid() == unsafe { libc::geteuid() }
+            && meta.mode() & 0o077 == 0
+    };
+    if !fs::symlink_metadata(path).is_ok_and(|meta| ours(&meta)) {
+        return None;
+    }
+    // The launcher owns this pre-created file; never create an arbitrary callback path, and never follow a link.
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    if !file.metadata().is_ok_and(|meta| ours(&meta)) {
+        return None;
+    }
+    file.set_len(0).ok()?;
+    Some(file)
+}
 fn acknowledge(path: Option<&Path>, result: Result<(), String>) {
-    if let Some(path) = path {
-        // The launcher owns this pre-created file; never create an arbitrary callback path.
-        if path.parent() == Some(env::temp_dir().as_path())
-            && path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .starts_with("sidelit-handoff-")
-        {
-            if let Ok(mut file) = fs::OpenOptions::new().write(true).truncate(true).open(path) {
-                let _ = file.write_all(match &result {
-                    Ok(()) => b"OK",
-                    Err(e) => e.as_bytes(),
-                });
-            }
-        }
+    if let Some(mut file) = path.and_then(receipt_file) {
+        let _ = file.write_all(match &result {
+            Ok(()) => b"OK",
+            Err(e) => e.as_bytes(),
+        });
     }
 }
 fn main() {
@@ -603,6 +623,59 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// A receipt is written to the command's own file wherever its temporary folder is, and to nothing else.
+    #[test]
+    fn a_receipt_goes_only_to_the_commands_own_file() {
+        use std::os::unix::fs::PermissionsExt;
+        // Not the app's temporary folder: a shell with another TMPDIR makes its receipt elsewhere.
+        let elsewhere = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let receipt = tempfile::Builder::new()
+            .prefix("sidelit-handoff-")
+            .tempfile_in(elsewhere.path())
+            .unwrap();
+        super::acknowledge(Some(receipt.path()), Ok(()));
+        assert_eq!(std::fs::read_to_string(receipt.path()).unwrap(), "OK");
+        super::acknowledge(Some(receipt.path()), Err("no".into()));
+        assert_eq!(std::fs::read_to_string(receipt.path()).unwrap(), "no");
+
+        let other = elsewhere.path().join("notes.txt");
+        std::fs::write(&other, "kept").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o600)).unwrap();
+        super::acknowledge(Some(&other), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&other).unwrap(),
+            "kept",
+            "a file not named as a receipt"
+        );
+
+        let link = elsewhere.path().join("sidelit-handoff-link");
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        super::acknowledge(Some(&link), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&other).unwrap(),
+            "kept",
+            "a link named as a receipt"
+        );
+
+        let open = elsewhere.path().join("sidelit-handoff-open");
+        std::fs::write(&open, "kept").unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::acknowledge(Some(&open), Ok(()));
+        assert_eq!(
+            std::fs::read_to_string(&open).unwrap(),
+            "kept",
+            "a file others can read"
+        );
+
+        let missing = elsewhere.path().join("sidelit-handoff-missing");
+        super::acknowledge(Some(&missing), Ok(()));
+        assert!(!missing.exists(), "a receipt is never created");
+        super::acknowledge(
+            Some(std::path::Path::new("sidelit-handoff-relative")),
+            Ok(()),
+        );
+    }
+
     /// The command's own exit codes, before setup, doctor, and sessions: 0 after a handoff the app acknowledged,
     /// and every code `main` gives `exit`. They must be the ones COMPATIBILITY.md lists.
     #[test]

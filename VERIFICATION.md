@@ -16,6 +16,8 @@ The close prompt sits inside the app, which is inert while a close asks. A modal
 
 After review, fixed with a test each that failed before: notes carried to a newer review when Rust ends the older first (`tests/verdicts.test.ts`); a command's folder accepted under another TMPDIR; a newer review of a document whose verdict is being sent not taken, and Dismiss checking and removing in one step; verdicts with C0 (but line feed and tab), DEL, or C1 refused by the host and never printed by either command, with 64 KiB of quotes or backslashes held to both line bounds and the host's cap of 20 tested; a client sent the review late told `answered` before it said `queued`; the receipt of an app from before reviews; and `--timeout 5` ending in about five seconds on both commands (the Mac's receipt wait as a unit test only).
 
+The handoff receipt had the same fault as the review's folder: the app wrote it only when the file sat in the app's own temporary folder, so a command with another TMPDIR got no reply, for a review and for an ordinary handoff. The app now checks the file itself (named as a receipt, a regular file of this user's that no one else can open, opened without following a link, never created), tested in `main.rs` with a file under another folder, a link, a file others can read, a wrong name, and a missing file.
+
 Not checked: anything on a Mac; a real agent waiting on the command; the window against a real host; Quit, update, and Reload on the error screen with a review waiting (covered by code reading only).
 
 ## The README's pictures (after 0.12.12)
