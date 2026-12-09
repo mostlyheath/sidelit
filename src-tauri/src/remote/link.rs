@@ -181,9 +181,10 @@ pub trait Events: Send + Sync {
         let _ = (machine, request, line);
         Err("refused")
     }
-    /// The agent stopped waiting, or its wait ran out.
-    fn review_withdrawn(&self, machine: &str, key: &str) {
-        let _ = (machine, key);
+    /// The review is over: the agent stopped waiting or its wait ran out (`withdrawn`), or another client connected to
+    /// the same host gave the verdict (`answered`).
+    fn review_withdrawn(&self, machine: &str, key: &str, answered: bool) {
+        let _ = (machine, key, answered);
     }
     /// The connection to the machine ended: every review from it is lost.
     fn reviews_lost(&self, machine: &str) {
@@ -802,7 +803,9 @@ impl Link {
                     Some("reviewWithdrawn") => {
                         if let Some(key) = message.get("request").and_then(Value::as_str) {
                             if key.len() <= MAX_REVIEW_KEY {
-                                events.review_withdrawn(&machine, key);
+                                let answered =
+                                    message.get("why").and_then(Value::as_str) == Some("answered");
+                                events.review_withdrawn(&machine, key, answered);
                             }
                         }
                     }

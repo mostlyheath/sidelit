@@ -198,7 +198,7 @@ The host keeps nothing about a request: no list, no copy, no log. It writes noth
 
 ### Reviews
 
-`sidelit review` on this machine asks the person for one verdict on a Markdown document and waits for it (see [The command on the machine](#the-command-on-the-machine)). The host passes the request to the app and the verdict back, and keeps nothing: a review is never on the list of documents waiting, and none outlives the command's connection. Only an app whose `hello` listed `reviews` is asked; with none connected, or only an older one, the command is answered at once. The host asks the app that said `hello` last, as for `openRequest`.
+`sidelit review` on this machine asks the person for one verdict on a Markdown document and waits for it (see [The command on the machine](#the-command-on-the-machine)). The host passes the request to the app and the verdict back, and keeps nothing: a review is never on the list of documents waiting, and none outlives the command's connection. A host may have more than one client connected, such as the Mac app and, later, an app on a phone, and nothing here assumes which or how it connected. Every client whose `hello` listed `reviews` is sent the review, and so is one that says such a `hello` while the review waits; a client that listed nothing is sent nothing. With no client connected, or none that takes reviews, the command is answered at once. Each client that answers `queued` holds the review. The first verdict from any holder is the one the command gets, and every other holder is then sent `reviewWithdrawn` with `why` `answered`, so its bar goes; a second verdict is `no_review`. A `reviewDone` ends the review for that client only: the command gets no verdict when no client holds it any more, by dismissing it or disconnecting, or on its timeout, as before.
 
 host → app, a request the app answers like `openRequest`:
 
@@ -206,7 +206,7 @@ host → app, a request the app answers like `openRequest`:
 {"v":1,"id":"h4","op":"reviewRequest","path":"/home/me/plans/plan.md","from":"Claude Code","timeout":3600}
 ```
 
-`path` is canonical and inside the root, checked as `open` checks it; `from` is who waits, at most 40 characters with no control characters, or `null`; `timeout` is how long the command waits, 5 to 86400 seconds. The app answers `{"v":1,"id":"h4","queued":true}`, or an error: `too_many` when 20 reviews already wait in its window, or any other code, which the command reports as not taken. An answer that does not come within the `openRequest` wait is `no_answer`, and the app is sent `reviewWithdrawn` in case it queued it late.
+`path` is canonical and inside the root, checked as `open` checks it; `from` is who waits, at most 40 characters with no control characters, or `null`; `timeout` is how long the command waits, 5 to 86400 seconds. Each client answers `{"v":1,"id":"h4","queued":true}`, or an error: `too_many` when 20 reviews already wait in its window, or any other code. The command is told `queued` when at least one client queued it within the `openRequest` wait. When none did, it is told `no_answer` if a client did not answer in time (that client is then sent `reviewWithdrawn` in case it queued it late), `too_many` if every client said so, and otherwise `refused`. A client slow to answer, while another holds the review, holds it too once it says `queued`.
 
 app → host, the one verdict, at most 64 KiB of text whose first line is `# Review: approved` or `# Review: changes requested` to match `verdict` (`approved` or `changes`):
 
@@ -216,9 +216,9 @@ app → host, the one verdict, at most 64 KiB of text whose first line is `# Rev
 
 The host answers `{"v":1,"id":9,"delivered":true}` once the command has written that it received it, within 5 seconds; `no_review` when that review is not waiting (withdrawn, ended, or already answered); `withdrawn` when the command went before it received it; or `bad_request` when the verdict and its first line do not match. The text is passed on whole and never written to standard error.
 
-app → host, no verdict: `{"v":1,"id":10,"op":"reviewDone","request":"h4","why":"dismissed"}`, with `why` one of `dismissed`, `closed`, `quit`, or `replaced`, answered `{"v":1,"id":10,"done":true}` or `no_review`. The command says why it got no verdict.
+app → host, no verdict from this client: `{"v":1,"id":10,"op":"reviewDone","request":"h4","why":"dismissed"}`, with `why` one of `dismissed`, `closed`, `quit`, or `replaced`, answered `{"v":1,"id":10,"done":true}` or `no_review`. When it was the last client holding the review, the command says why it got no verdict, in this client's words.
 
-host → app, an event: `{"v":1,"op":"reviewWithdrawn","request":"h4","why":"withdrawn"}`, when the command stopped waiting: it timed out, was killed, or its connection closed. The app's bar says the agent is no longer waiting, and a verdict sent after it is `no_review`. When the app's connection closes, every review it held ends, and each waiting command says the app quit or the connection was lost.
+host → app, an event: `{"v":1,"op":"reviewWithdrawn","request":"h4","why":"withdrawn"}`, when the review is over for this client: `withdrawn` or `timeout` when the command stopped waiting (it timed out, was killed, or its connection closed), `answered` when another client gave the verdict. The app's bar says which, and a verdict sent after it is `no_review`. When a client's connection closes, it no longer holds its reviews; a review no client holds any more ends, and its command says the app quit or the connection was lost.
 
 Each review waits at most its `timeout` and 5 seconds more on the host's side; the command gives up at its `timeout`, and its connection closing withdraws the review.
 

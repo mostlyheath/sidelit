@@ -397,7 +397,7 @@ fn messages_answer_and_refuse() {
     // A line past the bound is refused and the connection closed, without reading it all.
     app.raw(&format!(
         "{{\"v\":1,\"id\":1,\"op\":\"ping\",\"pad\":\"{}\"}}\n",
-        "x".repeat(70 * 1024)
+        "x".repeat(300 * 1024)
     ));
     let refused = app.receive().unwrap();
     assert_eq!(refused["error"]["code"], "too_long");
@@ -1654,7 +1654,7 @@ impl OnStdio {
         let hello = host.call(json!({"op": "hello", "client": "test"}));
         assert_eq!(
             hello["capabilities"],
-            json!(["piRequests", "piAnswers"]),
+            json!(["piRequests", "piAnswers", "reviews"]),
             "{hello}"
         );
         host
@@ -2089,4 +2089,105 @@ fn a_review_waits_for_one_verdict_and_returns_it_as_the_commands_output() {
         documented::exit_codes("sidelit review"),
         [0, 1, 2].into_iter().collect()
     );
+}
+
+/// Whether the command is still waiting, a moment after the last thing that might have ended it.
+fn still_waiting(command: &mut Child) -> bool {
+    std::thread::sleep(Duration::from_millis(400));
+    command.try_wait().unwrap().is_none()
+}
+
+/// More than one client: a phone beside the Mac, say. Every client that takes reviews is sent each one, a client that
+/// connects while it waits too; the first verdict ends it for all, and a dismiss ends it for that client only.
+#[test]
+fn every_client_that_takes_reviews_holds_the_review_until_one_answers() {
+    let place = place();
+    let host = start_and(&place);
+    let (mut old, _) = Conn::hello(&host);
+    let mut a = reviewer(&host);
+    let mut b = reviewer(&host);
+
+    // Sent to both that take reviews, under one id, and not to the older client. B's verdict ends it for A too.
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let to_a = review_request(&mut a);
+    let to_b = review_request(&mut b);
+    assert_eq!(to_a, to_b);
+    let key = to_a["id"].clone();
+    assert!(old.event(Duration::from_millis(300)).is_none());
+    let sent = b.call(
+        json!({"op": "reviewVerdict", "request": key, "verdict": "approved", "text": APPROVED}),
+    );
+    assert_eq!(sent["delivered"], true, "{sent}");
+    let (code, out, _) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(0), APPROVED));
+    let over = a.event(Duration::from_secs(3)).expect("reviewWithdrawn");
+    assert_eq!(
+        (over["op"].as_str(), &over["request"], over["why"].as_str()),
+        (Some("reviewWithdrawn"), &key, Some("answered"))
+    );
+    assert!(
+        b.event(Duration::from_millis(300)).is_none(),
+        "the one that answered is told nothing more"
+    );
+    let second = a.call(
+        json!({"op": "reviewVerdict", "request": key, "verdict": "changes", "text": TWO_NOTES}),
+    );
+    assert_eq!(second["error"]["code"], "no_review");
+
+    // A dismiss ends it for that client only; the command gets no verdict once both have dismissed it.
+    let mut command = spawn(&place, &["review", "--", "a.md"]);
+    let key = review_request(&mut a)["id"].clone();
+    review_request(&mut b);
+    let done = a.call(json!({"op": "reviewDone", "request": key, "why": "dismissed"}));
+    assert_eq!(done["done"], true);
+    assert!(still_waiting(&mut command), "B still holds it");
+    let again = a.call(
+        json!({"op": "reviewVerdict", "request": key, "verdict": "approved", "text": APPROVED}),
+    );
+    assert_eq!(again["error"]["code"], "no_review", "A dismissed it");
+    let done = b.call(json!({"op": "reviewDone", "request": key, "why": "dismissed"}));
+    assert_eq!(done["done"], true);
+    let (code, out, err) = output_of(command);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead\n"
+    );
+
+    // One dismisses and the other disconnects: no verdict, as the connection was lost.
+    let mut command = spawn(&place, &["review", "--", "a.md"]);
+    let key = review_request(&mut a)["id"].clone();
+    review_request(&mut b);
+    a.call(json!({"op": "reviewDone", "request": key, "why": "dismissed"}));
+    assert!(still_waiting(&mut command));
+    b.call(json!({"op": "ping"}));
+    drop(b);
+    let (code, _, err) = output_of(command);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        err,
+        "sidelit: no verdict: the Sidelit app quit or the connection to it was lost\n"
+    );
+
+    // A client that connects while a review waits is sent it too, and can answer it after the first dismissed it.
+    let mut command = spawn(&place, &["review", "--json", "--", "a.md"]);
+    let key = review_request(&mut a)["id"].clone();
+    let mut c = reviewer(&host);
+    let late = review_request(&mut c);
+    assert_eq!(late["id"], key);
+    assert_eq!(late["path"], json!(canonical(&place.root.join("a.md"))));
+    a.call(json!({"op": "reviewDone", "request": key, "why": "dismissed"}));
+    assert!(still_waiting(&mut command), "C holds it");
+    let sent = c.call(
+        json!({"op": "reviewVerdict", "request": key, "verdict": "changes", "text": TWO_NOTES}),
+    );
+    assert_eq!(sent["delivered"], true, "{sent}");
+    let (code, out, _) = output_of(command);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        serde_json::from_str::<Value>(out.trim_end()).unwrap()["text"],
+        json!(TWO_NOTES)
+    );
+    // The older client, connected throughout, was never sent anything.
+    assert!(old.event(Duration::from_millis(300)).is_none());
 }

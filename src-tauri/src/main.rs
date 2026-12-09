@@ -614,7 +614,10 @@ mod tests {
         let out = crate::cli::verdict_output("approved", &text, true);
         assert_eq!(out.lines().count(), 1);
         let line: serde_json::Value = serde_json::from_str(out.trim_end()).unwrap();
-        assert_eq!(crate::documented::json("sidelit review"), vec![line.clone()]);
+        assert_eq!(
+            crate::documented::json("sidelit review"),
+            vec![line.clone()]
+        );
         crate::documented::assert_shape("sidelit review", &[line]);
     }
 }

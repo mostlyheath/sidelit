@@ -202,11 +202,19 @@ struct App {
     reviews: bool,
 }
 
-/// A review waiting for its app's answer: the app's connection, and the thread that serves its command.
+/// A review waiting for an answer: every client that queued it, the request as they were sent it (for a client that
+/// connects while it waits), and the thread that serves its command.
 struct Review {
-    conn: u64,
-    out: Outbox,
+    holders: Vec<(u64, Outbox)>,
+    request: Value,
     events: mpsc::Sender<Event>,
+}
+
+/// A client's answer to a reviewRequest: one sent with the review waits for it; one sent to a client that connected
+/// later makes that client a holder when it is `queued`.
+enum Ack {
+    First(Sender<Value>),
+    Joining(Outbox),
 }
 
 // openRequests that went unanswered, so a late `queued` can take the entry kept for one off the list.
@@ -230,6 +238,8 @@ pub struct Hub {
     late: Mutex<VecDeque<Late>>,
     /// Reviews whose commands wait, by the host's id for each.
     reviews: Mutex<HashMap<String, Review>>,
+    /// reviewRequests sent and not yet answered, by review and client.
+    review_acks: Mutex<HashMap<(String, u64), Ack>>,
     sequence: AtomicU64,
 }
 
@@ -259,9 +269,37 @@ impl Hub {
         self.apps.lock().unwrap().push(App {
             conn,
             hello,
-            out,
+            out: out.clone(),
             reviews,
         });
+        // A client that takes reviews is sent each one already waiting, as the others were.
+        if reviews {
+            let waiting: Vec<(String, Value)> = self
+                .reviews
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, review)| (key.clone(), review.request.clone()))
+                .collect();
+            for (key, request) in waiting {
+                self.review_acks
+                    .lock()
+                    .unwrap()
+                    .insert((key, conn), Ack::Joining(out.clone()));
+                out.notify(line(request));
+            }
+        }
+    }
+
+    /// The client queued the review: it holds it now, as long as the review still waits.
+    fn hold(&self, key: &str, conn: u64, out: Outbox) -> bool {
+        match self.reviews.lock().unwrap().get_mut(key) {
+            Some(review) => {
+                review.holders.push((conn, out));
+                true
+            }
+            None => false,
+        }
     }
 
     /// How many apps have said hello and are still connected.
@@ -271,13 +309,21 @@ impl Hub {
 
     fn leave(&self, conn: u64) {
         self.apps.lock().unwrap().retain(|app| app.conn != conn);
-        // Each review the app had ends with no verdict; its command is told the connection was lost.
+        // A review ends with no verdict when the last client that held it goes; its command is told the connection was lost.
         self.reviews.lock().unwrap().retain(|_, review| {
-            if review.conn == conn {
+            let held = review.holders.iter().any(|(c, _)| *c == conn);
+            review.holders.retain(|(c, _)| *c != conn);
+            if held && review.holders.is_empty() {
                 let _ = review.events.send(Event::AppGone);
+                return false;
             }
-            review.conn != conn
+            true
         });
+        // Dropping these wakes a review request waiting on this client.
+        self.review_acks
+            .lock()
+            .unwrap()
+            .retain(|(_, c), _| *c != conn);
         // Dropping the senders wakes any request waiting on this app.
         self.pending
             .lock()
@@ -289,6 +335,28 @@ impl Hub {
     /// host stopped waiting and kept it: returns the kept entry's id, to take it off the list.
     fn answer(&self, conn: u64, id: &Value, message: Value) -> Option<String> {
         let id = id.as_str()?;
+        let ack = self
+            .review_acks
+            .lock()
+            .unwrap()
+            .remove(&(id.to_string(), conn));
+        match ack {
+            Some(Ack::First(waiter)) => {
+                let _ = waiter.send(message);
+                return None;
+            }
+            Some(Ack::Joining(out)) => {
+                if message.get("queued") == Some(&json!(true)) && !self.hold(id, conn, out.clone())
+                {
+                    // It ended while this client was deciding.
+                    out.notify(line(
+                        json!({"v": VERSION, "op": "reviewWithdrawn", "request": id, "why": "withdrawn"}),
+                    ));
+                }
+                return None;
+            }
+            None => {}
+        }
         let mut pending = self.pending.lock().unwrap();
         if pending.get(id).is_some_and(|(owner, _)| *owner == conn) {
             let (_, waiter) = pending.remove(id).unwrap();
@@ -350,26 +418,33 @@ impl Hub {
         }
     }
 
-    /// Sends a reviewRequest to the app whose `hello` came last, when it takes reviews, and waits briefly for it to
-    /// queue it. Returns the host's id for the review, which then belongs to that app's connection; `events` hears
-    /// its answer. Nothing is kept anywhere else, and an app that does not take reviews is sent nothing.
+    /// Sends a reviewRequest to every client that said it takes reviews, and waits briefly for their answers. Returns
+    /// the host's id for the review, held by each client that queued it; `events` hears the first verdict, or the last
+    /// holder's no verdict. Nothing is kept anywhere else, and a client that does not take reviews is sent nothing.
     pub fn review_request(
         &self,
         mut request: Value,
         events: mpsc::Sender<Event>,
     ) -> Result<String, &'static str> {
-        let (conn, out, takes) = self
-            .apps
-            .lock()
-            .unwrap()
-            .iter()
-            .max_by_key(|app| app.hello)
-            .map(|app| (app.conn, app.out.clone(), app.reviews))
-            .ok_or("not_connected")?;
-        if !takes {
+        let (any, takers): (bool, Vec<(u64, Outbox)>) = {
+            let apps = self.apps.lock().unwrap();
+            let takers = apps
+                .iter()
+                .filter(|app| app.reviews)
+                .map(|app| (app.conn, app.out.clone()))
+                .collect();
+            (!apps.is_empty(), takers)
+        };
+        if !any {
+            return Err("not_connected");
+        }
+        if takers.is_empty() {
             return Err("reviews_unsupported");
         }
         let id = format!("h{}", self.next());
+        request["v"] = json!(VERSION);
+        request["id"] = json!(id);
+        request["op"] = json!("reviewRequest");
         {
             let mut reviews = self.reviews.lock().unwrap();
             if reviews.len() >= reviews::MAX_REVIEWS {
@@ -378,82 +453,142 @@ impl Hub {
             reviews.insert(
                 id.clone(),
                 Review {
-                    conn,
-                    out: out.clone(),
+                    holders: vec![],
+                    request: request.clone(),
                     events,
                 },
             );
         }
-        let (send, receive): (Sender<Value>, Receiver<Value>) = mpsc::channel();
-        self.pending
-            .lock()
-            .unwrap()
-            .insert(id.clone(), (conn, send));
-        request["v"] = json!(VERSION);
-        request["id"] = json!(id);
-        request["op"] = json!("reviewRequest");
-        let answer = if out.notify(line(request)) {
-            receive.recv_timeout(ACK_WAIT)
-        } else {
-            Err(RecvTimeoutError::Disconnected)
-        };
-        self.pending.lock().unwrap().remove(&id);
-        let outcome = match answer {
-            Ok(answer) if answer.get("queued") == Some(&json!(true)) => Ok(id.clone()),
-            Ok(answer) => Err(match answer["error"]["code"].as_str() {
-                Some("too_many") => "too_many",
-                _ => "refused",
-            }),
-            Err(RecvTimeoutError::Timeout) => Err("no_answer"),
-            Err(RecvTimeoutError::Disconnected) => Err("not_connected"),
-        };
-        match outcome {
-            Ok(id) if self.reviews.lock().unwrap().contains_key(&id) => Ok(id),
-            // The app left as it answered.
-            Ok(_) => Err("not_connected"),
-            // An app that may queue it after the host stopped waiting is told it was withdrawn.
-            Err("no_answer") => {
-                self.withdraw_review(&id, "withdrawn");
-                Err("no_answer")
-            }
-            Err(code) => {
-                self.end_review(&id);
-                Err(code)
+        let mut asked = vec![];
+        for (conn, out) in takers {
+            let (send, receive): (Sender<Value>, Receiver<Value>) = mpsc::channel();
+            self.review_acks
+                .lock()
+                .unwrap()
+                .insert((id.clone(), conn), Ack::First(send));
+            if out.notify(line(request.clone())) {
+                asked.push((conn, out, receive));
+            } else {
+                self.review_acks.lock().unwrap().remove(&(id.clone(), conn));
             }
         }
+        let deadline = std::time::Instant::now() + ACK_WAIT;
+        let mut codes = vec![];
+        let mut slow = vec![];
+        for (conn, out, receive) in asked {
+            match receive
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            {
+                Ok(answer) if answer.get("queued") == Some(&json!(true)) => {
+                    self.hold(&id, conn, out);
+                }
+                Ok(answer) => codes.push(match answer["error"]["code"].as_str() {
+                    Some("too_many") => "too_many",
+                    _ => "refused",
+                }),
+                Err(RecvTimeoutError::Timeout) => {
+                    codes.push("no_answer");
+                    slow.push((conn, out));
+                }
+                Err(RecvTimeoutError::Disconnected) => codes.push("not_connected"),
+            }
+        }
+        let held = self
+            .reviews
+            .lock()
+            .unwrap()
+            .get(&id)
+            .is_some_and(|review| !review.holders.is_empty());
+        if held {
+            // A client slow to answer may still queue it, and then holds it as the others do.
+            let mut acks = self.review_acks.lock().unwrap();
+            for (conn, out) in slow {
+                if let Some(ack) = acks.get_mut(&(id.clone(), conn)) {
+                    *ack = Ack::Joining(out);
+                }
+            }
+            return Ok(id);
+        }
+        self.end_review(&id);
+        // One that may queue it after the host stopped waiting is told it was withdrawn.
+        for (conn, out) in &slow {
+            self.review_acks
+                .lock()
+                .unwrap()
+                .remove(&(id.clone(), *conn));
+            out.notify(line(
+                json!({"v": VERSION, "op": "reviewWithdrawn", "request": id, "why": "withdrawn"}),
+            ));
+        }
+        Err(if codes.contains(&"no_answer") {
+            "no_answer"
+        } else if !codes.is_empty() && codes.iter().all(|c| *c == "too_many") {
+            "too_many"
+        } else if codes.contains(&"refused") || codes.contains(&"too_many") {
+            "refused"
+        } else {
+            "not_connected"
+        })
     }
 
-    /// Passes the app's answer to the review its command waits for. False when the app has no such review.
+    /// Passes a client's answer to the review its command waits for. A no verdict from one of several holders ends
+    /// the review for that client only. False when the client holds no such review.
     fn review_event(&self, conn: u64, key: &str, event: Event) -> bool {
-        let reviews = self.reviews.lock().unwrap();
-        match reviews.get(key).filter(|review| review.conn == conn) {
-            Some(review) => match review.events.send(event) {
-                Ok(()) => true,
-                Err(mpsc::SendError(
-                    Event::Verdict { answer, .. } | Event::Done { answer, .. },
-                )) => {
-                    drop(reviews);
-                    answer.out.send(error(&answer.id, "no_review"));
-                    true
-                }
-                Err(_) => false,
-            },
-            None => false,
+        let mut reviews = self.reviews.lock().unwrap();
+        let Some(review) = reviews
+            .get_mut(key)
+            .filter(|review| review.holders.iter().any(|(c, _)| *c == conn))
+        else {
+            return false;
+        };
+        if let Event::Done { answer, .. } = &event {
+            if review.holders.len() > 1 {
+                review.holders.retain(|(c, _)| *c != conn);
+                drop(reviews);
+                answer.reply_done();
+                return true;
+            }
+        }
+        match review.events.send(event) {
+            Ok(()) => true,
+            Err(mpsc::SendError(Event::Verdict { answer, .. } | Event::Done { answer, .. })) => {
+                drop(reviews);
+                answer.out.send(error(&answer.id, "no_review"));
+                true
+            }
+            Err(_) => false,
         }
     }
 
     /// The review is over; nothing more is sent about it.
     pub fn end_review(&self, key: &str) {
         self.reviews.lock().unwrap().remove(key);
+        self.review_acks
+            .lock()
+            .unwrap()
+            .retain(|(k, _), _| k != key);
     }
 
-    /// The command stopped waiting, or its time ran out: the app is told, and takes the review off its window.
-    pub fn withdraw_review(&self, key: &str, why: &str) {
-        if let Some(review) = self.reviews.lock().unwrap().remove(key) {
-            review.out.notify(line(
-                json!({"v": VERSION, "op": "reviewWithdrawn", "request": key, "why": why}),
-            ));
+    /// The review is over for every holder but `except`, each told why: `answered` when another client gave the
+    /// verdict, `withdrawn` or `timeout` when the command stopped waiting. Their bars go.
+    pub fn close_review(&self, key: &str, except: Option<u64>, why: &str) {
+        let review = self.reviews.lock().unwrap().remove(key);
+        self.review_acks
+            .lock()
+            .unwrap()
+            .retain(|(k, _), _| k != key);
+        for (conn, out) in review.map(|r| r.holders).unwrap_or_default() {
+            if Some(conn) != except {
+                out.notify(line(
+                    json!({"v": VERSION, "op": "reviewWithdrawn", "request": key, "why": why}),
+                ));
+            }
         }
+    }
+
+    /// The command stopped waiting, or its time ran out: every holder is told, and takes the review off its window.
+    pub fn withdraw_review(&self, key: &str, why: &str) {
+        self.close_review(key, None, why);
     }
 
     /// Sends an openRequest to the app whose `hello` came last, and waits briefly for its answer.
@@ -714,6 +849,7 @@ impl<F: FnOnce()> Session<'_, F> {
         let answer = Answer {
             out: self.out.clone(),
             id,
+            conn: self.conn,
         };
         let key = message.get("request").and_then(Value::as_str).unwrap_or("");
         let event = if verdict {

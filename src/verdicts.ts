@@ -10,7 +10,7 @@ export const MAX_NOTE_CHARS = 2000;
 
 export type Verdict = "approved" | "changes";
 /** Why a review ended without a verdict sent from here: Rust's words, then the person's. */
-export type Ended = "withdrawn" | "lost" | "replaced" | "dismissed" | "closed";
+export type Ended = "withdrawn" | "lost" | "replaced" | "answered" | "dismissed" | "closed";
 
 export interface VerdictNote {
   id: string;
@@ -60,6 +60,7 @@ export function barWords(review: WaitingReview): string {
         case "withdrawn": return `${who} stopped waiting. No verdict was sent.`;
         case "lost": return `The connection to ${review.machine ?? "the machine"} was lost, so ${who} is no longer waiting. No verdict was sent.`;
         case "replaced": return `${who} handed this document over again. That newer review is the one waiting.`;
+        case "answered": return `The verdict was given from another Sidelit connected to ${review.machine ?? "that machine"}. Nothing was sent from here.`;
         default: return `Dismissed. ${who} gets no verdict and asks in its own terminal.`;
       }
   }

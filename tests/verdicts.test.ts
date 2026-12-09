@@ -55,6 +55,9 @@ describe("a review an agent waits for", () => {
     expect(barWords(s.get("a")!)).toMatch(/^Dismissed\. An agent gets no verdict/);
     s.ended("b", "withdrawn");
     expect(barWords(s.get("b")!)).toBe("An agent stopped waiting. No verdict was sent.");
+    s.arrive({ id: "d" }, "/d.md", "arthur");
+    s.ended("d", "answered");
+    expect(barWords(s.get("d")!)).toBe("The verdict was given from another Sidelit connected to arthur. Nothing was sent from here.");
     await s.endAll("quit");
     expect(dismiss.mock.calls).toEqual([["a", "dismissed"], ["c", "quit"]]);
     expect(s.waiting()).toEqual([]);

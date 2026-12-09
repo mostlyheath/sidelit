@@ -289,7 +289,8 @@ impl Verdicts {
 }
 
 /// Tells the window a review ended without it: `withdrawn` (the agent stopped waiting), `lost` (the connection to its
-/// machine), or `replaced` (a newer review of the same document).
+/// machine), `replaced` (a newer review of the same document), or `answered` (another client of the same host gave
+/// the verdict).
 pub fn ended(app: &AppHandle, id: &str, why: &str) {
     let _ = app.emit("review-ended", serde_json::json!({"id": id, "why": why}));
 }

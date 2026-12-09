@@ -396,10 +396,10 @@ impl Events for Inner {
         Ok(())
     }
 
-    fn review_withdrawn(&self, machine: &str, key: &str) {
+    fn review_withdrawn(&self, machine: &str, key: &str, answered: bool) {
         let Some(sink) = self.sink.get() else { return };
         if let Some(id) = sink.verdicts().and_then(|v| v.withdrawn(machine, key)) {
-            sink.review_ended(&id, "withdrawn");
+            sink.review_ended(&id, if answered { "answered" } else { "withdrawn" });
         }
     }
 
