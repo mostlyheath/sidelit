@@ -49,7 +49,7 @@ const words = (content: Content) => typeof content === 'string' ? content
 
 // sidelit_review (SID-101): Pi hands a Markdown plan or report to the person in Sidelit and waits for their one verdict,
 // through `sidelit review`, as any agent would. Nothing is typed into a terminal. No verdict is never approval.
-export const NO_VERDICT_WORDS = 'No verdict is not approval: do not go on as if the plan were approved; ask the person here, and do not run sidelit_review again on your own.';
+export const NO_VERDICT_WORDS = 'There was no verdict, and no verdict is not approval; ask the person here. Do not go on as if it were approved, and do not run sidelit_review again on your own.';
 const isExecutable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
 /** The `sidelit` command, found as Sidelit's skill finds it: on PATH, then in the two places the app is installed. */
 export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executable = isExecutable): Promise<string | undefined> {
