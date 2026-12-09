@@ -499,7 +499,7 @@ impl Hub {
             .unwrap()
             .get(&id)
             .is_some_and(|review| !review.holders.is_empty());
-        if held {
+        {
             // A client slow to answer may still queue it, and then holds it as the others do.
             let mut acks = self.review_acks.lock().unwrap();
             for (conn, out) in slow {
@@ -507,19 +507,12 @@ impl Hub {
                     *ack = Ack::Joining(out);
                 }
             }
+        }
+        if held {
             return Ok(id);
         }
-        self.end_review(&id);
-        // One that may queue it after the host stopped waiting is told it was withdrawn.
-        for (conn, out) in &slow {
-            self.review_acks
-                .lock()
-                .unwrap()
-                .remove(&(id.clone(), *conn));
-            out.notify(line(
-                json!({"v": VERSION, "op": "reviewWithdrawn", "request": id, "why": "withdrawn"}),
-            ));
-        }
+        // Every client it was sent to, slow or connected since, is told it was withdrawn.
+        self.close_review(&id, None, "withdrawn");
         Err(if codes.contains(&"no_answer") {
             "no_answer"
         } else if !codes.is_empty() && codes.iter().all(|c| *c == "too_many") {
@@ -560,24 +553,22 @@ impl Hub {
         }
     }
 
-    /// The review is over; nothing more is sent about it.
-    pub fn end_review(&self, key: &str) {
-        self.reviews.lock().unwrap().remove(key);
-        self.review_acks
-            .lock()
-            .unwrap()
-            .retain(|(k, _), _| k != key);
-    }
-
-    /// The review is over for every holder but `except`, each told why: `answered` when another client gave the
-    /// verdict, `withdrawn` or `timeout` when the command stopped waiting. Their bars go.
+    /// The review is over for every client it was sent to but `except`, each told why: `answered` when another
+    /// client gave the verdict, `withdrawn` or `timeout` when the command stopped waiting. That is every holder and
+    /// every client that was sent it and has not yet said whether it queued it. Their bars go.
     pub fn close_review(&self, key: &str, except: Option<u64>, why: &str) {
         let review = self.reviews.lock().unwrap().remove(key);
-        self.review_acks
-            .lock()
-            .unwrap()
-            .retain(|(k, _), _| k != key);
-        for (conn, out) in review.map(|r| r.holders).unwrap_or_default() {
+        let mut told: Vec<(u64, Outbox)> = review.map(|r| r.holders).unwrap_or_default();
+        self.review_acks.lock().unwrap().retain(|(k, conn), ack| {
+            if k != key {
+                return true;
+            }
+            if let Ack::Joining(out) = ack {
+                told.push((*conn, out.clone()));
+            }
+            false
+        });
+        for (conn, out) in told {
             if Some(conn) != except {
                 out.notify(line(
                     json!({"v": VERSION, "op": "reviewWithdrawn", "request": key, "why": why}),
