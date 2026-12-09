@@ -256,13 +256,18 @@ fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
 /// and 2 only to deliver one request the person sent; see `hooks.rs`.
 fn hook_command(args: &[std::ffi::OsString]) -> i32 {
     let home = integrations::home().ok();
-    hooks::command(args, home.as_deref(), |path| {
-        let args = hooks::review_args(path);
-        match cli::parse_review(&args[1..], Path::new("/")) {
-            Ok(review) => run_review(&args, &review),
-            Err(error) => cli::Outcome::Invalid(error),
-        }
-    })
+    hooks::command(
+        args,
+        home.as_deref(),
+        hooks::Takes::PlansAndRequests,
+        |path| {
+            let args = hooks::review_args(path);
+            match cli::parse_review(&args[1..], Path::new("/")) {
+                Ok(review) => run_review(&args, &review),
+                Err(error) => cli::Outcome::Invalid(error),
+            }
+        },
+    )
 }
 /// The receipt file a command made for this handoff, opened for writing: named as the command names it, a regular
 /// file of this user's that no one else can open, and never a link. Its folder is the command's temporary folder,

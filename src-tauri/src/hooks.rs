@@ -43,9 +43,19 @@ pub const WRONG_WORDS_CODE: i32 = 1;
 /// `sidelit hook …` in either crate: `args` are the words after `hook`, `home` where the plans folder goes, and
 /// `review` runs the review. Exit 0 with at most a decision on standard output; exit 1 with `WRONG_WORDS` and nothing
 /// on standard output for words it does not take, or should anything in it fail outright.
+/// Which of the hook's two jobs this program does: the plan hook in both, and requests from Sidelit only in the app.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Takes {
+    /// The app: plans, and requests from Sidelit to Claude Code (`claude_link.rs`).
+    PlansAndRequests,
+    /// The Sidelit host: plans only. The events of requests get nothing, and exit 0, since no app reads a waiter there.
+    PlansOnly,
+}
+
 pub fn command(
     args: &[std::ffi::OsString],
     home: Option<&Path>,
+    takes: Takes,
     review: impl FnOnce(&Path) -> Outcome,
 ) -> i32 {
     use std::io::Read;
@@ -57,6 +67,9 @@ pub fn command(
     let _ = std::io::stdin().take(MAX_INPUT + 1).read_to_end(&mut input);
     // Requests from Sidelit (SID-40) by the event Claude Code names; everything else is the plan hook's.
     if input.len() as u64 <= MAX_INPUT && requests_event(&input) {
+        if takes == Takes::PlansOnly {
+            return 0;
+        }
         let run = std::panic::AssertUnwindSafe(|| crate::claude_link::hook(&input));
         return match std::panic::catch_unwind(run) {
             // The one exit 2 of the hook: a request's prompt, alone on standard error, which wakes the session.
