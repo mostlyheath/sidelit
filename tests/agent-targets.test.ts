@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTarget } from '../src/api';
-import { chooseTarget, nextTarget, sameProject, targetBlocked } from '../src/agent-targets';
+import { CLAUDE_MARKERS, chooseTarget, hasClaudeMarkers, nextTarget, sameProject, targetBlocked } from '../src/agent-targets';
 
 const session = (id: string, projectRoot: string, connected = true): AgentTarget => ({ id, label: id, projectRoot, connected, busy: false });
+
+describe("Claude Code's own markers", () => {
+  it('are found in any case of ASCII letters, as Rust finds them, and nothing else is', () => {
+    for (const marker of CLAUDE_MARKERS) {
+      expect(hasClaudeMarkers(`text ${marker}> more`)).toBe(true);
+      expect(hasClaudeMarkers(`text ${marker.toUpperCase()}>`)).toBe(true);
+    }
+    expect(hasClaudeMarkers('<System-Reminder>')).toBe(true);
+    expect(hasClaudeMarkers('a <system reminder> and </task notification>')).toBe(false);
+    // The Kelvin sign lowercases to k outside ASCII; Rust does not take it for one, so neither does the window.
+    expect(hasClaudeMarkers('<tas\u212a-notification>')).toBe(false);
+  });
+});
 
 describe('which session is preselected', () => {
   it('takes the single connected session for the same project', () => {

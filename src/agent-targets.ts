@@ -44,6 +44,17 @@ export const rememberTarget = (key: string, id: string) => { try { windowStore.s
 export const paneWhy = (why: string) => why.replace(/,? so nothing was (typed|sent)\.?/, '.').replace(/\.\./g, '.');
 
 /** Why sending is off for the destination, or nothing when it can go. */
+/** Claude Code wraps hook feedback in these and reads them as its own, so a request holding one, in any case, could pass
+ * document text off as Claude Code's words. Refused on the hook route, never cut or rewritten; Rust refuses it too
+ * (`claude_link.rs`, `MARKERS`). */
+export const CLAUDE_MARKERS = ['<system-reminder', '</system-reminder', '<task-notification', '</task-notification'];
+export const CLAUDE_MARKERS_WHY = 'The request holds text Claude Code would read as its own markers, so it is not sent to Claude Code. Send it through a Rex pane or to Pi instead';
+/** ASCII letters only, as Rust compares, so the window and the hook refuse the same requests. */
+export const hasClaudeMarkers = (prompt: string) => {
+  const lower = prompt.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  return CLAUDE_MARKERS.some(marker => lower.includes(marker));
+};
+
 export function targetBlocked(id: string, target: AgentTarget | undefined): string | undefined {
   if ((target?.route === 'pane' || target?.route === 'claude') && target.why) return paneWhy(target.why);
   if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem, target.machine).text;

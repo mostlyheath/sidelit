@@ -40,6 +40,7 @@ pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request b
 /// A request the hook handed to Claude Code, which started no turn with it before another began or the session ended.
 pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over, but Claude Code did not start a turn with it before another turn began or the session ended. Look in its terminal; it is not sent again.";
 pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
+pub const MARKERS: &str = "The request holds text Claude Code would read as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Send it through a Rex pane or to Pi instead.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
@@ -246,6 +247,9 @@ impl Claude {
         if text.len() > link::MAX_PROMPT || text.trim().is_empty() {
             return Err(TOO_LONG.into());
         }
+        if link::has_markers(&text) {
+            return Err(MARKERS.into());
+        }
         // From here the request may reach the session, so it is kept as an attempt.
         {
             let mut state = self.0.lock().unwrap();
@@ -292,6 +296,7 @@ impl Claude {
             Some("working") => WORKING,
             Some("duplicate") => ALREADY,
             Some("tooLong") => TOO_LONG,
+            Some("markers") => MARKERS,
             Some("format") => format_words("older"),
             _ => REFUSED,
         };
