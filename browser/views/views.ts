@@ -191,6 +191,28 @@ async function openThere(page: Page, mock: Mock) {
   await expect(editor(page)).toContainText("First finding");
 }
 
+// The machine switcher (SID-102): arthur with documents waiting, zaphod not reachable. A narrow window closes the
+// sidebar, so each view opens it.
+const MACHINES: Partial<MockConfig> = {
+  storage: { remoteMachines: JSON.stringify(["arthur", "zaphod"]) },
+  remote: {
+    ...REMOTE,
+    states: { zaphod: { machine: "zaphod", state: "notConnected", reason: "This Mac could not reach the Sidelit host." } },
+    waiting: {
+      arthur: [
+        { id: "a1", path: "remote://arthur/home/me/reports/plan.md", at: Math.floor(Date.now() / 1000) - 7 * 60, walk: true },
+        { id: "b2", path: "remote://arthur/home/me/reports/2026-12-07-a-long-name-for-an-overnight-run.md", at: Math.floor(Date.now() / 1000) - 3 * 3600, walk: false },
+        { id: "c3", path: "remote://arthur/home/me/reports/notes.md", at: Math.floor(Date.now() / 1000) - 2 * 86400, walk: false },
+      ],
+    },
+  },
+};
+const machineControl = (page: Page) => page.locator(".machine-control");
+async function sidebarOpen(page: Page) {
+  if (!(await page.locator("aside.sidebar").count())) await toolbar(page).getByRole("button", { name: "Toggle sidebar" }).click();
+  await expect(machineControl(page)).toBeVisible();
+}
+
 // An agent on arthur handed three documents over while Sidelit was away; arthur is a machine the person uses.
 const HANDED_AT = Math.floor(Date.now() / 1000);
 const HANDED: Partial<MockConfig> = {
@@ -611,6 +633,39 @@ export const VIEWS: View[] = [
     go: async (page) => { await expect(waitingNotice(page)).toContainText("3 documents from arthur are waiting."); },
   },
   {
+    name: "machine switcher, a machine chosen",
+    config: MACHINES,
+    go: async (page, mock) => { await openThere(page, mock); await sidebarOpen(page); await expect(machineControl(page)).toContainText("3 waiting"); },
+  },
+  {
+    name: "machine switcher, menu with a machine not reachable",
+    config: MACHINES,
+    go: async (page, mock) => {
+      await openThere(page, mock);
+      await sidebarOpen(page);
+      await machineControl(page).click();
+      await expect(page.getByRole("dialog", { name: "Machines" })).toContainText("This Mac could not reach the Sidelit host.");
+    },
+  },
+  {
+    name: "machine switcher, all machines",
+    config: { ...MACHINES, storage: { ...MACHINES.storage, remoteMachineLooks: JSON.stringify({ v: 1, tints: {}, shows: "all" }) } },
+    go: async (page) => {
+      await sidebarOpen(page);
+      await expect(page.getByRole("region", { name: "Waiting on every machine" }).getByRole("button")).toHaveCount(3);
+    },
+  },
+  {
+    name: "machine switcher, tinted",
+    config: { ...MACHINES, storage: { ...MACHINES.storage, remoteMachineLooks: JSON.stringify({ v: 1, tints: { arthur: "teal", zaphod: "purple" }, shows: "this" }) } },
+    go: async (page, mock) => {
+      await openThere(page, mock);
+      await sidebarOpen(page);
+      await machineControl(page).click();
+      await expect(page.getByRole("dialog", { name: "Machines" })).toContainText("Tint for arthur: Teal");
+    },
+  },
+  {
     name: "Install Command Line Tool",
     go: async (page, mock) => {
       await menu(mock, "command-line");
@@ -646,8 +701,9 @@ export const VIEWS: View[] = [
   {
     name: "Open on Another Machine, documents waiting",
     config: HANDED,
-    go: async (page) => {
-      await waitingNotice(page).getByRole("button", { name: "Show" }).click();
+    go: async (page, mock) => {
+      await menu(mock, "remote");
+      await page.getByRole("dialog").getByRole("button", { name: /^arthur/ }).click();
       await expect(page.getByRole("dialog").getByRole("list", { name: "Documents waiting on arthur" }).locator("button.remote-row")).toHaveCount(3);
       await expect(page.getByRole("dialog").getByRole("button", { name: "List the Folders" })).toBeVisible();
     },

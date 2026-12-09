@@ -19,6 +19,8 @@ export interface Finding {
 
 const css = readFileSync(new URL("../../src/style.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../../src/App.tsx", import.meta.url), "utf8");
+// The machine switcher's menu keeps its own one-stop lists.
+const switcher = readFileSync(new URL("../../src/MachineSwitcher.tsx", import.meta.url), "utf8");
 
 /** The chrome's type sizes, by name: every `--text-*` on the root of the stylesheet. */
 export const TEXT_TOKENS = [...new Set([...css.matchAll(/(--text-[a-z]+)\s*:/g)].map((m) => m[1]))];
@@ -26,7 +28,7 @@ export const TEXT_TOKENS = [...new Set([...css.matchAll(/(--text-[a-z]+)\s*:/g)]
 export const READING_TOKEN = "--document-font-size";
 
 /** The lists the app makes one Tab stop, read from its `useRoving` calls: arrow keys move inside them. */
-export const ROVING = [...app.matchAll(/useRoving\(\s*\w+,\s*'([^']+)'/g)].map((m) => m[1]);
+export const ROVING = [...app.matchAll(/useRoving\(\s*\w+,\s*'([^']+)'/g), ...switcher.matchAll(/useRoving\(\s*\w+,\s*"([^"]+)"/g)].map((m) => m[1]);
 
 /** Controls the keyboard reaches another way than Tab, and how. Keep this narrow. */
 export const REACHED_OTHERWISE: { selector: string; how: string }[] = [
