@@ -1808,6 +1808,9 @@ input[type="checkbox"] { margin: 0; }
   user-select: text;
   cursor: text;
 }
+/* Floating, the request's own body is the one scroller; a second box inside it would show a few lines. */
+.panel-slot:not(.is-column) .feedback-panel .request-answer-text { max-height: none; overflow: visible; }
+.request-answer-text + .request-answer-note { margin-top: var(--space-1); }
 .request-answer-where { margin: var(--space-2) 0; color: var(--muted); line-height: 1.5; }
 .request-answer-note { margin: 0; color: var(--hint); font-size: var(--text-small); line-height: 1.5; }
 .request-answer-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--muted); line-height: 1.5; }
