@@ -727,6 +727,80 @@ fn a_host_without_the_list_means_no_list() {
 }
 
 #[test]
+fn a_failed_refresh_on_a_live_link_keeps_the_last_list_and_only_a_dropped_link_is_away() {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (closed, closing) = std::sync::mpsc::channel::<()>();
+    thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut writer = stream.try_clone().unwrap();
+        let mut asked = 0;
+        for line in std::io::BufReader::new(stream.try_clone().unwrap()).lines() {
+            let Ok(line) = line else { break };
+            let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            let id = message["id"].clone();
+            let answer = match message["op"].as_str() {
+                Some("hello") => json!({"v": 1, "id": id, "version": "0.12.16", "protocols": [1],
+                    "root": "/home/me", "machine": "arthur", "maxBytes": 16777216}),
+                Some("waiting") => {
+                    asked += 1;
+                    match asked {
+                        1 => json!({"v": 1, "id": id, "entries": [{"id": "3f9a0c1d2b4e5f60",
+                            "path": "/home/me/a.md", "at": 1, "stopCount": 0}]}),
+                        // The host failed to read its list, then answered with nothing readable.
+                        2 => json!({"v": 1, "id": id, "error": {"code": "internal"}}),
+                        _ => json!({"v": 1, "id": id, "entries": "unreadable"}),
+                    }
+                }
+                Some("ping") => json!({"v": 1, "id": id, "pong": true}),
+                Some(_) => json!({"v": 1, "id": id, "error": {"code": "unknown_op"}}),
+                None => continue,
+            };
+            if writeln!(writer, "{answer}").is_err() {
+                break;
+            }
+            if message["op"] == "waiting" && asked < 3 {
+                writeln!(writer, "{}", json!({"v": 1, "op": "waitingChanged"})).unwrap();
+            }
+            if asked == 3 {
+                // Then the link drops, once the test has looked.
+                let _ = closing.recv_timeout(Duration::from_secs(10));
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                break;
+            }
+        }
+    });
+    let direct = Arc::new(Direct::default());
+    direct.set(port, "token");
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    window.waiting_reaches("arthur", |l| l.len() == 1);
+    // Both later asks failed on a link still up: the window keeps the list it has, and is told nothing.
+    thread::sleep(Duration::from_millis(600));
+    {
+        let lists = window.waiting.lock().unwrap();
+        let arthur: Vec<_> = lists.iter().filter(|l| l.machine == "arthur").collect();
+        assert_eq!(arthur.len(), 1, "{arthur:?}");
+        assert!(!arthur[0].away);
+    }
+    assert_eq!(remote.0.waiting_lists().len(), 1);
+    closed.send(()).unwrap();
+    window.reaches("arthur", Duration::from_secs(10), |s| {
+        !matches!(s, State::Connected { .. })
+    });
+    window.waiting_reaches("arthur", |l| l.is_empty());
+    let lists = window.waiting.lock().unwrap();
+    let last = lists.iter().rev().find(|l| l.machine == "arthur").unwrap();
+    assert!(last.away, "a dropped link is away");
+    drop(lists);
+    remote.shutdown();
+}
+
+#[test]
 fn a_flood_of_changes_asks_for_the_list_a_few_times_not_once_each() {
     use std::io::{BufRead, Write};
     use std::sync::atomic::AtomicUsize;

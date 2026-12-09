@@ -168,8 +168,8 @@ pub trait Events: Send + Sync {
     fn open_request(&self, machine: &str, request: OpenRequest) -> bool;
     /// The label now reaches a different host than before: what was granted there is void.
     fn replaced(&self, machine: &str);
-    /// The host's list of documents waiting, newest first, or `None` when there is none to show:
-    /// not connected, or a host that does not keep one.
+    /// The host's list of documents waiting, newest first (empty from a host that keeps none), or
+    /// `None` when the link dropped: the machine is away, and its entries cannot be opened.
     fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>);
     /// A review an agent there waits for. `Ok` once it is queued for the window; otherwise the host's error code.
     fn review(
@@ -324,10 +324,17 @@ struct Shared {
     pi_answers: bool,
 }
 
-/// The host's answer to `waiting`, held to the protocol's bounds. Any failure, an older host's
-/// `unknown_op` included, is no list.
-fn waiting_reply(reply: Result<Map<String, Value>, String>) -> Option<Vec<Waiting>> {
-    let reply = reply.ok()?;
+/// The host's answer to `waiting`, held to the protocol's bounds, or `None` when there is nothing to
+/// tell: the ask failed, timed out, or was answered with nothing readable, on a link that may well be
+/// up, so the list told last stands. An older host's `unknown_op` is a host that keeps no list.
+fn waiting_reply(reply: Result<Map<String, Value>, Delivery>) -> Option<Vec<Waiting>> {
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(Delivery::Refused(code)) if code.as_deref() == Some("unknown_op") => {
+            return Some(Vec::new())
+        }
+        Err(_) => return None,
+    };
     let list = reply.get("entries")?.as_array()?;
     Some(
         list.iter()
@@ -521,7 +528,9 @@ impl Link {
         let Some(conn) = self.shared.lock().unwrap().conn.clone() else {
             return;
         };
-        let entries = waiting_reply(conn.call("waiting", Map::new(), CALL_WAIT));
+        let Some(entries) = waiting_reply(conn.exchange("waiting", Map::new(), CALL_WAIT)) else {
+            return;
+        };
         let current = self
             .shared
             .lock()
@@ -530,7 +539,7 @@ impl Link {
             .as_ref()
             .is_some_and(|c| Arc::ptr_eq(c, &conn));
         if current {
-            self.events.waiting(&self.machine, entries);
+            self.events.waiting(&self.machine, Some(entries));
         }
     }
 

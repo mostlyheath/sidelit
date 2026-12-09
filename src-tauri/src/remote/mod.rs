@@ -422,6 +422,7 @@ impl Events for Inner {
     }
 
     fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>) {
+        // Only a dropped link says `None`; a failed ask on a live one says nothing at all.
         let away = entries.is_none();
         let entries: Vec<WaitingEntry> = entries
             .unwrap_or_default()
