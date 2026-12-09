@@ -283,3 +283,115 @@ fn a_host_that_takes_the_label_is_sent_nothing_granted_on_the_one_before() {
     assert!(there.lines.lock().unwrap().is_empty());
     assert_eq!(pi.lines.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn pi_answer_comes_through_the_host_only_for_an_explain_or_review_sent_from_here() {
+    let place = place();
+    let project = place.root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("report.md"), "# Report\n").unwrap();
+    let pi = FakePi::start(&place, &project, PiAnswers::Receipts);
+    let old = FakePi::start(&place, &project, PiAnswers::NoAnswers);
+    let (_host, remote, _) = connected(&place);
+    let r = &remote.0;
+    let report = open(&remote, &project.join("report.md"));
+    let targets = r.pi_targets(&report).unwrap();
+    let answers = |id: &str| targets.iter().find(|t| t.id == id).unwrap().answers;
+    assert!(answers(&pi.id));
+    assert!(!answers(&old.id), "an extension from before answers");
+
+    // Not sent from here yet: the host is not asked.
+    assert!(r.pi_answer("arthur", &pi.id, "req-a").is_err());
+    let mut change = request("req-c", &report);
+    change.intent = Some("edit".into());
+    r.pi_send("arthur", &pi.id, &change).unwrap();
+    r.pi_send("arthur", &pi.id, &request("req-a", &report))
+        .unwrap();
+    // A Change has no answer to ask for.
+    assert!(r.pi_answer("arthur", &pi.id, "req-c").is_err());
+    let got = r.pi_answer("arthur", &pi.id, "req-a").unwrap();
+    assert_eq!(
+        (got.state, got.text.as_deref(), got.cut),
+        ("answered", Some("Pi's answer there"), false)
+    );
+    // Asked of that session only.
+    assert!(r.pi_answer("arthur", &old.id, "req-a").is_err());
+    let asked: Vec<Value> = pi.lines.lock().unwrap().clone();
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[2], json!({"v": 1, "op": "answer", "id": "req-a"}));
+
+    // An extension there from before answers: the host says so, and the session is sent nothing more.
+    r.pi_send("arthur", &old.id, &request("req-o", &report))
+        .unwrap();
+    assert_eq!(
+        r.pi_answer("arthur", &old.id, "req-o").unwrap(),
+        crate::agents::Answer::state("older")
+    );
+    assert_eq!(old.lines.lock().unwrap().len(), 1);
+}
+
+/// A host as 0.12.11 answers: it passes requests to Pi (`piRequests`) and knows nothing of answers.
+fn host_without_answers(ops: Arc<Mutex<Vec<String>>>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let ops = Arc::clone(&ops);
+            thread::spawn(move || {
+                let mut writer = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines() {
+                    let Ok(message) = serde_json::from_str::<Value>(&line.unwrap_or_default())
+                    else {
+                        return;
+                    };
+                    let op = message["op"].as_str().unwrap_or_default().to_string();
+                    let reply = match op.as_str() {
+                        "hello" => {
+                            json!({"v": 1, "id": message["id"], "version": "0.12.11", "protocols": [1], "root": "/home/me", "machine": "arthur", "maxBytes": 16777216, "capabilities": ["piRequests"]})
+                        }
+                        "ping" => json!({"v": 1, "id": message["id"], "pong": true}),
+                        "piSessions" => {
+                            json!({"v": 1, "id": message["id"], "sessions": [{"id": "s1", "label": "Pi · me", "projectRoot": "/home/me", "busy": false, "protocolProblem": null}]})
+                        }
+                        "piSend" => {
+                            json!({"v": 1, "id": message["id"], "reply": {"v": 1, "id": message["message"]["id"], "status": "received", "delivery": "submitted"}})
+                        }
+                        _ => json!({"v": 1, "id": message["id"], "error": {"code": "unknown_op"}}),
+                    };
+                    ops.lock().unwrap().push(op);
+                    if writer.write_all(format!("{reply}\n").as_bytes()).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn a_host_from_before_answers_is_not_asked_and_the_window_is_told_so() {
+    let ops = Arc::new(Mutex::new(Vec::new()));
+    let direct = Arc::new(Direct::default());
+    direct.set(host_without_answers(Arc::clone(&ops)), "token");
+    let remote = Remote::new(direct, Box::new(|| Ok(vec!["arthur".to_string()])));
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let doc = Path::new("/home/me/a.md");
+    insert(&mut remote.0.grants.lock().unwrap().open, "arthur", doc).unwrap();
+    let id = identity("arthur", doc);
+    let targets = remote.0.pi_targets(&id).unwrap();
+    assert!(!targets[0].answers);
+    remote
+        .0
+        .pi_send("arthur", "s1", &request("req-7", &id))
+        .unwrap();
+    assert_eq!(
+        remote.0.pi_answer("arthur", "s1", "req-7").unwrap(),
+        crate::agents::Answer::state("hostOlder")
+    );
+    assert!(!ops.lock().unwrap().iter().any(|op| op == "piAnswer"));
+}

@@ -526,6 +526,11 @@ impl<F: FnOnce()> Session<'_, F> {
                 message.get("session").and_then(Value::as_str),
                 message.get("request").and_then(Value::as_str),
             ),
+            "piAnswer" => self.host.pi.answer(
+                &self.host.root,
+                message.get("session").and_then(Value::as_str),
+                message.get("request").and_then(Value::as_str),
+            ),
             _ => Err("unknown_op"),
         };
         self.send(match result {
@@ -555,7 +560,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
-                "capabilities": [pi::CAPABILITY],
+                "capabilities": [pi::CAPABILITY, pi::ANSWERS],
             })),
         ));
         true

@@ -14,6 +14,8 @@ use std::{
 
 /// What `hello` lists in `capabilities` when the host can pass requests to Pi.
 pub const CAPABILITY: &str = "piRequests";
+/// What `hello` lists when the host can pass on Pi's answer to an Explain or Review (`piAnswer`).
+pub const ANSWERS: &str = "piAnswers";
 // The same wait the app gives a session on its own Mac.
 const WAIT: Duration = Duration::from_secs(2);
 const MAX_INSTRUCTION: usize = 8000;
@@ -85,6 +87,7 @@ impl Sessions {
                     "projectRoot": r.project_root,
                     "busy": r.busy.unwrap_or(false),
                     "protocolProblem": r.protocol_problem(),
+                    "answers": r.answers == Some(true),
                 })
             })
             .collect();
@@ -114,7 +117,7 @@ impl Sessions {
         refuse_protocol(&registration)?;
         pi_link::versioned(&mut message, registration.protocol);
         let id = message["id"].as_str().unwrap_or_default().to_string();
-        relay(&registration, &message, &id)
+        relay(&registration, &message, &id, pi_link::MAX_ANSWER)
     }
 
     /// Asks a session for a request's receipt: only a session this host could have sent the request to.
@@ -124,6 +127,35 @@ impl Sessions {
         session: Option<&str>,
         request: Option<&str>,
     ) -> Result<Map<String, Value>, &'static str> {
+        let (registration, request) = self.asked(root, session, request)?;
+        let mut message = json!({"op": "status", "id": request});
+        pi_link::versioned(&mut message, registration.protocol);
+        relay(&registration, &message, request, pi_link::MAX_ANSWER)
+    }
+
+    /// Asks a session for Pi's answer to a request: only a session this host could have sent the request to, and only
+    /// one whose extension says it gives answers. The answer is passed on whole and kept nowhere here.
+    pub fn answer(
+        &self,
+        root: &Root,
+        session: Option<&str>,
+        request: Option<&str>,
+    ) -> Result<Map<String, Value>, &'static str> {
+        let (registration, request) = self.asked(root, session, request)?;
+        if registration.answers != Some(true) {
+            return Err("answers_unsupported");
+        }
+        let mut message = json!({"op": "answer", "id": request});
+        pi_link::versioned(&mut message, registration.protocol);
+        relay(&registration, &message, request, pi_link::MAX_ANSWER_LINE)
+    }
+
+    fn asked<'a>(
+        &self,
+        root: &Root,
+        session: Option<&str>,
+        request: Option<&'a str>,
+    ) -> Result<(Registration, &'a str), &'static str> {
         let session = session
             .filter(|s| pi_link::safe_id(s))
             .ok_or("bad_request")?;
@@ -135,9 +167,7 @@ impl Sessions {
             .find(|r| r.id == session && overlaps(&r.project_root, root.path()))
             .ok_or("no_session")?;
         refuse_protocol(&registration)?;
-        let mut message = json!({"op": "status", "id": request});
-        pi_link::versioned(&mut message, registration.protocol);
-        relay(&registration, &message, request)
+        Ok((registration, request))
     }
 }
 
@@ -156,18 +186,21 @@ fn served(root: &Root, path: Option<&str>) -> Result<PathBuf, &'static str> {
         .map_err(Code::as_str)
 }
 
-/// The one line sent and the one answer read. An answer is passed on only when it is whole, bounded, an object, and
-/// about the request sent.
+/// The one line sent and the one answer read, at most `limit` bytes. An answer is passed on only when it is whole,
+/// bounded, an object, and about the request sent.
 fn relay(
     registration: &Registration,
     message: &Value,
     id: &str,
+    limit: usize,
 ) -> Result<Map<String, Value>, &'static str> {
-    let answer = pi_link::exchange(registration, message, WAIT).map_err(|failed| match failed {
-        Failed::Unsafe | Failed::Unreachable(_) => "pi_unreachable",
-        Failed::Unsent(_) | Failed::NoAnswer(_) => "pi_no_answer",
-    })?;
-    if answer.len() > pi_link::MAX_ANSWER || !answer.ends_with('\n') {
+    let answer = pi_link::exchange_within(registration, message, WAIT, limit).map_err(
+        |failed| match failed {
+            Failed::Unsafe | Failed::Unreachable(_) => "pi_unreachable",
+            Failed::Unsent(_) | Failed::NoAnswer(_) => "pi_no_answer",
+        },
+    )?;
+    if answer.len() > limit || !answer.ends_with('\n') {
         return Err("pi_no_answer");
     }
     match serde_json::from_str::<Value>(&answer) {

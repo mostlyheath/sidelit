@@ -211,7 +211,7 @@ With `--agent-dir default --pi`:
 | 0 | The list was made, even if it is empty. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
 
-Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist.
+Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `answers` is true when its extension gives Pi's answer to an Explain or Review (extensions after 0.12.11), and left out otherwise. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist.
 
 <!-- json: sidelit doctor -->
 ```json
@@ -266,6 +266,7 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
   "schemaVersion": 1,
   "sessions": [
     {
+      "answers": true,
       "blockId": null,
       "busy": false,
       "connected": true,
@@ -333,6 +334,7 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
   "schemaVersion": 1,
   "sessions": [
     {
+      "answers": true,
       "blockId": null,
       "busy": false,
       "connected": true,

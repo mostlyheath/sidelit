@@ -23,6 +23,8 @@ use std::{
 
 /// The capability a host lists in its hello when it can pass a request to Pi.
 pub const PI_REQUESTS: &str = "piRequests";
+/// The capability a host lists when it can pass on Pi's answer to an Explain or Review (`piAnswer`).
+pub const PI_ANSWERS: &str = "piAnswers";
 const MAX_SESSIONS: usize = 64;
 const MAX_LABEL: usize = 200;
 // What is kept of the open documents on that machine when a request goes, as `requests.rs` keeps a
@@ -131,6 +133,7 @@ impl Inner {
                     e
                 }
             })?;
+        let answers = link.pi_answers;
         let mut targets: Vec<AgentTarget> = reply
             .get("sessions")
             .and_then(Value::as_array)
@@ -166,6 +169,7 @@ impl Inner {
                     route: None,
                     agent: None,
                     why: None,
+                    answers: answers && session.get("answers") == Some(&json!(true)),
                 })
             })
             .collect();
@@ -237,6 +241,9 @@ impl Inner {
         let (_, request) = self.pi_request(machine, message)?;
         self.begin(&link, machine, &message.id);
         self.sent(machine, session, &message.id);
+        if matches!(message.intent.as_deref(), Some("explain" | "review")) {
+            remember(&self.pi_asked, machine, session, &message.id);
+        }
         let answer = link.deliver(
             "piSend",
             object(json!({"session": session, "message": request})),
@@ -263,6 +270,51 @@ impl Inner {
             object(json!({"session": session, "request": id})),
         );
         delivered(machine, answer, id)
+    }
+
+    /// Pi's answer to an Explain or Review sent from here to that session on that machine, as its host passes it on.
+    /// A host that cannot pass answers on is not asked: the window says so.
+    pub fn pi_answer(&self, machine: &str, session: &str, id: &str) -> Result<agents::Answer> {
+        if !agents::safe_id(session) || !agents::safe_id(id) {
+            return Err("Invalid message ID".into());
+        }
+        self.listed(machine)?;
+        let link = self.pinned(machine)?;
+        if !self.pi_asked.lock().unwrap().contains(&(
+            machine.to_string(),
+            session.to_string(),
+            id.to_string(),
+        )) {
+            return Err(
+                "No Explain or Review with that ID went to that Pi session from here.".into(),
+            );
+        }
+        if !link.pi_answers {
+            return Ok(agents::Answer::state("hostOlder"));
+        }
+        let answer = link.deliver(
+            "piAnswer",
+            object(json!({"session": session, "request": id})),
+        );
+        match answer {
+            Ok(reply) => {
+                let Some(reply @ Value::Object(_)) = reply.get("reply") else {
+                    return Err(super::link::UNREADABLE.into());
+                };
+                agents::parse_answer(&format!("{reply}\n"), id)
+            }
+            Err(Delivery::Refused(code)) if code.as_deref() == Some("answers_unsupported") => {
+                Ok(agents::Answer::state("older"))
+            }
+            Err(Delivery::Refused(code)) if code.as_deref() == Some("unknown_op") => {
+                Ok(agents::Answer::state("hostOlder"))
+            }
+            Err(Delivery::Refused(code)) => Err(refused(machine, code.as_deref())),
+            Err(Delivery::Unsent(words)) => Err(words.into()),
+            Err(Delivery::Uncertain(_)) => Err(format!(
+                "The connection to the Sidelit host on {machine} ended before Pi's answer came back."
+            )),
+        }
     }
 
     /// The documents open on that machine, each read by the host now. A document that cannot be read leaves the
@@ -307,14 +359,7 @@ impl Inner {
 
     /// Remembers, bounded, which request went to which session on which machine, so a receipt is asked only of it.
     fn sent(&self, machine: &str, session: &str, id: &str) {
-        let key = (machine.to_string(), session.to_string(), id.to_string());
-        let mut sent = self.pi_sent.lock().unwrap();
-        if !sent.contains(&key) {
-            sent.push_back(key);
-        }
-        while sent.len() > MAX_SENT {
-            sent.pop_front();
-        }
+        remember(&self.pi_sent, machine, session, id);
     }
 
     fn begin(&self, link: &Pinned, machine: &str, id: &str) {
@@ -432,6 +477,17 @@ impl Inner {
             .and_then(|c| c.files.get(&path))
             .and_then(|c| c.text.as_deref())
             .map(files::text_snapshot))
+    }
+}
+
+fn remember(list: &Sent, machine: &str, session: &str, id: &str) {
+    let key = (machine.to_string(), session.to_string(), id.to_string());
+    let mut sent = list.lock().unwrap();
+    if !sent.contains(&key) {
+        sent.push_back(key);
+    }
+    while sent.len() > MAX_SENT {
+        sent.pop_front();
     }
 }
 

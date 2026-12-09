@@ -1543,6 +1543,17 @@ struct FakePi {
 
 impl FakePi {
     fn start(place: &Place, name: &str, project: &Path, answers: usize) -> FakePi {
+        FakePi::start_with(place, name, project, answers, json!({"answers": true}))
+    }
+
+    /// One whose registration also holds `fields`: `{}` is an extension from before answers.
+    fn start_with(
+        place: &Place,
+        name: &str,
+        project: &Path,
+        answers: usize,
+        fields: Value,
+    ) -> FakePi {
         use std::os::unix::net::UnixListener;
         let dir = registry_of(place);
         if fs::create_dir(&dir).is_ok() {
@@ -1561,6 +1572,10 @@ impl FakePi {
         let registration = json!({"id": id, "socketPath": socket, "projectRoot": project, "label": "Pi · test",
             "process": "pi", "pid": std::process::id(), "busy": false, "protocol": 1, "oldestProtocol": 1,
             "sessionId": "session:rex", "blockId": "block:rex"});
+        let mut registration = registration;
+        for (key, value) in fields.as_object().unwrap() {
+            registration[key] = value.clone();
+        }
         fs::write(&record, registration.to_string()).unwrap();
         fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
         let lines = std::thread::spawn(move || {
@@ -1572,6 +1587,10 @@ impl FakePi {
                 let value: Value = serde_json::from_str(&line).unwrap();
                 let reply = if value["op"] == "status" {
                     json!({"v": 1, "id": value["id"], "status": "accepted", "delivery": "consumed"})
+                } else if value["op"] == "answer" {
+                    // As long as the extension gives, in characters JSON escapes.
+                    let text = format!("SECRET-ANSWER \"quoted\"\n{}", "\u{1}".repeat(60 * 1024));
+                    json!({"v": 1, "id": value["id"], "status": "answered", "text": text, "cut": true})
                 } else {
                     json!({"v": 1, "id": value["id"], "status": "received", "delivery": "submitted"})
                 };
@@ -1633,7 +1652,11 @@ impl OnStdio {
             next: 0,
         };
         let hello = host.call(json!({"op": "hello", "client": "test"}));
-        assert_eq!(hello["capabilities"], json!(["piRequests"]), "{hello}");
+        assert_eq!(
+            hello["capabilities"],
+            json!(["piRequests", "piAnswers"]),
+            "{hello}"
+        );
         host
     }
 
@@ -1760,4 +1783,81 @@ fn a_request_reaches_only_a_pi_session_whose_project_holds_a_served_document() {
         json!({"v": 1, "op": "status", "id": "remote-req-1"})
     );
     drop((away, other));
+}
+
+#[test]
+fn pi_answer_is_passed_on_whole_only_from_a_session_that_gives_one_and_kept_nowhere() {
+    let place = place();
+    let project = place.root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("report.md"), "# Report\n").unwrap();
+    let report = canonical(&project.join("report.md"));
+    let pi = FakePi::start(&place, "near", &project, 1);
+    // An extension from before answers: it is never sent the operation.
+    let old = FakePi::start_with(&place, "old", &project, 0, json!({}));
+    let away = FakePi::start(&place, "away", &place.outside, 0);
+    let mut host = OnStdio::start(&place);
+    let listed = host.call(json!({"op": "piSessions", "path": report}));
+    let sessions = listed["sessions"].as_array().unwrap();
+    let flag =
+        |id: &str| sessions.iter().find(|s| s["id"] == json!(id)).unwrap()["answers"].clone();
+    assert_eq!(flag(&pi.id), json!(true));
+    assert_eq!(flag(&old.id), json!(false));
+
+    let ask = |host: &mut OnStdio, session: &str, request: &str| {
+        host.call(json!({"op": "piAnswer", "session": session, "request": request}))
+    };
+    let answered = ask(&mut host, &pi.id, "remote-req-1");
+    assert_eq!(
+        answered["reply"]["status"],
+        "answered",
+        "{}",
+        &answered.to_string()[..200]
+    );
+    assert_eq!(answered["reply"]["cut"], true);
+    assert!(answered["reply"]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("SECRET-ANSWER \"quoted\""));
+    assert_eq!(
+        ask(&mut host, &old.id, "remote-req-1")["error"]["code"],
+        "answers_unsupported"
+    );
+    assert_eq!(
+        ask(&mut host, &away.id, "remote-req-1")["error"]["code"],
+        "no_session"
+    );
+    assert_eq!(
+        ask(&mut host, &pi.id, "not an id")["error"]["code"],
+        "bad_request"
+    );
+    let err = host.finish();
+    assert!(!err.contains("SECRET-ANSWER"), "{err}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&pi.lines()[0]).unwrap(),
+        json!({"v": 1, "op": "answer", "id": "remote-req-1"})
+    );
+    assert!(old.lines().is_empty());
+    // The host keeps one state, the list of documents waiting; nothing of the answer is in it or beside it.
+    fn files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files(&path, found);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    let mut written = Vec::new();
+    files(&state_of(&place.runtime), &mut written);
+    files(&place.root, &mut written);
+    for path in written {
+        let bytes = fs::read(&path).unwrap_or_default();
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains("SECRET-ANSWER"),
+            "{path:?}"
+        );
+    }
+    drop(away);
 }

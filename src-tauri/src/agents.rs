@@ -41,6 +41,9 @@ pub struct AgentTarget {
     /// For a pane: why nothing can be typed into it now, as the last look found it. Checked again before typing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
+    /// The session's extension gives Pi's answer to an Explain or Review, and (on another machine) its host passes it on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub answers: bool,
 }
 
 /// What the window and doctor say when a session's extension speaks no protocol this app can use.
@@ -118,6 +121,7 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
             route: None,
             agent: None,
             why: None,
+            answers: registration.answers == Some(true),
         })
         .collect()
 }
@@ -257,6 +261,7 @@ fn rex_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
                         route: None,
                         agent: None,
                         why: None,
+                        answers: false,
                     });
                 }
             }
@@ -600,6 +605,152 @@ pub(crate) fn parse_ack(response: &str, id: &str) -> Result<DeliveryAck, String>
     Ok(ack)
 }
 
+/// Pi's answer to an Explain or Review, as the window shows it: `answered` with the text, `waiting` while the request's
+/// run goes on, `none` when Pi kept no answer for it, or `older` when the session's extension (or the Sidelit host on
+/// that machine, `hostOlder`) does not give answers. Held in memory only, by the window; never logged.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+impl Answer {
+    pub(crate) fn state(state: &'static str) -> Answer {
+        Answer {
+            state,
+            text: None,
+            cut: false,
+        }
+    }
+}
+
+/// At most `MAX_ANSWER_TEXT` bytes, cut at a character boundary.
+fn bounded(mut text: String) -> (String, bool) {
+    let limit = crate::pi_link::MAX_ANSWER_TEXT;
+    if text.len() <= limit {
+        return (text, false);
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    (text, true)
+}
+
+/// Reads the extension's reply to `answer`, as it came from a session here or through a host. Bounded again: a reply
+/// longer than the extension gives is refused, and text past `MAX_ANSWER_TEXT` is cut and said to be.
+pub(crate) fn parse_answer(response: &str, id: &str) -> Result<Answer, String> {
+    if response.len() > crate::pi_link::MAX_ANSWER_LINE || !response.ends_with('\n') {
+        return Err("Pi's answer was incomplete or too large".into());
+    }
+    let value: Value =
+        serde_json::from_str(response).map_err(|_| "Pi's answer could not be read".to_string())?;
+    if value.get("id").and_then(Value::as_str) != Some(id) {
+        return Err("Pi answered about a different request".into());
+    }
+    if value
+        .get("v")
+        .is_some_and(|v| v.as_u64().is_none_or(|v| v > PROTOCOL))
+    {
+        return Err("Pi answered in a protocol newer than this Sidelit reads. Update Sidelit with Sidelit → Check for Updates….".into());
+    }
+    match value.get("status").and_then(Value::as_str) {
+        Some("answered") => {
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or("Pi's answer could not be read")?;
+            let (text, cut) = bounded(text.to_string());
+            Ok(Answer {
+                state: "answered",
+                text: Some(text),
+                cut: cut || value.get("cut") == Some(&Value::Bool(true)),
+            })
+        }
+        Some("waiting") => Ok(Answer::state("waiting")),
+        Some("none") => Ok(Answer::state("none")),
+        // The extension's own words for an id it has no receipt for; never the answer's text.
+        Some("error") => Err(value
+            .get("error")
+            .and_then(Value::as_str)
+            .filter(|e| e.len() <= 300)
+            .unwrap_or("Pi could not give its answer")
+            .to_string()),
+        _ => Err("Pi's answer could not be read".into()),
+    }
+}
+
+/// The Explain and Review requests sent from this app to each session on this Mac, newest last, so an answer is asked
+/// only of the session the request went to, and only for a request that has one. As many as the window keeps.
+static ASKED: std::sync::Mutex<std::collections::VecDeque<(String, String)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+const MAX_ASKED: usize = 100;
+
+fn asked(target_id: &str, message: &FeedbackMessage) {
+    if !matches!(message.intent.as_deref(), Some("explain" | "review")) {
+        return;
+    }
+    let key = (target_id.to_string(), message.id.clone());
+    let mut asked = ASKED.lock().unwrap();
+    if !asked.contains(&key) {
+        asked.push_back(key);
+    }
+    while asked.len() > MAX_ASKED {
+        asked.pop_front();
+    }
+}
+
+fn answer(target_id: &str, id: &str) -> Result<Answer, String> {
+    if !ASKED
+        .lock()
+        .unwrap()
+        .contains(&(target_id.to_string(), id.to_string()))
+    {
+        return Err("No Explain or Review with that ID went to that Pi session from here.".into());
+    }
+    let registration = registrations()
+        .into_iter()
+        .find(|registration| registration.id == target_id)
+        .ok_or_else(|| "That Pi session is no longer connected".to_string())?;
+    if let Some(problem) = registration.protocol_problem() {
+        return Err(protocol_words(problem).into());
+    }
+    // An extension that does not say it gives answers is never sent the operation.
+    if registration.answers != Some(true) {
+        return Ok(Answer::state("older"));
+    }
+    let mut message = serde_json::json!({"op": "answer", "id": id});
+    versioned(&mut message, registration.protocol);
+    let response = crate::pi_link::exchange_within(
+        &registration,
+        &message,
+        Duration::from_secs(2),
+        crate::pi_link::MAX_ANSWER_LINE,
+    )
+    .map_err(|failed| match failed {
+        crate::pi_link::Failed::Unsafe => "Unsafe Pi bridge socket permissions".to_string(),
+        _ => "Could not get Pi's answer from that session".to_string(),
+    })?;
+    parse_answer(&response, id)
+}
+
+/// Pi's answer to an Explain or Review this app sent to a session on this Mac. The window passes only the session id
+/// Rust listed and the request's id.
+#[command]
+pub async fn agent_answer(target_id: String, id: String) -> Result<Answer, String> {
+    if !safe_id(&target_id) || !safe_id(&id) {
+        return Err("Invalid message ID".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || answer(&target_id, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[command]
 pub async fn send_feedback(
     service: State<'_, Service>,
@@ -608,6 +759,7 @@ pub async fn send_feedback(
     message: FeedbackMessage,
 ) -> Result<DeliveryAck, String> {
     usable(&target_id)?;
+    asked(&target_id, &message);
     requests::begin(
         &service,
         &requests,
@@ -817,7 +969,9 @@ pub(crate) mod tests {
                     let mut line = String::new();
                     BufReader::new(&stream).read_line(&mut line).unwrap();
                     let value: Value = serde_json::from_str(&line).unwrap();
-                    let mut reply = if value["op"] == "ping" && current {
+                    let mut reply = if value["op"] == "answer" {
+                        serde_json::json!({"id":value["id"],"status":"answered","text":"Pi says: \"it means this\"","cut":false})
+                    } else if value["op"] == "ping" && current {
                         serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"oldestProtocol":1,"busy":false,"pid":1})
                     } else if value["op"] == "ping" {
                         serde_json::json!({"id":value["id"],"status":"ready","protocol":1,"busy":false,"pid":1})
@@ -1003,5 +1157,170 @@ pub(crate) mod tests {
         .unwrap();
         let sent: Value = serde_json::from_str(&current.lines()[0]).unwrap();
         assert_eq!(sent["v"], 1);
+    }
+
+    #[test]
+    fn an_answer_is_bounded_again_and_read_only_when_whole_and_about_the_request() {
+        let line = |value: Value| format!("{value}\n");
+        let answered = parse_answer(
+            &line(serde_json::json!({"v":1,"id":"one","status":"answered","text":"It means this.","cut":false})),
+            "one",
+        )
+        .unwrap();
+        assert_eq!(
+            answered,
+            Answer {
+                state: "answered",
+                text: Some("It means this.".into()),
+                cut: false
+            }
+        );
+        // The extension's cut flag is kept.
+        assert!(
+            parse_answer(
+                &line(serde_json::json!({"id":"one","status":"answered","text":"x","cut":true})),
+                "one"
+            )
+            .unwrap()
+            .cut
+        );
+        // Text past the bound is cut here too, at a character boundary, and said to be.
+        let long = "語".repeat(crate::pi_link::MAX_ANSWER_TEXT / 3 + 10);
+        let cut = parse_answer(
+            &line(serde_json::json!({"id":"one","status":"answered","text":long})),
+            "one",
+        )
+        .unwrap();
+        assert!(cut.cut);
+        let text = cut.text.unwrap();
+        assert!(text.len() <= crate::pi_link::MAX_ANSWER_TEXT);
+        assert_eq!(text.len() % 3, 0);
+        for (status, state) in [("waiting", "waiting"), ("none", "none")] {
+            assert_eq!(
+                parse_answer(
+                    &line(serde_json::json!({"id":"one","status":status})),
+                    "one"
+                )
+                .unwrap(),
+                Answer::state(state)
+            );
+        }
+        // Refused: about another request, not whole, too long, newer, unknown, or answered with no text.
+        let refused = [
+            line(serde_json::json!({"id":"two","status":"none"})),
+            serde_json::json!({"id":"one","status":"none"}).to_string(),
+            format!(
+                "{{\"id\":\"one\",\"status\":\"answered\",\"text\":\"{}\"}}\n",
+                "\\u0001".repeat(crate::pi_link::MAX_ANSWER_LINE / 6 + 1)
+            ),
+            line(serde_json::json!({"v":2,"id":"one","status":"none"})),
+            line(serde_json::json!({"id":"one","status":"success"})),
+            line(serde_json::json!({"id":"one","status":"answered"})),
+            "not json\n".to_string(),
+        ];
+        for reply in refused {
+            assert!(
+                parse_answer(&reply, "one").is_err(),
+                "{}",
+                &reply[..reply.len().min(80)]
+            );
+        }
+        assert!(parse_answer(
+            &line(serde_json::json!({"id":"one","status":"error","error":"No receipt for that message in this Pi session"})),
+            "one"
+        )
+        .unwrap_err()
+        .contains("No receipt"));
+        // The longest line the extension can give still reads: the bound is the escaped worst case.
+        let worst = format!(
+            "{{\"id\":\"one\",\"status\":\"answered\",\"text\":\"{}\",\"cut\":true}}\n",
+            "\\u0001".repeat(crate::pi_link::MAX_ANSWER_TEXT)
+        );
+        assert!(worst.len() <= crate::pi_link::MAX_ANSWER_LINE);
+        assert_eq!(
+            parse_answer(&worst, "one").unwrap().text.unwrap().len(),
+            crate::pi_link::MAX_ANSWER_TEXT
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_is_asked_only_for_an_explain_or_review_sent_from_here_of_an_extension_that_gives_one(
+    ) {
+        let current = StandIn::start(
+            "answers",
+            serde_json::json!({"protocol":1,"oldestProtocol":1,"answers":true}),
+            1,
+        );
+        let mut explain = sample_note();
+        explain.id = format!("explain-{}", current.id);
+        explain.intent = Some("explain".into());
+        let mut change = explain.clone();
+        change.id = format!("change-{}", current.id);
+        change.intent = Some("edit".into());
+        // Neither was sent from here yet; nothing goes to the session.
+        assert!(answer(&current.id, &explain.id)
+            .unwrap_err()
+            .contains("No Explain or Review"));
+        asked(&current.id, &explain);
+        asked(&current.id, &change);
+        // A Change has no answer to ask for.
+        assert!(answer(&current.id, &change.id).is_err());
+        // Another session is not asked about this one's request.
+        assert!(answer("someone-else", &explain.id).is_err());
+        let got = answer(&current.id, &explain.id).unwrap();
+        assert_eq!(got.state, "answered");
+        assert_eq!(got.text.as_deref(), Some("Pi says: \"it means this\""));
+        let lines = current.lines();
+        assert_eq!(lines.len(), 1);
+        let sent: Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({"v":1,"op":"answer","id":explain.id})
+        );
+        // An extension from before answers, current protocol or 0.12's, is never sent the operation, and leaves no error.
+        for (name, fields) in [
+            (
+                "noanswers",
+                serde_json::json!({"protocol":1,"oldestProtocol":1}),
+            ),
+            ("twelve", serde_json::json!({})),
+        ] {
+            let old = StandIn::start(name, fields, 0);
+            let mut request = sample_note();
+            request.id = format!("explain-{}", old.id);
+            request.intent = Some("review".into());
+            asked(&old.id, &request);
+            assert_eq!(
+                answer(&old.id, &request.id).unwrap(),
+                Answer::state("older")
+            );
+            assert!(old.lines().is_empty());
+        }
+        // One whose extension this app cannot use is sent nothing either.
+        let newer = StandIn::start(
+            "newanswers",
+            serde_json::json!({"protocol":2,"oldestProtocol":2,"answers":true}),
+            0,
+        );
+        let mut request = sample_note();
+        request.id = format!("explain-{}", newer.id);
+        request.intent = Some("explain".into());
+        asked(&newer.id, &request);
+        assert_eq!(
+            answer(&newer.id, &request.id).unwrap_err(),
+            protocol_words("newer")
+        );
+        assert!(newer.lines().is_empty());
+    }
+
+    #[test]
+    fn the_window_names_only_ids() {
+        let run = |target: &str, id: &str| {
+            tauri::async_runtime::block_on(agent_answer(target.into(), id.into()))
+        };
+        assert!(run("../x", "one").is_err());
+        assert!(run("one", "a b").is_err());
+        assert!(run("one", &"x".repeat(129)).is_err());
     }
 }

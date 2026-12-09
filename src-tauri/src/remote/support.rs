@@ -371,8 +371,10 @@ impl StandIn {
 /// How a stand-in Pi session answers.
 #[derive(Clone, Copy, PartialEq)]
 pub enum PiAnswers {
-    /// As the extension would: a request is received, a status asked is accepted.
+    /// As the extension would: a request is received, a status asked is accepted, and an answer asked for is given.
     Receipts,
+    /// As an extension from before answers: receipts only, and no `answers` in its registration.
+    NoAnswers,
     /// It reads the request and never answers.
     Never,
 }
@@ -408,6 +410,10 @@ impl FakePi {
         let registration = serde_json::json!({"id": id, "socketPath": socket, "projectRoot": project,
             "label": format!("Pi · {id}"), "process": "pi", "pid": std::process::id(), "busy": false,
             "protocol": 1, "oldestProtocol": 1});
+        let mut registration = registration;
+        if answers != PiAnswers::NoAnswers {
+            registration["answers"] = Value::Bool(true);
+        }
         fs::write(&record, registration.to_string()).unwrap();
         fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
         let lines = std::sync::Arc::new(Mutex::new(Vec::new()));
@@ -432,6 +438,8 @@ impl FakePi {
                 }
                 let reply = if value["op"] == "status" {
                     serde_json::json!({"v": 1, "id": value["id"], "status": "accepted", "delivery": "consumed"})
+                } else if value["op"] == "answer" {
+                    serde_json::json!({"v": 1, "id": value["id"], "status": "answered", "text": "Pi's answer there", "cut": false})
                 } else {
                     serde_json::json!({"v": 1, "id": value["id"], "status": "received", "delivery": "submitted"})
                 };

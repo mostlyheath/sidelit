@@ -253,6 +253,8 @@ struct Shared {
     host: Option<String>,
     /// The connected host lists `piRequests` in its hello: it can pass a request to a Pi session there.
     pi_requests: bool,
+    /// It lists `piAnswers`: it can pass on Pi's answer to an Explain or Review.
+    pi_answers: bool,
 }
 
 /// The host's answer to `waiting`, held to the protocol's bounds. Any failure, an older host's
@@ -290,6 +292,8 @@ pub struct Pinned {
     pub host: String,
     /// It can pass a request to a Pi session on its machine.
     pub pi_requests: bool,
+    /// It can pass on Pi's answer to a request.
+    pub pi_answers: bool,
 }
 
 impl Pinned {
@@ -397,6 +401,7 @@ impl Link {
             conn: Arc::clone(shared.conn.as_ref()?),
             host: shared.host.clone()?,
             pi_requests: shared.pi_requests,
+            pi_answers: shared.pi_answers,
         })
     }
 
@@ -648,6 +653,7 @@ impl Link {
             }
             shared.host = Some(host);
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
+            shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }

@@ -16,7 +16,7 @@ mod support;
 
 use crate::{cli, files::Snapshot, service::Image};
 use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status, Waiting};
-pub use pi::PI_REQUESTS;
+pub use pi::{PI_ANSWERS, PI_REQUESTS};
 use rex::{Asked, Rex};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -200,6 +200,8 @@ pub struct Inner {
     /// What was open on a machine when a request went to Pi there, in memory only.
     requests: pi::Captures,
     pi_sent: pi::Sent,
+    /// The Explain and Review requests among them: only these have an answer to ask for.
+    pi_asked: pi::Sent,
 }
 
 #[derive(Clone)]
@@ -225,6 +227,7 @@ impl Remote {
             listed,
             requests: Default::default(),
             pi_sent: Default::default(),
+            pi_asked: Default::default(),
         }))
     }
 
@@ -1061,6 +1064,18 @@ pub async fn remote_feedback_status(
 ) -> Result<crate::agents::DeliveryAck> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.pi_status(&machine, &session, &id)).await
+}
+
+/// Pi's answer to an Explain or Review sent from here to a session on that machine, through its host.
+#[tauri::command]
+pub async fn remote_answer(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    session: String,
+    id: String,
+) -> Result<crate::agents::Answer> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pi_answer(&machine, &session, &id)).await
 }
 
 #[tauri::command]
