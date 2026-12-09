@@ -1,24 +1,108 @@
 # Sidelit
 
-Sidelit is a desktop app for reading and editing the documents a terminal agent writes. It opens Markdown, HTML, and MDX files as rendered pages. You select a passage and send an Explain, Review, or Change request to your Pi session, then read Pi's answer beside the passage or look at what changed. The answer is one reply to one request, read only; Sidelit is not a chat. It is a Tauri app, with no Electron or Node runtime, and it works on local files. It also opens and edits documents without Pi or Rex, and previews work offline.
+**The place to read what your coding agents write.**
 
-![Sidelit in dark mode showing a Markdown document with a Mermaid save-flow diagram and review checklist.](docs/images/sidelit.png)
+Agents write plans, reports, and reviews as Markdown, and a terminal is a poor place to read them. Sidelit is a Mac app that sits beside your terminal and opens those files as pages: tables, diagrams, math, and code drawn in place. The agent can take you to the passage that matters. You can answer on the page. When the agent changes the file, you see what changed.
 
-## Get it
+![A report from an agent on another machine, open in Sidelit at the first of four stops the agent chose, with its note in a bar below the page.](docs/images/walkthrough.png)
 
-[Download Sidelit for macOS](https://github.com/mostlyheath/sidelit/releases/latest) (Apple Silicon Macs only, macOS 15 or later). Open the DMG and drag Sidelit into Applications.
+[**Download Sidelit for macOS**](https://github.com/mostlyheath/sidelit/releases/latest) · Apple Silicon, macOS 15 or later · signed and notarized · [Getting started](docs/getting-started.md)
 
-**New here? [Getting started](docs/getting-started.md)** takes you from the download to an agent handing you a report, in four short parts.
+The pictures on this page are Sidelit's real interface drawn over a sample report, not a recording of an agent.
 
-The app alone is enough to read and edit documents. Each further step is optional:
+## What it does
+
+### The agent takes you to the passage
+
+An agent opens its own document for you, at the passage it wants you to read, with a note on why. It can set up to twenty stops, and you step through them.
+
+```sh
+sidelit --find 'Nothing failed, so no alert fired' --note 'Start here. Nobody was told.' \
+        --find 'a query for each row' --note 'This is the cause.' \
+        -- report.md
+```
+
+Sidelit does not take over your screen. If you are working in another app, the document opens in a tab and a notification says it is ready.
+
+### You answer on the page
+
+Select a passage and choose **Explain**, **Review**, or **Change**. The request goes to your agent with the passage attached. Pi's answer comes back beside the passage it is about.
+
+![A sentence selected in a report, and Pi's answer to an Explain request in a column beside it.](docs/images/answer.png)
+
+An answer is one reply to one request. Sidelit is a reader, not a chat: the conversation stays in your terminal.
+
+### You see what changed
+
+When an agent rewrites a document you have open, the changed passages are marked and stay marked until you say you have seen them. Sidelit compares what a passage means, so reflowed lines and rewritten syntax are not marked. You can step through the changes, and revert one without touching the others.
+
+![A report after an agent revised it: two changed paragraphs marked in the margin, and a bar that counts them.](docs/images/changes.png)
+
+### It reads from any machine
+
+Your agents may run on a server while you read on your Mac. Install the Sidelit host there with one line, and a report an agent hands over opens on your Mac, read only. If your Mac is not connected, the report waits in a list until it is.
+
+```sh
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
+```
+
+The connection runs through [Rex](https://www.superlogical.com/rex). Sidelit opens no network port of its own.
+
+### The page is drawn properly
+
+- **Markdown as a page:** tables, task lists, footnotes, GitHub alerts, Mermaid diagrams, math, highlighted code, images, and SVG.
+- **HTML and MDX as themselves,** in a sandbox with no network and no access to the app.
+- **Code and text files,** read only and highlighted, so a report can link to `src/server.rs#L42`.
+- **Export as HTML** and **Print**, for a page that runs nothing and loads nothing.
+- Light and dark themes, and a reading width that holds on a wide display.
+
+### Your edits stay yours
+
+Sidelit edits as well as reads: **Read**, **Edit** on the drawn page, or **Source** for the exact text.
+
+- Nothing is written until you press Save.
+- Every save reads the file again first, and stops if it changed.
+- A draft survives anything an agent does to the file. You compare and merge when you choose.
+- Unsaved work comes back after a crash.
+
+## Works with
+
+| Agent | Opens documents for you | Takes your requests |
+| --- | --- | --- |
+| [Pi](https://pi.dev) | Yes | Yes, with receipts, and its answer shown beside the passage |
+| Claude Code | Yes | Yes, in a [Rex](https://www.superlogical.com/rex) pane |
+| Codex | Yes | Yes, in a Rex pane |
+| Anything that can run a command | Yes | Not yet |
+
+Sidelit works without any of them. It opens and edits documents by itself, and previews work offline.
+
+## Install
+
+1. [Download the DMG](https://github.com/mostlyheath/sidelit/releases/latest), open it, and drag Sidelit into Applications.
+2. Open a Markdown file.
+
+That is enough to read and edit. Each further step is optional, and is done from inside the app:
 
 | To | Do this |
 | --- | --- |
 | Open documents from a terminal | **Sidelit → Install Command Line Tool…** |
-| Send requests to Pi, and teach agents the command | **Tools → Set Up Agents…** (or `sidelit setup --pi --skill`) |
-| Read documents on another machine | Run the one-line host install there, then **File → Open on Another Machine…** |
+| Teach your agents the command, and send requests to Pi | **Tools → Set Up Agents…** |
+| Read documents on another machine | Run the host install line there, then **File → Open on Another Machine…** |
 
-**[Install Sidelit, and how it works](docs/install-and-how-it-works.md)** has every step with a way to check it, then what each piece does, what it keeps, and what it never does.
+[Getting started](docs/getting-started.md) takes you from the download to an agent handing you a report, in four short parts. [Install, and how it works](docs/install-and-how-it-works.md) has every step with a way to check it, what each piece keeps, and what it never does.
+
+## What it will not do
+
+- **It needs no account and uses no cloud service.** Requests reach an agent over private sockets on your own machines.
+- **It does not run what a document contains.** Raw HTML in Markdown stays text, apart from a short list of safe tags. HTML and MDX previews run only in the sandbox.
+- **It does not overwrite a file it has not shown you.**
+- **It does not install or restart without asking.** Updates are signed, and you choose when.
+
+[Safety](docs/safety.md) and [Limits](docs/limits.md) have the detail.
+
+## Status
+
+Sidelit is at 0.12 and heading for 1.0. It runs on Apple Silicon Macs; the host for other machines runs on Linux. The [roadmap](ROADMAP.md) says what comes next, and [Compatibility](COMPATIBILITY.md) says what keeps working across versions. It is a native Tauri app written in Rust, with no Electron and no Node runtime.
 
 ## Read more
 

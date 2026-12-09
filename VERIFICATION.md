@@ -1,5 +1,14 @@
 # Verification
 
+## The README's pictures (after 0.12.12)
+
+The README was rewritten for a first-time reader, and its one picture, a capture of the packaged 0.3.0 app, was replaced by three of the current interface: a walkthrough of a report from another machine, Pi's answer beside a request, and marked changes.
+
+- The pictures are the real frontend on the browser suite's mocked backend, drawn in headless Chromium at 1440×900 and twice that in pixels, over a sample report written for them. The README says so under the first picture.
+- They are not captures of the packaged app. The title bar, the native menus, and anything WKWebView draws differently are not in them, and none was taken on a Mac.
+- `tests/documents.test.ts` opens the new README in the rich editor without changing its bytes.
+- Each claim in the README was checked against the user guide, the getting-started page, and `docs/safety.md`. Sending to Claude Code or Codex in a Rex pane is described as it shipped in 0.12.11; it is still untried on a Mac.
+
 ## Pi's answer beside its request (0.12.12)
 
 Built on 2026-12-09 on arthur, headless Linux. None of it has run on a Mac, in WKWebView, or through Rex to another machine.
@@ -1032,7 +1041,8 @@ Verified in this pass:
 - Ordinary app bundle rebuilt without `desktop-test` during feature checks.
   Release preparation sets all three manifests and the Cargo lockfile to 0.3.0;
   frozen pnpm install, type checks, all tests, and Rust format/check pass again.
-- The README image at `docs/images/sidelit.png` is an actual packaged 0.3.0
+- The README image at `docs/images/sidelit.png` (removed on 2026-12-09, see the
+  top of this page) is an actual packaged 0.3.0
   WKWebView capture, with demonstration content and no user documents. It was
   checked at 1180×850 logical pixels and includes embedded capture provenance.
   No installation into `/Applications` was performed.
