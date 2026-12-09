@@ -45,7 +45,7 @@ function RemoteNote({ remote }: { remote: RemoteFooter }) {
 // The install line, copied for the person to run on that machine; Sidelit never runs it.
 function CopyInstall() {
   const [copied, setCopied] = useState<"" | "copied" | "failed">("");
-  return <button title={INSTALL_COMMAND} onClick={() => void api.copyText(INSTALL_COMMAND).then(() => setCopied("copied"), () => setCopied("failed"))}>
+  return <button title={INSTALL_COMMAND} data-copied={copied === "copied" || undefined} onClick={() => void api.copyText(INSTALL_COMMAND).then(() => setCopied("copied"), () => setCopied("failed"))}>
     {copied === "copied" ? "Copied" : copied === "failed" ? "Could Not Copy" : "Copy Install Line"}
   </button>;
 }

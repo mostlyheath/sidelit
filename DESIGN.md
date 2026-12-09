@@ -419,7 +419,7 @@ Moves no layout.
 - Sand marks what waits for the person. The unsaved dot and the conflict leave the accent for it.
 - Text selection keeps the tint. Changed words get a dotted underline. Find matches get an outline, and the current match a fill.
 - A selected row is a deeper fill and stronger text, with no edge; a tab or pressed segment is the same fill and emphasis text, with no line on one side. Field outlines reach 3:1. A change bar that is not the current one uses secondary.
-- A request waiting on Pi shows the running mark, still under Reduce Motion. Nothing else moves.
+- A request waiting on Pi shows the running mark, still under Reduce Motion. One other thing moves, as an answer to the person's own action: when Copy has put text on the clipboard, the word **Copied** rises into the button, once, in 0.18 seconds, and not at all under Reduce Motion. Nothing else moves.
 - **Done when** a changed word, a Find match, and a selection can be told apart with all three on screen, in every theme.
 
 ### 5. Composer and selection actions — code landed, not inspected on a Mac

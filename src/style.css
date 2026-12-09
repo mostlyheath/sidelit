@@ -1705,6 +1705,36 @@ input[type="checkbox"] { margin: 0; }
   --pele-border: var(--line);
   --pele-accent: var(--accent);
 }
+/* Copy, once the text is on the clipboard (src/copied.ts): "Copied" rises into the button's own box in place of its
+   icon and word, so nothing beside it moves, and the button stays shown until it is back. */
+@keyframes copied-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.milkdown .milkdown-code-block .tools-button-group > .copy-button { position: relative; }
+.milkdown .milkdown-code-block .tools-button-group > .copy-button[data-copied] {
+  opacity: 1;
+  color: transparent;
+}
+.milkdown .milkdown-code-block .tools-button-group > .copy-button[data-copied] > * { opacity: 0; }
+.milkdown .milkdown-code-block .tools-button-group > .copy-button[data-copied]::after {
+  content: "Copied";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* The strongest text color: the word is small, and it holds 7:1 on the button in every theme. */
+  color: var(--strong);
+  animation: copied-in 0.18s ease-out;
+}
+/* A Copy button of the app's own says the word itself; it takes the same color and the same rise. */
+button[data-copied]:not(.copy-button) {
+  color: var(--strong);
+  animation: copied-in 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .milkdown .milkdown-code-block .tools-button-group > .copy-button[data-copied]::after, button[data-copied]:not(.copy-button) { animation: none; }
+}
 /* Expand, over the bottom right corner of a drawn diagram, looks and appears as the block's Copy does: on hover or
    focus. Its word is not part of a selection. The drawing's box is tall enough that Expand at its foot never meets
    the language and Copy, which lie over the block's head while reading, however shallow the drawing. */
