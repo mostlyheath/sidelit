@@ -361,7 +361,11 @@ fn through_a_stand_in_rex_the_host_is_found_forwarded_and_let_go() {
     remote.0.connect("arthur").unwrap();
     window.connected("arthur");
     let calls = rex.calls();
-    assert!(calls.contains("arthur|new Sidelit"), "{calls}");
+    assert!(calls.contains("arthur|new sidelit-link"), "{calls}");
+    assert!(
+        calls.contains("arthur|block close -s session:made-1 block:host-1\n"),
+        "the started host's ended pane is closed: {calls}"
+    );
     assert!(
         calls.contains("--label sidelit-host --focus=false --json -- sh -c"),
         "not running, so started: {calls}"
@@ -424,7 +428,7 @@ fn through_a_stand_in_rex_missing_hosts_and_wrong_servers_stop_the_link() {
 ///
 /// SIDELIT_REMOTE_MACHINE=label SIDELIT_REMOTE_DOCUMENT=/abs/path.md cargo test real_rex -- --ignored --nocapture
 ///
-/// It refuses to run if the machine already has a Sidelit session, and kills the one it made.
+/// It refuses to run if the machine already has a session named sidelit-link, and kills the one it made.
 #[test]
 #[ignore]
 fn real_rex_reaches_a_real_machine() {
@@ -443,7 +447,7 @@ fn real_rex_reaches_a_real_machine() {
     };
     assert!(
         sessions(&rex).is_empty(),
-        "{machine} already has a Sidelit session; not touching it"
+        "{machine} already has a session named sidelit-link; not touching it"
     );
     println!("machines: {:?}", rex.machines().unwrap());
     let (remote, window) = {

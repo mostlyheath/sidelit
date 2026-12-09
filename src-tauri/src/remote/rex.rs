@@ -1,5 +1,6 @@
 //! The `rex` command, for reaching a Sidelit host on another machine: the machines Rex lists, the
-//! host's pane in a session named Sidelit, and the port forward. Every argument is fixed text, an
+//! app's own session there (`sidelit-link`), the panes that ask for and start the host, and the
+//! port forward. Every argument is fixed text, an
 //! ID Rex returned, or a machine label Rex listed and `label_ok` accepted; the frontend supplies
 //! none of them, and no shell ever sees one.
 use super::lines::{read_line, Line};
@@ -16,8 +17,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The session that holds the host's pane and the app's forwards on each machine.
-pub const SESSION: &str = "Sidelit";
+/// The app's own session on each machine, for its short-lived panes and its forwards. Named so that
+/// it does not read as a project's: a session named Sidelit, from before, was taken for one. That
+/// one is never used or changed; a host still running in it is found by `listening`, as any is.
+pub const SESSION: &str = "sidelit-link";
 pub const HOST_PANE: &str = "sidelit-host";
 pub const QUERY_PANE: &str = "sidelit-host-query";
 pub const MAX_MACHINES: usize = 32;
@@ -29,8 +32,9 @@ const FORWARD_WAIT: Duration = Duration::from_secs(15);
 
 // The host is found where the login shell's PATH has it, or where its installer links it.
 const QUERY: &str = r#"PATH="$PATH:$HOME/.local/bin"; exec sidelit-host listening"#;
-const START: &str =
-    r#"PATH="$PATH:$HOME/.local/bin"; exec sidelit-host serve --listen 127.0.0.1:0"#;
+// The host runs in the background, so its pane's program ends at once and the pane is closed. Only a
+// host from before `--detach`, which refuses the flag with exit 2, runs in the pane, as it always did.
+const START: &str = r#"PATH="$PATH:$HOME/.local/bin"; sidelit-host serve --detach --listen 127.0.0.1:0; s=$?; [ "$s" -eq 2 ] || exit "$s"; exec sidelit-host serve --listen 127.0.0.1:0"#;
 // Runs `rex forward new` and stops it with SIGTERM, after which it removes its own forward, when
 // the app closes this script's standard input: when the machine is disconnected, and also when the
 // app exits or crashes, since the pipe closes with it. It exits when the forward does.
@@ -300,7 +304,7 @@ impl Rex {
             .ok_or_else(|| "Rex's answer could not be read.".into())
     }
 
-    /// The Sidelit session on a machine, made if there is none.
+    /// The app's session on a machine, made if there is none: only one labeled exactly SESSION.
     pub fn session(&self, machine: &str) -> Result<String, String> {
         let listed = self.json(Some(machine), &["ls", "--json"])?;
         let mut found: Vec<&str> = listed
@@ -326,7 +330,7 @@ impl Rex {
             .and_then(Value::as_str)
             .filter(|id| id_ok(id, "session"))
             .map(str::to_string)
-            .ok_or_else(|| "Rex could not make the Sidelit session.".into())
+            .ok_or_else(|| "Rex could not make Sidelit's session.".into())
     }
 
     /// Asks the machine, in a pane of its own that is then closed, which host its `sidelit`
@@ -385,8 +389,9 @@ impl Rex {
         asked
     }
 
-    pub fn start_host(&self, machine: &str, session: &str) -> Result<(), String> {
-        self.json(
+    /// Starts the host in a pane of its own, and returns that pane's ID when Rex gave one.
+    pub fn start_host(&self, machine: &str, session: &str) -> Result<Option<String>, String> {
+        let started = self.json(
             Some(machine),
             &[
                 "run",
@@ -401,8 +406,31 @@ impl Rex {
                 "-c",
                 START,
             ],
-        )
-        .map(drop)
+        )?;
+        Ok(started
+            .get("block_ids")
+            .and_then(|ids| ids.get(0))
+            .and_then(Value::as_str)
+            .filter(|id| id_ok(id, "block"))
+            .map(str::to_string))
+    }
+
+    /// Closes one of the app's own panes once its program has ended: a host started in the
+    /// background leaves its pane at once, and a host that runs in its pane keeps it.
+    pub fn close_if_ended(&self, machine: &str, session: &str, block: &str) {
+        let ended = self
+            .json(
+                Some(machine),
+                &["block", "call", "-s", session, "-b", block, "process"],
+            )
+            .is_ok_and(|p| p.get("child").is_none_or(Value::is_null));
+        if ended {
+            let _ = self.run(
+                Some(machine),
+                &["block", "close", "-s", session, block],
+                CALL,
+            );
+        }
     }
 
     /// Closes what the app left behind in its own session: question panes and host panes whose
@@ -429,19 +457,7 @@ impl Rex {
             .map(str::to_string)
             .collect();
         for block in ours {
-            let ended = self
-                .json(
-                    Some(machine),
-                    &["block", "call", "-s", session, "-b", &block, "process"],
-                )
-                .is_ok_and(|p| p.get("child").is_none_or(Value::is_null));
-            if ended {
-                let _ = self.run(
-                    Some(machine),
-                    &["block", "close", "-s", session, &block],
-                    CALL,
-                );
-            }
+            self.close_if_ended(machine, session, &block);
         }
         let _ = self.run(
             Some(machine),

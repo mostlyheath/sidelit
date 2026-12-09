@@ -119,17 +119,110 @@ fn the_listening_line_is_held_to_its_shape() {
 #[test]
 fn the_session_is_found_or_made_and_only_rex_ids_are_used() {
     let rex = StandIn::new();
+    assert_eq!(SESSION, "sidelit-link");
     assert_eq!(rex.rex().session("arthur").unwrap(), "session:made-1");
+    assert!(rex
+        .calls()
+        .contains("arthur|new sidelit-link --window sidelit-link --json -- true"));
     rex.set(
         "ls.json",
-        r#"{"sessions":[{"session_id":"session:b-2","label":"Sidelit"},{"session_id":"session:a-1","label":"Sidelit"},{"session_id":"session:z","label":"other"}]}"#,
+        r#"{"sessions":[{"session_id":"session:b-2","label":"sidelit-link"},{"session_id":"session:a-1","label":"sidelit-link"},{"session_id":"session:z","label":"other"}]}"#,
     );
     assert_eq!(rex.rex().session("arthur").unwrap(), "session:a-1");
     rex.set(
         "ls.json",
-        r#"{"sessions":[{"session_id":"--all","label":"Sidelit"}]}"#,
+        r#"{"sessions":[{"session_id":"--all","label":"sidelit-link"}]}"#,
     );
     assert_eq!(rex.rex().session("arthur").unwrap(), "session:made-1");
+}
+
+#[test]
+fn a_session_named_sidelit_from_before_is_neither_used_nor_changed() {
+    let rex = StandIn::new();
+    // The person's project session, or the app's from before, which they may have renamed back.
+    rex.set(
+        "ls.json",
+        r#"{"sessions":[{"session_id":"session:old-1","label":"Sidelit"},{"session_id":"session:case-2","label":"Sidelit-Link"},{"session_id":"session:near-3","label":"sidelit-link "}]}"#,
+    );
+    let session = rex.rex().session("arthur").unwrap();
+    assert_eq!(session, "session:made-1");
+    rex.rex().tidy("arthur", &session);
+    let calls = rex.calls();
+    for other in ["session:old-1", "session:case-2", "session:near-3"] {
+        assert!(!calls.contains(other), "{other} touched: {calls}");
+    }
+    assert!(calls.contains("arthur|new sidelit-link"), "{calls}");
+}
+
+#[test]
+fn the_start_script_tries_the_background_first_and_a_tab_only_for_an_older_host() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let bin = home.join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let run = |home: &Path| {
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", START])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home)
+            .output()
+            .unwrap();
+        let log = fs::read_to_string(home.join("log")).unwrap_or_default();
+        let _ = fs::remove_file(home.join("log"));
+        (out.status.code(), log)
+    };
+    // Not installed: nothing else is tried.
+    assert_eq!(run(home), (Some(127), String::new()));
+
+    // A stand-in host that says, for --detach, what `code` holds; served in the pane, it says 0.
+    let host = bin.join("sidelit-host");
+    fs::write(
+        &host,
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/log\"\ncase \"$*\" in *--detach*) exit \"$(cat \"$HOME/code\")\" ;; esac\nexit 0\n",
+    )
+    .unwrap();
+    fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+    let detach = "serve --detach --listen 127.0.0.1:0\n";
+    for (code, expected) in [
+        // Started in the background: the pane's program ends at once.
+        ("0", (Some(0), detach.to_string())),
+        // A host already runs, or it could not start: said, and not tried in the pane.
+        ("1", (Some(1), detach.to_string())),
+        // An older host that does not know the flag: it runs in the pane, as before.
+        (
+            "2",
+            (Some(0), format!("{detach}serve --listen 127.0.0.1:0\n")),
+        ),
+    ] {
+        fs::write(home.join("code"), code).unwrap();
+        assert_eq!(run(home), expected, "exit {code}");
+    }
+}
+
+#[test]
+fn a_started_host_pane_is_closed_once_its_program_ends_and_kept_while_a_host_runs_in_it() {
+    let rex = StandIn::new();
+    let pane = rex.rex().start_host("arthur", "session:s-1").unwrap();
+    assert_eq!(pane.as_deref(), Some("block:host-1"));
+    let calls = rex.calls();
+    assert!(
+        calls.contains("arthur|run -s session:s-1 --label sidelit-host --focus=false --json -- sh -c PATH=\"$PATH:$HOME/.local/bin\"; sidelit-host serve --detach --listen 127.0.0.1:0;"),
+        "{calls}"
+    );
+    // A host from before `--detach` still runs in it.
+    rex.set("process.block:host-1.json", r#"{"child":{"pid":4321}}"#);
+    rex.rex()
+        .close_if_ended("arthur", "session:s-1", "block:host-1");
+    assert!(!rex.calls().contains("block close"), "{}", rex.calls());
+    // A host in the background left it.
+    rex.set("process.block:host-1.json", r#"{"child":null}"#);
+    rex.rex()
+        .close_if_ended("arthur", "session:s-1", "block:host-1");
+    assert!(rex
+        .calls()
+        .contains("arthur|block close -s session:s-1 block:host-1\n"));
 }
 
 #[test]
@@ -140,13 +233,16 @@ fn tidying_closes_only_ended_panes_of_its_own_and_orphaned_forwards() {
         r#"{"blocks":[
             {"block_id":"block:q","label":"sidelit-host-query","creator_name":"com.superlogical.terminal"},
             {"block_id":"block:other","label":"notes","creator_name":"com.superlogical.terminal"},
-            {"block_id":"block:host","label":"sidelit-host","creator_name":"com.superlogical.terminal"}]}"#,
+            {"block_id":"block:host","label":"sidelit-host","creator_name":"com.superlogical.terminal"},
+            {"block_id":"block:live","label":"sidelit-host","creator_name":"com.superlogical.terminal"}]}"#,
     );
+    rex.set("process.block:live.json", r#"{"child":{"pid":4321}}"#);
     rex.rex().tidy("arthur", "session:s-1");
     let calls = rex.calls();
     assert!(calls.contains("block close -s session:s-1 block:q\n"));
     assert!(calls.contains("block close -s session:s-1 block:host\n"));
     assert!(!calls.contains("block:other"));
+    assert!(!calls.contains("block close -s session:s-1 block:live"));
     assert!(calls.contains("forward close -s session:s-1 --orphaned"));
 }
 
