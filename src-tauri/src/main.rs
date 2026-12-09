@@ -313,6 +313,7 @@ fn main() {
     // and before reading the words as UTF-8.
     let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if hooks::is_hook(&words) {
+        hooks::quiet_panics();
         std::process::exit(hook_command(&words[1..]));
     }
     let args: Vec<String> = env::args().skip(1).collect();

@@ -2397,6 +2397,31 @@ fn the_hook_never_exits_2_whatever_its_words() {
     assert_eq!(codes, documented);
 }
 
+/// A hook that panics prints nothing at all: Rust's own message on standard error would reach Claude Code. It ends as
+/// the page says a failure inside it does. (`SIDELIT_TEST_HOOK_PANIC` is read only in a debug build.)
+#[test]
+fn a_hook_that_panics_prints_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let mut child = Command::new(BIN)
+        .args(["hook", "claude-code"])
+        .env("HOME", home.path())
+        .env("SIDELIT_TEST_HOOK_PANIC", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(plan_event("ExitPlanMode", json!({"plan": "# Plan\n"})).as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!((out.stdout.len(), out.stderr.len()), (0, 0));
+}
+
 /// SID-101: a hook stopped while its copy of the plan is under review removes the copy and its folder, prints no
 /// decision, and ends with a code Claude Code reads as no decision (neither 0 nor 2).
 #[test]

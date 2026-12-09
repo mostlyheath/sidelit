@@ -113,6 +113,7 @@ fn main() {
     // Claude Code's hook first, by either name, before the words are read as UTF-8: it never exits 2.
     let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if hooks::is_hook(&words) {
+        hooks::quiet_panics();
         std::process::exit(hook(&words[1..]));
     }
     // env::args would panic on an argument that is not UTF-8, and print it.
