@@ -1886,6 +1886,7 @@ export default function App() {
           close={() => setRemoteDialog(false)} />
       </Contained>}
       <Dialogs
+        machinesInUse={switcher}
         installingUpdate={installingUpdate}
         serverDialog={serverDialog}
         serverUrl={serverUrl}
