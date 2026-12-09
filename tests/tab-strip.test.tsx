@@ -55,7 +55,8 @@ describe('tab strip', () => {
       // The mutation observer reports later, and on a busy machine not within one timer turn.
       await vi.waitFor(() => expect(watched).toContain('b'), { timeout: 10_000 });
     } finally { globalThis.ResizeObserver = original; }
-  });
+  // Longer than the wait above: the default 5 s ended the test before that wait could.
+  }, 15_000);
   it('fades a clipped edge', () => {
     const css = readFileSync('src/style.css', 'utf8');
     expect(css).toMatch(/\.tabs\[data-clip-start="true"\]\s*\{\s*mask-image/);
