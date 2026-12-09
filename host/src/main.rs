@@ -308,9 +308,12 @@ fn review(args: &[String]) -> i32 {
             Err(_) => Err("quit"),
         }
     };
-    // The host answers once the app has queued the review, or refused it, within its own wait.
-    let first = match read(local::COMMAND_WAIT + protocol::ACK_WAIT) {
+    // The host answers once the app has queued the review, or refused it, within its own wait, and never past the
+    // review's own deadline.
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    let first = match read((local::COMMAND_WAIT + protocol::ACK_WAIT).min(left)) {
         Ok(first) => first,
+        Err("timeout") if std::time::Instant::now() >= deadline => return no_verdict("timeout"),
         Err("timeout") => return no_verdict("no_answer"),
         Err(_) => return no_verdict("not_connected"),
     };

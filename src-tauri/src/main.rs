@@ -91,6 +91,28 @@ fn refusal(receipt: &str) -> &'static str {
     }
 }
 
+/// Waits for the app's handoff receipt: up to 15 seconds, and never past the review's own deadline.
+fn await_receipt(ack: &mut fs::File, deadline: Instant) -> Result<(), &'static str> {
+    let start = Instant::now();
+    loop {
+        let mut receipt = String::new();
+        let _ = ack.read_to_string(&mut receipt);
+        if receipt == "OK" {
+            return Ok(());
+        }
+        if !receipt.is_empty() {
+            return Err(refusal(&receipt));
+        }
+        if Instant::now() >= deadline {
+            return Err("timeout");
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            return Err("no_answer");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// `sidelit review`: hands the document to the app and waits, on a private socket of its own, for the one verdict.
 /// Exit 0 with the review on standard output, 1 with no verdict, 2 for an invalid request.
 fn review_command(args: &[String], cwd: &Path) -> i32 {
@@ -151,20 +173,8 @@ fn review_command(args: &[String], cwd: &Path) -> i32 {
     if child.is_err() {
         return no_verdict("not_connected");
     }
-    let start = Instant::now();
-    loop {
-        let mut receipt = String::new();
-        let _ = ack.read_to_string(&mut receipt);
-        if receipt == "OK" {
-            break;
-        }
-        if !receipt.is_empty() {
-            return no_verdict(refusal(&receipt));
-        }
-        if start.elapsed() > Duration::from_secs(15) {
-            return no_verdict("no_answer");
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if let Err(why) = await_receipt(ack.as_file_mut(), deadline) {
+        return no_verdict(why);
     }
     // The app connects before it acknowledges, so the connection is already waiting.
     let _ = listener.set_nonblocking(true);
@@ -172,6 +182,7 @@ fn review_command(args: &[String], cwd: &Path) -> i32 {
     let stream = loop {
         match listener.accept() {
             Ok((stream, _)) => break stream,
+            Err(_) if Instant::now() >= deadline => return no_verdict("timeout"),
             Err(_) if accepting.elapsed() < Duration::from_secs(5) => {
                 std::thread::sleep(Duration::from_millis(20))
             }
@@ -611,6 +622,24 @@ mod tests {
             .collect();
         codes.insert(0);
         assert_eq!(codes, crate::documented::exit_codes("sidelit"));
+    }
+
+    #[test]
+    fn the_wait_for_a_reviews_receipt_ends_at_the_reviews_own_deadline() {
+        use std::time::{Duration, Instant};
+        let mut ack = tempfile::tempfile().unwrap();
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(1);
+        assert_eq!(super::await_receipt(&mut ack, deadline), Err("timeout"));
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
+        use std::io::{Seek, Write};
+        ack.write_all(b"OK").unwrap();
+        ack.rewind().unwrap();
+        assert_eq!(super::await_receipt(&mut ack, Instant::now()), Ok(()));
     }
 
     #[test]

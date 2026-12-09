@@ -396,7 +396,7 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 | Flag | What it does |
 | --- | --- |
 | `--from NAME` | Who waits, as the window names it: 1 to 40 characters, no control characters. Without it the window says "An agent". |
-| `--timeout SECONDS` | How long to wait: 5 to 86400, 3600 by default. Past it the review is withdrawn. |
+| `--timeout SECONDS` | How long to wait: 5 to 86400, 3600 by default, counted from the start, the wait for the app to take the review included; the command ends within a second or so of it. Past it the review is withdrawn. |
 | `--json` | The verdict as one JSON line instead of Markdown. |
 | `--` | Ends the options. `sidelit -- review` opens a file named `review`. |
 
