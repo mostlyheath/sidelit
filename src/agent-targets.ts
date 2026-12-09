@@ -48,11 +48,28 @@ export const paneWhy = (why: string) => why.replace(/,? so nothing was (typed|se
  * document text off as Claude Code's words. Refused on the hook route, never cut or rewritten; Rust refuses it too
  * (`claude_link.rs`, `MARKERS`). */
 export const CLAUDE_MARKERS = ['<system-reminder', '</system-reminder', '<task-notification', '</task-notification'];
-export const CLAUDE_MARKERS_WHY = 'The request holds text Claude Code would read as its own markers, so it is not sent to Claude Code. Send it through a Rex pane or to Pi instead';
-/** ASCII letters only, as Rust compares, so the window and the hook refuse the same requests. */
+// A Rex pane is no way round: it types the same text into the same Claude Code.
+export const CLAUDE_MARKERS_WHY = 'The request holds text Claude Code reads as its own markers, so it is not sent to Claude Code. Select another passage, untick Include my unsaved changes if they are in the draft, or send it to Pi';
+export const CLAUDE_MARKERS_IN_CHANGES = 'Your unsaved changes hold text Claude Code reads as its own markers, so the request is not sent to Claude Code with them. Untick Include my unsaved changes, or send it to Pi';
+// Control characters as Rust's `clean` removes them, and white space as Rust's `char::is_whitespace` (U+0085 is a
+// control character, so removed first).
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+const SPACE = /[\t\n\u000b\u000c\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+const WIDE: Record<string, string> = { '\uff1c': '<', '\uff1e': '>', '\uff0f': '/', _: '-' };
+/** Read as Rust reads them (`claude_link.rs`, `has_markers`), so the window and the hook refuse the same requests:
+ * ASCII letters in any case, `_` for `-`, full-width `＜` `＞` `／` for their ASCII forms, white space after `<` or
+ * `</`, and control characters left out. */
 export const hasClaudeMarkers = (prompt: string) => {
-  const lower = prompt.replace(/[A-Z]/g, letter => letter.toLowerCase());
-  return CLAUDE_MARKERS.some(marker => lower.includes(marker));
+  let form = '';
+  let afterOpen = false;
+  for (const ch of prompt) {
+    if (CONTROL.test(ch)) continue;
+    const c = WIDE[ch] ?? (ch >= 'A' && ch <= 'Z' ? ch.toLowerCase() : ch);
+    if (afterOpen && SPACE.test(c)) continue;
+    afterOpen = c === '<' || (c === '/' && form.endsWith('<'));
+    form += c;
+  }
+  return CLAUDE_MARKERS.some(marker => form.includes(marker));
 };
 
 export function targetBlocked(id: string, target: AgentTarget | undefined): string | undefined {

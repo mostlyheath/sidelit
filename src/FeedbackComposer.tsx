@@ -11,7 +11,7 @@ import RequestChanges from './RequestChanges';
 import RequestAnswer from './RequestAnswer';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
-import { CLAUDE_MARKERS_WHY, hasClaudeMarkers, paneWhy, targetBlocked } from './agent-targets';
+import { CLAUDE_MARKERS_IN_CHANGES, CLAUDE_MARKERS_WHY, hasClaudeMarkers, paneWhy, targetBlocked } from './agent-targets';
 import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
@@ -147,6 +147,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   const outgoing = () => ({ ...context, document: { ...context.document, unsavedChanges: attached() }, instruction: `${intentInstruction(intent)}\n\n${context.instruction.trim()}`.trim() });
   // Claude Code would read these as its own markers, so the request is not sent to it (Rust refuses it too).
   const marked = live?.route === 'claude' && hasClaudeMarkers(promptFor({ ...context, document: { ...context.document, unsavedChanges: includeDraft && draftFits ? draft?.text : undefined } }));
+  // Only in the unsaved changes attached: unticking them is the way.
+  const markedWhy = marked && !hasClaudeMarkers(promptFor({ ...context, document: { ...context.document, unsavedChanges: undefined } })) ? CLAUDE_MARKERS_IN_CHANGES : CLAUDE_MARKERS_WHY;
   const copyPrompt = async () => {
     if (intent === 'edit' && !context.instruction.trim()) { setError(new Problem('Add a change instruction before copying.')); return; }
     setError('');
@@ -157,7 +159,7 @@ export default function FeedbackComposer({ column = false, context, open, target
   const send = async (again = false) => {
     if (savedNote || collecting || sending || attempt?.checking || ack || unreachable || !live || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
     if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
-    if (live.route === 'claude' && hasClaudeMarkers(promptFor(outgoing()))) { setError(new Problem(`${CLAUDE_MARKERS_WHY}.`)); return; }
+    if (live.route === 'claude' && hasClaudeMarkers(promptFor(outgoing()))) { setError(new Problem(`${hasClaudeMarkers(promptFor({ ...outgoing(), document: { ...context.document, unsavedChanges: undefined } })) ? CLAUDE_MARKERS_WHY : CLAUDE_MARKERS_IN_CHANGES}.`)); return; }
     setError('');
     if (input.current) { setBoxHeight(input.current.offsetHeight); setDeliveryHeight(delivery.current?.offsetHeight); }
     try {
@@ -172,7 +174,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first'
     : loading ? 'Looking for sessions'
     : targetBlocked(attempt?.target.id ?? targetId, live) ? targetBlocked(attempt?.target.id ?? targetId, live)
-    : marked ? CLAUDE_MARKERS_WHY
+    : marked ? markedWhy
     : !attempt && stale && !acknowledgedStale ? 'Tick Send the captured version first'
     : undefined;
   const choice = sessionChoice(targets, targetId, loading, asked);
@@ -243,7 +245,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {!savedNote && !attempt && !live && targets.filter(t => t.route === 'claude' && !t.connected && t.why).map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
-    {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{CLAUDE_MARKERS_WHY}.</div>}
+    {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{markedWhy}.</div>}
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && !marked && <div className="feedback-status">Sidelit hands the request to the session's Sidelit hook, which gives it to Claude Code while no turn runs there. Nothing is typed.</div>}
     {!savedNote && !attempt && live?.route === 'pane' && !live.why && <div className="feedback-status">Sidelit pastes the request into the {live.label} pane{live.machine ? ` on ${live.machine}` : ''} and presses Enter, only while it is idle with nothing typed.</div>}
     {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}

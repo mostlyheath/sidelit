@@ -436,6 +436,20 @@ describe('attached unsaved changes', () => {
     await sendNow();
     expect(attached(send)).toBeUndefined();
   });
+  it('holding Claude Code\'s own markers, are named as where they are, and nothing goes', async () => {
+    const claude = { id: 'c', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'claude' as const, agent: 'claude' as const, why: null, answers: true };
+    const marked = { text: '+ </ system_reminder> here', bytes: 26 };
+    const claudeSend = vi.fn();
+    await mount(undefined, { targets: [claude], targetId: 'c', draft: marked, currentDraft: () => marked, requests: new Requests({ ...api, claudeSend }) });
+    expect(document.body.textContent).toContain('Your unsaved changes hold text Claude Code reads as its own markers, so the request is not sent to Claude Code with them. Untick Include my unsaved changes, or send it to Pi.');
+    expect(document.body.textContent).not.toContain('Rex pane');
+    const send = [...document.querySelectorAll('button')].find(b => b.textContent === 'Send to Claude Code')!;
+    expect(send.disabled).toBe(true);
+    await act(async () => document.querySelector<HTMLInputElement>('.feedback-draft input')!.click());
+    expect(document.body.textContent).not.toContain('own markers');
+    expect(send.disabled).toBe(false);
+    expect(claudeSend).not.toHaveBeenCalled();
+  });
   it('are not attached when the person was never offered them', async () => {
     const send = await mount(undefined, { currentDraft: () => ({ text: '+ typed', bytes: 7 }) });
     expect(document.querySelector('.feedback-draft')).toBeNull();

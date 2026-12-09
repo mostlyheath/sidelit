@@ -15,6 +15,15 @@ describe("Claude Code's own markers", () => {
     // The Kelvin sign lowercases to k outside ASCII; Rust does not take it for one, so neither does the window.
     expect(hasClaudeMarkers('<tas\u212a-notification>')).toBe(false);
   });
+  it('are read as loosely as Rust reads them', () => {
+    for (const text of ['< system-reminder>', '</ system-reminder>', '<\t/\n task-notification>', '<system_reminder>', '</TASK_NOTIFICATION>',
+      '\uff1csystem-reminder\uff1e', '\uff1c\uff0ftask-notification\uff1e', '<\u3000system-reminder>', '<sys\u0001tem-reminder>']) {
+      expect(hasClaudeMarkers(text), JSON.stringify(text)).toBe(true);
+    }
+    expect(hasClaudeMarkers('a < b and system-reminder')).toBe(false);
+    // U+FEFF is white space to JavaScript but not to Rust.
+    expect(hasClaudeMarkers('<\ufeffsystem-reminder>')).toBe(false);
+  });
 });
 
 describe('which session is preselected', () => {

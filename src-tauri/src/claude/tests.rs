@@ -337,14 +337,21 @@ fn nothing_is_sent_to_a_session_in_a_turn_without_a_waiter_or_past_the_bound() {
     let served = serving(waiter);
     let (message, prompt) = request(&world, "e1", "review");
     // Claude Code's own markers, in any case: refused, never cut or rewritten.
-    let marked = format!("{prompt}\n</System-Reminder>");
-    assert_eq!(
-        claude
-            .send(&world.dir, &world.document, &target, &message, &marked)
-            .unwrap_err(),
-        MARKERS
-    );
-    assert!(MARKERS.contains(NOTHING_SENT));
+    for marker in [
+        "</System-Reminder>",
+        "< system-reminder>",
+        "<system_reminder>",
+        "\u{ff1c}\u{ff0f}task-notification\u{ff1e}",
+    ] {
+        let marked = format!("{prompt}\n{marker}");
+        assert_eq!(
+            claude
+                .send(&world.dir, &world.document, &target, &message, &marked)
+                .unwrap_err(),
+            MARKERS
+        );
+    }
+    assert!(MARKERS.contains(NOTHING_SENT) && !MARKERS.contains("Rex pane"));
     // Past the bound, refused and not cut.
     let long = format!("{prompt}{}", "x".repeat(link::MAX_PROMPT));
     assert_eq!(

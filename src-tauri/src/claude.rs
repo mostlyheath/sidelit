@@ -41,7 +41,7 @@ pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request b
 /// A request the hook handed to Claude Code, which started no turn with it before another began or the session ended.
 pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over, but Claude Code did not start a turn with it before another turn began or the session ended. Look in its terminal; it is not sent again.";
 pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
-pub const MARKERS: &str = "The request holds text Claude Code would read as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Send it through a Rex pane or to Pi instead.";
+pub const MARKERS: &str = "The request holds text Claude Code reads as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Select another passage, leave out unsaved changes that hold it, or send it to Pi.";
 pub const FOLDER_WHY: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
 pub const FOLDER_MISSING_WHY: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so nothing was sent.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
