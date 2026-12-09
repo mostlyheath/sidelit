@@ -207,14 +207,36 @@ impl Rex {
         args: &[&str],
         wait: Duration,
     ) -> Result<Output, String> {
+        self.run_with(machine, args, None, wait)
+    }
+
+    /// As `run`, with `input` on Rex's standard input, so text that is not Rex's business never stands in its
+    /// arguments, where any process on the machine could read it.
+    pub(crate) fn run_with(
+        &self,
+        machine: Option<&str>,
+        args: &[&str],
+        input: Option<Vec<u8>>,
+        wait: Duration,
+    ) -> Result<Output, String> {
         let mut child = self
             .command(machine)
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Rex could not be started.".to_string())?;
+        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+            thread::spawn(move || {
+                use std::io::Write;
+                let _ = stdin.write_all(&input);
+            });
+        }
         let stdout = child.stdout.take().ok_or("Rex could not be started.")?;
         let (send, receive) = mpsc::channel();
         thread::spawn(move || {
