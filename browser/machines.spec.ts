@@ -91,6 +91,45 @@ test("this Mac's folder keeps its open folders through a switch to arthur and ba
   expect((await mock.calls("list_directory")).length).toBe(listed);
 });
 
+test("Tab reaches arthur's rows, the arrows move through Waiting, Open, and Folder, and This Mac's stop comes back", async ({ page, mock }) => {
+  await handOver(page, mock);
+  // Its folder, granted in the dialog, so all three lists have rows.
+  await mock.emit("menu-action", "remote");
+  const dialog = page.getByRole("dialog", { name: /Open on/ });
+  await dialog.getByRole("button", { name: /^arthur/ }).click();
+  await dialog.getByRole("button", { name: "List the Folders" }).click();
+  await expect(dialog.getByRole("list", { name: /Folders and documents in \/home\/me/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  // A document on this Mac active, then arthur chosen in the menu: this Mac's tree is hidden, and must not hold the stop.
+  await tabButton(page, "plan.md").click();
+  await expect(control(page)).toContainText("This Mac");
+  await control(page).click();
+  await menu(page).getByRole("button", { name: /^arthur/ }).click();
+  await expect(section(page, "Folder")).toContainText("/home/me");
+  await control(page).focus();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.classList.contains("tree-row"))) break;
+  }
+  const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
+  expect(await focused()).toContain("import-report.md");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused()).toContain("overnight.md");
+  await page.keyboard.press("ArrowDown");
+  expect(await focused()).toContain("findings.md");
+  await page.keyboard.press("ArrowDown");
+  await expect(section(page, "Folder").locator(".tree-row:focus")).toHaveCount(1);
+  await page.keyboard.press("End");
+  await expect(section(page, "Folder").locator(".tree-row:focus")).toHaveCount(1);
+  await expect(section(page, "Folder").locator(".tree-row:focus")).toBeVisible();
+  // Back on This Mac, the stop is this Mac's open row again.
+  await control(page).click();
+  await menu(page).getByRole("button", { name: /^This Mac/ }).click();
+  await expect(control(page)).toContainText("This Mac");
+  await expect(sidebar(page).getByRole("button", { name: "plan.md" })).toHaveAttribute("tabindex", "0");
+  await expect(sidebar(page).locator('.tree-row[tabindex="0"]')).toHaveCount(1);
+});
+
 test("choosing a document waiting takes it off arthur's list and opens it", async ({ page, mock }) => {
   await handOver(page, mock);
   await section(page, "Waiting").getByRole("button", { name: /^import-report\.md/ }).click();
