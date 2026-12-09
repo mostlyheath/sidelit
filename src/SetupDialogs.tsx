@@ -82,8 +82,9 @@ function placeWords(place: SetupPlace): string {
 const HOOK_WORDS: Record<HookState, string> = {
   missing: "Off.",
   current: "On.",
-  older: "On, for another copy of Sidelit. Update points it at this one.",
-  taken: "Another hook answers Claude Code's plans, so Sidelit adds nothing.",
+  broken: "On, but the copy of Sidelit it runs is gone. Update points it at this one.",
+  another: "On, for another copy of Sidelit. Turn On points it at this one.",
+  taken: "Another hook would answer Claude Code's plans, so Sidelit adds nothing.",
   unreadable: "Sidelit could not read this file, so it leaves it alone.",
   noClaude: "Claude Code is not set up on this Mac.",
 };
@@ -93,14 +94,16 @@ function hookWords(hook: ClaudeHook): string {
   if (hook.outcome === "installed") return "On.";
   if (hook.outcome === "updated") return "Updated.";
   if (hook.outcome === "removed") return "Off. Sidelit took out its entry.";
+  // Another copy's path, named so the person can tell which copy has it.
+  if (hook.state === "another" && hook.reason) return `On, for the copy of Sidelit at ${hook.reason}. Turn On points it at this one.`;
   return HOOK_WORDS[hook.state] + (hook.reason ? ` ${hook.reason}.` : "");
 }
 
 /** What the one button says: what it would do to the places that are missing or older, and a plan hook the person
- * turned on that runs another copy of Sidelit. */
+ * turned on whose Sidelit is gone. Another copy's hook is not this button's. */
 function installLabel(places: SetupPlace[], hook: ClaudeHook): string | undefined {
   const missing = places.some((p) => p.state === "missing");
-  const older = places.some((p) => p.state === "older") || (hook.state === "older" && !hook.refused);
+  const older = places.some((p) => p.state === "older") || (hook.state === "broken" && !hook.refused);
   return missing && older ? "Install and Update" : missing ? "Install" : older ? "Update" : undefined;
 }
 
@@ -169,7 +172,7 @@ export function AgentSetupDialog({ close, onRead }: { close: () => void; onRead:
 
 /** Claude Code's plan hook: off until the person turns it on here or with `sidelit setup --claude-hook`. */
 function HookSection({ hook, busy, wait, onSet }: { hook: ClaudeHook; busy: boolean; wait?: string; onSet: (on: boolean) => void }) {
-  const on = hook.state === "current" || hook.state === "older";
+  const on = hook.state === "current" || hook.state === "broken" || hook.state === "another";
   return <section className="setup-folder" aria-label="Claude Code plans">
     <div className="setup-row">
       <span className="setup-name">Claude Code plans</span>
@@ -179,7 +182,7 @@ function HookSection({ hook, busy, wait, onSet }: { hook: ClaudeHook; busy: bool
     <p className="setup-quiet">When this is on, a plan Claude Code asks you to approve opens here for your verdict. Approve lets Claude Code go ahead; Send back with notes gives it your notes to revise the plan. Anything else, such as Dismiss, leaves the choice to Claude Code&rsquo;s own question in its terminal. Sidelit adds one entry to this file and keeps everything else in it. Claude Code reads it in sessions it starts from then on. If you start Claude Code with <code>CLAUDE_CONFIG_DIR</code> set, its settings are elsewhere: run <code>sidelit setup --claude-hook</code> in that shell instead.</p>
     <div className="setup-folder-actions">
       {on && <button className="standard" disabled={busy} title={wait} onClick={() => onSet(false)}>Turn Off</button>}
-      {hook.state === "missing" && <button className="standard" disabled={busy || !!hook.refused} title={hook.refused ?? wait} onClick={() => onSet(true)}>Turn On</button>}
+      {(hook.state === "missing" || hook.state === "another") && <button className="standard" disabled={busy || !!hook.refused} title={hook.refused ?? wait} onClick={() => onSet(true)}>Turn On</button>}
     </div>
   </section>;
 }

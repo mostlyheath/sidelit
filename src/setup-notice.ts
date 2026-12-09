@@ -37,8 +37,9 @@ const older = (setup: AgentSetup) => setup.places.filter((p) => p.state === "old
 export function noticeWords(setup: AgentSetup | undefined, seen: string | null): string | undefined {
   if (!setup || setup.version === seen) return undefined;
   const places = older(setup);
-  // A plan hook the person turned on that runs another copy of Sidelit, such as one moved or replaced.
-  const hook = setup.hook?.state === "older" && !setup.hook.refused ? "Claude Code's plan hook runs another copy of Sidelit." : undefined;
+  // A plan hook the person turned on whose Sidelit is gone, such as one moved or deleted. One that runs another copy
+  // of Sidelit that is there is that copy's, and the footer says nothing of it.
+  const hook = setup.hook?.state === "broken" && !setup.hook.refused ? "Claude Code's plan hook runs a copy of Sidelit that is gone." : undefined;
   if (!places.length) return hook;
   const pi = places.some((p) => p.id === "pi");
   const skill = places.some((p) => p.id !== "pi");

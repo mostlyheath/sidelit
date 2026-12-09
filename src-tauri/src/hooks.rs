@@ -446,9 +446,10 @@ fn taken_reason(group: &Value) -> String {
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
-    /// `missing`, `current`, `older` (an entry of setup's that runs another program, which setup replaces), `taken`
-    /// (another hook answers plans; setup adds nothing), `unreadable` (setup leaves the file alone), or `noClaude`
-    /// (Claude Code's folder does not exist).
+    /// `missing`, `current`, `broken` (setup's entry runs a program that is no longer there, or this one in another
+    /// shape; Update mends it), `another` (setup's entry runs another Sidelit that is there, named in `reason`; only
+    /// the person's Turn On here takes it over), `taken` (another hook would answer plans; setup adds nothing),
+    /// `unreadable` (setup leaves the file alone), or `noClaude` (Claude Code's folder does not exist).
     pub state: &'static str,
     pub reason: Option<String>,
 }
@@ -461,8 +462,11 @@ pub fn state_words(state: &str) -> &'static str {
     match state {
         "current" => "on",
         "missing" => "off",
-        "older" => "on, from another Sidelit; setup updates it",
-        "taken" => "another hook answers plans; setup adds nothing",
+        "broken" => "on, but the Sidelit it runs is gone; setup points it at this one",
+        "another" => {
+            "on, for another copy of Sidelit; setup --claude-hook here points it at this one"
+        }
+        "taken" => "another hook would answer plans; setup adds nothing",
         "unreadable" => "settings.json could not be read; setup leaves it alone",
         _ => "Claude Code is not set up here",
     }
@@ -549,8 +553,33 @@ fn judge(value: &Value, command: &str) -> Found {
     match mine.as_slice() {
         [] => found("missing", None),
         [only] if **only == entry(command) => found("current", None),
-        _ => found("older", None),
+        _ => {
+            // Another existing Sidelit's entry is that copy's: only the person's Turn On here takes it over. An
+            // entry whose program is gone, or this program's in another shape, is broken, and Update mends it.
+            let this = entry_program(command);
+            let other = mine.iter().find_map(|group| {
+                let program = entry_program(group["hooks"][0]["command"].as_str()?)?;
+                (Some(&program) != this.as_ref() && fs::metadata(&program).is_ok())
+                    .then_some(program)
+            });
+            match other {
+                Some(program) => found("another", Some(program.display().to_string())),
+                None => found("broken", None),
+            }
+        }
     }
+}
+
+/// The program an entry of setup's runs.
+fn entry_program(command: &str) -> Option<PathBuf> {
+    our_command(command).then(|| {
+        PathBuf::from(
+            command
+                .strip_suffix(&format!("' {ARGUMENTS}"))
+                .and_then(|rest| rest.strip_prefix('\''))
+                .unwrap_or_default(),
+        )
+    })
 }
 
 /// Adds the entry, or replaces an older one of setup's. Returns `current`, `planned` (a dry run), `installed`, or
@@ -578,7 +607,7 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
     if dry {
         return Ok("planned");
     }
-    let updated = before.is_some_and(|f| f.state == "older");
+    let updated = before.is_some_and(|f| f.state == "broken" || f.state == "another");
     let text = match &settings {
         None => format!(
             "{}\n",
@@ -1622,17 +1651,74 @@ mod tests {
             value,
             json!({"hooks": {"PermissionRequest": [entry(COMMAND)]}})
         );
-        // Another Sidelit's entry is setup's own, and is replaced in place of a second one.
-        let other = "'/home/you/.local/bin/sidelit' hook claude-code";
-        assert_eq!(state(&file, other).state, "older");
-        assert_eq!(add(&file, other, false), Ok("updated"));
+        // An entry of setup's whose program is gone is broken, and is replaced in place of a second one.
+        let gone = dir.path().join("gone/sidelit");
+        let gone_command = command_line(&gone).unwrap();
+        let here = dir.path().join("here/sidelit");
+        fs::create_dir_all(here.parent().unwrap()).unwrap();
+        fs::write(&here, "").unwrap();
+        let here_command = command_line(&here).unwrap();
+        assert_eq!(
+            state(&file, &here_command).state,
+            "broken",
+            "COMMAND's program is not on this machine"
+        );
+        assert_eq!(add(&file, &gone_command, false), Ok("updated"));
+        assert_eq!(state(&file, &here_command).state, "broken");
+        // This program's entry in another shape is broken too.
+        let mut odd = entry(&here_command);
+        odd["hooks"][0]["timeout"] = json!(60);
+        fs::write(
+            &file,
+            json!({"hooks": {"PermissionRequest": [odd]}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(state(&file, &here_command).state, "broken");
+        // Another Sidelit that is there is that copy's, named; setup by name here still takes it over.
+        let other = dir.path().join("other/sidelit");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::write(&other, "").unwrap();
+        let other_command = command_line(&other).unwrap();
+        fs::write(
+            &file,
+            json!({"hooks": {"PermissionRequest": [entry(&other_command)]}}).to_string(),
+        )
+        .unwrap();
+        let found = state(&file, &here_command);
+        assert_eq!(found.state, "another");
+        assert_eq!(found.reason.as_deref(), Some(other.to_str().unwrap()));
+        assert_eq!(add(&file, &here_command, false), Ok("updated"));
         let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(
             value,
-            json!({"hooks": {"PermissionRequest": [entry(other)]}})
+            json!({"hooks": {"PermissionRequest": [entry(&here_command)]}})
         );
         assert_eq!(remove(&file, false), Ok("removed"));
-        assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
+        assert_eq!(
+            serde_json::from_str::<Value>(&fs::read_to_string(&file).unwrap()).unwrap(),
+            json!({})
+        );
+        // The file is replaced only when it is still what setup read.
+        fs::write(&file, "{\"a\": 2}").unwrap();
+        assert!(write(&file, Some(b"{\"a\": 1}"), "{}").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\": 2}");
+        assert!(
+            write(&file, None, "{}").is_err(),
+            "a file that appeared is not replaced"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{\"a\": 2}");
+        assert_eq!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".settings"))
+                .count(),
+            0
+        );
         // No folder: Claude Code is not set up.
         let none = dir.path().join("absent/settings.json");
         assert_eq!(state(&none, COMMAND).state, "noClaude");

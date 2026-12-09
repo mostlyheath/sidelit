@@ -153,15 +153,32 @@ test.describe("Claude Code plans in Set Up Agents", () => {
   });
 });
 
-test.describe("Claude Code plans for another copy of Sidelit", () => {
-  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "older" } } } });
-  test("Update brings the hook the person turned on to this Sidelit", async ({ page, mock }) => {
+test.describe("Claude Code plans whose Sidelit is gone", () => {
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "broken" } } } });
+  test("Update points the hook the person turned on at this Sidelit, and the footer says so", async ({ page, mock }) => {
+    await expect(notice(page)).toHaveCount(0);
+    await expect(footer(page).getByRole("status").filter({ hasText: "plan hook runs a copy of Sidelit that is gone" })).toBeVisible();
     await menu(mock, "agents");
     const d = dialog(page, "Set Up Agents");
-    await expect(plans(page)).toContainText("On, for another copy of Sidelit.");
+    await expect(plans(page)).toContainText("On, but the copy of Sidelit it runs is gone.");
     await d.getByRole("button", { name: "Update", exact: true }).click();
     await expect(plans(page).getByRole("status")).toHaveText("Updated.");
     expect(await mock.calls("set_claude_hook")).toEqual([]);
+  });
+});
+
+test.describe("Claude Code plans for another copy of Sidelit", () => {
+  const other = "/Applications/Sidelit Dev.app/Contents/MacOS/sidelit";
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "another", reason: other } } } });
+  test("is that copy's: named, never updated by Install or mentioned by the footer, taken over only by Turn On", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    const d = dialog(page, "Set Up Agents");
+    await expect(plans(page).getByRole("status")).toHaveText(`On, for the copy of Sidelit at ${other}. Turn On points it at this one.`);
+    await expect(d.getByRole("button", { name: /Update|Install/ })).toHaveCount(0);
+    await expect(footer(page).getByRole("status").filter({ hasText: "plan hook" })).toHaveCount(0);
+    await plans(page).getByRole("button", { name: "Turn On" }).click();
+    await expect(plans(page).getByRole("status")).toHaveText("Updated.");
+    expect((await mock.calls("set_claude_hook")).map((call) => call.args)).toEqual([{ on: true }]);
   });
 });
 

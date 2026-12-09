@@ -138,7 +138,13 @@ fn agent_folder_in(
 }
 /// Pi's agent folder, decided the same way for setup, doctor, the Set Up Agents dialog, and Copy Diagnostics.
 pub fn agent_folder(home: &Path, choice: Option<&Choice>) -> AgentFolder {
-    agent_folder_in(home, choice, env::var_os("PI_CODING_AGENT_DIR"))
+    // Tests never reach the Pi agent folder of the shell that runs them.
+    let configured = if cfg!(test) {
+        None
+    } else {
+        env::var_os("PI_CODING_AGENT_DIR")
+    };
+    agent_folder_in(home, choice, configured)
 }
 /// Remembers Pi's agent folder for later runs, or forgets it with `None`. The file is private and holds only the path.
 pub fn remember(home: &Path, folder: Option<&Path>) -> Result<()> {
@@ -481,10 +487,20 @@ fn hook_status(home: &Path, exe: &Path) -> Hook {
     }
 }
 
-/// Turns the plan hook on or off, as Set Up Agents asks. Only the entry setup writes is added or taken out.
+/// Turns the plan hook on or off, as Set Up Agents asks. Only the entry setup writes is added or taken out. Turn On
+/// is the one way this copy takes over another Sidelit's entry.
 pub fn set_hook(home: &Path, exe: &Path, on: bool) -> Result<AgentSetup> {
+    set_hook_in(home, exe, on, hook_refused())
+}
+
+fn set_hook_in(
+    home: &Path,
+    exe: &Path,
+    on: bool,
+    refused: Option<&'static str>,
+) -> Result<AgentSetup> {
     if on {
-        if let Some(reason) = hook_refused() {
+        if let Some(reason) = refused {
             return Err(reason.into());
         }
     }
@@ -556,6 +572,15 @@ fn agent_setup_for(home: &Path, exe: &Path) -> AgentSetup {
 /// Installs or updates every place that is missing or older, as `sidelit setup` does, and keeps the person's own.
 /// `shown_folder` is Pi's agent folder as the dialog showed it; if it is no longer the folder, nothing is installed.
 pub fn install_agents(home: &Path, shown_folder: &str) -> Result<AgentSetup> {
+    install_agents_in(home, shown_folder, &this_exe(), hook_refused())
+}
+
+fn install_agents_in(
+    home: &Path,
+    shown_folder: &str,
+    exe: &Path,
+    refused: Option<&'static str>,
+) -> Result<AgentSetup> {
     let folder = agent_folder(home, None);
     if shown(home, &folder.path) != shown_folder {
         return Err(
@@ -582,16 +607,16 @@ pub fn install_agents(home: &Path, shown_folder: &str) -> Result<AgentSetup> {
         };
         done.push((id, result));
     }
-    // The plan hook is the person's choice: Install only brings one they turned on up to this Sidelit.
-    let exe = this_exe();
+    // The plan hook is the person's choice: Install never turns it on, and mends only an entry of setup's whose
+    // Sidelit is gone. Another copy's entry stays that copy's until the person turns the hook on here.
     let mut hook = None;
-    if hook_status(home, &exe).state == "older" && hook_refused().is_none() {
+    if hook_status(home, exe).state == "broken" && refused.is_none() {
         hook = Some(
-            claude_hook(home, &exe)
+            claude_hook(home, exe)
                 .and_then(|(file, command)| crate::hooks::add(&file, &command, false)),
         );
     }
-    let mut setup = agent_setup_for(home, &exe);
+    let mut setup = agent_setup_for(home, exe);
     match hook {
         Some(Ok("updated")) => setup.hook.outcome = Some("updated"),
         Some(Err(error)) => setup.hook.error = Some(error),
@@ -999,6 +1024,68 @@ mod tests {
         );
         assert!(setup.hook.path.starts_with('/'));
     }
+    #[test]
+    fn install_never_turns_the_hook_on_and_mends_only_a_broken_entry() {
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        fs::create_dir(home.join(".claude")).unwrap();
+        let program = |name: &str| {
+            let path = home.join(name).join("sidelit");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            path
+        };
+        let exe = program("this");
+        let other = program("other");
+        let file = home.join(".claude/settings.json");
+        let folder = shown(&home, &agent_folder(&home, None).path);
+        let with = |path: &Path| {
+            let command = crate::hooks::command_line(path).unwrap();
+            let text = json!({"hooks": {"PermissionRequest": [crate::hooks::entry(&command)]}})
+                .to_string();
+            fs::write(&file, &text).unwrap();
+            text
+        };
+        // Off: Install adds nothing.
+        let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+        assert_eq!(setup.hook.state, "missing");
+        assert!(!file.exists());
+        // Another Sidelit that is there: left as it is, named, and not re-pointed.
+        let theirs = with(&other);
+        let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+        assert_eq!(setup.hook.state, "another");
+        assert_eq!(setup.hook.reason.as_deref(), Some(other.to_str().unwrap()));
+        assert_eq!(setup.hook.outcome, None);
+        assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+        // A Sidelit that is gone: Install points it at this one.
+        with(&home.join("gone/sidelit"));
+        let setup = install_agents_in(&home, &folder, &exe, None).unwrap();
+        assert_eq!(
+            (setup.hook.state, setup.hook.outcome),
+            ("current", Some("updated"))
+        );
+        // A test build mends nothing, and cannot turn the hook on, but can turn it off.
+        let refused = Some("test build");
+        let broken = with(&home.join("gone/sidelit"));
+        let setup = install_agents_in(&home, &folder, &exe, refused).unwrap();
+        assert_eq!(setup.hook.state, "broken");
+        assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+        assert!(set_hook_in(&home, &exe, true, refused).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+        let setup = set_hook_in(&home, &exe, false, refused).unwrap();
+        assert_eq!(
+            (setup.hook.state, setup.hook.outcome),
+            ("missing", Some("removed"))
+        );
+        // Only the person's Turn On here takes another copy's entry over.
+        with(&other);
+        let setup = set_hook_in(&home, &exe, true, None).unwrap();
+        assert_eq!(
+            (setup.hook.state, setup.hook.outcome),
+            ("current", Some("updated"))
+        );
+    }
+
     fn setup(home: &Path, args: &[&str]) -> Result<(Value, i32)> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         run_in(&args, home, home)
