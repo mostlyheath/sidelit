@@ -1,6 +1,6 @@
 # Verification
 
-## Pi's answer beside its request (SID-46, after 0.12.11)
+## Pi's answer beside its request (0.12.12)
 
 Built on 2026-12-09 on arthur, headless Linux. None of it has run on a Mac, in WKWebView, or through Rex to another machine.
 
@@ -11,6 +11,8 @@ Real Pi 1.7.0, in RPC mode with the extension from this branch, the offline fixt
 Looked at in WebKitGTK through `scripts/webkit-shot.py` with the mocked backend: the answered composer in both Stillwater themes at 752, 1003, 1504, and 3008, and a cut answer at 1504. Found and changed: floating (752, and 1003 with the sidebar open), the answer's own bounded box scrolled inside the request's scrolling body and showed four lines; floating, the body is now the one scroller. The cut line sat against the clipped text; it has a gap now. The Requests tab was checked in Chromium only, by the view checks.
 
 Checked on arthur, with Rex's environment removed: `pnpm check`; `pnpm test` with Node's web storage off (1003, 80 files); `pnpm test:browser` (288); `pnpm test:views` (134; a first run made while WebKit pictures and a second Playwright run loaded the machine, past its file-watcher limit, failed six views none of which show an answer, and all 134 passed when run again alone; `browser/pane.spec.ts`'s retype test failed once in that load and passed 15 times after); `src-tauri` fmt, clippy `-D warnings`, `cargo test --locked` (209 and 4, 4 ignored); the host's fmt, clippy `-D warnings`, `cargo test --locked` (48 and 30); `python3 scripts/test-install-host.py`.
+
+Reviewed after the build by a second reader with no part in it (Codex's weekly limit was nearly spent), who read the whole change and ran nothing. Nothing found that leaks text, names a session or machine the window should not, or misleads an older extension, host, or app. Found and fixed, each with a test in `tests/pi-bridge.test.ts`: a last assistant message with no text (a tool call, or one that failed) erased the answer the run had given; a turn stopped with Escape or ended by an error was shown as a finished answer (it is now flagged `stopped`, and the window says so); a message from another extension after Pi finished speaking started a turn that could replace the answer; and requests Pi took together (follow-up mode `all`) gave the first none (they now share the one reply). A failed `piAnswer` said the request "may have reached Pi"; it now says the host got no answer it could read. Left: `pi_answer`, like `pi_status`, does not check that the connected host is the one the request went through, so a replaced host can be asked by ids it never saw, and says it has none. After these changes the real Pi 1.7.0 run above was repeated with the same results, and every check ran again: 1006 frontend tests (one run in five failed once, in a test not named in the output kept; four runs after passed), 289 browser tests, 134 view checks, 209 and 4 Rust tests of the app, 48 and 30 of the host. `tests/tab-strip.test.tsx`'s late-tab test waited up to 10 s inside a 5 s test; the test now has 15 s.
 
 Not checked: anything on a Mac; a request to Pi on another machine through Rex; Pi's answer after `/reload` (the extension forgets it, and the window says Pi left no answer for Sidelit to show).
 
