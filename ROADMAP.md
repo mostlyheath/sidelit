@@ -189,7 +189,7 @@ Current behavior and delivery semantics are documented in [README.md](README.md)
 
 ## Send to any agent
 
-Status: Copy as prompt shipped in 0.9.0; direct delivery not started. It is the 0.14 milestone of [the road to 1.0](#the-road-to-10). Today requests only reach Pi directly. Let them reach Claude Code,
+Status: Copy as prompt shipped in 0.9.0. The Rex pane route is built (SID-41), and so is Claude Code's own route through its hooks for a session in any terminal on this Mac (SID-40, opt-in with `sidelit setup --claude-requests`: a receipt, the answer to an Explain or Review, nothing typed; see [docs/requests.md](docs/requests.md#claude-code-in-any-terminal)). Not built: Codex's own route, and Claude Code's on another machine. It is the 0.14 milestone of [the road to 1.0](#the-road-to-10). Let them reach Claude Code,
 Codex, and other agents in sessions that are already running.
 
 Decided on 2026-12-07: an agent in a Rex pane is reached through Rex first. Each agent's own route is second, for a session outside Rex or for a stronger receipt. A thread in Plait is after 1.0.
@@ -197,7 +197,7 @@ Decided on 2026-12-07: an agent in a Rex pane is reached through Rex first. Each
 Routes that type nothing, read from each agent's help text and documentation and not yet tried:
 
 - **Codex:** `codex queue --thread <id> --message <text>` queues a message for an existing session (seen in codex-cli 0.171.0).
-- **Claude Code:** a channel, which lets a local MCP server push a message into a session and receive a reply. It is a research preview, and the session must be started with a flag. Its hooks report when a turn starts and ends, with the session and its folder. Nothing documented reaches a session that was started without that setup.
+- **Claude Code:** built through its hooks (SID-40, 2026-12-09): a waiter under `SessionStart` and `Stop` that Claude Code runs in the background (`asyncRewake`) wakes the idle session with the request, and `UserPromptSubmit` and `Stop` give the receipt and the answer. A channel needs a start flag and is a research preview; the cross-session inbox socket's format is not documented and a plain line did nothing when tried.
 
 The Rex pane route, from reading how [Orca](https://github.com/stablyai/orca) does it:
 

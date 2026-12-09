@@ -250,9 +250,6 @@ fn a_request_goes_once_to_a_listed_waiting_session_and_its_receipts_and_answer_f
     .unwrap();
     let served = serving(next);
     assert_eq!(status("e1").unwrap(), "settled");
-    let answer = claude.answer(&world.dir, &target, "e1").unwrap();
-    assert_eq!(answer.state, "answered");
-    assert_eq!(answer.text.as_deref(), Some("It is a heading."));
     // Asked only of the session it went to, and only about a request that went there.
     assert!(claude.answer(&world.dir, "claude-other", "e1").is_err());
     assert!(claude.answer(&world.dir, &target, "e9").is_err());
@@ -274,11 +271,10 @@ fn a_request_goes_once_to_a_listed_waiting_session_and_its_receipts_and_answer_f
         .answer(&world.dir, &target, "c1")
         .unwrap_err()
         .contains("No Explain or Review"));
-    // The answer is gone once the waiter that held it has delivered and gone.
-    assert_eq!(
-        claude.answer(&world.dir, &target, "e1").unwrap(),
-        Answer::state("gone")
-    );
+    // The waiter that held the answer took the Change and went, but the answer was taken from it first.
+    let answer = claude.answer(&world.dir, &target, "e1").unwrap();
+    assert_eq!(answer.state, "answered");
+    assert_eq!(answer.text.as_deref(), Some("It is a heading."));
 }
 
 #[test]
