@@ -2,7 +2,7 @@
 // each with its state in words and what waits there, and the two choices kept on the device, a machine's tint and
 // whether the sidebar shows one machine or all. Pure: nothing here calls Rust or reads storage itself.
 import type { RemoteStatus, WaitingEntry } from "./api";
-import { MAX_REMEMBERED, labelOk, stateWords } from "./remote-id";
+import { MAX_REMEMBERED, byLabel, labelOk, own, stateWords } from "./remote-id";
 
 /** Plait's eight swatches. Each theme block in style.css has a `--tint-NAME` for each, at 3:1 on its grounds. */
 export const SWATCHES = ["orange", "clay", "olive", "lime", "teal", "slate", "purple", "stone"] as const;
@@ -39,10 +39,11 @@ export function readLooks(raw: string | null): Looks {
   const version = record.v === undefined ? LOOKS_VERSION : record.v;
   if (typeof version !== "number" || !Number.isInteger(version)) return NO_LOOKS;
   if (version > LOOKS_VERSION) return { ...NO_LOOKS, newer: true };
-  const tints: Record<string, Swatch> = {};
+  const tints = byLabel<Swatch>();
   const given = record.tints && typeof record.tints === "object" && !Array.isArray(record.tints) ? record.tints as Record<string, unknown> : {};
   for (const [machine, swatch] of Object.entries(given)) {
     if (Object.keys(tints).length >= MAX_REMEMBERED) break;
+    // JSON.parse makes `__proto__` an own key; labelOk refuses it, as Rex does.
     if (labelOk(machine) && isSwatch(swatch)) tints[machine] = swatch;
   }
   return { tints, shows: record.shows === "all" ? "all" : "this" };
@@ -104,9 +105,9 @@ export const THIS_MAC = "This Mac";
 export function machineRows(view: Known, reviews: { machine: string | null }[], folder: string, tints: Record<string, Swatch>): MachineRow[] {
   const here: MachineRow = { name: THIS_MAC, reach: "on", line: folder ? nameOf(folder) : "No folder open" };
   return [here, ...machinesOf(view).map((m) => {
-    const status = view.states[m];
-    const waiting = status?.state === "connected" ? view.waiting[m]?.length ?? 0 : 0;
-    return machineRow(m, status, waiting, reviews.filter((r) => r.machine === m).length, tints[m]);
+    const status = own(view.states, m);
+    const waiting = status?.state === "connected" ? own(view.waiting, m)?.length ?? 0 : 0;
+    return machineRow(m, status, waiting, reviews.filter((r) => r.machine === m).length, own(tints, m));
   })];
 }
 
@@ -134,6 +135,6 @@ export interface Waited {
 
 /** What waits on every connected machine, newest first, for Sidebar shows → All machines. */
 export function allWaiting(waiting: Record<string, WaitingEntry[]>, machines: string[]): Waited[] {
-  return machines.flatMap((machine) => (waiting[machine] ?? []).map((entry) => ({ machine, entry })))
+  return machines.flatMap((machine) => (own(waiting, machine) ?? []).map((entry) => ({ machine, entry })))
     .sort((a, b) => b.entry.at - a.entry.at);
 }

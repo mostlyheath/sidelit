@@ -5,7 +5,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api";
 import Icon from "./Icon";
-import { INSTALL_COMMAND } from "./remote-id";
+import { INSTALL_COMMAND, own } from "./remote-id";
 import { SEARCH_FROM, SWATCHES, SWATCH_NAMES, filterRows, switcherHint, type MachineRow, type Reach, type Shows, type Swatch } from "./machine-list";
 import { stepTo, useRoving } from "./roving";
 import { glyphs, BY_ID } from "./shortcuts";
@@ -121,7 +121,7 @@ export default function MachineSwitcher({ rows, chosen, shows, newer, open, setO
             {row.failure && row.machine && <div className="machine-failure">
               <p>{row.failure.text}{row.failure.next ? ` ${row.failure.next}` : ""}</p>
               {row.failure.install && <code>{INSTALL_COMMAND}</code>}
-              {copied[id] && <p role="status">{copied[id] === "copied" ? "Copied." : "Sidelit could not copy it. Select the line and copy it."}</p>}
+              {own(copied, id) && <p role="status">{own(copied, id) === "copied" ? "Copied." : "Sidelit could not copy it. Select the line and copy it."}</p>}
               <div className="machine-failure-actions">
                 {row.failure.install && <button className="standard"
                   onClick={() => void api.copyText(INSTALL_COMMAND).then(() => setCopied((all) => ({ ...all, [id]: "copied" })), () => setCopied((all) => ({ ...all, [id]: "failed" })))}>Copy Install Line</button>}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOOKS_KEY, allWaiting, countWords, filterRows, machineRows, readLooks, switcherHint, switcherShown, writeLooks } from "../src/machine-list";
 import { Machines } from "../src/remote";
-import { MAX_REMEMBERED, REMEMBERED_KEY } from "../src/remote-id";
+import { MAX_REMEMBERED, REMEMBERED_KEY, waitingNotice } from "../src/remote-id";
 import { BY_ID, commandFor, glyphs, matches, words } from "../src/shortcuts";
 
 const empty = { states: {}, remembered: [], waiting: {} };
@@ -119,5 +119,57 @@ describe("a machine's tint and what the sidebar shows", () => {
     expect([...store.values()].some((v) => v.includes("/home/me"))).toBe(false);
     machines.ungranted("arthur");
     expect(machines.snapshot().folders).toEqual({});
+  });
+});
+
+// Rex labels may be any of these: each must read only what was put there under it, never a property of every object.
+const PROTOTYPE_NAMES = ["constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "__proto__"];
+
+describe("a machine named like a property of every object", () => {
+  it("has no tint, state, list, or folder it was not given", () => {
+    const { storage } = memory();
+    const machines = new Machines(storage);
+    for (const name of PROTOTYPE_NAMES) machines.remember(name);
+    const view = machines.snapshot();
+    for (const name of PROTOTYPE_NAMES) {
+      expect(view.states[name], name).toBeUndefined();
+      expect(view.waiting[name], name).toBeUndefined();
+      expect(view.folders[name], name).toBeUndefined();
+      expect(view.looks.tints[name], name).toBeUndefined();
+    }
+    expect(view.notice).toBeUndefined();
+    const rows = machineRows(view, [], "/home/me/notes", view.looks.tints);
+    for (const row of rows.slice(1)) {
+      expect(row.tint, row.name).toBeUndefined();
+      expect(row.line, row.name).toBe("Checking…");
+    }
+  });
+
+  it("keeps a tint, a list, and a folder of its own", () => {
+    const { storage } = memory();
+    const machines = new Machines(storage);
+    machines.remember("constructor");
+    machines.remember("toString");
+    machines.setTint("constructor", "teal");
+    expect(machines.snapshot().looks.tints.constructor).toBe("teal");
+    expect(machines.snapshot().looks.tints.toString).toBeUndefined();
+    machines.setTint("constructor", undefined);
+    expect(machines.snapshot().looks.tints.constructor).toBeUndefined();
+    machines.status({ machine: "valueOf", state: "connected", version: "0.12.13" });
+    machines.waitingList("valueOf", [entry("a1", 10)]);
+    machines.granted("toString", "remote://toString/home/me");
+    expect(machines.snapshot().folders.toString).toBe("remote://toString/home/me");
+    expect(machines.snapshot().waiting.valueOf).toHaveLength(1);
+    const rows = machineRows(machines.snapshot(), [], "", {});
+    expect(rows.find((r) => r.machine === "valueOf")?.line).toBe("1 waiting");
+    expect(allWaiting(machines.snapshot().waiting, ["constructor", "valueOf"]).map((w) => w.machine)).toEqual(["valueOf"]);
+  });
+
+  it("is read from plain records without reaching their prototype", () => {
+    const plain = { states: {}, remembered: ["constructor", "toString"], waiting: {} };
+    expect(machineRows(plain, [], "", {}).slice(1).map((r) => r.line)).toEqual(["Checking…", "Checking…"]);
+    expect(allWaiting({}, ["constructor", "valueOf"])).toEqual([]);
+    expect(waitingNotice({}, ["constructor", "hasOwnProperty"], new Set())).toBeUndefined();
+    expect(readLooks(JSON.stringify({ v: 1, tints: { constructor: "teal", __proto__: "teal" }, shows: "this" })).tints.constructor).toBe("teal");
   });
 });

@@ -4,7 +4,7 @@
 // replaced host no longer serves. It holds no document text and no grants: Rust keeps those. Nothing here calls Rust.
 import type { RemoteStatus, WaitingEntry } from "./api";
 import { LOOKS_KEY, readLooks, writeLooks, type Looks, type Shows, type Swatch } from "./machine-list";
-import { MAX_REMEMBERED, REMEMBERED_KEY, labelOk, readRemembered, waitingKey, waitingNotice, type WaitingNotice } from "./remote-id";
+import { MAX_REMEMBERED, REMEMBERED_KEY, byLabel, labelOk, own, readRemembered, waitingKey, waitingNotice, type WaitingNotice } from "./remote-id";
 
 export interface RemoteView {
   states: Record<string, RemoteStatus>;
@@ -23,13 +23,18 @@ export interface RemoteView {
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
+/** Every record keyed by a machine's label, with no prototype. */
+const bare = (view: RemoteView): RemoteView => ({
+  ...view, states: byLabel(view.states), waiting: byLabel(view.waiting), folders: byLabel(view.folders), looks: { ...view.looks, tints: byLabel(view.looks.tints) },
+});
+
 export class Machines {
   private view: RemoteView;
   private listeners = new Set<() => void>();
   /** Entries the notice has announced, in this run only. */
   private announced = new Set<string>();
   constructor(private storage: Storage) {
-    this.view = { states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} };
+    this.view = bare({ states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} });
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -37,13 +42,13 @@ export class Machines {
   };
   snapshot = () => this.view;
   private set(change: Partial<RemoteView>) {
-    const view = { ...this.view, ...change };
+    const view = bare({ ...this.view, ...change });
     this.view = { ...view, notice: waitingNotice(view.waiting, view.remembered, this.announced) };
     this.listeners.forEach((fn) => fn());
   }
   /** A machine's list as Rust last gave it. An empty one, or a machine away, lists nothing. */
   waitingList(machine: string, entries: WaitingEntry[]) {
-    const waiting = { ...this.view.waiting };
+    const waiting = byLabel(this.view.waiting);
     if (entries.length) waiting[machine] = entries; else delete waiting[machine];
     // Keys of entries gone from every list are forgotten, so the set is never larger than the lists.
     const present = new Set(Object.entries(waiting).flatMap(([m, list]) => list.map((e) => waitingKey(m, e.id))));
@@ -61,7 +66,7 @@ export class Machines {
   }
   /** Returns the state the machine was in before. */
   status(status: RemoteStatus): RemoteStatus | undefined {
-    const before = this.view.states[status.machine];
+    const before = own(this.view.states, status.machine);
     this.set({ states: { ...this.view.states, [status.machine]: status } });
     return before;
   }
@@ -76,9 +81,10 @@ export class Machines {
   forget(machine: string) {
     const remembered = this.view.remembered.filter((m) => m !== machine);
     this.storage.setItem(REMEMBERED_KEY, JSON.stringify(remembered));
-    const { [machine]: _, ...folders } = this.view.folders;
+    const folders = byLabel(this.view.folders);
+    delete folders[machine];
     this.set({ remembered, folders });
-    if (this.view.looks.tints[machine]) this.setTint(machine, undefined);
+    if (own(this.view.looks.tints, machine)) this.setTint(machine, undefined);
   }
   private setLooks(looks: Looks) {
     // What a newer Sidelit wrote is left as it is: the choice holds in this run only.
@@ -87,9 +93,10 @@ export class Machines {
   }
   /** A tint only for a machine the person uses, so the key never holds more than the remembered list. */
   setTint(machine: string, tint: Swatch | undefined) {
-    const { [machine]: _, ...tints } = this.view.looks.tints;
+    const tints = byLabel(this.view.looks.tints);
+    delete tints[machine];
     if (tint && this.view.remembered.includes(machine)) tints[machine] = tint;
-    if (tints[machine] === this.view.looks.tints[machine]) return;
+    if (own(tints, machine) === own(this.view.looks.tints, machine)) return;
     this.setLooks({ ...this.view.looks, tints });
   }
   setShows(shows: Shows) {
@@ -97,11 +104,11 @@ export class Machines {
   }
   /** The person let Sidelit list this folder there, in Rust's own confirmation. */
   granted(machine: string, folder: string) {
-    if (this.view.folders[machine] !== folder) this.set({ folders: { ...this.view.folders, [machine]: folder } });
+    if (own(this.view.folders, machine) !== folder) this.set({ folders: { ...this.view.folders, [machine]: folder } });
   }
   /** Rust no longer lets the window list it: the host was replaced. */
   ungranted(machine: string) {
-    if (this.view.folders[machine]) { const { [machine]: _, ...folders } = this.view.folders; this.set({ folders }); }
+    if (own(this.view.folders, machine)) { const folders = byLabel(this.view.folders); delete folders[machine]; this.set({ folders }); }
   }
   lose(id: string) {
     if (!this.view.lost.includes(id)) this.set({ lost: [...this.view.lost, id] });

@@ -10,6 +10,11 @@ const IDENTITY = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})(\/[\s\S]*)$/;
 export const isRemote = (path: string | null | undefined): path is string => !!path && path.startsWith(REMOTE_PREFIX);
 export const labelOk = (label: string) => LABEL.test(label);
 
+// A label can be `constructor` or `toString`. Records keyed by label are read with `own` and kept by the store with
+// no prototype (`byLabel`), so a label reads only what was put there under it.
+export const own = <T>(record: Readonly<Record<string, T>>, label: string): T | undefined => (Object.hasOwn(record, label) ? record[label] : undefined);
+export const byLabel = <T>(record: Readonly<Record<string, T>> = {}): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, record);
+
 /** The machine's label, or nothing for a path on this Mac (or an identity that is not well formed). */
 export function machineOf(id: string | null | undefined): string | undefined {
   return isRemote(id) ? IDENTITY.exec(id)?.[1] : undefined;
@@ -152,10 +157,11 @@ export interface WaitingNotice {
  * announced yet. It counts every document waiting there, announced or not.
  */
 export function waitingNotice(waiting: Record<string, WaitingEntry[]>, remembered: string[], announced: ReadonlySet<string>): WaitingNotice | undefined {
-  const machines = remembered.filter((m) => waiting[m]?.length);
-  const fresh = machines.some((m) => waiting[m].some((e) => !announced.has(waitingKey(m, e.id))));
+  const listed = (m: string) => own(waiting, m) ?? [];
+  const machines = remembered.filter((m) => listed(m).length);
+  const fresh = machines.some((m) => listed(m).some((e) => !announced.has(waitingKey(m, e.id))));
   if (!fresh) return undefined;
-  return { count: machines.reduce((n, m) => n + waiting[m].length, 0), machines };
+  return { count: machines.reduce((n, m) => n + listed(m).length, 0), machines };
 }
 
 /** "3 documents from arthur are waiting", "1 document from arthur is waiting", "5 documents from 2 machines are waiting". */
