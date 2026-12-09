@@ -58,7 +58,7 @@ If a `sidelit` is already there, look at it before replacing it.
 
 Choose **Tools → Set Up Agents…**. The dialog lists each place setup writes, with its state: not installed, current, from an older Sidelit (Install updates it), or yours (setup keeps it). One button installs or updates everything that is not current or yours, and each row then says what happened. It installs the Pi extension and the agent skill from the app itself, with no checkout: `~/.pi/agent/extensions/sidelit` for Pi, `~/.agents/skills/sidelit` for Codex and Pi, and, when `~/.claude` exists, `~/.claude/skills/sidelit` for Claude Code.
 
-Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`. Sidelit never types into a terminal.
+Then, in the Pi session you want to use, run `/reload` and `/sidelit-status`. Setup never types into a terminal.
 
 Or, from a terminal, once step 2 is done:
 
@@ -177,7 +177,7 @@ sequenceDiagram
     S->>Y: Which documents differ now
 ```
 
-The extension runs inside your Pi session and listens on a socket only your user can reach (`/tmp/sidelit-pi-<uid>/`). Sidelit sends it the passage, the document, and your instruction, and the extension passes that to Pi as a message. Sidelit never types into a terminal.
+The extension runs inside your Pi session and listens on a socket only your user can reach (`/tmp/sidelit-pi-<uid>/`). Sidelit sends it the passage, the document, and your instruction, and the extension passes that to Pi as a message. Sidelit types into a terminal only to send a request you chose to Claude Code or Codex in a Rex pane, and only while that agent is idle with nothing typed; it never types into Pi, and setup never types into a terminal.
 
 Pi finishing its turn is not success, and Sidelit says so wherever it shows it. Afterwards it lists the documents that differ from when you sent the request. They changed during the request, not necessarily because of it.
 

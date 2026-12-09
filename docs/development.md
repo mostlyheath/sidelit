@@ -164,6 +164,20 @@ Documents waiting, in the window: `Machines` in `src/remote.ts` holds each machi
 
 **Testing.** The tests build the host from `host/` and drive it for real, and drive the Rex side with a stand-in `rex` script handed to the code as the found program. `real_rex_reaches_a_real_machine` is ignored by default; it runs the whole path through the real `rex` against a machine named in `SIDELIT_REMOTE_MACHINE`, and kills the Sidelit session it made.
 
+### Requests typed into a Rex pane
+
+`src-tauri/src/panes.rs` lists Claude Code and Codex panes and types requests into them; the rules are in [docs/requests.md](requests.md#the-rex-pane-route-claude-code-and-codex). Commands: `pane_targets(path, projectRoot)` lists the panes whose folder holds a document (a `remote://` path lists that machine's, through `rex --server`) and replaces Rust's last listing for that machine; `pane_send(targetId, message, prompt, again)` checks the message as `send_feedback` and `remote_send` do, checks the prompt against it, and types it into a pane of that listing; `pane_status(targetId, id)` reads the pane's program status for a request typed there; `pane_focus(targetId)` shows the pane in Rex. The Rex calls are `rex ls`, `rex block ls`, and `rex api call` with `com.superlogical.terminal.process`, `program_status`, `modes`, `format`, `blob_read`, and `write` (Enter only), and `block.event` for the paste. `src/requests.ts` routes a target with `route: "pane"` through them; `browser/pane.spec.ts` drives the window on the mock (`panes`, `remote.panes`).
+
+**Testing.** `panes/tests.rs` drives the code through a stand-in `rex` script. `end_to_end_through_real_rex_into_a_stand_in` is ignored by default: it types into a real Rex pane running `scripts/pane-standin.py`, which reports itself as Claude Code. Make a session of your own for it, never use a pane with a real agent in it:
+
+```sh
+mkdir -p /tmp/pane-e2e && echo '# e2e' > /tmp/pane-e2e/doc.md
+rex session new pane-e2e --cwd /tmp/pane-e2e --json -- python3 "$PWD/scripts/pane-standin.py" /tmp/pane-e2e/log
+SIDELIT_PANE_E2E_DIR=/tmp/pane-e2e SIDELIT_PANE_E2E_BLOCK=block:… SIDELIT_PANE_E2E_LOG=/tmp/pane-e2e/log \
+  cargo test --manifest-path src-tauri/Cargo.toml end_to_end -- --ignored
+rex session kill SESSION
+```
+
 The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See [AGENTS.md](../AGENTS.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
 
 ## Checks

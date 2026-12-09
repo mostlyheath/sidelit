@@ -46,7 +46,7 @@ History stays in memory for this app session only. It holds up to 100 recent req
 
 ### Pi and Rex setup
 
-Sidelit uses Pi's documented extension API, not terminal keystroke simulation. The repository extension creates a user-only Unix socket, validates project and message IDs, and calls Pi's sendUserMessage API. Busy Pi sessions receive a native follow-up message.
+For Pi, Sidelit uses Pi's documented extension API, not terminal keystroke simulation. The repository extension creates a user-only Unix socket, validates project and message IDs, and calls Pi's sendUserMessage API. Busy Pi sessions receive a native follow-up message.
 
 Install the bundled extension and agent skill with **Tools → Set Up Agents…** (no checkout is required). The dialog lists each place setup writes with its state (not installed, current, from an older Sidelit, or yours), and one button installs or updates everything that is not current or yours. It shows Pi's agent folder, with **Choose Another Folder…** and **Use the Default**. After an app update, the footer says when the extension or skill is from the older Sidelit, with **Update…**. Or, from a terminal:
 
@@ -69,11 +69,34 @@ The request shows when Pi finishes its turn, and the toolbar mark turns to a mut
 
 End-to-end example: run `cd ~/code/site && pi` in Rex, open `src/pages/index.mdx` in Sidelit, press `Cmd/Ctrl+Shift+I`, click the navigation element, enter “Make this navigation more compact,” choose `Pi · site`, and press **Send to Pi**. After Pi edits the file, Sidelit refreshes the clean preview automatically.
 
-Rex discovery is read-only. When Sidelit is launched from an environment with Rex available, it uses Rex's documented session inspection and terminal process APIs to find Pi blocks, their working directories, and project association. A Rex-only target is shown as unavailable until the Pi extension is installed. Sidelit never writes into an active terminal as a delivery mechanism.
+Rex discovery is read-only. When Sidelit is launched from an environment with Rex available, it uses Rex's documented session inspection and terminal process APIs to find Pi blocks, their working directories, and project association. A Rex-only Pi target is shown as unavailable until the Pi extension is installed. Sidelit types into a terminal only to send a request you chose to Claude Code or Codex in a Rex pane, and only while that agent is idle with nothing typed; it never types into Pi, and setup never types into a terminal. See [The Rex pane route](#the-rex-pane-route-claude-code-and-codex).
 
 If Sidelit was launched from Finder and cannot find Rex, run `sidelit --version` in a Rex terminal once: Sidelit remembers where Rex keeps its `rex` command. Session discovery is best-effort; select a target explicitly when more than one Pi session matches.
 
-Pi registration works independently of Rex CLI availability. It advertises the inherited `REX_SESSION` / `REX_BLOCK`, Pi session ID, canonical working directory, and busy state. Discovery prefers related project paths, remembers an explicitly selected target per project, and never chooses the first of several matches. No Rex plugin or terminal typing is involved. Verified API baseline: Pi 1.4.0 (`@earendil-works/pi-coding-agent`); older Pi packages may require upgrading.
+Pi registration works independently of Rex CLI availability. It advertises the inherited `REX_SESSION` / `REX_BLOCK`, Pi session ID, canonical working directory, and busy state. Discovery prefers related project paths, remembers an explicitly selected target per project, and never chooses the first of several matches. No Rex plugin or terminal typing is involved for Pi. Verified API baseline: Pi 1.4.0 (`@earendil-works/pi-coding-agent`); older Pi packages may require upgrading.
+
+### The Rex pane route: Claude Code and Codex
+
+A request can also go to Claude Code or Codex running in a Rex pane. Nothing is installed in the agent: Sidelit types the request into the pane through the `rex` command, as the same prompt **Copy as prompt** gives, and presses Enter. This is the only time Sidelit types into a terminal. It never types into Pi, which keeps its own link, and setup never types into a terminal.
+
+Where it goes. The picker lists, beside Pi's sessions, each pane whose program Rex reports as Claude Code or Codex and whose folder holds the document, with the program's name and "Rex pane". For a document on this Mac, only this Mac's panes; for a document from another machine, only that machine's panes (through `rex --server MACHINE`), where the prompt names the document by its path there. A live page goes to panes whose folder holds its project. A pane running Pi is not listed again, since Pi's own session already is. Another agent Rex reports is listed and cannot be chosen: Sidelit cannot read its input, so **Copy as prompt** is the way to reach it. When more than one destination matches, nothing is chosen until you choose.
+
+When it types. Rust looks at the pane again just before typing, and types nothing unless all of these hold:
+
+- the pane runs the same program, with the same process, command, and folder, as when the list was made, and that folder still holds the document;
+- the program reports, through Rex's program status, that it is idle or that its turn is done, for its own process, and reports nothing blocked (a permission, a question, a login). A program that reports no status, or one Sidelit does not know, is treated as not ready: Enter could answer a question Sidelit cannot see. A program that is working on a turn is not typed into either;
+- the pane has bracketed paste on, so a line break in the request cannot send it early;
+- its input box is empty, as read from the screen: Claude Code's box between its two rules and Codex's line after `›` must hold nothing but the dim placeholder. If Sidelit cannot find the box, it types nothing.
+
+Each refusal says why and ends with "so nothing was typed"; the request stays unsent, to send again when the pane is ready.
+
+What it types. The prompt is checked in Rust against the request (its ID, document, selection, and instruction) and an Explain or Review prompt must keep "without editing files". Control characters are removed (every C0 but line feed and tab, DEL, and every C1, so `ESC [ 201 ~` cannot end the paste early and a carriage return cannot press Enter), and a prompt over 48 KiB is refused. It goes as one bracketed paste through Rex's paste event, never as keystrokes. Sidelit then waits about half a second, reads the pane again (same program, still idle, nothing blocked, and the box now shows the paste), and only then presses Enter, as its own write of one carriage return. If any of that fails, the text is in the box and Enter was not pressed; the window says so.
+
+What it says. **Typed into the pane** once Enter was pressed; **A turn started in the pane** when the program reports it is working; **The pane is asking you something** when it reports a question or permission; **Turn ended, not checked** when it reports its turn done. Rex cannot tie a turn to a request, so none of these says the agent read, did, or finished the request, and answers appear in the pane, not in Sidelit. When the program in the pane changes or ends, Sidelit stops following it and says so. **What changed** lists documents that differ after the turn, as for Pi, whether the agent changed them or something else did.
+
+When it may already be there. If Rex did not answer the paste or the Enter, the request may be in the pane's box, or sent. The request says **May be in the pane** and offers **Type it again** only after you tick "I looked at the pane; it is not there". Sidelit never types a request a second time on its own, and refuses one already typed.
+
+Only requests take this route. Notes batches still go to Pi only. **Show in Rex** focuses the pane only when you choose it; typing never focuses or moves anything. Nothing typed, no request text, and no document name or path reach the error log or Copy Diagnostics.
 
 ### Local development servers / project-aware MDX
 

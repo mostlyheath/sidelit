@@ -80,7 +80,7 @@ A few things an agent can open for you:
 
 ## 3. Answer back
 
-This part needs [Pi](https://pi.dev). Sidelit sends requests to a Pi session that is already running; it never types into a terminal.
+This part needs [Pi](https://pi.dev). Sidelit sends requests to a Pi session that is already running. Sidelit types into a terminal only to send a request you chose to Claude Code or Codex in a Rex pane, and only while that agent is idle with nothing typed; it never types into Pi, and setup never types into a terminal. (See [The Rex pane route](requests.md#the-rex-pane-route-claude-code-and-codex).)
 
 1. In the Pi session for your project, run `/reload`, then `/sidelit-status`. The second one says whether the extension from step 3 above is loaded.
 2. In Sidelit, select a passage in a document from that project.

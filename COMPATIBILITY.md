@@ -14,7 +14,7 @@ The command's `--json` shapes and exit codes below are held by tests: `integrati
    - Not yet: before 1.0 a flag or shape may still change. The plain-text output is not part of it (see [What 1.x does not promise](#what-1x-does-not-promise)).
 3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update. *Begins at 1.0.*
    - True now: the app and the Pi extension each name the protocols they speak. Before sending, the app checks the session's extension and, when it cannot use it, sends nothing and says which side to update ([The agent link](#the-agent-link)). This app and 0.12's extension work together both ways.
-   - Not yet: only Pi has a direct link. Claude Code, Codex, and others get a copied prompt.
+   - Not yet: only Pi has a direct link. Claude Code and Codex in a Rex pane are typed into through Rex, with no link and no protocol (see [The agent link](#the-agent-link)); others get a copied prompt.
 4. **Saved data.** Notes, review marks, recovery data, and preferences written by any 1.x are read by every later 1.x. Data from a newer version is left untouched and reported. *Begins at 1.0.*
    - True now: each saved format has a version ([Formats](#formats)). What 0.12 wrote is read. Notes, marks, recovery data, and the window's preferences from a newer version are not read, not rewritten, and not deleted; the window says so where the data would have shown, and Copy Diagnostics names what was left alone.
    - Not yet: a person can still delete newer recovery data with Session & Recovery's Delete or Turn off, which they choose.
@@ -645,6 +645,8 @@ Requests to Pi through the host are new messages within protocol 1 ([Requests to
 | This version | This version | Reading, and requests to Pi there. |
 | This version | 0.12.7 or earlier | Reading. Requests are off for its documents, with "The Sidelit host on MACHINE is older than this needs. Run the install line there again." and the install line in the footer; nothing is asked of the host. |
 | 0.12.7 or earlier | This version | Reading. That app passes over `capabilities` and never asks; requests about its documents stay off as they were. |
+
+Claude Code and Codex in a Rex pane (`src-tauri/src/panes.rs`) have no link and no protocol: the request is typed into the pane as the prompt **Copy as prompt** gives, whose wording is not promised. Nothing is saved or exchanged with a version, and nothing is installed in the agent. What Sidelit depends on, and what it does when that changes: Rex's `block.event` paste event, `com.superlogical.terminal.write`, `process`, `program_status` (OSC 7501 states `idle`, `working`, `done`, `blocked`, `error`), `modes`, and `format`/`blob_read`, through `rex api call` with `--autostart=false`; the app name each agent reports (`claude-code`, `codex`); and how each draws its input box. When any of these is missing or reads differently, Sidelit types nothing and says why. Tried on 2026-12-09 with Rex on arthur, Claude Code 2.1.340, and Codex (see `ROADMAP.md`, "What Rex really does"). A pane on another machine is reached through `rex --server MACHINE`, not the Sidelit host, so the host's version does not matter for it.
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 
