@@ -257,7 +257,32 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.17: a machine switcher in the sidebar.**
+          **New in 0.12.18: ask Claude Code from the page.**
+
+          - **A request goes to a Claude Code session already running in any terminal, with nothing typed.** Select a passage, choose **Explain**, **Review**, or **Change**, pick **Claude Code · Claude Code hook** in the picker, and press **Send to Claude Code**. One Mac is enough, and Rex is not needed.
+          - **It is off until you turn it on.** **Tools → Set Up Agents…**, then under **Claude Code requests**, **Turn On**, or run `sidelit setup --claude-requests`. Sidelit adds its own entries to Claude Code's `settings.json` under five hook events and keeps everything else, other hooks under those events included. **Turn Off**, or `--remove`, takes them out. Sessions you start after turning it on take requests.
+          - **Claude Code's answer shows under the request.** When the turn an Explain or Review started ends, its last message appears in the composer and the Requests tab, as plain text you can select and copy. It is Claude Code's words and Sidelit has not checked it. A Change has no answer; **What changed** lists the documents that differ.
+          - **Only between turns.** While the session is working, asking you something, or was stopped with Esc, Sidelit sends nothing and says why. Text you were typing in the terminal stays there.
+          - **The words on the request say only what the hooks showed:** **Claude Code's hook took it**, then **Claude Code started a turn with it**, then **Turn ended, not checked**. None of these says the request succeeded.
+          - **In the terminal** the request arrives as **Stop hook feedback**, which is how Claude Code shows a message from a hook.
+          - **Never in `claude -p` or SDK sessions.** Sidelit's hook does nothing there, so it never delays them, and they are never listed.
+          - **If you never turn it on, nothing changes.**
+
+          **How this was checked.** On Linux, with a real Claude Code (2.1.340 and 2.1.341) and about forty short turns: an Explain and a Change to an idle session, requests in a row, a request refused while a turn ran, Esc, plan mode, `/clear`, `--resume`, exit, a killed session, a second `Stop` hook that blocks, and print mode. A stand-in played the app's part on the socket in those runs; the app's own sending code was tested against the real hook code, not a real Claude Code. Setup was run against copies of settings files. Two independent reviews found seventeen faults, each fixed with a test. Nothing here was run on a Mac.
+
+          **Known in 0.12.18:**
+
+          - **Not tried on a Mac.** The hook keeps its socket in your own temporary folder on a Mac, and that code has only been run by the tests.
+          - **A session started before you turned it on does not take requests.** Start a new one.
+          - **After Esc, the session counts as busy until its next turn ends,** because Claude Code tells its hooks nothing about Esc.
+          - **After a turn that failed on an error, the session may take a request only after its next turn.** The picker says so when that is the case.
+          - **A request holding `<system-reminder>` or `<task-notification>` is not sent this way,** since Claude Code reads those as its own markers. The composer says so: select another passage, untick your unsaved changes if the markers are in the draft, or send it to Pi.
+          - **A Claude Code started with `CLAUDE_CONFIG_DIR` set** needs `sidelit setup --claude-requests` run in that shell; the dialog cannot see the variable.
+          - **With another `Stop` hook of yours that makes Claude Code carry on,** the answer shown is replaced when the turn ends again. Sidelit follows a request until a later turn in that session ends.
+          - **Sessions on another machine are not reached this way.** A document from another machine lists none of this Mac's sessions.
+          - **Nothing to update on another machine.** The host ignores these hook events, and requests to Claude Code there still go through a Rex pane.
+
+          **Included from 0.12.17: a machine switcher in the sidebar.**
 
           - **With only this Mac, nothing changes.** The sidebar's heading is your folder's name, as always, Help lists no new key, and Sidelit never looks for Rex.
           - **Once you have connected to another machine, the heading becomes the switcher.** It shows **This Mac** with your folder's name, or the machine with what waits there, such as **arthur 2 waiting**, or its state in words: **Checking…**, **Connecting…**, **Not reachable**.
@@ -273,7 +298,7 @@ jobs:
 
           **How this was checked.** On Linux: the sidebar, the menu, the keys, and the waiting notice in a browser against a mocked backend, including with one Mac, with nine machines, and with a machine that drops; the view checks in both themes; and looked at in WebKitGTK in both themes at four widths. Two independent reviews found fourteen faults, each fixed with a test; the last round's included Tab skipping another machine's lists and a forgotten machine's list coming back greyed. Nothing here was run on a Mac, and nothing went through Rex to a real machine.
 
-          **Known in 0.12.17:**
+          **Known from 0.12.17:**
 
           - **Not tried against a real machine.** The switcher was tested with stand-ins for the machines. What it shows for a real host through Rex has not been seen.
           - **Changed is for this Mac.** While another machine is shown, the sidebar shows Files in its place.
