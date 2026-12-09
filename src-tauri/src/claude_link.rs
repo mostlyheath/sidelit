@@ -817,12 +817,20 @@ fn taken_over(dir: &Path, pid: u32, me: u32) -> Vec<Held> {
     let Some(older) = read_entry(dir, pid).filter(|e| e.waiter != me) else {
         return vec![];
     };
-    let Ok(reply) = exchange(
-        dir,
-        &older,
-        &json!({"v": FORMAT, "op": "held"}),
-        MAX_HELD_LINE,
-    ) else {
+    // Asking only reads what the older one holds, so a reply that did not come whole is asked for once more.
+    let ask = || {
+        exchange(
+            dir,
+            &older,
+            &json!({"v": FORMAT, "op": "held"}),
+            MAX_HELD_LINE,
+        )
+    };
+    let reply = match ask() {
+        Err(Failed::Unsure) => ask(),
+        reply => reply,
+    };
+    let Ok(reply) = reply else {
         return vec![];
     };
     let answers: Vec<Held> = reply
@@ -1903,6 +1911,59 @@ mod tests {
                 .len()
                 < MAX_HELD_LINE
         );
+    }
+
+    /// The older waiter's answers are asked for once more when the first reply did not come whole.
+    #[test]
+    fn a_hand_over_that_came_back_unsure_is_asked_once_more() {
+        use std::io::{BufRead, Write};
+        let tmp = private_dir();
+        let place = place(tmp.path());
+        let pids = Pids::new(2);
+        let older = arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        )
+        .unwrap();
+        // The older one hangs up without a reply the first time, and answers the second.
+        let stand_in = std::thread::spawn(move || {
+            for reply in [
+                None,
+                Some(
+                    json!({"v": 1, "status": "held", "answers": [{"id": "e9", "text": "kept", "cut": false}]}),
+                ),
+            ] {
+                let (stream, _) = older.listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream)
+                    .read_line(&mut line)
+                    .unwrap();
+                assert!(line.contains("\"held\""));
+                if let Some(reply) = reply {
+                    writeln!(&stream, "{reply}").unwrap();
+                }
+            }
+            drop(older);
+        });
+        let newer = arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "t1", "last_assistant_message": "x"}),
+            ),
+            pids.get(1),
+        )
+        .unwrap();
+        assert_eq!(
+            newer.held,
+            vec![Held {
+                id: "e9".into(),
+                text: "kept".into(),
+                cut: false
+            }]
+        );
+        stand_in.join().unwrap();
     }
 
     /// A turn the person types ends with a newer waiter, which takes over every answer the older one holds, over the
