@@ -247,6 +247,10 @@ pub struct Turn {
     pub prompt_id: String,
     pub ended: bool,
     pub at: u64,
+    /// It ended on an error (`StopFailure`). No waiter is armed then, so the session takes no request until a turn
+    /// in it ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
 }
 
 /// A request a waiter took. `state`: `taken` (handed to Claude Code), `started` (a turn started with it), `joined`
@@ -493,6 +497,7 @@ pub fn record(place: &Place, input: &Input) {
                 let id = input.prompt_id.clone().or_else(|| open_turn(turns));
                 if let Some(turn) = turns.turn.as_mut() {
                     turn.ended = true;
+                    turn.failed = true;
                 }
                 for asked in turns.requests.iter_mut().filter(|a| a.prompt_id == id) {
                     match asked.state.as_str() {
@@ -557,6 +562,7 @@ fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
                 prompt_id: prompt_id.into(),
                 ended: false,
                 at: now(),
+                failed: false,
             });
         }
         // The same turn going on (a message taken in while it runs) changes nothing more.
@@ -567,6 +573,7 @@ fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
                 prompt_id: prompt_id.into(),
                 ended: false,
                 at: now(),
+                failed: false,
             });
         }
     }
@@ -704,6 +711,7 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
         let prompt_id = input.prompt_id.clone()?;
         if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
             turn.ended = true;
+            turn.failed = false;
         }
         // A request taken into this turn while it ran ends with it, with no answer of its own.
         for asked in turns.requests.iter_mut().filter(|a| {

@@ -427,6 +427,10 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         claude.answer(&world.dir, &target, "e2").unwrap(),
         Answer::state("failed")
     );
+    // No waiter is armed after a failed turn, and the list says why, and when it will take one again.
+    let listed = claude.list(&world.dir, &world.document);
+    assert_eq!(listed[0].why, Some(LAST_FAILED));
+    assert!(LAST_FAILED.contains(NOTHING_SENT));
     // Stopped (Esc), seen when the next turn starts.
     let target = start("e3", "p3", 3);
     record(
