@@ -2342,6 +2342,14 @@ fn a_hook_stopped_by_a_signal_removes_its_copy_and_decides_nothing() {
         assert_eq!(app.call(json!({"op": "ping"}))["pong"], true);
         let copy = PathBuf::from(request["path"].as_str().unwrap());
         assert_eq!(fs::read_to_string(&copy).unwrap(), "# Plan to stop\n");
+        // The plans folder is the copy's own folder's folder, wherever this system keeps caches.
+        let plans = copy.parent().unwrap().parent().unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            place.root.join("Library/Caches/Sidelit/plans")
+        } else {
+            place.root.join(".cache/sidelit/plans")
+        };
+        assert_eq!(plans, expected);
         assert_eq!(unsafe { libc::kill(command.id() as i32, signal) }, 0);
         let (code, out, _) = output_of(command);
         assert_eq!(code, Some(128 + signal), "signal {signal}");
@@ -2352,7 +2360,11 @@ fn a_hook_stopped_by_a_signal_removes_its_copy_and_decides_nothing() {
             "signal {signal}: its folder is gone"
         );
     }
-    let plans = place.root.join(".cache/sidelit/plans");
+    let plans = if cfg!(target_os = "macos") {
+        place.root.join("Library/Caches/Sidelit/plans")
+    } else {
+        place.root.join(".cache/sidelit/plans")
+    };
     assert_eq!(fs::read_dir(&plans).unwrap().count(), 0);
     drop(app);
     drop(host);
