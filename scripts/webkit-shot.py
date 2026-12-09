@@ -58,7 +58,8 @@ def main():
                 WebKit2.UserScriptInjectionTime.START, None, None))
     window = Gtk.OffscreenWindow()
     window.set_default_size(args.width, args.height)
-    view = WebKit2.WebView.new_with_user_content_manager(content)
+    # A context of its own that keeps nothing: one run's localStorage must not choose the next run's theme.
+    view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral(), user_content_manager=content)
     settings = view.get_settings()
     settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
     settings.set_enable_write_console_messages_to_stdout(True)

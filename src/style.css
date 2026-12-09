@@ -1117,6 +1117,38 @@ button.tree-row.selected {
 .milkdown .milkdown-code-block:focus-within :is(.language-button, .tools-button-group > button) {
   opacity: 1;
 }
+/* A code block being read is not an editor: no stripe under a caret that is not there, no fold arrows, and its
+   language and Copy over its top right corner instead of an empty band above the code. The language is a label
+   there: choosing another would be an edit. */
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] {
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+/* CodeMirror holds a gutter to `display: flex !important`, so this one is emptied, not removed. */
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] .cm-foldGutter {
+  width: var(--space-2);
+  visibility: hidden;
+  pointer-events: none;
+}
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] .tools {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  z-index: 1;
+  gap: var(--space-2);
+}
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] .tools .language-button {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.milkdown .milkdown-code-block[data-sidelit-editable="false"] .tools .language-button .expand-icon {
+  display: none;
+}
 .milkdown .ProseMirror table {
   font-size: 1em;
   font-variant-numeric: tabular-nums;
