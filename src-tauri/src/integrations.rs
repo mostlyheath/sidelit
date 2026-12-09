@@ -436,8 +436,13 @@ pub struct Hook {
 /// Claude Code's settings file, and the command the plan hook entry runs for this app: the `sidelit` link when it
 /// leads to this app, otherwise the app's own program.
 pub fn claude_hook(home: &Path, exe: &Path) -> Result<(PathBuf, String)> {
-    let file =
-        crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
+    // Tests never reach the Claude Code folder of the shell that runs them.
+    let configured = if cfg!(test) {
+        None
+    } else {
+        env::var_os("CLAUDE_CONFIG_DIR")
+    };
+    let file = crate::hooks::claude_folder(home, configured).join("settings.json");
     Ok((
         file,
         crate::hooks::command_line(&crate::hooks::program(home, exe))?,
@@ -453,7 +458,11 @@ fn hook_refused() -> Option<&'static str> {
 
 fn hook_status(home: &Path, exe: &Path) -> Hook {
     let (path, found) = match claude_hook(home, exe) {
-        Ok((file, command)) => (shown(home, &file), crate::hooks::state(&file, &command)),
+        // In full: an app started from Finder does not see a shell's CLAUDE_CONFIG_DIR, so the row says which file.
+        Ok((file, command)) => (
+            file.display().to_string(),
+            crate::hooks::state(&file, &command),
+        ),
         Err(error) => (
             String::new(),
             crate::hooks::Found {
@@ -972,6 +981,23 @@ mod tests {
             "conflict"
         );
         assert_eq!(fs::read_to_string(dest.join("index.ts")).unwrap(), "custom");
+    }
+    /// The Claude Code plans row names, in full, the file it would change, so a person whose shell sets
+    /// CLAUDE_CONFIG_DIR sees that the app (started from Finder) acts on ~/.claude.
+    #[test]
+    fn the_plan_hook_row_names_the_settings_file_in_full() {
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        fs::create_dir(home.join(".claude")).unwrap();
+        let setup = agent_setup_for(
+            &home,
+            Path::new("/Applications/Sidelit.app/Contents/MacOS/sidelit"),
+        );
+        assert_eq!(
+            setup.hook.path,
+            home.join(".claude/settings.json").display().to_string()
+        );
+        assert!(setup.hook.path.starts_with('/'));
     }
     fn setup(home: &Path, args: &[&str]) -> Result<(Value, i32)> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
