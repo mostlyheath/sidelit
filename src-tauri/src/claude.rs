@@ -18,7 +18,8 @@ use std::{
 
 pub const WORKING: &str = "It started a turn and has not said it ended. It may be working, or asking you something in its terminal, or the turn was stopped with Esc, which Claude Code does not tell its hooks. Send when a turn in it ends, so nothing was sent.";
 pub const NOT_WAITING: &str = "Its Sidelit hook is not waiting now. It waits again when a turn in that session ends, so nothing was sent.";
-/// No waiter is armed after a turn that ended on an error (`StopFailure`): only the session's next turn arms one.
+/// No waiter is armed after a turn that ended on an error (`StopFailure`): only the session's next turn arms one. Said
+/// only when no waiter from before that turn is still waiting, as one is after a failed turn the person typed.
 pub const LAST_FAILED: &str = "Its last turn ended on an error, so its Sidelit hook is not waiting. It waits again after the next turn there ends, so nothing was sent.";
 pub const NOT_LISTED: &str = "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
 pub const CHANGED: &str = "That Claude Code session has changed or ended since the list was made, so nothing was sent. Refresh the list and choose again.";

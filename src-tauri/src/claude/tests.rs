@@ -518,6 +518,46 @@ fn a_settled_request_is_followed_until_a_later_turn_ends_and_its_answer_is_the_r
 }
 
 #[test]
+fn a_typed_turn_that_failed_leaves_the_wait_from_before_and_the_session_takes_a_request_at_once() {
+    let world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let waiter = arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "p0"})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    let served = serving(waiter);
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "s-1",
+            json!({"prompt": "typed in the terminal", "prompt_id": "p1"}),
+        ),
+    );
+    record(
+        &place,
+        &event("StopFailure", "s-1", json!({"prompt_id": "p1"})),
+    );
+    let listed = claude.list(Some(&world.dir), || true, &world.document);
+    assert_eq!(listed[0].why, None);
+    let (message, prompt) = request(&world, "e1", "explain");
+    let ack = claude
+        .send(
+            &world.dir,
+            &world.document,
+            &listed[0].id,
+            &message,
+            &prompt,
+        )
+        .unwrap();
+    assert_eq!(ack.status, "taken");
+    assert_eq!(served.join().unwrap().as_deref(), Some(prompt.as_str()));
+}
+
+#[test]
 fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
     let mut world = World::new();
     let claude = Claude::default();
