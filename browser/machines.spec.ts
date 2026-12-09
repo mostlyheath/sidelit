@@ -388,3 +388,44 @@ test.describe("a newer Sidelit's choices", () => {
     expect(await page.evaluate(() => localStorage.getItem("remoteMachineLooks"))).toBe(NEWER);
   });
 });
+
+// The field to find a machine shows once the menu's list holds nine entries or more, This Mac among them.
+const many = (count: number): MockConfig => {
+  const names = ["arthur", "zaphod", "build", "ford", "trillian", "marvin", "eddie", "deep"].slice(0, count);
+  return { ...BASE, remote: { machines: names, files: {} }, storage: { remoteMachines: JSON.stringify(names) } };
+};
+
+test.describe("with seven other machines, eight entries", () => {
+  test.use({ config: many(7) });
+  test("the menu has no field to find one", async ({ page }) => {
+    await control(page).click();
+    await expect(menu(page).locator(".machine-row")).toHaveCount(8);
+    await expect(menu(page).getByRole("textbox", { name: "Find a machine" })).toHaveCount(0);
+  });
+});
+
+test.describe("with eight other machines, nine entries", () => {
+  test.use({ config: many(8) });
+  test("the menu opens on a field that narrows the rows, and the keys still choose", async ({ page }) => {
+    await control(page).click();
+    const field = menu(page).getByRole("textbox", { name: "Find a machine" });
+    await expect(field).toBeFocused();
+    await expect(menu(page).locator(".machine-row")).toHaveCount(9);
+    await field.fill("ar");
+    // arthur, marvin: every word must be in the name.
+    await expect(menu(page).locator(".machine-row")).toHaveCount(2);
+    await field.fill("tri");
+    await expect(menu(page).locator(".machine-row")).toHaveCount(1);
+    await page.keyboard.press("ArrowDown");
+    await expect(menu(page).getByRole("button", { name: /^trillian/ })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu(page)).toHaveCount(0);
+    await expect(control(page)).toContainText("trillian");
+    // Return in the field takes the first row left.
+    await page.keyboard.press("Control+m");
+    await expect(field).toBeFocused();
+    await field.fill("mar");
+    await page.keyboard.press("Enter");
+    await expect(control(page)).toContainText("marvin");
+  });
+});
