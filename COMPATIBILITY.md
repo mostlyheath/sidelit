@@ -241,9 +241,9 @@ It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would
 
 | The review ends with | Standard output |
 | --- | --- |
-| `approved` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":TOOL_INPUT}}}`, where `TOOL_INPUT` is the `tool_input` it was given, unchanged. |
+| `approved` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":TOOL_INPUT}}}`, where `TOOL_INPUT` is the `tool_input` it was given, unchanged, but only when the file reviewed, read again after the verdict as it was read before (one name at a time, no link followed, a regular file, at most the size limit), still holds exactly `plan`. Otherwise nothing, and on standard error `sidelit: the plan changed while it was open in Sidelit, so it was not approved from Sidelit; answer Claude Code here`. |
 | `changes` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":TEXT}}}`, where `TEXT` is the review's Markdown, as `sidelit review` prints it. |
-| Anything else | Nothing. No verdict of any kind, an invalid request, input it does not read, another event or tool: Claude Code shows its own question. Standard error has `sidelit review`'s no-verdict sentence when a review ended with no verdict, and nothing in every other case. |
+| Anything else | Nothing. No verdict of any kind, an invalid request, input it does not read, another event or tool: Claude Code shows its own question. Standard error has `sidelit review`'s no-verdict sentence when a review ended with no verdict, the sentence above when the plan changed, and nothing in every other case. |
 
 The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
 
