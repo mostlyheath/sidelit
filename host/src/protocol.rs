@@ -122,6 +122,8 @@ pub struct Host {
     pub waiting: Store,
     /// The Pi sessions of this user on this machine, for requests from the app.
     pub pi: pi::Sessions,
+    /// Started with `--detach`, in the background.
+    pub detached: bool,
 }
 
 pub fn line(value: Value) -> String {

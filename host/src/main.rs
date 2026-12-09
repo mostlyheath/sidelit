@@ -83,6 +83,7 @@ const HOST_HELP: &str =
 app's requests about it to a Pi session of yours on this machine. It never writes a document.
 
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
+       sidelit-host serve --detach [--root DIR] --listen 127.0.0.1:0
        sidelit-host listening
        sidelit-host setup [--dry-run] [--json]
        sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]
@@ -91,6 +92,9 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host --version
 
 serve      serves documents. The Sidelit app starts it; you do not need to.
+           With --detach it runs in the background, apart from the terminal, and the command
+           returns at once; it refuses, with exit 1, while a host is running. Stop it with
+           pkill -x sidelit-host; doctor gives its process id.
 listening  prints the port and token of the host this machine's sidelit command reaches.
            The Sidelit app asks this when it connects.
 setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
@@ -394,9 +398,13 @@ enum Transport {
     Stdio,
 }
 
+const SERVE_USAGE: &str =
+    "use sidelit-host serve [--detach] [--root DIR] (--listen 127.0.0.1:0 | --stdio)";
+
 fn serve(args: &[String]) -> i32 {
     let mut root = None;
     let mut transport = None;
+    let mut detach = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -414,16 +422,16 @@ fn serve(args: &[String]) -> i32 {
                 transport = Some(Transport::Listen(address));
             }
             "--stdio" if transport.is_none() => transport = Some(Transport::Stdio),
-            _ => {
-                return usage(
-                    "use sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)",
-                )
-            }
+            "--detach" if !detach => detach = true,
+            _ => return usage(SERVE_USAGE),
         }
     }
     let Some(transport) = transport else {
         return usage("choose --listen 127.0.0.1:0 or --stdio");
     };
+    if detach && matches!(transport, Transport::Stdio) {
+        return usage("--detach serves only with --listen, never on standard input and output");
+    }
     let Some(root) = root.or_else(|| env::var_os("HOME").map(PathBuf::from)) else {
         return usage("give --root, since HOME is not set");
     };
@@ -431,6 +439,18 @@ fn serve(args: &[String]) -> i32 {
         Ok(root) => root,
         Err(error) => return usage(&error),
     };
+    // A host in the background that took the socket over would leave the one before it running unseen.
+    if detach
+        && matches!(
+            local::send(&json!({"v": protocol::VERSION, "op": "status"})),
+            local::Outcome::Answer(_) | local::Outcome::NoAnswer
+        )
+    {
+        eprintln!(
+            "sidelit-host: a Sidelit host is already running on this machine; nothing was started"
+        );
+        return NOT_OPENED;
+    }
     let token = match transport {
         Transport::Listen(_) => {
             let mut bytes = [0u8; 32];
@@ -457,23 +477,13 @@ fn serve(args: &[String]) -> i32 {
         .as_ref()
         .and_then(|l| l.local_addr().ok())
         .map(|a| a.port());
-    let host = Arc::new(Host {
-        root: Arc::new(root),
-        token,
-        port,
-        machine: hostname(),
-        hub: Hub::default(),
-        waiting: waiting::Store::new(waiting::folder()),
-        pi: pi::Sessions::default(),
-    });
-    // Without its socket the host still serves the app; only the command cannot reach it.
+    // Without its socket the host still serves the app; only the command cannot reach it. In the background it
+    // could not be found at all, so it does not start.
     let bound = match local::bind() {
-        Ok(bound) => {
-            let bound = Arc::new(bound);
-            let serving = Arc::clone(&bound);
-            let shared = Arc::clone(&host);
-            thread::spawn(move || local::serve(&serving, shared));
-            Some(bound)
+        Ok(bound) => Some(Arc::new(bound)),
+        Err(reason) if detach => {
+            eprintln!("sidelit-host: {reason}; nothing was started");
+            return NOT_OPENED;
         }
         Err(reason) => {
             eprintln!(
@@ -482,6 +492,32 @@ fn serve(args: &[String]) -> i32 {
             None
         }
     };
+    // Everything that can fail has been said; both sockets are open, so a question asked the moment the command
+    // returns waits for the host's answer. No thread has started yet.
+    if detach {
+        if let Err(reason) = detach_now() {
+            if let Some(bound) = &bound {
+                bound.remove();
+            }
+            eprintln!("sidelit-host: {reason}; nothing was started");
+            return NOT_OPENED;
+        }
+    }
+    let host = Arc::new(Host {
+        root: Arc::new(root),
+        token,
+        port,
+        machine: hostname(),
+        hub: Hub::default(),
+        waiting: waiting::Store::new(waiting::folder()),
+        pi: pi::Sessions::default(),
+        detached: detach,
+    });
+    if let Some(bound) = &bound {
+        let serving = Arc::clone(bound);
+        let shared = Arc::clone(&host);
+        thread::spawn(move || local::serve(&serving, shared));
+    }
     match listener {
         None => {
             protocol::serve(&host, io::stdin(), io::stdout(), || {});
@@ -491,6 +527,44 @@ fn serve(args: &[String]) -> i32 {
             0
         }
         Some(listener) => listen(&host, listener),
+    }
+}
+
+/// Leaves the terminal: the command's own process exits 0 at once, printing nothing, and the host goes on in a child
+/// that leads a session of its own, with no controlling terminal, standard input, output, and error on /dev/null,
+/// and `/` as its folder. Returns only in that child. Called before any thread starts, since only the calling
+/// thread survives `fork`.
+fn detach_now() -> Result<(), &'static str> {
+    let null = std::ffi::CString::new("/dev/null").unwrap();
+    // Opened first, so a failure is still said where the person can see it.
+    let fd = unsafe { libc::open(null.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err("cannot open /dev/null");
+    }
+    let _ = io::stdout().flush();
+    let _ = io::stderr().flush();
+    match unsafe { libc::fork() } {
+        -1 => {
+            unsafe { libc::close(fd) };
+            Err("cannot start a process in the background")
+        }
+        0 => {
+            let root = std::ffi::CString::new("/").unwrap();
+            unsafe {
+                // Cannot fail: a new child never leads a process group.
+                libc::setsid();
+                for target in 0..=2 {
+                    libc::dup2(fd, target);
+                }
+                if fd > 2 {
+                    libc::close(fd);
+                }
+                libc::chdir(root.as_ptr());
+            }
+            Ok(())
+        }
+        // The command: nothing more to say. `_exit`, so nothing of the host's is flushed or removed by it.
+        _ => unsafe { libc::_exit(0) },
     }
 }
 

@@ -216,9 +216,11 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
             _ => failed("not_listening"),
         };
     }
-    // For `sidelit-host doctor`: whether a host runs here, its version, and how many apps it has.
+    // For `sidelit-host doctor`: whether a host runs here, its version, how many apps it has, its process id, and
+    // whether it runs in the background.
     if message.get("op") == Some(&json!("status")) {
-        return json!({"v": VERSION, "version": env!("CARGO_PKG_VERSION"), "apps": host.hub.apps()});
+        return json!({"v": VERSION, "version": env!("CARGO_PKG_VERSION"), "apps": host.hub.apps(),
+            "pid": std::process::id(), "detached": host.detached});
     }
     if message.get("op") != Some(&json!("open")) {
         return failed("bad_request");
