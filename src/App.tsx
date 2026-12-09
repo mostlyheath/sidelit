@@ -918,15 +918,18 @@ export default function App() {
   }, [machines, applyStatus]);
   // Shows a machine's lists in the sidebar, opening the sidebar if a narrow window closed it. From the footer's Show,
   // focus goes to what waits there, as it did in the dialog's list.
-  const [toWaiting, setToWaiting] = useState(0);
+  // One request, spent on the sidebar it was made for: a sidebar drawn again later never takes focus for it.
+  const [toWaiting, setToWaiting] = useState(false);
   const showMachine = (machine: string | undefined, waiting = false) => {
     setSidebarMachine(machine);
     setSidebarView("files");
     if (!sidebar) setSidebarState(sidebarToggled);
-    if (waiting) setToWaiting((n) => n + 1);
+    if (waiting) setToWaiting(true);
   };
   useEffect(() => {
-    if (toWaiting) sidebarElement?.querySelector<HTMLElement>(".machine-waiting .tree-row")?.focus();
+    if (!toWaiting || !sidebarElement) return;
+    setToWaiting(false);
+    sidebarElement.querySelector<HTMLElement>(".machine-waiting .tree-row")?.focus();
   }, [toWaiting, sidebarElement]);
   const openMachineMenu = () => { if (!sidebar) setSidebarState(sidebarToggled); setMachineMenu(true); };
   const forgetMachine = (machine: string) => {

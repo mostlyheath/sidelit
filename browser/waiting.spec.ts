@@ -1,7 +1,7 @@
 // Documents an agent on another machine handed over while Sidelit was away (SID-92): the host kept them, the app
 // learns the list when the machine connects, says how many wait, and opens one only when the person chooses it.
 import type { Page } from "@playwright/test";
-import { BASE, editor, expect, tabs, test, type Mock } from "./fixtures";
+import { BASE, editor, expect, tabButton, tabs, test, type Mock } from "./fixtures";
 import type { MockConfig, MockWaiting } from "./mock";
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -134,6 +134,22 @@ test("Dismiss takes one off; Dismiss All asks first, and Cancel keeps them", asy
   await expect(dialog(page).getByRole("list", { name: /Folders and documents in \/home\/me/ })).toBeVisible();
   await dialog(page).getByRole("button", { name: "Close" }).click();
   await expect(notice(page)).toHaveCount(0);
+});
+
+test("Show takes focus once: a sidebar hidden and shown again leaves it where the person is typing", async ({ page, mock }) => {
+  await notice(page).getByRole("button", { name: "Show" }).click();
+  await expect(sidebarWaiting(page).getByRole("button").nth(0)).toBeFocused();
+  await tabButton(page, "plan.md").click();
+  await mock.emit("menu-action", "mode-edit");
+  await editor(page).click();
+  await page.keyboard.type("x");
+  await expect(editor(page)).toBeFocused();
+  await mock.emit("menu-action", "sidebar");
+  await expect(sidebar(page)).toHaveCount(0);
+  await mock.emit("menu-action", "sidebar");
+  await expect(sidebar(page)).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(editor(page)).toBeFocused();
 });
 
 test("closing the notice keeps it away until something new is handed over", async ({ page, mock }) => {
