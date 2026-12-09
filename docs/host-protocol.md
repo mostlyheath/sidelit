@@ -214,7 +214,7 @@ app → host, the one verdict, at most 64 KiB of text whose first line is `# Rev
 {"v":1,"id":9,"op":"reviewVerdict","request":"h4","verdict":"changes","text":"# Review: changes requested\n\n…"}
 ```
 
-The host answers `{"v":1,"id":9,"delivered":true}` once the command has written that it received it, within 5 seconds; `no_review` when that review is not waiting (withdrawn, ended, or already answered); `withdrawn` when the command went before it received it; or `bad_request` when the verdict and its first line do not match. The text is passed on whole and never written to standard error.
+The host answers `{"v":1,"id":9,"delivered":true}` once the command has written that it received it, within 5 seconds; `no_review` when that review is not waiting (withdrawn, ended, or already answered); `withdrawn` when the command went before it received it; or `bad_request` when the verdict and its first line do not match, or the text holds a control character other than line feed and tab (C0, DEL, or C1); the review then waits on for that client. The command checks the same again before it prints, and prints nothing when it fails. The text is passed on whole and never written to standard error.
 
 app → host, no verdict from this client: `{"v":1,"id":10,"op":"reviewDone","request":"h4","why":"dismissed"}`, with `why` one of `dismissed`, `closed`, `quit`, or `replaced`, answered `{"v":1,"id":10,"done":true}` or `no_review`. When it was the last client holding the review, the command says why it got no verdict, in this client's words.
 

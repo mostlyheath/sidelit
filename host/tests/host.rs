@@ -2191,3 +2191,78 @@ fn every_client_that_takes_reviews_holds_the_review_until_one_answers() {
     // The older client, connected throughout, was never sent anything.
     assert!(old.event(Duration::from_millis(300)).is_none());
 }
+
+/// A verdict with a control character is refused from a client, and the review waits on; one at the bound of the
+/// worst kind for JSON passes whole; and at most 20 reviews wait through a host.
+#[test]
+fn a_verdict_is_refused_with_control_characters_passes_whole_at_its_bound_and_twenty_wait_at_most()
+{
+    let place = place();
+    let host = start_and(&place);
+    let mut app = reviewer(&host);
+
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let key = review_request(&mut app)["id"].clone();
+    for bad in ["\u{1b}]52;c;eA==\u{7}", "\r", "\u{7f}", "\u{9b}2J"] {
+        let refused = app.call(
+            json!({"op": "reviewVerdict", "request": key, "verdict": "approved",
+            "text": format!("# Review: approved\n{bad}\n")}),
+        );
+        assert_eq!(refused["error"]["code"], "bad_request", "{bad:?}");
+    }
+    // At the bound, every byte after the first line one that JSON escapes as two.
+    let head = "# Review: changes requested\n";
+    let worst = format!("{head}{}", "\\\"".repeat((64 * 1024 - head.len()) / 2));
+    assert_eq!(worst.len(), 64 * 1024);
+    let sent = app
+        .call(json!({"op": "reviewVerdict", "request": key, "verdict": "changes", "text": worst}));
+    assert_eq!(sent["delivered"], true, "{sent}");
+    let (code, out, _) = output_of(command);
+    assert_eq!(code, Some(0));
+    assert_eq!(out, format!("{worst}\n"));
+
+    // Twenty wait; the twenty-first is refused at once, and nothing is sent for it.
+    let mut waiting = vec![];
+    for _ in 0..20 {
+        waiting.push(spawn(&place, &["review", "--", "a.md"]));
+        review_request(&mut app);
+    }
+    let over = run(&place, &["review", "--", "a.md"]);
+    assert_eq!(over.status.code(), Some(1));
+    assert_eq!(
+        stderr(&over),
+        "sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened\n"
+    );
+    assert!(app.event(Duration::from_millis(300)).is_none());
+    for mut command in waiting {
+        command.kill().unwrap();
+        command.wait().unwrap();
+    }
+}
+
+/// The command checks a verdict again before it prints it: a host that passes one with a control character gets no
+/// verdict printed.
+#[test]
+fn the_command_prints_no_verdict_with_a_control_character_whatever_its_host_sends() {
+    let place = place();
+    let socket_dir = place.runtime.join("sidelit");
+    fs::create_dir(&socket_dir).unwrap();
+    fs::set_permissions(&socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(socket_dir.join("host.sock")).unwrap();
+    let host = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        BufReader::new(&stream).read_line(&mut line).unwrap();
+        (&stream)
+            .write_all(
+                b"{\"v\":1,\"queued\":true}\n{\"v\":1,\"verdict\":\"approved\",\"text\":\"# Review: approved\\n\\u001b[2J\\n\"}\n",
+            )
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    let printed = run(&place, &["review", "--", "a.md"]);
+    host.join().unwrap();
+    assert_eq!(printed.status.code(), Some(1));
+    assert!(printed.stdout.is_empty());
+    assert!(stderr(&printed).starts_with("sidelit: no verdict:"));
+}

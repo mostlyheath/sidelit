@@ -146,6 +146,8 @@ pub fn verdict_ok(verdict: &str, text: &str) -> bool {
         && text
             .strip_prefix(first)
             .is_some_and(|rest| rest.starts_with('\n'))
+        // No C0 but line feed and tab, no DEL, no C1: nothing that could act on the agent's terminal.
+        && !text.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
 }
 
 /// What the command prints on standard output for a verdict.
@@ -338,6 +340,29 @@ mod tests {
             "approved",
             &format!("# Review: approved\n{}", "x".repeat(MAX_REVIEW_TEXT))
         ));
+        for bad in ["\u{1b}[2J", "\r", "\u{7}", "\u{7f}", "\u{9b}31m", "\u{0}"] {
+            assert!(
+                !verdict_ok("approved", &format!("# Review: approved\n{bad}\n")),
+                "{bad:?}"
+            );
+        }
+        assert!(verdict_ok("approved", "# Review: approved\n\ttab\n"));
+        // At the bound, the worst text for JSON (every byte escaped as two) still fits the line the command reads,
+        // and the host's line with the message around it.
+        for worst in ['"', '\\', '\n'] {
+            let head = "# Review: changes requested\n";
+            let text = format!(
+                "{head}{}",
+                worst.to_string().repeat(MAX_REVIEW_TEXT - head.len())
+            );
+            assert!(verdict_ok("changes", &text));
+            let line = serde_json::json!({"v": 1, "verdict": "changes", "text": text}).to_string();
+            assert!(line.len() < MAX_REVIEW_LINE, "{}", line.len());
+            let message = serde_json::json!({"v": 1, "id": 4294967295u64, "op": "reviewVerdict",
+                "request": "h18446744073709551615", "verdict": "changes", "text": text})
+            .to_string();
+            assert!(message.len() < 256 * 1024, "{}", message.len());
+        }
         let text = "# Review: approved\n\nNo notes.\n";
         assert_eq!(verdict_output("approved", text, false), text);
         let line: serde_json::Value =
