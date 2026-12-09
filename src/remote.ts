@@ -1,7 +1,9 @@
 // What the window knows about other machines: each one's state as Rust last reported it, the machines the person
-// connected to (remembered by label so the app reconnects at start), and the documents a replaced host no longer
-// serves. It holds no document text and no grants: Rust keeps those. Nothing here calls Rust.
+// connected to (remembered by label so the app reconnects at start), each one's tint and what the sidebar shows (kept
+// on the device beside them), the folder there the person last let Sidelit list (in this run only), and the documents a
+// replaced host no longer serves. It holds no document text and no grants: Rust keeps those. Nothing here calls Rust.
 import type { RemoteStatus, WaitingEntry } from "./api";
+import { LOOKS_KEY, readLooks, writeLooks, type Looks, type Shows, type Swatch } from "./machine-list";
 import { MAX_REMEMBERED, REMEMBERED_KEY, labelOk, readRemembered, waitingKey, waitingNotice, type WaitingNotice } from "./remote-id";
 
 export interface RemoteView {
@@ -13,6 +15,10 @@ export interface RemoteView {
   waiting: Record<string, WaitingEntry[]>;
   /** What the notice says, while documents wait that it has not announced. */
   notice?: WaitingNotice;
+  /** Each machine's tint and what the sidebar shows. */
+  looks: Looks;
+  /** The folder on each machine the person last let Sidelit list. Rust holds the grant; this is only where to look. */
+  folders: Record<string, string>;
 }
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -23,7 +29,7 @@ export class Machines {
   /** Entries the notice has announced, in this run only. */
   private announced = new Set<string>();
   constructor(private storage: Storage) {
-    this.view = { states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {} };
+    this.view = { states: {}, remembered: readRemembered(storage.getItem(REMEMBERED_KEY)), lost: [], waiting: {}, looks: readLooks(storage.getItem(LOOKS_KEY)), folders: {} };
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -62,11 +68,37 @@ export class Machines {
     const remembered = [...this.view.remembered, machine].slice(-MAX_REMEMBERED);
     this.storage.setItem(REMEMBERED_KEY, JSON.stringify(remembered));
     this.set({ remembered });
+    for (const gone of Object.keys(this.view.looks.tints)) if (!remembered.includes(gone)) this.setTint(gone, undefined);
   }
   forget(machine: string) {
     const remembered = this.view.remembered.filter((m) => m !== machine);
     this.storage.setItem(REMEMBERED_KEY, JSON.stringify(remembered));
-    this.set({ remembered });
+    const { [machine]: _, ...folders } = this.view.folders;
+    this.set({ remembered, folders });
+    if (this.view.looks.tints[machine]) this.setTint(machine, undefined);
+  }
+  private setLooks(looks: Looks) {
+    // What a newer Sidelit wrote is left as it is: the choice holds in this run only.
+    if (!looks.newer) this.storage.setItem(LOOKS_KEY, writeLooks(looks));
+    this.set({ looks });
+  }
+  /** A tint only for a machine the person uses, so the key never holds more than the remembered list. */
+  setTint(machine: string, tint: Swatch | undefined) {
+    const { [machine]: _, ...tints } = this.view.looks.tints;
+    if (tint && this.view.remembered.includes(machine)) tints[machine] = tint;
+    if (tints[machine] === this.view.looks.tints[machine]) return;
+    this.setLooks({ ...this.view.looks, tints });
+  }
+  setShows(shows: Shows) {
+    if (shows !== this.view.looks.shows) this.setLooks({ ...this.view.looks, shows });
+  }
+  /** The person let Sidelit list this folder there, in Rust's own confirmation. */
+  granted(machine: string, folder: string) {
+    if (this.view.folders[machine] !== folder) this.set({ folders: { ...this.view.folders, [machine]: folder } });
+  }
+  /** Rust no longer lets the window list it: the host was replaced. */
+  ungranted(machine: string) {
+    if (this.view.folders[machine]) { const { [machine]: _, ...folders } = this.view.folders; this.set({ folders }); }
   }
   lose(id: string) {
     if (!this.view.lost.includes(id)) this.set({ lost: [...this.view.lost, id] });
