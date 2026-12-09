@@ -2,7 +2,7 @@
 
 [Guide](user-guide.md) · [Overview](../README.md)
 
-How changed passages are marked, how to find your way around a workspace, and how math, alerts, footnotes, and HTML in Markdown are drawn.
+How changed passages are marked, how to give an agent your verdict, how to find your way around a workspace, and how math, alerts, footnotes, and HTML in Markdown are drawn.
 
 ## Reviewing changes
 
@@ -16,6 +16,18 @@ When a file changes on disk, such as after Pi edits it, a bar below the document
 - Marks are saved on this computer, so they come back when you reopen the document, even after a restart. That keeps a private copy of the version you last reviewed until you choose **Mark reviewed**. Files over 2 MiB are not saved, and saved marks expire after 90 days or once 200 documents have them. A comparison started from **Changed** is not saved.
 - **Tools → Compare with Commit…** marks what changed since any branch, tag, or commit, such as `main`, `v0.8.0`, or `HEAD~3`. It reads Git directly and never runs Git programs or writes anything. If the document already has marks, choose **Mark reviewed** first; a comparison never replaces marks you have not reviewed. Like a comparison from **Changed**, it is not saved.
 - Rewritten syntax that reads the same is not marked: `-` and `*` bullets, `_` and `*` emphasis, heading styles, table padding, fence characters, and reference links turned into inline links. So Pi changing only those shows no bar, and neither does a first rich edit's rewriting. Git and **Compare** still see the bytes. Files over about 2 MiB, MDX, and HTML compare by line.
+
+## Reviews for an agent
+
+`sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH` hands a Markdown file over and waits until you give one verdict on it, then prints the verdict and exits. It is how an agent asks "is this plan right?" and waits for the answer without anything being typed into its terminal. The same command works on a Mac and on a machine with the Sidelit host; there it reaches the Sidelit app connected to that machine.
+
+- **Who and where.** The bar names who waits as the agent named itself with `--from` (up to 40 characters), or "An agent", and the machine when it is another one.
+- **Notes.** While a review waits, a selection in that document offers **Note**, in a document on another machine too. A note keeps the passage as it was when you chose Note, even if the file changes later; the agent gets at most 600 characters of it, cut with an ellipsis. A note on the whole document has no passage. Up to 100 notes of up to 2,000 characters each.
+- **What the agent gets.** For **Approve**, `# Review: approved`; for **Send back with notes**, `# Review: changes requested`, then each note under its quoted passage, and a line saying the quotes are from the document it handed over. Sidelit writes that text, not the window, and refuses to send more than 64 KiB: shorten the notes and send again.
+- **No verdict.** **Dismiss**, closing the tab, Quit, Install & Restart, and Reload Window on the error screen all end the review with no verdict, after asking once where there is a question. The agent's command exits 1 and says why; agents are told that no verdict is never approval. A newer review of the same document replaces the older, whose command gets no verdict; your notes carry over.
+- **When the agent goes.** If its command times out (an hour by default) or is stopped, or the connection to its machine is lost, the bar says it is no longer waiting and nothing can be sent.
+- **Bounds.** At most 20 reviews wait in a window; a further one is refused at once. A review is never kept for later: with no Sidelit app connected, the command ends at once.
+- **Privacy.** Notes are in memory only, and the verdict travels only over a private socket on this Mac or the host's connection. Neither is written to disk, the error log, or Copy Diagnostics.
 
 ## Finding your way around
 

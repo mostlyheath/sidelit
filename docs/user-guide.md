@@ -123,6 +123,18 @@ Notes are saved when you choose **Save as note**, **Save note**, or **Save to No
 
 More: [Requests, Notes, and Pi in detail](requests.md).
 
+## Give an agent your verdict
+
+An agent can hand you a Markdown plan or report and wait for your verdict, with `sidelit review -- plan.md`, on this Mac or on a machine with the Sidelit host. Any agent that runs commands can do it: Claude Code, Codex, Pi, or a script. The document opens as a handed-over one does, without taking the screen, and a bar below it says who is waiting, such as **Claude Code on arthur is waiting for your review.**
+
+- Select a passage and choose **Note** to write a note on it. **Notes** on the bar lists them, each under the passage it is on; **Note on the whole document** adds one on no passage. Edit or remove them until you send.
+- **Approve** sends your approval. **Send back with notes** sends your notes; it is off until there is one. **Dismiss** sends no verdict: the agent asks you in its own terminal.
+- You give one verdict. The bar then says what was sent; **Done** takes it away. If it could not be sent, the bar says so and you choose when to try again.
+- The agent gets your verdict as its command's output. Nothing is typed into its terminal.
+- Notes are kept only in memory, never in Notes, recovery, or the log. Closing the tab, Quit, and Install & Restart ask once, then send no verdict. If the agent stops waiting or the connection to its machine is lost, the bar says so and nothing is sent.
+
+More: [Reviews for an agent in detail](reviewing.md#reviews-for-an-agent).
+
 ## Preview HTML, MDX, and live pages
 
 - HTML and MDX open in an isolated preview. Page scripts in HTML are off until you trust the page.

@@ -1,6 +1,6 @@
 ---
 name: sidelit
-description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file to the person's Sidelit app on their Mac. Covers CLI handoff, preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
+description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
 license: MIT
 metadata:
   compatibility: macOS with Sidelit installed, or Linux (x86_64 or arm64) with the Sidelit host installed, where `sidelit --version` prints the word host. Other platforms are not yet verified.
@@ -74,6 +74,34 @@ Do not:
 - Install, update, or set up anything: not the host, the install script, the DMG, Node, or build tools. If `sidelit` is missing here, or `--version` does not print `host`, tell the person; installing the host is their decision, described in Sidelit's user guide.
 - Send the person to the Sidelit download page. They already have the app on their Mac.
 - Read or change the files in `~/.local/share/sidelit`, `~/.local/state/sidelit` (the list of documents waiting), or the host's socket folder.
+
+## Ask for a review and wait for the verdict
+
+When you need the person's verdict on a Markdown plan or report before you go on, hand it over with `sidelit review` and wait. It works the same on the Mac and on a machine with only the Sidelit host. The person reads the document in Sidelit, writes notes on passages, and gives one verdict; it comes back as the command's output.
+
+```sh
+sidelit review --from 'Claude Code' -- 'plan.md'
+sidelit review --from 'Codex' --timeout 1800 --json -- 'plan.md'
+```
+
+`--from` is how the window names you (up to 40 characters); without it the window says "An agent". `--timeout` is how long to wait, from 5 to 86400 seconds, 3600 by default. Only `.md` and `.markdown` files can be reviewed, with the same path rules as opening one. The command blocks until there is a verdict, so run it where you can wait for it.
+
+- **Exit 0:** the verdict, on standard output. Its first line is exactly `# Review: approved` or `# Review: changes requested`. Then each note: the passage it is on, as a block quote, with the person's words under it, or a note on the whole document; and a last line saying the quotes are from the document you handed over. With `--json` it is one line: `{"schemaVersion":1,"verdict":"approved"|"changes","text":"..."}`, where `text` is that same Markdown. Act on the notes; for `changes requested`, revise and ask again only if the person wants another look.
+- **Exit 1:** no verdict, nothing on standard output, and one line on standard error. **No verdict is never approval.** Do not go on as if the plan were approved. Ask the person in your own terminal instead, and do not run the review again on your own:
+  - `sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead`
+  - `sidelit: no verdict: the document was closed in Sidelit before a verdict was given`
+  - `sidelit: no verdict: a newer review of the same document took this one's place`
+  - `sidelit: no verdict: the wait timed out, and the review was withdrawn`
+  - `sidelit: no verdict: the Sidelit app quit or the connection to it was lost`
+  - `sidelit: no verdict: no Sidelit app is connected; nothing was opened`
+  - `sidelit: no verdict: the Sidelit app is too old for reviews; nothing was opened`
+  - `sidelit: no verdict: the Sidelit host on this machine is too old for reviews; nothing was opened`
+  - `sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened`
+  - `sidelit: no verdict: the Sidelit app did not take the review; nothing was opened`
+  - `sidelit: no verdict: the Sidelit app did not answer in time; the review was withdrawn`
+- **Exit 2:** the request was invalid and nothing was sent, with a message such as `sidelit: the file does not exist or cannot be read`.
+
+Run it once per document. A review is never kept for later: with no app connected it ends at once. Handing the same document over again replaces the review waiting for it, and the earlier command gets no verdict. If you are stopped while waiting, the review is withdrawn and the person sees that you stopped waiting. Nothing is typed into your terminal; the verdict reaches you only as this command's output.
 
 ## Open a document
 
