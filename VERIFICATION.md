@@ -1,6 +1,6 @@
 # Verification
 
-## Requests typed into Claude Code or Codex in a Rex pane (after 0.12.8)
+## Requests typed into Claude Code or Codex in a Rex pane (0.12.11)
 
 Built on 2026-12-09 on arthur, headless Linux (SID-41). None of it has run on a Mac or in WKWebView; the window was checked in headless Chromium against the mocked backend only.
 
