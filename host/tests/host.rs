@@ -2266,3 +2266,37 @@ fn the_command_prints_no_verdict_with_a_control_character_whatever_its_host_send
     assert!(printed.stdout.is_empty());
     assert!(stderr(&printed).starts_with("sidelit: no verdict:"));
 }
+
+/// A client sent the review late, that has not yet said it queued it, is told when it ends too.
+#[test]
+fn a_client_sent_a_review_late_is_told_when_it_ends_before_it_queued_it() {
+    let place = place();
+    let host = start_and(&place);
+    let mut a = reviewer(&host);
+    let command = spawn(&place, &["review", "--", "a.md"]);
+    let key = review_request(&mut a)["id"].clone();
+    let mut c = reviewer(&host);
+    let late = c
+        .event(Duration::from_secs(5))
+        .expect("the review, sent late");
+    assert_eq!(
+        (late["op"].as_str(), &late["id"]),
+        (Some("reviewRequest"), &key)
+    );
+    // C has not answered; A gives the verdict.
+    let sent = a.call(
+        json!({"op": "reviewVerdict", "request": key, "verdict": "approved", "text": APPROVED}),
+    );
+    assert_eq!(sent["delivered"], true, "{sent}");
+    let (code, _, _) = output_of(command);
+    assert_eq!(code, Some(0));
+    let over = c.event(Duration::from_secs(3)).expect("reviewWithdrawn");
+    assert_eq!(
+        (over["op"].as_str(), &over["request"], over["why"].as_str()),
+        (Some("reviewWithdrawn"), &key, Some("answered"))
+    );
+    // Its late `queued` then holds nothing, and A is told nothing more.
+    c.send(&json!({"v": 1, "id": key, "queued": true}));
+    assert!(c.event(Duration::from_millis(300)).is_none());
+    assert!(a.event(Duration::from_millis(300)).is_none());
+}
