@@ -1062,7 +1062,10 @@ fn setup_adds_the_claude_code_plan_hook_only_when_asked_and_takes_it_out() {
     assert_eq!(entry["matcher"], "ExitPlanMode");
     assert_eq!(entry["hooks"][0]["timeout"], 86400);
     let command = entry["hooks"][0]["command"].as_str().unwrap();
-    assert!(command.starts_with('\'') && command.ends_with("/sidelit-host' hook claude-code"), "{command}");
+    assert!(
+        command.starts_with('\'') && command.ends_with("/sidelit-host' hook claude-code"),
+        "{command}"
+    );
     let doctor = host_command(&place, home.path(), &["doctor", "--json"]);
     let doctor: Value = serde_json::from_slice(&doctor.stdout).unwrap();
     assert_eq!(doctor["claudeHook"]["state"], "current");
@@ -2208,7 +2211,10 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     // Approve: allow, with updatedInput the very input Claude Code gave.
     let command = hook(&place, &plan_event("ExitPlanMode", named.clone()));
     let request = review_request(&mut app);
-    assert_eq!(request["path"], json!(canonical(&place.root.join("plans/refactor.md"))));
+    assert_eq!(
+        request["path"],
+        json!(canonical(&place.root.join("plans/refactor.md")))
+    );
     assert_eq!(request["from"], "Claude Code");
     assert_eq!(request["timeout"], 86340);
     app.call(json!({"op": "reviewVerdict", "request": request["id"], "verdict": "approved", "text": APPROVED}));
