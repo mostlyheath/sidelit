@@ -40,6 +40,12 @@ pub const MAX_PROMPT: usize = 48 * 1024;
 pub const MAX_ANSWER_TEXT: usize = 64 * 1024;
 /// The longest reply to `answer`, with its newline: the text escaped as JSON (at most six bytes for one) and the rest.
 pub const MAX_ANSWER_LINE: usize = 6 * MAX_ANSWER_TEXT + 4096;
+/// The most answers a waiter holds, and their text in all: the newest kept, the oldest let go first. A newer waiter of
+/// the same Claude Code takes them over, from memory to memory, so a turn the person types does not lose them.
+pub const MAX_HELD: usize = 4;
+pub const MAX_HELD_TEXT: usize = 256 * 1024;
+/// The longest reply to `held`: every answer's text escaped as JSON and the rest.
+pub const MAX_HELD_LINE: usize = 6 * MAX_HELD_TEXT + 4096;
 /// The longest line the waiter reads: a prompt escaped as JSON and the rest.
 pub const MAX_MESSAGE: usize = 6 * MAX_PROMPT + 4096;
 /// The longest reply other than an answer.
@@ -576,7 +582,62 @@ pub struct Waiter {
     me: u32,
     socket: PathBuf,
     listener: std::os::unix::net::UnixListener,
-    held: Option<(String, String, bool)>,
+    /// Answers held, oldest first, within `MAX_HELD` and `MAX_HELD_TEXT`.
+    held: Vec<Held>,
+}
+
+/// One answer a waiter holds: the request's id, Claude Code's last message (at most `MAX_ANSWER_TEXT`), and whether it
+/// was cut.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Held {
+    pub id: String,
+    pub text: String,
+    pub cut: bool,
+}
+
+/// The answers kept, newest last: the oldest let go until at most `MAX_HELD` remain with `MAX_HELD_TEXT` of text.
+fn within_bounds(mut held: Vec<Held>) -> Vec<Held> {
+    let mut seen = std::collections::HashSet::new();
+    held.reverse();
+    held.retain(|h| seen.insert(h.id.clone()));
+    held.reverse();
+    while held.len() > MAX_HELD || held.iter().map(|h| h.text.len()).sum::<usize>() > MAX_HELD_TEXT
+    {
+        held.remove(0);
+    }
+    held
+}
+
+/// The answers the waiter now named in the entry holds, asked of it over its socket before it is retired. Nothing
+/// when there is none, it is this one, or it cannot be asked safely.
+fn taken_over(dir: &Path, pid: u32, me: u32) -> Vec<Held> {
+    let Some(older) = read_entry(dir, pid).filter(|e| e.waiter != me) else {
+        return vec![];
+    };
+    let Ok(reply) = exchange(
+        dir,
+        &older,
+        &json!({"v": FORMAT, "op": "held"}),
+        MAX_HELD_LINE,
+    ) else {
+        return vec![];
+    };
+    let answers: Vec<Held> = reply
+        .get("answers")
+        .and_then(|a| serde_json::from_value(a.clone()).ok())
+        .unwrap_or_default();
+    answers
+        .into_iter()
+        .filter(|h| safe_id(&h.id))
+        .map(|h| {
+            let (text, cut) = bounded(&h.text);
+            Held {
+                id: h.id,
+                text,
+                cut: cut || h.cut,
+            }
+        })
+        .collect()
 }
 
 /// Arms a waiter for `SessionStart` or `Stop`: records the turn that ended (keeping its last message when a request's
@@ -618,7 +679,21 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
         asked.state = "ended".into();
         asked.holder = Some(me);
         let (text, cut) = bounded(text);
-        Some((asked.id.clone(), text, cut))
+        Some(Held {
+            id: asked.id.clone(),
+            text,
+            cut,
+        })
+    })?;
+    // The older waiter's answers come over before it is retired; this turn's answer is the newest.
+    let mut kept = taken_over(dir, pid, me);
+    kept.extend(held);
+    let held = within_bounds(kept);
+    let ids: Vec<String> = held.iter().map(|h| h.id.clone()).collect();
+    change(dir, pid, |turns| {
+        for asked in turns.requests.iter_mut().filter(|a| a.holder.is_some()) {
+            asked.holder = ids.contains(&asked.id).then_some(me);
+        }
     })?;
     let socket = socket_path(dir, pid, me);
     let _ = fs::remove_file(&socket);
@@ -766,13 +841,18 @@ impl Waiter {
             }
             "answer" => {
                 let id = message.id.unwrap_or_default();
-                let value = match &self.held {
-                    Some((held, text, cut)) if *held == id => {
-                        json!({"v": FORMAT, "id": id, "status": "answered", "text": text, "cut": cut})
+                let value = match self.held.iter().find(|h| h.id == id) {
+                    Some(held) => {
+                        json!({"v": FORMAT, "id": id, "status": "answered", "text": held.text, "cut": held.cut})
                     }
-                    _ => json!({"v": FORMAT, "id": id, "status": "notHeld"}),
+                    None => json!({"v": FORMAT, "id": id, "status": "notHeld"}),
                 };
                 let _ = reply(value);
+                None
+            }
+            // A newer waiter of the same Claude Code takes over every answer this one holds before retiring it.
+            "held" => {
+                let _ = reply(json!({"v": FORMAT, "status": "held", "answers": self.held}));
                 None
             }
             "send" => {
@@ -1403,11 +1483,177 @@ mod tests {
             2,
         )
         .unwrap();
-        let (_, text, cut) = waiter.held.clone().unwrap();
+        let Held { text, cut, .. } = waiter.held[0].clone();
         assert!(cut && text.len() <= MAX_ANSWER_TEXT);
         // The longest line a waiter can give still reads.
         let worst = json!({"v": 1, "id": "e1", "status": "answered", "text": "\u{1}".repeat(MAX_ANSWER_TEXT), "cut": true}).to_string();
         assert!(worst.len() < MAX_ANSWER_LINE);
+        let all: Vec<Held> = (0..MAX_HELD)
+            .map(|i| Held {
+                id: format!("e{i}"),
+                text: "\u{1}".repeat(MAX_HELD_TEXT / MAX_HELD),
+                cut: true,
+            })
+            .collect();
+        assert!(
+            json!({"v": 1, "status": "held", "answers": all})
+                .to_string()
+                .len()
+                < MAX_HELD_LINE
+        );
+    }
+
+    /// A turn the person types ends with a newer waiter, which takes over every answer the older one holds, over the
+    /// older one's socket, before retiring it; within the bound, the oldest let go first.
+    #[test]
+    fn a_newer_waiter_takes_over_the_answers_the_older_holds_within_the_bound() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let pids = Pids::new(8);
+        let mut waiter = arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        )
+        .unwrap();
+        // Five Explains in a row, each answered: every waiter takes the last one's answers over before it serves.
+        for i in 0..5 {
+            let id = format!("e{i}");
+            let served = serving(waiter);
+            assert_eq!(send(dir, &id, "explain").unwrap()["status"], "taken");
+            served.join().unwrap().unwrap();
+            record(
+                &place,
+                &event(
+                    "UserPromptSubmit",
+                    json!({"prompt": woken(&prompt(&id)), "prompt_id": format!("p{i}")}),
+                ),
+            );
+            // The waiter that delivered is gone, as in Claude Code; this Stop's waiter holds only what it can take over.
+            waiter = arm(
+                &place,
+                &event("Stop", json!({"prompt_id": format!("p{i}"), "last_assistant_message": format!("answer {i}")})),
+                pids.get(i + 1),
+            )
+            .unwrap();
+        }
+        // The delivering waiters left with their answers; only the last turn's is held.
+        assert_eq!(
+            waiter
+                .held
+                .iter()
+                .map(|h| h.id.as_str())
+                .collect::<Vec<_>>(),
+            ["e4"]
+        );
+        // A typed turn: its Stop arms a newer waiter while this one still waits; it takes e4 over.
+        let older = serving(waiter);
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                json!({"prompt": "typed", "prompt_id": "t1"}),
+            ),
+        );
+        let newer = arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "t1", "last_assistant_message": "typed answer"}),
+            ),
+            pids.get(6),
+        )
+        .unwrap();
+        assert_eq!(
+            newer.held,
+            vec![Held {
+                id: "e4".into(),
+                text: "answer 4".into(),
+                cut: false
+            }]
+        );
+        assert_eq!(older.join().unwrap(), None, "retired");
+        let now = turns(dir);
+        assert_eq!(asked(&now, "e4").holder, Some(pids.get(6)));
+        assert_eq!(asked(&now, "e0").holder, None);
+        let served = serving(newer);
+        let entry = read_entry(dir, place.pid).unwrap();
+        let reply = exchange(
+            dir,
+            &entry,
+            &json!({"v": 1, "op": "answer", "id": "e4"}),
+            MAX_ANSWER_LINE,
+        )
+        .unwrap();
+        assert_eq!(reply["text"], "answer 4");
+        // The bound: at most MAX_HELD, and MAX_HELD_TEXT in all, the oldest let go first.
+        let many: Vec<Held> = (0..6)
+            .map(|i| Held {
+                id: format!("x{i}"),
+                text: "a".repeat(10),
+                cut: false,
+            })
+            .collect();
+        assert_eq!(
+            within_bounds(many)
+                .iter()
+                .map(|h| h.id.as_str())
+                .collect::<Vec<_>>(),
+            ["x2", "x3", "x4", "x5"]
+        );
+        let big: Vec<Held> = (0..3)
+            .map(|i| Held {
+                id: format!("y{i}"),
+                text: "b".repeat(MAX_ANSWER_TEXT * 2),
+                cut: false,
+            })
+            .collect();
+        assert_eq!(
+            within_bounds(big)
+                .iter()
+                .map(|h| h.id.as_str())
+                .collect::<Vec<_>>(),
+            ["y1", "y2"]
+        );
+        drop(served);
+    }
+
+    /// An older waiter whose socket is not a private one of ours is not asked: nothing is taken over.
+    #[test]
+    fn nothing_is_taken_over_from_a_socket_that_is_not_ours() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let pids = Pids::new(2);
+        let older = arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        )
+        .unwrap();
+        // The older waiter's socket opened to others: it is not asked.
+        fs::set_permissions(
+            socket_path(dir, place.pid, pids.get(0)),
+            fs::Permissions::from_mode(0o666),
+        )
+        .unwrap();
+        let mut older = older;
+        older.held.push(Held {
+            id: "e1".into(),
+            text: "secret".into(),
+            cut: false,
+        });
+        let served = serving(older);
+        assert!(taken_over(dir, place.pid, pids.get(1)).is_empty());
+        // Nor is a waiter whose process has gone, or the asking waiter itself.
+        assert!(taken_over(dir, place.pid, pids.get(0)).is_empty());
+        let newer = arm(
+            &place,
+            &event("Stop", json!({"prompt_id": "z"})),
+            pids.get(1),
+        )
+        .unwrap();
+        assert!(newer.held.is_empty());
+        assert_eq!(served.join().unwrap(), None);
     }
 
     #[test]
