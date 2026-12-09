@@ -74,11 +74,11 @@ pub fn claude_code(
         return None;
     }
     let tool_input = event.get("tool_input").filter(|v| v.is_object())?;
-    let plan = match tool_input.get("plan") {
-        None => None,
-        Some(Value::String(plan)) => Some(plan.as_str()),
-        Some(_) => return None,
-    };
+    // The plan the approval carries is what the person reviews: with none, nothing is reviewed.
+    let plan = tool_input
+        .get("plan")
+        .and_then(Value::as_str)
+        .filter(|plan| !plan.trim().is_empty())?;
     let named = tool_input
         .get("planFilePath")
         .and_then(Value::as_str)
@@ -90,7 +90,7 @@ pub fn claude_code(
     let document = match named.as_deref().and_then(|path| their_file(path, plan)) {
         Some(path) => path,
         None => {
-            let (folder, path) = stage(plans?, plan?, named.as_deref())?;
+            let (folder, path) = stage(plans?, plan, named.as_deref())?;
             staged = Some(folder);
             path
         }
@@ -120,8 +120,8 @@ pub fn claude_code(
     )
 }
 
-/// The plan file Claude Code names, canonical, when it is a Markdown file that holds the plan as given.
-fn their_file(path: &Path, plan: Option<&str>) -> Option<PathBuf> {
+/// The plan file Claude Code names, canonical, when it is a Markdown file whose text is exactly the plan.
+fn their_file(path: &Path, plan: &str) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
@@ -131,7 +131,7 @@ fn their_file(path: &Path, plan: Option<&str>) -> Option<PathBuf> {
     }
     let text =
         String::from_utf8(crate::files::read_bytes(&path, crate::files::MAX_BYTES).ok()?).ok()?;
-    plan.is_none_or(|plan| plan == text).then_some(path)
+    (plan == text).then_some(path)
 }
 
 /// A name the person reads in the tab: Claude Code's own for the plan when it is a plain Markdown name.
@@ -1109,6 +1109,22 @@ mod tests {
             vec![],
         ] {
             assert_eq!(claude_code(&input, Some(plans.path()), review), None);
+        }
+        assert!(!called.get());
+        // With no plan, a Markdown file Claude Code names is never reviewed in its place: it may not be the plan.
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("README.md");
+        fs::write(&other, "# Not the plan\n").unwrap();
+        for input in [
+            json!({"planFilePath": other}),
+            json!({"plan": null, "planFilePath": other}),
+            json!({"plan": "", "planFilePath": other}),
+            json!({"plan": ["# Not the plan\n"], "planFilePath": other}),
+        ] {
+            assert_eq!(
+                claude_code(&event(PLAN_TOOL, input), Some(plans.path()), review),
+                None
+            );
         }
         assert!(!called.get());
         let mut long = event(PLAN_TOOL, plain);
