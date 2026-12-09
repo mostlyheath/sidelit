@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01E69JPz1czRwvn8Zw1V82iB",
+  "agent_id": "a36d1692936d68b9f",
+  "subagent_type": "general-purpose",
+  "task_description": "Independent review of hooks build",
+  "token_usage": {
+    "input_tokens": 33,
+    "cache_creation_tokens": 175456,
+    "cache_read_tokens": 1990880,
+    "output_tokens": 27389,
+    "api_call_count": 17
+  },
+  "started_at": "2026-12-09T18:58:17.171132224Z",
+  "completed_at": "2026-12-09T19:03:10.813405304Z"
+}
