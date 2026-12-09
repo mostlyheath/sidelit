@@ -84,7 +84,12 @@ export default function MachineSwitcher({ rows, chosen, shows, newer, open, setO
   const key = BY_ID.get("machines")!.keys[0];
   const title = `${current.name}: ${switcherHint(current, shows)}. Choose what the sidebar shows (${glyphs(key)})`;
   const tinted = chosen ? rows.find((row) => row.machine === chosen) : undefined;
-  return <div className="machine-switcher">
+  // Focus that moves to something outside the menu and its control closes it, as Tab past its end does. A press on
+  // text inside moves focus nowhere, so it has no related target and keeps the menu open.
+  return <div className="machine-switcher" onBlur={(event) => {
+    const to = event.relatedTarget as Node | null;
+    if (open && to && !event.currentTarget.contains(to)) close(false);
+  }}>
     <button ref={control} className="machine-control" aria-haspopup="dialog" aria-expanded={open} title={title}
       onClick={() => (open ? close(false) : setOpen(true))}
       onKeyDown={(event) => { if (event.key === "ArrowDown" && !open) { event.preventDefault(); setOpen(true); } }}>
