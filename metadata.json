@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9CEAKECCAVBKT2WJG2KV2CM",
+  "strategy": "manual-commit",
+  "branch": "sid-46-answer",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "src-tauri/src/agents.rs",
+    "tests/pi-bridge.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 44,
+    "cache_creation_tokens": 160459,
+    "cache_read_tokens": 4805831,
+    "output_tokens": 22770,
+    "api_call_count": 20,
+    "subagent_tokens": {
+      "input_tokens": 36,
+      "cache_creation_tokens": 112657,
+      "cache_read_tokens": 1699020,
+      "output_tokens": 26086,
+      "api_call_count": 18
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 1843,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 1851,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
