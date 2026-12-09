@@ -237,7 +237,7 @@ The entry `setup --claude-hook` adds, under `hooks.PermissionRequest` in Claude 
 }
 ```
 
-It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would: the file `planFilePath` names only when that is an absolute path to a Markdown file whose text is exactly `plan`, byte for byte; in every other case a private copy of `plan` in `~/Library/Caches/Sidelit/plans` (a Mac) or `$XDG_CACHE_HOME/sidelit/plans`, else `~/.cache/sidelit/plans`, removed when the review ends. It always exits 0, and prints at most one JSON line:
+It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would: the file `planFilePath` names only when that is an absolute path to a Markdown file whose text is exactly `plan`, byte for byte; in every other case a private copy of `plan` in `~/Library/Caches/Sidelit/plans` (a Mac) or `$XDG_CACHE_HOME/sidelit/plans`, else `~/.cache/sidelit/plans`, removed when the review ends or the hook is stopped by SIGTERM, SIGINT, or SIGHUP (it then ends with 128 and the signal's number and prints nothing); a copy left by a hook killed outright (SIGKILL) is removed by a later run of the hook once it is more than 25 hours old. It exits 0 whenever it runs to the end, and prints at most one JSON line:
 
 | The review ends with | Standard output |
 | --- | --- |

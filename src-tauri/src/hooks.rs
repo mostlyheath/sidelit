@@ -65,6 +65,9 @@ pub fn claude_code(
     plans: Option<&Path>,
     review: impl FnOnce(&Path) -> Outcome,
 ) -> Option<String> {
+    if let Some(plans) = plans {
+        sweep(plans, std::time::SystemTime::now());
+    }
     if input.len() as u64 > MAX_INPUT {
         return None;
     }
@@ -149,10 +152,127 @@ fn plan_name(named: Option<&Path>) -> String {
         .to_string()
 }
 
+/// The prefix of each copy's own folder in the plans folder.
+const COPY_PREFIX: &str = "plan-";
+/// A copy left this long by a hook that was killed outright is removed by a later run: longer than any hook waits.
+pub const LEFT_OVER: std::time::Duration = std::time::Duration::from_secs(25 * 3600);
+
+/// Whether the plans folder is a real folder of this user's that no one else can open.
+fn private_folder(plans: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(plans).is_ok_and(|meta| {
+        meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0
+    })
+}
+
+/// Removes copies a hook killed outright left: each `plan-*` folder in the plans folder that is a real folder of
+/// this user's, not changed for `LEFT_OVER`. Links are never followed, and nothing else there is touched.
+pub fn sweep(plans: &Path, now: std::time::SystemTime) {
+    use std::os::unix::fs::MetadataExt;
+    if !private_folder(plans) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(plans) else {
+        return;
+    };
+    for entry in entries.flatten().take(10_000) {
+        let name = entry.file_name();
+        if !name.to_string_lossy().starts_with(COPY_PREFIX) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|at| now.duration_since(at).ok())
+            .is_some_and(|age| age > LEFT_OVER);
+        if meta.is_dir() && meta.uid() == unsafe { libc::geteuid() } && old {
+            // remove_dir_all removes a link inside, never what it leads to.
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// When the hook is stopped (SIGTERM, SIGINT, SIGHUP) while a copy exists, the handler removes the copy and its
+/// folder and ends the process with 128 and the signal's number, printing nothing. It uses only `unlink`, `rmdir`,
+/// and `_exit`, on paths prepared before the copy was made.
+mod stop {
+    use std::{
+        ffi::CString,
+        os::unix::ffi::OsStrExt,
+        path::Path,
+        ptr::null_mut,
+        sync::atomic::{AtomicPtr, Ordering},
+    };
+
+    static FILE: AtomicPtr<libc::c_char> = AtomicPtr::new(null_mut());
+    static FOLDER: AtomicPtr<libc::c_char> = AtomicPtr::new(null_mut());
+
+    extern "C" fn stopped(signal: libc::c_int) {
+        let file = FILE.load(Ordering::SeqCst);
+        let folder = FOLDER.load(Ordering::SeqCst);
+        unsafe {
+            if !file.is_null() {
+                libc::unlink(file);
+            }
+            if !folder.is_null() {
+                libc::rmdir(folder);
+            }
+            libc::_exit(128 + signal);
+        }
+    }
+
+    fn raw(path: &Path) -> Option<*mut libc::c_char> {
+        Some(CString::new(path.as_os_str().as_bytes()).ok()?.into_raw())
+    }
+
+    /// Prepares the paths, then takes the three signals. The strings are kept for the life of the process.
+    pub fn arm(folder: &Path, file: &Path) -> Option<()> {
+        let (folder, file) = (raw(folder)?, raw(file)?);
+        FOLDER.store(folder, Ordering::SeqCst);
+        FILE.store(file, Ordering::SeqCst);
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = stopped as extern "C" fn(libc::c_int) as usize;
+                libc::sigemptyset(&mut action.sa_mask);
+                for other in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                    libc::sigaddset(&mut action.sa_mask, other);
+                }
+                if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// The copy is about to go by ordinary means: a signal now still ends the process, and removes nothing.
+    pub fn disarm() {
+        FILE.store(null_mut(), Ordering::SeqCst);
+        FOLDER.store(null_mut(), Ordering::SeqCst);
+    }
+}
+
+/// A copy of the plan, in its own folder, which goes when this is dropped.
+struct Staged {
+    folder: Option<tempfile::TempDir>,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        stop::disarm();
+        drop(self.folder.take());
+    }
+}
+
 /// Writes the plan into a new folder of its own in the private plans folder: the folder 0700, the file 0600.
-/// The folder goes when the returned value is dropped.
-fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(tempfile::TempDir, PathBuf)> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+/// The folder goes when the returned value is dropped, or when the hook is stopped by a signal.
+fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(Staged, PathBuf)> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     if plan.trim().is_empty() || plan.len() as u64 > crate::files::MAX_BYTES {
         return None;
     }
@@ -161,16 +281,19 @@ fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(tempfile::Te
         .mode(0o700)
         .create(plans)
         .ok()?;
-    let meta = fs::symlink_metadata(plans).ok()?;
-    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+    if !private_folder(plans) {
         return None;
     }
     let folder = tempfile::Builder::new()
-        .prefix("plan-")
+        .prefix(COPY_PREFIX)
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(plans)
         .ok()?;
     let path = folder.path().join(plan_name(named));
+    stop::arm(folder.path(), &path)?;
+    let folder = Staged {
+        folder: Some(folder),
+    };
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1193,6 +1316,54 @@ mod tests {
             ),
             None
         );
+    }
+
+    /// A copy left by a hook killed outright goes at a later run, once older than any hook waits; nothing else does.
+    #[test]
+    fn a_later_run_removes_only_this_users_old_copies_without_following_links() {
+        use std::time::{Duration, SystemTime};
+        let home = tempfile::tempdir().unwrap();
+        let plans = home.path().join("plans");
+        fs::create_dir(&plans).unwrap();
+        fs::set_permissions(&plans, fs::Permissions::from_mode(0o700)).unwrap();
+        let outside = home.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep.md"), "mine").unwrap();
+        let age = |path: &Path, ago: Duration| {
+            let at = SystemTime::now() - ago;
+            fs::File::open(path).unwrap().set_modified(at).unwrap();
+        };
+        let day = Duration::from_secs(24 * 3600);
+        for (name, ago) in [
+            ("plan-old", LEFT_OVER + Duration::from_secs(60)),
+            ("plan-recent", day),
+            ("other-old", LEFT_OVER * 2),
+        ] {
+            let folder = plans.join(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("plan.md"), "# Plan\n").unwrap();
+            std::os::unix::fs::symlink(&outside, folder.join("link")).unwrap();
+            age(&folder, ago);
+        }
+        std::os::unix::fs::symlink(&outside, plans.join("plan-link")).unwrap();
+        age(&outside, LEFT_OVER * 2);
+        fs::write(plans.join("plan-file"), "x").unwrap();
+        age(&plans.join("plan-file"), LEFT_OVER * 2);
+        sweep(&plans, SystemTime::now());
+        assert!(!plans.join("plan-old").exists());
+        for kept in ["plan-recent", "other-old", "plan-file"] {
+            assert!(plans.join(kept).exists(), "{kept}");
+        }
+        assert!(fs::symlink_metadata(plans.join("plan-link")).is_ok());
+        assert_eq!(fs::read_to_string(outside.join("keep.md")).unwrap(), "mine");
+        // The hook sweeps at each start; a plans folder others can open is not touched.
+        age(&plans.join("plan-recent"), LEFT_OVER * 2);
+        fs::set_permissions(&plans, fs::Permissions::from_mode(0o755)).unwrap();
+        claude_code(b"{}", Some(&plans), |_| unreachable!());
+        assert!(plans.join("plan-recent").exists());
+        fs::set_permissions(&plans, fs::Permissions::from_mode(0o700)).unwrap();
+        claude_code(b"{}", Some(&plans), |_| unreachable!());
+        assert!(!plans.join("plan-recent").exists());
     }
 
     #[test]

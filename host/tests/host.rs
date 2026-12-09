@@ -2270,6 +2270,44 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     drop(host);
 }
 
+/// SID-101: a hook stopped while its copy of the plan is under review removes the copy and its folder, prints no
+/// decision, and ends with a code Claude Code reads as no decision (neither 0 nor 2).
+#[test]
+fn a_hook_stopped_by_a_signal_removes_its_copy_and_decides_nothing() {
+    let place = place();
+    let host = start_and(&place);
+    let mut app = reviewer(&host);
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        let command = hook(
+            &place,
+            &plan_event("ExitPlanMode", json!({"plan": "# Plan to stop\n"})),
+        );
+        let request = loop {
+            let event = app.event(Duration::from_secs(5)).expect("a reviewRequest");
+            if event["op"] == "reviewRequest" {
+                break event;
+            }
+        };
+        app.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+        assert_eq!(app.call(json!({"op": "ping"}))["pong"], true);
+        let copy = PathBuf::from(request["path"].as_str().unwrap());
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "# Plan to stop\n");
+        assert_eq!(unsafe { libc::kill(command.id() as i32, signal) }, 0);
+        let (code, out, _) = output_of(command);
+        assert_eq!(code, Some(128 + signal), "signal {signal}");
+        assert_eq!(out, "");
+        assert!(!copy.exists(), "signal {signal}: the copy is gone");
+        assert!(
+            !copy.parent().unwrap().exists(),
+            "signal {signal}: its folder is gone"
+        );
+    }
+    let plans = place.root.join(".cache/sidelit/plans");
+    assert_eq!(fs::read_dir(&plans).unwrap().count(), 0);
+    drop(app);
+    drop(host);
+}
+
 /// Whether the command is still waiting, a moment after the last thing that might have ended it.
 fn still_waiting(command: &mut Child) -> bool {
     std::thread::sleep(Duration::from_millis(400));
