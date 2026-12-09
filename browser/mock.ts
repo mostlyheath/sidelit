@@ -124,6 +124,9 @@ export interface MockState {
   exports: { name: string; html: string }[];
   /** Whether `feedback_status` reports Pi's turn as ended. */
   settled: boolean;
+  /** Once settled, what `claude_status` says of a Claude Code request's record (its revision, and whether it is final)
+   * and what `claude_answer` gives, when set, as claude.rs: a turn whose end another `Stop` hook blocked goes on. */
+  claudeTurn: { revision: string; final: boolean; answer?: AgentAnswer };
   /** What `verdict_send` refuses with, as verdicts.rs does when the command is gone or a write fails; null sends. */
   verdictError: string | null;
   /** Pages handed to `publish_preview`, by id. The fixture serves them at `PREVIEW_ORIGIN`. */
@@ -593,12 +596,12 @@ export function installMock(cfg: MockConfig) {
     },
     claude_status: ({ targetId, id }: { targetId: string; id: string }): DeliveryAck => {
       if (!claudeSent.has(targetId + "|" + id)) throw "Claude Code's Sidelit hook has no record of this request, so it did not reach the session.";
-      return state.settled ? { id, status: "settled", delivery: "hook" } : { id, status: "started", delivery: "hook" };
+      return state.settled ? { id, status: "settled", delivery: "hook", revision: state.claudeTurn.revision, final: state.claudeTurn.final } : { id, status: "started", delivery: "hook", revision: "started.0", final: false };
     },
     claude_answer: ({ targetId, id }: { targetId: string; id: string }): AgentAnswer => {
       const intent = claudeSent.get(targetId + "|" + id);
       if (intent !== "explain" && intent !== "review") throw "No Explain or Review with that ID went to that Claude Code session from here.";
-      return state.settled ? cfg.claudeAnswer ?? { state: "none" } : { state: "waiting" };
+      return state.settled ? state.claudeTurn.answer ?? cfg.claudeAnswer ?? { state: "none" } : { state: "waiting" };
     },
     remote_request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
     remote_request_baseline: ({ path }: { id: string; path: string }) => { machineOf(path); return null; },
@@ -638,7 +641,7 @@ export function installMock(cfg: MockConfig) {
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, verdictError: null, previews: {}, handlers, hash, remote,
+    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claudeTurn: { revision: "ended.1", final: true }, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
       // Only while connected: a change made while the link is down is reported when the watch is armed again.

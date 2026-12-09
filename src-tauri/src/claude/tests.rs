@@ -421,6 +421,103 @@ fn nothing_is_sent_to_a_session_in_a_turn_without_a_waiter_or_past_the_bound() {
 }
 
 #[test]
+fn a_settled_request_is_followed_until_a_later_turn_ends_and_its_answer_is_the_run_s_last() {
+    let mut world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let stop = |prompt_id: &str, text: &str, pid: usize| {
+        serving(
+            arm(
+                &place,
+                &event(
+                    "Stop",
+                    "s-1",
+                    json!({"prompt_id": prompt_id, "last_assistant_message": text}),
+                ),
+                world.pids.get(pid),
+            )
+            .unwrap(),
+        )
+    };
+    let prompt_in = |prompt: &str, prompt_id: &str| {
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                "s-1",
+                json!({"prompt": prompt, "prompt_id": prompt_id}),
+            ),
+        )
+    };
+    let waiter = arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "before"})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    let target = claude.list(Some(&world.dir), || true, &world.document)[0]
+        .id
+        .clone();
+    let served = serving(waiter);
+    let (message, prompt) = request(&world, "e1", "explain");
+    claude
+        .send(&world.dir, &world.document, &target, &message, &prompt)
+        .unwrap();
+    served.join().unwrap().unwrap();
+    prompt_in(&woken(&prompt), "p1");
+    let receipt = |id: &str| {
+        let r = claude.status(&world.dir, &target, id).unwrap();
+        (r.status, r.done, r.revision)
+    };
+    let said = |id: &str| claude.answer(&world.dir, &target, id).unwrap().text;
+    // Another `Stop` hook blocks the turn's end: settled, but open, and its answer for now the first message.
+    let first = stop("p1", "First, a plan.", 2);
+    let (status, done, before) = receipt("e1");
+    assert_eq!((status.as_str(), done), ("settled", false));
+    assert_eq!(said("e1").as_deref(), Some("First, a plan."));
+    // The turn goes on and stops again: the revision moves, and the answer asked again is the run's last message.
+    let second = stop("p1", "Done: the plan, carried out.", 3);
+    let (status, done, after) = receipt("e1");
+    assert_eq!((status.as_str(), done), ("settled", false));
+    assert_ne!(before, after);
+    assert_eq!(said("e1").as_deref(), Some("Done: the plan, carried out."));
+    assert_eq!(receipt("e1").2, after);
+    // The next request's `Stop` is recorded after the turn after it began: stopped for now, then ended with its
+    // answer, and final only when a later turn ends.
+    claude.list(Some(&world.dir), || true, &world.document);
+    let (message, prompt) = request(&world, "e2", "review");
+    claude
+        .send(&world.dir, &world.document, &target, &message, &prompt)
+        .unwrap();
+    assert!(second.join().unwrap().is_some());
+    assert!(first.join().unwrap().is_none());
+    // Taken before the send, the first request's latest answer is kept.
+    assert_eq!(said("e1").as_deref(), Some("Done: the plan, carried out."));
+    prompt_in(&woken(&prompt), "p2");
+    prompt_in("queued", "p3");
+    let (status, done, stopped) = receipt("e2");
+    assert_eq!((status.as_str(), done), ("settled", false));
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e2").unwrap(),
+        Answer::state("interrupted")
+    );
+    let late = stop("p2", "Reviewed: two gaps.", 4);
+    let (_, done, ended) = receipt("e2");
+    assert!(!done);
+    assert_ne!(stopped, ended);
+    assert_eq!(said("e2").as_deref(), Some("Reviewed: two gaps."));
+    // Another turn ended after the first request's: nothing more can change it.
+    assert!(receipt("e1").1);
+    let last = stop("p3", "Queued work done.", 5);
+    assert!(receipt("e2").1);
+    assert_eq!(said("e2").as_deref(), Some("Reviewed: two gaps."));
+    world.pids.end(0);
+    for served in [late, last] {
+        assert!(served.join().unwrap().is_none());
+    }
+}
+
+#[test]
 fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
     let mut world = World::new();
     let claude = Claude::default();
@@ -526,10 +623,10 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         )
     };
     typed("typed first");
-    // Another turn began first: handed over, never said not to have been sent.
-    let unstarted = claude.status(&world.dir, &target, "e4").unwrap_err();
-    assert_eq!(unstarted, UNSTARTED);
-    assert!(!unstarted.contains(NOTHING_SENT) && !unstarted.contains("did not reach"));
+    // Another turn began first: handed over, never said not to have been sent, and followed still, since a turn
+    // may yet take it in until a later one ends.
+    let open = claude.status(&world.dir, &target, "e4").unwrap();
+    assert_eq!((open.status.as_str(), open.done), ("taken", false));
     typed(&woken(&prompt));
     assert_eq!(
         claude.status(&world.dir, &target, "e4").unwrap().status,
@@ -570,10 +667,9 @@ fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
         &place,
         &event("SessionEnd", "s-1", json!({"reason": "other"})),
     );
-    assert_eq!(
-        claude.status(&world.dir, &target, "e6").unwrap_err(),
-        UNSTARTED
-    );
+    let unstarted = claude.status(&world.dir, &target, "e6").unwrap_err();
+    assert_eq!(unstarted, UNSTARTED);
+    assert!(!unstarted.contains(NOTHING_SENT) && !unstarted.contains("did not reach"));
     let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
     let mut turns: Value =
         serde_json::from_str(&std::fs::read_to_string(&turns_file).unwrap()).unwrap();

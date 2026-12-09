@@ -139,6 +139,10 @@ export interface DeliveryAck {
    * (its hook took it, delivery `hook`), `started` (a turn started with it), `settled` (that turn ended). */
   status: "received" | "accepted" | "duplicate" | "settled" | "failed" | "typed" | "started" | "waiting" | "taken";
   delivery: "submitted" | "queued" | "consumed" | "none" | "pasted" | "hook";
+  /** Claude Code only: moves whenever the request's record changes, and `final` once nothing more can (a later turn
+   * of the session ended, or the session did). Until then a settled request is followed still. */
+  revision?: string;
+  final?: boolean;
 }
 export interface PreviewAsset {
   kind: "style" | "script" | "data";
