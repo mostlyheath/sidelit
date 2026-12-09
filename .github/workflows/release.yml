@@ -257,7 +257,27 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.12: Pi's answer, under the request that asked for it.**
+          **New in 0.12.13: an agent can wait for your verdict.**
+
+          - **`sidelit review -- plan.md` hands you a Markdown plan or report and waits.** The document opens as a handed-over one does, without taking the screen, and a bar under it says who is waiting, such as **Claude Code is waiting for your review.** Any agent that can run a command can use it: Claude Code, Codex, Pi, or a script. It needs nothing but Sidelit on your Mac.
+          - **You answer on the page.** Select a passage and choose **Note** to write a note on it, or add a note on the whole document. **Approve** sends your approval. **Send back with notes** sends your notes, each under the passage it is on. **Dismiss** sends no verdict, and the agent asks you in its own terminal.
+          - **The verdict is the command's output.** Nothing is typed into the agent's terminal. The first line is `# Review: approved` or `# Review: changes requested`; `--json` gives one line of JSON. `--from NAME` says who is asking and `--timeout SECONDS` how long to wait (an hour unless you say otherwise).
+          - **No verdict is never approval.** Dismissing, closing the tab, quitting, a timeout, or a lost connection ends the command with exit 1 and nothing on standard output, and the skill tells agents to ask you instead of going on.
+          - **It works from another machine too.** An agent on a machine with the Sidelit host runs the same command, and the review reaches the Sidelit connected to that machine. Update the host there to 0.12.13 with the install line in the user guide. With no Sidelit connected the command ends at once: a review is never kept for later.
+          - **Your notes on a review are kept only in memory,** until the verdict is sent. They are not written to Notes, recovery, the error log, or Copy Diagnostics.
+          - **Fixed: `sidelit -- file` in a shell with its own temporary folder waited 15 seconds and said the app did not answer,** though the document had opened. The app now replies to the command wherever its temporary folder is. This matters for agents whose shells set `TMPDIR`.
+
+          **How this was checked.** On Linux: the real host and the real `sidelit review` command against stand-in apps, for a verdict with notes, an approval, a dismissal, a timeout, a stopped command, a lost connection, an older app, an older host, and several apps connected at once; the window in a browser against a mocked backend. An independent review found seven faults, which were fixed with a test each before release.
+
+          **Known in 0.12.13:**
+
+          - **Untried on a Mac, and with a real agent.** The command against the running app has unit tests only. If `sidelit review` ends without a verdict, the line it prints says why; that line is the thing to send back.
+          - **Nothing runs the command for an agent yet.** An agent uses it when its skill or you tell it to. Hooks for Claude Code's plans, a Pi tool, and Codex are next.
+          - **A review is of one Markdown file.** HTML, MDX, and code files cannot be reviewed.
+          - **An agent that asks again about the same document** replaces its earlier review; your notes carry over, unless a verdict on the earlier one was already on its way.
+          - **Update the skill and the host, so agents learn the command:** **Tools → Set Up Agents…** on the Mac (the footer says when what it installed is older), and on another machine the install line in the user guide.
+
+          **Included from 0.12.12: Pi's answer, under the request that asked for it.**
 
           - **When Pi finishes an Explain or a Review, its answer appears under the request,** in the composer and in the Requests tab, with the passage one **Reveal selection** away. Until now the answer appeared only in the terminal. It is what Pi wrote last in the turn your request started: its words, not its thinking or its tool calls.
           - **It is text you can select, and Copy takes all of it.** It is drawn as plain text with its line breaks kept, never as markup, so nothing in an answer can run or load anything.
@@ -269,7 +289,7 @@ jobs:
 
           **How this was checked.** A real Pi 1.7.0, with this release's extension, an offline fixture model, and its own agent folder, was asked over its real socket: the Explain's answer was the turn's final text and not the tool-call message before it, a Change had none, the Explain's answer was unchanged after the Change's turn, and an unknown request was refused. It was not tried with a real model, not from the window against a real Pi (the window was tested in headless Chromium against a mocked backend, and looked at in WebKit on Linux in both themes at four widths), not on a Mac, and not through Rex to another machine: the real host was tested against a stand-in Pi. 1006 frontend tests, 213 Rust tests of the app and 78 of the host, 289 tests of the real interface, and 134 checks of each view pass. A second reviewer with no part in the build read the whole change and found six things, none of which let text leak or cross machines: a last message with no words erased the answer, a stopped turn was shown as finished, another extension's turn could replace the answer, requests Pi took together gave the first none, and a failed answer from another machine said the request may have reached Pi. Those five are fixed and tested. The sixth is left: after the host on a machine is replaced, the new host can be asked for an answer the old one carried, and will say it has none.
 
-          **Known in 0.12.12:**
+          **Known from 0.12.12:**
 
           - **Untried on a Mac, and with a real model.** If an Explain's turn ends and no answer shows, the line under the request says why; that line is the thing to send back.
           - **A Pi session that was running before the update says "Answers appear in Pi"** until you run `/reload` in it. Nothing else changes for it.
