@@ -8,6 +8,7 @@ mod documented;
 mod files;
 mod frame;
 mod git;
+mod hooks;
 mod icons;
 mod integrations;
 mod log;
@@ -116,29 +117,44 @@ fn await_receipt(ack: &mut fs::File, deadline: Instant) -> Result<(), &'static s
 /// `sidelit review`: hands the document to the app and waits, on a private socket of its own, for the one verdict.
 /// Exit 0 with the review on standard output, 1 with no verdict, 2 for an invalid request.
 fn review_command(args: &[String], cwd: &Path) -> i32 {
+    match cli::parse_review(&args[1..], cwd) {
+        Ok(review) => cli::report(&run_review(args, &review), review.json),
+        Err(error) => cli::report(&cli::Outcome::Invalid(error), false),
+    }
+}
+
+/// The longest socket path macOS takes is 104 bytes with its closing zero; Linux takes 108.
+const MAX_SOCKET_PATH: usize = 103;
+
+/// Where the command makes its review folder: the temporary folder, unless a socket in a folder there would be too
+/// long a path for the system to bind (macOS's temporary folder is long, and a TMPDIR may be longer), then `/tmp`.
+fn review_parent(temporary: &Path) -> PathBuf {
+    // The folder's name is the prefix and six random characters.
+    let longest = temporary
+        .join(format!("{}XXXXXX", verdicts::FOLDER_PREFIX))
+        .join(verdicts::SOCKET_NAME);
+    if longest.as_os_str().len() <= MAX_SOCKET_PATH {
+        temporary.to_path_buf()
+    } else {
+        PathBuf::from("/tmp")
+    }
+}
+
+/// The review itself, for `sidelit review` and for an agent's hook: `args` are the command's own words, which the
+/// app parses again.
+fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
     use std::io::BufRead;
     use std::os::unix::{fs::PermissionsExt, net::UnixListener};
-    let review = match cli::parse_review(&args[1..], cwd) {
-        Ok(review) => review,
-        Err(error) => {
-            eprintln!("sidelit: {error}");
-            return 2;
-        }
-    };
     if files::snapshot(&review.path).is_err() {
-        eprintln!("sidelit: the file is not UTF-8 text, or is too large to review");
-        return 2;
+        return cli::Outcome::Invalid("the file is not UTF-8 text, or is too large to review".into());
     }
     let deadline = Instant::now() + Duration::from_secs(review.timeout);
-    let no_verdict = |why: &str| {
-        eprintln!("{}", cli::no_verdict(why));
-        1
-    };
+    let no_verdict = |why: &str| cli::Outcome::NoVerdict(why.to_string());
     // A folder only this user can open, made 0700 from the start, holding a socket made 0600.
     let Ok(folder) = tempfile::Builder::new()
         .prefix(verdicts::FOLDER_PREFIX)
         .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir()
+        .tempdir_in(review_parent(&env::temp_dir()))
     else {
         return no_verdict("refused");
     };
@@ -218,11 +234,38 @@ fn review_command(args: &[String], cwd: &Path) -> i32 {
     let text = message["text"].as_str().unwrap_or("");
     if cli::verdict_ok(verdict, text) {
         let _ = (&stream).write_all(b"{\"v\":1,\"received\":true}\n");
-        print!("{}", cli::verdict_output(verdict, text, review.json));
-        let _ = std::io::stdout().flush();
-        return 0;
+        return cli::Outcome::Verdict {
+            verdict: verdict.to_string(),
+            text: text.to_string(),
+        };
     }
     no_verdict(message["none"].as_str().unwrap_or("quit"))
+}
+
+/// `sidelit hook claude-code`: Claude Code's PermissionRequest hook for ExitPlanMode. It prints a decision only for the
+/// person's verdict and always exits 0; see `hooks.rs`.
+fn hook_command(args: &[String]) -> i32 {
+    if args.len() != 2 || args[1] != "claude-code" {
+        eprintln!("sidelit: hook takes one agent: claude-code");
+        return 2;
+    }
+    let mut input = Vec::new();
+    let _ = std::io::stdin()
+        .take(hooks::MAX_INPUT + 1)
+        .read_to_end(&mut input);
+    let plans = integrations::home().ok().map(|home| hooks::plans_folder(&home));
+    let output = hooks::claude_code(&input, plans.as_deref(), |path| {
+        let args = hooks::review_args(path);
+        match cli::parse_review(&args[1..], Path::new("/")) {
+            Ok(review) => run_review(&args, &review),
+            Err(error) => cli::Outcome::Invalid(error),
+        }
+    });
+    if let Some(line) = output {
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+    }
+    0
 }
 /// The receipt file a command made for this handoff, opened for writing: named as the command names it, a regular
 /// file of this user's that no one else can open, and never a link. Its folder is the command's temporary folder,
@@ -287,6 +330,9 @@ fn main() {
     remote::rex::remember_folder();
     if env::var_os("SIDELIT_GUI").is_none() && cli::is_review(&args) {
         std::process::exit(review_command(&args, &cwd));
+    }
+    if env::var_os("SIDELIT_GUI").is_none() && hooks::is_hook(&args) {
+        std::process::exit(hook_command(&args));
     }
     // Launch Services sends file-open events to its child, so only detach terminal launches.
     #[cfg(target_os = "macos")]
@@ -494,7 +540,8 @@ fn main() {
             setup::agent_setup_status,
             setup::install_agent_setup,
             setup::choose_agent_folder,
-            setup::use_default_agent_folder
+            setup::use_default_agent_folder,
+            setup::set_claude_hook
         ])
         .setup(move |app| {
             if let Ok(dir) = app.path().app_local_data_dir() {

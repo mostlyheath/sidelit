@@ -1,0 +1,1226 @@
+//! Agent hooks (SID-101): `sidelit hook claude-code`, Claude Code's PermissionRequest hook for ExitPlanMode, and the
+//! one entry setup adds to Claude Code's `settings.json` for it, or takes out. Compiled into both crates: the review
+//! itself is passed in, since the app's command and the host's reach the app each their own way.
+//!
+//! The hook decides only for the person's own verdict. Approve is the one thing that allows; changes requested
+//! denies with the review's text; everything else (no verdict of any kind, an error, input it does not understand,
+//! another tool) prints nothing and exits 0, so Claude Code shows its own dialog.
+
+use crate::cli::Outcome;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+/// The most of Claude Code's input the hook reads; a plan past it is left to Claude Code's own dialog.
+pub const MAX_INPUT: u64 = 8 * 1024 * 1024;
+/// How long Claude Code waits for the hook, as setup writes it. Claude Code states no maximum.
+pub const CLAUDE_TIMEOUT: u64 = 86400;
+/// The review's own wait, a minute under Claude Code's, so the review is withdrawn in Sidelit before Claude Code
+/// would cancel the hook.
+pub const REVIEW_TIMEOUT: u64 = CLAUDE_TIMEOUT - 60;
+pub const CLAUDE_FROM: &str = "Claude Code";
+pub const PLAN_TOOL: &str = "ExitPlanMode";
+const ARGUMENTS: &str = "hook claude-code";
+/// The most of `settings.json` setup reads; Claude Code's is a few kilobytes.
+const MAX_SETTINGS: u64 = 1024 * 1024;
+
+/// Whether the words are the hook command. `sidelit -- hook` still opens a file named hook.
+pub fn is_hook(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == "hook")
+}
+
+/// The review command's words for a plan, as `sidelit review` would be run for it.
+pub fn review_args(path: &Path) -> Vec<String> {
+    vec![
+        "review".into(),
+        "--from".into(),
+        CLAUDE_FROM.into(),
+        "--timeout".into(),
+        REVIEW_TIMEOUT.to_string(),
+        "--".into(),
+        path.to_string_lossy().into_owned(),
+    ]
+}
+
+/// Where the hook keeps a plan it writes out while the review lasts: a private folder in the person's cache folder,
+/// inside their home, so a host serving the home folder serves it too.
+pub fn plans_folder(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Caches/Sidelit/plans");
+    }
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".cache"))
+        .join("sidelit/plans")
+}
+
+/// What the hook prints for Claude Code's input, or nothing. `plans` is where to write the plan out when Claude Code
+/// names no file that holds it; `review` runs the review of a Markdown file and says how it ended.
+pub fn claude_code(
+    input: &[u8],
+    plans: Option<&Path>,
+    review: impl FnOnce(&Path) -> Outcome,
+) -> Option<String> {
+    if input.len() as u64 > MAX_INPUT {
+        return None;
+    }
+    let event: Value = serde_json::from_slice(input).ok()?;
+    if event.get("hook_event_name")? != "PermissionRequest" || event.get("tool_name")? != PLAN_TOOL
+    {
+        return None;
+    }
+    let tool_input = event.get("tool_input").filter(|v| v.is_object())?;
+    let plan = match tool_input.get("plan") {
+        None => None,
+        Some(Value::String(plan)) => Some(plan.as_str()),
+        Some(_) => return None,
+    };
+    let named = tool_input
+        .get("planFilePath")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    // The file Claude Code names, when it holds exactly the plan the approval will carry; otherwise the plan,
+    // written out for the review and removed after it.
+    let mut staged = None;
+    let document = match named.as_deref().and_then(|path| their_file(path, plan)) {
+        Some(path) => path,
+        None => {
+            let (folder, path) = stage(plans?, plan?, named.as_deref())?;
+            staged = Some(folder);
+            path
+        }
+    };
+    let outcome = review(&document);
+    drop(staged);
+    let decision = match outcome {
+        Outcome::Verdict { verdict, text }
+            if verdict == "approved" && crate::cli::verdict_ok(&verdict, &text) =>
+        {
+            json!({"behavior": "allow", "updatedInput": tool_input})
+        }
+        Outcome::Verdict { verdict, text }
+            if verdict == "changes" && crate::cli::verdict_ok(&verdict, &text) =>
+        {
+            json!({"behavior": "deny", "message": text})
+        }
+        Outcome::NoVerdict(why) => {
+            eprintln!("{}", crate::cli::no_verdict(&why));
+            return None;
+        }
+        _ => return None,
+    };
+    Some(
+        json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
+            .to_string(),
+    )
+}
+
+/// The plan file Claude Code names, canonical, when it is a Markdown file that holds the plan as given.
+fn their_file(path: &Path, plan: Option<&str>) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let path = crate::files::canonical(path).ok()?;
+    if !crate::files::markdown(&path) || !fs::metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let text = String::from_utf8(crate::files::read_bytes(&path, crate::files::MAX_BYTES).ok()?).ok()?;
+    plan.is_none_or(|plan| plan == text).then_some(path)
+}
+
+/// A name the person reads in the tab: Claude Code's own for the plan when it is a plain Markdown name.
+fn plan_name(named: Option<&Path>) -> String {
+    named
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .filter(|n| {
+            n.ends_with(".md")
+                && n.len() <= 100
+                && !n.starts_with('.')
+                && !n.chars().any(|c| c.is_control() || c == '/')
+        })
+        .unwrap_or("plan.md")
+        .to_string()
+}
+
+/// Writes the plan into a new folder of its own in the private plans folder: the folder 0700, the file 0600.
+/// The folder goes when the returned value is dropped.
+fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(tempfile::TempDir, PathBuf)> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    if plan.trim().is_empty() || plan.len() as u64 > crate::files::MAX_BYTES {
+        return None;
+    }
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(plans)
+        .ok()?;
+    let meta = fs::symlink_metadata(plans).ok()?;
+    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    let folder = tempfile::Builder::new()
+        .prefix("plan-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(plans)
+        .ok()?;
+    let path = folder.path().join(plan_name(named));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .ok()?;
+    file.write_all(plan.as_bytes()).ok()?;
+    file.sync_all().ok()?;
+    let path = crate::files::canonical(&path).ok()?;
+    Some((folder, path))
+}
+
+// Claude Code's settings, and the one entry setup keeps there.
+
+/// Claude Code's folder: `CLAUDE_CONFIG_DIR` when it names one, otherwise `~/.claude`.
+pub fn claude_folder(home: &Path, configured: Option<std::ffi::OsString>) -> PathBuf {
+    configured
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".claude"))
+}
+
+/// The program the hook entry runs: the `~/.local/bin/sidelit` link when it leads to this program, so the entry
+/// outlives an update; otherwise this program itself.
+pub fn program(home: &Path, exe: &Path) -> PathBuf {
+    let link = home.join(".local/bin/sidelit");
+    let exe = fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    if fs::canonicalize(&link).is_ok_and(|target| target == exe) {
+        link
+    } else {
+        exe
+    }
+}
+
+/// The entry's command, for a shell: the program's path in single quotes, then the hook's words. A path with a
+/// quote or a control character in it is not written.
+pub fn command_line(program: &Path) -> Result<String, String> {
+    let path = program
+        .to_str()
+        .filter(|p| p.starts_with('/') && !p.chars().any(|c| c == '\'' || c.is_control()))
+        .ok_or("The path to Sidelit has a character setup cannot put in Claude Code's settings")?;
+    Ok(format!("'{path}' {ARGUMENTS}"))
+}
+
+/// Whether a command is one setup wrote: a quoted path to a program named sidelit or sidelit-host, then the hook's
+/// words, and nothing else.
+fn our_command(command: &str) -> bool {
+    let Some(path) = command
+        .strip_suffix(&format!("' {ARGUMENTS}"))
+        .and_then(|rest| rest.strip_prefix("'/"))
+    else {
+        return false;
+    };
+    !path.contains('\'') && (path.ends_with("/sidelit") || path.ends_with("/sidelit-host"))
+}
+
+/// The entry setup writes, under `hooks.PermissionRequest`.
+pub fn entry(command: &str) -> Value {
+    json!({
+        "matcher": PLAN_TOOL,
+        "hooks": [{"type": "command", "command": command, "timeout": CLAUDE_TIMEOUT}]
+    })
+}
+
+/// A group under `hooks.PermissionRequest` that setup wrote: the plan tool's matcher and one command of ours.
+fn ours(group: &Value) -> bool {
+    group["matcher"] == PLAN_TOOL
+        && group["hooks"].as_array().is_some_and(|hooks| {
+            hooks.len() == 1
+                && hooks[0]["type"] == "command"
+                && hooks[0]["command"].as_str().is_some_and(our_command)
+        })
+}
+
+/// Another group that names the plan tool in its matcher, exactly or in a list, which would answer plans too.
+fn names_plans(group: &Value) -> bool {
+    group["matcher"]
+        .as_str()
+        .is_some_and(|m| m.split(['|', ',']).any(|name| name.trim() == PLAN_TOOL))
+}
+
+/// What is in `settings.json` for the hook, in setup's words.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// `missing`, `current`, `older` (an entry of setup's that runs another program, which setup replaces), `taken`
+    /// (another hook answers plans; setup adds nothing), `unreadable` (setup leaves the file alone), or `noClaude`
+    /// (Claude Code's folder does not exist).
+    pub state: &'static str,
+    pub reason: Option<String>,
+}
+
+fn found(state: &'static str, reason: Option<String>) -> Found {
+    Found { state, reason }
+}
+
+pub fn state_words(state: &str) -> &'static str {
+    match state {
+        "current" => "on",
+        "missing" => "off",
+        "older" => "on, from another Sidelit; setup updates it",
+        "taken" => "another hook answers plans; setup adds nothing",
+        "unreadable" => "settings.json could not be read; setup leaves it alone",
+        _ => "Claude Code is not set up here",
+    }
+}
+
+/// The file as setup reads it: its bytes, its text parsed, and where its parts are.
+struct Settings {
+    bytes: Vec<u8>,
+    text: String,
+    value: Value,
+}
+
+/// Reads `settings.json`. `Ok(None)` when there is none; an error, in the person's words, when it is there and is
+/// not a plain JSON object whose `hooks` setup knows how to change.
+fn read(file: &Path) -> Result<Option<Settings>, String> {
+    let shown = "settings.json";
+    match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(format!("{shown} could not be read")),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(format!(
+                "{shown} is a link; setup changes only a plain file. Add the entry yourself if you want it"
+            ))
+        }
+        Ok(m) if !m.is_file() => return Err(format!("{shown} is not a plain file")),
+        Ok(_) => {}
+    }
+    let bytes = crate::files::read_bytes(file, MAX_SETTINGS)
+        .map_err(|_| format!("{shown} could not be read, or is larger than 1 MiB"))?;
+    let text = String::from_utf8(bytes.clone()).map_err(|_| format!("{shown} is not UTF-8"))?;
+    let value: Value =
+        serde_json::from_str(&text).map_err(|_| format!("{shown} is not plain JSON"))?;
+    let root = scan(&text).ok_or_else(|| format!("{shown} is not plain JSON"))?;
+    let Node::Object { members, .. } = &root else {
+        return Err(format!("{shown} does not hold a JSON object"));
+    };
+    if duplicated(members) {
+        return Err(format!("{shown} names a setting twice"));
+    }
+    if let Some((_, hooks)) = member(members, "hooks") {
+        let Node::Object { members, .. } = hooks else {
+            return Err(format!("{shown} has hooks setup does not know how to read"));
+        };
+        if duplicated(members) {
+            return Err(format!("{shown} names a hook event twice"));
+        }
+        if let Some((_, list)) = member(members, "PermissionRequest") {
+            if !matches!(list, Node::Array { .. }) {
+                return Err(format!(
+                    "{shown} has PermissionRequest hooks setup does not know how to read"
+                ));
+            }
+        }
+    }
+    Ok(Some(Settings { bytes, text, value }))
+}
+
+/// What is in the settings file for the hook whose command is `command`.
+pub fn state(file: &Path, command: &str) -> Found {
+    if !file.parent().is_some_and(|p| p.is_dir()) {
+        return found("noClaude", None);
+    }
+    let settings = match read(file) {
+        Ok(Some(settings)) => settings,
+        Ok(None) => return found("missing", None),
+        Err(reason) => return found("unreadable", Some(reason)),
+    };
+    judge(&settings.value, command)
+}
+
+fn groups(value: &Value) -> &[Value] {
+    value["hooks"]["PermissionRequest"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn judge(value: &Value, command: &str) -> Found {
+    let list = groups(value);
+    let mine: Vec<&Value> = list.iter().filter(|g| ours(g)).collect();
+    if list.iter().any(|g| !ours(g) && names_plans(g)) {
+        return found(
+            "taken",
+            Some("Another PermissionRequest hook for ExitPlanMode is in settings.json".into()),
+        );
+    }
+    match mine.as_slice() {
+        [] => found("missing", None),
+        [only] if **only == entry(command) => found("current", None),
+        _ => found("older", None),
+    }
+}
+
+/// Adds the entry, or replaces an older one of setup's. Returns `current`, `planned` (a dry run), `installed`, or
+/// `updated`; an error in the person's words when it leaves the file alone.
+pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String> {
+    let folder = file.parent().ok_or("Invalid folder")?;
+    if !folder.is_dir() {
+        return Err(format!(
+            "Claude Code's folder was not found at {}. Start Claude Code once, then run setup again",
+            folder.display()
+        ));
+    }
+    let settings = read(file)?;
+    let before = settings.as_ref().map(|s| judge(&s.value, command));
+    match before.as_ref().map(|f| f.state) {
+        Some("current") => return Ok("current"),
+        Some("taken") => {
+            return Err("Another PermissionRequest hook for ExitPlanMode is in settings.json; setup leaves it and adds nothing".into())
+        }
+        _ => {}
+    }
+    if dry {
+        return Ok("planned");
+    }
+    let updated = before.is_some_and(|f| f.state == "older");
+    let text = match &settings {
+        None => format!(
+            "{}\n",
+            pretty(
+                &json!({"hooks": {"PermissionRequest": [entry(command)]}}),
+                "  ",
+                ""
+            )
+        ),
+        Some(settings) => {
+            let mut text = without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
+            text = with_entry(&text, &entry(command)).ok_or("settings.json could not be changed safely")?;
+            let mut expected = settings.value.clone();
+            remove_ours(&mut expected);
+            push_entry(&mut expected, entry(command));
+            check(&text, &expected)?;
+            text
+        }
+    };
+    write(file, settings.as_ref().map(|s| s.bytes.as_slice()), &text)?;
+    Ok(if updated { "updated" } else { "installed" })
+}
+
+/// Takes out every entry setup wrote, and a `PermissionRequest` list or `hooks` it leaves empty. Returns `absent`,
+/// `planned`, or `removed`; an error when it leaves the file alone.
+pub fn remove(file: &Path, dry: bool) -> Result<&'static str, String> {
+    let Some(settings) = read(file)? else {
+        return Ok("absent");
+    };
+    if !groups(&settings.value).iter().any(ours) {
+        return Ok("absent");
+    }
+    if dry {
+        return Ok("planned");
+    }
+    let text = without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
+    let mut expected = settings.value.clone();
+    remove_ours(&mut expected);
+    check(&text, &expected)?;
+    write(file, Some(&settings.bytes), &text)?;
+    Ok("removed")
+}
+
+/// What `setup --claude-hook` reports for the hook, in both crates: `status` is what `add` or `remove` returned,
+/// or `conflict` when the file was left alone, with `error` saying why.
+pub fn setup_result(file: &Path, command: &str, dry: bool, removing: bool) -> Value {
+    let done = if removing {
+        remove(file, dry)
+    } else {
+        add(file, command, dry)
+    };
+    let mut result = json!({"component": "claudeHook", "path": file, "command": command});
+    match done {
+        Ok(status) => result["status"] = json!(status),
+        Err(error) => {
+            result["status"] = json!("conflict");
+            result["error"] = json!(error);
+        }
+    }
+    result
+}
+
+/// What doctor reports for the hook, in both crates.
+pub fn doctor_value(file: &Path, command: &str) -> Value {
+    let found = state(file, command);
+    json!({"path": file, "state": found.state, "reason": found.reason, "command": command})
+}
+
+/// The words setup and doctor print for the hook.
+pub fn setup_words(result: &Value) -> String {
+    let path = result["path"].as_str().unwrap_or("settings.json");
+    let said = match result["status"].as_str().unwrap_or("") {
+        "installed" => "added; Claude Code's plans now open in Sidelit for your verdict",
+        "updated" => "updated to run this Sidelit",
+        "current" => "already on",
+        "planned" => "would be changed (dry run)",
+        "removed" => "removed",
+        "absent" => "not there; nothing to remove",
+        _ => "left alone",
+    };
+    let mut words = format!("Claude Code plan hook: {said} — {path}");
+    if let Some(error) = result["error"].as_str() {
+        words.push_str(&format!("\n  {error}."));
+    }
+    words
+}
+
+/// The change keeps every other key and value: the new text must parse to exactly what was expected.
+fn check(text: &str, expected: &Value) -> Result<(), String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) if value == *expected => Ok(()),
+        _ => Err("settings.json could not be changed safely; it was left alone".into()),
+    }
+}
+
+fn remove_ours(value: &mut Value) {
+    let Some(hooks) = value.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(list) = hooks
+        .get_mut("PermissionRequest")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    let before = list.len();
+    list.retain(|g| !ours(g));
+    if list.len() == before {
+        return;
+    }
+    if list.is_empty() {
+        hooks.remove("PermissionRequest");
+    }
+    if hooks.is_empty() {
+        value.as_object_mut().unwrap().remove("hooks");
+    }
+}
+
+fn push_entry(value: &mut Value, entry: Value) {
+    let root = value.as_object_mut().unwrap();
+    let hooks = root.entry("hooks").or_insert_with(|| json!({}));
+    let list = hooks
+        .as_object_mut()
+        .unwrap()
+        .entry("PermissionRequest")
+        .or_insert_with(|| json!([]));
+    list.as_array_mut().unwrap().push(entry);
+}
+
+/// Replaces the file by a temporary file in the same folder, renamed over it, with the old file's permissions; only
+/// when the file is still what was read (`before`, or none).
+fn write(file: &Path, before: Option<&[u8]>, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = file.parent().ok_or("Invalid folder")?;
+    let mode = fs::metadata(file)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(0o600);
+    let mut temp = tempfile::Builder::new()
+        .prefix(".settings.json.sidelit-")
+        .tempfile_in(folder)
+        .map_err(|e| e.to_string())?;
+    temp.write_all(text.as_bytes())
+        .and_then(|_| temp.as_file().sync_all())
+        .and_then(|_| fs::set_permissions(temp.path(), fs::Permissions::from_mode(mode)))
+        .map_err(|e| e.to_string())?;
+    let now = match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(m) if m.is_file() => crate::files::read_bytes(file, MAX_SETTINGS).ok(),
+        _ => Some(vec![]),
+    };
+    if now.as_deref() != before {
+        return Err("settings.json changed while setup ran; it was left alone. Run setup again".into());
+    }
+    match before {
+        // A file that appeared since is never replaced.
+        None => temp.persist_noclobber(file).map(|_| ()),
+        Some(_) => temp.persist(file).map(|_| ()),
+    }
+    .map_err(|e| format!("Could not write settings.json: {}", e.error))
+}
+
+// A JSON text with where each part is, so a change touches only the bytes it must.
+
+#[derive(Debug)]
+enum Node {
+    Object {
+        start: usize,
+        end: usize,
+        /// Each member: its name, where its name starts, and its value.
+        members: Vec<(String, usize, Node)>,
+    },
+    Array {
+        start: usize,
+        end: usize,
+        items: Vec<Node>,
+    },
+    Scalar {
+        start: usize,
+        end: usize,
+    },
+}
+
+impl Node {
+    fn start(&self) -> usize {
+        match self {
+            Node::Object { start, .. } | Node::Array { start, .. } | Node::Scalar { start, .. } => {
+                *start
+            }
+        }
+    }
+    fn end(&self) -> usize {
+        match self {
+            Node::Object { end, .. } | Node::Array { end, .. } | Node::Scalar { end, .. } => *end,
+        }
+    }
+}
+
+fn member<'a>(members: &'a [(String, usize, Node)], name: &str) -> Option<(usize, &'a Node)> {
+    members
+        .iter()
+        .enumerate()
+        .find(|(_, (key, _, _))| key == name)
+        .map(|(i, (_, _, node))| (i, node))
+}
+
+fn duplicated(members: &[(String, usize, Node)]) -> bool {
+    let mut names: Vec<&str> = members.iter().map(|(k, _, _)| k.as_str()).collect();
+    names.sort_unstable();
+    names.windows(2).any(|w| w[0] == w[1])
+}
+
+struct Scanner<'a> {
+    text: &'a str,
+    at: usize,
+    depth: usize,
+}
+
+impl Scanner<'_> {
+    fn byte(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+    fn space(&mut self) {
+        while matches!(self.byte(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+    fn string(&mut self) -> Option<(usize, usize)> {
+        let start = self.at;
+        self.at += 1;
+        loop {
+            match self.byte()? {
+                b'\\' => self.at += 2,
+                b'"' => {
+                    self.at += 1;
+                    return Some((start, self.at));
+                }
+                _ => self.at += 1,
+            }
+        }
+    }
+    fn value(&mut self) -> Option<Node> {
+        self.space();
+        let start = self.at;
+        match self.byte()? {
+            b'{' | b'[' if self.depth >= 64 => None,
+            b'{' => {
+                self.depth += 1;
+                self.at += 1;
+                let mut members = vec![];
+                self.space();
+                if self.byte()? != b'}' {
+                    loop {
+                        self.space();
+                        if self.byte()? != b'"' {
+                            return None;
+                        }
+                        let (from, to) = self.string()?;
+                        let key: String = serde_json::from_str(&self.text[from..to]).ok()?;
+                        self.space();
+                        if self.byte()? != b':' {
+                            return None;
+                        }
+                        self.at += 1;
+                        let value = self.value()?;
+                        members.push((key, from, value));
+                        self.space();
+                        match self.byte()? {
+                            b',' => self.at += 1,
+                            b'}' => break,
+                            _ => return None,
+                        }
+                    }
+                }
+                self.at += 1;
+                self.depth -= 1;
+                Some(Node::Object {
+                    start,
+                    end: self.at,
+                    members,
+                })
+            }
+            b'[' => {
+                self.depth += 1;
+                self.at += 1;
+                let mut items = vec![];
+                self.space();
+                if self.byte()? != b']' {
+                    loop {
+                        items.push(self.value()?);
+                        self.space();
+                        match self.byte()? {
+                            b',' => self.at += 1,
+                            b']' => break,
+                            _ => return None,
+                        }
+                    }
+                }
+                self.at += 1;
+                self.depth -= 1;
+                Some(Node::Array {
+                    start,
+                    end: self.at,
+                    items,
+                })
+            }
+            b'"' => {
+                let (start, end) = self.string()?;
+                Some(Node::Scalar { start, end })
+            }
+            _ => {
+                while !matches!(
+                    self.byte(),
+                    None | Some(b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+                ) {
+                    self.at += 1;
+                }
+                (self.at > start).then_some(Node::Scalar {
+                    start,
+                    end: self.at,
+                })
+            }
+        }
+    }
+}
+
+/// The text's one value and where its parts are, for a text serde_json reads as JSON.
+fn scan(text: &str) -> Option<Node> {
+    serde_json::from_str::<Value>(text).ok()?;
+    let mut scanner = Scanner {
+        text,
+        at: 0,
+        depth: 0,
+    };
+    let node = scanner.value()?;
+    scanner.space();
+    (scanner.at == text.len()).then_some(node)
+}
+
+/// The spaces and tabs that start the line `at` is on.
+fn lead(text: &str, at: usize) -> &str {
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let rest = &text[line..];
+    &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()]
+}
+
+/// Whether only spaces and tabs come before `at` on its line.
+fn starts_line(text: &str, at: usize) -> bool {
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    text[line..at].chars().all(|c| c == ' ' || c == '\t')
+}
+
+/// The indent the file steps by: its first member's, or two spaces.
+fn unit(text: &str, root: &Node) -> String {
+    match root {
+        Node::Object { members, .. } => members
+            .first()
+            .filter(|(_, at, _)| starts_line(text, *at))
+            .map(|(_, at, _)| lead(text, *at).to_string())
+            .filter(|lead| !lead.is_empty())
+            .unwrap_or_else(|| "  ".into()),
+        _ => "  ".into(),
+    }
+}
+
+/// A value written as the file writes: over lines indented by `unit` after `base`, or on one line. The entry's
+/// names come in the order Claude Code's documentation writes them, so the person reads the matcher first.
+fn pretty(value: &Value, unit: &str, base: &str) -> String {
+    render(value, Some(unit), base)
+}
+
+fn render(value: &Value, unit: Option<&str>, base: &str) -> String {
+    let rank = |name: &str| match name {
+        "matcher" | "type" => 0,
+        "hooks" => 1,
+        "command" => 2,
+        "timeout" => 3,
+        _ => 4,
+    };
+    let inner = unit.map(|unit| format!("{base}{unit}"));
+    let inner = inner.as_deref().unwrap_or("");
+    let (open, close, parts): (&str, &str, Vec<String>) = match value {
+        Value::Object(map) if !map.is_empty() => {
+            let mut names: Vec<&String> = map.keys().collect();
+            names.sort_by_key(|name| (rank(name), name.as_str()));
+            let parts = names
+                .into_iter()
+                .map(|name| format!("{}: {}", json!(name), render(&map[name], unit, inner)))
+                .collect();
+            ("{", "}", parts)
+        }
+        Value::Array(items) if !items.is_empty() => {
+            let parts = items.iter().map(|item| render(item, unit, inner)).collect();
+            ("[", "]", parts)
+        }
+        other => return other.to_string(),
+    };
+    match unit {
+        Some(_) => format!(
+            "{open}\n{inner}{}\n{base}{close}",
+            parts.join(&format!(",\n{inner}"))
+        ),
+        None => format!("{open}{}{close}", parts.join(", ")),
+    }
+}
+
+/// Adds `piece` (a member's `"name": value`, or an item) as the last in the container from `open` to `close`, whose
+/// parts are at `spans`. `piece` is given the indent it starts at, or none on one line.
+fn append(
+    text: &str,
+    open: usize,
+    close: usize,
+    spans: &[(usize, usize)],
+    unit: &str,
+    piece: impl Fn(Option<&str>) -> String,
+) -> String {
+    let mut out = String::with_capacity(text.len() + 512);
+    match spans.last() {
+        Some(&(start, end)) => {
+            let added = if starts_line(text, start) {
+                let indent = lead(text, start);
+                format!(",\n{indent}{}", piece(Some(indent)))
+            } else {
+                format!(", {}", piece(None))
+            };
+            out.push_str(&text[..end]);
+            out.push_str(&added);
+            out.push_str(&text[end..]);
+        }
+        None => {
+            let lines = text.contains('\n');
+            let inside = if lines {
+                let outer = lead(text, open);
+                let indent = format!("{outer}{unit}");
+                format!("\n{indent}{}\n{outer}", piece(Some(&indent)))
+            } else {
+                piece(None)
+            };
+            out.push_str(&text[..open + 1]);
+            out.push_str(&inside);
+            out.push_str(&text[close - 1..]);
+        }
+    }
+    out
+}
+
+/// Takes out the part at `index` of the container from `open` to `close`, with the comma and space that joined it.
+fn cut(text: &str, open: usize, close: usize, spans: &[(usize, usize)], index: usize) -> String {
+    let (from, to) = match (spans.len(), index) {
+        (1, _) => (open + 1, close - 1),
+        (n, i) if i + 1 < n => (spans[i].0, spans[i + 1].0),
+        (_, i) => (spans[i - 1].1, spans[i].1),
+    };
+    format!("{}{}", &text[..from], &text[to..])
+}
+
+fn member_spans(members: &[(String, usize, Node)]) -> Vec<(usize, usize)> {
+    members.iter().map(|(_, at, v)| (*at, v.end())).collect()
+}
+
+/// The text with the entry added after the last group under `hooks.PermissionRequest`, making either when missing.
+fn with_entry(text: &str, entry: &Value) -> Option<String> {
+    let root = scan(text)?;
+    let unit = unit(text, &root);
+    let Node::Object {
+        start,
+        end,
+        members,
+    } = &root
+    else {
+        return None;
+    };
+    let item = |value: Value| {
+        let unit = unit.clone();
+        move |indent: Option<&str>| match indent {
+            Some(indent) => pretty(&value, &unit, indent),
+            None => render(&value, None, ""),
+        }
+    };
+    let named = |name: &'static str, value: Value| {
+        let item = item(value);
+        move |indent: Option<&str>| format!("{}: {}", json!(name), item(indent))
+    };
+    let Some((_, hooks)) = member(members, "hooks") else {
+        let value = json!({"PermissionRequest": [entry]});
+        return Some(append(text, *start, *end, &member_spans(members), &unit, named("hooks", value)));
+    };
+    let Node::Object {
+        start,
+        end,
+        members,
+    } = hooks
+    else {
+        return None;
+    };
+    let Some((_, list)) = member(members, "PermissionRequest") else {
+        let value = json!([entry]);
+        return Some(append(text, *start, *end, &member_spans(members), &unit, named("PermissionRequest", value)));
+    };
+    let Node::Array { start, end, items } = list else {
+        return None;
+    };
+    let spans: Vec<_> = items.iter().map(|n| (n.start(), n.end())).collect();
+    Some(append(text, *start, *end, &spans, &unit, item(entry.clone())))
+}
+
+/// The text with every group of setup's taken out, then a `PermissionRequest` list or `hooks` that leaves empty.
+fn without_ours(text: &str) -> Option<String> {
+    let mut text = text.to_string();
+    let mut taken = false;
+    // One part at a time, scanning again after each.
+    for _ in 0..1000 {
+        let root = scan(&text)?;
+        let Node::Object {
+            start: root_start,
+            end: root_end,
+            members: root_members,
+        } = &root
+        else {
+            return None;
+        };
+        let Some((hooks_index, hooks)) = member(root_members, "hooks") else {
+            return Some(text);
+        };
+        let Node::Object {
+            start: hooks_start,
+            end: hooks_end,
+            members,
+        } = hooks
+        else {
+            return None;
+        };
+        let Some((list_index, list)) = member(members, "PermissionRequest") else {
+            return Some(text);
+        };
+        let Node::Array { start, end, items } = list else {
+            return None;
+        };
+        let spans: Vec<_> = items.iter().map(|n| (n.start(), n.end())).collect();
+        let values: Vec<Value> = items
+            .iter()
+            .map(|n| serde_json::from_str(&text[n.start()..n.end()]).unwrap_or(Value::Null))
+            .collect();
+        if let Some(index) = values.iter().position(ours) {
+            text = cut(&text, *start, *end, &spans, index);
+            taken = true;
+            continue;
+        }
+        if !items.is_empty() || !taken {
+            return Some(text);
+        }
+        // The list is empty: take it out, and `hooks` with it when nothing else is in it.
+        if members.len() == 1 {
+            text = cut(&text, *root_start, *root_end, &member_spans(root_members), hooks_index);
+        } else {
+            text = cut(&text, *hooks_start, *hooks_end, &member_spans(members), list_index);
+        }
+        return Some(text);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const COMMAND: &str = "'/Applications/Sidelit.app/Contents/MacOS/sidelit' hook claude-code";
+
+    fn event(tool: &str, tool_input: Value) -> Vec<u8> {
+        json!({"session_id": "s", "transcript_path": "/t.jsonl", "cwd": "/", "permission_mode": "plan",
+            "hook_event_name": "PermissionRequest", "tool_name": tool, "tool_input": tool_input})
+        .to_string()
+        .into_bytes()
+    }
+
+    fn verdict(verdict: &str, text: &str) -> Outcome {
+        Outcome::Verdict {
+            verdict: verdict.into(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn only_the_persons_approve_allows_and_with_the_input_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan_file = dir.path().join("refactor-auth.md");
+        fs::write(&plan_file, "## Plan\n1. One\n").unwrap();
+        let input = json!({"plan": "## Plan\n1. One\n", "planFilePath": plan_file, "allowedPrompts": []});
+        let approved = claude_code(&event(PLAN_TOOL, input.clone()), None, |path| {
+            assert_eq!(path, crate::files::canonical(&plan_file).unwrap());
+            verdict("approved", "# Review: approved\n\nNo notes.\n")
+        })
+        .unwrap();
+        let line: Value = serde_json::from_str(&approved).unwrap();
+        assert_eq!(
+            line,
+            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                "decision": {"behavior": "allow", "updatedInput": input}}})
+        );
+        let text = "# Review: changes requested\n\n> One\n\nTwo, not one.\n";
+        let denied = claude_code(&event(PLAN_TOOL, input.clone()), None, |_| verdict("changes", text)).unwrap();
+        let line: Value = serde_json::from_str(&denied).unwrap();
+        assert_eq!(
+            line,
+            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                "decision": {"behavior": "deny", "message": text}}})
+        );
+        // Everything else is silence, so Claude Code shows its own dialog.
+        for outcome in [
+            Outcome::NoVerdict("dismissed".into()),
+            Outcome::NoVerdict("timeout".into()),
+            Outcome::NoVerdict("not_connected".into()),
+            Outcome::Invalid("too large".into()),
+            verdict("approved", "# Review: changes requested\n"),
+            verdict("maybe", "# Review: approved\n"),
+            verdict("approved", "# Review: approved\n\u{1b}[2J\n"),
+        ] {
+            assert_eq!(claude_code(&event(PLAN_TOOL, input.clone()), None, |_| outcome.clone()), None);
+        }
+    }
+
+    #[test]
+    fn input_it_does_not_understand_is_left_to_claude_code() {
+        let called = std::cell::Cell::new(false);
+        let review = |_: &Path| {
+            called.set(true);
+            verdict("approved", "# Review: approved\n")
+        };
+        let plans = tempfile::tempdir().unwrap();
+        let plain = json!({"plan": "## Plan"});
+        for input in [
+            event("Bash", json!({"command": "rm -rf /"})),
+            event(PLAN_TOOL, json!("not an object")),
+            event(PLAN_TOOL, json!({"plan": 7})),
+            event(PLAN_TOOL, json!({"plan": "   "})),
+            event(PLAN_TOOL, json!({})),
+            json!({"hook_event_name": "PreToolUse", "tool_name": PLAN_TOOL, "tool_input": plain}).to_string().into_bytes(),
+            json!({"tool_name": PLAN_TOOL, "tool_input": plain}).to_string().into_bytes(),
+            b"not json".to_vec(),
+            vec![],
+        ] {
+            assert_eq!(claude_code(&input, Some(plans.path()), review), None);
+        }
+        assert!(!called.get());
+        let mut long = event(PLAN_TOOL, plain);
+        long.resize(MAX_INPUT as usize + 1, b' ');
+        assert_eq!(claude_code(&long, Some(plans.path()), review), None);
+        assert!(!called.get());
+    }
+
+    #[test]
+    fn a_plan_with_no_file_that_holds_it_is_written_out_privately_and_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let plans = home.path().join("cache/sidelit/plans");
+        let elsewhere = home.path().join("refactor-auth.md");
+        fs::write(&elsewhere, "an older plan").unwrap();
+        for input in [
+            json!({"plan": "## New plan\n"}),
+            // A file that no longer holds the plan the approval would carry is not the one reviewed.
+            json!({"plan": "## New plan\n", "planFilePath": elsewhere}),
+            json!({"plan": "## New plan\n", "planFilePath": "relative.md"}),
+        ] {
+            let mut seen = None;
+            let out = claude_code(&event(PLAN_TOOL, input.clone()), Some(&plans), |path| {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(fs::read_to_string(path).unwrap(), "## New plan\n");
+                assert_eq!(fs::metadata(path).unwrap().mode() & 0o777, 0o600);
+                assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().mode() & 0o777, 0o700);
+                assert_eq!(fs::metadata(&plans).unwrap().mode() & 0o777, 0o700);
+                assert!(path.starts_with(crate::files::canonical(&plans).unwrap()));
+                seen = Some(path.to_path_buf());
+                verdict("approved", "# Review: approved\n")
+            })
+            .unwrap();
+            let seen = seen.unwrap();
+            let name = seen.file_name().unwrap().to_str().unwrap();
+            assert_eq!(name, if input.get("planFilePath").is_some_and(|p| p.as_str().unwrap().starts_with('/')) { "refactor-auth.md" } else { "plan.md" });
+            assert!(!seen.exists() && !seen.parent().unwrap().exists(), "removed after the review");
+            let line: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(line["hookSpecificOutput"]["decision"]["updatedInput"], input);
+        }
+        // A plans folder others can open is not used.
+        fs::set_permissions(&plans, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            claude_code(&event(PLAN_TOOL, json!({"plan": "x"})), Some(&plans), |_| verdict("approved", "# Review: approved\n")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_review_is_asked_for_as_the_command_would_be() {
+        let args = review_args(Path::new("/p/plan.md"));
+        let review = crate::cli::parse_review(&args[1..], Path::new("/")).unwrap_err();
+        assert!(!review.contains("plan"), "the file need not exist here: {review}");
+        assert_eq!(args[..5], ["review", "--from", CLAUDE_FROM, "--timeout", "86340"]);
+        assert!(REVIEW_TIMEOUT <= crate::cli::MAX_REVIEW_TIMEOUT && REVIEW_TIMEOUT < CLAUDE_TIMEOUT);
+        assert!(crate::cli::from_ok(CLAUDE_FROM));
+        assert!(is_hook(&["hook".into()]) && !is_hook(&["--".into(), "hook".into()]));
+    }
+
+    fn settings(dir: &Path, text: &str) -> PathBuf {
+        let file = dir.join("settings.json");
+        fs::write(&file, text).unwrap();
+        file
+    }
+
+    const SHAPES: &[&str] = &[
+        "{}\n",
+        "{\n  \"model\": \"opus\",\n  \"permissions\": {\"allow\": [\"Bash(ls)\"]}\n}\n",
+        "{\n    \"env\": {\n        \"A\": \"1\"\n    },\n    \"hooks\": {\n        \"Stop\": [\n            {\"hooks\": [{\"type\": \"command\", \"command\": \"say done\"}]}\n        ]\n    }\n}",
+        "{\n\t\"hooks\": {\n\t\t\"PermissionRequest\": [\n\t\t\t{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"x\"}]}\n\t\t]\n\t},\n\t\"z\": [1, 2.50, true, null, \"\\u00e9\\\"\"]\n}\n",
+        "{\"theme\":\"dark\",\"hooks\":{}}",
+        "{\"hooks\": {\"PermissionRequest\": []}, \"theme\": \"dark\"}",
+    ];
+
+    #[test]
+    fn setup_adds_one_entry_keeps_every_other_byte_and_removes_it_again() {
+        for original in SHAPES {
+            let dir = tempfile::tempdir().unwrap();
+            let file = settings(dir.path(), original);
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+            assert_eq!(state(&file, COMMAND).state, "missing");
+            assert_eq!(add(&file, COMMAND, true), Ok("planned"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), *original, "a dry run writes nothing");
+            assert_eq!(add(&file, COMMAND, false), Ok("installed"), "{original}");
+            let text = fs::read_to_string(&file).unwrap();
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let mut expected: Value = serde_json::from_str(original).unwrap();
+            push_entry(&mut expected, entry(COMMAND));
+            assert_eq!(value, expected, "{text}");
+            // Everything before the place it was added is as it was.
+            let same = original.bytes().zip(text.bytes()).take_while(|(a, b)| a == b).count();
+            assert!(same * 2 >= original.len() || original.len() < 40, "{original}\n{text}");
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o640);
+            assert_eq!(state(&file, COMMAND).state, "current");
+            assert_eq!(add(&file, COMMAND, false), Ok("current"));
+            assert_eq!(remove(&file, false), Ok("removed"));
+            let back = fs::read_to_string(&file).unwrap();
+            let mut expected: Value = serde_json::from_str(original).unwrap();
+            push_entry(&mut expected, entry(COMMAND));
+            remove_ours(&mut expected);
+            assert_eq!(serde_json::from_str::<Value>(&back).unwrap(), expected);
+            if !original.contains("\"PermissionRequest\": []") && !original.contains("\"hooks\":{}") {
+                assert_eq!(back, *original, "removing gives back the bytes");
+            }
+            assert_eq!(remove(&file, false), Ok("absent"));
+            assert!(fs::read_dir(dir.path()).unwrap().count() == 1, "no temporary file left");
+        }
+    }
+
+    #[test]
+    fn setup_writes_a_new_file_and_replaces_only_its_own_older_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        assert_eq!(add(&file, COMMAND, false), Ok("installed"));
+        let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(value, json!({"hooks": {"PermissionRequest": [entry(COMMAND)]}}));
+        // Another Sidelit's entry is setup's own, and is replaced in place of a second one.
+        let other = "'/home/you/.local/bin/sidelit' hook claude-code";
+        assert_eq!(state(&file, other).state, "older");
+        assert_eq!(add(&file, other, false), Ok("updated"));
+        let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(value, json!({"hooks": {"PermissionRequest": [entry(other)]}}));
+        assert_eq!(remove(&file, false), Ok("removed"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
+        // No folder: Claude Code is not set up.
+        let none = dir.path().join("absent/settings.json");
+        assert_eq!(state(&none, COMMAND).state, "noClaude");
+        assert!(add(&none, COMMAND, false).is_err());
+        assert_eq!(remove(&none, false), Ok("absent"));
+    }
+
+    #[test]
+    fn a_file_setup_cannot_read_or_another_plan_hook_is_left_alone() {
+        let theirs = json!({"hooks": {"PermissionRequest": [{"matcher": "Bash|ExitPlanMode",
+            "hooks": [{"type": "command", "command": "my-plan-hook"}]}]}})
+        .to_string();
+        for (text, expected) in [
+            ("{\"a\": 1,}", "unreadable"),
+            ("// mine\n{}", "unreadable"),
+            ("[]", "unreadable"),
+            ("{\"hooks\": []}", "unreadable"),
+            ("{\"hooks\": {\"PermissionRequest\": {}}}", "unreadable"),
+            ("{\"a\": 1, \"a\": 2}", "unreadable"),
+            ("\u{feff}{}", "unreadable"),
+            (theirs.as_str(), "taken"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = settings(dir.path(), text);
+            assert_eq!(state(&file, COMMAND).state, expected, "{text}");
+            assert!(add(&file, COMMAND, false).is_err(), "{text}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
+        // A link is not followed or replaced.
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real.json");
+        fs::write(&real, "{}").unwrap();
+        std::os::unix::fs::symlink(&real, dir.path().join("settings.json")).unwrap();
+        let file = dir.path().join("settings.json");
+        assert_eq!(state(&file, COMMAND).state, "unreadable");
+        assert!(add(&file, COMMAND, false).is_err());
+        assert!(fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{}");
+    }
+
+    #[test]
+    fn only_a_quoted_sidelit_command_with_the_hooks_words_is_setups() {
+        assert!(our_command(COMMAND));
+        assert!(our_command("'/home/you/.local/share/sidelit/host/0.12.14/sidelit-host' hook claude-code"));
+        for other in [
+            "sidelit hook claude-code",
+            "'/usr/bin/other' hook claude-code",
+            "'/a/sidelit' hook claude-code; rm -rf ~",
+            "'/a/sidelit' hook codex",
+            "'/a/sid'elit' hook claude-code",
+        ] {
+            assert!(!our_command(other), "{other}");
+        }
+        assert_eq!(command_line(Path::new("/a b/sidelit")).unwrap(), "'/a b/sidelit' hook claude-code");
+        assert!(command_line(Path::new("/it's/sidelit")).is_err());
+        assert!(command_line(Path::new("relative/sidelit")).is_err());
+        let home = tempfile::tempdir().unwrap();
+        let exe = home.path().join("app/sidelit");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, "").unwrap();
+        let exe = fs::canonicalize(&exe).unwrap();
+        assert_eq!(program(home.path(), &exe), exe);
+        fs::create_dir_all(home.path().join(".local/bin")).unwrap();
+        std::os::unix::fs::symlink(&exe, home.path().join(".local/bin/sidelit")).unwrap();
+        assert_eq!(program(home.path(), &exe), home.path().join(".local/bin/sidelit"));
+        assert_eq!(claude_folder(home.path(), None), home.path().join(".claude"));
+        assert_eq!(claude_folder(home.path(), Some("/c".into())), PathBuf::from("/c"));
+        assert_eq!(claude_folder(home.path(), Some("rel".into())), home.path().join(".claude"));
+    }
+}

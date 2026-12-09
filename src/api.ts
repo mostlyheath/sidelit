@@ -187,6 +187,23 @@ export interface AgentSetup {
   places: SetupPlace[];
   /** `~/.claude` exists, so Claude Code gets the skill too. */
   claude: boolean;
+  /** Claude Code's plan hook, off unless the person turns it on. */
+  hook: ClaudeHook;
+}
+/** The plan hook's one entry in Claude Code's settings.json. `older`: setup's entry for another copy of Sidelit, which
+ * Install updates; `taken`: another hook answers plans, so nothing is added; `unreadable`: the file is left alone;
+ * `noClaude`: Claude Code's folder is not there. */
+export type HookState = "missing" | "current" | "older" | "taken" | "unreadable" | "noClaude";
+export interface ClaudeHook {
+  /** The settings file, with the home folder as `~`. */
+  path: string;
+  state: HookState;
+  reason: string | null;
+  /** After a change. */
+  outcome: "installed" | "updated" | "removed" | null;
+  error: string | null;
+  /** Why this app never turns it on, such as a test build. */
+  refused: string | null;
 }
 export interface NativeDiagnostics {
   version: string;
@@ -361,6 +378,8 @@ export const api = {
   /** Asks for Pi's agent folder in a native dialog and remembers it; null if the person declined. */
   chooseAgentFolder: () => invoke<AgentSetup | null>("choose_agent_folder"),
   useDefaultAgentFolder: () => invoke<AgentSetup>("use_default_agent_folder"),
+  /** Turns Claude Code's plan hook on or off. Rust names the file and the command. */
+  setClaudeHook: (on: boolean) => invoke<AgentSetup>("set_claude_hook", { on }),
   remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
   remoteStatus: () => invoke<RemoteStatus[]>("remote_status"),
   remoteConnect: (machine: string) => invoke<RemoteStatus>("remote_connect", { machine }),

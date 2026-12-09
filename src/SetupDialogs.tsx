@@ -1,7 +1,7 @@
 // Sidelit → Install Command Line Tool… and Tools → Set Up Agents…. Each says what it will do and what is there now,
 // then offers one button. Rust chooses every path and keeps whatever is the person's own; these only draw its answers.
 import { useEffect, useRef, useState } from "react";
-import { api, type AgentSetup, type CommandLine, type SetupPlace } from "./api";
+import { api, type AgentSetup, type ClaudeHook, type CommandLine, type HookState, type SetupPlace } from "./api";
 import Dialog from "./Dialog";
 import { Waiting } from "./marks";
 import { ErrorText } from "./MessageView";
@@ -79,10 +79,28 @@ function placeWords(place: SetupPlace): string {
   return STATE_WORDS[place.state];
 }
 
-/** What the one button says: what it would do to the places that are missing or older. */
-function installLabel(places: SetupPlace[]): string | undefined {
+const HOOK_WORDS: Record<HookState, string> = {
+  missing: "Off.",
+  current: "On.",
+  older: "On, for another copy of Sidelit. Update points it at this one.",
+  taken: "Another hook answers Claude Code's plans, so Sidelit adds nothing.",
+  unreadable: "Sidelit could not read this file, so it leaves it alone.",
+  noClaude: "Claude Code is not set up on this Mac.",
+};
+
+function hookWords(hook: ClaudeHook): string {
+  if (hook.error) return `Not changed: ${hook.error}.`;
+  if (hook.outcome === "installed") return "On.";
+  if (hook.outcome === "updated") return "Updated.";
+  if (hook.outcome === "removed") return "Off. Sidelit took out its entry.";
+  return HOOK_WORDS[hook.state] + (hook.reason ? ` ${hook.reason}.` : "");
+}
+
+/** What the one button says: what it would do to the places that are missing or older, and a plan hook the person
+ * turned on that runs another copy of Sidelit. */
+function installLabel(places: SetupPlace[], hook: ClaudeHook): string | undefined {
   const missing = places.some((p) => p.state === "missing");
-  const older = places.some((p) => p.state === "older");
+  const older = places.some((p) => p.state === "older") || (hook.state === "older" && !hook.refused);
   return missing && older ? "Install and Update" : missing ? "Install" : older ? "Update" : undefined;
 }
 
@@ -95,7 +113,7 @@ export function AgentSetupDialog({ close, onRead }: { close: () => void; onRead:
   const [ran, setRan] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
   useEffect(() => { api.agentSetupStatus().then(setSetup, setError); }, []);
-  const label = setup && installLabel(setup.places);
+  const label = setup && installLabel(setup.places, setup.hook);
   useEffect(() => { if (setup) primary.current?.focus(); }, [!!setup, !!label]);
   const run = async (step: () => Promise<AgentSetup | null>, installing = false) => {
     if (busy) return;
@@ -136,7 +154,8 @@ export function AgentSetupDialog({ close, onRead }: { close: () => void; onRead:
         </li>)}
       </ul>
       {!setup.claude && <p className="setup-quiet">Claude Code is not set up on this Mac, so it gets no skill.</p>}
-      {ran && setup.places.some((p) => p.error) && <p className="setup-quiet" role="status">Setup did not change the places that say so above.</p>}
+      <HookSection hook={setup.hook} busy={busy} wait={wait} onSet={(on) => void run(() => api.setClaudeHook(on))} />
+      {ran && (setup.places.some((p) => p.error) || !!setup.hook.error) && <p className="setup-quiet" role="status">Setup did not change the places that say so above.</p>}
       {ran && setup.places.some((p) => p.outcome) && <p role="status">In your Pi session, run <code>/reload</code>, then <code>/sidelit-status</code>. Setup never types into a terminal.</p>}
       {!ran && !label && <p className="setup-quiet" role="status">Nothing to install. {setup.places.some((p) => p.state === "yours") ? "What is yours stays as it is." : "Everything is current."}</p>}
     </>}
@@ -146,4 +165,21 @@ export function AgentSetupDialog({ close, onRead }: { close: () => void; onRead:
       {label && <button className="primary" ref={primary} disabled={busy} title={wait} onClick={() => void run(() => api.installAgentSetup(setup!.folder.path), true)}>{label}</button>}
     </div>
   </Dialog>;
+}
+
+/** Claude Code's plan hook: off until the person turns it on here or with `sidelit setup --claude-hook`. */
+function HookSection({ hook, busy, wait, onSet }: { hook: ClaudeHook; busy: boolean; wait?: string; onSet: (on: boolean) => void }) {
+  const on = hook.state === "current" || hook.state === "older";
+  return <section className="setup-folder" aria-label="Claude Code plans">
+    <div className="setup-row">
+      <span className="setup-name">Claude Code plans</span>
+      <span className="setup-path" title={hook.path}>{hook.path}</span>
+      <span className={"setup-state" + (hook.error ? " is-error" : "")} role="status">{hookWords(hook)}</span>
+    </div>
+    <p className="setup-quiet">When this is on, a plan Claude Code asks you to approve opens here for your verdict. Approve lets Claude Code go ahead; Send back with notes gives it your notes to revise the plan. Anything else, such as Dismiss, leaves the choice to Claude Code&rsquo;s own question in its terminal. Sidelit adds one entry to this file and keeps everything else in it. Claude Code reads it in sessions it starts from then on.</p>
+    <div className="setup-folder-actions">
+      {on && <button className="standard" disabled={busy} title={wait} onClick={() => onSet(false)}>Turn Off</button>}
+      {hook.state === "missing" && <button className="standard" disabled={busy || !!hook.refused} title={hook.refused ?? wait} onClick={() => onSet(true)}>Turn On</button>}
+    </div>
+  </section>;
 }

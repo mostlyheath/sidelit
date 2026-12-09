@@ -414,6 +414,88 @@ pub struct AgentSetup {
     places: Vec<Place>,
     /// `~/.claude` exists, so Claude Code gets the skill too.
     claude: bool,
+    /// Claude Code's plan hook, which is off unless the person turns it on.
+    hook: Hook,
+}
+
+/// Claude Code's plan hook as the dialog shows it: the settings file, what is there (`hooks::Found`'s states), and
+/// after a change what it did.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hook {
+    path: String,
+    state: &'static str,
+    reason: Option<String>,
+    /// After a change: `installed`, `updated`, or `removed`.
+    outcome: Option<&'static str>,
+    error: Option<String>,
+    /// Why this app does not turn the hook on at all.
+    refused: Option<&'static str>,
+}
+
+/// Claude Code's settings file, and the command the plan hook entry runs for this app: the `sidelit` link when it
+/// leads to this app, otherwise the app's own program.
+pub fn claude_hook(home: &Path, exe: &Path) -> Result<(PathBuf, String)> {
+    let file = crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
+    Ok((
+        file,
+        crate::hooks::command_line(&crate::hooks::program(home, exe))?,
+    ))
+}
+
+/// A test build never puts itself in Claude Code's settings, where real sessions would run it.
+fn hook_refused() -> Option<&'static str> {
+    cfg!(feature = "desktop-test")
+        .then_some("This is a test build of Sidelit, so it does not add itself to Claude Code's settings.")
+}
+
+fn hook_status(home: &Path, exe: &Path) -> Hook {
+    let (path, found) = match claude_hook(home, exe) {
+        Ok((file, command)) => (shown(home, &file), crate::hooks::state(&file, &command)),
+        Err(error) => (
+            String::new(),
+            crate::hooks::Found {
+                state: "unreadable",
+                reason: Some(error),
+            },
+        ),
+    };
+    Hook {
+        path,
+        state: found.state,
+        reason: found.reason,
+        outcome: None,
+        error: None,
+        refused: hook_refused(),
+    }
+}
+
+/// Turns the plan hook on or off, as Set Up Agents asks. Only the entry setup writes is added or taken out.
+pub fn set_hook(home: &Path, exe: &Path, on: bool) -> Result<AgentSetup> {
+    if on {
+        if let Some(reason) = hook_refused() {
+            return Err(reason.into());
+        }
+    }
+    let (file, command) = claude_hook(home, exe)?;
+    let done = if on {
+        crate::hooks::add(&file, &command, false)
+    } else {
+        crate::hooks::remove(&file, false)
+    };
+    let mut setup = agent_setup_for(home, exe);
+    match done {
+        Ok("installed") => setup.hook.outcome = Some("installed"),
+        Ok("updated") => setup.hook.outcome = Some("updated"),
+        Ok("removed") => setup.hook.outcome = Some("removed"),
+        Ok(_) => {}
+        Err(error) => setup.hook.error = Some(error),
+    }
+    Ok(setup)
+}
+
+fn this_exe() -> PathBuf {
+    env::current_exe().unwrap_or_default()
 }
 type Target = (
     &'static str,
@@ -433,6 +515,10 @@ fn targets(home: &Path, folder: &Path) -> Vec<Target> {
 }
 /// What Set Up Agents shows: Pi's agent folder and each place setup would write, with its state.
 pub fn agent_setup(home: &Path) -> AgentSetup {
+    agent_setup_for(home, &this_exe())
+}
+
+fn agent_setup_for(home: &Path, exe: &Path) -> AgentSetup {
     let folder = agent_folder(home, None);
     let places = targets(home, &folder.path)
         .into_iter()
@@ -453,6 +539,7 @@ pub fn agent_setup(home: &Path) -> AgentSetup {
         },
         places,
         claude: claude_skill(home).is_some(),
+        hook: hook_status(home, exe),
     }
 }
 /// Installs or updates every place that is missing or older, as `sidelit setup` does, and keeps the person's own.
@@ -484,7 +571,20 @@ pub fn install_agents(home: &Path, shown_folder: &str) -> Result<AgentSetup> {
         };
         done.push((id, result));
     }
-    let mut setup = agent_setup(home);
+    // The plan hook is the person's choice: Install only brings one they turned on up to this Sidelit.
+    let exe = this_exe();
+    let mut hook = None;
+    if hook_status(home, &exe).state == "older" && hook_refused().is_none() {
+        hook = Some(
+            claude_hook(home, &exe).and_then(|(file, command)| crate::hooks::add(&file, &command, false)),
+        );
+    }
+    let mut setup = agent_setup_for(home, &exe);
+    match hook {
+        Some(Ok("updated")) => setup.hook.outcome = Some("updated"),
+        Some(Err(error)) => setup.hook.error = Some(error),
+        _ => {}
+    }
     for place in &mut setup.places {
         if let Some((_, result)) = done.iter().find(|(id, _)| *id == place.id) {
             match result {
@@ -605,6 +705,10 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
                 }
                 if let Some(items) = value["results"].as_array() {
                     for item in items {
+                        if item["component"] == "claudeHook" {
+                            println!("{}", crate::hooks::setup_words(item));
+                            continue;
+                        }
                         let status = item["status"].as_str().unwrap_or("");
                         println!(
                             "{}: {} — {}",
@@ -635,6 +739,17 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
                         println!("{}", item.as_str().unwrap_or(""));
                     }
                 }
+                let hook = &value["integrations"]["claudeHook"];
+                if let Some(state) = hook["state"].as_str() {
+                    println!(
+                        "Claude Code plan hook: {}{}",
+                        crate::hooks::state_words(state),
+                        hook["reason"]
+                            .as_str()
+                            .map(|r| format!("; {r}"))
+                            .unwrap_or_default()
+                    );
+                }
                 if args[0] == "doctor" {
                     println!("Use --json for executable, running builds, installation paths and protocol details.");
                 }
@@ -659,10 +774,15 @@ fn run(args: &[String], cwd: &Path) -> Result<(Value, i32)> {
     run_in(args, cwd, &home()?)
 }
 fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
+    run_with(args, cwd, home, &this_exe())
+}
+fn run_with(args: &[String], cwd: &Path, home: &Path, exe: &Path) -> Result<(Value, i32)> {
     let command = args[0].as_str();
     let mut pi = false;
     let mut skill = false;
     let mut dry = false;
+    let mut hook = false;
+    let mut removing = false;
     let mut project = cwd.to_path_buf();
     let mut agent_dir = None;
     let mut index = 1;
@@ -672,6 +792,8 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
             "--pi" if command == "setup" => pi = true,
             "--skill" if command == "setup" => skill = true,
             "--dry-run" if command == "setup" => dry = true,
+            "--claude-hook" if command == "setup" => hook = true,
+            "--remove" if command == "setup" => removing = true,
             // Pi's own name for it: a Pi started with another agent folder finds extensions there.
             "--agent-dir" if command != "sessions" => {
                 index += 1;
@@ -707,6 +829,25 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
     let skill_path = home.join(".agents/skills/sidelit");
     let claude_path = claude_skill(home);
     let mut folder_value = json!({"path":folder.path,"from":folder.from,"words":folder.from.words(),"rememberedMissing":folder.missing});
+    if removing && !hook {
+        return Err("--remove takes out the Claude Code hook; use it with --claude-hook".into());
+    }
+    if hook {
+        // Only the plan hook, which the person chose by name.
+        if pi || skill || agent_dir.is_some() {
+            return Err("--claude-hook changes only Claude Code's settings; run it on its own".into());
+        }
+        if let (false, Some(reason)) = (removing, hook_refused()) {
+            return Err(reason.into());
+        }
+        let (file, line) = claude_hook(home, exe)?;
+        let result = crate::hooks::setup_result(&file, &line, dry, removing);
+        let code = if result["status"] == "conflict" { 1 } else { 0 };
+        return Ok((
+            json!({"schemaVersion":1,"build":build_info(),"dryRun":dry,"results":[result],"nextSteps":["Claude Code reads the change in sessions it starts from now on. Setup never types into a terminal."]}),
+            code,
+        ));
+    }
     if command == "setup" {
         if !pi && !skill {
             pi = true;
@@ -778,6 +919,10 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
     let ready = sessions.iter().any(|v| v["health"]["status"] == "ready");
     let rex_available = crate::agents::rex_available();
     let pi_installed = pi_path.join("index.ts").is_file();
+    let claude_hook = match claude_hook(home, exe) {
+        Ok((file, line)) => crate::hooks::doctor_value(&file, &line),
+        Err(error) => json!({"state": null, "reason": error}),
+    };
     let steps = if ready {
         vec!["Select the intended Pi session in Sidelit. The health check did not send an agent instruction."]
     } else if pi_installed {
@@ -786,7 +931,7 @@ fn run_in(args: &[String], cwd: &Path, home: &Path) -> Result<(Value, i32)> {
         vec!["Run sidelit setup --pi --skill, then /reload and /sidelit-status in the intended existing Pi session."]
     };
     Ok((
-        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"agentDir":folder_value,"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path}))},"sessions":sessions,"nextSteps":steps}),
+        json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"agentDir":folder_value,"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path})),"claudeHook":claude_hook},"sessions":sessions,"nextSteps":steps}),
         if command == "doctor" && !ready { 1 } else { 0 },
     ))
 }
