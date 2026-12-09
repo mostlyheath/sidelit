@@ -10,7 +10,7 @@ import { ErrorText } from "./MessageView";
 import { allWaiting, machineRow, THIS_MAC, type Shows, type Swatch } from "./machine-list";
 import { MachineGlyph } from "./MachineSwitcher";
 import { EntryRows, nameOf, waitingDetail } from "./RemoteDialog";
-import { machineOf, remotePath, whenWords } from "./remote-id";
+import { machineOf, own, remotePath, whenWords } from "./remote-id";
 import { notGranted, type RemoteView } from "./remote";
 import type { WaitingReview } from "./verdicts";
 
@@ -58,14 +58,14 @@ export default function MachineFiles({ machine, shows, remote, reviews, docs, ac
   };
   const waitingRow = (on: string, entry: WaitingEntry, glyph: boolean) => <li key={`${on}\n${entry.id}`}>
     <button className="tree-row machine-two-row" disabled={busy} title={`${remotePath(entry.path)} on ${on}`} onClick={() => take(on, entry)}>
-      {glyph ? <MachineGlyph tint={tints[on]} /> : <Icon type="file" />}
+      {glyph ? <MachineGlyph tint={own(tints, on)} /> : <Icon type="file" />}
       <Two name={nameOf(entry.path)} detail={glyph ? `${on} · ${whenWords(entry.at, now)}${entry.walk ? " · Walkthrough" : ""}` : waitingDetail(entry, now)} />
     </button>
   </li>;
   const reviewRow = (review: WaitingReview, glyph: boolean) => <li key={review.id}>
     <button className={`tree-row machine-two-row ${active === review.path ? "selected" : ""}`} aria-current={active === review.path ? "page" : undefined}
       title={machineOf(review.path) ? `${remotePath(review.path)} on ${review.machine}` : review.path} onClick={() => onActivate(review.path)}>
-      {glyph ? <MachineGlyph tint={review.machine ? tints[review.machine] : undefined} /> : <Icon type="file" />}
+      {glyph ? <MachineGlyph tint={review.machine ? own(tints, review.machine) : undefined} /> : <Icon type="file" />}
       <Two name={fileName(review.path)} detail={glyph ? `${review.machine ?? THIS_MAC} · review` : "Review"} />
     </button>
   </li>;
