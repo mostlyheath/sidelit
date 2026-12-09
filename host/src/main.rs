@@ -107,6 +107,11 @@ The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
 
 fn main() {
+    // Claude Code's hook first, by either name, before the words are read as UTF-8: it never exits 2.
+    let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
+    if hooks::is_hook(&words) {
+        std::process::exit(hook(&words[1..]));
+    }
     // env::args would panic on an argument that is not UTF-8, and print it.
     let Some(args) = env::args_os()
         .skip(1)
@@ -138,15 +143,12 @@ fn main() {
                 USAGE
             }
             Some("review") => review(&args),
-            Some("hook") => hook(&args),
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
         Some("listening") if args.len() == 1 => listening(),
         Some("setup") => setup::setup(&args[1..]),
         Some("doctor") => setup::doctor(&args[1..]),
-        // When setup found no `sidelit` link to this program, the hook entry runs it by this name.
-        Some("hook") => hook(&args),
         _ => usage("use sidelit-host serve, listening, setup, or doctor (see --help), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
@@ -360,34 +362,20 @@ fn run_review(review: &cli::Review) -> cli::Outcome {
     no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
 
-/// `sidelit hook claude-code`: Claude Code's PermissionRequest hook for ExitPlanMode, through this machine's host.
-/// It prints a decision only for the person's verdict and always exits 0; see `hooks.rs` in the app's sources.
-fn hook(args: &[String]) -> i32 {
-    use std::io::Read;
-    if args.len() != 2 || args[1] != "claude-code" {
-        eprintln!("sidelit: hook takes one agent: claude-code");
-        return USAGE;
-    }
-    let mut input = Vec::new();
-    let _ = io::stdin()
-        .take(hooks::MAX_INPUT + 1)
-        .read_to_end(&mut input);
-    let plans = env::var_os("HOME")
+/// `sidelit hook …` or `sidelit-host hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for
+/// ExitPlanMode, through this machine's host. It prints a decision only for the person's verdict, and exits 0 or 1,
+/// never 2; see `hooks.rs` in the app's sources. When setup found no `sidelit` link, the entry runs `sidelit-host`.
+fn hook(args: &[std::ffi::OsString]) -> i32 {
+    let home = env::var_os("HOME")
         .map(PathBuf::from)
-        .filter(|home| home.is_absolute())
-        .map(|home| hooks::plans_folder(&home));
-    let output = hooks::claude_code(&input, plans.as_deref(), |path| {
+        .filter(|home| home.is_absolute());
+    hooks::command(args, home.as_deref(), |path| {
         let args = hooks::review_args(path);
         match cli::parse_review(&args[1..], std::path::Path::new("/")) {
             Ok(review) => run_review(&review),
             Err(error) => cli::Outcome::Invalid(error),
         }
-    });
-    if let Some(line) = output {
-        println!("{line}");
-        let _ = io::stdout().flush();
-    }
-    0
+    })
 }
 
 enum Transport {

@@ -2270,6 +2270,56 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     drop(host);
 }
 
+/// SID-101: exit 2 blocks or denies in Claude Code's hooks, so nothing reached through `hook` exits 2, by either
+/// name: wrong or extra words, another agent, words that are not UTF-8.
+#[test]
+fn the_hook_never_exits_2_whatever_its_words() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let place = place();
+    let mut codes = std::collections::BTreeSet::new();
+    let said = "sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided\n";
+    for program in [place.opener.as_path(), Path::new(BIN)] {
+        for words in [
+            vec![],
+            vec![OsString::from("codex")],
+            vec![OsString::from("claude-code"), OsString::from("extra")],
+            vec![OsString::from("--help")],
+            vec![OsString::from_vec(vec![0xff, 0xfe])],
+            vec![
+                OsString::from("claude-code"),
+                OsString::from_vec(vec![0xff]),
+            ],
+        ] {
+            let done = Command::new(program)
+                .arg("hook")
+                .args(&words)
+                .env("HOME", &place.root)
+                .env("XDG_RUNTIME_DIR", &place.runtime)
+                .env("XDG_STATE_HOME", state_of(&place.runtime))
+                .env("SIDELIT_GUI", "1")
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(done.status.code(), Some(1), "{program:?} {words:?}");
+            assert!(done.stdout.is_empty());
+            assert_eq!(stderr(&done), said);
+            codes.insert(1);
+        }
+        // The one word, with input it does not read: 0, nothing.
+        let done = Command::new(program)
+            .args(["hook", "claude-code"])
+            .env("HOME", &place.root)
+            .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!((done.status.code(), done.stdout.len()), (Some(0), 0));
+        codes.insert(0);
+    }
+    assert_eq!(codes, documented::exit_codes("sidelit hook claude-code"));
+}
+
 /// SID-101: a hook stopped while its copy of the plan is under review removes the copy and its folder, prints no
 /// decision, and ends with a code Claude Code reads as no decision (neither 0 nor 2).
 #[test]
