@@ -46,7 +46,7 @@ pub fn label_ok(label: &str) -> bool {
 }
 
 /// IDs Rex returned are passed back to it, so they are held to Rex's own shape.
-fn id_ok(id: &str, kind: &str) -> bool {
+pub(crate) fn id_ok(id: &str, kind: &str) -> bool {
     id.strip_prefix(kind)
         .and_then(|rest| rest.strip_prefix(':'))
         .is_some_and(|rest| {
@@ -172,9 +172,9 @@ pub struct Rex {
     program: PathBuf,
 }
 
-pub(super) struct Output {
+pub(crate) struct Output {
     pub code: Option<i32>,
-    stdout: Vec<u8>,
+    pub stdout: Vec<u8>,
 }
 
 impl Rex {
@@ -201,7 +201,7 @@ impl Rex {
     }
 
     /// Runs Rex to the end, or kills it at `wait`, keeping at most MAX_OUTPUT of its output.
-    pub(super) fn run(
+    pub(crate) fn run(
         &self,
         machine: Option<&str>,
         args: &[&str],
@@ -253,7 +253,7 @@ impl Rex {
         })
     }
 
-    pub(super) fn json(&self, machine: Option<&str>, args: &[&str]) -> Result<Value, String> {
+    pub(crate) fn json(&self, machine: Option<&str>, args: &[&str]) -> Result<Value, String> {
         let output = self.run(machine, args, CALL)?;
         if output.code != Some(0) {
             return Err("Rex could not do that.".into());
@@ -583,7 +583,7 @@ fn loopback_port(address: &str) -> Option<u16> {
 }
 
 /// The first JSON value in Rex's output, which may be followed by more.
-fn first_json(bytes: &[u8]) -> Option<Value> {
+pub(crate) fn first_json(bytes: &[u8]) -> Option<Value> {
     serde_json::Deserializer::from_slice(bytes)
         .into_iter::<Value>()
         .next()?

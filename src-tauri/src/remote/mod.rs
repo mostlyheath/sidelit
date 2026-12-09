@@ -852,6 +852,23 @@ impl Sink for AppSink {
     }
 }
 
+impl Remote {
+    /// The machine and path of an open remote document, its machine listed by Rex now. Anything else is refused.
+    pub(crate) fn opened_document(&self, id: &str) -> Result<(String, PathBuf)> {
+        self.0.opened(id)
+    }
+
+    /// What is open on that machine as a request leaves through an agent's pane there, for what changed.
+    pub(crate) fn capture_request(&self, machine: &str, id: &str) {
+        self.0.capture_for(machine, id)
+    }
+
+    /// The `Inner` the window's commands use, for code outside this module that runs on a blocking thread.
+    pub(crate) fn handle(&self) -> Remote {
+        Remote(Arc::clone(&self.0))
+    }
+}
+
 pub fn attach(app: &AppHandle, remote: &Remote) {
     remote.attach(Arc::new(AppSink(app.clone())));
 }

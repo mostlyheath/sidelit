@@ -6,8 +6,8 @@ import { refusedForProtocol } from './agent-targets';
 export const MAX_REVIEW_NOTES = 20;
 export const MAX_BATCH_BYTES = 30 * 1024;
 export const intentInstruction = (intent: FeedbackMessage['intent']) => intent === 'explain'
-  ? 'Explain the selected material. Answer in Pi without editing files.'
-  : intent === 'review' ? 'Review the selected material. Report findings and suggestions in Pi without editing files.'
+  ? 'Explain the selected material. Answer without editing files.'
+  : intent === 'review' ? 'Review the selected material. Report findings and suggestions without editing files.'
   : 'Make the requested edit. Re-read the current source before changing it and keep the change scoped to this request.';
 // Said where the notes would show, when the saved notes are a newer Sidelit's. Rust refuses the same writes.
 export const NOTES_LEFT_ALONE = 'Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.';
