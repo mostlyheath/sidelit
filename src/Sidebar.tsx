@@ -195,6 +195,17 @@ export default function Sidebar({
   changedHere?: boolean;
 }) {
   const [menu, setMenu] = useState<RowMenu>();
+  // The menu belongs to a row of this Mac: when that row is hidden (the sidebar turned to another machine) or gone, the
+  // menu goes too. Focus in it moves to the switcher, else the first row that can be seen, never onto a hidden row.
+  useEffect(() => {
+    if (!menu || (menu.row.isConnected && !menu.row.closest("[hidden]"))) return;
+    const held = document.activeElement?.closest(".context-menu");
+    setMenu(undefined);
+    if (!held) return;
+    const aside = document.querySelector(".sidebar") ?? document;
+    const seen = [...aside.querySelectorAll<HTMLElement>(".machine-control, .tree-row")].find((el) => !el.closest("[hidden]"));
+    seen?.focus();
+  });
   const resize = (e: React.PointerEvent) => {
     const start = e.clientX;
     const initial = width;
