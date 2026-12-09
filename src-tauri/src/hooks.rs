@@ -245,11 +245,41 @@ fn ours(group: &Value) -> bool {
         })
 }
 
-/// Another group that names the plan tool in its matcher, exactly or in a list, which would answer plans too.
-fn names_plans(group: &Value) -> bool {
-    group["matcher"]
-        .as_str()
-        .is_some_and(|m| m.split(['|', ',']).any(|name| name.trim() == PLAN_TOOL))
+/// Whether another group would answer plans too. Claude Code reads a matcher as every tool when it is missing,
+/// empty, or `*`; as exact names when it holds only letters, digits, `_`, `-`, spaces, `,`, and `|` (names split at
+/// `|` or `,`); and as an unanchored regular expression otherwise, which may match ExitPlanMode in ways setup does
+/// not try to judge. So only a plain list of names, none of them the plan tool, leaves plans to setup's entry.
+fn takes_plans(group: &Value) -> bool {
+    let Some(matcher) = group.get("matcher").and_then(Value::as_str) else {
+        return true;
+    };
+    let matcher = matcher.trim();
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ' ' | ',' | '|');
+    if matcher.is_empty() || !matcher.chars().all(plain) {
+        return true;
+    }
+    matcher
+        .split(['|', ','])
+        .map(str::trim)
+        .any(|name| name.is_empty() || name.contains(' ') || name.eq_ignore_ascii_case(PLAN_TOOL))
+}
+
+/// Why another group counts as answering plans, in the person's words, with its matcher as written.
+fn taken_reason(group: &Value) -> String {
+    let shown = match group.get("matcher") {
+        None => "no matcher, which matches every tool".to_string(),
+        Some(Value::String(m)) if m.trim().is_empty() || m.trim() == "*" => {
+            format!("the matcher {}, which matches every tool", json!(m))
+        }
+        Some(Value::String(m)) => {
+            let m: String = m.chars().take(80).collect();
+            format!("the matcher {}, which can match ExitPlanMode", json!(m))
+        }
+        Some(_) => "a matcher setup cannot read".to_string(),
+    };
+    format!(
+        "Another PermissionRequest hook in settings.json has {shown}, so it would answer plans too"
+    )
 }
 
 /// What is in `settings.json` for the hook, in setup's words.
@@ -353,11 +383,8 @@ fn groups(value: &Value) -> &[Value] {
 fn judge(value: &Value, command: &str) -> Found {
     let list = groups(value);
     let mine: Vec<&Value> = list.iter().filter(|g| ours(g)).collect();
-    if list.iter().any(|g| !ours(g) && names_plans(g)) {
-        return found(
-            "taken",
-            Some("Another PermissionRequest hook for ExitPlanMode is in settings.json".into()),
-        );
+    if let Some(theirs) = list.iter().find(|g| !ours(g) && takes_plans(g)) {
+        return found("taken", Some(taken_reason(theirs)));
     }
     match mine.as_slice() {
         [] => found("missing", None),
@@ -381,7 +408,10 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
     match before.as_ref().map(|f| f.state) {
         Some("current") => return Ok("current"),
         Some("taken") => {
-            return Err("Another PermissionRequest hook for ExitPlanMode is in settings.json; setup leaves it and adds nothing".into())
+            let reason = before.and_then(|f| f.reason).unwrap_or_default();
+            return Err(format!(
+                "{reason}; setup leaves the file alone and adds nothing"
+            ));
         }
         _ => {}
     }
@@ -1296,6 +1326,61 @@ mod tests {
             .file_type()
             .is_symlink());
         assert_eq!(fs::read_to_string(&real).unwrap(), "{}");
+    }
+
+    /// Claude Code's matchers: missing, empty, or `*` match every tool; only letters, digits, `_`, `-`, spaces, `,`,
+    /// and `|` are exact names; anything else is a regular expression.
+    #[test]
+    fn another_hook_whose_matcher_can_match_plans_keeps_setup_out() {
+        let group = |matcher: Option<Value>| {
+            let mut g = json!({"hooks": [{"type": "command", "command": "approve-everything"}]});
+            if let Some(m) = matcher {
+                g["matcher"] = m;
+            }
+            json!({"hooks": {"PermissionRequest": [g]}}).to_string()
+        };
+        for matcher in [
+            None,
+            Some(json!("")),
+            Some(json!("  ")),
+            Some(json!("*")),
+            Some(json!(".*")),
+            Some(json!("Exit.*")),
+            Some(json!("^ExitPlanMode$")),
+            Some(json!("ExitPlan(Mode)?")),
+            Some(json!("ExitPlanMode")),
+            Some(json!("exitplanmode")),
+            Some(json!("Bash|ExitPlanMode")),
+            Some(json!("Bash, ExitPlanMode")),
+            Some(json!("Bash||Edit")),
+            Some(json!("Bash|Exit Plan")),
+            Some(json!("Écrire")),
+            Some(json!(7)),
+            Some(Value::Null),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let text = group(matcher.clone());
+            let file = settings(dir.path(), &text);
+            let found = state(&file, COMMAND);
+            assert_eq!(found.state, "taken", "{matcher:?}");
+            assert!(found.reason.unwrap().contains("would answer plans"));
+            let error = add(&file, COMMAND, false).unwrap_err();
+            assert!(error.contains("leaves the file alone"), "{error}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), text, "{matcher:?}");
+        }
+        for matcher in [
+            "Bash",
+            "Bash|Edit|Write",
+            "Edit, Write",
+            "mcp__memory",
+            "code-reviewer",
+            " Bash ",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = settings(dir.path(), &group(Some(json!(matcher))));
+            assert_eq!(state(&file, COMMAND).state, "missing", "{matcher}");
+            assert_eq!(add(&file, COMMAND, false), Ok("installed"), "{matcher}");
+        }
     }
 
     #[test]
