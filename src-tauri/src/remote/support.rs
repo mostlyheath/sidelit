@@ -173,6 +173,10 @@ pub struct Window {
     pub waiting: Mutex<Vec<MachineWaiting>>,
     /// Each machine an arrival was announced for, and whether the window was focused before it was queued.
     pub arrived: Mutex<Vec<(String, bool)>>,
+    /// Whether a notification could announce an arrival, so the window may stay behind.
+    pub notifies: AtomicBool,
+    /// Each queued request's `forward`.
+    pub forward: Mutex<Vec<bool>>,
     pub focused: AtomicBool,
     pub accept: AtomicBool,
 }
@@ -185,6 +189,8 @@ impl Default for Window {
             queued: Mutex::default(),
             waiting: Mutex::default(),
             arrived: Mutex::default(),
+            notifies: AtomicBool::new(false),
+            forward: Mutex::default(),
             focused: AtomicBool::new(false),
             accept: AtomicBool::new(true),
         }
@@ -198,11 +204,12 @@ impl Sink for Window {
     fn changed(&self, id: &str) {
         self.changed.lock().unwrap().push(id.to_string());
     }
-    fn queue(&self, request: cli::Request) -> bool {
+    fn queue(&self, request: cli::Request, forward: bool) -> bool {
         if !self.accept.load(Ordering::SeqCst) {
             return false;
         }
         self.queued.lock().unwrap().push(request);
+        self.forward.lock().unwrap().push(forward);
         true
     }
     fn waiting(&self, list: &MachineWaiting) {
@@ -211,7 +218,16 @@ impl Sink for Window {
     fn focused(&self) -> bool {
         self.focused.load(Ordering::SeqCst)
     }
-    fn arrived(&self, machine: &str, was_focused: bool) {
+    fn holds(&self, was_focused: bool) -> bool {
+        crate::arrivals::held(crate::arrivals::Standing {
+            enabled: Some(self.notifies.load(Ordering::SeqCst)),
+            can_post: true,
+            refused: false,
+            shown: true,
+            was_focused,
+        })
+    }
+    fn arrived(&self, machine: &str, was_focused: bool, _held: bool) {
         self.arrived
             .lock()
             .unwrap()

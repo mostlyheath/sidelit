@@ -63,7 +63,7 @@ sidelit --find 'Token bucket or sliding window' --note 'Decision 1: this sets th
         -- plan.md
 ```
 
-Sidelit opens `plan.md` at the first passage, with the note beside it and a bar to step through the rest. You can run the same command yourself. If Sidelit is not the app in front, macOS shows a notification that a document is ready; the first time, macOS asks whether Sidelit may send them.
+Sidelit opens `plan.md` at the first passage, with the note beside it and a bar to step through the rest. You can run the same command yourself. If you are working in another app, Sidelit stays where it is: the document opens in a tab and macOS shows a notification that it is ready. The first time, macOS asks whether Sidelit may send them; if you say no, Sidelit comes forward instead.
 
 Leave the document open and ask the agent to revise it. When the file changes on disk, the page updates and the changed passages are marked. A bar at the bottom counts them and steps through them. **Mark reviewed** clears the marks; it does not change the file.
 

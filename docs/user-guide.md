@@ -21,7 +21,11 @@ More: [Interface in detail](interface.md), [Menus and keys](shortcuts.md).
 
 ### When Sidelit is not in front
 
-When an agent opens a document with `sidelit`, on this Mac or on another machine, and Sidelit's window is not the one you are using, macOS shows a notification: **A document is ready in Sidelit.**, or **A document from arthur is ready in Sidelit.** for another machine. Requests that come within a moment of each other make one notification, such as **3 documents are ready in Sidelit.** Clicking it is meant to bring Sidelit forward; the document is already in a tab. The notification names no file and shows no text, since a locked screen shows it to anyone. It means the agent asked for the document to be opened, not that anyone has read it.
+When an agent opens a document with `sidelit`, on this Mac or on another machine, and you are working in another app, Sidelit does not come forward or take the keyboard. The document opens in a tab in Sidelit's window, where it is, and macOS shows a notification: **A document is ready in Sidelit.**, or **A document from arthur is ready in Sidelit.** for another machine. Requests that come within a moment of each other make one notification, such as **3 documents are ready in Sidelit.** Clicking it is meant to bring Sidelit forward. The notification names no file and shows no text, since a locked screen shows it to anyone. It means the agent asked for the document to be opened, not that anyone has read it.
+
+This holds for a document you open with `sidelit` yourself from a terminal, too: Sidelit cannot tell who ran the command. `sidelit` alone, or with a folder, brings the window forward.
+
+Sidelit comes forward by itself, as it did before 0.12.7, only when no notification can tell you: when you have turned them off or macOS does not allow them, and when Sidelit's window is hidden or minimized. A document never arrives with nothing to show for it.
 
 The first time, macOS asks whether Sidelit may send notifications. If you say no, Sidelit does not ask again and sends none; you can change it in System Settings → Notifications → Sidelit. To turn them off in Sidelit, uncheck **Sidelit → Notify When a Document Arrives** (also in the ⌘K palette). The choice is kept on this Mac.
 
@@ -159,7 +163,7 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.6
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.7
 ```
 
 To remove the host, delete its folder and the two links:

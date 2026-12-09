@@ -47,6 +47,9 @@ pub struct Burst {
     remote: BTreeMap<String, usize>,
     /// Each machine that connected with documents waiting, and how many its list holds.
     waiting: BTreeMap<String, usize>,
+    /// A document in it stayed behind another app to be announced. If nothing is posted after all, the window
+    /// comes forward, so that no document arrives unseen.
+    held: bool,
 }
 
 impl Burst {
@@ -57,6 +60,7 @@ impl Burst {
             local: 0,
             remote: BTreeMap::new(),
             waiting: BTreeMap::new(),
+            held: false,
         }
     }
 
@@ -198,6 +202,8 @@ impl Seen {
 #[derive(Default)]
 struct Inner {
     enabled: Option<bool>,
+    /// macOS did not allow the last notification asked for. Until it allows one, nothing stays behind.
+    refused: bool,
     burst: Option<Burst>,
     seen: Seen,
 }
@@ -238,32 +244,107 @@ fn flush(app: AppHandle) {
                 thread::sleep(at.saturating_duration_since(now));
             }
             Decision::Post(notice) => {
+                let held = burst.held;
                 inner.burst = None;
                 drop(inner);
+                let front = app.clone();
                 let app = app.clone();
                 // Asked again when macOS answers its first question, which can come long after.
                 // It runs inside macOS's callback, where a panic could not unwind, so a poisoned lock reads as off.
-                post(&notice, move || {
-                    app.state::<Arrivals>()
-                        .0
-                        .lock()
-                        .is_ok_and(|inner| inner.enabled == Some(true))
-                });
+                post(
+                    &notice,
+                    move || {
+                        app.state::<Arrivals>()
+                            .0
+                            .lock()
+                            .is_ok_and(|inner| inner.enabled == Some(true))
+                    },
+                    move |posted| {
+                        // Inside macOS's callback too: no panic on a poisoned lock.
+                        if let Ok(mut inner) = front.state::<Arrivals>().0.lock() {
+                            inner.refused = posted == Posted::Refused;
+                        }
+                        if held && posted != Posted::Yes {
+                            crate::service::bring_forward(&front);
+                        }
+                    },
+                );
                 return;
             }
             Decision::Drop => {
+                let held = burst.held;
                 inner.burst = None;
+                drop(inner);
+                if held {
+                    crate::service::bring_forward(&app);
+                }
                 return;
             }
         }
     }
 }
 
+/// Whether a notification can be posted from this build at all.
+const CAN_POST: bool = cfg!(all(target_os = "macos", not(feature = "desktop-test")));
+
+/// What became of a notification that was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Posted {
+    Yes,
+    /// macOS does not allow Sidelit's notifications.
+    Refused,
+    /// The switch was turned off meanwhile, or this build cannot post.
+    No,
+}
+
+/// What `held` judges by.
+#[derive(Debug, Clone, Copy)]
+pub struct Standing {
+    /// The switch, once the window has said.
+    pub enabled: Option<bool>,
+    pub can_post: bool,
+    pub refused: bool,
+    /// The window is on screen: not hidden and not minimized.
+    pub shown: bool,
+    pub was_focused: bool,
+}
+
+/// Whether a document that arrives now stays behind the app in front, to be announced, instead of bringing the
+/// window forward: only when the window is on screen but not focused and a notification can say so. With the
+/// switch off or not yet known, notifications refused in macOS, or the window hidden or minimized, it comes
+/// forward as it always did, so that no document arrives unseen.
+pub fn held(standing: Standing) -> bool {
+    standing.can_post
+        && standing.shown
+        && !standing.was_focused
+        && !standing.refused
+        && standing.enabled == Some(true)
+}
+
+pub fn holds(app: &AppHandle, was_focused: bool) -> bool {
+    let shown = app.get_webview_window("main").is_some_and(|window| {
+        window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
+    });
+    let state = app.state::<Arrivals>();
+    let inner = state.0.lock().unwrap();
+    held(Standing {
+        enabled: inner.enabled,
+        can_post: CAN_POST,
+        refused: inner.refused,
+        shown,
+        was_focused,
+    })
+}
+
 /// A document handed over by this Mac's `sidelit` command, or by a Sidelit host's `openRequest`. `was_focused` is
-/// `focused` from before the request was queued, since queueing brings the window forward.
-pub fn arrived(app: &AppHandle, arrival: Arrival, was_focused: bool) {
+/// `focused` from before the request was queued, and `held` is what `holds` said then: the window was left
+/// where it was.
+pub fn arrived(app: &AppHandle, arrival: Arrival, was_focused: bool, held: bool) {
     if !was_focused {
-        note(app, |burst, now| burst.arrive(arrival, now));
+        note(app, |burst, now| {
+            burst.arrive(arrival, now);
+            burst.held |= held;
+        });
     }
 }
 
@@ -291,15 +372,16 @@ pub fn set_notify(state: State<Arrivals>, on: bool) {
     state.0.lock().unwrap().enabled = Some(on);
 }
 
-/// `still` says whether the switch is still on, for when macOS answers.
+/// `still` says whether the switch is still on, for when macOS answers. `answered` is told what became of it.
 #[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
-fn post(notice: &Notice, still: impl Fn() -> bool + 'static) {
-    mac::post(notice, still);
+fn post(notice: &Notice, still: impl Fn() -> bool + 'static, answered: impl Fn(Posted) + 'static) {
+    mac::post(notice, still, answered);
 }
 
 #[cfg(not(all(target_os = "macos", not(feature = "desktop-test"))))]
-fn post(notice: &Notice, still: impl Fn() -> bool + 'static) {
+fn post(notice: &Notice, still: impl Fn() -> bool + 'static, answered: impl Fn(Posted) + 'static) {
     let _ = (notice, still);
+    answered(Posted::No);
 }
 
 #[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
@@ -327,6 +409,47 @@ mod tests {
 
     fn remote(machine: &str) -> Arrival {
         Arrival::Remote(machine.into())
+    }
+
+    #[test]
+    fn stays_behind_only_when_a_notification_can_say_so() {
+        let behind = Standing {
+            enabled: Some(true),
+            can_post: true,
+            refused: false,
+            shown: true,
+            was_focused: false,
+        };
+        assert!(held(behind));
+        // Each of these brings the window forward as before, so nothing arrives unseen.
+        for forward in [
+            Standing {
+                enabled: Some(false),
+                ..behind
+            },
+            Standing {
+                enabled: None,
+                ..behind
+            },
+            Standing {
+                can_post: false,
+                ..behind
+            },
+            Standing {
+                refused: true,
+                ..behind
+            },
+            Standing {
+                shown: false,
+                ..behind
+            },
+            Standing {
+                was_focused: true,
+                ..behind
+            },
+        ] {
+            assert!(!held(forward), "{forward:?}");
+        }
     }
 
     #[test]

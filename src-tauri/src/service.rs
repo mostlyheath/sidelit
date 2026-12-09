@@ -177,13 +177,21 @@ fn update_watches(app: &AppHandle, state: &Service) -> Vec<String> {
 }
 
 pub fn enqueue(app: &AppHandle, request: Request) {
+    enqueue_then(app, request, true);
+}
+
+/// `forward` is false for a document that arrives while the window is behind another app and a notification
+/// will say so instead (`arrivals::holds`): the tab opens, and the window stays where it is.
+pub fn enqueue_then(app: &AppHandle, request: Request, forward: bool) {
     let service = app.state::<Service>();
     let mut inner = service.0.lock().unwrap();
     inner.grant(&request);
     inner.requests.push_back(request);
     drop(inner);
     let _ = app.emit("open-requests", ());
-    bring_forward(app);
+    if forward {
+        bring_forward(app);
+    }
 }
 
 /// Requests from Sidelit hosts on other machines wait here too, but in bounded number, since an
@@ -204,13 +212,15 @@ impl Inner {
 
 /// Queues a request from a Sidelit host for the window, as `enqueue` does a command-line one.
 /// True once it is queued, which is when the host is told so.
-pub fn enqueue_remote(app: &AppHandle, request: Request) -> bool {
+pub fn enqueue_remote(app: &AppHandle, request: Request, forward: bool) -> bool {
     let service = app.state::<Service>();
     if !service.0.lock().unwrap().queue_remote(request) {
         return false;
     }
     let _ = app.emit("open-requests", ());
-    bring_forward(app);
+    if forward {
+        bring_forward(app);
+    }
     true
 }
 
