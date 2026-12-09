@@ -103,7 +103,8 @@ export function answerStatus(request: AnswerFacts): { text: string; again: boole
     case 'joined': return { text: `Claude Code took this request into a turn that was already running, so its answer is not this request’s alone. ${there}`, again: false };
     case 'failed': return { text: `Claude Code’s turn ended on an error. ${there}`, again: false };
     case 'interrupted': return { text: `Claude Code’s turn was stopped, or another began, before it said it ended. ${there}`, again: false };
-    case 'gone': return { text: `Claude Code’s answer is no longer held: its Sidelit hook has ended, as when the session ends or is cleared. ${there}`, again: false };
+    // Said without a reason: the hook may have ended, or a hand-over between its waiters may have failed.
+    case 'gone': return { text: 'Claude Code’s hook no longer holds this answer; it is in the terminal.', again: false };
     case 'older': return { text: ANSWERS_IN_PI, again: false };
     case 'hostOlder': return { text: `The Sidelit host on ${request.target.machine ?? 'that machine'} is older than this needs to bring Pi’s answer here, so answers appear in Pi there. Run the install line there again.`, again: false };
   }

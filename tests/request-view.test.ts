@@ -184,7 +184,7 @@ describe('what a request to Claude Code through its hook says', () => {
     expect(answerLine({ ...settled, ack: ack('started') })).toBe('Claude Code’s answer will show here when its turn ends.');
     expect(answerLine({ ...settled, context: message() , ack: ack('started') })).toBe('Answers appear in Claude Code.');
     expect(answerStatus({ ...settled, answering: true })?.text).toBe('Getting Claude Code’s answer…');
-    for (const [state, words] of [['none', /no words/], ['joined', /already running/], ['failed', /on an error/], ['interrupted', /stopped, or another began/], ['gone', /no longer held/]] as const) {
+    for (const [state, words] of [['none', /no words/], ['joined', /already running/], ['failed', /on an error/], ['interrupted', /stopped, or another began/], ['gone', /^Claude Code’s hook no longer holds this answer; it is in the terminal\.$/]] as const) {
       const said = answerStatus({ ...settled, answer: { state } });
       expect(said?.text, state).toMatch(words);
       expect(said?.again, state).toBe(false);
