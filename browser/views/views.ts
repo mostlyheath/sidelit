@@ -287,6 +287,14 @@ export const VIEWS: View[] = [
     },
   },
   {
+    name: "sidebar Files, a row's menu",
+    go: async (page, mock) => {
+      await showSidebar(page, mock);
+      await sidebar(page).getByRole("button", { name: "ideas.md" }).click({ button: "right" });
+      await expect(page.getByRole("menu", { name: "ideas.md" }).getByRole("menuitem", { name: "Reveal in Finder" })).toBeFocused();
+    },
+  },
+  {
     name: "sidebar Files, empty folder",
     config: { files: {}, open: [] },
     go: async (page, mock) => { await showSidebar(page, mock); await expect(sidebar(page).getByText("No previewable documents in this folder.")).toBeVisible(); },
