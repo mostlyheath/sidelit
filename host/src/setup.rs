@@ -425,14 +425,61 @@ fn setup_report(
     ))
 }
 
-/// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else.
+/// Claude Code's settings file, and the command the plan hook entry runs: this program, through the `sidelit` link
+/// when that leads here.
+fn claude_hook(home: &Path) -> Result<(PathBuf, String)> {
+    let exe = env::current_exe().map_err(|e| e.to_string())?;
+    let file = crate::hooks::claude_folder(home, env::var_os("CLAUDE_CONFIG_DIR")).join("settings.json");
+    Ok((file, crate::hooks::command_line(&crate::hooks::program(home, &exe))?))
+}
+
+/// `sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]`: adds or takes out the plan hook in Claude
+/// Code's settings, and nothing else. Exit 1 when the file was left alone.
+fn setup_claude_hook(home: &Path, dry: bool, removing: bool) -> Result<(Value, i32)> {
+    let (file, command) = claude_hook(home)?;
+    let result = crate::hooks::setup_result(&file, &command, dry, removing);
+    let code = if result["status"] == "conflict" { 1 } else { 0 };
+    Ok((
+        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": ["Claude Code reads the change in sessions it starts from now on. Nothing else was changed."]}),
+        code,
+    ))
+}
+
+/// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else; with `--claude-hook`, only the
+/// plan hook.
 pub fn setup(args: &[String]) -> i32 {
-    let args = match flags(args, &["--dry-run", "--json"]) {
+    let args = match flags(
+        args,
+        &["--dry-run", "--json", "--claude-hook", "--remove"],
+    ) {
         Ok(args) => args,
         Err(error) => return fail(&error, false),
     };
     let as_json = args.iter().any(|a| a == "--json");
     let dry = args.iter().any(|a| a == "--dry-run");
+    let hook = args.iter().any(|a| a == "--claude-hook");
+    let removing = args.iter().any(|a| a == "--remove");
+    if removing && !hook {
+        return fail("--remove takes out the Claude Code hook; use it with --claude-hook", as_json);
+    }
+    if hook {
+        return match home().and_then(|home| setup_claude_hook(&home, dry, removing)) {
+            Ok((value, code)) => {
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&value).unwrap());
+                } else {
+                    for item in value["results"].as_array().into_iter().flatten() {
+                        println!("{}", crate::hooks::setup_words(item));
+                    }
+                    for note in value["notes"].as_array().into_iter().flatten() {
+                        println!("{}", note.as_str().unwrap_or(""));
+                    }
+                }
+                code
+            }
+            Err(error) => fail(&error, as_json),
+        };
+    }
     let report = home()
         .and_then(|home| setup_report(&home, dry, &status(), env::var_os("PI_CODING_AGENT_DIR")));
     match report {
@@ -705,6 +752,20 @@ fn doctor_text(value: &Value) {
             None => {}
         }
     }
+    let hook = &value["claudeHook"];
+    if hook.is_object() {
+        println!(
+            "Claude Code plan hook: {}{}",
+            hook["state"]
+                .as_str()
+                .map(crate::hooks::state_words)
+                .unwrap_or("unknown"),
+            hook["reason"]
+                .as_str()
+                .map(|r| format!("; {r}"))
+                .unwrap_or_default()
+        );
+    }
 }
 
 /// `sidelit-host doctor [--json]`: read only. Exit 0 when a host runs and an app is connected.
@@ -730,6 +791,10 @@ pub fn doctor(args: &[String]) -> i32 {
         &agent_folder(&home, env::var_os("PI_CODING_AGENT_DIR")),
         crate::pi::Sessions::default().count(),
     );
+    value["claudeHook"] = match claude_hook(&home) {
+        Ok((file, command)) => crate::hooks::doctor_value(&file, &command),
+        Err(error) => json!({"state": null, "reason": error}),
+    };
     if as_json {
         println!("{}", serde_json::to_string_pretty(&value).unwrap());
     } else {

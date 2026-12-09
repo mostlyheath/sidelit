@@ -176,7 +176,38 @@ pub fn no_verdict(why: &str) -> &'static str {
         "too_many" => "sidelit: no verdict: too many reviews are waiting in Sidelit; nothing was opened",
         "refused" => "sidelit: no verdict: the Sidelit app did not take the review; nothing was opened",
         "no_answer" => "sidelit: no verdict: the Sidelit app did not answer in time; the review was withdrawn",
+        "not_private" => "sidelit: no verdict: the Sidelit host's socket folder is not private to you; nothing was opened",
         _ => "sidelit: no verdict: the Sidelit app quit or the connection to it was lost",
+    }
+}
+
+/// How a review ended for the command that waited: a verdict that passed `verdict_ok`, no verdict (the code
+/// `no_verdict` words), or an invalid request (the sentence to print, never naming the file).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Verdict { verdict: String, text: String },
+    NoVerdict(String),
+    Invalid(String),
+}
+
+/// Prints what `sidelit review` prints for an outcome and gives its exit code: 0 with the verdict on standard output,
+/// 1 with no verdict, 2 for an invalid request, each with one sentence on standard error.
+pub fn report(outcome: &Outcome, json: bool) -> i32 {
+    use std::io::Write;
+    match outcome {
+        Outcome::Verdict { verdict, text } => {
+            print!("{}", verdict_output(verdict, text, json));
+            let _ = std::io::stdout().flush();
+            0
+        }
+        Outcome::NoVerdict(why) => {
+            eprintln!("{}", no_verdict(why));
+            1
+        }
+        Outcome::Invalid(why) => {
+            eprintln!("sidelit: {why}");
+            2
+        }
     }
 }
 

@@ -207,6 +207,12 @@ pub async fn choose_agent_folder(app: AppHandle) -> Result<Option<AgentSetup>> {
     .await
 }
 
+/// Turns Claude Code's plan hook on or off. The window says only which; Rust names the file and the command.
+#[tauri::command]
+pub async fn set_claude_hook(on: bool) -> Result<AgentSetup> {
+    blocking(move || crate::integrations::set_hook(&home()?, &exe()?, on)).await
+}
+
 #[tauri::command]
 pub async fn use_default_agent_folder() -> Result<AgentSetup> {
     blocking(|| {

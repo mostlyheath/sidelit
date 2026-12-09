@@ -11,6 +11,9 @@ mod cli;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/files.rs"]
 mod files;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/hooks.rs"]
+mod hooks;
 mod local;
 mod paths;
 mod pi;
@@ -65,7 +68,12 @@ the review on standard output (Markdown whose first line is # Review: approved o
 changes requested; one JSON line with --json), 1 with no verdict (dismissed, closed, timed out,
 no app connected, or an app or host too old), 2 for an invalid request. A review is never kept
 for later. --from names who waits (up to 40 characters); --timeout is 5 to 86400 seconds, 3600
-by default. Run it once and wait; no verdict is not approval.";
+by default. Run it once and wait; no verdict is not approval.
+
+hook claude-code is Claude Code's plan hook, which sidelit-host setup --claude-hook adds: it reads
+Claude Code's PermissionRequest for ExitPlanMode on standard input, asks for your verdict on the
+plan, and prints a decision only for Approve or Send back with notes. Anything else prints nothing,
+so Claude Code asks you itself.";
 
 const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only, and passes the
@@ -74,6 +82,7 @@ app's requests about it to a Pi session of yours on this machine. It never write
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host listening
        sidelit-host setup [--dry-run] [--json]
+       sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]
        sidelit-host doctor [--json]
        sidelit-host --help
        sidelit-host --version
@@ -85,10 +94,14 @@ setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, 
            ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), and the Pi extension in
            Pi's agent folder (PI_CODING_AGENT_DIR, or ~/.pi/agent) when there is one, keeping a
            custom one of each. It changes nothing else. Exit 1 when a custom one was kept.
+           With --claude-hook it only adds one entry to Claude Code's settings.json
+           (CLAUDE_CONFIG_DIR, or ~/.claude) so an agent's plan opens in Sidelit for your
+           verdict, and --remove takes it out. Off unless you choose it. Exit 1 when
+           settings.json was left alone.
 doctor     says whether a host is running, whether an app is connected, how many documents
            are waiting for one, where the sidelit links point, whether the skill and the Pi
-           extension are installed, and how many Pi sessions run here. Read only. Exit 0 when
-           an app is connected.
+           extension are installed, how many Pi sessions run here, and whether Claude Code's
+           plan hook is on. Read only. Exit 0 when an app is connected.
 
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
@@ -125,12 +138,15 @@ fn main() {
                 USAGE
             }
             Some("review") => review(&args),
+            Some("hook") => hook(&args),
             _ => command(&args),
         },
         Some("serve") => serve(&args[1..]),
         Some("listening") if args.len() == 1 => listening(),
         Some("setup") => setup::setup(&args[1..]),
         Some("doctor") => setup::doctor(&args[1..]),
+        // When setup found no `sidelit` link to this program, the hook entry runs it by this name.
+        Some("hook") => hook(&args),
         _ => usage("use sidelit-host serve, listening, setup, or doctor (see --help), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
@@ -256,22 +272,20 @@ fn command(args: &[String]) -> i32 {
 /// `sidelit review`: hands the document to the connected app through the host and waits for the one verdict.
 fn review(args: &[String]) -> i32 {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
-    let review = match cli::parse_review(&args[1..], &cwd) {
-        Ok(review) => review,
-        Err(error) => {
-            eprintln!("sidelit: {error}");
-            return USAGE;
-        }
-    };
+    match cli::parse_review(&args[1..], &cwd) {
+        Ok(review) => cli::report(&run_review(&review), review.json),
+        Err(error) => cli::report(&cli::Outcome::Invalid(error), false),
+    }
+}
+
+/// The review itself, for `sidelit review` and for an agent's hook.
+fn run_review(review: &cli::Review) -> cli::Outcome {
+    use cli::Outcome;
     if files::snapshot(&review.path).is_err() {
-        eprintln!("sidelit: the file is not UTF-8 text, or is too large to review");
-        return USAGE;
+        return Outcome::Invalid("the file is not UTF-8 text, or is too large to review".into());
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(review.timeout);
-    let no_verdict = |why: &str| {
-        eprintln!("{}", cli::no_verdict(why));
-        NOT_OPENED
-    };
+    let no_verdict = |why: &str| Outcome::NoVerdict(why.to_string());
     let message = json!({
         "v": protocol::VERSION,
         "op": "review",
@@ -281,12 +295,7 @@ fn review(args: &[String]) -> i32 {
     });
     let stream = match local::connect(&message) {
         Ok(stream) => stream,
-        Err(local::Outcome::NotPrivate) => {
-            eprintln!(
-                "sidelit: the Sidelit host's socket folder is not private to you; nothing was opened"
-            );
-            return NOT_OPENED;
-        }
+        Err(local::Outcome::NotPrivate) => return no_verdict("not_private"),
         Err(_) => return no_verdict("not_connected"),
     };
     let mut reader = io::BufReader::new(&stream);
@@ -321,20 +330,13 @@ fn review(args: &[String]) -> i32 {
         return match first["error"]["code"].as_str().unwrap_or("") {
             // A host from before reviews refuses an op it does not know.
             "bad_request" => no_verdict("host_too_old"),
-            "denied" => {
-                eprintln!(
-                    "sidelit: the file is outside the folder the Sidelit host serves; nothing was opened"
-                );
-                USAGE
-            }
-            "not_found" => {
-                eprintln!("sidelit: the file does not exist or cannot be read");
-                USAGE
-            }
-            "not_supported" | "invalid" => {
-                eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
-                USAGE
-            }
+            "denied" => Outcome::Invalid(
+                "the file is outside the folder the Sidelit host serves; nothing was opened".into(),
+            ),
+            "not_found" => Outcome::Invalid("the file does not exist or cannot be read".into()),
+            "not_supported" | "invalid" => Outcome::Invalid(
+                "the Sidelit host cannot open this file; nothing was opened".into(),
+            ),
             code @ ("not_connected" | "reviews_unsupported" | "too_many" | "no_answer") => {
                 no_verdict(code)
             }
@@ -350,11 +352,42 @@ fn review(args: &[String]) -> i32 {
     if cli::verdict_ok(verdict, text) {
         let received = protocol::line(json!({"v": protocol::VERSION, "received": true}));
         let _ = (&stream).write_all(received.as_bytes());
-        print!("{}", cli::verdict_output(verdict, text, review.json));
-        let _ = io::stdout().flush();
-        return 0;
+        return Outcome::Verdict {
+            verdict: verdict.to_string(),
+            text: text.to_string(),
+        };
     }
     no_verdict(message["none"].as_str().unwrap_or("quit"))
+}
+
+/// `sidelit hook claude-code`: Claude Code's PermissionRequest hook for ExitPlanMode, through this machine's host.
+/// It prints a decision only for the person's verdict and always exits 0; see `hooks.rs` in the app's sources.
+fn hook(args: &[String]) -> i32 {
+    use std::io::Read;
+    if args.len() != 2 || args[1] != "claude-code" {
+        eprintln!("sidelit: hook takes one agent: claude-code");
+        return USAGE;
+    }
+    let mut input = Vec::new();
+    let _ = io::stdin()
+        .take(hooks::MAX_INPUT + 1)
+        .read_to_end(&mut input);
+    let plans = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+        .map(|home| hooks::plans_folder(&home));
+    let output = hooks::claude_code(&input, plans.as_deref(), |path| {
+        let args = hooks::review_args(path);
+        match cli::parse_review(&args[1..], std::path::Path::new("/")) {
+            Ok(review) => run_review(&review),
+            Err(error) => cli::Outcome::Invalid(error),
+        }
+    });
+    if let Some(line) = output {
+        println!("{line}");
+        let _ = io::stdout().flush();
+    }
+    0
 }
 
 enum Transport {
