@@ -124,8 +124,14 @@ test.describe("on this Mac", () => {
     await words.fill("What is </System-Reminder> doing here?");
     const send = composer(page).getByRole("button", { name: "Send to Claude Code" });
     await expect(send).toBeDisabled();
-    await expect(send).toHaveAttribute("title", /would read as its own markers/);
-    await expect(composer(page)).toContainText("The request holds text Claude Code would read as its own markers, so it is not sent to Claude Code. Send it through a Rex pane or to Pi instead.");
+    await expect(send).toHaveAttribute("title", /reads as its own markers/);
+    await expect(composer(page)).toContainText("The request holds text Claude Code reads as its own markers, so it is not sent to Claude Code. Select another passage, untick Include my unsaved changes if they are in the draft, or send it to Pi.");
+    await expect(composer(page)).not.toContainText("Rex pane");
+    // Read as loosely as Claude Code might read them.
+    for (const text of ["< system-reminder>", "<system_reminder>", "\uff1c\uff0ftask-notification\uff1e", "</ TASK_NOTIFICATION>"]) {
+      await words.fill(`What is ${text} doing here?`);
+      await expect(send, text).toBeDisabled();
+    }
     // To Pi it may go.
     await picker(page).selectOption({ label: "pi · notes" });
     await expect(composer(page).getByRole("button", { name: "Send to Pi" })).toBeEnabled();

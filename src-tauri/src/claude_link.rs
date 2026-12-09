@@ -71,10 +71,31 @@ pub const MARKERS: [&str; 4] = [
     "</task-notification",
 ];
 
-/// Whether `text` holds one of `MARKERS`, letters in any case (ASCII only, as the window compares).
+/// Whether `text` holds one of `MARKERS`, read as loosely as Claude Code might: letters in any case (ASCII only), `_`
+/// for `-`, the full-width `＜` `＞` `／` for their ASCII forms, white space after `<` or `</`, and control characters
+/// (which `clean` removes) left out. The window (`src/agent-targets.ts`) reads text the same way.
 pub fn has_markers(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    MARKERS.iter().any(|m| lower.contains(m))
+    let mut form = String::with_capacity(text.len());
+    let mut after_open = false;
+    for c in text.chars() {
+        let n = c as u32;
+        if c != '\n' && c != '\t' && (n < 0x20 || n == 0x7f || (0x80..=0x9f).contains(&n)) {
+            continue;
+        }
+        let c = match c {
+            '\u{ff1c}' => '<',
+            '\u{ff1e}' => '>',
+            '\u{ff0f}' => '/',
+            '_' => '-',
+            c => c.to_ascii_lowercase(),
+        };
+        if after_open && c.is_whitespace() {
+            continue;
+        }
+        after_open = c == '<' || (c == '/' && form.ends_with('<'));
+        form.push(c);
+    }
+    MARKERS.iter().any(|m| form.contains(m))
 }
 
 /// What an app sends in every refusal made before anything reached the session.
@@ -2307,6 +2328,29 @@ mod tests {
         }
         assert!(!has_markers("a <system reminder> and </task notification>"));
         assert!(has_markers("<System-Reminder>"));
+        // Read as loosely as Claude Code might read them.
+        for text in [
+            "< system-reminder>",
+            "</ system-reminder>",
+            "<\t/\n task-notification>",
+            "<system_reminder>",
+            "</TASK_NOTIFICATION>",
+            "\u{ff1c}system-reminder\u{ff1e}",
+            "\u{ff1c}\u{ff0f}task-notification\u{ff1e}",
+            "<\u{3000}system-reminder>",
+            "<sys\u{1}tem-reminder>",
+        ] {
+            assert!(has_markers(text), "{text:?}");
+            let message = Message {
+                v: Some(1),
+                op: "send".into(),
+                id: Some("e1".into()),
+                intent: Some("explain".into()),
+                prompt: Some(format!("{}\n\"text\": \"{text}\"", prompt("e1"))),
+            };
+            assert_eq!(checked_send(&message).unwrap_err(), "markers", "{text:?}");
+        }
+        assert!(!has_markers("a < b and system-reminder"));
         // A letter that lowercases to ASCII outside ASCII (the Kelvin sign) is not taken for one.
         assert!(!has_markers("<tas\u{212a}-notification"));
     }

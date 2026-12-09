@@ -292,7 +292,7 @@ Messages on the socket (each with `"v": 1`):
 | Message | Reply |
 | --- | --- |
 | `{"op": "ping"}` | `{"v": 1, "status": "ready", "oldest": 1}` |
-| `{"op": "send", "id", "intent", "prompt"}` | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, `tooLong` (more than 48 KiB, refused and not cut), or `markers` (it holds `<system-reminder`, `</system-reminder`, `<task-notification`, or `</task-notification` in any case of ASCII letters, which Claude Code reads as its own; refused and never rewritten). |
+| `{"op": "send", "id", "intent", "prompt"}` | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, `tooLong` (more than 48 KiB, refused and not cut), or `markers` (it holds `<system-reminder`, `</system-reminder`, `<task-notification`, or `</task-notification` in any case of ASCII letters, with `_` for `-`, the full-width `＜` `＞` `／` for their ASCII forms, white space after `<` or `</`, and control characters left out, which Claude Code reads as its own; refused and never rewritten). |
 | `{"op": "answer", "id"}` | `status` `answered` with `text` (at most 64 KiB, cut at a character, `cut` true when cut), or `notHeld`. |
 | `{"op": "held"}` | `status` `held` with `answers`, each `{"id", "text", "cut"}`: every answer the waiter holds, for the newer waiter of the same Claude Code that takes them over. |
 
