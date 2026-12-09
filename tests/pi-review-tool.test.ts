@@ -79,6 +79,19 @@ describe('sidelit_review', () => {
     expect(await find(undefined)).toBe('/work/repo/bin/sidelit');
   });
 
+  it('always takes the three install places, even when the project is the home folder or /', async () => {
+    const env = { PATH: '/Users/me/bin:/usr/bin', HOME: '/Users/me' };
+    const real = async (p: string) => p;
+    for (const project of ['/Users/me', '/']) {
+      for (const place of ['/Applications/Sidelit.app/Contents/MacOS/sidelit', '/Users/me/Applications/Sidelit.app/Contents/MacOS/sidelit', '/Users/me/.local/bin/sidelit']) {
+        expect(await findSidelit(env, async (p: string) => p === place || p === '/usr/bin/sidelit', project, real)).toBe(place);
+      }
+      // Through PATH, inside the project is still skipped: with / as the project, nothing on PATH is taken.
+      const onPath = await findSidelit(env, async (p: string) => p === '/Users/me/bin/sidelit' || p === '/usr/bin/sidelit', project, real);
+      expect(onPath).toBe(project === '/' ? undefined : '/usr/bin/sidelit');
+    }
+  });
+
   it('looks for sidelit for the session\'s own folder', async () => {
     const asked: string[] = [];
     const tool = reviewTool({ exec: async () => ({ stdout: line('approved', APPROVED), stderr: '', code: 0 }) }, async (project: string) => { asked.push(project); return '/usr/bin/sidelit'; });

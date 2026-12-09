@@ -53,9 +53,11 @@ export const NO_VERDICT_WORDS = 'There was no verdict, and no verdict is not app
 const isExecutable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
 const realOrSelf = async (path: string) => { try { return await realpath(path); } catch { return path; } };
 const within = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
-/** The `sidelit` command: the app in the two places it is installed, then `~/.local/bin/sidelit`, then PATH. A PATH
- * entry that is relative or lies inside the session's project folder is skipped, and so is any command that leads into
- * that folder, so a repository's own `bin/sidelit` cannot stand in for Sidelit and forge a verdict. */
+/** The `sidelit` command: the app in the two places it is installed, then `~/.local/bin/sidelit`, then PATH. Those
+ * three are where Sidelit installs it and are never skipped, even when the project is the home folder or `/`. A PATH
+ * entry that is relative or lies inside the session's project folder is skipped, and so is a command found through
+ * PATH that leads into that folder, so a repository's own `bin/sidelit` cannot stand in for Sidelit and forge a
+ * verdict. */
 export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executable = isExecutable, project?: string, real = realOrSelf): Promise<string | undefined> {
   const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : undefined;
   const fixed = ['/Applications/Sidelit.app/Contents/MacOS/sidelit'];
@@ -68,7 +70,8 @@ export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executab
     const resolved = await real(candidate);
     return inside.some(folder => within(resolved, folder));
   };
-  for (const candidate of [...fixed, ...onPath]) {
+  for (const candidate of fixed) if (await executable(candidate)) return candidate;
+  for (const candidate of onPath) {
     if (await inProject(candidate)) continue;
     if (await executable(candidate)) return candidate;
   }

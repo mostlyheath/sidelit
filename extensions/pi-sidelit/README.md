@@ -19,9 +19,10 @@ hands a Markdown plan or report to the person and waits for their one verdict. I
 runs `sidelit review --from 'Pi' --json -- PATH` (`Pi: LABEL` with a label) through
 `pi.exec` with the tool call's stop signal, finding `sidelit` in
 `/Applications/Sidelit.app`, then in `~/Applications/Sidelit.app`, then at
-`~/.local/bin/sidelit`, and only then on `PATH`, skipping a relative `PATH` entry
-and any `sidelit` in the session's project folder or leading into it, so a
-repository's own `bin/sidelit` cannot stand in for Sidelit. It returns the review's
+`~/.local/bin/sidelit` (those three always, whatever the project folder), and only
+then on `PATH`, skipping a relative `PATH` entry and any `sidelit` found there that
+is in the session's project folder or leads into it, so a repository's own
+`bin/sidelit` cannot stand in for Sidelit. It returns the review's
 Markdown only for exit 0 with the documented line, at most 256 KiB of output;
 anything else returns a sentence saying there was no verdict, that no verdict is not
 approval, and to ask the person. A Pi without `registerTool` gets the link without the tool.
