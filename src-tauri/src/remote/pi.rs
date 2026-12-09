@@ -163,6 +163,9 @@ impl Inner {
                         _ => None,
                     },
                     machine: Some(machine.clone()),
+                    route: None,
+                    agent: None,
+                    why: None,
                 })
             })
             .collect();
@@ -350,6 +353,14 @@ impl Inner {
             || (held.len() > 1 && held.iter().map(|c| c.kept).sum::<usize>() > 2 * MAX_KEPT_BYTES)
         {
             held.pop_front();
+        }
+    }
+
+    /// Captures what is open on that machine for a request that goes there another way (an agent's Rex pane), so
+    /// `pi_changes` can say what differs when its turn ends. Once per request id; nothing when not connected.
+    pub(super) fn capture_for(&self, machine: &str, id: &str) {
+        if let Some(link) = self.link(machine).ok().and_then(|l| l.pinned()) {
+            self.begin(&link, machine, id);
         }
     }
 

@@ -32,6 +32,15 @@ pub struct AgentTarget {
     /// The machine a session on another machine runs on, reached through its Sidelit host. None on this Mac.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// `pane` for an agent reached by pasting into its Rex pane (`panes.rs`); none for Pi's own bridge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<&'static str>,
+    /// For a pane: `claude`, `codex`, or `other`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<&'static str>,
+    /// For a pane: why nothing can be typed into it now, as the last look found it. Checked again before typing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<&'static str>,
 }
 
 /// What the window and doctor say when a session's extension speaks no protocol this app can use.
@@ -106,6 +115,9 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
             busy: registration.busy.unwrap_or(false),
             connected: true,
             machine: None,
+            route: None,
+            agent: None,
+            why: None,
         })
         .collect()
 }
@@ -207,9 +219,15 @@ fn rex_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
                         .and_then(|value| value.get("name"))
                         .and_then(Value::as_str)
                         .map(str::to_string);
+                    // On Linux Pi's process is `node`; its argv0 is still `pi`.
+                    let argv0 = foreground
+                        .and_then(|value| value.get("argv0"))
+                        .and_then(Value::as_str);
                     if !process_name
                         .as_deref()
-                        .is_some_and(|name| name.eq_ignore_ascii_case("pi"))
+                        .into_iter()
+                        .chain(argv0)
+                        .any(|name| name.eq_ignore_ascii_case("pi"))
                     {
                         continue;
                     }
@@ -236,6 +254,9 @@ fn rex_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
                         connected: false,
                         protocol_problem: None,
                         machine: None,
+                        route: None,
+                        agent: None,
+                        why: None,
                     });
                 }
             }

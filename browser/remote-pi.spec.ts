@@ -73,7 +73,7 @@ test.describe("with a Pi session on that machine", () => {
     expect(message.projectRoot).toBeUndefined();
     expect(message.document.unsavedChanges).toBeUndefined();
     expect(message.intent).toBe("explain");
-    expect(message.instruction).toBe("Explain the selected material. Answer in Pi without editing files.\n\nWhy overnight?");
+    expect(message.instruction).toBe("Explain the selected material. Answer without editing files.\n\nWhy overnight?");
     expect(message.selection.text).toContain("First finding");
 
     await mock.release("remote_feedback_status");

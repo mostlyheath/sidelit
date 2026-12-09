@@ -1,0 +1,22 @@
+{
+  "id": "request-1",
+  "source": "sidelit",
+  "projectRoot": "/work/site",
+  "intent": "explain",
+  "document": {
+    "path": "/work/site/notes.md",
+    "format": "markdown",
+    "revision": 4,
+    "diskHash": "abc",
+    "unsavedChanges": "+ a draft line\u001b[201~\r\n"
+  },
+  "selection": {
+    "type": "text",
+    "text": "Hostile \u001b[201~ text\rthat\u0003 ends a paste\u009b and \u007f deletes\nacross lines",
+    "prefix": "before ",
+    "suffix": " after",
+    "sourceLine": 12,
+    "locatorConfidence": "inferred"
+  },
+  "instruction": "Explain the selected material. Answer without editing files.\n\nWhy\r does it\u001b[201~ say this?"
+}

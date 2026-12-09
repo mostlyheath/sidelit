@@ -12,6 +12,7 @@ mod icons;
 mod integrations;
 mod log;
 mod menu;
+mod panes;
 mod pi_link;
 mod preview;
 mod recovery;
@@ -166,6 +167,7 @@ fn main() {
         .manage(review::Review::default())
         .manage(baselines::Baselines::default())
         .manage(requests::Requests::default())
+        .manage(panes::Panes::default())
         .manage(preview::Previews::default())
         .manage(log::Log::default())
         .manage(remote::Remote::default())
@@ -235,6 +237,10 @@ fn main() {
             review::store_review,
             agents::feedback_status,
             agents::focus_agent,
+            panes::pane_targets,
+            panes::pane_send,
+            panes::pane_status,
+            panes::pane_focus,
             service::recovery_status,
             service::recovery_stored,
             service::set_recovery,
