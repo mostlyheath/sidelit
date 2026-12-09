@@ -18,6 +18,8 @@ After review, fixed with a test each that failed before: notes carried to a newe
 
 The handoff receipt had the same fault as the review's folder: the app wrote it only when the file sat in the app's own temporary folder, so a command with another TMPDIR got no reply, for a review and for an ordinary handoff. The app now checks the file itself (named as a receipt, a regular file of this user's that no one else can open, opened without following a link, never created), tested in `main.rs` with a file under another folder, a link, a file others can read, a wrong name, and a missing file.
 
+Two cursors in Edit, reported by the owner from a Mac on 2026-12-09: Crepe draws the caret as an element in its outline color and hides the native one, and `style.css` had set the native caret's color again, so both showed. The native caret is hidden again while Crepe draws its own, which takes the theme's cursor color (`browser/save.spec.ts`, which fails without the rule). Checked in Chromium by computed style only; not looked at in WebKit, where a caret needs a focused window.
+
 Not checked: anything on a Mac; a real agent waiting on the command; the window against a real host; Quit, update, and Reload on the error screen with a review waiting (covered by code reading only).
 
 ## The README's pictures (after 0.12.12)
