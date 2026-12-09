@@ -643,8 +643,8 @@ Requests to Pi through the host are new messages within protocol 1 ([Requests to
 | App | Host | Works |
 | --- | --- | --- |
 | This version | This version | Reading, and requests to Pi there. |
-| This version | 0.12.6 or earlier | Reading. Requests are off for its documents, with "The Sidelit host on MACHINE is older than this needs. Run the install line there again." and the install line in the footer; nothing is asked of the host. |
-| 0.12.6 or earlier | This version | Reading. That app passes over `capabilities` and never asks; requests about its documents stay off as they were. |
+| This version | 0.12.7 or earlier | Reading. Requests are off for its documents, with "The Sidelit host on MACHINE is older than this needs. Run the install line there again." and the install line in the footer; nothing is asked of the host. |
+| 0.12.7 or earlier | This version | Reading. That app passes over `capabilities` and never asks; requests about its documents stay off as they were. |
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 
