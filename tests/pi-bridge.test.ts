@@ -10,10 +10,11 @@ afterEach(async () => { await shutdown?.(); shutdown = undefined; vi.unstubAllEn
 const message = () => ({ id: randomUUID(), source: 'sidelit' as const, projectRoot: '/tmp', document: { path: '/tmp/test.mdx', format: 'mdx' }, selection: { type: 'element', text: '导航', selector: 'nav.site-header', styles: { padding: '32px' } }, instruction: 'Reduce padding' });
 async function exchange(path: string, value: unknown, fragmented = false): Promise<any> {
   return new Promise((resolve, reject) => {
-    const socket = createConnection(path); let result = '';
+    // Decoded once at the end, so a character split between chunks stays whole.
+    const socket = createConnection(path); const chunks: Buffer[] = [];
     socket.setTimeout(3000, () => socket.destroy(Error('timeout'))); socket.on('error', reject);
     socket.on('connect', () => { const bytes = Buffer.from(JSON.stringify(value) + '\n'); if (fragmented) for (const byte of bytes) socket.write(Buffer.from([byte])); else socket.write(bytes); });
-    socket.on('data', chunk => result += chunk.toString()); socket.on('end', () => { try { resolve(JSON.parse(result)); } catch (error) { reject(error); } });
+    socket.on('data', chunk => chunks.push(chunk)); socket.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (error) { reject(error); } });
   });
 }
 describe('Pi socket bridge', () => {
@@ -135,6 +136,106 @@ describe('Pi socket bridge', () => {
       expect(await exchange(path, { op: 'status', id: feedback.id })).toMatchObject({ status: 'received' });
       expect(await exchange(path, feedback)).toMatchObject({ status: 'received' }); expect(sent).toHaveLength(1);
     } finally { now.mockRestore(); }
+  });
+});
+
+// Pi's answer to an Explain or Review, read from the lifecycle Pi 1.7 documents: `message_start` of the request's user
+// message opens its run, each assistant `message_end` carries finalized content, and the next user message or
+// `agent_settled` closes the run.
+describe("Pi's answer on the socket", () => {
+  const start = async () => {
+    const module = '../extensions/pi-sidelit/index.ts';
+    const { default: extension, registryDirectory, MAX_ANSWER_BYTES } = await import(/* @vite-ignore */ module);
+    const hooks = new Map<string, Function>(), entries: any[] = [], sent: any[] = [], session = randomUUID();
+    const ctx = { cwd: '/tmp', isIdle: () => true, hasPendingMessages: () => false, ui: { notify: (text: string) => { throw Error(text); } }, sessionManager: { getSessionId: () => session, getEntries: () => entries } };
+    extension({ on: (name: string, fn: Function) => hooks.set(name, fn), registerCommand: () => {}, sendUserMessage: (...args: any[]) => sent.push(args), appendEntry: (customType: string, data: unknown) => entries.push({ type: 'custom', customType, data }) });
+    await hooks.get('session_start')!({}, ctx);
+    shutdown = async () => { await hooks.get('session_shutdown')!(); };
+    const path = `${registryDirectory()}/${createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32)}.sock`;
+    const registration = JSON.parse(await readFile(path + '.json', 'utf8'));
+    const ask = (intent: 'explain' | 'review' | 'edit' | undefined, instruction = 'Explain this') => ({ ...message(), projectRoot: registration.projectRoot, instruction, ...(intent ? { intent } : {}) });
+    const user = (text: string) => hooks.get('message_start')!({ message: { role: 'user', content: [{ type: 'text', text }] } });
+    const assistant = (content: unknown, stopReason = 'stop') => {
+      hooks.get('message_start')!({ message: { role: 'assistant', content: [] } });
+      hooks.get('message_end')!({ message: { role: 'assistant', content, stopReason } });
+    };
+    return { path, hooks, sent, entries, registration, ask, user, assistant, MAX_ANSWER_BYTES, settle: () => hooks.get('agent_settled')!({ aborted: false }) };
+  };
+
+  it('returns the text of the last assistant message of the run the request started, for that id only', async () => {
+    const { path, sent, registration, ask, user, assistant, settle } = await start();
+    expect(registration.answers).toBe(true);
+    const first = ask('explain'), second = ask('review', 'Review this');
+    await exchange(path, first); await exchange(path, second);
+    expect(await exchange(path, { v: 1, op: 'answer', id: first.id })).toEqual({ v: 1, id: first.id, status: 'waiting' });
+    user(sent[0][0]);
+    assistant([{ type: 'thinking', thinking: 'secret reasoning' }, { type: 'text', text: 'Let me read the file.' }, { type: 'toolCall', id: 't', name: 'read', arguments: { path: '/tmp/x' } }], 'toolUse');
+    // Still running: the answer is not fixed until the run ends.
+    expect(await exchange(path, { v: 1, op: 'answer', id: first.id })).toMatchObject({ status: 'waiting' });
+    assistant([{ type: 'thinking', thinking: 'more' }, { type: 'text', text: 'It means **this**.' }, { type: 'text', text: 'And that.' }]);
+    // The second request's run starts: the first one's ends there.
+    user(sent[1][0]);
+    assistant([{ type: 'text', text: 'Looks fine.' }]);
+    settle();
+    expect(await exchange(path, { v: 1, op: 'answer', id: first.id })).toEqual({ v: 1, id: first.id, status: 'answered', text: 'It means **this**.\n\nAnd that.', cut: false });
+    expect(await exchange(path, { v: 1, op: 'answer', id: second.id })).toEqual({ v: 1, id: second.id, status: 'answered', text: 'Looks fine.', cut: false });
+    // A turn the person starts in Pi afterwards does not replace either.
+    user('Now something else');
+    assistant([{ type: 'text', text: 'Another reply' }]);
+    settle();
+    expect(await exchange(path, { v: 1, op: 'answer', id: first.id })).toMatchObject({ text: 'It means **this**.\n\nAnd that.' });
+    expect(await exchange(path, { v: 1, op: 'answer', id: second.id })).toMatchObject({ text: 'Looks fine.' });
+    // The receipt still answers as before.
+    expect(await exchange(path, { v: 1, op: 'status', id: first.id })).toMatchObject({ status: 'settled' });
+  });
+
+  it('has no answer for a Change, a request with no intent, a batch, or a run that said nothing', async () => {
+    const { path, sent, ask, user, assistant, settle, registration } = await start();
+    const change = ask('edit', 'Make it shorter'), bare = ask(undefined, 'Make it shorter'), quiet = ask('explain');
+    const batch = { id: randomUUID(), source: 'sidelit' as const, projectRoot: registration.projectRoot, notes: [ask('explain'), ask('review')] };
+    for (const request of [change, bare, batch, quiet]) await exchange(path, request);
+    for (const [index] of sent.entries()) { user(sent[index][0]); assistant([{ type: 'text', text: `Reply ${index}` }]); }
+    settle();
+    for (const request of [change, bare, batch]) expect(await exchange(path, { op: 'answer', id: request.id })).toEqual({ id: request.id, status: 'none' });
+    // The Explain got the last run, which ended with its own words.
+    expect(await exchange(path, { op: 'answer', id: quiet.id })).toMatchObject({ status: 'answered', text: 'Reply 3' });
+    const silent = ask('explain');
+    await exchange(path, silent); user(sent[4][0]);
+    assistant([{ type: 'thinking', thinking: 'only thoughts' }, { type: 'toolCall', id: 't', name: 'read', arguments: {} }], 'aborted');
+    settle();
+    expect(await exchange(path, { op: 'answer', id: silent.id })).toEqual({ id: silent.id, status: 'none' });
+  });
+
+  it('bounds an answer at 64 KiB of UTF-8, cut at a character boundary, and says it was cut', async () => {
+    const { path, sent, ask, user, assistant, settle, MAX_ANSWER_BYTES } = await start();
+    expect(MAX_ANSWER_BYTES).toBe(64 * 1024);
+    const long = ask('explain'), exact = ask('explain');
+    await exchange(path, long); await exchange(path, exact);
+    // Four-byte characters, so the limit falls inside one.
+    user(sent[0][0]); assistant([{ type: 'text', text: 'a' + '😀'.repeat(20000) }]);
+    user(sent[1][0]); assistant([{ type: 'text', text: 'é'.repeat(MAX_ANSWER_BYTES / 2) }]);
+    settle();
+    const cut = await exchange(path, { op: 'answer', id: long.id });
+    expect(cut.cut).toBe(true);
+    expect(Buffer.byteLength(cut.text)).toBeLessThanOrEqual(MAX_ANSWER_BYTES);
+    expect(Buffer.byteLength(cut.text)).toBe(1 + 4 * Math.floor((MAX_ANSWER_BYTES - 1) / 4));
+    expect(cut.text).not.toContain('�');
+    const whole = await exchange(path, { op: 'answer', id: exact.id });
+    expect(whole).toMatchObject({ cut: false });
+    expect(Buffer.byteLength(whole.text)).toBe(MAX_ANSWER_BYTES);
+  });
+
+  it('refuses an id it has no receipt for, and keeps nothing of the answer in the session', async () => {
+    const { path, sent, ask, user, assistant, settle, entries } = await start();
+    expect(await exchange(path, { v: 1, op: 'answer', id: 'never-sent' })).toMatchObject({ v: 1, id: 'never-sent', status: 'error', error: expect.stringContaining('No receipt') });
+    const request = ask('explain');
+    await exchange(path, request);
+    user(sent[0][0]); assistant([{ type: 'text', text: 'The private answer' }]); settle();
+    expect(await exchange(path, { op: 'answer', id: request.id })).toMatchObject({ status: 'answered' });
+    // Only receipts go into Pi's session through this extension; the answer stays in its memory.
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every(entry => entry.customType === 'sidelit_feedback_receipt')).toBe(true);
+    expect(JSON.stringify(entries)).not.toContain('The private answer');
   });
 });
 

@@ -25,12 +25,44 @@ export function protocolOf(value: unknown): number | undefined {
 }
 // Long enough for Pi's pre-run checks; a request cannot be called lost while they run.
 export const NOT_STARTED_AFTER_MS = 10_000;
+// Pi's answer to an Explain or Review: the text of the last assistant message of the run its request started, held in
+// this extension's memory only (the text is in Pi's own session file already), for the newest answers, each bounded.
+export const MAX_ANSWER_BYTES = 64 * 1024;
+export const MAX_ANSWERS = 200;
+type Held = { state: 'waiting' | 'running' | 'done'; text?: string; cut?: boolean };
+/** At most `MAX_ANSWER_BYTES` of UTF-8, cut at a character boundary. Lone surrogates come out as U+FFFD. */
+export function bounded(text: string): { text: string; cut: boolean } {
+  const bytes = Buffer.from(text, 'utf8');
+  if (bytes.length <= MAX_ANSWER_BYTES) return { text: bytes.toString('utf8'), cut: false };
+  let end = MAX_ANSWER_BYTES;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
+  return { text: bytes.subarray(0, end).toString('utf8'), cut: true };
+}
+// Only a single Explain or Review has an answer to show: a Change's result is the files it changed, and a batch of notes
+// is answered as one turn about many.
+const asksForAnswer = (message: Feedback) => !('notes' in message) && (message.intent === 'explain' || message.intent === 'review');
+type Content = string | ReadonlyArray<{ type: string; text?: string }>;
+// The words of an assistant message: its text parts, not its thinking or tool calls.
+const words = (content: Content) => typeof content === 'string' ? content
+  : content.filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n\n');
 
 export default function sidelit(pi: ExtensionAPI) {
   let server: ReturnType<typeof createServer> | undefined;
-  let registration: { id: string; socketPath: string; projectRoot: string; sessionId?: string; blockId?: string; label: string; process: string; busy: boolean; pid: number; piSessionId: string; protocol: number; oldestProtocol: number } | undefined;
+  let registration: { id: string; socketPath: string; projectRoot: string; sessionId?: string; blockId?: string; label: string; process: string; busy: boolean; pid: number; piSessionId: string; protocol: number; oldestProtocol: number; answers: true } | undefined;
   let context: ExtensionContext;
   let seen = new Map<string, Record>();
+  const answers = new Map<string, Held>();
+  // The request whose run is going on now, and the words of its latest assistant message.
+  let running: string | undefined, latest: string | undefined;
+  // The run ends at Pi settling or at the next user message, whichever comes first; what it last said is the answer.
+  const finish = () => {
+    const held = running ? answers.get(running) : undefined;
+    if (held?.state === 'running') {
+      const text = latest?.trim();
+      answers.set(running!, text ? { state: 'done', ...bounded(text) } : { state: 'done' });
+    }
+    running = undefined; latest = undefined;
+  };
   const sockets = new Set<Socket>();
   let writes = Promise.resolve();
   const publish = (busy: boolean) => {
@@ -49,7 +81,7 @@ export default function sidelit(pi: ExtensionAPI) {
     if (server) { const closing = server; server = undefined; await new Promise<void>(resolve => closing.close(() => resolve())); }
     await writes.catch(() => {}); writes = Promise.resolve();
     if (current) await Promise.all([current.socketPath, current.socketPath + '.json', current.socketPath + '.json.tmp'].map(p => unlink(p).catch(() => {})));
-    seen.clear();
+    seen.clear(); answers.clear(); running = undefined; latest = undefined;
   };
   const saveRecord = (id: string, record: Record) => {
     seen.set(id, record);
@@ -65,6 +97,10 @@ export default function sidelit(pi: ExtensionAPI) {
     // The API is void: only message_start below proves Pi consumed the instruction.
     pi.sendUserMessage(promptFor(message), { deliverAs: 'followUp' });
     saveRecord(message.id, { digest, receipt, sentAt: Date.now() });
+    if (asksForAnswer(message) && !answers.has(message.id)) {
+      answers.set(message.id, { state: 'waiting' });
+      for (const id of answers.keys()) { if (answers.size <= MAX_ANSWERS) break; if (id !== running) answers.delete(id); }
+    }
     return receipt;
   };
   const accept = (received: unknown) => {
@@ -77,6 +113,14 @@ export default function sidelit(pi: ExtensionAPI) {
       const record = seen.get(String((value as { id?: string }).id));
       if (!record) throw new Error('No receipt for that message in this Pi session');
       return notStarted(record) ? { id: record.receipt.id, status: 'failed', delivery: 'none' } : record.receipt;
+    }
+    if (value && typeof value === 'object' && 'op' in value && value.op === 'answer') {
+      const id = String((value as { id?: string }).id);
+      if (!seen.has(id)) throw new Error('No receipt for that message in this Pi session');
+      const held = answers.get(id);
+      if (held && held.state !== 'done') return { id, status: 'waiting' };
+      // A Change, a batch, a run that ended with no words, or one this extension no longer holds since a reload.
+      return held?.text === undefined ? { id, status: 'none' } : { id, status: 'answered', text: held.text, cut: !!held.cut };
     }
     if (!validFeedback(value, registration.projectRoot)) throw new Error('Invalid feedback or different project');
     const message: Feedback = value;
@@ -99,7 +143,7 @@ export default function sidelit(pi: ExtensionAPI) {
     if (!metadata.isDirectory() || metadata.isSymbolicLink() || metadata.uid !== process.getuid() || (metadata.mode & 0o077)) throw new Error('Unsafe Sidelit registry directory');
     const session = ctx.sessionManager.getSessionId();
     const id = createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32);
-    registration = { id, socketPath: join(directory, id + '.sock'), projectRoot: await realpath(ctx.cwd), sessionId: process.env.REX_SESSION, blockId: process.env.REX_BLOCK, label: `Pi · ${basename(ctx.cwd)} · ${session.slice(0, 8)}`, process: 'pi', pid: process.pid, piSessionId: session, busy: !ctx.isIdle(), protocol: PROTOCOL, oldestProtocol: OLDEST_PROTOCOL };
+    registration = { id, socketPath: join(directory, id + '.sock'), projectRoot: await realpath(ctx.cwd), sessionId: process.env.REX_SESSION, blockId: process.env.REX_BLOCK, label: `Pi · ${basename(ctx.cwd)} · ${session.slice(0, 8)}`, process: 'pi', pid: process.pid, piSessionId: session, busy: !ctx.isIdle(), protocol: PROTOCOL, oldestProtocol: OLDEST_PROTOCOL, answers: true };
     for (const entry of ctx.sessionManager.getEntries()) {
       if (entry.type === 'custom' && entry.customType === 'sidelit_feedback_receipt') {
         const data = entry.data as { id?: string; digest?: string; receipt?: Receipt; sentAt?: number };
@@ -133,7 +177,9 @@ export default function sidelit(pi: ExtensionAPI) {
   pi.on('session_shutdown', stop);
   pi.on('agent_start', () => publish(true));
   pi.on('agent_settled', () => {
-    // Pi stopped working, which is not the same as the request succeeding.
+    // Pi stopped working, which is not the same as the request succeeding. Its answer is fixed first, so an app that
+    // sees `settled` finds it.
+    finish();
     for (const [id, record] of seen) if (record.receipt.status === 'accepted') saveRecord(id, { ...record, receipt: { id, status: 'settled', delivery: 'consumed' } });
     return publish(false);
   });
@@ -143,7 +189,13 @@ export default function sidelit(pi: ExtensionAPI) {
     const text = typeof content === 'string' ? content : content.filter(c => c.type === 'text').map(c => c.text).join('\n');
     const id = /^Sidelit feedback \[([a-zA-Z0-9_.:-]+)\]/.exec(text)?.[1];
     const record = id && seen.get(id);
+    // Any user message ends the run before it, so a later turn never replaces an answer.
+    finish();
     if (id && record) saveRecord(id, { ...record, receipt: { id, status: 'accepted', delivery: 'consumed' } });
+    if (id && answers.get(id)?.state === 'waiting') { answers.set(id, { state: 'running' }); running = id; }
+  });
+  pi.on('message_end', event => {
+    if (running && event.message.role === 'assistant') latest = words(event.message.content as Content);
   });
   pi.registerCommand('sidelit-status', { description: 'Show the Sidelit feedback bridge status', handler: async (_args, ctx) => { ctx.ui.notify(registration ? `Sidelit connected for ${registration.projectRoot}` : 'Sidelit bridge is not running', 'info'); } });
 }
