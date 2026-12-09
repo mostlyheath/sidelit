@@ -207,6 +207,9 @@ export default function Sidebar({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   };
+  // What is drawn, and marked pressed: Files stands in for Changed while another machine is shown, which has none, and
+  // the person's own choice comes back with This Mac.
+  const drawn: SidebarView = view === "changed" && !changedHere ? "files" : view;
   return (
     <>
       <aside
@@ -222,19 +225,19 @@ export default function Sidebar({
           </span>
         </div>}
         {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
-          <button aria-pressed={view === "files"} onClick={() => setView("files")}>Files</button>
-          <button aria-pressed={view === "outline"} onClick={() => setView("outline")}>Outline</button>
-          {changedHere && <button aria-pressed={view === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>}
-          {requestCount > 0 && <button className="views-late" title="Requests" aria-pressed={view === "requests"} onClick={() => setView("requests")}>Requests</button>}
+          <button aria-pressed={drawn === "files"} onClick={() => setView("files")}>Files</button>
+          <button aria-pressed={drawn === "outline"} onClick={() => setView("outline")}>Outline</button>
+          {changedHere && <button aria-pressed={drawn === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>}
+          {requestCount > 0 && <button className="views-late" title="Requests" aria-pressed={drawn === "requests"} onClick={() => setView("requests")}>Requests</button>}
         </div>}
-        {nothingOpen ? null : view === "requests" && requestCount > 0 ? (
+        {nothingOpen ? null : drawn === "requests" && requestCount > 0 ? (
           <RequestsPanel store={requests} path={docPath} url={serverUrl || undefined} details={details}
             note={requestsNote} onNoted={onRequestsNoted}
             onInspect={onInspect} onError={report}
             onReveal={onReveal} onOpenChange={onOpenChange} />
-        ) : view === "outline" ? (
+        ) : drawn === "outline" ? (
           hasDoc && !serverUrl ? <Outline items={outline} onPick={onPickHeading} /> : <div className="tree-empty">Open a document to see its headings.</div>
-        ) : view === "changed" && changedHere ? (
+        ) : drawn === "changed" ? (
           gitFiles.length ? <ul className="tree-list">
             {gitFiles.map((file) => <li key={file.path}>
               <button className={`tree-row ${active === file.path ? "selected" : ""}`} title={file.path} onClick={() => void onOpenChanged(file.path).catch(report)}
