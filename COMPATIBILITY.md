@@ -56,12 +56,13 @@ The command returns once the running app has taken the request, not after anyone
 
 ### `sidelit setup`
 
-`sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]`, or `sidelit setup --claude-hook [--remove] [--dry-run] [--json]`
+`sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]`, `sidelit setup --claude-hook [--remove] [--dry-run] [--json]`, or `sidelit setup --claude-requests [--remove] [--dry-run] [--json]`
 
 | Flag | What it does |
 | --- | --- |
 | `--claude-hook` | In `CLAUDE_CONFIG_DIR/settings.json` when the shell sets it, otherwise `~/.claude/settings.json`: the app's Set Up Agents, started from Finder, sees no shell's variable and always uses `~/.claude`, so a person who sets `CLAUDE_CONFIG_DIR` runs this command in that shell. Adds Claude Code's plan hook ([`sidelit hook claude-code`](#sidelit-hook-claude-code)) to Claude Code's `settings.json`, and changes nothing else. Only on its own: not with `--pi`, `--skill`, or `--agent-dir`. Setup without it never touches Claude Code's settings. |
-| `--remove` | With `--claude-hook`, takes out setup's own entry. |
+| `--claude-requests` | In the same `settings.json` as `--claude-hook`: adds setup's entries for [requests to Claude Code](#requests-to-claude-code) under `SessionStart`, `Stop`, `UserPromptSubmit`, `StopFailure`, and `SessionEnd`, and changes nothing else. A choice of its own, separate from `--claude-hook`, and only on its own: not with `--claude-hook`, `--pi`, `--skill`, or `--agent-dir`. |
+| `--remove` | With `--claude-hook` or `--claude-requests`, takes out setup's own entries for that choice. |
 | `--pi` | Installs only the Pi extension. With neither `--pi` nor `--skill`, both. |
 | `--skill` | Installs only the agent skill, in `~/.agents/skills/sidelit` and, when `~/.claude` exists, `~/.claude/skills/sidelit`. |
 | `--agent-dir DIR` | Pi's agent folder, when Pi does not use `~/.pi/agent`. Setup remembers it; `--agent-dir default` forgets it. `PI_CODING_AGENT_DIR` comes before a remembered folder. |
@@ -72,10 +73,12 @@ The command returns once the running app has taken the request, not after anyone
 | Code | When |
 | --- | --- |
 | 0 | Everything asked for is installed or current. |
-| 1 | A place held a custom or changed installation, which was kept; or, with `--claude-hook`, Claude Code's settings were left alone. |
+| 1 | A place held a custom or changed installation, which was kept; or, with `--claude-hook` or `--claude-requests`, Claude Code's settings were left alone. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
 
 With `--claude-hook`, `results` holds one result, `claudeHook`, shown last below. Its `status` is `installed`, `updated` (setup's own entry, which ran a Sidelit that is gone or another copy of Sidelit, was pointed at this one), `current`, `planned` (dry run), `removed`, `absent` (nothing of setup's to remove), or `conflict` (for `--remove`, also an entry changed by hand in a way setup cannot prove it takes out alone: the error names the file, and nothing is changed), with an `error` saying why the file was left alone: it is not plain JSON (comments, a byte order mark, an empty file, a repeated key), is not UTF-8, does not hold a JSON object, is a link or not a regular file, is over 1 MiB or could not be read, holds `hooks` or `hooks.PermissionRequest` of another kind, or another `PermissionRequest` hook could answer `ExitPlanMode`: one whose matcher is missing, empty, or `*` (every tool); has any character but letters, digits, `_`, `-`, spaces, `,`, and `|` (which Claude Code reads as a regular expression, which may match it); or is a list of names split by `|` or `,` that names `ExitPlanMode`, or that Sidelit cannot tell the meaning of: a name in another case (such as `exitplanmode`), an empty name, or a name with a space inside. `command` is the command the entry runs. Setup checks only `hooks.PermissionRequest` in the one `settings.json` it changes. It does not look at `PreToolUse` or any other hook event, `permissions` rules, a project's `.claude/settings.json` or `.claude/settings.local.json`, managed settings, plugins, or settings given with `--settings`; any of them can answer for a plan before or instead of the hook, and setup neither refuses nor warns for them. When `permissions.allow` in that same file holds the rule `ExitPlanMode` exactly, Claude Code approves plans without asking and the hook never runs: doctor's `claudeHook` and Set Up Agents add a `note` saying so, and nothing is changed for it. Setup changes only the bytes of its own entry, with lines that end as the file's do, and writes a temporary file in the same folder that it renames over `settings.json` once it has checked the file did not change: the mode is kept, the owner becomes the person running setup, and extended attributes and ACLs are not carried over. `--remove` keeps every other key and value, and gives back the file byte for byte when the file is as setup's add left it, except that an empty `hooks` object or `PermissionRequest` list that was there before goes with the entry.
+
+With `--claude-requests`, `results` holds one result, `claudeRequests`, with the same `status` words and the same rules for the file, its own entries, and their bytes, under five events instead of one. Other hooks under those events are kept and never make the result a conflict: Claude Code runs every hook of an event, so none can take the event from setup's. A conflict comes only from a file setup cannot read or change as above, from `hooks` or one of the five events being of another kind, or for `--remove` from one of setup's entries changed by hand.
 
 `status` is `planned` (dry run), `installed`, `current`, or `conflict`. `state`, in a dry run only, is `missing`, `current`, `older` (a package setup made that differs from this one), or `yours`. `from` is `given`, `environment`, `remembered`, or `default`. `rememberedMissing` is the remembered folder when it is gone, otherwise null. `remembered` and `forgotten` appear only when this run changed what setup remembers. `resource` is where the files are kept, when setup installed or plans to install them; `error` comes with a conflict.
 
@@ -247,14 +250,52 @@ It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would
 
 The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
 
-It never exits 2, which blocks or denies in Claude Code's hooks, by either name:
+For the plan hook it never exits 2, which blocks or denies in Claude Code's hooks, by either name. The same command, given one of the five events [requests to Claude Code](#requests-to-claude-code) use, exits 2 only to deliver a request:
 
 <!-- exit: sidelit hook claude-code -->
 | Code | When |
 | --- | --- |
-| 0 | It ran to the end, with a decision on standard output or nothing. |
+| 0 | It ran to the end, with a decision on standard output or nothing; and for the events of requests, every time it does not deliver one. |
+| 2 | Only for the events of requests: a waiter delivering the one request the person sent, which is on standard error and nothing else. |
 | 1 | Words it does not take (anything after `hook` but the one word `claude-code`, including words that are not UTF-8), or a failure inside it; nothing on standard output, and on standard error only `sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided` for the words. |
 | 128 plus the signal's number | Stopped by SIGTERM (143), SIGINT (130), or SIGHUP (129), after removing its copy of the plan; nothing on standard output. |
+
+### Requests to Claude Code
+
+`setup --claude-requests` (or Tools → Set Up Agents) adds these entries, each with the same command as the plan hook, under `hooks` in Claude Code's `settings.json`; Sidelit knows them by that command, under these events, with no `matcher`:
+
+```json
+{
+  "SessionStart": [{"hooks": [{"type": "command", "command": "'/Users/you/.local/bin/sidelit' hook claude-code", "async": true, "asyncRewake": true, "timeout": 86400}]}],
+  "Stop": [{"hooks": [{"type": "command", "command": "'/Users/you/.local/bin/sidelit' hook claude-code", "async": true, "asyncRewake": true, "timeout": 86400}]}],
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "'/Users/you/.local/bin/sidelit' hook claude-code", "timeout": 10}]}],
+  "StopFailure": [{"hooks": [{"type": "command", "command": "'/Users/you/.local/bin/sidelit' hook claude-code", "timeout": 10}]}],
+  "SessionEnd": [{"hooks": [{"type": "command", "command": "'/Users/you/.local/bin/sidelit' hook claude-code", "timeout": 10}]}]
+}
+```
+
+The hook relies only on these fields of Claude Code's hook input: `hook_event_name`, `session_id`, `source` (`SessionStart`), `prompt` and `prompt_id` (`UserPromptSubmit`), `prompt_id` and `last_assistant_message` (`Stop`), `prompt_id` (`StopFailure`), and the environment's `CLAUDE_PID` and `CLAUDE_PROJECT_DIR` (else its parent process and working folder). On `SessionStart` and `Stop` it runs in the background as a waiter, which Claude Code wakes the session with when it exits 2.
+
+What it keeps, all in `/tmp/sidelit-claude-UID` (0700, owned by the person; never a link), named by Claude Code's process id, each 0600 and written by temporary file and rename:
+
+| File | Holds | Version |
+| --- | --- | --- |
+| `PID.json` | The session's waiter: `v`, `oldest`, `sessionId`, `folder`, `pid`, `waiter`, `socketPath`, `answers`. | `v` 1 |
+| `PID.turns.json` | Ids and states only: the turn running (`promptId`, `ended`), and at most 20 requests (`id`, `intent`, `state`, `promptId`, `holder`, `at`), pruned after 48 hours. Never a prompt's or an answer's text. | `v` 1 |
+| `PID.lock` | Empty; a `flock` serializing the hooks of one session. | none |
+| `PID-WAITER.sock` | The waiter's socket, 0600; one newline-ended JSON message in and one out, from a peer of the same user only. | `v` 1 |
+
+A file from a newer Sidelit (`v` above 1) is not read, changed, or removed by this one; the app says to update. The files of a Claude Code that is no longer running are removed by the next hook to run.
+
+Messages on the socket (each with `"v": 1`):
+
+| Message | Reply |
+| --- | --- |
+| `{"op": "ping"}` | `{"v": 1, "status": "ready", "oldest": 1}` |
+| `{"op": "send", "id", "intent", "prompt"}` | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, or `tooLong` (more than 48 KiB, refused and not cut). |
+| `{"op": "answer", "id"}` | `status` `answered` with `text` (at most 64 KiB, cut at a character, `cut` true when cut), or `notHeld`. |
+
+A message or reply without `v`, or with a newer one, is refused (`format`) and nothing is sent.
 
 ### `sidelit doctor` and `sidelit sessions`
 
@@ -279,7 +320,7 @@ It never exits 2, which blocks or denies in Claude Code's hooks, by either name:
 | 0 | The list was made, even if it is empty. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
 
-Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `answers` is true when its extension gives Pi's answer to an Explain or Review (extensions after 0.12.11), and left out otherwise. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist. `integrations.claudeHook` is Claude Code's plan hook: `state` is `missing`, `current` (an entry of setup's that runs this program, by any path to it, the two compared with every link resolved, or as written when either cannot be resolved, and whatever other keys the person set in it, such as a changed `timeout`; setup never rewrites it), `broken` (setup's own entry runs a program that is no longer there, and nothing else; Set Up Agents' Install points it at this one), `another` (setup's own entry runs another copy of Sidelit that is there, whose path is the `reason`; only the person turning the hook on in this copy, or `setup --claude-hook`, points it here), `taken` (another hook would answer `ExitPlanMode`, as for setup), `unreadable` (with a `reason`), or `noClaude` (Claude Code's folder does not exist); `reason` is otherwise null; `note`, present only then, says that `permissions.allow` in the same file names `ExitPlanMode`, so Claude Code never asks and the hook never runs; `command` is what setup's entry would run. When the command cannot be named (no usable path to this app), `state` is null and `reason` says why, with no `path` or `command`.
+Both print the same shape. Each session is the app's view of one Pi session: `sessionId` and `blockId` are its Rex ids when it runs in Rex, otherwise null. `protocolProblem` is `older` or `newer` when its extension speaks no protocol this app can use, otherwise null. `answers` is true when its extension gives Pi's answer to an Explain or Review (extensions after 0.12.11), and left out otherwise. `health` is the extension's answer to a ping, as it gave it: the current extension answers as below, 0.12's without `v` and `oldestProtocol`; a session that cannot be reached has `{"status": "unavailable", "error": "…"}`, and one with no extension loaded `{"status": "extension_not_loaded"}`. `runningApps` lists the Sidelit apps running on this Mac, each as the app recorded itself when it started (0.12's records have no `v`), or with `"status": "unreported; quit and reopen to use this build"` when it did not. `integrations.claudeCode` is null when `~/.claude` does not exist. `integrations.claudeHook` is Claude Code's plan hook: `state` is `missing`, `current` (an entry of setup's that runs this program, by any path to it, the two compared with every link resolved, or as written when either cannot be resolved, and whatever other keys the person set in it, such as a changed `timeout`; setup never rewrites it), `broken` (setup's own entry runs a program that is no longer there, and nothing else; Set Up Agents' Install points it at this one), `another` (setup's own entry runs another copy of Sidelit that is there, whose path is the `reason`; only the person turning the hook on in this copy, or `setup --claude-hook`, points it here), `taken` (another hook would answer `ExitPlanMode`, as for setup), `unreadable` (with a `reason`), or `noClaude` (Claude Code's folder does not exist); `reason` is otherwise null; `note`, present only then, says that `permissions.allow` in the same file names `ExitPlanMode`, so Claude Code never asks and the hook never runs; `command` is what setup's entry would run. When the command cannot be named (no usable path to this app), `state` is null and `reason` says why, with no `path` or `command`. `integrations.claudeRequests` is [requests to Claude Code](#requests-to-claude-code), with the same keys and words, except that it is never `taken` and has no `note`: `current` when setup's entries are under all five events and run this program, `missing` when none is, `broken` when any is missing or runs a program that is gone, `another` when they run another copy of Sidelit.
 
 <!-- json: sidelit doctor -->
 ```json
@@ -303,6 +344,12 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
       "path": "/Users/you/.claude/skills/sidelit"
     },
     "claudeHook": {
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "path": "/Users/you/.claude/settings.json",
+      "reason": null,
+      "state": "missing"
+    },
+    "claudeRequests": {
       "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
       "path": "/Users/you/.claude/settings.json",
       "reason": null,
@@ -386,6 +433,12 @@ Both print the same shape. Each session is the app's view of one Pi session: `se
       "path": "/Users/you/.claude/skills/sidelit"
     },
     "claudeHook": {
+      "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
+      "path": "/Users/you/.claude/settings.json",
+      "reason": null,
+      "state": "missing"
+    },
+    "claudeRequests": {
       "command": "'/Users/you/.local/bin/sidelit' hook claude-code",
       "path": "/Users/you/.claude/settings.json",
       "reason": null,

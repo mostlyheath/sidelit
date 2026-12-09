@@ -1,6 +1,8 @@
 mod agents;
 mod arrivals;
 mod baselines;
+mod claude;
+mod claude_link;
 mod cli;
 mod clipboard;
 #[cfg(test)]
@@ -249,8 +251,9 @@ fn run_review(args: &[String], review: &cli::Review) -> cli::Outcome {
     no_verdict(message["none"].as_str().unwrap_or("quit"))
 }
 
-/// `sidelit hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for ExitPlanMode. It prints a
-/// decision only for the person's verdict, and exits 0 or 1, never 2; see `hooks.rs`.
+/// `sidelit hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for ExitPlanMode, which prints a
+/// decision only for the person's verdict, and the hook for requests from Sidelit (`claude_link.rs`). It exits 0 or 1,
+/// and 2 only to deliver one request the person sent; see `hooks.rs`.
 fn hook_command(args: &[std::ffi::OsString]) -> i32 {
     let home = integrations::home().ok();
     hooks::command(args, home.as_deref(), |path| {
@@ -309,7 +312,7 @@ fn main() {
     }
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--help"] || args == ["-h"] {
-        println!("Sidelit — a visual companion for terminal development.\n\nUsage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]\n       sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]\n       sidelit setup --claude-hook [--remove] [--dry-run] [--json]\n       sidelit doctor [--project DIR] [--agent-dir DIR] [--json]\n       sidelit sessions [--project DIR] [--json]\n       sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH\n       sidelit --help\n       sidelit --version\n\nPATH is a Markdown, MDX, or HTML file, or a folder, relative to your current directory.\nAny other UTF-8 text file, such as code or configuration, opens read only.\nRequests reuse the running app. The command returns after handoff.\nSetup installs bundled integrations without a checkout. Existing custom installations are preserved.\n--agent-dir names the agent folder of a Pi that does not use ~/.pi/agent. Setup remembers it for later runs,\nand --agent-dir default forgets it. PI_CODING_AGENT_DIR comes before a remembered folder.\nThe app's Tools → Set Up Agents… does the same as setup.\nDoctor is read-only; it never sends an agent instruction. JSON schema version: 1.\nExit codes: 0 success, 1 setup conflict or no healthy matching Pi (doctor), 2 invalid request/error.\nReview hands a Markdown file over and waits for the person's one verdict: exit 0 with the review on standard output\n(first line # Review: approved or # Review: changes requested; one JSON line with --json), 1 with no verdict\n(dismissed, closed, timed out, or the app too old), 2 invalid request. --from names who waits (up to 40 characters);\n--timeout is 5 to 86400 seconds, 3600 by default. Run it once; no verdict is not approval.\nsetup --claude-hook adds Claude Code's plan hook to its settings.json (CLAUDE_CONFIG_DIR, or ~/.claude), so a plan\nClaude Code asks you to approve opens here for your verdict; --remove takes it out. It is off until you add it.\nClaude Code runs it as sidelit hook claude-code; only your Approve allows the plan.\nUse -- before a path named setup, doctor, sessions, review, or hook.");
+        println!("Sidelit — a visual companion for terminal development.\n\nUsage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... [PATH]\n       sidelit setup [--pi] [--skill] [--agent-dir DIR] [--dry-run] [--json]\n       sidelit setup --claude-hook [--remove] [--dry-run] [--json]\n       sidelit setup --claude-requests [--remove] [--dry-run] [--json]\n       sidelit doctor [--project DIR] [--agent-dir DIR] [--json]\n       sidelit sessions [--project DIR] [--json]\n       sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH\n       sidelit --help\n       sidelit --version\n\nPATH is a Markdown, MDX, or HTML file, or a folder, relative to your current directory.\nAny other UTF-8 text file, such as code or configuration, opens read only.\nRequests reuse the running app. The command returns after handoff.\nSetup installs bundled integrations without a checkout. Existing custom installations are preserved.\n--agent-dir names the agent folder of a Pi that does not use ~/.pi/agent. Setup remembers it for later runs,\nand --agent-dir default forgets it. PI_CODING_AGENT_DIR comes before a remembered folder.\nThe app's Tools → Set Up Agents… does the same as setup.\nDoctor is read-only; it never sends an agent instruction. JSON schema version: 1.\nExit codes: 0 success, 1 setup conflict or no healthy matching Pi (doctor), 2 invalid request/error.\nReview hands a Markdown file over and waits for the person's one verdict: exit 0 with the review on standard output\n(first line # Review: approved or # Review: changes requested; one JSON line with --json), 1 with no verdict\n(dismissed, closed, timed out, or the app too old), 2 invalid request. --from names who waits (up to 40 characters);\n--timeout is 5 to 86400 seconds, 3600 by default. Run it once; no verdict is not approval.\nsetup --claude-hook adds Claude Code's plan hook to its settings.json (CLAUDE_CONFIG_DIR, or ~/.claude), so a plan\nClaude Code asks you to approve opens here for your verdict; --remove takes it out. It is off until you add it.\nClaude Code runs it as sidelit hook claude-code; only your Approve allows the plan.\nsetup --claude-requests adds Sidelit's entries under SessionStart, Stop, UserPromptSubmit, StopFailure, and\nSessionEnd, so an Explain, Review, or Change you send from Sidelit reaches a Claude Code session already running in\nany terminal, whose folder holds the document; nothing is typed. --remove takes them out. Off until you add them.\nUse -- before a path named setup, doctor, sessions, review, or hook.");
         return;
     }
     if args == ["--version"] {
@@ -411,6 +414,7 @@ fn main() {
         .manage(baselines::Baselines::default())
         .manage(requests::Requests::default())
         .manage(panes::Panes::default())
+        .manage(claude::Claude::default())
         .manage(preview::Previews::default())
         .manage(log::Log::default())
         .manage(remote::Remote::default())
@@ -497,6 +501,10 @@ fn main() {
             panes::pane_send,
             panes::pane_status,
             panes::pane_focus,
+            claude::claude_targets,
+            claude::claude_send,
+            claude::claude_status,
+            claude::claude_answer,
             service::recovery_status,
             service::recovery_stored,
             service::set_recovery,
@@ -539,7 +547,8 @@ fn main() {
             setup::install_agent_setup,
             setup::choose_agent_folder,
             setup::use_default_agent_folder,
-            setup::set_claude_hook
+            setup::set_claude_hook,
+            setup::set_claude_requests
         ])
         .setup(move |app| {
             if let Ok(dir) = app.path().app_local_data_dir() {
@@ -742,8 +751,9 @@ mod tests {
         assert_eq!(codes, crate::documented::exit_codes("sidelit"));
     }
 
-    /// Exit 2 blocks or denies in Claude Code's hooks: nothing reached through `sidelit hook` exits 2, and the hook
-    /// is dispatched before anything else in `main`, whatever SIDELIT_GUI says and before the words are read as UTF-8.
+    /// Exit 2 blocks or denies in Claude Code's hooks: words the hook does not take never exit 2 (only a request's
+    /// waiter does, in `claude_link.rs`, to deliver it), and the hook is dispatched before anything else in `main`,
+    /// whatever SIDELIT_GUI says and before the words are read as UTF-8.
     #[test]
     fn the_hook_never_exits_2_and_is_dispatched_first() {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
@@ -759,7 +769,9 @@ mod tests {
             assert_eq!(code, crate::hooks::WRONG_WORDS_CODE, "{words:?}");
             codes.insert(code);
         }
+        // 0 for everything else, and 2 for a delivered request (tested in `claude_link.rs`).
         codes.insert(0);
+        codes.insert(2);
         assert_eq!(
             codes,
             crate::documented::exit_codes("sidelit hook claude-code")

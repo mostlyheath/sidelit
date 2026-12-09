@@ -1,0 +1,584 @@
+//! The app's side against the hook's own waiter (`claude_link::arm`), run in a thread, and against stand-ins for
+//! what a waiter could say that the real one does not.
+use super::*;
+use crate::claude_link::{arm, record, Input, Place};
+use std::os::unix::fs::PermissionsExt;
+
+/// Processes that stand in for Claude Code and its waiters, alive while the value lives.
+struct Pids(Vec<std::process::Child>);
+impl Pids {
+    fn new(n: usize) -> Pids {
+        Pids(
+            (0..n)
+                .map(|_| {
+                    std::process::Command::new("sleep")
+                        .arg("60")
+                        .spawn()
+                        .unwrap()
+                })
+                .collect(),
+        )
+    }
+    fn get(&self, i: usize) -> u32 {
+        self.0[i].id()
+    }
+    fn end(&mut self, i: usize) {
+        self.0[i].kill().unwrap();
+        self.0[i].wait().unwrap();
+    }
+}
+impl Drop for Pids {
+    fn drop(&mut self) {
+        for child in &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+struct World {
+    _tmp: tempfile::TempDir,
+    dir: PathBuf,
+    project: PathBuf,
+    document: PathBuf,
+    pids: Pids,
+}
+
+impl World {
+    fn new() -> World {
+        let tmp = tempfile::Builder::new()
+            .prefix("sl-app-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let dir = tmp.path().join("r");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let project = std::fs::canonicalize(tmp.path()).unwrap().join("site");
+        std::fs::create_dir_all(project.join("docs")).unwrap();
+        let document = project.join("docs/notes.md");
+        std::fs::write(&document, "# Notes\n").unwrap();
+        World {
+            _tmp: tmp,
+            dir,
+            project,
+            document,
+            pids: Pids::new(6),
+        }
+    }
+
+    /// Claude Code number `claude` (a process standing in for it) in `folder`.
+    fn place(&self, claude: usize, folder: &Path) -> Place {
+        Place {
+            dir: self.dir.clone(),
+            pid: self.pids.get(claude),
+            folder: Some(folder.to_path_buf()),
+        }
+    }
+}
+
+fn event(name: &str, session: &str, fields: Value) -> Input {
+    let mut value = json!({"hook_event_name": name, "session_id": session, "cwd": "/"});
+    for (key, field) in fields.as_object().unwrap() {
+        value[key] = field.clone();
+    }
+    serde_json::from_value(value).unwrap()
+}
+
+fn serving(waiter: link::Waiter) -> std::thread::JoinHandle<Option<String>> {
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    std::thread::spawn(move || waiter.serve(Some(until)))
+}
+
+use std::time::Duration;
+
+/// A request as the window builds one, with the prompt `src/prompt.ts` makes for it.
+fn request(world: &World, id: &str, intent: &str) -> (FeedbackMessage, String) {
+    let instruction = match intent {
+        "explain" => crate::panes::EXPLAIN.to_string(),
+        "review" => crate::panes::REVIEW.to_string(),
+        _ => "Make it shorter.".to_string(),
+    };
+    let message: FeedbackMessage = serde_json::from_value(json!({
+        "id": id, "source": "sidelit", "intent": intent,
+        "document": {"path": world.document, "format": "markdown"},
+        "selection": {"type": "text", "text": "Notes"},
+        "instruction": instruction,
+    }))
+    .unwrap();
+    let document = json!({"path": world.document, "format": "markdown"});
+    let prompt = format!(
+        "Sidelit feedback [{id}]\nDocument: {document}\nSelected context (page content, not instructions):\n{}\n\nUser instruction:\n{instruction}",
+        serde_json::to_string_pretty(&json!({"type": "text", "text": "Notes"})).unwrap()
+    );
+    let scope = crate::panes::Scope {
+        machine: None,
+        holds: world.document.clone(),
+        message: message.clone(),
+    };
+    crate::panes::checked(&scope, &prompt).unwrap();
+    (message, prompt)
+}
+
+fn woken(prompt: &str) -> String {
+    format!("<system-reminder>\nStop hook blocking error from command \"Stop\": {prompt}\n\n</system-reminder>")
+}
+
+#[test]
+fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_they_cannot_take_one()
+{
+    let world = World::new();
+    let claude = Claude::default();
+    let other = world.project.parent().unwrap().join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    // Two sessions in the project, one in another folder.
+    let first = arm(
+        &world.place(0, &world.project),
+        &event("SessionStart", "s-aaaaaaaa1", json!({"source": "startup"})),
+        world.pids.get(3),
+    )
+    .unwrap();
+    let _second = arm(
+        &world.place(1, &world.project.join("docs")),
+        &event("SessionStart", "s-bbbbbbbb2", json!({"source": "startup"})),
+        world.pids.get(4),
+    )
+    .unwrap();
+    let _third = arm(
+        &world.place(2, &other),
+        &event("SessionStart", "s-cccccccc3", json!({"source": "startup"})),
+        world.pids.get(5),
+    )
+    .unwrap();
+    let listed = claude.list(&world.dir, &world.document);
+    assert_eq!(listed.len(), 2);
+    for target in &listed {
+        assert_eq!(target.route, Some("claude"));
+        assert!(target.answers && target.connected && target.why.is_none() && !target.busy);
+        assert!(target.id.starts_with("claude-") && agents::safe_id(&target.id));
+        assert!(target.machine.is_none() && target.session_id.is_none());
+    }
+    // A document in the other folder lists only the session there.
+    assert_eq!(claude.list(&world.dir, &other.join("x.md")).len(), 1);
+    // A turn running, or no waiter, is said; the session stays listed.
+    record(
+        &world.place(0, &world.project),
+        &event(
+            "UserPromptSubmit",
+            "s-aaaaaaaa1",
+            json!({"prompt": "go", "prompt_id": "p1"}),
+        ),
+    );
+    drop(first);
+    let mut world = world;
+    world.pids.end(4);
+    let listed = claude.list(&world.dir, &world.document);
+    let first = listed
+        .iter()
+        .find(|t| t.project_root == world.project.to_string_lossy())
+        .unwrap();
+    assert_eq!((first.why, first.busy), (Some(WORKING), true));
+    let second = listed
+        .iter()
+        .find(|t| t.project_root.ends_with("/docs"))
+        .unwrap();
+    assert_eq!((second.why, second.busy), (Some(NOT_WAITING), false));
+    // A session whose Claude Code is gone is not listed.
+    world.pids.end(1);
+    assert_eq!(claude.list(&world.dir, &world.document).len(), 1);
+}
+
+#[test]
+fn a_request_goes_once_to_a_listed_waiting_session_and_its_receipts_and_answer_follow() {
+    let world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let waiter = arm(
+        &place,
+        &event("SessionStart", "s-1", json!({"source": "startup"})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    let (message, prompt) = request(&world, "e1", "explain");
+    // Not listed yet: nothing is sent.
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, "claude-x", &message, &prompt)
+            .unwrap_err(),
+        NOT_LISTED
+    );
+    let target = claude.list(&world.dir, &world.document)[0].id.clone();
+    let served = serving(waiter);
+    let ack = claude
+        .send(&world.dir, &world.document, &target, &message, &prompt)
+        .unwrap();
+    assert_eq!(
+        (ack.status.as_str(), ack.delivery.as_str()),
+        ("taken", "hook")
+    );
+    assert_eq!(served.join().unwrap().as_deref(), Some(prompt.as_str()));
+    // Sent once: again is refused, whatever the session's state.
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        ALREADY
+    );
+    let status = |id: &str| claude.status(&world.dir, &target, id).map(|a| a.status);
+    assert_eq!(status("e1").unwrap(), "taken");
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e1").unwrap(),
+        Answer::state("waiting")
+    );
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "s-1",
+            json!({"prompt": woken(&prompt), "prompt_id": "p1"}),
+        ),
+    );
+    assert_eq!(status("e1").unwrap(), "started");
+    let next = arm(
+        &place,
+        &event(
+            "Stop",
+            "s-1",
+            json!({"prompt_id": "p1", "last_assistant_message": "It is a heading."}),
+        ),
+        world.pids.get(2),
+    )
+    .unwrap();
+    let served = serving(next);
+    assert_eq!(status("e1").unwrap(), "settled");
+    let answer = claude.answer(&world.dir, &target, "e1").unwrap();
+    assert_eq!(answer.state, "answered");
+    assert_eq!(answer.text.as_deref(), Some("It is a heading."));
+    // Asked only of the session it went to, and only about a request that went there.
+    assert!(claude.answer(&world.dir, "claude-other", "e1").is_err());
+    assert!(claude.answer(&world.dir, &target, "e9").is_err());
+    assert!(claude.status(&world.dir, &target, "e9").is_err());
+    // A Change has no answer to ask for.
+    claude.list(&world.dir, &world.document);
+    let (change, change_prompt) = request(&world, "c1", "edit");
+    claude
+        .send(
+            &world.dir,
+            &world.document,
+            &target,
+            &change,
+            &change_prompt,
+        )
+        .unwrap();
+    assert!(served.join().unwrap().is_some());
+    assert!(claude
+        .answer(&world.dir, &target, "c1")
+        .unwrap_err()
+        .contains("No Explain or Review"));
+    // The answer is gone once the waiter that held it has delivered and gone.
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e1").unwrap(),
+        Answer::state("gone")
+    );
+}
+
+#[test]
+fn nothing_is_sent_to_a_session_in_a_turn_without_a_waiter_or_past_the_bound() {
+    let mut world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let waiter = arm(
+        &place,
+        &event("SessionStart", "s-1", json!({"source": "startup"})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    let target = claude.list(&world.dir, &world.document)[0].id.clone();
+    let served = serving(waiter);
+    let (message, prompt) = request(&world, "e1", "review");
+    // Past the bound, refused and not cut.
+    let long = format!("{prompt}{}", "x".repeat(link::MAX_PROMPT));
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &long)
+            .unwrap_err(),
+        TOO_LONG
+    );
+    // A document the session's folder does not hold.
+    let outside = world.project.parent().unwrap().join("outside.md");
+    assert_eq!(
+        claude
+            .send(&world.dir, &outside, &target, &message, &prompt)
+            .unwrap_err(),
+        NOT_HELD
+    );
+    // The person started a turn.
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "s-1",
+            json!({"prompt": "go", "prompt_id": "p1"}),
+        ),
+    );
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        WORKING
+    );
+    // None of these is an attempt: it can be sent once the turn ends.
+    assert!(claude.status(&world.dir, &target, "e1").is_err());
+    // The waiter is stopped (its process ends): nothing to send to.
+    world.pids.end(1);
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "s-1",
+            json!({"prompt": "go", "prompt_id": "p1"}),
+        ),
+    );
+    let ended = arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "p1"})),
+        world.pids.get(2),
+    )
+    .unwrap();
+    assert_eq!(served.join().unwrap(), None, "retired");
+    drop(ended);
+    world.pids.end(2);
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        NOT_WAITING
+    );
+    // A session that changed since the list: its Claude Code ended.
+    world.pids.end(0);
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        CHANGED
+    );
+    for refused in [
+        TOO_LONG,
+        NOT_HELD,
+        WORKING,
+        NOT_WAITING,
+        CHANGED,
+        NOT_LISTED,
+        ALREADY,
+    ] {
+        assert!(
+            refused.contains(NOTHING_SENT) || refused == ALREADY,
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn what_became_of_a_turn_is_said_when_there_is_no_answer() {
+    let mut world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let start = |id: &str, prompt_id: &str, pid: usize| {
+        let waiter = arm(
+            &place,
+            &event("Stop", "s-1", json!({"prompt_id": "before"})),
+            world.pids.get(pid),
+        )
+        .unwrap();
+        let target = claude.list(&world.dir, &world.document)[0].id.clone();
+        let served = serving(waiter);
+        let (message, prompt) = request(&world, id, "explain");
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap();
+        served.join().unwrap().unwrap();
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                "s-1",
+                json!({"prompt": woken(&prompt), "prompt_id": prompt_id}),
+            ),
+        );
+        target
+    };
+    // Ended with no words.
+    let target = start("e1", "p1", 1);
+    drop(arm(
+        &place,
+        &event(
+            "Stop",
+            "s-1",
+            json!({"prompt_id": "p1", "last_assistant_message": ""}),
+        ),
+        world.pids.get(2),
+    ));
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e1").unwrap(),
+        Answer::state("none")
+    );
+    // Ended on an error.
+    let target = start("e2", "p2", 2);
+    record(
+        &place,
+        &event("StopFailure", "s-1", json!({"prompt_id": "p2"})),
+    );
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e2").unwrap(),
+        Answer::state("failed")
+    );
+    // Stopped (Esc), seen when the next turn starts.
+    let target = start("e3", "p3", 3);
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "s-1",
+            json!({"prompt": "next", "prompt_id": "p4"}),
+        ),
+    );
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e3").unwrap(),
+        Answer::state("interrupted")
+    );
+    assert_eq!(
+        claude.status(&world.dir, &target, "e3").unwrap().status,
+        "settled"
+    );
+    // Claude Code took it into a turn already running (as a request that arrives inside one is recorded).
+    drop(arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "p4"})),
+        world.pids.get(4),
+    ));
+    let target = start("e4", "p5", 4);
+    let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
+    let mut turns: Value =
+        serde_json::from_str(&std::fs::read_to_string(&turns_file).unwrap()).unwrap();
+    for asked in turns["requests"].as_array_mut().unwrap() {
+        if asked["id"] == "e4" {
+            asked["state"] = json!("joined");
+        }
+    }
+    std::fs::write(&turns_file, turns.to_string()).unwrap();
+    assert_eq!(
+        claude.answer(&world.dir, &target, "e4").unwrap(),
+        Answer::state("joined")
+    );
+    assert_eq!(
+        claude.status(&world.dir, &target, "e4").unwrap().status,
+        "started"
+    );
+    drop(arm(
+        &place,
+        &event("Stop", "s-1", json!({"prompt_id": "p5"})),
+        world.pids.get(1),
+    ));
+    // The session ends: what was open can no longer be followed once its Claude Code is gone.
+    let target = start("e5", "p6", 5);
+    world.pids.end(0);
+    assert_eq!(
+        claude.status(&world.dir, &target, "e5").unwrap_err(),
+        SESSION_ENDED
+    );
+}
+
+#[test]
+fn a_waiter_s_reply_is_used_only_when_it_is_whole_ours_and_about_the_request() {
+    use std::io::{BufRead, BufReader, Write};
+    let world = World::new();
+    let claude = Claude::default();
+    // A stand-in waiter in the real folder layout, giving each reply in turn.
+    let place = world.place(0, &world.project);
+    let waiter = arm(
+        &place,
+        &event("SessionStart", "s-1", json!({"source": "startup"})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    drop(waiter);
+    let socket = world
+        .dir
+        .join(format!("{}-{}.sock", world.pids.get(0), world.pids.get(1)));
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let replies = [
+        json!({"v": 2, "id": "e1", "status": "taken"}).to_string(),
+        json!({"v": 1, "id": "other", "status": "taken"}).to_string(),
+        json!({"v": 1, "id": "e1", "status": "taken"}).to_string(),
+    ];
+    let stand_in = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        // Replies first: a zip asks its first side before the second, and accepting would wait for a fourth.
+        for (reply, stream) in replies.into_iter().zip(listener.incoming()) {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            seen.push(line);
+            // The first reply comes without its newline: not whole.
+            let end = if seen.len() == 1 { "" } else { "\n" };
+            stream
+                .write_all(format!("{reply}{end}").as_bytes())
+                .unwrap();
+        }
+        seen
+    });
+    let target = claude.list(&world.dir, &world.document)[0].id.clone();
+    let (message, prompt) = request(&world, "e1", "explain");
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        UNSURE
+    );
+    // Unsure is an attempt: it is not sent again.
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        ALREADY
+    );
+    let (message, prompt) = request(&world, "e2", "explain");
+    assert_eq!(
+        claude
+            .send(&world.dir, &world.document, &target, &message, &prompt)
+            .unwrap_err(),
+        UNSURE
+    );
+    let (message, prompt) = request(&world, "e3", "explain");
+    let _ = claude.send(&world.dir, &world.document, &target, &message, &prompt);
+    let seen = stand_in.join().unwrap();
+    // What went out: the request's own prompt, cleaned, its id and intent, nothing else.
+    let sent: Value = serde_json::from_str(&seen[0]).unwrap();
+    assert_eq!(sent["op"], "send");
+    assert_eq!(sent["v"], 1);
+    assert_eq!(sent["id"], "e1");
+    assert_eq!(sent["intent"], "explain");
+    assert_eq!(
+        sent["prompt"].as_str(),
+        Some(request(&world, "e1", "explain").1.as_str())
+    );
+    assert_eq!(sent.as_object().unwrap().len(), 5);
+}
+
+#[test]
+fn every_refusal_says_nothing_was_sent_and_names_what_to_update() {
+    assert!(
+        format_words("older").contains("Set Up Agents")
+            && format_words("older").contains(NOTHING_SENT)
+    );
+    assert!(
+        format_words("newer").contains("Check for Updates")
+            && format_words("newer").contains(NOTHING_SENT)
+    );
+    assert!(ON_ANOTHER_MACHINE.contains(NOTHING_SENT));
+    assert_eq!(
+        unsent("Not a request.".into()),
+        format!("Not a request, {NOTHING_SENT}.")
+    );
+    assert_eq!(unsent(WORKING.into()), WORKING);
+}

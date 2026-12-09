@@ -213,6 +213,12 @@ pub async fn set_claude_hook(on: bool) -> Result<AgentSetup> {
     blocking(move || crate::integrations::set_hook(&home()?, &exe()?, on)).await
 }
 
+/// Turns requests from Sidelit into running Claude Code sessions on or off: a choice of its own, beside the plan hook.
+#[tauri::command]
+pub async fn set_claude_requests(on: bool) -> Result<AgentSetup> {
+    blocking(move || crate::integrations::set_requests(&home()?, &exe()?, on)).await
+}
+
 #[tauri::command]
 pub async fn use_default_agent_folder() -> Result<AgentSetup> {
     blocking(|| {
