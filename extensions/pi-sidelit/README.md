@@ -14,6 +14,13 @@ Alternatively start `pi -e /absolute/path/to/sidelit/extensions/pi-sidelit/index
 Run Pi in the project directory; Rex's inherited session/block IDs are advertised
 automatically. No Rex extension or terminal input API is used for delivery.
 
+On a machine with the Sidelit host instead of the app, `sidelit-host setup` installs
+this extension, and the host passes the app's requests about a document it serves to
+a session here whose project holds it, over the same socket, with the document named
+by its path on this machine and no project root or unsaved changes. Nothing changes
+in this extension for that: the host is one more client on this machine, of the same
+user.
+
 The receiver uses `/tmp/sidelit-pi-<uid>/` with 0700 permissions, a 0600 Unix
 socket, and an atomic 0600 registration file. The short path fits macOS socket
 limits. Startup/reload registration and shutdown cleanup are awaited. Active

@@ -202,7 +202,9 @@ Sidelit remembers each machine you connected to, by its Rex name only, and conne
 
 ### What a document there does
 
-It opens in a normal tab that says **on** and the machine's name; the status footer, which shows for these documents, says it too. It opens in Read. Find, the outline, math, diagrams, appearance, zoom, and copying all work. Source shows the text, read only. Edit is off with the reason **On arthur: read only** (with the machine's name).
+It opens in a normal tab that says **on** and the machine's name; the status footer, which shows for these documents, says it too. It opens in Read. Find, the outline, math, diagrams, appearance, zoom, and copying all work. Source shows the text, read only. Edit is off with the reason **On arthur: read only** (with the machine's name). Sidelit never writes a document there.
+
+Explain, Review, Change, and **Request** work when a Pi session of yours on that machine has the document's folder in its project and has Sidelit's Pi extension loaded: run `sidelit-host setup` there (the install line runs it too), then `/reload` in Pi. The request goes through the Sidelit host to that session, and its receipts, **Delivery uncertain** and **Retry delivery** included, mean what they do on your Mac. The picker lists only that machine's sessions, never one on your Mac; with several, you choose. Until one can take it, these are off, with why: no Pi session there holds the document, or the host there is older than this needs, in which case the footer offers **Copy Install Line** to run there. A request about a document there carries no unsaved changes, and cannot be saved as a note. When Pi's turn ends, Sidelit lists the documents open from that machine that changed during the request, whether Pi changed them or something else did.
 
 When the document changes on that machine, the page shows the new text with the changes marked against the text you last marked reviewed, or as it was when you opened it. **Mark reviewed** clears the marks. **Revert this** is not offered: there is no draft to revert. That baseline is kept in memory only, never on disk, and goes when the tab closes or Sidelit quits.
 
