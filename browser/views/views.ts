@@ -26,6 +26,13 @@ export const SETTINGS: Setting[] = [
   { name: "Light 1280", theme: "stillwater-light", viewport: { width: 1280, height: 800 }, everyRun: false, idle: false },
 ];
 
+// A flowchart too wide for the column, which is what Expand is for.
+const DIAGRAM = `${ROOT}/flow.md`;
+const DIAGRAM_TEXT = "# Flow\n\nHow a request moves.\n\n```mermaid\nflowchart LR\n"
+  + ["Client", "Gateway", "Authorize", "Queue", "Worker", "Store", "Index", "Search", "Report", "Notify the owner", "Archive"]
+    .map((step, at, steps) => at ? `  N${at - 1}[${steps[at - 1]}] --> N${at}[${step}]` : "").filter(Boolean).join("\n")
+  + "\n```\n";
+
 export interface View {
   name: string;
   /** Over BASE: the folder, the files, what is open, what the backend answers. */
@@ -483,6 +490,14 @@ export const VIEWS: View[] = [
   {
     name: "Session & Recovery",
     go: async (page, mock) => { await menu(mock, "session"); await expect(page.getByRole("dialog", { name: "Session & Recovery" })).toBeVisible(); },
+  },
+  {
+    name: "a diagram opened larger",
+    config: { files: { ...BASE.files, [DIAGRAM]: DIAGRAM_TEXT }, open: [DIAGRAM] },
+    go: async (page) => {
+      await editor(page).getByRole("button", { name: "Expand" }).click();
+      await expect(page.getByRole("dialog", { name: "Diagram" }).locator("svg.pele")).toBeVisible();
+    },
   },
   {
     name: "Keyboard Shortcuts",

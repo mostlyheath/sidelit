@@ -15,3 +15,13 @@ export function renderMermaidBlock(language: string, content: string, apply: (va
     catch (error) { apply(status(pastLimit(error) ? TOO_LARGE : 'Diagram unavailable. Check its source.')); }
   }).catch(() => apply(status('Diagram unavailable. Check its source.')));
 }
+
+// The button Read shows on a drawing; Rich opens a copy of the drawing beside it, larger (src/DiagramView.tsx).
+// Fixed words around a drawing only: a sentence shown in a diagram's place has nothing to expand. The box is tall
+// enough that the button, at its foot, stays clear of the block's own tools at its head.
+export const EXPAND_CLASS = 'sidelit-diagram-expand';
+const expand = `<button type="button" class="${EXPAND_CLASS}" title="Open this diagram larger">Expand</button>`;
+export function renderDiagramPreview(language: string, content: string, apply: (value: string | null) => void) {
+  return renderMermaidBlock(language, content, value =>
+    apply(value?.startsWith('<svg') ? `<div class="sidelit-diagram-drawn">${value}${expand}</div>` : value));
+}

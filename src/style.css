@@ -1695,7 +1695,7 @@ input[type="checkbox"] { margin: 0; }
   }
 }
 
-.rich-editor {
+.rich-editor, .diagram-view {
   --pele-bg: var(--paper);
   --pele-fg: var(--text);
   --pele-muted: var(--muted);
@@ -1705,6 +1705,73 @@ input[type="checkbox"] { margin: 0; }
   --pele-border: var(--line);
   --pele-accent: var(--accent);
 }
+/* Expand, over the bottom right corner of a drawn diagram, looks and appears as the block's Copy does: on hover or
+   focus. Its word is not part of a selection. The drawing's box is tall enough that Expand at its foot never meets
+   the language and Copy, which lie over the block's head while reading, however shallow the drawing. */
+.milkdown .milkdown-code-block .sidelit-diagram-drawn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 56px;
+}
+.milkdown .milkdown-code-block .sidelit-diagram-expand {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--crepe-color-secondary);
+  color: var(--crepe-color-on-surface-variant);
+  font-family: var(--font-ui);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: 16px;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.milkdown .milkdown-code-block:is(:hover, :focus-within) .sidelit-diagram-expand { opacity: 1; }
+@media (hover: none) { .milkdown .milkdown-code-block .sidelit-diagram-expand { opacity: 1; } }
+/* The diagram opened larger (src/DiagramView.tsx): the window but for a margin, a bar of controls, and a pane that
+   scrolls in both directions. The drawing stands on the ground it has on the page. */
+.prompt.diagram-view {
+  width: calc(100vw - 48px);
+  height: calc(100vh - 48px);
+  padding: 0;
+  overflow: hidden;
+}
+.diagram-view-body { display: flex; flex-direction: column; height: 100%; }
+.diagram-view-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+}
+.diagram-view-zoom {
+  min-width: 5ch;
+  text-align: center;
+  color: var(--text);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+.diagram-view-space { flex: 1; }
+.diagram-view-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  background: var(--chrome);
+  cursor: grab;
+  /* A drag pans; it does not select the drawing's words. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diagram-view-pane.dragging { cursor: grabbing; }
+.diagram-view-pane:focus-visible { outline-offset: -2px; }
+/* Auto margins hold it in the middle of a pane it does not fill and let it scroll from its own edge in one it does. */
+.diagram-view-stage { flex: none; margin: auto; }
 /* Comments stay in the document but are not part of what it reads as. */
 .rich-editor [data-type="html"][data-value^="<!--"] { display: none; }
 

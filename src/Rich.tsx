@@ -11,7 +11,7 @@ import { undo, redo } from "@milkdown/kit/prose/history";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { api } from "./api";
-import { renderMermaidBlock } from "./mermaid-block";
+import { EXPAND_CLASS, renderDiagramPreview, renderMermaidBlock } from "./mermaid-block";
 import { frontmatter, replaceBody } from "./fidelity";
 import type { EditorHistory } from "./history";
 import { elementContext, textContext, type SelectionContext } from "./inspection";
@@ -165,6 +165,7 @@ export default function Rich({
   onSearchCount,
   follow,
   onLink,
+  onDiagram,
   copy,
 }: {
   path: string;
@@ -190,6 +191,8 @@ export default function Rich({
   follow?: boolean;
   // A link clicked in a document on another machine. The app resolves it there; local links go to Rust.
   onLink?: (href: string) => void;
+  // Expand on a diagram: a copy of its drawing, for the app to show larger, and the button to come back to.
+  onDiagram?: (diagram: { drawing: SVGSVGElement; from: HTMLElement }) => void;
   copy?: DrawnCopy;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -202,6 +205,8 @@ export default function Rich({
   const awaited = <T,>(read: Promise<T>) => { copied.current?.reading(read); return read; };
   const linkTo = useRef(onLink);
   linkTo.current = onLink;
+  const diagramTo = useRef(onDiagram);
+  diagramTo.current = onDiagram;
   const highlight = useRef<(() => void) | undefined>(undefined);
   // The passage a walkthrough last pointed at.
   const pointed = useRef<Element | null>(null);
@@ -328,7 +333,7 @@ export default function Rich({
         [Crepe.Feature.ImageBlock]: false,
       },
       featureConfigs: {
-        [Crepe.Feature.CodeMirror]: { theme: { extension: codeHighlight }, renderPreview: renderMermaidBlock },
+        [Crepe.Feature.CodeMirror]: { theme: { extension: codeHighlight }, renderPreview: copied.current ? renderMermaidBlock : renderDiagramPreview },
       },
     });
     crepe.setReadonly(!editable || inspect);
@@ -780,6 +785,15 @@ export default function Rich({
           return;
         }
         if (followNote(event.target as Element) || toggleDisclosure(event.target as Element) || followHtmlLink(event.target as Element)) { event.preventDefault(); event.stopPropagation(); return; }
+        const expand = (event.target as Element).closest?.("." + EXPAND_CLASS);
+        if (expand) {
+          event.preventDefault();
+          event.stopPropagation();
+          // The drawing beside the button, already sanitized on the page, copied node by node.
+          const drawn = expand.parentElement?.querySelector(":scope > svg");
+          if (drawn instanceof SVGSVGElement) diagramTo.current?.({ drawing: drawn.cloneNode(true) as SVGSVGElement, from: expand as HTMLElement });
+          return;
+        }
         const link = (event.target as Element).closest("a");
         if (!link) return;
         event.preventDefault();
