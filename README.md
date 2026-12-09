@@ -76,6 +76,13 @@ Sidelit edits as well as reads: **Read**, **Edit** on the drawn page, or **Sourc
 
 Sidelit works without any of them. It opens and edits documents by itself, and previews work offline.
 
+### Beside leaf
+
+[leaf](https://github.com/DeepanshuMishraa/leaf) reads in the terminal pane, on the machine where the agent runs. Sidelit is a window on your Mac. They do different jobs, and they work together:
+
+- **leaf** for a diff, a pull request, a PDF, or a quick look without leaving the pane.
+- **Sidelit** for the long read, a page an agent designed, a document you will edit yourself, and one place for what agents on several machines left for you.
+
 ## Install
 
 1. [Download the DMG](https://github.com/mostlyheath/sidelit/releases/latest), open it, and drag Sidelit into Applications.
