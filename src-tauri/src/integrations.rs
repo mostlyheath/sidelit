@@ -517,7 +517,7 @@ fn folder_note(switch: crate::hooks::Switch) -> Option<String> {
             crate::claude_link::FOLDER_UNUSABLE,
             dir.display()
         ),
-        None => crate::claude_link::FOLDER_UNUSABLE.to_string(),
+        None => crate::claude_link::FOLDER_MISSING.to_string(),
     })
 }
 

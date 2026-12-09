@@ -183,7 +183,7 @@ test.describe("on this Mac", () => {
 // Someone who never turned requests on hears nothing of them, whatever is in the temporary folder; someone who did
 // learns why no session is there.
 test.describe("with Sidelit's folder for requests unusable", () => {
-  test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolderUnusable: true } });
+  test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolder: "unusable" } });
 
   test("with requests off, the composer says nothing of Claude Code", async ({ page, mock }) => {
     await ask(page, "Explain", "The second paragraph explains");
@@ -194,13 +194,26 @@ test.describe("with Sidelit's folder for requests unusable", () => {
   });
 
   test.describe("with requests on", () => {
-    test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolderUnusable: true, setup: { claude: true, requests: { state: "current" } } } });
+    test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeFolder: "unusable", setup: { claude: true, requests: { state: "current" } } } });
 
-    test("the composer says why no session can take a request", async ({ page, mock }) => {
+    test("the composer says why no session can take a request, and the notice is no destination", async ({ page, mock }) => {
       await ask(page, "Explain", "The second paragraph explains");
       await expect(composer(page)).toContainText("Claude Code requests: Sidelit's folder for requests to Claude Code is not a private folder of yours");
-      await expect(composer(page).getByRole("button", { name: "Send to Claude Code" })).toBeDisabled();
+      await expect(composer(page)).toContainText("No connected Pi session");
+      await expect(composer(page).getByRole("button", { name: /Send to/ })).toBeDisabled();
       expect(await mock.calls("claude_send")).toEqual([]);
+    });
+  });
+
+  test.describe("with requests on and no private temporary folder", () => {
+    test.use({ config: { ...BASE, claude: [CLAUDE], claudeFolder: "missing", setup: { claude: true, requests: { state: "current" } } } });
+
+    test("its own words, and Pi's lookup failing is still said", async ({ page }) => {
+      await page.evaluate(() => { window.__mock.handlers.agent_targets = () => { throw "Pi's registry could not be read."; }; });
+      await ask(page, "Explain", "The second paragraph explains");
+      await expect(composer(page)).toContainText("Pi's registry could not be read");
+      await expect(composer(page)).toContainText("Claude Code requests: Sidelit could not find a private temporary folder for Claude Code requests.");
+      await expect(composer(page)).not.toContainText("Remove it");
     });
   });
 });

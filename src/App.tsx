@@ -529,8 +529,9 @@ export default function App() {
     void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes, hooked]).then(([pi, inPanes, claude]) => {
       if (!valid) return;
       const shown = [...(claude.status === "fulfilled" ? claude.value : []), ...(inPanes.status === "fulfilled" ? inPanes.value : [])];
-      // Pi's lookup failing is said only when no pane can take the request either.
-      if (pi.status === "rejected" && !shown.length) throw pi.reason;
+      // Pi's lookup failing is said only when no pane or session can take the request either: a notice that is no
+      // destination does not hide it.
+      if (pi.status === "rejected" && !shown.some(target => target.connected)) { setTargets(shown); throw pi.reason; }
       const list = [...(pi.status === "fulfilled" ? pi.value : []), ...shown];
       setTargets(list);
       setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(requestTargetKey(feedback)), feedback.projectRoot ?? (there && there.slice(0, there.lastIndexOf("/")))));

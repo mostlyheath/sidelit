@@ -43,6 +43,7 @@ pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over
 pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
 pub const MARKERS: &str = "The request holds text Claude Code would read as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Send it through a Rex pane or to Pi instead.";
 pub const FOLDER_WHY: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
+pub const FOLDER_MISSING_WHY: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so nothing was sent.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
@@ -166,9 +167,15 @@ impl Claude {
         requests_on: impl FnOnce() -> bool,
         holds: &Path,
     ) -> Vec<AgentTarget> {
-        // A folder that cannot be used is said where a session would be, so the person learns why none is there,
-        // but only to someone who turned requests on: anyone else hears nothing of them.
+        // A folder that cannot be used, or named, is said where a session would be, so the person learns why none
+        // is there, but only to someone who turned requests on: anyone else hears nothing of them. It is no
+        // destination: not connected, so it neither stands for one nor hides why Pi could not be asked.
         let Some(dir) = dir.filter(|d| !link::unusable(Some(d))) else {
+            let why = if dir.is_some() {
+                FOLDER_WHY
+            } else {
+                FOLDER_MISSING_WHY
+            };
             self.0.lock().unwrap().listed = Vec::new();
             if !requests_on() {
                 return Vec::new();
@@ -181,12 +188,12 @@ impl Claude {
                 block_id: None,
                 process: Some("claude".into()),
                 busy: false,
-                connected: true,
+                connected: false,
                 protocol_problem: None,
                 machine: None,
                 route: Some("claude"),
                 agent: Some("claude"),
-                why: Some(FOLDER_WHY),
+                why: Some(why),
                 answers: false,
             }];
         };
@@ -615,7 +622,7 @@ pub async fn claude_send(
     .await;
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = link::folder().ok_or(FOLDER_WHY)?;
+        let dir = link::folder().ok_or(FOLDER_MISSING_WHY)?;
         claude.send(&dir, &holds, &target_id, &message, &prompt)
     })
     .await
@@ -630,7 +637,7 @@ pub async fn claude_status(
 ) -> Result<Receipt, String> {
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude.status(&link::folder().ok_or(FOLDER_WHY)?, &target_id, &id)
+        claude.status(&link::folder().ok_or(FOLDER_MISSING_WHY)?, &target_id, &id)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -649,7 +656,7 @@ pub async fn claude_answer(
     }
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude.answer(&link::folder().ok_or(FOLDER_WHY)?, &target_id, &id)
+        claude.answer(&link::folder().ok_or(FOLDER_MISSING_WHY)?, &target_id, &id)
     })
     .await
     .map_err(|e| e.to_string())?

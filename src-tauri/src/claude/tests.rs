@@ -203,8 +203,15 @@ fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_th
         assert!(claude.list(dir, || false, &world.document).is_empty());
         let listed = claude.list(dir, || true, &world.document);
         assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].why, Some(FOLDER_WHY));
-        assert!(FOLDER_WHY.contains(NOTHING_SENT));
+        // A folder that cannot be named has its own words: there is nothing for the person to remove.
+        let words = if dir.is_some() {
+            FOLDER_WHY
+        } else {
+            FOLDER_MISSING_WHY
+        };
+        assert_eq!(listed[0].why, Some(words));
+        assert!(words.contains(NOTHING_SENT));
+        assert!(!listed[0].connected);
         let (message, prompt) = request(&world, "e1", "explain");
         assert_eq!(
             claude
