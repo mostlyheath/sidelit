@@ -1,5 +1,19 @@
 # Verification
 
+## Pi's answer beside its request (SID-46, after 0.12.11)
+
+Built on 2026-12-09 on arthur, headless Linux. None of it has run on a Mac, in WKWebView, or through Rex to another machine.
+
+Changed: the Pi extension keeps the text of Pi's last message in the run an Explain or Review started, in memory, at most 64 KiB, and gives it on its socket (`answer`; `answers: true` in its registration). The app asks a session here (`agent_answer`) or through the Sidelit host (`remote_answer`, host message `piAnswer`, capability `piAnswers`) once the turn ends, and shows it under the request in the composer and the Requests tab as plain text, read only, in memory only. Invariant 21 is new; the "Answers stay in Pi" rule in `ROADMAP.md` is rewritten.
+
+Real Pi 1.7.0, in RPC mode with the extension from this branch, the offline fixture model (`tests/fixtures/pi-provider.ts`), and a private agent folder and project, over the real socket: the registration said `answers: true`; an Explain settled and its answer was "Fixture complete.", the final text and not the tool-call message before it; a Change after it had `none`; the Explain's answer was unchanged after the Change's turn; an unknown ID got the receipt error. Not run: a real model, a real Pi behind the real host (the host's tests use a stand-in Pi), and the window against either.
+
+Looked at in WebKitGTK through `scripts/webkit-shot.py` with the mocked backend: the answered composer in both Stillwater themes at 752, 1003, 1504, and 3008, and a cut answer at 1504. Found and changed: floating (752, and 1003 with the sidebar open), the answer's own bounded box scrolled inside the request's scrolling body and showed four lines; floating, the body is now the one scroller. The cut line sat against the clipped text; it has a gap now. The Requests tab was checked in Chromium only, by the view checks.
+
+Checked on arthur, with Rex's environment removed: `pnpm check`; `pnpm test` with Node's web storage off (1003, 80 files); `pnpm test:browser` (288); `pnpm test:views` (134; a first run made while WebKit pictures and a second Playwright run loaded the machine, past its file-watcher limit, failed six views none of which show an answer, and all 134 passed when run again alone; `browser/pane.spec.ts`'s retype test failed once in that load and passed 15 times after); `src-tauri` fmt, clippy `-D warnings`, `cargo test --locked` (209 and 4, 4 ignored); the host's fmt, clippy `-D warnings`, `cargo test --locked` (48 and 30); `python3 scripts/test-install-host.py`.
+
+Not checked: anything on a Mac; a request to Pi on another machine through Rex; Pi's answer after `/reload` (the extension forgets it, and the window says Pi left no answer for Sidelit to show).
+
 ## Requests typed into Claude Code or Codex in a Rex pane (0.12.11)
 
 Built on 2026-12-09 on arthur, headless Linux (SID-41). None of it has run on a Mac or in WKWebView; the window was checked in headless Chromium against the mocked backend only.
