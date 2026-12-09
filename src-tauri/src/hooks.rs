@@ -668,10 +668,26 @@ pub fn setup_words(result: &Value) -> String {
     words
 }
 
-/// The change keeps every other key and value: the new text must parse to exactly what was expected.
+/// The change keeps every other key and value: the new text must parse to exactly what was expected, but for an
+/// empty `PermissionRequest` list or `hooks` object, which removal keeps when the file had it and drops otherwise.
 fn check(text: &str, expected: &Value) -> Result<(), String> {
+    fn plain(mut value: Value) -> Value {
+        if let Some(hooks) = value.get_mut("hooks").and_then(Value::as_object_mut) {
+            if hooks
+                .get("PermissionRequest")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty)
+            {
+                hooks.remove("PermissionRequest");
+            }
+            if hooks.is_empty() {
+                value.as_object_mut().unwrap().remove("hooks");
+            }
+        }
+        value
+    }
     match serde_json::from_str::<Value>(text) {
-        Ok(value) if value == *expected => Ok(()),
+        Ok(value) if plain(value.clone()) == plain(expected.clone()) => Ok(()),
         _ => Err("settings.json could not be changed safely; it was left alone".into()),
     }
 }
@@ -998,12 +1014,15 @@ fn append(
     unit: &str,
     piece: impl Fn(Option<&str>) -> String,
 ) -> String {
+    // Lines end as the file's do.
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines = |added: String| added.replace('\n', nl);
     let mut out = String::with_capacity(text.len() + 512);
     match spans.last() {
         Some(&(start, end)) => {
             let added = if starts_line(text, start) {
                 let indent = lead(text, start);
-                format!(",\n{indent}{}", piece(Some(indent)))
+                lines(format!(",\n{indent}{}", piece(Some(indent))))
             } else {
                 format!(", {}", piece(None))
             };
@@ -1012,11 +1031,18 @@ fn append(
             out.push_str(&text[end..]);
         }
         None => {
-            let lines = text.contains('\n');
-            let inside = if lines {
+            // An empty container's own space is kept after the piece when it spans lines, so taking the piece out
+            // again gives back the bytes.
+            let space = &text[open + 1..close - 1];
+            let inside = if text.contains('\n') {
                 let outer = lead(text, open);
                 let indent = format!("{outer}{unit}");
-                format!("\n{indent}{}\n{outer}", piece(Some(&indent)))
+                let head = lines(format!("\n{indent}{}", piece(Some(&indent))));
+                if space.contains('\n') && space.trim().is_empty() {
+                    format!("{head}{space}")
+                } else {
+                    format!("{head}{nl}{outer}")
+                }
             } else {
                 piece(None)
             };
@@ -1109,10 +1135,21 @@ fn with_entry(text: &str, entry: &Value) -> Option<String> {
     ))
 }
 
+/// What is left of a container from `open` to `close` once its only part, ending at `end`, is taken out: with the
+/// space after the part kept (as `append` leaves it), and bare.
+fn emptied(text: &str, open: usize, close: usize, end: usize) -> [String; 2] {
+    [
+        format!("{}{}", &text[..open + 1], &text[end..]),
+        format!("{}{}", &text[..open + 1], &text[close - 1..]),
+    ]
+}
+
 /// The text with every group of setup's taken out, then a `PermissionRequest` list or `hooks` that leaves empty.
-fn without_ours(text: &str) -> Option<String> {
-    let mut text = text.to_string();
-    let mut taken = false;
+/// When the file is as setup's add left it, the result is the file as it was before, byte for byte: of the ways to
+/// take the last group out (keeping the empty list or `hooks`, or not), the one that adding the group again turns
+/// back into this text.
+fn without_ours(original: &str) -> Option<String> {
+    let mut text = original.to_string();
     // One part at a time, scanning again after each.
     for _ in 0..1000 {
         let root = scan(&text)?;
@@ -1146,33 +1183,49 @@ fn without_ours(text: &str) -> Option<String> {
             .iter()
             .map(|n| serde_json::from_str(&text[n.start()..n.end()]).unwrap_or(Value::Null))
             .collect();
-        if let Some(index) = values.iter().position(ours) {
+        let Some(index) = values.iter().position(ours) else {
+            return Some(text);
+        };
+        if items.len() > 1 {
             text = cut(&text, *start, *end, &spans, index);
-            taken = true;
             continue;
         }
-        if !items.is_empty() || !taken {
-            return Some(text);
-        }
-        // The list is empty: take it out, and `hooks` with it when nothing else is in it.
-        if members.len() == 1 {
-            text = cut(
-                &text,
-                *root_start,
-                *root_end,
-                &member_spans(root_members),
-                hooks_index,
-            );
-        } else {
-            text = cut(
+        // The last group in the list. Each way to leave the file, with the one used before when none restores it.
+        let list_end = members[list_index].2.end();
+        let hooks_end_at = root_members[hooks_index].2.end();
+        let mut ways: Vec<String> = emptied(&text, *start, *end, spans[0].1).into();
+        let fallback = if members.len() > 1 {
+            let way = cut(
                 &text,
                 *hooks_start,
                 *hooks_end,
                 &member_spans(members),
                 list_index,
             );
-        }
-        return Some(text);
+            ways.push(way.clone());
+            way
+        } else {
+            ways.extend(emptied(&text, *hooks_start, *hooks_end, list_end));
+            let way = if root_members.len() > 1 {
+                cut(
+                    &text,
+                    *root_start,
+                    *root_end,
+                    &member_spans(root_members),
+                    hooks_index,
+                )
+            } else {
+                let [kept, bare] = emptied(&text, *root_start, *root_end, hooks_end_at);
+                ways.push(kept);
+                bare
+            };
+            ways.push(way.clone());
+            way
+        };
+        // Most taken out first: when two ways would both give this text back (an empty list or `hooks` spread over
+        // lines reads the same once filled as one setup made), the file is taken to be one setup filled.
+        let restores = |way: &String| with_entry(way, &values[index]).as_deref() == Some(original);
+        return Some(ways.into_iter().rev().find(restores).unwrap_or(fallback));
     }
     None
 }
@@ -1434,7 +1487,12 @@ mod tests {
         "{\n    \"env\": {\n        \"A\": \"1\"\n    },\n    \"hooks\": {\n        \"Stop\": [\n            {\"hooks\": [{\"type\": \"command\", \"command\": \"say done\"}]}\n        ]\n    }\n}",
         "{\n\t\"hooks\": {\n\t\t\"PermissionRequest\": [\n\t\t\t{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"x\"}]}\n\t\t]\n\t},\n\t\"z\": [1, 2.50, true, null, \"\\u00e9\\\"\"]\n}\n",
         "{\"theme\":\"dark\",\"hooks\":{}}",
-        "{\"hooks\": {\"PermissionRequest\": []}, \"theme\": \"dark\"}",
+        "{\n}",
+        "{\"hooks\": {\n}}",
+        "{\r\n  \"model\": \"opus\"\r\n}\r\n",
+        "{\r\n  \"hooks\": {\r\n    \"PermissionRequest\": [\r\n      {\"matcher\": \"Bash\", \"hooks\": []}\r\n    ]\r\n  }\r\n}\r\n",
+        // An escaped name is still the name: `hooks` written as \u0068ooks.
+        "{\n  \"\\u0068ooks\": {\n    \"Permission\\u0052equest\": [\n      {\"matcher\": \"Bash\", \"hooks\": []}\n    ]\n  }\n}\n",
     ];
 
     #[test]
@@ -1470,22 +1528,88 @@ mod tests {
             assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o640);
             assert_eq!(state(&file, COMMAND).state, "current");
             assert_eq!(add(&file, COMMAND, false), Ok("current"));
+            if original.contains("\r\n") {
+                assert!(
+                    !text.replace("\r\n", "").contains('\n'),
+                    "lines end as the file's do: {text:?}"
+                );
+            }
             assert_eq!(remove(&file, false), Ok("removed"));
             let back = fs::read_to_string(&file).unwrap();
-            let mut expected: Value = serde_json::from_str(original).unwrap();
-            push_entry(&mut expected, entry(COMMAND));
-            remove_ours(&mut expected);
-            assert_eq!(serde_json::from_str::<Value>(&back).unwrap(), expected);
-            if !original.contains("\"PermissionRequest\": []") && !original.contains("\"hooks\":{}")
-            {
-                assert_eq!(back, *original, "removing gives back the bytes");
-            }
+            assert_eq!(back, *original, "removing gives back the bytes");
             assert_eq!(remove(&file, false), Ok("absent"));
             assert!(
                 fs::read_dir(dir.path()).unwrap().count() == 1,
                 "no temporary file left"
             );
         }
+    }
+
+    /// An empty `hooks` or `PermissionRequest` spread over lines reads, once setup fills it, the same as one setup
+    /// made, so removal cannot tell them apart: it takes the empty part out and keeps every other key and value.
+    #[test]
+    fn an_empty_hooks_part_over_lines_may_go_with_our_entry_and_nothing_else_does() {
+        for original in [
+            "{\n  \"hooks\": {}\n}\n",
+            "{\n  \"hooks\": {\n  }\n}\n",
+            "{\n  \"hooks\": {\n    \"PermissionRequest\": []\n  }\n}\n",
+            "{\n  \"hooks\": {\n    \"PermissionRequest\": [\n    ]\n  }\n}\n",
+            "{\n  \"a\": 1,\n  \"hooks\": {\n    \"Stop\": [],\n    \"PermissionRequest\": []\n  }\n}\n",
+            "{\"hooks\": {\"PermissionRequest\": []}, \"theme\": \"dark\"}",
+            "{\n}\n",
+            "{\r\n}\r\n",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = settings(dir.path(), original);
+            assert_eq!(add(&file, COMMAND, false), Ok("installed"));
+            assert_eq!(remove(&file, false), Ok("removed"));
+            let back = fs::read_to_string(&file).unwrap();
+            let original_value: Value = serde_json::from_str(original).unwrap();
+            // Every key and value but an empty hooks part is as it was.
+            assert!(check(&back, &original_value).is_ok(), "{original}\n{back}");
+            assert_eq!(remove(&file, false), Ok("absent"));
+        }
+    }
+
+    /// Our entry is not always last: the person may add a group after it. Removal takes out only ours, with the comma
+    /// that joined it, and keeps the rest as written.
+    #[test]
+    fn removing_our_entry_from_the_middle_of_the_list_keeps_the_others() {
+        let theirs =
+            |name: &str| json!({"matcher": name, "hooks": [{"type": "command", "command": "x"}]});
+        let text = format!(
+            "{{\n  \"hooks\": {{\n    \"PermissionRequest\": [\n      {},\n      {},\n      {}\n    ]\n  }}\n}}\n",
+            theirs("Bash"),
+            entry(COMMAND),
+            theirs("Edit")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = settings(dir.path(), &text);
+        assert_eq!(state(&file, COMMAND).state, "current");
+        assert_eq!(remove(&file, false), Ok("removed"));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!(
+                "{{\n  \"hooks\": {{\n    \"PermissionRequest\": [\n      {},\n      {}\n    ]\n  }}\n}}\n",
+                theirs("Bash"),
+                theirs("Edit")
+            )
+        );
+        // First in the list, on one line.
+        let text = format!(
+            "{{\"hooks\": {{\"PermissionRequest\": [{}, {}]}}}}",
+            entry(COMMAND),
+            theirs("Edit")
+        );
+        let file = settings(dir.path(), &text);
+        assert_eq!(remove(&file, false), Ok("removed"));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            format!(
+                "{{\"hooks\": {{\"PermissionRequest\": [{}]}}}}",
+                theirs("Edit")
+            )
+        );
     }
 
     #[test]
