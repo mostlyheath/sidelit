@@ -84,6 +84,11 @@ export function selectRequest(current: FeedbackMessage | null, next: FeedbackMes
   return { feedback: current, candidate: changed && next.selection.type !== 'document' ? next : null };
 }
 
+/** A Claude Code request whose turn ended may still change: another `Stop` hook can block that end and the turn go
+ * on, or its end be recorded late. It is followed until Rust says it is final. */
+export const stillOpen = (request: SentRequest) => request.target.route === 'claude' && request.ack?.status === 'settled'
+  && request.ack.final === false && !request.lost && !request.sending && !request.checking;
+
 /** Only an Explain or Review sent to Pi or to Claude Code's hook has an answer to show: a Change's result is the files it
  * changed, and Rex cannot tie a turn in a pane to a request. */
 export const wantsAnswer = (request: Pick<SentRequest, 'context' | 'target'>) =>
@@ -126,16 +131,26 @@ export class Requests {
   private async acknowledge(id: string, ack: DeliveryAck, target: AgentTarget) {
     if (ack.id !== id) throw new Problem(`${agentName(target)} acknowledged a different request.`);
     if (ack.status === 'failed') { this.update(id, { ack: undefined, error: NOT_STARTED, errorDetails: undefined }); return; }
-    // Capture the first comparison when Pi settles, not when history is opened later.
+    const before = this.state.find(item => item.context.id === id)?.ack;
+    // A Claude Code request whose turn already ended: only a moved revision says more happened in that turn.
+    const again = before?.status === 'settled' && ack.status === 'settled';
+    if (again && before.revision === ack.revision) {
+      if (before.final !== ack.final) this.update(id, { ack });
+      return;
+    }
+    // Capture the comparison when Pi settles, not when history is opened later; for Claude Code, again when the
+    // same turn ended again.
     const report = ack.status === 'settled' ? await this.changes(target, id).catch(() => null) : undefined;
     this.update(id, { ack, error: '', errorDetails: undefined, report });
-    // Asked for once, when the turn ends; again only on the person's word.
-    if (ack.status === 'settled') void this.answer(id);
+    // Asked for once, when the turn ends; again only when Claude Code's hook says that same turn ended again, or on
+    // the person's word.
+    if (ack.status === 'settled') void this.answer(id, again);
   }
-  /** Asks for Pi's answer to a settled Explain or Review. An answer once given is not asked for again. */
-  async answer(id: string) {
+  /** Asks for Pi's answer to a settled Explain or Review. An answer once given is not asked for again, unless `again`:
+   * Claude Code's hook said the same turn ended again, so the one shown is replaced by the run's last message. */
+  async answer(id: string, again = false) {
     const request = this.state.find(item => item.context.id === id);
-    if (!request || request.answering || request.ack?.status !== 'settled' || !wantsAnswer(request) || request.answer?.state === 'answered') return;
+    if (!request || request.answering || request.ack?.status !== 'settled' || !wantsAnswer(request) || (!again && request.answer?.state === 'answered')) return;
     this.update(id, { answering: true, answerError: undefined });
     try { this.update(id, { answer: await this.asked(request.target, id) }); }
     catch (error) { this.update(id, { answerError: rawText(error) }); }
@@ -205,12 +220,15 @@ export class Requests {
   }
   async check(id: string) {
     const request = this.state.find(item => item.context.id === id);
-    if (!request || request.sending || request.checking || request.ack?.status === 'settled') return;
+    if (!request || request.sending || request.checking || (request.ack?.status === 'settled' && !stillOpen(request))) return;
+    const open = stillOpen(request);
     // Rust keeps no record of a request that may or may not be in a pane, so there is nothing to ask about it.
     if (request.target.route === 'pane' && (!request.ack || request.lost)) return;
     this.update(id, { checking: true });
     try { await this.acknowledge(id, await this.receipt(request.target, id), request.target); }
     catch (error) {
+      // A Claude Code request whose turn ended stays as it was shown; it is only no longer followed.
+      if (open && request.ack) { this.update(id, { ack: { ...request.ack, final: true } }); return; }
       // Typed into a pane for certain; only following its turn failed, as when its program changed.
       if (request.target.route === 'pane' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
       // Taken by Claude Code's hook for certain; only following its turn failed, as when the session ended.
@@ -222,7 +240,7 @@ export class Requests {
   }
   poll = () => {
     for (const request of this.state) {
-      if (request.ack && request.ack.status !== 'settled' && !request.lost) void this.check(request.context.id);
+      if ((request.ack && request.ack.status !== 'settled' && !request.lost) || stillOpen(request)) void this.check(request.context.id);
     }
   };
 }

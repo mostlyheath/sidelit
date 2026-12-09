@@ -281,7 +281,7 @@ What it keeps, all in `sidelit-claude` in the person's own temporary folder on m
 | File | Holds | Version |
 | --- | --- | --- |
 | `PID.json` | The session's waiter: `v`, `oldest`, `sessionId`, `folder`, `pid`, `waiter`, `socketPath`, `answers`. | `v` 1 |
-| `PID.turns.json` | Ids and states only: the turn running (`promptId`, `ended`, and `failed` when it ended on an error), and at most 20 requests (`id`, `intent`, `state`, `promptId`, `holder`, `at`), pruned after 48 hours. `state` is `taken`, `started`, `joined`, `ended`, `empty`, `failed`, `interrupted`, `unstarted` (handed over, but another turn began or the session ended before any started with it), `joinedEnded`, `joinedFailed`, or `joinedInterrupted`; a reader passes over one it does not know. Never a prompt's or an answer's text. | `v` 1 |
+| `PID.turns.json` | Ids and states only: the turn running (`promptId`, `ended`, and `failed` when it ended on an error), and at most 20 requests (`id`, `intent`, `state`, `promptId`, `holder`, `at`, `stops`: how many `Stop`s its turn had, and `final`: a later turn or the session ended, so nothing more changes it; both left out when 0 or false, and an older reader passes over them), pruned after 48 hours. `state` is `taken`, `started`, `joined`, `ended`, `empty`, `failed`, `interrupted`, `unstarted` (handed over, but another turn began or the session ended before any started with it), `joinedEnded`, `joinedFailed`, or `joinedInterrupted`; a reader passes over one it does not know. Never a prompt's or an answer's text. | `v` 1 |
 | `PID.lock` | Empty; a `flock` serializing the hooks of one session. | none |
 | `PID-WAITER.sock` | The waiter's socket, 0600; one newline-ended JSON message in and one out, from a peer of the same user only. | `v` 1 |
 

@@ -70,6 +70,8 @@ struct Sent {
     /// The answer, once taken from the waiter that held it: a waiter holds it only until the session takes its next
     /// request, so it is taken before that one is sent. Memory only.
     answer: Option<Answer>,
+    /// The request's revision when `answer` was taken: until the request is final, a later one asks again.
+    kept_at: Option<String>,
     /// The waiter said it took the request, so a missing record later means only that it was let go.
     taken: bool,
 }
@@ -108,6 +110,30 @@ fn target_id(pid: u32, session: &str) -> String {
     format!(
         "claude-{}",
         &crate::files::hash(format!("{pid}\n{session}").as_bytes())[..24]
+    )
+}
+
+/// What the hooks have seen of a request, for the window: `final` once nothing more can change it, and a revision
+/// that moves whenever its record does.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Receipt {
+    pub id: String,
+    pub status: String,
+    pub delivery: String,
+    pub revision: String,
+    #[serde(rename = "final")]
+    pub done: bool,
+}
+
+/// Moves whenever the request's record changes: its state, another `Stop` of its turn, or the waiter holding its
+/// answer.
+fn revision(asked: &link::Asked) -> String {
+    format!(
+        "{}.{}.{}",
+        asked.state,
+        asked.stops,
+        asked.holder.unwrap_or(0)
     )
 }
 
@@ -290,6 +316,7 @@ impl Claude {
                 pid: listed.pid,
                 intent: intent.clone(),
                 answer: None,
+                kept_at: None,
                 taken: false,
             });
             while state.sent.len() > MAX_SENT {
@@ -342,19 +369,19 @@ impl Claude {
         let Ok(Some(turns)) = link::read_turns(dir, entry.pid) else {
             return;
         };
-        let held: Vec<String> = turns
+        // The latest the waiter holds, even for an answer taken before: a later `Stop` of the same turn replaces it.
+        let held: Vec<(String, String)> = turns
             .requests
             .iter()
             .filter(|a| a.state == "ended" && a.holder == Some(entry.waiter))
-            .map(|a| a.id.clone())
+            .map(|a| (a.id.clone(), revision(a)))
             .collect();
-        for id in held {
+        for (id, at) in held {
             let wanted = {
                 let state = self.0.lock().unwrap();
                 state.sent.iter().any(|s| {
                     s.id == id
                         && s.pid == entry.pid
-                        && s.answer.is_none()
                         && matches!(s.intent.as_str(), "explain" | "review")
                 })
             };
@@ -363,16 +390,17 @@ impl Claude {
             }
             if let Ok(answer) = Self::ask_waiter(dir, entry, &id) {
                 if answer.state == "answered" {
-                    self.keep(&id, entry.pid, answer);
+                    self.keep(&id, entry.pid, answer, at);
                 }
             }
         }
     }
 
-    fn keep(&self, id: &str, pid: u32, answer: Answer) {
+    fn keep(&self, id: &str, pid: u32, answer: Answer, at: String) {
         let mut state = self.0.lock().unwrap();
         if let Some(sent) = state.sent.iter_mut().find(|s| s.id == id && s.pid == pid) {
             sent.answer = Some(answer);
+            sent.kept_at = Some(at);
         }
     }
 
@@ -402,26 +430,33 @@ impl Claude {
 
     /// What the hooks have seen since the request was sent: `taken` (handed to Claude Code), `started` (a turn
     /// started with it), or `settled` (that turn ended, or another started, or the session ended). None of these says
-    /// the request succeeded.
-    pub fn status(&self, dir: &Path, target: &str, id: &str) -> Result<DeliveryAck, String> {
+    /// the request succeeded. A settled request can still change (another `Stop` hook blocked its turn's end, or its
+    /// `Stop` is recorded late) until it is `final`: a later turn of the session ended, or the session did.
+    pub fn status(&self, dir: &Path, target: &str, id: &str) -> Result<Receipt, String> {
         let sent = self
             .sent(target, id)
             .ok_or("No request with that ID went to that Claude Code session from here.")?;
         let asked = Self::asked(dir, &sent)?;
+        let alive = link::alive(sent.pid);
+        let done = asked.done || !alive;
         let status = match asked.state.as_str() {
             "taken" => "taken",
             "started" | "joined" => "started",
-            // Handed over for certain, so it is followed no further, and never said not to have been sent.
-            "unstarted" => return Err(UNSTARTED.into()),
+            // Handed over for certain, so it is never said not to have been sent; a turn may still take it in until
+            // a later one ends.
+            "unstarted" if done => return Err(UNSTARTED.into()),
+            "unstarted" => "taken",
             _ => "settled",
         };
-        if status != "settled" && !link::alive(sent.pid) {
+        if status != "settled" && !alive {
             return Err(SESSION_ENDED.into());
         }
-        Ok(DeliveryAck {
+        Ok(Receipt {
             id: id.to_string(),
             status: status.into(),
             delivery: "hook".into(),
+            revision: revision(&asked),
+            done: status == "settled" && done,
         })
     }
 
@@ -434,10 +469,17 @@ impl Claude {
             .ok_or(
                 "No Explain or Review with that ID went to that Claude Code session from here.",
             )?;
+        // An answer taken is the answer only while the request's record has not moved since, or once it is final.
+        let asked = match Self::asked(dir, &sent) {
+            Ok(asked) => asked,
+            Err(why) => return sent.answer.clone().ok_or(why),
+        };
+        let at = revision(&asked);
         if let Some(answer) = sent.answer.clone() {
-            return Ok(answer);
+            if asked.done || sent.kept_at.as_deref() == Some(at.as_str()) {
+                return Ok(answer);
+            }
         }
-        let asked = Self::asked(dir, &sent)?;
         let holder = match asked.state.as_str() {
             "taken" | "started" => return Ok(Answer::state("waiting")),
             "joined" | "joinedEnded" | "joinedFailed" | "joinedInterrupted" => {
@@ -454,13 +496,14 @@ impl Claude {
         };
         let Some(entry) = link::read_entry(dir, sent.pid).filter(|e| Some(e.waiter) == holder)
         else {
-            return Ok(Answer::state("gone"));
+            return Ok(sent.answer.unwrap_or(Answer::state("gone")));
         };
         let answer = Self::ask_waiter(dir, &entry, id)?;
         if answer.state == "answered" {
-            self.keep(id, sent.pid, answer.clone());
+            self.keep(id, sent.pid, answer.clone(), at);
+            return Ok(answer);
         }
-        Ok(answer)
+        Ok(sent.answer.unwrap_or(answer))
     }
 
     /// Asks the waiter for the answer it holds to `id`.
@@ -583,7 +626,7 @@ pub async fn claude_status(
     claude: tauri::State<'_, Claude>,
     target_id: String,
     id: String,
-) -> Result<DeliveryAck, String> {
+) -> Result<Receipt, String> {
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         claude.status(&link::folder().ok_or(FOLDER_WHY)?, &target_id, &id)

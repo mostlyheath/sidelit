@@ -361,6 +361,27 @@ pub struct Asked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<u32>,
     pub at: u64,
+    /// How many `Stop`s were recorded for its turn: another `Stop` hook can block one, and the turn goes on.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stops: u32,
+    /// Nothing more can change it: a later turn of the session ended, or the session did.
+    #[serde(default, rename = "final", skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A turn other than `prompt_id`'s ended (`Stop` or `StopFailure`), so every request settled before it is final: its
+/// own turn can neither go on nor be recorded late any more.
+fn finish_earlier(turns: &mut Turns, prompt_id: &str) {
+    for asked in turns.requests.iter_mut().filter(|a| {
+        a.prompt_id.as_deref() != Some(prompt_id)
+            && !matches!(a.state.as_str(), "taken" | "started" | "joined")
+    }) {
+        asked.done = true;
+    }
 }
 
 /// Why a turns file that is there is not read: from a newer Sidelit, or not one that can be read safely. Either is
@@ -598,6 +619,9 @@ pub fn record(place: &Place, input: &Input) {
         "StopFailure" => {
             change(dir, pid, |turns| {
                 let id = input.prompt_id.clone().or_else(|| open_turn(turns));
+                if let Some(id) = &id {
+                    finish_earlier(turns, id);
+                }
                 if let Some(turn) = turns.turn.as_mut() {
                     turn.ended = true;
                     turn.failed = true;
@@ -623,6 +647,7 @@ pub fn record(place: &Place, input: &Input) {
                 turns.turn = None;
                 for asked in &mut turns.requests {
                     settle_unfinished(asked);
+                    asked.done = true;
                 }
             });
         }
@@ -818,6 +843,14 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
             return None;
         }
         let prompt_id = input.prompt_id.clone()?;
+        finish_earlier(turns, &prompt_id);
+        for asked in turns
+            .requests
+            .iter_mut()
+            .filter(|a| a.prompt_id.as_deref() == Some(prompt_id.as_str()))
+        {
+            asked.stops = asked.stops.saturating_add(1);
+        }
         if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
             turn.ended = true;
             turn.failed = false;
@@ -1061,6 +1094,8 @@ impl Waiter {
                         prompt_id: None,
                         holder: None,
                         at: now(),
+                        stops: 0,
+                        done: false,
                     });
                     "taken"
                 })
@@ -1492,6 +1527,8 @@ mod tests {
                     prompt_id: None,
                     holder: None,
                     at: now(),
+                    stops: 0,
+                    done: false,
                 })
             })
             .unwrap();
@@ -1614,6 +1651,8 @@ mod tests {
                     prompt_id: None,
                     holder: None,
                     at: now(),
+                    stops: 0,
+                    done: false,
                 })
             })
             .unwrap();
@@ -1703,6 +1742,8 @@ mod tests {
                 prompt_id: None,
                 holder: None,
                 at: now(),
+                stops: 0,
+                done: false,
             })
         })
         .unwrap();
@@ -1800,6 +1841,8 @@ mod tests {
                 prompt_id: None,
                 holder: None,
                 at: now(),
+                stops: 0,
+                done: false,
             })
         });
         record(

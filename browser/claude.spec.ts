@@ -77,6 +77,46 @@ test.describe("on this Mac", () => {
     expect(await mock.calls("agent_answer")).toEqual([]);
   });
 
+  test("a turn that goes on after another Stop hook blocked its end shows the run's last message, and is followed until final", async ({ page, mock }) => {
+    const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
+    const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
+    await turn({ revision: "ended.1.2", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await mock.settle();
+    await expect(answer).toContainText("First, a plan.");
+    const changes = (await mock.calls("request_changes")).length;
+    // The same turn ended again: the answer shown is replaced, and What changed taken again.
+    await turn({ revision: "ended.2.3", final: false, answer: { state: "answered", text: "Done: the plan, carried out.", cut: false } });
+    await expect(answer).toContainText("Done: the plan, carried out.");
+    await expect(answer).not.toContainText("First, a plan.");
+    expect((await mock.calls("request_changes")).length).toBeGreaterThan(changes);
+    expect((await mock.calls("claude_answer")).length).toBe(2);
+    // A later turn ended: final, and no longer asked about.
+    const open = (await mock.calls("claude_status")).length;
+    await turn({ revision: "ended.2.3", final: true, answer: { state: "answered", text: "Done: the plan, carried out.", cut: false } });
+    await expect.poll(async () => (await mock.calls("claude_status")).length).toBeGreaterThan(open);
+    const settledAt = (await mock.calls("claude_status")).length;
+    await page.waitForTimeout(4000);
+    expect((await mock.calls("claude_status")).length).toBe(settledAt);
+    expect((await mock.calls("claude_answer")).length).toBe(2);
+  });
+
+  test("a turn said stopped whose end was recorded late shows its answer", async ({ page, mock }) => {
+    const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
+    const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
+    await turn({ revision: "interrupted.0.0", final: false, answer: { state: "interrupted" } });
+    await ask(page, "Review", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await mock.settle();
+    await expect(composer(page)).toContainText("Claude Code’s turn was stopped, or another began");
+    await turn({ revision: "ended.1.4", final: false, answer: { state: "answered", text: "Reviewed: two gaps.", cut: false } });
+    await expect(answer).toContainText("Reviewed: two gaps.");
+    await expect(composer(page)).not.toContainText("Claude Code’s turn was stopped");
+  });
+
   test("a request holding Claude Code's own markers is not sent to it, and says where it can go", async ({ page, mock }) => {
     await ask(page, "Explain", "The second paragraph explains");
     await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
