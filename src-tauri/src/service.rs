@@ -1254,6 +1254,7 @@ mod tests {
             append: false,
             anchor: None,
             machine: machine.map(str::to_string),
+            review: None,
         };
         assert!(!inner.queue_remote(request(None)));
         for _ in 0..MAX_REMOTE_QUEUED {

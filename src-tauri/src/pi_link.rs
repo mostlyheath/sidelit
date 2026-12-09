@@ -209,7 +209,7 @@ pub enum Failed {
 }
 
 #[cfg(unix)]
-fn peer_uid(stream: &std::os::unix::net::UnixStream) -> io::Result<u32> {
+pub fn peer_uid(stream: &std::os::unix::net::UnixStream) -> io::Result<u32> {
     use std::os::unix::io::AsRawFd;
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {

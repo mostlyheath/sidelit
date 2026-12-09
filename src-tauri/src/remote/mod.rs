@@ -15,7 +15,10 @@ pub mod rex;
 mod support;
 
 use crate::{cli, files::Snapshot, service::Image};
-use link::{Endpoint, Events, Failure, Link, OpenRequest, Reach, State, Status, Waiting};
+use link::{
+    Delivery, Endpoint, Events, Failure, Link, OpenRequest, Reach, ReviewLine, ReviewRequest,
+    State, Status, Waiting,
+};
 pub use pi::{PI_ANSWERS, PI_REQUESTS};
 use rex::{Asked, Rex};
 use serde::Serialize;
@@ -120,6 +123,41 @@ pub trait Sink: Send + Sync {
     /// A host's `openRequest` was queued: an agent there handed over a document. `was_focused` is `focused` from
     /// before it was queued, and `held` what `holds` said then. Not called for one the person took from the list.
     fn arrived(&self, machine: &str, was_focused: bool, held: bool);
+    /// Where reviews are held, when this window takes them.
+    fn verdicts(&self) -> Option<&crate::verdicts::Verdicts> {
+        None
+    }
+    /// A review ended without the window: `withdrawn`, `lost`, or `replaced`.
+    fn review_ended(&self, id: &str, why: &str) {
+        let _ = (id, why);
+    }
+    /// A review was queued, as `arrived` is for a document.
+    fn review_arrived(&self, machine: &str, was_focused: bool, held: bool) {
+        let _ = (machine, was_focused, held);
+    }
+}
+
+/// The way back to a command on another machine, as a review's reply.
+struct RemoteReply(ReviewLine);
+
+impl crate::verdicts::Reply for RemoteReply {
+    fn verdict(
+        &self,
+        verdict: &str,
+        text: &str,
+    ) -> std::result::Result<(), crate::verdicts::Undelivered> {
+        use crate::verdicts::Undelivered;
+        match self.0.verdict(verdict, text) {
+            Ok(()) => Ok(()),
+            // The host has no such review any more, or the connection it came on is gone.
+            Err(Delivery::Refused(_)) => Err(Undelivered::Gone),
+            Err(Delivery::Unsent(link::NOT_CONNECTED)) => Err(Undelivered::Gone),
+            Err(_) => Err(Undelivered::Failed),
+        }
+    }
+    fn none(&self, why: &'static str) {
+        self.0.none(why);
+    }
 }
 
 /// A document an agent on another machine handed over while no app took it, as the window sees
@@ -249,6 +287,16 @@ impl Inner {
     /// Grants the document an `openRequest` or the person's choice from the list names, and queues it for the
     /// window. True once it is queued.
     fn grant_and_queue(&self, machine: &str, request: OpenRequest, forward: bool) -> bool {
+        self.grant_and_queue_review(machine, request, forward, None)
+    }
+
+    fn grant_and_queue_review(
+        &self,
+        machine: &str,
+        request: OpenRequest,
+        forward: bool,
+        review: Option<cli::Waiting>,
+    ) -> bool {
         let Some(sink) = self.sink.get() else {
             return false;
         };
@@ -270,6 +318,7 @@ impl Inner {
                 append: request.append,
                 anchor: None,
                 machine: Some(machine.to_string()),
+                review,
             },
             forward,
         );
@@ -307,6 +356,58 @@ impl Events for Inner {
             }
         }
         queued
+    }
+
+    fn review(
+        &self,
+        machine: &str,
+        request: ReviewRequest,
+        line: ReviewLine,
+    ) -> std::result::Result<(), &'static str> {
+        let sink = self.sink.get().ok_or("refused")?;
+        let verdicts = sink.verdicts().ok_or("refused")?;
+        let was_focused = sink.focused();
+        let held = sink.holds(was_focused);
+        let document = identity(machine, &request.path);
+        let (id, replaced) = verdicts.add(
+            &document,
+            Some(machine),
+            Some(&request.key),
+            Arc::new(RemoteReply(line)),
+        )?;
+        if let Some(old) = replaced {
+            sink.review_ended(&old, "replaced");
+        }
+        let open = OpenRequest {
+            path: request.path,
+            source: false,
+            stops: Vec::new(),
+            append: false,
+        };
+        let waiting = cli::Waiting {
+            id: id.clone(),
+            from: request.from,
+        };
+        if !self.grant_and_queue_review(machine, open, !held, Some(waiting)) {
+            verdicts.forget(&id);
+            return Err("refused");
+        }
+        sink.review_arrived(machine, was_focused, held);
+        Ok(())
+    }
+
+    fn review_withdrawn(&self, machine: &str, key: &str) {
+        let Some(sink) = self.sink.get() else { return };
+        if let Some(id) = sink.verdicts().and_then(|v| v.withdrawn(machine, key)) {
+            sink.review_ended(&id, "withdrawn");
+        }
+    }
+
+    fn reviews_lost(&self, machine: &str) {
+        let Some(sink) = self.sink.get() else { return };
+        for id in sink.verdicts().map(|v| v.lost(machine)).unwrap_or_default() {
+            sink.review_ended(&id, "lost");
+        }
     }
 
     fn replaced(&self, machine: &str) {
@@ -849,6 +950,21 @@ impl Sink for AppSink {
         crate::arrivals::arrived(
             &self.0,
             crate::arrivals::Arrival::Remote(machine.to_string()),
+            was_focused,
+            held,
+        );
+    }
+    fn verdicts(&self) -> Option<&crate::verdicts::Verdicts> {
+        use tauri::Manager;
+        Some(self.0.state::<crate::verdicts::Verdicts>().inner())
+    }
+    fn review_ended(&self, id: &str, why: &str) {
+        crate::verdicts::ended(&self.0, id, why);
+    }
+    fn review_arrived(&self, machine: &str, was_focused: bool, held: bool) {
+        crate::arrivals::arrived(
+            &self.0,
+            crate::arrivals::Arrival::Review(Some(machine.to_string())),
             was_focused,
             held,
         );

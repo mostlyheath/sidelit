@@ -113,6 +113,54 @@ pub struct OpenRequest {
     pub append: bool,
 }
 
+/// A review an agent on the machine waits for (`sidelit review` there), as the host sent it.
+#[derive(Debug, Clone)]
+pub struct ReviewRequest {
+    pub path: PathBuf,
+    pub from: Option<String>,
+    /// The host's id for it.
+    pub key: String,
+}
+
+/// The way back to the command waiting for a review: the connection its request came on. The host's review lives
+/// as long as that connection, so its answer never goes through another.
+pub struct ReviewLine {
+    conn: Arc<Conn>,
+    key: String,
+}
+
+/// How long a verdict waits for the host to say the command has it. The host waits at most 5 seconds for that.
+const VERDICT_WAIT: Duration = Duration::from_secs(10);
+
+impl ReviewLine {
+    /// Sends the verdict. `Ok` once the command has it; `Refused` when the host has no such review any more.
+    pub fn verdict(&self, verdict: &str, text: &str) -> Result<(), Delivery> {
+        self.conn
+            .exchange(
+                "reviewVerdict",
+                object(json!({"request": self.key, "verdict": verdict, "text": text})),
+                VERDICT_WAIT,
+            )
+            .and_then(|reply| match reply.get("delivered") {
+                Some(Value::Bool(true)) => Ok(()),
+                _ => Err(Delivery::Uncertain(UNREADABLE)),
+            })
+    }
+
+    /// Tells the host no verdict is coming. Does not wait.
+    pub fn none(&self, why: &'static str) {
+        let conn = Arc::clone(&self.conn);
+        let key = self.key.clone();
+        thread::spawn(move || {
+            let _ = conn.exchange(
+                "reviewDone",
+                object(json!({"request": key, "why": why})),
+                CALL_WAIT,
+            );
+        });
+    }
+}
+
 pub trait Events: Send + Sync {
     fn status(&self, status: &Status);
     fn changed(&self, machine: &str, path: &Path);
@@ -123,6 +171,24 @@ pub trait Events: Send + Sync {
     /// The host's list of documents waiting, newest first, or `None` when there is none to show:
     /// not connected, or a host that does not keep one.
     fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>);
+    /// A review an agent there waits for. `Ok` once it is queued for the window; otherwise the host's error code.
+    fn review(
+        &self,
+        machine: &str,
+        request: ReviewRequest,
+        line: ReviewLine,
+    ) -> Result<(), &'static str> {
+        let _ = (machine, request, line);
+        Err("refused")
+    }
+    /// The agent stopped waiting, or its wait ran out.
+    fn review_withdrawn(&self, machine: &str, key: &str) {
+        let _ = (machine, key);
+    }
+    /// The connection to the machine ended: every review from it is lost.
+    fn reviews_lost(&self, machine: &str) {
+        let _ = machine;
+    }
 }
 
 struct Conn {
@@ -581,8 +647,9 @@ impl Link {
             pending: Mutex::new(Some(HashMap::new())),
             next: AtomicU64::new(2),
         });
+        // `reviews`: this app takes `reviewRequest`; a host never sends one to an app that does not say so.
         let hello = json!({"v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
-            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION"))});
+            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS]});
         if !conn.write(&hello) {
             return Err(retry(LOST));
         }
@@ -712,6 +779,33 @@ impl Link {
                             }
                         }
                     }
+                    Some("reviewRequest") => {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        let taken = match review_request(&message) {
+                            Some(request) if !id.is_null() => {
+                                let line = ReviewLine {
+                                    conn: Arc::clone(&conn),
+                                    key: request.key.clone(),
+                                };
+                                events.review(&machine, request, line)
+                            }
+                            _ => Err("bad_request"),
+                        };
+                        let answer = match taken {
+                            Ok(()) => json!({"v": PROTOCOL, "id": id, "queued": true}),
+                            Err(code) => json!({"v": PROTOCOL, "id": id, "error": {"code": code}}),
+                        };
+                        if !conn.write(&answer) {
+                            break;
+                        }
+                    }
+                    Some("reviewWithdrawn") => {
+                        if let Some(key) = message.get("request").and_then(Value::as_str) {
+                            if key.len() <= MAX_REVIEW_KEY {
+                                events.review_withdrawn(&machine, key);
+                            }
+                        }
+                    }
                     Some("openRequest") => {
                         let id = message.get("id").cloned().unwrap_or(Value::Null);
                         let queued = !id.is_null()
@@ -776,6 +870,8 @@ impl Link {
                 shared.root = None;
             }
         }
+        // A review's way back was this connection; the host has told its command so.
+        self.events.reviews_lost(&self.machine);
         // Entries cannot be opened while away; the list comes again with the next hello.
         let _order = self.listing.lock().unwrap();
         self.events.waiting(&self.machine, None);
@@ -847,6 +943,36 @@ fn hello_reply(reply: &Value) -> Result<PathBuf, Failure> {
         .as_str()
         .and_then(clean)
         .ok_or_else(|| retry(UNREADABLE))
+}
+
+/// The capability the app lists in its own hello when it takes reviews.
+pub const REVIEWS: &str = "reviews";
+const MAX_REVIEW_KEY: usize = 64;
+
+/// A reviewRequest as the host sent it, held to the command's own limits.
+fn review_request(message: &Map<String, Value>) -> Option<ReviewRequest> {
+    let path = clean(message.get("path")?.as_str()?)?;
+    if !crate::files::markdown(&path) {
+        return None;
+    }
+    let key = message.get("id")?.as_str()?;
+    if key.is_empty() || key.len() > MAX_REVIEW_KEY {
+        return None;
+    }
+    let from = match message.get("from") {
+        None | Some(Value::Null) => None,
+        Some(from) => Some(
+            from.as_str()
+                .filter(|f| crate::cli::from_ok(f))?
+                .trim()
+                .to_string(),
+        ),
+    };
+    Some(ReviewRequest {
+        path,
+        from,
+        key: key.to_string(),
+    })
 }
 
 /// An openRequest as the host sent it, held to the app command's own limits.
