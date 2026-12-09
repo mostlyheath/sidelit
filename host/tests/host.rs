@@ -2270,7 +2270,7 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     drop(host);
 }
 
-/// SID-101: exit 2 blocks or denies in Claude Code's hooks, so nothing reached through `hook` exits 2, by either
+/// SID-101: exit 2 blocks or denies in Claude Code's hooks, so no words reached through `hook` exit 2, by either
 /// name: wrong or extra words, another agent, words that are not UTF-8.
 #[test]
 fn the_hook_never_exits_2_whatever_its_words() {
@@ -2317,6 +2317,8 @@ fn the_hook_never_exits_2_whatever_its_words() {
         assert_eq!((done.status.code(), done.stdout.len()), (Some(0), 0));
         codes.insert(0);
     }
+    // 2 only for a request from Sidelit that a waiter delivers (`claude_link.rs`), which this host's setup never adds.
+    codes.insert(2);
     assert_eq!(codes, documented::exit_codes("sidelit hook claude-code"));
 }
 

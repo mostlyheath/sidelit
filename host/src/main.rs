@@ -6,6 +6,9 @@
 //! The protocol is in docs/host-protocol.md. Nothing here writes a document, and nothing writes
 //! document or request text, names, or paths to standard error.
 #[allow(dead_code)]
+#[path = "../../src-tauri/src/claude_link.rs"]
+mod claude_link;
+#[allow(dead_code)]
 #[path = "../../src-tauri/src/cli.rs"]
 mod cli;
 #[allow(dead_code)]
@@ -107,7 +110,7 @@ The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
 
 fn main() {
-    // Claude Code's hook first, by either name, before the words are read as UTF-8: it never exits 2.
+    // Claude Code's hook first, by either name, before the words are read as UTF-8.
     let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if hooks::is_hook(&words) {
         std::process::exit(hook(&words[1..]));
@@ -368,8 +371,10 @@ fn run_review(review: &cli::Review) -> cli::Outcome {
 }
 
 /// `sidelit hook …` or `sidelit-host hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for
-/// ExitPlanMode, through this machine's host. It prints a decision only for the person's verdict, and exits 0 or 1,
-/// never 2; see `hooks.rs` in the app's sources. When setup found no `sidelit` link, the entry runs `sidelit-host`.
+/// ExitPlanMode, through this machine's host. It prints a decision only for the person's verdict, and exits 0 or 1;
+/// see `hooks.rs` in the app's sources. When setup found no `sidelit` link, the entry runs `sidelit-host`. The events
+/// of requests from Sidelit (`claude_link.rs`) reach the same code, which exits 2 only to deliver a request; this
+/// host's setup never adds them.
 fn hook(args: &[std::ffi::OsString]) -> i32 {
     let home = env::var_os("HOME")
         .map(PathBuf::from)

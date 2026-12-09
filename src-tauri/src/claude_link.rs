@@ -1,0 +1,1543 @@
+//! Requests from Sidelit into a Claude Code session that is already running (SID-40), through Claude Code's own
+//! hooks and nothing else: nothing is typed into a terminal. Compiled into both crates by `#[path]`, as `hooks.rs`
+//! is, since `sidelit hook claude-code` (and `sidelit-host hook claude-code`) runs it.
+//!
+//! The person turns it on with `sidelit setup --claude-requests`, which adds one entry of `hooks.rs`'s under each of
+//! `SessionStart`, `Stop`, `UserPromptSubmit`, `StopFailure`, and `SessionEnd`. Claude Code runs the entries under
+//! `SessionStart` and `Stop` in the background with `asyncRewake`: that process, the waiter, makes a private socket,
+//! names it in a registry entry for its Claude Code process, and waits. When the app sends it a request it records
+//! the request's id, answers, writes the request's prompt to standard error, and exits 2: Claude Code then wakes the
+//! idle session with that text as hook feedback. `UserPromptSubmit` sees the turn it started (its `prompt_id`), and
+//! the `Stop` that ends the turn arms the next waiter, which holds that turn's last message for the app to ask for.
+//!
+//! Everything kept between the hook's processes is in one private folder of the user's: ids, states, process ids,
+//! and the socket's path, never a request's or an answer's text. Each waiter exits 0 with no output whenever it does
+//! not deliver: retired by a newer one, its Claude Code gone, stopped by a signal, or anything failing.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+/// The format of the registry entry, the turns file, and the socket's messages: newest and oldest this side speaks.
+/// It changes only when an older side could misread one.
+pub const FORMAT: u64 = 1;
+pub const OLDEST_FORMAT: u64 = 1;
+/// How long Claude Code lets a waiter wait, as setup writes it (seconds): Claude Code stops it then (SIGTERM), and the
+/// session takes no request until a turn in it ends. The plan hook's wait.
+pub const WAIT_TIMEOUT: u64 = 86400;
+/// How long Claude Code lets the hook record a turn, as setup writes it (seconds). It takes milliseconds.
+pub const RECORD_TIMEOUT: u64 = 10;
+/// The most a request's prompt may be, in bytes of UTF-8, once cleaned. Refused past it, never cut. A request is
+/// bounded well below this (8 KB of instruction, 20 KB of document fields, 8 KB of selection); a real session took a
+/// prompt of 97,118 characters whole, so the bound is Sidelit's, not Claude Code's.
+pub const MAX_PROMPT: usize = 48 * 1024;
+/// The most of Claude Code's last message the waiter keeps as an answer, in bytes of UTF-8, cut at a character
+/// boundary and said to be.
+pub const MAX_ANSWER_TEXT: usize = 64 * 1024;
+/// The longest reply to `answer`, with its newline: the text escaped as JSON (at most six bytes for one) and the rest.
+pub const MAX_ANSWER_LINE: usize = 6 * MAX_ANSWER_TEXT + 4096;
+/// The longest line the waiter reads: a prompt escaped as JSON and the rest.
+pub const MAX_MESSAGE: usize = 6 * MAX_PROMPT + 4096;
+/// The longest reply other than an answer.
+pub const MAX_REPLY: usize = 4096;
+const MAX_FILE: u64 = 64 * 1024;
+const MAX_SCAN: usize = 1000;
+pub const MAX_SESSIONS: usize = 64;
+/// Requests a turns file remembers, newest last; older ones go.
+const MAX_REQUESTS: usize = 20;
+/// A request older than this is forgotten (seconds).
+const KEEP: u64 = 48 * 3600;
+/// How often a waiter looks again at whether it is still the session's and its Claude Code still runs.
+const TICK: Duration = Duration::from_millis(1000);
+const IO_WAIT: Duration = Duration::from_secs(2);
+
+/// What an app sends in every refusal made before anything reached the session.
+pub const NOTHING_SENT: &str = "so nothing was sent";
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn euid() -> u32 {
+    unsafe { libc::geteuid() }
+}
+
+/// Whether a process is still there: it exists, whoever's it is.
+pub fn alive(pid: u32) -> bool {
+    pid > 1
+        && pid <= i32::MAX as u32
+        && (unsafe { libc::kill(pid as i32, 0) } == 0
+            || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// `/tmp/sidelit-claude-UID`: short, so a socket's path stays inside macOS's 104 bytes whatever the temporary
+/// folder is, and the same for the app and every hook process, whatever their environment.
+pub fn folder() -> PathBuf {
+    PathBuf::from(format!("/tmp/sidelit-claude-{}", euid()))
+}
+
+/// The folder, made private if it is not there; None when it is there and not a private folder of ours.
+fn ensure(dir: &Path) -> Option<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if fs::symlink_metadata(dir).is_err() {
+        let _ = fs::DirBuilder::new().mode(0o700).create(dir);
+    }
+    crate::pi_link::private_owned(dir, true).then_some(())
+}
+
+pub fn safe_id(id: &str) -> bool {
+    crate::pi_link::safe_id(id)
+}
+
+/// Whether `newest` back to `oldest` holds a format this side reads: `older` or `newer` when it does not.
+pub fn format_problem(newest: u64, oldest: Option<u64>) -> Option<&'static str> {
+    let oldest = oldest.unwrap_or(newest).min(newest);
+    if newest < OLDEST_FORMAT {
+        Some("older")
+    } else if oldest > FORMAT {
+        Some("newer")
+    } else {
+        None
+    }
+}
+
+// The files: `PID.json` (the registry entry of Claude Code process PID), `PID.turns.json` (what its turns and
+// Sidelit's requests did, ids only), `PID.lock` (held while either changes), `PID-WAITER.sock` (a waiter's socket).
+
+fn entry_path(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("{pid}.json"))
+}
+fn turns_path(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("{pid}.turns.json"))
+}
+fn lock_path(dir: &Path, pid: u32) -> PathBuf {
+    dir.join(format!("{pid}.lock"))
+}
+fn socket_path(dir: &Path, pid: u32, waiter: u32) -> PathBuf {
+    dir.join(format!("{pid}-{waiter}.sock"))
+}
+
+/// One Claude Code process's entry: the waiter now waiting for it, if any is.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    /// The format, and the oldest one the hook that wrote it still speaks.
+    pub v: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<u64>,
+    pub session_id: String,
+    /// The session's project folder (`CLAUDE_PROJECT_DIR`, else `cwd`).
+    pub folder: String,
+    /// Claude Code's process.
+    pub pid: u32,
+    /// The waiter's process, and its socket.
+    pub waiter: u32,
+    pub socket_path: String,
+    /// It holds Claude Code's answer to an Explain or Review for the app to ask for.
+    pub answers: bool,
+}
+
+impl Entry {
+    pub fn problem(&self) -> Option<&'static str> {
+        format_problem(self.v, self.oldest)
+    }
+}
+
+/// A file of ours in the folder, opened without following a link and judged by what was opened: a plain file of
+/// this user's that no one else can read or write, at most `MAX_FILE` bytes.
+fn private_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != euid() || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    crate::files::read_file(&file, MAX_FILE).ok()
+}
+
+/// Writes a file of ours by temporary file and rename, 0600.
+fn write_private(dir: &Path, path: &Path, value: &impl Serialize) -> Option<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".sidelit-")
+        .tempfile_in(dir)
+        .ok()?;
+    temp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o600))
+        .ok()?;
+    temp.write_all(serde_json::to_string(value).ok()?.as_bytes())
+        .ok()?;
+    temp.persist(path).ok()?;
+    Some(())
+}
+
+pub fn read_entry(dir: &Path, pid: u32) -> Option<Entry> {
+    let entry: Entry = serde_json::from_slice(&private_bytes(&entry_path(dir, pid))?).ok()?;
+    (entry.pid == pid && safe_id(&entry.session_id) && Path::new(&entry.folder).is_absolute())
+        .then_some(entry)
+}
+
+/// Every entry in the folder whose Claude Code still runs, when the folder is a private one of ours. Bounded.
+pub fn entries(dir: &Path) -> Vec<Entry> {
+    if !crate::pi_link::private_owned(dir, true) {
+        return Vec::new();
+    }
+    let Ok(listed) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    listed
+        .take(MAX_SCAN)
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            name.strip_suffix(".json")?.parse::<u32>().ok()
+        })
+        .filter(|pid| alive(*pid))
+        .filter_map(|pid| read_entry(dir, pid))
+        .take(MAX_SESSIONS)
+        .collect()
+}
+
+/// Whether the entry's waiter is there to take a request: its process runs and its socket is a private one of ours
+/// directly in the folder.
+pub fn waiting(dir: &Path, entry: &Entry) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    let socket = Path::new(&entry.socket_path);
+    socket.parent() == Some(dir)
+        && socket == socket_path(dir, entry.pid, entry.waiter)
+        && alive(entry.waiter)
+        && crate::pi_link::private_owned(socket, false)
+        && fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket())
+}
+
+/// What a turn and the requests Sidelit sent did, for one Claude Code process: ids, states, and times only.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Turns {
+    pub v: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// The turn Claude Code started last, and whether it said it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<Turn>,
+    #[serde(default)]
+    pub requests: Vec<Asked>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Turn {
+    pub prompt_id: String,
+    pub ended: bool,
+    pub at: u64,
+}
+
+/// A request a waiter took. `state`: `taken` (handed to Claude Code), `started` (a turn started with it), `joined`
+/// (Claude Code took it into a turn already running), `ended` (its turn ended; an Explain's or Review's answer is held
+/// by `holder`), `empty` (its turn ended with no words), `failed` (its turn ended on an error), `interrupted` (another
+/// turn started, or the session ended, before Claude Code said this one ended).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Asked {
+    pub id: String,
+    pub intent: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<u32>,
+    pub at: u64,
+}
+
+/// The turns file, or none; `Err` when it is from a newer Sidelit, which is left alone.
+pub fn read_turns(dir: &Path, pid: u32) -> Result<Option<Turns>, ()> {
+    let Some(bytes) = private_bytes(&turns_path(dir, pid)) else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
+    if value
+        .get("v")
+        .and_then(Value::as_u64)
+        .is_none_or(|v| v > FORMAT)
+    {
+        return Err(());
+    }
+    serde_json::from_value(value).map(Some).map_err(|_| ())
+}
+
+/// The lock on one Claude Code process's files, held while they change; let go when dropped.
+struct Locked {
+    _file: fs::File,
+}
+
+fn lock(dir: &Path, pid: u32) -> Option<Locked> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::unix::io::AsRawFd;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(lock_path(dir, pid))
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != euid() || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    for _ in 0..200 {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(Locked { _file: file });
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    None
+}
+
+/// Changes the turns file under the lock. Nothing is written when the file is from a newer Sidelit.
+fn change<T>(dir: &Path, pid: u32, f: impl FnOnce(&mut Turns) -> T) -> Option<T> {
+    let _held = lock(dir, pid)?;
+    let mut turns = read_turns(dir, pid).ok()?.unwrap_or(Turns {
+        v: FORMAT,
+        ..Turns::default()
+    });
+    let result = f(&mut turns);
+    let at = now();
+    turns.requests.retain(|r| at.saturating_sub(r.at) <= KEEP);
+    while turns.requests.len() > MAX_REQUESTS {
+        turns.requests.remove(0);
+    }
+    turns.v = FORMAT;
+    write_private(dir, &turns_path(dir, pid), &turns)?;
+    Some(result)
+}
+
+/// Removes what a Claude Code process that is gone left in the folder, and temporary files a write left: only plain
+/// files and sockets of ours, named as this module names them; no link is followed.
+pub fn sweep(dir: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    if !crate::pi_link::private_owned(dir, true) {
+        return;
+    }
+    let Ok(listed) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in listed.take(MAX_SCAN).flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.uid() != euid() || meta.is_dir() {
+            continue;
+        }
+        let digits: String = name.chars().take_while(char::is_ascii_digit).collect();
+        let rest = &name[digits.len()..];
+        let ours = !digits.is_empty()
+            && (matches!(rest, ".json" | ".turns.json" | ".lock")
+                || (rest.starts_with('-')
+                    && rest.ends_with(".sock")
+                    && rest[1..rest.len() - 5].bytes().all(|b| b.is_ascii_digit())));
+        let gone = digits.parse::<u32>().is_ok_and(|pid| !alive(pid));
+        let stale_temp = name.starts_with(".sidelit-")
+            && meta
+                .modified()
+                .ok()
+                .and_then(|at| SystemTime::now().duration_since(at).ok())
+                .is_some_and(|age| age > Duration::from_secs(3600));
+        if (ours && gone) || stale_temp {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+// The hook's side.
+
+/// What Claude Code gives the hook on standard input that this module reads. Anything else is passed over.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Input {
+    pub hook_event_name: String,
+    #[serde(default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub cwd: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub prompt_id: Option<String>,
+    #[serde(default)]
+    pub last_assistant_message: Option<String>,
+}
+
+/// The events this module answers; `hooks.rs` passes each of them here.
+pub fn handles(event: &str) -> bool {
+    crate::hooks::REQUEST_EVENTS.contains(&event)
+}
+
+/// What the hook does for one event: the prompt to write to standard error with exit 2, or nothing with exit 0.
+pub struct Hooked {
+    pub deliver: Option<String>,
+}
+
+/// Where the hook process runs: Claude Code's process id and the session's folder, from its environment.
+pub struct Place {
+    pub dir: PathBuf,
+    pub pid: u32,
+    pub folder: Option<PathBuf>,
+}
+
+impl Place {
+    /// Claude Code names its own process in `CLAUDE_PID`; without it, the hook's parent stands for it. The folder is
+    /// `CLAUDE_PROJECT_DIR`, else the event's `cwd`.
+    pub fn here(input: &Input) -> Place {
+        let pid = std::env::var("CLAUDE_PID")
+            .ok()
+            .and_then(|p| p.parse::<u32>().ok())
+            .filter(|p| *p > 1)
+            .unwrap_or_else(|| unsafe { libc::getppid() } as u32);
+        let project = std::env::var_os("CLAUDE_PROJECT_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| Some(PathBuf::from(&input.cwd)).filter(|p| p.is_absolute()));
+        Place {
+            dir: folder(),
+            pid,
+            folder: project,
+        }
+    }
+}
+
+/// The whole hook for one of `REQUEST_EVENTS`: records what the event says and, for `SessionStart` and `Stop`, waits
+/// as the session's waiter until it delivers a request or stops.
+pub fn hook(input: &[u8]) -> Hooked {
+    let nothing = Hooked { deliver: None };
+    let Ok(input) = serde_json::from_slice::<Input>(input) else {
+        return nothing;
+    };
+    if !handles(&input.hook_event_name) || !safe_id(&input.session_id) {
+        return nothing;
+    }
+    let place = Place::here(&input);
+    if ensure(&place.dir).is_none() {
+        return nothing;
+    }
+    sweep(&place.dir);
+    match input.hook_event_name.as_str() {
+        "SessionStart" | "Stop" => match arm(&place, &input, std::process::id()) {
+            Some(waiter) => Hooked {
+                deliver: waiter.serve(None),
+            },
+            None => nothing,
+        },
+        _ => {
+            record(&place, &input);
+            nothing
+        }
+    }
+}
+
+/// Records what `UserPromptSubmit`, `StopFailure`, or `SessionEnd` says about the session's turns.
+pub fn record(place: &Place, input: &Input) {
+    let (dir, pid) = (&place.dir, place.pid);
+    match input.hook_event_name.as_str() {
+        "UserPromptSubmit" => {
+            let (Some(prompt), Some(prompt_id)) = (&input.prompt, &input.prompt_id) else {
+                return;
+            };
+            change(dir, pid, |turns| started(turns, prompt, prompt_id));
+        }
+        "StopFailure" => {
+            change(dir, pid, |turns| {
+                let id = input.prompt_id.clone().or_else(|| open_turn(turns));
+                if let Some(turn) = turns.turn.as_mut() {
+                    turn.ended = true;
+                }
+                for asked in &mut turns.requests {
+                    if asked.state == "started" && asked.prompt_id == id {
+                        asked.state = "failed".into();
+                    }
+                }
+            });
+        }
+        "SessionEnd" => {
+            let _held = lock(dir, pid);
+            if read_entry(dir, pid).is_some_and(|e| e.session_id == input.session_id) {
+                let _ = fs::remove_file(entry_path(dir, pid));
+            }
+            drop(_held);
+            change(dir, pid, |turns| {
+                turns.turn = None;
+                for asked in &mut turns.requests {
+                    if matches!(asked.state.as_str(), "taken" | "started") {
+                        asked.state = "interrupted".into();
+                    }
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+fn open_turn(turns: &Turns) -> Option<String> {
+    turns
+        .turn
+        .as_ref()
+        .filter(|t| !t.ended)
+        .map(|t| t.prompt_id.clone())
+}
+
+/// A turn Claude Code started: one a request of Sidelit's started (its own first line, after the hook's words), one
+/// that took such a request into a turn already running, or any other.
+fn started(turns: &mut Turns, prompt: &str, prompt_id: &str) {
+    let running = open_turn(turns);
+    let ours = turns.requests.iter().position(|a| {
+        a.state == "taken" && prompt.contains(&format!(": Sidelit feedback [{}]\n", a.id))
+    });
+    match ours {
+        Some(i) if running.as_deref() == Some(prompt_id) => {
+            turns.requests[i].state = "joined".into();
+            turns.requests[i].prompt_id = Some(prompt_id.into());
+        }
+        Some(i) => {
+            interrupt_others(turns, prompt_id);
+            turns.requests[i].state = "started".into();
+            turns.requests[i].prompt_id = Some(prompt_id.into());
+            turns.turn = Some(Turn {
+                prompt_id: prompt_id.into(),
+                ended: false,
+                at: now(),
+            });
+        }
+        // The same turn going on (a message taken in while it runs) changes nothing.
+        None if running.as_deref() == Some(prompt_id) => {}
+        None => {
+            interrupt_others(turns, prompt_id);
+            turns.turn = Some(Turn {
+                prompt_id: prompt_id.into(),
+                ended: false,
+                at: now(),
+            });
+        }
+    }
+}
+
+/// A new turn started, so any request whose turn never said it ended was stopped (as Esc stops one: Claude Code runs
+/// no hook for that).
+fn interrupt_others(turns: &mut Turns, prompt_id: &str) {
+    for asked in &mut turns.requests {
+        if asked.state == "started" && asked.prompt_id.as_deref() != Some(prompt_id) {
+            asked.state = "interrupted".into();
+        }
+    }
+}
+
+/// At most `MAX_ANSWER_TEXT` bytes, cut at a character boundary, and whether it was cut.
+pub fn bounded(text: &str) -> (String, bool) {
+    if text.len() <= MAX_ANSWER_TEXT {
+        return (text.to_string(), false);
+    }
+    let mut end = MAX_ANSWER_TEXT;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (text[..end].to_string(), true)
+}
+
+/// Removes what could act as keys rather than text: every C0 control but line feed and tab, DEL, and every C1
+/// control, as a request typed into a pane is cleaned (`panes.rs`).
+pub fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|&c| {
+            let n = c as u32;
+            c == '\n' || c == '\t' || !(n < 0x20 || n == 0x7f || (0x80..=0x9f).contains(&n))
+        })
+        .collect()
+}
+
+/// A waiter, armed: its socket bound and named in the entry, the answer it holds, if any.
+pub struct Waiter {
+    dir: PathBuf,
+    pid: u32,
+    me: u32,
+    socket: PathBuf,
+    listener: std::os::unix::net::UnixListener,
+    held: Option<(String, String, bool)>,
+}
+
+/// Arms a waiter for `SessionStart` or `Stop`: records the turn that ended (keeping its last message when a request's
+/// Explain or Review started it), binds a private socket, and names it in the entry, which retires any older waiter
+/// of the same Claude Code. None, with nothing bound, when anything fails or the files are from a newer Sidelit.
+pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, pid) = (&place.dir, place.pid);
+    let folder = place.folder.as_ref()?;
+    let source = input.source.as_deref().unwrap_or("");
+    let session = input.session_id.clone();
+    let held = change(dir, pid, |turns| {
+        let new_session = turns.session_id.as_deref() != Some(session.as_str());
+        turns.session_id = Some(session.clone());
+        if input.hook_event_name == "SessionStart" {
+            // Compacting can happen in the middle of a turn; the others start the session idle.
+            if source != "compact" || new_session {
+                turns.turn = None;
+            }
+            return None;
+        }
+        let prompt_id = input.prompt_id.clone()?;
+        if let Some(turn) = turns.turn.as_mut().filter(|t| t.prompt_id == prompt_id) {
+            turn.ended = true;
+        }
+        let asked = turns
+            .requests
+            .iter_mut()
+            .find(|a| a.state == "started" && a.prompt_id.as_deref() == Some(prompt_id.as_str()))?;
+        let text = input.last_assistant_message.as_deref().unwrap_or("");
+        if !matches!(asked.intent.as_str(), "explain" | "review") {
+            asked.state = "ended".into();
+            return None;
+        }
+        if text.trim().is_empty() {
+            asked.state = "empty".into();
+            return None;
+        }
+        asked.state = "ended".into();
+        asked.holder = Some(me);
+        let (text, cut) = bounded(text);
+        Some((asked.id.clone(), text, cut))
+    })?;
+    let socket = socket_path(dir, pid, me);
+    let _ = fs::remove_file(&socket);
+    let listener = std::os::unix::net::UnixListener::bind(&socket).ok()?;
+    let waiter = Waiter {
+        dir: dir.clone(),
+        pid,
+        me,
+        socket: socket.clone(),
+        listener,
+        held,
+    };
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).ok()?;
+    let entry = Entry {
+        v: FORMAT,
+        oldest: Some(OLDEST_FORMAT),
+        session_id: session,
+        folder: folder.to_string_lossy().into_owned(),
+        pid,
+        waiter: me,
+        socket_path: socket.to_string_lossy().into_owned(),
+        answers: true,
+    };
+    {
+        let _held = lock(dir, pid)?;
+        write_private(dir, &entry_path(dir, pid), &entry)?;
+    }
+    stop::arm(&socket);
+    Some(waiter)
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        stop::disarm();
+        let _ = fs::remove_file(&self.socket);
+    }
+}
+
+/// What the app sends a waiter, one line of JSON on its own connection.
+#[derive(Debug, Deserialize)]
+struct Message {
+    v: Option<u64>,
+    op: String,
+    id: Option<String>,
+    intent: Option<String>,
+    prompt: Option<String>,
+}
+
+/// Why a request is refused before anything is handed to Claude Code, in the reply's `status`.
+fn checked_send(message: &Message) -> Result<(String, String, String), &'static str> {
+    let id = message
+        .id
+        .clone()
+        .filter(|id| safe_id(id))
+        .ok_or("invalid")?;
+    let intent = message
+        .intent
+        .clone()
+        .filter(|i| matches!(i.as_str(), "explain" | "review" | "edit"))
+        .ok_or("invalid")?;
+    let prompt = message.prompt.clone().ok_or("invalid")?;
+    if prompt.len() > MAX_PROMPT {
+        return Err("tooLong");
+    }
+    if clean(&prompt) != prompt
+        || prompt.trim().is_empty()
+        || !prompt.starts_with(&format!("Sidelit feedback [{id}]\n"))
+    {
+        return Err("invalid");
+    }
+    Ok((id, intent, prompt))
+}
+
+impl Waiter {
+    /// Whether this waiter is still the one its Claude Code's entry names, and that Claude Code still runs.
+    fn current(&self) -> bool {
+        alive(self.pid)
+            && read_entry(&self.dir, self.pid)
+                .is_some_and(|e| e.waiter == self.me && Path::new(&e.socket_path) == self.socket)
+    }
+
+    /// Waits until a request comes, and returns its prompt; or returns none when it is retired, its Claude Code is
+    /// gone, or `until` passes (tests only; Claude Code's own timeout ends a real one with a signal).
+    pub fn serve(mut self, until: Option<std::time::Instant>) -> Option<String> {
+        use std::os::unix::io::AsRawFd;
+        self.listener.set_nonblocking(true).ok()?;
+        loop {
+            if !self.current() || until.is_some_and(|u| std::time::Instant::now() >= u) {
+                return None;
+            }
+            let mut fd = libc::pollfd {
+                fd: self.listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            if unsafe { libc::poll(&mut fd, 1, TICK.as_millis() as i32) } <= 0 {
+                continue;
+            }
+            let Ok((stream, _)) = self.listener.accept() else {
+                continue;
+            };
+            if let Some(prompt) = self.take(stream) {
+                return Some(prompt);
+            }
+        }
+    }
+
+    /// One connection: one message and one reply. A prompt to deliver comes back only once the request is recorded
+    /// and the reply written.
+    fn take(&mut self, stream: std::os::unix::net::UnixStream) -> Option<String> {
+        if !crate::pi_link::peer_uid(&stream).is_ok_and(|uid| uid == euid()) {
+            return None;
+        }
+        stream.set_nonblocking(false).ok()?;
+        stream.set_read_timeout(Some(IO_WAIT)).ok()?;
+        stream.set_write_timeout(Some(IO_WAIT)).ok()?;
+        let mut line = String::new();
+        BufReader::new((&stream).take(MAX_MESSAGE as u64 + 1))
+            .read_line(&mut line)
+            .ok()?;
+        let reply = |value: Value| {
+            let mut line = value.to_string();
+            line.push('\n');
+            (&stream)
+                .write_all(line.as_bytes())
+                .and_then(|_| (&stream).flush())
+        };
+        let refuse = |status: &str| json!({"v": FORMAT, "status": status});
+        if line.len() > MAX_MESSAGE || !line.ends_with('\n') {
+            let _ = reply(refuse("invalid"));
+            return None;
+        }
+        let Ok(message) = serde_json::from_str::<Message>(&line) else {
+            let _ = reply(refuse("invalid"));
+            return None;
+        };
+        if message.v.is_none_or(|v| format_problem(v, None).is_some()) {
+            let _ = reply(refuse("format"));
+            return None;
+        }
+        match message.op.as_str() {
+            "ping" => {
+                let _ = reply(json!({"v": FORMAT, "status": "ready", "oldest": OLDEST_FORMAT}));
+                None
+            }
+            "answer" => {
+                let id = message.id.unwrap_or_default();
+                let value = match &self.held {
+                    Some((held, text, cut)) if *held == id => {
+                        json!({"v": FORMAT, "id": id, "status": "answered", "text": text, "cut": cut})
+                    }
+                    _ => json!({"v": FORMAT, "id": id, "status": "notHeld"}),
+                };
+                let _ = reply(value);
+                None
+            }
+            "send" => {
+                let (id, intent, prompt) = match checked_send(&message) {
+                    Ok(checked) => checked,
+                    Err(status) => {
+                        let _ = reply(json!({"v": FORMAT, "id": message.id, "status": status}));
+                        return None;
+                    }
+                };
+                // Recorded before the reply, and handed over only after it: a request the session may get is
+                // always in the turns file.
+                let taken = change(&self.dir, self.pid, |turns| {
+                    if open_turn(turns).is_some() {
+                        return "working";
+                    }
+                    if turns.requests.iter().any(|a| a.id == id) {
+                        return "duplicate";
+                    }
+                    turns.requests.push(Asked {
+                        id: id.clone(),
+                        intent: intent.clone(),
+                        state: "taken".into(),
+                        prompt_id: None,
+                        holder: None,
+                        at: now(),
+                    });
+                    "taken"
+                })
+                .unwrap_or("unrecorded");
+                let _ = reply(json!({"v": FORMAT, "id": id, "status": taken}));
+                (taken == "taken").then_some(prompt)
+            }
+            _ => {
+                let _ = reply(refuse("invalid"));
+                None
+            }
+        }
+    }
+}
+
+/// When the waiter is stopped (SIGTERM, SIGINT, SIGHUP: Claude Code ending it at its timeout or as it exits), the
+/// handler removes its socket and ends the process with 0, printing nothing. It uses only `unlink` and `_exit`, on a
+/// path prepared before.
+mod stop {
+    use std::{
+        ffi::CString,
+        os::unix::ffi::OsStrExt,
+        path::Path,
+        ptr::null_mut,
+        sync::atomic::{AtomicPtr, Ordering},
+    };
+
+    static SOCKET: AtomicPtr<libc::c_char> = AtomicPtr::new(null_mut());
+
+    extern "C" fn stopped(_: libc::c_int) {
+        let socket = SOCKET.load(Ordering::SeqCst);
+        unsafe {
+            if !socket.is_null() {
+                libc::unlink(socket);
+            }
+            libc::_exit(0);
+        }
+    }
+
+    pub fn arm(socket: &Path) {
+        let Ok(path) = CString::new(socket.as_os_str().as_bytes()) else {
+            return;
+        };
+        SOCKET.store(path.into_raw(), Ordering::SeqCst);
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = stopped as extern "C" fn(libc::c_int) as usize;
+                libc::sigemptyset(&mut action.sa_mask);
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
+        }
+    }
+
+    /// The socket is about to go by ordinary means: the signals go back to their defaults.
+    pub fn disarm() {
+        SOCKET.store(null_mut(), Ordering::SeqCst);
+        for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            unsafe {
+                libc::signal(signal, libc::SIG_DFL);
+            }
+        }
+    }
+}
+
+// The app's side: one exchange with a waiter.
+
+/// How one exchange with a waiter went wrong.
+#[derive(Debug)]
+pub enum Failed {
+    /// The socket is not a private one of ours, or another user's process holds it. Nothing was sent.
+    Unsafe,
+    /// The socket could not be reached. Nothing was sent.
+    Unreachable,
+    /// The message could not be written whole, or no whole reply came. It may have reached the waiter.
+    Unsure,
+}
+
+/// Sends one line to the entry's waiter and reads its one reply, at most `limit` bytes with its newline. The socket
+/// is checked again first, and the process at the other end must be this user's.
+pub fn exchange(dir: &Path, entry: &Entry, message: &Value, limit: usize) -> Result<Value, Failed> {
+    if !waiting(dir, entry) {
+        return Err(Failed::Unreachable);
+    }
+    let stream = std::os::unix::net::UnixStream::connect(&entry.socket_path)
+        .map_err(|_| Failed::Unreachable)?;
+    if !crate::pi_link::peer_uid(&stream).is_ok_and(|uid| uid == euid()) {
+        return Err(Failed::Unsafe);
+    }
+    stream
+        .set_read_timeout(Some(IO_WAIT))
+        .and_then(|()| stream.set_write_timeout(Some(IO_WAIT)))
+        .map_err(|_| Failed::Unreachable)?;
+    let mut line = message.to_string();
+    line.push('\n');
+    (&stream)
+        .write_all(line.as_bytes())
+        .map_err(|_| Failed::Unsure)?;
+    let mut reply = String::new();
+    BufReader::new((&stream).take(limit as u64 + 1))
+        .read_line(&mut reply)
+        .map_err(|_| Failed::Unsure)?;
+    if reply.len() > limit || !reply.ends_with('\n') {
+        return Err(Failed::Unsure);
+    }
+    let value: Value = serde_json::from_str(&reply).map_err(|_| Failed::Unsure)?;
+    // A reply in a format this side does not read is not used.
+    if value
+        .get("v")
+        .and_then(Value::as_u64)
+        .is_none_or(|v| v > FORMAT)
+    {
+        return Err(Failed::Unsure);
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+
+    /// A private folder under `/tmp`, short enough for a socket's path on macOS.
+    pub(crate) fn private_dir() -> tempfile::TempDir {
+        let dir = tempfile::Builder::new()
+            .prefix("sl-cc-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        dir
+    }
+
+    /// Processes that stand in for waiters, alive while the value lives: the app checks a waiter's process runs.
+    struct Pids(Vec<std::process::Child>);
+    impl Pids {
+        fn new(n: usize) -> Pids {
+            Pids(
+                (0..n)
+                    .map(|_| {
+                        std::process::Command::new("sleep")
+                            .arg("60")
+                            .spawn()
+                            .unwrap()
+                    })
+                    .collect(),
+            )
+        }
+        fn get(&self, i: usize) -> u32 {
+            self.0[i].id()
+        }
+    }
+    impl Drop for Pids {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    fn place(dir: &Path) -> Place {
+        Place {
+            dir: dir.to_path_buf(),
+            pid: std::process::id(),
+            folder: Some(PathBuf::from("/work/site")),
+        }
+    }
+
+    fn event(name: &str, fields: Value) -> Input {
+        let mut value = json!({"hook_event_name": name, "session_id": "s-1", "cwd": "/work/site"});
+        for (key, field) in fields.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    /// The prompt Claude Code gives `UserPromptSubmit` for a request a waiter delivered (seen on 2.1.340).
+    fn woken(prompt: &str) -> String {
+        format!("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"Stop\": {prompt}\n\n</system-reminder>")
+    }
+
+    fn prompt(id: &str) -> String {
+        format!("Sidelit feedback [{id}]\nDocument: {{\"path\":\"/work/site/a.md\"}}\n\nUser instruction:\nExplain the selected material. Answer without editing files.")
+    }
+
+    fn send(dir: &Path, id: &str, intent: &str) -> Result<Value, Failed> {
+        let entry = read_entry(dir, std::process::id()).unwrap();
+        exchange(
+            dir,
+            &entry,
+            &json!({"v": 1, "op": "send", "id": id, "intent": intent, "prompt": prompt(id)}),
+            MAX_REPLY,
+        )
+    }
+
+    fn serving(waiter: Waiter) -> std::thread::JoinHandle<Option<String>> {
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        std::thread::spawn(move || waiter.serve(Some(until)))
+    }
+
+    fn turns(dir: &Path) -> Turns {
+        read_turns(dir, std::process::id()).unwrap().unwrap()
+    }
+
+    fn asked<'a>(turns: &'a Turns, id: &str) -> &'a Asked {
+        turns.requests.iter().find(|a| a.id == id).unwrap()
+    }
+
+    #[test]
+    fn a_request_is_delivered_once_its_turn_is_followed_and_its_answer_held() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let pids = Pids::new(2);
+        let waiter = arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        )
+        .unwrap();
+        // Everything there is private: the entry and the turns file 0600, the socket 0600.
+        let entry = read_entry(dir, place.pid).unwrap();
+        assert_eq!(
+            entry,
+            Entry {
+                v: FORMAT,
+                oldest: Some(OLDEST_FORMAT),
+                session_id: "s-1".into(),
+                folder: "/work/site".into(),
+                pid: place.pid,
+                waiter: pids.get(0),
+                socket_path: socket_path(dir, place.pid, pids.get(0))
+                    .to_string_lossy()
+                    .into_owned(),
+                answers: true,
+            }
+        );
+        for path in [
+            entry_path(dir, place.pid),
+            turns_path(dir, place.pid),
+            socket_path(dir, place.pid, pids.get(0)),
+        ] {
+            assert_eq!(
+                fs::metadata(&path).unwrap().mode() & 0o777,
+                0o600,
+                "{path:?}"
+            );
+        }
+        let served = serving(waiter);
+        let reply = send(dir, "e1", "explain").unwrap();
+        assert_eq!(reply, json!({"v": 1, "id": "e1", "status": "taken"}));
+        assert_eq!(
+            served.join().unwrap().as_deref(),
+            Some(prompt("e1").as_str())
+        );
+        assert!(
+            !socket_path(dir, place.pid, pids.get(0)).exists(),
+            "its socket goes with it"
+        );
+        assert_eq!(asked(&turns(dir), "e1").state, "taken");
+        // Claude Code starts a turn with it, then ends it.
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                json!({"prompt": woken(&prompt("e1")), "prompt_id": "p1"}),
+            ),
+        );
+        let now = turns(dir);
+        assert_eq!(asked(&now, "e1").state, "started");
+        assert_eq!(
+            now.turn.as_ref().map(|t| (t.prompt_id.as_str(), t.ended)),
+            Some(("p1", false))
+        );
+        let answer = "It means this.\n\nAnd that.";
+        let waiter = arm(
+            &place,
+            &event("Stop", json!({"prompt_id": "p1", "last_assistant_message": answer, "stop_hook_active": true})),
+            pids.get(1),
+        )
+        .unwrap();
+        let now = turns(dir);
+        assert_eq!(asked(&now, "e1").state, "ended");
+        assert_eq!(asked(&now, "e1").holder, Some(pids.get(1)));
+        assert!(now.turn.unwrap().ended);
+        // The turns file and the entry hold ids and states, never the request's or the answer's text.
+        let kept = fs::read_to_string(turns_path(dir, place.pid)).unwrap();
+        assert!(!kept.contains("It means") && !kept.contains("Explain") && !kept.contains("/work"));
+        assert!(!fs::read_to_string(entry_path(dir, place.pid))
+            .unwrap()
+            .contains("It means"));
+        let served = serving(waiter);
+        let entry = read_entry(dir, place.pid).unwrap();
+        let ask = |id: &str| {
+            exchange(
+                dir,
+                &entry,
+                &json!({"v": 1, "op": "answer", "id": id}),
+                MAX_ANSWER_LINE,
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            ask("e1"),
+            json!({"v": 1, "id": "e1", "status": "answered", "text": answer, "cut": false})
+        );
+        assert_eq!(ask("e2")["status"], "notHeld");
+        // Retired by a newer waiter, it ends with nothing to deliver.
+        let _newer = arm(&place, &event("Stop", json!({"prompt_id": "p9"})), 43).unwrap();
+        assert_eq!(served.join().unwrap(), None);
+    }
+
+    fn armed(place: &Place, input: &Input, me: u32) -> (Waiter, Entry) {
+        let waiter = arm(place, input, me).unwrap();
+        (waiter, read_entry(&place.dir, place.pid).unwrap())
+    }
+
+    #[test]
+    fn nothing_is_handed_over_while_a_turn_runs_and_a_request_goes_once() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let pids = Pids::new(3);
+        let (waiter, _) = armed(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        );
+        let served = serving(waiter);
+        // The person started a turn; the waiter armed before it is still there, and refuses.
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                json!({"prompt": "fix the bug", "prompt_id": "person"}),
+            ),
+        );
+        assert_eq!(send(dir, "e1", "explain").unwrap()["status"], "working");
+        assert!(turns(dir).requests.is_empty());
+        // Its Stop arms the next waiter, which takes it.
+        let (newer, _) = armed(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "person", "last_assistant_message": "done"}),
+            ),
+            pids.get(1),
+        );
+        assert_eq!(served.join().unwrap(), None, "the older waiter retired");
+        let served = serving(newer);
+        assert_eq!(send(dir, "e1", "explain").unwrap()["status"], "taken");
+        assert!(served.join().unwrap().is_some());
+        // The same id again is refused by the next waiter.
+        let (next, _) = armed(
+            &place,
+            &event("Stop", json!({"prompt_id": "x"})),
+            pids.get(2),
+        );
+        let served = serving(next);
+        assert_eq!(send(dir, "e1", "explain").unwrap()["status"], "duplicate");
+        drop(tmp);
+        assert_eq!(served.join().unwrap(), None);
+    }
+
+    #[test]
+    fn a_waiter_refuses_what_is_not_one_clean_bounded_request() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let pids = Pids::new(1);
+        let (waiter, entry) = armed(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        );
+        let served = serving(waiter);
+        let ask =
+            |message: Value| exchange(dir, &entry, &message, MAX_REPLY).unwrap()["status"].clone();
+        let request = |id: &str, intent: &str, prompt: String| json!({"v": 1, "op": "send", "id": id, "intent": intent, "prompt": prompt});
+        assert_eq!(ask(request("../x", "explain", prompt("../x"))), "invalid");
+        assert_eq!(ask(request("e1", "delete", prompt("e1"))), "invalid");
+        assert_eq!(
+            ask(request("e1", "explain", prompt("e2"))),
+            "invalid",
+            "another request's prompt"
+        );
+        assert_eq!(
+            ask(request(
+                "e1",
+                "explain",
+                format!("{}\u{1b}[2J", prompt("e1"))
+            )),
+            "invalid"
+        );
+        assert_eq!(
+            ask(request("e1", "explain", format!("{}\u{85}", prompt("e1")))),
+            "invalid"
+        );
+        let long = format!("{}{}", prompt("e1"), "x".repeat(MAX_PROMPT));
+        assert_eq!(ask(request("e1", "explain", long)), "tooLong");
+        // At the bound it is taken whole.
+        let at = format!(
+            "{}{}",
+            prompt("e1"),
+            "y".repeat(MAX_PROMPT - prompt("e1").len())
+        );
+        let mut newer = request("e1", "explain", prompt("e1"));
+        newer["v"] = json!(2);
+        assert_eq!(ask(newer), "format");
+        let mut none = request("e1", "explain", prompt("e1"));
+        none.as_object_mut().unwrap().remove("v");
+        assert_eq!(ask(none), "format");
+        assert_eq!(ask(json!({"v": 1, "op": "type"})), "invalid");
+        assert!(
+            turns(dir).requests.is_empty(),
+            "nothing refused is recorded"
+        );
+        assert_eq!(ask(request("e1", "explain", at.clone())), "taken");
+        assert_eq!(served.join().unwrap(), Some(at));
+    }
+
+    #[test]
+    fn each_way_a_turn_can_end_is_kept_as_what_it_was() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let take = |id: &str, intent: &str| {
+            change(dir, place.pid, |t| {
+                t.requests.push(Asked {
+                    id: id.into(),
+                    intent: intent.into(),
+                    state: "taken".into(),
+                    prompt_id: None,
+                    holder: None,
+                    at: now(),
+                })
+            })
+            .unwrap();
+        };
+        let submit = |prompt: String, id: &str| {
+            record(
+                &place,
+                &event(
+                    "UserPromptSubmit",
+                    json!({"prompt": prompt, "prompt_id": id}),
+                ),
+            )
+        };
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        // A Change ends with nothing held.
+        take("c1", "edit");
+        submit(woken(&prompt("c1")), "p1");
+        arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "p1", "last_assistant_message": "Changed it."}),
+            ),
+            2,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                asked(&turns(dir), "c1").state.as_str(),
+                asked(&turns(dir), "c1").holder
+            ),
+            ("ended", None)
+        );
+        // A turn that ended with no words is said to be empty, not an empty answer.
+        take("e1", "explain");
+        submit(woken(&prompt("e1")), "p2");
+        arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "p2", "last_assistant_message": "  \n"}),
+            ),
+            3,
+        )
+        .unwrap();
+        assert_eq!(asked(&turns(dir), "e1").state, "empty");
+        // An error ends it as failed.
+        take("e2", "review");
+        submit(woken(&prompt("e2")), "p3");
+        record(
+            &place,
+            &event(
+                "StopFailure",
+                json!({"prompt_id": "p3", "error": "rate_limit"}),
+            ),
+        );
+        assert_eq!(asked(&turns(dir), "e2").state, "failed");
+        assert!(turns(dir).turn.unwrap().ended);
+        // Stopped with Esc, no hook runs; the person's next turn shows that one is over.
+        take("e3", "explain");
+        submit(woken(&prompt("e3")), "p4");
+        submit("what next?".into(), "p5");
+        assert_eq!(asked(&turns(dir), "e3").state, "interrupted");
+        // A request Claude Code took into a turn already running (p5) is said to have joined it.
+        take("e4", "explain");
+        submit(woken(&prompt("e4")), "p5");
+        assert_eq!(asked(&turns(dir), "e4").state, "joined");
+        // A prompt that merely quotes a request's first line, without the hook's words, starts nothing of ours.
+        take("e5", "explain");
+        arm(&place, &event("Stop", json!({"prompt_id": "p5"})), 4).unwrap();
+        submit(prompt("e5"), "p6");
+        assert_eq!(asked(&turns(dir), "e5").state, "taken");
+        // The session ending ends what was open, and removes the entry only when it is that session's.
+        submit(woken(&prompt("e5")), "p7");
+        record(
+            &place,
+            &event(
+                "SessionEnd",
+                json!({"session_id": "s-other", "reason": "other"}),
+            ),
+        );
+        assert!(read_entry(dir, place.pid).is_some());
+        record(
+            &place,
+            &event("SessionEnd", json!({"reason": "prompt_input_exit"})),
+        );
+        assert!(read_entry(dir, place.pid).is_none());
+        assert_eq!(asked(&turns(dir), "e5").state, "interrupted");
+        assert!(turns(dir).turn.is_none());
+    }
+
+    #[test]
+    fn a_session_start_leaves_a_turn_running_only_when_compacting() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                json!({"prompt": "go", "prompt_id": "p1"}),
+            ),
+        );
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "compact"})),
+            2,
+        )
+        .unwrap();
+        assert!(turns(dir).turn.is_some_and(|t| !t.ended));
+        for source in ["clear", "resume", "startup"] {
+            record(
+                &place,
+                &event(
+                    "UserPromptSubmit",
+                    json!({"prompt": "go", "prompt_id": "p1"}),
+                ),
+            );
+            arm(&place, &event("SessionStart", json!({"source": source})), 3).unwrap();
+            assert!(turns(dir).turn.is_none(), "{source}");
+        }
+    }
+
+    #[test]
+    fn an_answer_is_cut_at_64_kib_on_a_character_and_said_to_be() {
+        let long = "語".repeat(MAX_ANSWER_TEXT / 3 + 10);
+        let (text, cut) = bounded(&long);
+        assert!(cut && text.len() <= MAX_ANSWER_TEXT && text.len() % 3 == 0);
+        assert_eq!(bounded("short"), ("short".to_string(), false));
+        let tmp = private_dir();
+        let place = place(tmp.path());
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        change(tmp.path(), place.pid, |t| {
+            t.requests.push(Asked {
+                id: "e1".into(),
+                intent: "review".into(),
+                state: "taken".into(),
+                prompt_id: None,
+                holder: None,
+                at: now(),
+            })
+        });
+        record(
+            &place,
+            &event(
+                "UserPromptSubmit",
+                json!({"prompt": woken(&prompt("e1")), "prompt_id": "p1"}),
+            ),
+        );
+        let waiter = arm(
+            &place,
+            &event(
+                "Stop",
+                json!({"prompt_id": "p1", "last_assistant_message": long}),
+            ),
+            2,
+        )
+        .unwrap();
+        let (_, text, cut) = waiter.held.clone().unwrap();
+        assert!(cut && text.len() <= MAX_ANSWER_TEXT);
+        // The longest line a waiter can give still reads.
+        let worst = json!({"v": 1, "id": "e1", "status": "answered", "text": "\u{1}".repeat(MAX_ANSWER_TEXT), "cut": true}).to_string();
+        assert!(worst.len() < MAX_ANSWER_LINE);
+    }
+
+    #[test]
+    fn only_a_private_folder_and_files_of_ours_are_used_and_no_link_is_followed() {
+        let tmp = private_dir();
+        let dir = tmp.path();
+        let place = place(dir);
+        // A folder others can open is not used at all.
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(ensure(dir).is_none());
+        assert!(entries(dir).is_empty());
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(ensure(dir).is_some());
+        arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1,
+        )
+        .unwrap();
+        assert_eq!(entries(dir).len(), 1);
+        // An entry others can read is not believed; nor one that is a link.
+        let path = entry_path(dir, place.pid);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(entries(dir).is_empty());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let elsewhere = dir.join("elsewhere");
+        fs::rename(&path, &elsewhere).unwrap();
+        symlink(&elsewhere, &path).unwrap();
+        assert!(entries(dir).is_empty());
+        // A turns file that is a link is neither read nor written through.
+        let turns_file = turns_path(dir, place.pid);
+        let target = dir.join("target");
+        fs::write(&target, "{}").unwrap();
+        fs::remove_file(&turns_file).unwrap();
+        symlink(&target, &turns_file).unwrap();
+        assert_eq!(read_turns(dir, place.pid), Ok(None));
+        // The folder itself, as a link, is not used.
+        let alias = tmp.path().with_extension("alias");
+        symlink(dir, &alias).unwrap();
+        assert!(ensure(&alias).is_none());
+        let _ = fs::remove_file(&alias);
+    }
+
+    #[test]
+    fn a_newer_sidelit_s_turns_file_is_left_alone() {
+        let tmp = private_dir();
+        let (dir, place) = (tmp.path(), place(tmp.path()));
+        let newer = json!({"v": 2, "requests": [{"id": "x"}], "later": true}).to_string();
+        fs::write(turns_path(dir, place.pid), &newer).unwrap();
+        fs::set_permissions(
+            turns_path(dir, place.pid),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        assert!(read_turns(dir, place.pid).is_err());
+        assert!(arm(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            1
+        )
+        .is_none());
+        record(
+            &place,
+            &event("UserPromptSubmit", json!({"prompt": "x", "prompt_id": "p"})),
+        );
+        assert_eq!(
+            fs::read_to_string(turns_path(dir, place.pid)).unwrap(),
+            newer
+        );
+        assert!(read_entry(dir, place.pid).is_none());
+        // A field this version does not know is passed over in its own format.
+        fs::write(
+            turns_path(dir, place.pid),
+            json!({"v": 1, "requests": [], "later": [1]}).to_string(),
+        )
+        .unwrap();
+        assert!(read_turns(dir, place.pid).unwrap().is_some());
+        assert_eq!(format_problem(1, Some(1)), None);
+        assert_eq!(format_problem(3, Some(1)), None);
+        assert_eq!(format_problem(2, None), Some("newer"));
+        assert_eq!(format_problem(0, None), Some("older"));
+    }
+
+    #[test]
+    fn what_a_gone_claude_code_left_is_swept_and_nothing_else() {
+        let tmp = private_dir();
+        let dir = tmp.path();
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        let gone = child.id();
+        let live = std::process::id();
+        let names = [
+            format!("{gone}.json"),
+            format!("{gone}.turns.json"),
+            format!("{gone}.lock"),
+            format!("{gone}-77.sock"),
+            format!("{live}.json"),
+            format!("{live}.turns.json"),
+            "notes.txt".to_string(),
+        ];
+        for name in &names {
+            fs::write(dir.join(name), "{}").unwrap();
+        }
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("keep"), "x").unwrap();
+        symlink(
+            outside.path().join("keep"),
+            dir.join(format!("{gone}.json.x")),
+        )
+        .unwrap();
+        sweep(dir);
+        for name in &names[..4] {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        for name in &names[4..] {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        assert!(outside.path().join("keep").exists());
+        assert_eq!(clean("a\tb\nc\u{1b}d\u{7f}e\u{9b}f"), "a\tb\ncdef");
+    }
+
+    #[test]
+    fn the_hook_hands_other_events_back_and_reads_nothing_it_does_not_know() {
+        for input in [
+            json!({"hook_event_name": "PermissionRequest", "session_id": "s"}).to_string(),
+            json!({"hook_event_name": "Stop", "session_id": "../s"}).to_string(),
+            "not json".to_string(),
+        ] {
+            assert!(hook(input.as_bytes()).deliver.is_none());
+        }
+        assert!(handles("Stop") && handles("SessionEnd") && !handles("PreToolUse"));
+    }
+}

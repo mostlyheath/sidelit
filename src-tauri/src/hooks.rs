@@ -1,6 +1,8 @@
 //! Agent hooks (SID-101): `sidelit hook claude-code`, Claude Code's PermissionRequest hook for ExitPlanMode, and the
 //! one entry setup adds to Claude Code's `settings.json` for it, or takes out. Compiled into both crates: the review
-//! itself is passed in, since the app's command and the host's reach the app each their own way.
+//! itself is passed in, since the app's command and the host's reach the app each their own way. The same command
+//! answers the events requests from Sidelit use (SID-40, `claude_link.rs`), and setup's settings editing serves both
+//! (`Switch`).
 //!
 //! The hook decides only for the person's own verdict. Approve is the one thing that allows; changes requested
 //! denies with the review's text; everything else (no verdict of any kind, an error, input it does not understand,
@@ -32,8 +34,8 @@ pub fn is_hook(args: &[std::ffi::OsString]) -> bool {
     args.first().is_some_and(|a| a == "hook")
 }
 
-/// What the hook says, and its only exit code but 0, when it is run with words it does not take. Exit 2 blocks or
-/// denies in Claude Code's hooks, so nothing reached through `hook` ever exits 2.
+/// What the hook says, and its only exit code but 0 and 2, when it is run with words it does not take. Exit 2 blocks
+/// or denies in Claude Code's hooks: only a request's waiter exits 2 (`claude_link.rs`), to deliver one request.
 pub const WRONG_WORDS: &str =
     "sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided";
 pub const WRONG_WORDS_CODE: i32 = 1;
@@ -51,9 +53,27 @@ pub fn command(
         eprintln!("{WRONG_WORDS}");
         return WRONG_WORDS_CODE;
     }
+    let mut input = Vec::new();
+    let _ = std::io::stdin().take(MAX_INPUT + 1).read_to_end(&mut input);
+    // Requests from Sidelit (SID-40) by the event Claude Code names; everything else is the plan hook's.
+    if input.len() as u64 <= MAX_INPUT && requests_event(&input) {
+        let run = std::panic::AssertUnwindSafe(|| crate::claude_link::hook(&input));
+        return match std::panic::catch_unwind(run) {
+            // The one exit 2 of the hook: a request's prompt, alone on standard error, which wakes the session.
+            Ok(crate::claude_link::Hooked {
+                deliver: Some(prompt),
+            }) => {
+                let mut err = std::io::stderr();
+                match err.write_all(prompt.as_bytes()).and_then(|_| err.flush()) {
+                    Ok(()) => 2,
+                    Err(_) => 0,
+                }
+            }
+            // A failure here must never block a prompt or a stop: nothing, exit 0.
+            _ => 0,
+        };
+    }
     let run = std::panic::AssertUnwindSafe(|| {
-        let mut input = Vec::new();
-        let _ = std::io::stdin().take(MAX_INPUT + 1).read_to_end(&mut input);
         let plans = home.map(plans_folder);
         claude_code(&input, plans.as_deref(), review)
     });
@@ -67,6 +87,16 @@ pub fn command(
         }
         Err(_) => WRONG_WORDS_CODE,
     }
+}
+
+/// Whether Claude Code's input names one of the events requests from Sidelit use.
+fn requests_event(input: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Named {
+        hook_event_name: String,
+    }
+    serde_json::from_slice::<Named>(input)
+        .is_ok_and(|named| crate::claude_link::handles(&named.hook_event_name))
 }
 
 /// The review command's words for a plan, as `sidelit review` would be run for it.
@@ -435,12 +465,92 @@ pub fn entry(command: &str) -> Value {
 
 /// A group under `hooks.PermissionRequest` that setup wrote: the plan tool's matcher and one command of ours.
 fn ours(group: &Value) -> bool {
-    group["matcher"] == PLAN_TOOL
-        && group["hooks"].as_array().is_some_and(|hooks| {
-            hooks.len() == 1
-                && hooks[0]["type"] == "command"
-                && hooks[0]["command"].as_str().is_some_and(our_command)
-        })
+    group["matcher"] == PLAN_TOOL && one_of_ours(group)
+}
+
+/// A group holding exactly one command hook whose command is one setup wrote, whatever other keys it has.
+fn one_of_ours(group: &Value) -> bool {
+    group["hooks"].as_array().is_some_and(|hooks| {
+        hooks.len() == 1
+            && hooks[0]["type"] == "command"
+            && hooks[0]["command"].as_str().is_some_and(our_command)
+    })
+}
+
+/// The two things setup can turn on in Claude Code's settings, each on its own and only by the person's choice: the
+/// plan hook (SID-101), one entry under `PermissionRequest`; and requests from Sidelit into a running session
+/// (SID-40, `claude_link.rs`), one entry under each of the events in `REQUEST_EVENTS`. Both run the same command,
+/// which tells them apart by the event Claude Code names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Plans,
+    Requests,
+}
+
+/// The events requests from Sidelit need, in the order setup adds them: `SessionStart` and `Stop` arm the waiter,
+/// `UserPromptSubmit` sees the turn a request started, `StopFailure` a turn that ended on an error, `SessionEnd`
+/// takes the session out of the list. Unlike `PermissionRequest`, these events are shared: other hooks under them
+/// are ordinary and are kept as they are.
+pub const REQUEST_EVENTS: [&str; 5] = [
+    "SessionStart",
+    "Stop",
+    "UserPromptSubmit",
+    "StopFailure",
+    "SessionEnd",
+];
+
+impl Switch {
+    pub fn events(self) -> &'static [&'static str] {
+        match self {
+            Switch::Plans => &["PermissionRequest"],
+            Switch::Requests => &REQUEST_EVENTS,
+        }
+    }
+
+    /// The group setup writes under `event` for this switch.
+    pub fn entry(self, event: &str, command: &str) -> Value {
+        match (self, event) {
+            (Switch::Plans, _) => entry(command),
+            // The waiter: in the background, waking the session when it delivers a request.
+            (Switch::Requests, "SessionStart" | "Stop") => json!({"hooks": [{"type": "command",
+                "command": command, "async": true, "asyncRewake": true,
+                "timeout": crate::claude_link::WAIT_TIMEOUT}]}),
+            (Switch::Requests, _) => json!({"hooks": [{"type": "command", "command": command,
+                "timeout": crate::claude_link::RECORD_TIMEOUT}]}),
+        }
+    }
+
+    /// Whether a group under `event` is one setup wrote for this switch.
+    fn ours(self, group: &Value) -> bool {
+        match self {
+            Switch::Plans => ours(group),
+            // No matcher: these events' matchers (a session's source, a failure's kind) would only narrow it.
+            Switch::Requests => group.get("matcher").is_none() && one_of_ours(group),
+        }
+    }
+
+    /// Its name in `setup --json` and doctor.
+    pub fn component(self) -> &'static str {
+        match self {
+            Switch::Plans => "claudeHook",
+            Switch::Requests => "claudeRequests",
+        }
+    }
+
+    /// Its flag on `sidelit setup`.
+    pub fn flag(self) -> &'static str {
+        match self {
+            Switch::Plans => "--claude-hook",
+            Switch::Requests => "--claude-requests",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Switch::Plans => "Claude Code plan hook",
+            Switch::Requests => "Claude Code requests",
+        }
+    }
 }
 
 /// Whether another group could answer plans too. Claude Code reads a matcher as every tool when it is missing,
@@ -526,15 +636,28 @@ fn plans_allowed(value: &Value) -> bool {
 }
 
 pub fn state_words(state: &str) -> &'static str {
-    match state {
-        "current" => "on",
-        "missing" => "off",
-        "broken" => "on, but the Sidelit it runs is gone; setup points it at this one",
-        "another" => {
+    switch_state_words(Switch::Plans, state)
+}
+
+/// What doctor says for a switch's state.
+pub fn switch_state_words(switch: Switch, state: &str) -> &'static str {
+    match (switch, state) {
+        (_, "current") => "on",
+        (_, "missing") => "off",
+        (Switch::Plans, "broken") => {
+            "on, but the Sidelit it runs is gone; setup points it at this one"
+        }
+        (Switch::Requests, "broken") => {
+            "on, but some of its entries are missing or run a Sidelit that is gone; setup mends them"
+        }
+        (Switch::Plans, "another") => {
             "on, for another copy of Sidelit; setup --claude-hook here points it at this one"
         }
-        "taken" => "another hook would answer plans; setup adds nothing",
-        "unreadable" => "settings.json could not be read; setup leaves it alone",
+        (Switch::Requests, "another") => {
+            "on, for another copy of Sidelit; setup --claude-requests here points it at this one"
+        }
+        (_, "taken") => "another hook would answer plans; setup adds nothing",
+        (_, "unreadable") => "settings.json could not be read; setup leaves it alone",
         _ => "Claude Code is not set up here",
     }
 }
@@ -548,7 +671,7 @@ struct Settings {
 
 /// Reads `settings.json`. `Ok(None)` when there is none; an error, in the person's words, when it is there and is
 /// not a plain JSON object whose `hooks` setup knows how to change.
-fn read(file: &Path) -> Result<Option<Settings>, String> {
+fn read(file: &Path, events: &[&str]) -> Result<Option<Settings>, String> {
     let shown = "settings.json";
     match fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -580,11 +703,13 @@ fn read(file: &Path) -> Result<Option<Settings>, String> {
         if duplicated(members) {
             return Err(format!("{shown} names a hook event twice"));
         }
-        if let Some((_, list)) = member(members, "PermissionRequest") {
-            if !matches!(list, Node::Array { .. }) {
-                return Err(format!(
-                    "{shown} has PermissionRequest hooks setup does not know how to read"
-                ));
+        for event in events {
+            if let Some((_, list)) = member(members, event) {
+                if !matches!(list, Node::Array { .. }) {
+                    return Err(format!(
+                        "{shown} has {event} hooks setup does not know how to read"
+                    ));
+                }
             }
         }
     }
@@ -592,27 +717,78 @@ fn read(file: &Path) -> Result<Option<Settings>, String> {
 }
 
 /// What is in the settings file for the hook whose command is `command`.
+#[cfg(test)]
 pub fn state(file: &Path, command: &str) -> Found {
+    switch_state(Switch::Plans, file, command)
+}
+
+/// What is in the settings file for a switch whose command is `command`.
+pub fn switch_state(switch: Switch, file: &Path, command: &str) -> Found {
     if !file.parent().is_some_and(|p| p.is_dir()) {
         return found("noClaude", None);
     }
-    let settings = match read(file) {
+    let settings = match read(file, switch.events()) {
         Ok(Some(settings)) => settings,
         Ok(None) => return found("missing", None),
         Err(reason) => return found("unreadable", Some(reason)),
     };
-    let mut found = judge(&settings.value, command);
-    if plans_allowed(&settings.value) {
+    let mut found = match switch {
+        Switch::Plans => judge(&settings.value, command),
+        Switch::Requests => judge_requests(&settings.value, command),
+    };
+    if switch == Switch::Plans && plans_allowed(&settings.value) {
         found.note = Some(ALLOWED_NOTE.into());
     }
     found
 }
 
 fn groups(value: &Value) -> &[Value] {
-    value["hooks"]["PermissionRequest"]
+    event_groups(value, "PermissionRequest")
+}
+
+fn event_groups<'a>(value: &'a Value, event: &str) -> &'a [Value] {
+    value["hooks"][event]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or(&[])
+}
+
+/// Requests are on when every event has a group of setup's and all of them run this program. Some there and some
+/// not, or one whose program is gone, is broken, for Update to mend; all of them for another Sidelit that is there is
+/// that copy's. Other groups under the same events are the person's and never count against it.
+fn judge_requests(value: &Value, command: &str) -> Found {
+    let mine: Vec<Vec<&Value>> = REQUEST_EVENTS
+        .iter()
+        .map(|event| {
+            event_groups(value, event)
+                .iter()
+                .filter(|g| Switch::Requests.ours(g))
+                .collect()
+        })
+        .collect();
+    if mine.iter().all(Vec::is_empty) {
+        return found("missing", None);
+    }
+    let programs: Vec<PathBuf> = mine
+        .iter()
+        .flatten()
+        .filter_map(|group| entry_program(group["hooks"][0]["command"].as_str()?))
+        .collect();
+    let every_event = mine.iter().all(|groups| groups.len() == 1);
+    let this = entry_program(command);
+    if every_event
+        && this
+            .as_ref()
+            .is_some_and(|this| programs.iter().all(|p| same_program(p, this)))
+    {
+        return found("current", None);
+    }
+    let first = &programs[0];
+    if every_event && fs::metadata(first).is_ok() && programs.iter().all(|p| same_program(p, first))
+    {
+        return found("another", Some(first.display().to_string()));
+    }
+    found("broken", None)
 }
 
 fn judge(value: &Value, command: &str) -> Found {
@@ -666,7 +842,18 @@ fn entry_program(command: &str) -> Option<PathBuf> {
 
 /// Adds the entry, or replaces an older one of setup's. Returns `current`, `planned` (a dry run), `installed`, or
 /// `updated`; an error in the person's words when it leaves the file alone.
+#[cfg(test)]
 pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String> {
+    switch_add(Switch::Plans, file, command, dry)
+}
+
+/// Adds a switch's entries, replacing every older one of setup's for it. As `add`.
+pub fn switch_add(
+    switch: Switch,
+    file: &Path,
+    command: &str,
+    dry: bool,
+) -> Result<&'static str, String> {
     let folder = file.parent().ok_or("Invalid folder")?;
     if !folder.is_dir() {
         return Err(format!(
@@ -674,8 +861,11 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
             folder.display()
         ));
     }
-    let settings = read(file)?;
-    let before = settings.as_ref().map(|s| judge(&s.value, command));
+    let settings = read(file, switch.events())?;
+    let before = settings.as_ref().map(|s| match switch {
+        Switch::Plans => judge(&s.value, command),
+        Switch::Requests => judge_requests(&s.value, command),
+    });
     match before.as_ref().map(|f| f.state) {
         Some("current") => return Ok("current"),
         Some("taken") => {
@@ -691,23 +881,30 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
     }
     let updated = before.is_some_and(|f| f.state == "broken" || f.state == "another");
     let text = match &settings {
-        None => format!(
-            "{}\n",
-            pretty(
-                &json!({"hooks": {"PermissionRequest": [entry(command)]}}),
-                "  ",
-                ""
-            )
-        ),
+        None => {
+            let events: serde_json::Map<String, Value> = switch
+                .events()
+                .iter()
+                .map(|event| (event.to_string(), json!([switch.entry(event, command)])))
+                .collect();
+            format!("{}\n", pretty(&json!({ "hooks": events }), "  ", ""))
+        }
         Some(settings) => {
-            let mut text =
-                without_ours(&settings.text).ok_or("settings.json could not be changed safely")?;
-            text = with_entry(&text, &entry(command))
-                .ok_or("settings.json could not be changed safely")?;
+            let unsafe_change = "settings.json could not be changed safely";
+            let mut text = settings.text.clone();
+            for event in switch.events().iter().rev() {
+                text = without_ours(&text, event, &|g| switch.ours(g)).ok_or(unsafe_change)?;
+            }
+            for event in switch.events() {
+                text =
+                    with_entry(&text, event, &switch.entry(event, command)).ok_or(unsafe_change)?;
+            }
             let mut expected = settings.value.clone();
-            remove_ours(&mut expected);
-            push_entry(&mut expected, entry(command));
-            check(&text, &expected)?;
+            remove_ours(&mut expected, switch);
+            for event in switch.events() {
+                push_entry(&mut expected, event, switch.entry(event, command));
+            }
+            check(&text, &expected, switch)?;
             text
         }
     };
@@ -717,11 +914,21 @@ pub fn add(file: &Path, command: &str, dry: bool) -> Result<&'static str, String
 
 /// Takes out every entry setup wrote, and a `PermissionRequest` list or `hooks` it leaves empty. Returns `absent`,
 /// `planned`, or `removed`; an error when it leaves the file alone.
+#[cfg(test)]
 pub fn remove(file: &Path, dry: bool) -> Result<&'static str, String> {
-    let Some(settings) = read(file)? else {
+    switch_remove(Switch::Plans, file, dry)
+}
+
+/// Takes out every entry setup wrote for a switch, and an event's list or `hooks` it leaves empty. As `remove`.
+pub fn switch_remove(switch: Switch, file: &Path, dry: bool) -> Result<&'static str, String> {
+    let Some(settings) = read(file, switch.events())? else {
         return Ok("absent");
     };
-    if !groups(&settings.value).iter().any(ours) {
+    if !switch.events().iter().any(|event| {
+        event_groups(&settings.value, event)
+            .iter()
+            .any(|g| switch.ours(g))
+    }) {
         return Ok("absent");
     }
     if dry {
@@ -729,28 +936,42 @@ pub fn remove(file: &Path, dry: bool) -> Result<&'static str, String> {
     }
     // An entry the person changed by hand is still taken out when the change can be proven to remove it alone.
     let by_hand = || {
+        let what = match switch {
+            Switch::Plans => "The plan hook's entry",
+            Switch::Requests => "An entry for Claude Code requests",
+        };
         format!(
-            "The plan hook's entry in {} was changed by hand in a way Sidelit cannot take out safely, so nothing was changed. Remove it there yourself",
+            "{what} in {} was changed by hand in a way Sidelit cannot take out safely, so nothing was changed. Remove it there yourself",
             file.display()
         )
     };
-    let text = without_ours(&settings.text).ok_or_else(by_hand)?;
+    let mut text = settings.text.clone();
+    // The last added first, so a file as setup left it comes back byte for byte.
+    for event in switch.events().iter().rev() {
+        text = without_ours(&text, event, &|g| switch.ours(g)).ok_or_else(by_hand)?;
+    }
     let mut expected = settings.value.clone();
-    remove_ours(&mut expected);
-    check(&text, &expected).map_err(|_| by_hand())?;
+    remove_ours(&mut expected, switch);
+    check(&text, &expected, switch).map_err(|_| by_hand())?;
     write(file, Some(&settings.bytes), &text)?;
     Ok("removed")
 }
 
-/// What `setup --claude-hook` reports for the hook, in both crates: `status` is what `add` or `remove` returned,
-/// or `conflict` when the file was left alone, with `error` saying why.
-pub fn setup_result(file: &Path, command: &str, dry: bool, removing: bool) -> Value {
+/// What `setup --claude-hook` or `setup --claude-requests` reports, in both crates: `status` is what `switch_add` or
+/// `switch_remove` returned, or `conflict` when the file was left alone, with `error` saying why.
+pub fn switch_setup_result(
+    switch: Switch,
+    file: &Path,
+    command: &str,
+    dry: bool,
+    removing: bool,
+) -> Value {
     let done = if removing {
-        remove(file, dry)
+        switch_remove(switch, file, dry)
     } else {
-        add(file, command, dry)
+        switch_add(switch, file, command, dry)
     };
-    let mut result = json!({"component": "claudeHook", "path": file, "command": command});
+    let mut result = json!({"component": switch.component(), "path": file, "command": command});
     match done {
         Ok(status) => result["status"] = json!(status),
         Err(error) => {
@@ -763,7 +984,12 @@ pub fn setup_result(file: &Path, command: &str, dry: bool, removing: bool) -> Va
 
 /// What doctor reports for the hook, in both crates.
 pub fn doctor_value(file: &Path, command: &str) -> Value {
-    let found = state(file, command);
+    switch_doctor_value(Switch::Plans, file, command)
+}
+
+/// What doctor reports for a switch.
+pub fn switch_doctor_value(switch: Switch, file: &Path, command: &str) -> Value {
+    let found = switch_state(switch, file, command);
     let mut value =
         json!({"path": file, "state": found.state, "reason": found.reason, "command": command});
     if let Some(note) = found.note {
@@ -772,10 +998,14 @@ pub fn doctor_value(file: &Path, command: &str) -> Value {
     value
 }
 
-/// The words setup and doctor print for the hook.
+/// The words setup and doctor print for the hook, or for requests when `result` is theirs.
 pub fn setup_words(result: &Value) -> String {
     let path = result["path"].as_str().unwrap_or("settings.json");
+    let requests = result["component"] == Switch::Requests.component();
     let said = match result["status"].as_str().unwrap_or("") {
+        "installed" if requests => {
+            "added; Claude Code sessions started from now on can take requests from Sidelit"
+        }
         "installed" => "added; Claude Code's plans now open in Sidelit for your verdict",
         "updated" => "updated to run this Sidelit",
         "current" => "already on",
@@ -784,7 +1014,12 @@ pub fn setup_words(result: &Value) -> String {
         "absent" => "not there; nothing to remove",
         _ => "left alone",
     };
-    let mut words = format!("Claude Code plan hook: {said} — {path}");
+    let name = if requests {
+        Switch::Requests.name()
+    } else {
+        Switch::Plans.name()
+    };
+    let mut words = format!("{name}: {said} — {path}");
     if let Some(error) = result["error"].as_str() {
         words.push_str(&format!("\n  {error}."));
     }
@@ -792,59 +1027,62 @@ pub fn setup_words(result: &Value) -> String {
 }
 
 /// The change keeps every other key and value: the new text must parse to exactly what was expected, but for an
-/// empty `PermissionRequest` list or `hooks` object, which removal keeps when the file had it and drops otherwise.
-fn check(text: &str, expected: &Value) -> Result<(), String> {
-    fn plain(mut value: Value) -> Value {
+/// empty event list or `hooks` object of the switch's, which removal keeps when the file had it and drops otherwise.
+fn check(text: &str, expected: &Value, switch: Switch) -> Result<(), String> {
+    let plain = |mut value: Value| {
         if let Some(hooks) = value.get_mut("hooks").and_then(Value::as_object_mut) {
-            if hooks
-                .get("PermissionRequest")
-                .and_then(Value::as_array)
-                .is_some_and(Vec::is_empty)
-            {
-                hooks.remove("PermissionRequest");
+            for event in switch.events() {
+                if hooks
+                    .get(*event)
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    hooks.remove(*event);
+                }
             }
             if hooks.is_empty() {
                 value.as_object_mut().unwrap().remove("hooks");
             }
         }
         value
-    }
+    };
     match serde_json::from_str::<Value>(text) {
         Ok(value) if plain(value.clone()) == plain(expected.clone()) => Ok(()),
         _ => Err("settings.json could not be changed safely; it was left alone".into()),
     }
 }
 
-fn remove_ours(value: &mut Value) {
+fn remove_ours(value: &mut Value, switch: Switch) {
     let Some(hooks) = value.get_mut("hooks").and_then(Value::as_object_mut) else {
         return;
     };
-    let Some(list) = hooks
-        .get_mut("PermissionRequest")
-        .and_then(Value::as_array_mut)
-    else {
-        return;
-    };
-    let before = list.len();
-    list.retain(|g| !ours(g));
-    if list.len() == before {
-        return;
+    let mut changed = false;
+    for event in switch.events() {
+        let Some(list) = hooks.get_mut(*event).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        let before = list.len();
+        list.retain(|g| !switch.ours(g));
+        if list.len() == before {
+            continue;
+        }
+        changed = true;
+        if list.is_empty() {
+            hooks.remove(*event);
+        }
     }
-    if list.is_empty() {
-        hooks.remove("PermissionRequest");
-    }
-    if hooks.is_empty() {
+    if changed && hooks.is_empty() {
         value.as_object_mut().unwrap().remove("hooks");
     }
 }
 
-fn push_entry(value: &mut Value, entry: Value) {
+fn push_entry(value: &mut Value, event: &str, entry: Value) {
     let root = value.as_object_mut().unwrap();
     let hooks = root.entry("hooks").or_insert_with(|| json!({}));
     let list = hooks
         .as_object_mut()
         .unwrap()
-        .entry("PermissionRequest")
+        .entry(event)
         .or_insert_with(|| json!([]));
     list.as_array_mut().unwrap().push(entry);
 }
@@ -1191,8 +1429,8 @@ fn member_spans(members: &[(String, usize, Node)]) -> Vec<(usize, usize)> {
     members.iter().map(|(_, at, v)| (*at, v.end())).collect()
 }
 
-/// The text with the entry added after the last group under `hooks.PermissionRequest`, making either when missing.
-fn with_entry(text: &str, entry: &Value) -> Option<String> {
+/// The text with the entry added after the last group under `hooks.EVENT`, making either when missing.
+fn with_entry(text: &str, event: &str, entry: &Value) -> Option<String> {
     let root = scan(text)?;
     let unit = unit(text, &root);
     let Node::Object {
@@ -1215,7 +1453,7 @@ fn with_entry(text: &str, entry: &Value) -> Option<String> {
         move |indent: Option<&str>| format!("{}: {}", json!(name), item(indent))
     };
     let Some((_, hooks)) = member(members, "hooks") else {
-        let value = json!({"PermissionRequest": [entry]});
+        let value = json!({ event: [entry] });
         return Some(append(
             text,
             *start,
@@ -1233,15 +1471,16 @@ fn with_entry(text: &str, entry: &Value) -> Option<String> {
     else {
         return None;
     };
-    let Some((_, list)) = member(members, "PermissionRequest") else {
+    let Some((_, list)) = member(members, event) else {
         let value = json!([entry]);
+        let item = item(value);
         return Some(append(
             text,
             *start,
             *end,
             &member_spans(members),
             &unit,
-            named("PermissionRequest", value),
+            move |indent: Option<&str>| format!("{}: {}", json!(event), item(indent)),
         ));
     };
     let Node::Array { start, end, items } = list else {
@@ -1267,11 +1506,12 @@ fn emptied(text: &str, open: usize, close: usize, end: usize) -> [String; 2] {
     ]
 }
 
-/// The text with every group of setup's taken out, then a `PermissionRequest` list or `hooks` that leaves empty.
+/// The text with every group of setup's under `hooks.EVENT` taken out, then that list or `hooks` if it leaves them
+/// empty.
 /// When the file is as setup's add left it, the result is the file as it was before, byte for byte: of the ways to
 /// take the last group out (keeping the empty list or `hooks`, or not), the one that adding the group again turns
 /// back into this text.
-fn without_ours(original: &str) -> Option<String> {
+fn without_ours(original: &str, event: &str, ours: &dyn Fn(&Value) -> bool) -> Option<String> {
     let mut text = original.to_string();
     // One part at a time, scanning again after each.
     for _ in 0..1000 {
@@ -1295,7 +1535,7 @@ fn without_ours(original: &str) -> Option<String> {
         else {
             return None;
         };
-        let Some((list_index, list)) = member(members, "PermissionRequest") else {
+        let Some((list_index, list)) = member(members, event) else {
             return Some(text);
         };
         let Node::Array { start, end, items } = list else {
@@ -1347,7 +1587,8 @@ fn without_ours(original: &str) -> Option<String> {
         };
         // Most taken out first: when two ways would both give this text back (an empty list or `hooks` spread over
         // lines reads the same once filled as one setup made), the file is taken to be one setup filled.
-        let restores = |way: &String| with_entry(way, &values[index]).as_deref() == Some(original);
+        let restores =
+            |way: &String| with_entry(way, event, &values[index]).as_deref() == Some(original);
         return Some(ways.into_iter().rev().find(restores).unwrap_or(fallback));
     }
     None
@@ -1719,7 +1960,7 @@ mod tests {
             let text = fs::read_to_string(&file).unwrap();
             let value: Value = serde_json::from_str(&text).unwrap();
             let mut expected: Value = serde_json::from_str(original).unwrap();
-            push_entry(&mut expected, entry(COMMAND));
+            push_entry(&mut expected, "PermissionRequest", entry(COMMAND));
             assert_eq!(value, expected, "{text}");
             // Everything before the place it was added is as it was.
             let same = original
@@ -1752,6 +1993,113 @@ mod tests {
         }
     }
 
+    #[test]
+    fn requests_add_their_entries_beside_every_other_hook_and_take_out_only_their_own() {
+        let requests = Switch::Requests;
+        for original in SHAPES {
+            let dir = tempfile::tempdir().unwrap();
+            let file = settings(dir.path(), original);
+            assert_eq!(switch_state(requests, &file, COMMAND).state, "missing");
+            assert_eq!(switch_add(requests, &file, COMMAND, true), Ok("planned"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), *original);
+            assert_eq!(
+                switch_add(requests, &file, COMMAND, false),
+                Ok("installed"),
+                "{original}"
+            );
+            let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            let mut expected: Value = serde_json::from_str(original).unwrap();
+            for event in REQUEST_EVENTS {
+                push_entry(&mut expected, event, requests.entry(event, COMMAND));
+            }
+            assert_eq!(value, expected);
+            // The waiters run in the background and wake the session; the others only record.
+            for event in REQUEST_EVENTS {
+                let hook = &value["hooks"][event].as_array().unwrap().last().unwrap()["hooks"][0];
+                let waits = event == "SessionStart" || event == "Stop";
+                assert_eq!(hook["asyncRewake"] == true, waits, "{event}");
+                assert_eq!(hook["async"] == true, waits, "{event}");
+                assert!(hook.get("matcher").is_none());
+            }
+            assert_eq!(switch_state(requests, &file, COMMAND).state, "current");
+            assert_eq!(switch_add(requests, &file, COMMAND, false), Ok("current"));
+            assert_eq!(
+                state(&file, COMMAND).state,
+                "missing",
+                "the plan hook is a choice of its own"
+            );
+            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                *original,
+                "removing gives back the bytes"
+            );
+            assert_eq!(switch_remove(requests, &file, false), Ok("absent"));
+            // With the plan hook on first, each comes and goes without the other, byte for byte.
+            assert_eq!(add(&file, COMMAND, false), Ok("installed"));
+            let planned = fs::read_to_string(&file).unwrap();
+            assert_eq!(switch_add(requests, &file, COMMAND, false), Ok("installed"));
+            assert_eq!(state(&file, COMMAND).state, "current");
+            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), planned);
+            assert_eq!(remove(&file, false), Ok("removed"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), *original, "{original}");
+            // Turned on the other way round, taking requests out keeps the plan hook, and every other value.
+            switch_add(requests, &file, COMMAND, false).unwrap();
+            add(&file, COMMAND, false).unwrap();
+            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(state(&file, COMMAND).state, "current");
+            assert_eq!(switch_state(requests, &file, COMMAND).state, "missing");
+            let mut left: Value =
+                serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            remove_ours(&mut left, Switch::Plans);
+            for event in REQUEST_EVENTS {
+                if left["hooks"][event] == json!([]) {
+                    left["hooks"].as_object_mut().unwrap().remove(event);
+                }
+            }
+            if left["hooks"] == json!({}) && !original.contains("ooks") {
+                left.as_object_mut().unwrap().remove("hooks");
+            }
+            assert_eq!(
+                left,
+                serde_json::from_str::<Value>(original).unwrap(),
+                "{original}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_hooks_under_the_same_events_never_take_them_and_a_missing_entry_is_mended() {
+        let requests = Switch::Requests;
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done", "async": true, "asyncRewake": true}]}], "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hi"}]}]}}"#;
+        let file = settings(dir.path(), theirs);
+        assert_eq!(switch_add(requests, &file, COMMAND, false), Ok("installed"));
+        let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(value["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        assert_eq!(switch_state(requests, &file, COMMAND).state, "current");
+        // One of setup's entries taken out by hand: broken, and adding puts it back.
+        let mut cut = value.clone();
+        cut["hooks"]["UserPromptSubmit"] = json!([]);
+        fs::write(&file, serde_json::to_string_pretty(&cut).unwrap()).unwrap();
+        assert_eq!(switch_state(requests, &file, COMMAND).state, "broken");
+        assert_eq!(switch_add(requests, &file, COMMAND, false), Ok("updated"));
+        assert_eq!(switch_state(requests, &file, COMMAND).state, "current");
+        // Running a Sidelit that is gone: broken; another copy that is there: another.
+        let gone = "'/nowhere/sidelit' hook claude-code";
+        let other = tempfile::tempdir().unwrap();
+        let file2 = settings(other.path(), "{}");
+        switch_add(requests, &file2, gone, false).unwrap();
+        assert_eq!(switch_state(requests, &file2, COMMAND).state, "broken");
+        assert_eq!(switch_add(requests, &file2, COMMAND, false), Ok("updated"));
+        assert_eq!(switch_state(requests, &file2, COMMAND).state, "current");
+        assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+        let back: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(back, serde_json::from_str::<Value>(theirs).unwrap());
+    }
+
     /// An empty `hooks` or `PermissionRequest` spread over lines reads, once setup fills it, the same as one setup
     /// made, so removal cannot tell them apart: it takes the empty part out and keeps every other key and value.
     #[test]
@@ -1773,7 +2121,7 @@ mod tests {
             let back = fs::read_to_string(&file).unwrap();
             let original_value: Value = serde_json::from_str(original).unwrap();
             // Every key and value but an empty hooks part is as it was.
-            assert!(check(&back, &original_value).is_ok(), "{original}\n{back}");
+            assert!(check(&back, &original_value, Switch::Plans).is_ok(), "{original}\n{back}");
             assert_eq!(remove(&file, false), Ok("absent"));
         }
     }

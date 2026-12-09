@@ -441,7 +441,13 @@ fn claude_hook(home: &Path) -> Result<(PathBuf, String)> {
 /// Code's settings, and nothing else. Exit 1 when the file was left alone.
 fn setup_claude_hook(home: &Path, dry: bool, removing: bool) -> Result<(Value, i32)> {
     let (file, command) = claude_hook(home)?;
-    let result = crate::hooks::setup_result(&file, &command, dry, removing);
+    let result = crate::hooks::switch_setup_result(
+        crate::hooks::Switch::Plans,
+        &file,
+        &command,
+        dry,
+        removing,
+    );
     let code = if result["status"] == "conflict" { 1 } else { 0 };
     Ok((
         json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": ["Claude Code reads the change in sessions it starts from now on. Nothing else was changed."]}),
