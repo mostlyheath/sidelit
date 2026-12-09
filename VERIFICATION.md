@@ -1,5 +1,11 @@
 # Verification
 
+## Copy says Copied
+
+Built on 2026-12-09 on arthur, headless Linux. Not run on a Mac or in WKWebView.
+
+In headless Chromium on the mocked backend (`browser/copy.spec.ts`, 2 tests): Copy on a code block puts the code on the clipboard, the button then reads **Copied** in its own box without changing size, stays shown with the pointer away, and goes back after a moment; a second copy says it again; a copy the browser refuses says nothing; and no document write is made. Looked at in WebKitGTK at 1003 wide in Stillwater Deep. The word is in the strongest text color, 7:1 or better on the button in every theme, computed from `style.css`. The rise itself (0.18 s) was not watched: a still picture cannot show it. Pi's answer's Copy and the footer's Copy Install Line take the same color and rise when they change to Copied; that was not looked at.
+
 ## Expand on a diagram: zoom and pan over the whole window
 
 Built on 2026-12-09 on arthur, headless Linux. Not run on a Mac or in WKWebView.

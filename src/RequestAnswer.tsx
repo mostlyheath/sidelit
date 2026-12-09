@@ -23,7 +23,7 @@ export default function RequestAnswer({ request, store, onError }: { request: Se
   return <section className="request-answer" aria-label="Pi’s answer">
     <div className="request-answer-heading">
       <h3>Pi’s answer</h3>
-      <button className="quiet" onClick={() => void copyText(text).then(() => setCopied(true), onError)}>{copied ? 'Copied' : 'Copy'}</button>
+      <button className="quiet" data-copied={copied || undefined} onClick={() => void copyText(text).then(() => setCopied(true), onError)}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
     <div className="request-answer-text" tabIndex={0}>{text}</div>
     {request.answer?.stopped && <p className="request-answer-note">{ANSWER_STOPPED}</p>}

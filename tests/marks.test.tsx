@@ -77,7 +77,14 @@ describe('marks', () => {
   it('turns the running ring once in 0.9 seconds and holds it still under Reduce Motion', () => {
     expect(shell).toMatch(/\.mark-running \{[^}]*border-top-color: transparent;[^}]*animation: mark-turn 0\.9s linear infinite;/);
     expect(shell).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.mark-running \{ animation: none; \}/);
-    expect([...shell.matchAll(/animation:/g)].length).toBe(2);
+  });
+  it('moves nothing else but Copy\'s word, once, for 0.2 seconds at most, and not under Reduce Motion', () => {
+    // Stillwater for apps, rule 6: motion answers an action of the person, lasts 200 ms at most, and is skipped under Reduce Motion.
+    const moving = [...shell.matchAll(/animation: (?!none)([^;]+);/g)].map(match => match[1]);
+    expect(moving).toEqual(['mark-turn 0.9s linear infinite', 'copied-in 0.18s ease-out', 'copied-in 0.18s ease-out']);
+    expect(shell).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.milkdown \.milkdown-code-block \.tools-button-group > \.copy-button\[data-copied\]::after, button\[data-copied\]:not\(\.copy-button\) \{ animation: none; \}/);
+    expect([...shell.matchAll(/animation:/g)].length).toBe(5);
+    expect([...shell.matchAll(/@keyframes/g)].length).toBe(2);
   });
   it('keeps the request button one width by reserving its mark slot', () => {
     expect(shell).toMatch(/\.mark-slot \{[^}]*width: 9px;/);

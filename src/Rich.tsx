@@ -11,6 +11,7 @@ import { undo, redo } from "@milkdown/kit/prose/history";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { api } from "./api";
+import { showCopied } from "./copied";
 import { EXPAND_CLASS, renderDiagramPreview, renderMermaidBlock } from "./mermaid-block";
 import { frontmatter, replaceBody } from "./fidelity";
 import type { EditorHistory } from "./history";
@@ -206,6 +207,8 @@ export default function Rich({
   const linkTo = useRef(onLink);
   linkTo.current = onLink;
   const diagramTo = useRef(onDiagram);
+  // The code block Copy last pressed; Crepe tells of a finished copy without saying which.
+  const copyPressed = useRef<Element>(undefined);
   diagramTo.current = onDiagram;
   const highlight = useRef<(() => void) | undefined>(undefined);
   // The passage a walkthrough last pointed at.
@@ -333,7 +336,9 @@ export default function Rich({
         [Crepe.Feature.ImageBlock]: false,
       },
       featureConfigs: {
-        [Crepe.Feature.CodeMirror]: { theme: { extension: codeHighlight }, renderPreview: copied.current ? renderMermaidBlock : renderDiagramPreview },
+        [Crepe.Feature.CodeMirror]: { theme: { extension: codeHighlight }, renderPreview: copied.current ? renderMermaidBlock : renderDiagramPreview,
+          // Crepe calls this once the code is on the clipboard: the button that was pressed says so.
+          onCopy: () => { const pressed = copyPressed.current; if (pressed?.isConnected) showCopied(pressed); } },
       },
     });
     crepe.setReadonly(!editable || inspect);
@@ -785,6 +790,8 @@ export default function Rich({
           return;
         }
         if (followNote(event.target as Element) || toggleDisclosure(event.target as Element) || followHtmlLink(event.target as Element)) { event.preventDefault(); event.stopPropagation(); return; }
+        const copy = (event.target as Element).closest?.(".milkdown-code-block .copy-button");
+        if (copy) { copyPressed.current = copy; return; }
         const expand = (event.target as Element).closest?.("." + EXPAND_CLASS);
         if (expand) {
           event.preventDefault();
