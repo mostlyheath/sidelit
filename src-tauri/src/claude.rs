@@ -33,6 +33,10 @@ pub const SESSION_ENDED: &str =
     "That Claude Code session has ended, so this request can no longer be followed.";
 pub const NO_RECORD: &str =
     "Claude Code's Sidelit hook has no record of this request, so it did not reach the session.";
+/// A request the hook took, whose record it has since let go: it is never said not to have reached the session.
+pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request but no longer keeps its record (it keeps the last 20, for 48 hours), so it can no longer be followed. Look in Claude Code.";
+/// A request the hook handed to Claude Code, which started no turn with it before another began or the session ended.
+pub const UNSTARTED: &str = "Claude Code's Sidelit hook handed this request over, but Claude Code did not start a turn with it before another turn began or the session ended. Look in its terminal; it is not sent again.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
@@ -61,6 +65,8 @@ struct Sent {
     /// The answer, once taken from the waiter that held it: a waiter holds it only until the session takes its next
     /// request, so it is taken before that one is sent. Memory only.
     answer: Option<Answer>,
+    /// The waiter said it took the request, so a missing record later means only that it was let go.
+    taken: bool,
 }
 
 #[derive(Default)]
@@ -244,6 +250,7 @@ impl Claude {
                 pid: listed.pid,
                 intent: intent.clone(),
                 answer: None,
+                taken: false,
             });
             while state.sent.len() > MAX_SENT {
                 state.sent.pop_front();
@@ -268,11 +275,14 @@ impl Claude {
         }
         let refused = match reply.get("status").and_then(Value::as_str) {
             Some("taken") => {
+                if let Some(sent) = self.0.lock().unwrap().sent.iter_mut().find(|s| s.id == id) {
+                    sent.taken = true;
+                }
                 return Ok(DeliveryAck {
                     id: id.to_string(),
                     status: "taken".into(),
                     delivery: "hook".into(),
-                })
+                });
             }
             Some("working") => WORKING,
             Some("duplicate") => ALREADY,
@@ -341,6 +351,7 @@ impl Claude {
         match asked {
             Some(asked) => Ok(asked),
             None if !link::alive(sent.pid) => Err(SESSION_ENDED.into()),
+            None if sent.taken => Err(NO_LONGER_KEPT.into()),
             None => Err(NO_RECORD.into()),
         }
     }
@@ -356,6 +367,8 @@ impl Claude {
         let status = match asked.state.as_str() {
             "taken" => "taken",
             "started" | "joined" => "started",
+            // Handed over for certain, so it is followed no further, and never said not to have been sent.
+            "unstarted" => return Err(UNSTARTED.into()),
             _ => "settled",
         };
         if status != "settled" && !link::alive(sent.pid) {
@@ -383,7 +396,10 @@ impl Claude {
         let asked = Self::asked(dir, &sent)?;
         let holder = match asked.state.as_str() {
             "taken" | "started" => return Ok(Answer::state("waiting")),
-            "joined" => return Ok(Answer::state("joined")),
+            "joined" | "joinedEnded" | "joinedFailed" | "joinedInterrupted" => {
+                return Ok(Answer::state("joined"))
+            }
+            "unstarted" => return Err(UNSTARTED.into()),
             "empty" => return Ok(Answer::state("none")),
             "failed" => return Ok(Answer::state("failed")),
             "interrupted" => return Ok(Answer::state("interrupted")),
