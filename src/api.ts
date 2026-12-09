@@ -193,7 +193,7 @@ export interface AgentSetup {
 /** The plan hook's one entry in Claude Code's settings.json. `older`: setup's entry for another copy of Sidelit, which
  * Install updates; `taken`: another hook answers plans, so nothing is added; `unreadable`: the file is left alone;
  * `noClaude`: Claude Code's folder is not there. */
-export type HookState = "missing" | "current" | "older" | "taken" | "unreadable" | "noClaude";
+export type HookState = "missing" | "current" | "broken" | "another" | "taken" | "unreadable" | "noClaude";
 export interface ClaudeHook {
   /** The settings file, with the home folder as `~`. */
   path: string;

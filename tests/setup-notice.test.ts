@@ -19,9 +19,11 @@ describe('the notice after an update', () => {
     expect(noticeWords(setup({ pi: 'missing', skill: 'yours' }), null)).toBeUndefined();
     expect(noticeWords(undefined, null)).toBeUndefined();
   });
-  it('speaks of a plan hook the person turned on that runs another copy, and never of one that is off', () => {
-    expect(noticeWords(setup({ pi: 'current' }, '0.13.0', 'older'), null)).toBe("Claude Code's plan hook runs another copy of Sidelit.");
-    expect(noticeWords(setup({ pi: 'older' }, '0.13.0', 'older'), null)).toBe("The Pi extension is from an older Sidelit. Claude Code's plan hook runs another copy of Sidelit.");
+  it('speaks of a plan hook the person turned on whose Sidelit is gone, never of another copy\'s or one that is off', () => {
+    expect(noticeWords(setup({ pi: 'current' }, '0.13.0', 'broken'), null)).toBe("Claude Code's plan hook runs a copy of Sidelit that is gone.");
+    expect(noticeWords(setup({ pi: 'older' }, '0.13.0', 'broken'), null)).toBe("The Pi extension is from an older Sidelit. Claude Code's plan hook runs a copy of Sidelit that is gone.");
+    expect(noticeWords(setup({ pi: 'current' }, '0.13.0', 'another'), null)).toBeUndefined();
+    expect(noticeWords(setup({ pi: 'older' }, '0.13.0', 'another'), null)).toBe("The Pi extension is from an older Sidelit.");
     for (const state of ['missing', 'current', 'taken', 'unreadable', 'noClaude'] as const) {
       expect(noticeWords(setup({ pi: 'current' }, '0.13.0', state), null)).toBeUndefined();
     }

@@ -270,16 +270,18 @@ export function installMock(cfg: MockConfig) {
       for (const [id, state] of Object.entries(placeStates)) {
         if (state === "missing" || state === "older") { outcomes[id] = state === "older" ? "updated" : "installed"; placeStates[id] = "current"; }
       }
-      // A hook the person turned on is brought up to this Sidelit; one that is off stays off.
-      const updated = hook.state === "older" && !hook.refused;
+      // A hook the person turned on whose Sidelit is gone is pointed at this one; one that is off, or another copy's,
+      // stays as it is.
+      const updated = hook.state === "broken" && !hook.refused;
       if (updated) hook = { ...hook, state: "current" };
       return agentSetup(outcomes, updated ? "updated" : null);
     },
     set_claude_hook: ({ on }: { on: boolean }) => {
       if (on && hook.refused) throw hook.refused;
-      if (on ? hook.state !== "missing" : hook.state !== "current" && hook.state !== "older") return agentSetup();
-      hook = { ...hook, state: on ? "current" : "missing" };
-      return agentSetup({}, on ? "installed" : "removed");
+      const before = hook.state;
+      if (on ? before !== "missing" && before !== "another" : before !== "current" && before !== "broken" && before !== "another") return agentSetup();
+      hook = { ...hook, state: on ? "current" : "missing", reason: null };
+      return agentSetup({}, on ? (before === "another" ? "updated" : "installed") : "removed");
     },
     choose_agent_folder: () => {
       if (!setupCfg.chosen) return null;
