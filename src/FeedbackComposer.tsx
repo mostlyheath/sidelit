@@ -240,6 +240,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && (machine
       ? <div className="feedback-status">{noPiOn(machine)} Claude Code or Codex in a Rex pane on {machine} whose folder holds it can take it too.</div>
       : <div className="feedback-status">No connected Pi session, and no Claude Code or Codex in a Rex pane whose folder holds this document. Run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
+    {!savedNote && !attempt && !live && targets.filter(t => t.route === 'claude' && !t.connected && t.why).map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{CLAUDE_MARKERS_WHY}.</div>}

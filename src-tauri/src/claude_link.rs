@@ -142,8 +142,11 @@ fn darwin_temp() -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// Said by doctor, Set Up Agents, and the picker when the folder is there but cannot be used, or cannot be named.
+/// Said by doctor and Set Up Agents when the folder is there but cannot be used.
 pub const FOLDER_UNUSABLE: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again";
+/// Said by doctor and Set Up Agents when the folder cannot be named: the system gave no private temporary folder, or
+/// a socket's path in it would be too long. There is nothing for the person to remove.
+pub const FOLDER_MISSING: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so no Claude Code session can take a request";
 
 /// Whether the folder cannot be used: it cannot be named, or it is there and is not a private folder of ours. One
 /// that is not there yet is made by the first hook.
