@@ -257,16 +257,17 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.9: a selection that covers the words, not the window.**
+          **New in 0.12.10: code that reads as code.**
 
-          - **Fixed: selecting across a heading and a list in Read or Edit drew bands of the selection color out to the edges of the pane,** beside the list and after the heading, while the list's own lines were marked tightly. WebKit, which draws Sidelit on a Mac, fills the space beside and between selected blocks; Sidelit now draws the selection itself, over the text alone. Copying, Explain, Review, and Change work on the same selection as before.
-          - **Each document waiting from another machine has an Open button,** beside Dismiss, in File → Open on Another Machine…. A row opened on a click before, and nothing said so.
-          - **For developers:** `scripts/webkit-shot.py` draws the real window in WebKit on a Linux machine with no screen. The tests run in Chromium, which never showed the bands.
+          - **A code block in Read no longer looks like an editor.** It showed a stripe on its first line, where an editor marks the caret's line, a fold arrow beside it, and an empty band above the code. In Read those are gone. The language and **Copy** appear over the block's top right corner under the pointer, and the language is a label there, not a menu. Edit is as it was.
+          - **A table followed directly by a code block, or one code block by another, no longer reads as one block.** They sat 4 pixels apart; they now keep a paragraph's distance.
 
-          **How this was checked.** 0.12.8 was tried on a Mac the night it was published: a document arriving left the window behind and showed its banner, and a request about a document on a Linux server reached Pi there. The bands were reported from that Mac, with a picture. The fix was seen in WebKit before release, for the first time for any change to Sidelit: the same build of the window, drawn in WebKitGTK on a Linux server, shows the bands with the change off and a selection over the words alone with it on. That is the same engine but not the Mac's own web view, and 0.12.9 itself was not opened on a Mac before release. 985 frontend tests, 270 tests of the real interface in headless Chromium, and 130 checks of each view pass. No second reviewer read this change.
+          **How this was checked.** After 0.12.9 the window was looked at in WebKit on a Linux server (WebKitGTK, the same engine as the Mac's web view but not the same web view): a document with every kind of block Read draws, in the dark and light Stillwater themes, at four window widths, and Source, the request composer, the command palette, Find, the welcome page, and the waiting-documents dialog. These two things were what looked wrong, and both were seen right after the change. 0.12.10 was not opened on a Mac before release. 985 frontend tests, 271 tests of the real interface in headless Chromium, and 130 checks of each view pass. No second reviewer read this change.
 
-          **Known in 0.12.9:**
+          **Known in 0.12.10:**
 
+          - A one-line code block still shows the line number 1.
+          - Switching between Read and Edit moves the text below a code block by a few pixels, because Edit keeps the band above the code.
           - **A picture or a diagram inside a selection no longer shows a tint over it.** The words around it are marked, and it is copied as before.
           - On a Mac older than macOS 14.2, the selection is drawn as before, bands included: the web view there cannot draw it this way.
           - **What a click on the arrival banner does has not been reported.** It is macOS's default and should bring Sidelit forward.
@@ -299,7 +300,13 @@ jobs:
           - HTML and SVG drawing was checked against 47 hostile pieces of HTML and 6 hostile SVG files in Chromium. Sidelit runs on WebKit, where a second, independent check stands behind the sanitizer, but the same attacks were not run there.
           - Carried over: a document near 256 KiB takes two to three seconds to open in Read or Edit; the size limits count characters, not bytes; in Source over 256 KiB the outline lists only `#` headings; Undo shows as available before any edit; in a very narrow sidebar the Requests tab's label is cut; in an MDX preview a table wider than the page scrolls the whole preview.
 
-          **Updating from 0.12.8 or earlier:** update Sidelit. Nothing else changed since 0.12.8: the Pi extension, the agent skill, and the Sidelit host are the same. Coming from 0.12.7 or earlier, choose **Update…** in the footer when it appears, and to send requests to Pi on another machine, run the install line on that machine again, then `pkill -x sidelit-host` there so that Sidelit starts the new host, and `/reload` in Pi there. Coming from 0.12.5 or earlier, macOS asks whether Sidelit may send notifications the first time a document arrives while another app is in front. Coming from 0.12.4 or earlier, also run `sidelit --version` once in a Rex terminal if you read documents on another machine.
+          **Updating from 0.12.9 or earlier:** update Sidelit. Nothing else changed since 0.12.8: the Pi extension, the agent skill, and the Sidelit host are the same. Coming from 0.12.7 or earlier, choose **Update…** in the footer when it appears, and to send requests to Pi on another machine, run the install line on that machine again, then `pkill -x sidelit-host` there so that Sidelit starts the new host, and `/reload` in Pi there. Coming from 0.12.5 or earlier, macOS asks whether Sidelit may send notifications the first time a document arrives while another app is in front. Coming from 0.12.4 or earlier, also run `sidelit --version` once in a Rex terminal if you read documents on another machine.
+
+          **Included from 0.12.9: a selection that covers the words, not the window.**
+
+          - **Fixed: selecting across a heading and a list in Read or Edit drew bands of the selection color out to the edges of the pane,** beside the list and after the heading, while the list's own lines were marked tightly. WebKit, which draws Sidelit on a Mac, fills the space beside and between selected blocks; Sidelit now draws the selection itself, over the text alone. Copying, Explain, Review, and Change work on the same selection as before.
+          - **Each document waiting from another machine has an Open button,** beside Dismiss, in File → Open on Another Machine…. A row opened on a click before, and nothing said so.
+          - **For developers:** `scripts/webkit-shot.py` draws the real window in WebKit on a Linux machine with no screen. The tests run in Chromium, which never showed the bands.
 
           **Included from 0.12.8: answer a report where it was written. Explain, Review, and Change reach Pi on another machine.**
 

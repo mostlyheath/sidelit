@@ -1070,6 +1070,11 @@ button.tree-row.selected {
 :root:not([data-reading-width="full"]) .milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-code-block) {
   width: 100%;
 }
+/* A table or code block keeps a paragraph's distance from its neighbors. Crepe gives them 4px, so a table
+   followed by a code block, with no paragraph between to hold them apart, looked like one block. */
+.milkdown .ProseMirror > :is(.milkdown-table-block, .milkdown-code-block) {
+  margin-block: 12px;
+}
 .milkdown .ProseMirror .list-item > .children > .content-dom > p {
   margin: 0.25em 0;
 }
