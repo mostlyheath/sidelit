@@ -97,8 +97,8 @@ test("closing the tab asks once and gives no verdict", async ({ page, mock }) =>
   await page.getByRole("button", { name: "Close ideas.md" }).click();
   const dialog = page.getByRole("dialog", { name: "Close without a verdict?" });
   await expect(dialog).toContainText("Codex is waiting for your review of ideas.md.");
-  // The prompt sits inside the app, which is inert while a close asks, and Chromium then refuses a pointer click on
-  // it. No other spec answers a close prompt; the answer is dispatched instead.
+  // A modal dialog inside an inert element was tested in WebKitGTK: it can be hit and focused there, so the person can
+  // click it in WebKit. Chromium refuses the pointer click, which is why the spec dispatches.
   await dialog.getByRole("button", { name: "Cancel" }).dispatchEvent("click");
   await expect(bar(page)).toBeVisible();
   await page.getByRole("button", { name: "Close ideas.md" }).click();
