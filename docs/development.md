@@ -255,6 +255,18 @@ The companion smoke test additionally requires an installed Pi. It starts an iso
 
 **Never distribute a `desktop-test` build.** That feature exposes a local test server. Quit it, then run `pnpm tauri build` without the feature for an ordinary release.
 
+### Looking at a view in WebKit on Linux
+
+The browser suite runs in Chromium, and the app runs in WKWebView. They draw some things differently: a selection across several blocks is one (WebKit fills the gaps beside and between blocks out to the edges of the scrolling pane). `scripts/webkit-shot.py` draws the real frontend in WebKitGTK, the same engine built for Linux, on a machine with no screen, and saves a picture:
+
+```sh
+pnpm preview:bundle && pnpm exec vite --host 127.0.0.1 --port 5220 --strictPort &
+node scripts/webkit-init.mjs /tmp/init.js report.md            # the specs' mocked backend, with report.md open
+python3 scripts/webkit-shot.py http://127.0.0.1:5220/ out.png --init /tmp/init.js --after select.js
+```
+
+`--after` is a script run once the page has settled, to select text or open a panel before the picture is taken. It needs `python3-gi`, `gir1.2-webkit2-4.1`, and `broadwayd` (`libgtk-3-bin`), and no display server. It is for looking, not a test, and nothing runs it in CI. WebKitGTK is not WKWebView: fonts, form controls, the title bar, and anything native differ, so a Mac is still the check for a release.
+
 ### Benchmarks
 
 [performance.md](performance.md) has the budgets and the numbers recorded so far. Three commands measure them; none is part of `pnpm test` or `pnpm test:browser`, and none fails on a small miss.

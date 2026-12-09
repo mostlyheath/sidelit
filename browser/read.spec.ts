@@ -1,4 +1,4 @@
-import { BASE, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
+import { BASE, PLAN, PLAN_TEXT, ROOT, editor, expect, dragSelect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
 
 const KEYS = `${ROOT}/keys.md`;
 
@@ -111,4 +111,49 @@ test.describe("code blocks while editing", () => {
     await typeAtEnd(page, editor(page).getByText("A paragraph to type into."), " More");
     expect(await marks()).toEqual([["true", page_], ["true", expect.any(Number)]]);
   });
+});
+
+// WebKit fills the gaps beside and between selected blocks out to the pane's edges; the editor's selection is drawn
+// over its text alone instead (`src/selection-paint.ts`). It is paint: nothing enters the document.
+test("the editor's selection is drawn as a highlight over its text, and the native fill is clear", async ({ page, mock }) => {
+  await expect(page.locator(":root")).toHaveAttribute("data-selection", "drawn");
+  const drawn = () => page.evaluate(() => {
+    const highlight = CSS.highlights.get("sidelit-selection");
+    return highlight ? [...highlight].map((range) => (range as Range).toString()).join("|") : null;
+  });
+  expect(await drawn()).toBeNull();
+  // The page without the editor's own passing widgets, which come and go with the selection.
+  const drawnPage = () => editor(page).evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".ProseMirror-widget").forEach((widget) => widget.remove());
+    return copy.innerHTML;
+  });
+  const before = await drawnPage();
+
+  const first = editor(page).getByText("The first paragraph");
+  await dragSelect(page, first);
+  const picked = await page.evaluate(() => getSelection()!.toString());
+  expect(picked.length).toBeGreaterThan(3);
+  await expect.poll(drawn).toBe(picked);
+  // The native selection is still there, for copying and for Explain, Review, and Change; only its fill is clear.
+  expect(await first.evaluate((el) => getComputedStyle(el, "::selection").backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+  // The highlight takes the theme's own colors.
+  const rule = await page.evaluate(() => document.adoptedStyleSheets.map((sheet) => sheet.cssRules[0]?.cssText ?? "").find((text) => text.includes("sidelit-selection")));
+  const selected = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--selected").trim());
+  expect(selected).not.toBe("");
+  expect(rule).toContain("::highlight(sidelit-selection)");
+
+  // Nothing was added to the page, and nothing was written.
+  expect(await drawnPage()).toBe(before);
+  expect(await mock.documentWrites()).toEqual([]);
+
+  // A selection that ends takes the highlight with it, and one outside the editor is not drawn.
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  await expect.poll(drawn).toBeNull();
+  await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("header.toolbar")!);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+  });
+  await expect.poll(drawn).toBeNull();
 });

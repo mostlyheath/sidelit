@@ -204,6 +204,7 @@ function HandedOver({ machine, entries, onSeen, confirm, close }: {
           <button className="remote-row" disabled={busy} title={remotePath(entry.path)} onClick={() => void take(entry)}>
             <strong>{name}</strong><span>{folderOf(entry.path)} · {whenWords(entry.at, now)}{entry.walk ? " · Walkthrough" : ""}</span>
           </button>
+          <button className="remote-open" disabled={busy} aria-label={`Open ${name}`} onClick={() => void take(entry)}>Open</button>
           <button className="remote-forget" aria-label={`Dismiss ${name}`} title="Take it off the list without opening it" onClick={() => void dismiss([entry.id])}>Dismiss</button>
         </li>;
       })}
