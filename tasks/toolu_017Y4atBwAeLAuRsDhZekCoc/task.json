@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_017Y4atBwAeLAuRsDhZekCoc",
+  "agent_id": "a131bbdc2a35b2ee6",
+  "subagent_type": "general-purpose",
+  "task_description": "Review hooks fixes round two",
+  "token_usage": {
+    "input_tokens": 53,
+    "cache_creation_tokens": 167559,
+    "cache_read_tokens": 3349025,
+    "output_tokens": 27884,
+    "api_call_count": 27
+  },
+  "started_at": "2026-12-09T19:42:43.391936412Z",
+  "completed_at": "2026-12-09T19:47:18.641582452Z"
+}
