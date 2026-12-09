@@ -37,11 +37,13 @@ const older = (setup: AgentSetup) => setup.places.filter((p) => p.state === "old
 export function noticeWords(setup: AgentSetup | undefined, seen: string | null): string | undefined {
   if (!setup || setup.version === seen) return undefined;
   const places = older(setup);
-  if (!places.length) return undefined;
+  // A plan hook the person turned on that runs another copy of Sidelit, such as one moved or replaced.
+  const hook = setup.hook?.state === "older" && !setup.hook.refused ? "Claude Code's plan hook runs another copy of Sidelit." : undefined;
+  if (!places.length) return hook;
   const pi = places.some((p) => p.id === "pi");
   const skill = places.some((p) => p.id !== "pi");
   const what = pi && skill ? "The Pi extension and agent skill are" : pi ? "The Pi extension is" : "The agent skill is";
-  return `${what} from an older Sidelit.`;
+  return [`${what} from an older Sidelit.`, hook].filter(Boolean).join(" ");
 }
 
 /** A place's state in the dialog's words. */

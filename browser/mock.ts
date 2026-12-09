@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentAnswer, AgentSetup, AgentTarget, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
+import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 
@@ -78,6 +78,8 @@ export interface MockConfig {
     folder?: AgentSetup["folder"];
     /** The folder the native folder dialog returns. Left out: the person cancels it. */
     chosen?: string;
+    /** Claude Code's plan hook as hooks.rs finds it. Default: off, in ~/.claude/settings.json. */
+    hook?: Partial<ClaudeHook>;
   };
   /** The person confirms the native dialog a link to a local file shows: `open_link` queues the file on the fake disk,
    * with its anchor, as service.rs does. Left out: the call is only recorded. */
@@ -220,8 +222,10 @@ export function installMock(cfg: MockConfig) {
   let commandLine: CommandLine = { link: "~/.local/bin/sidelit", state: "missing", existing: null, refused: null, ...setupCfg.commandLine };
   let agentFolder: AgentSetup["folder"] = setupCfg.folder ?? { path: "~/.pi/agent", from: "default", missing: null };
   const placeStates: Record<string, PlaceState> = { pi: "missing", skill: "missing", ...(setupCfg.claude ? { claude: "missing" as PlaceState } : {}), ...setupCfg.places };
-  const agentSetup = (outcomes: Record<string, "installed" | "updated"> = {}): AgentSetup => ({
+  let hook: ClaudeHook = { path: "~/.claude/settings.json", state: "missing", reason: null, outcome: null, error: null, refused: null, ...setupCfg.hook };
+  const agentSetup = (outcomes: Record<string, "installed" | "updated"> = {}, hookOutcome: ClaudeHook["outcome"] = null): AgentSetup => ({
     version: setupCfg.version ?? "0.0.0",
+    hook: { ...hook, outcome: hookOutcome },
     folder: agentFolder,
     claude: !!setupCfg.claude,
     places: (["pi", "skill", "claude"] as const).filter((id) => id in placeStates).map((id) => ({
@@ -266,7 +270,16 @@ export function installMock(cfg: MockConfig) {
       for (const [id, state] of Object.entries(placeStates)) {
         if (state === "missing" || state === "older") { outcomes[id] = state === "older" ? "updated" : "installed"; placeStates[id] = "current"; }
       }
-      return agentSetup(outcomes);
+      // A hook the person turned on is brought up to this Sidelit; one that is off stays off.
+      const updated = hook.state === "older" && !hook.refused;
+      if (updated) hook = { ...hook, state: "current" };
+      return agentSetup(outcomes, updated ? "updated" : null);
+    },
+    set_claude_hook: ({ on }: { on: boolean }) => {
+      if (on && hook.refused) throw hook.refused;
+      if (on ? hook.state !== "missing" : hook.state !== "current" && hook.state !== "older") return agentSetup();
+      hook = { ...hook, state: on ? "current" : "missing" };
+      return agentSetup({}, on ? "installed" : "removed");
     },
     choose_agent_folder: () => {
       if (!setupCfg.chosen) return null;

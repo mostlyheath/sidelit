@@ -1,7 +1,8 @@
 import { createServer, type Socket } from 'node:net';
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { constants } from 'node:fs';
+import { access, chmod, lstat, mkdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { validFeedback, promptFor, type Feedback } from './protocol';
@@ -45,6 +46,76 @@ type Content = string | ReadonlyArray<{ type: string; text?: string }>;
 // The words of an assistant message: its text parts, not its thinking or tool calls.
 const words = (content: Content) => typeof content === 'string' ? content
   : content.filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n\n');
+
+// sidelit_review (SID-101): Pi hands a Markdown plan or report to the person in Sidelit and waits for their one verdict,
+// through `sidelit review`, as any agent would. Nothing is typed into a terminal. No verdict is never approval.
+export const NO_VERDICT_WORDS = 'No verdict is not approval: do not go on as if the plan were approved; ask the person here, and do not run sidelit_review again on your own.';
+const isExecutable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
+/** The `sidelit` command, found as Sidelit's skill finds it: on PATH, then in the two places the app is installed. */
+export async function findSidelit(env: NodeJS.ProcessEnv = process.env, executable = isExecutable): Promise<string | undefined> {
+  const candidates = (env.PATH ?? '').split(delimiter).filter(dir => isAbsolute(dir)).map(dir => join(dir, 'sidelit'));
+  candidates.push('/Applications/Sidelit.app/Contents/MacOS/sidelit');
+  if (env.HOME && isAbsolute(env.HOME)) candidates.push(join(env.HOME, 'Applications/Sidelit.app/Contents/MacOS/sidelit'));
+  for (const candidate of candidates) if (await executable(candidate)) return candidate;
+  return undefined;
+}
+/** Who waits, as the window names it: Pi, and the label the model gave, within the command's 40 characters. */
+export function reviewFrom(label: unknown): string {
+  const words = typeof label === 'string' ? label.replace(/[\p{Cc}‎‏؜‪-‮⁦-⁩]/gu, ' ').replace(/\s+/g, ' ').trim() : '';
+  return Array.from(words ? `Pi: ${words}` : 'Pi').slice(0, 40).join('').trim();
+}
+type ExecResult = { stdout: string; stderr: string; code: number; killed?: boolean };
+type ToolResult = { content: { type: 'text'; text: string }[]; details: { verdict: 'approved' | 'changes' | null }; isError?: boolean };
+const toolResult = (text: string, verdict: 'approved' | 'changes' | null, isError = false): ToolResult =>
+  ({ content: [{ type: 'text', text }], details: { verdict }, ...(isError ? { isError } : {}) });
+/** What the tool tells the model for how `sidelit review` ended. Only exit 0 with a verdict line is a verdict. */
+export function reviewResult(run: ExecResult, aborted = false): ToolResult {
+  const said = run.stderr.split('\n').map(line => line.trim()).find(line => line.startsWith('sidelit:'))?.slice(0, 300);
+  if (run.code === 0 && !aborted) {
+    try {
+      const line = JSON.parse(run.stdout.trim());
+      if (line?.schemaVersion === 1 && (line.verdict === 'approved' || line.verdict === 'changes') && typeof line.text === 'string') {
+        const first = line.verdict === 'approved' ? '# Review: approved\n' : '# Review: changes requested\n';
+        if (line.text.startsWith(first)) return toolResult(line.text, line.verdict);
+      }
+    } catch { /* Not the documented line: no verdict. */ }
+    return toolResult(`The person's verdict could not be read. ${NO_VERDICT_WORDS}`, null);
+  }
+  if (aborted || run.killed) return toolResult(`The review was stopped before the person gave a verdict, and Sidelit withdrew it. ${NO_VERDICT_WORDS}`, null);
+  if (run.code === 1) return toolResult(`${said ?? 'sidelit: no verdict'}. ${NO_VERDICT_WORDS}`, null);
+  return toolResult(`Sidelit could not take the review: ${said ?? `sidelit review exited with ${run.code}`}. Only a .md or .markdown file that exists can be reviewed.`, null, true);
+}
+type Exec = (command: string, args: string[], options: { signal?: AbortSignal; cwd?: string; maxBuffer?: number }) => Promise<ExecResult>;
+export function reviewTool(pi: { exec: Exec }, find: () => Promise<string | undefined> = findSidelit) {
+  return {
+    name: 'sidelit_review',
+    label: 'Sidelit review',
+    description: 'Hand a Markdown plan or report to the person in Sidelit and wait for their one verdict on it: approved, or changes requested with their notes on passages. Blocks until they answer, for up to an hour. Returns the review as Markdown whose first line is "# Review: approved" or "# Review: changes requested". Anything else is no verdict, which is never approval.',
+    promptSnippet: 'Ask the person for their verdict on a Markdown plan or report in Sidelit, and wait for it',
+    promptGuidelines: [
+      'Use sidelit_review when the person should approve a Markdown plan or report before you act on it. Call it once per document and wait for the result.',
+      'When sidelit_review returns no verdict, do not go on as if approved; ask the person in the conversation instead.',
+    ],
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'The Markdown file (.md or .markdown) to review, relative to the working directory or absolute.' },
+        label: { type: 'string', description: 'Optional: a few words that say what is waiting, shown to the person after "Pi:".' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    async execute(_toolCallId: string, params: { path?: unknown; label?: unknown }, signal?: AbortSignal, _onUpdate?: unknown, ctx?: { cwd?: string }): Promise<ToolResult> {
+      const path = typeof params?.path === 'string' ? params.path.replace(/^@/, '') : '';
+      if (!path.trim()) return toolResult('Give the Markdown file to review as path.', null, true);
+      const command = await find();
+      if (!command) return toolResult(`The sidelit command was not found on PATH or in Applications, so nothing was opened. ${NO_VERDICT_WORDS}`, null);
+      const cwd = ctx?.cwd ?? process.cwd();
+      const run = await pi.exec(command, ['review', '--from', reviewFrom(params?.label), '--json', '--', isAbsolute(path) ? path : join(cwd, path)], { signal, cwd, maxBuffer: 1024 * 1024 });
+      return reviewResult(run, !!signal?.aborted);
+    },
+  };
+}
 
 export default function sidelit(pi: ExtensionAPI) {
   let server: ReturnType<typeof createServer> | undefined;
@@ -209,5 +280,7 @@ export default function sidelit(pi: ExtensionAPI) {
     if (text.trim()) latest = text;
     ended = String((event.message as { stopReason?: unknown }).stopReason ?? 'stop');
   });
-  pi.registerCommand('sidelit-status', { description: 'Show the Sidelit feedback bridge status', handler: async (_args, ctx) => { ctx.ui.notify(registration ? `Sidelit connected for ${registration.projectRoot}` : 'Sidelit bridge is not running', 'info'); } });
+  // A Pi from before tools is still a Sidelit link; it only has no sidelit_review.
+  pi.registerTool?.(reviewTool(pi));
+  pi.registerCommand('sidelit-status',{ description: 'Show the Sidelit feedback bridge status', handler: async (_args, ctx) => { ctx.ui.notify(registration ? `Sidelit connected for ${registration.projectRoot}` : 'Sidelit bridge is not running', 'info'); } });
 }

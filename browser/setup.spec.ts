@@ -10,7 +10,8 @@ const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 const footer = (page: Page) => page.getByRole("region", { name: "Status" });
 const notice = (page: Page) => footer(page).getByRole("status").filter({ hasText: "older Sidelit" });
 const places = (page: Page) => dialog(page, "Set Up Agents").getByRole("list", { name: "What setup installs" }).getByRole("listitem");
-const INSTALLS = ["install_command_line", "install_agent_setup", "choose_agent_folder", "use_default_agent_folder"];
+const INSTALLS = ["install_command_line", "install_agent_setup", "choose_agent_folder", "use_default_agent_folder", "set_claude_hook"];
+const plans = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code plans" });
 async function installed(mock: Mock) {
   return (await mock.calls()).filter((call) => INSTALLS.includes(call.cmd));
 }
@@ -112,6 +113,7 @@ test.describe("Set Up Agents", () => {
     await page.evaluate(() => {
       (window.__mock.handlers as any).choose_agent_folder = () => ({
         version: "0.0.0", claude: false,
+        hook: { path: "~/.claude/settings.json", state: "missing", reason: null, outcome: null, error: null, refused: null },
         folder: { path: "~/Library/Application Support/Work/.pi/agent", from: "remembered", missing: null },
         places: [
           { id: "pi", path: "~/Library/Application Support/Work/.pi/agent/extensions/sidelit", state: "missing", outcome: null, error: null },
@@ -127,6 +129,49 @@ test.describe("Set Up Agents", () => {
     await d.getByRole("button", { name: "Use the Default" }).click();
     await expect(d.getByRole("region", { name: "Pi agent folder" })).toContainText("~/.pi/agentThe default.");
     await expect(d.getByRole("button", { name: "Use the Default" })).toHaveCount(0);
+  });
+});
+
+// SID-101: Claude Code's plan hook, off until the person turns it on, and never by Install.
+test.describe("Claude Code plans in Set Up Agents", () => {
+  test.use({ config: { ...BASE, setup: { claude: true, places: { pi: "missing", skill: "current", claude: "current" } } } });
+  test("is off, stays off through Install, and turns on and off only by its own buttons, naming nothing", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    const d = dialog(page, "Set Up Agents");
+    await expect(plans(page)).toContainText("Claude Code plans~/.claude/settings.jsonOff.");
+    await expect(plans(page)).toContainText("Approve lets Claude Code go ahead");
+    await d.getByRole("button", { name: "Install", exact: true }).click();
+    await expect(places(page).nth(0)).toContainText("Installed.");
+    await expect(plans(page)).toContainText("Off.");
+    expect(await mock.calls("set_claude_hook")).toEqual([]);
+    await plans(page).getByRole("button", { name: "Turn On" }).click();
+    await expect(plans(page).getByRole("status")).toHaveText("On.");
+    await plans(page).getByRole("button", { name: "Turn Off" }).click();
+    await expect(plans(page).getByRole("status")).toHaveText("Off. Sidelit took out its entry.");
+    // The window says only on or off: Rust names the file and the command.
+    expect((await mock.calls("set_claude_hook")).map((call) => call.args)).toEqual([{ on: true }, { on: false }]);
+  });
+});
+
+test.describe("Claude Code plans for another copy of Sidelit", () => {
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "older" } } } });
+  test("Update brings the hook the person turned on to this Sidelit", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    const d = dialog(page, "Set Up Agents");
+    await expect(plans(page)).toContainText("On, for another copy of Sidelit.");
+    await d.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(plans(page).getByRole("status")).toHaveText("Updated.");
+    expect(await mock.calls("set_claude_hook")).toEqual([]);
+  });
+});
+
+test.describe("Claude Code plans that Sidelit cannot change", () => {
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "unreadable", reason: "settings.json is not plain JSON" } } } });
+  test("says why and offers nothing", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    await expect(plans(page).getByRole("status")).toHaveText("Sidelit could not read this file, so it leaves it alone. settings.json is not plain JSON.");
+    await expect(plans(page).getByRole("button")).toHaveCount(0);
+    expect(await installed(mock)).toEqual([]);
   });
 });
 
