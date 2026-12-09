@@ -180,6 +180,10 @@ pub struct MachineWaiting {
     machine: String,
     /// Newest first. Empty when there are none, or none can be shown.
     entries: Vec<WaitingEntry>,
+    /// The machine stopped answering, so its list is empty because none can be taken now, not because none wait. The
+    /// window keeps the last list it drew, greyed, until a list comes again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    away: bool,
 }
 
 /// The window's view of a remote document, shaped as a local `open_document` answer.
@@ -418,6 +422,7 @@ impl Events for Inner {
     }
 
     fn waiting(&self, machine: &str, entries: Option<Vec<Waiting>>) {
+        let away = entries.is_none();
         let entries: Vec<WaitingEntry> = entries
             .unwrap_or_default()
             .into_iter()
@@ -446,6 +451,7 @@ impl Events for Inner {
             sink.waiting(&MachineWaiting {
                 machine: machine.to_string(),
                 entries,
+                away,
             });
         }
     }
@@ -788,6 +794,7 @@ impl Inner {
             .map(|(machine, entries)| MachineWaiting {
                 machine: machine.clone(),
                 entries: entries.clone(),
+                away: false,
             })
             .collect();
         all.sort_by(|a, b| a.machine.cmp(&b.machine));

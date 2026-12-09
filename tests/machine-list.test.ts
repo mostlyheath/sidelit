@@ -110,6 +110,26 @@ describe("a machine's tint and what the sidebar shows", () => {
     expect(store.get(LOOKS_KEY)).toBe(newer);
   });
 
+  it("keep a machine's last list while it is away, out of the notice, until it answers with a new one", () => {
+    const { storage } = memory();
+    const machines = new Machines(storage);
+    machines.remember("arthur");
+    machines.status({ machine: "arthur", state: "connected", version: "0.12.13" });
+    machines.waitingList("arthur", [entry("a1", 20), entry("a2", 10)]);
+    expect(machines.snapshot().notice?.count).toBe(2);
+    machines.announce();
+    machines.status({ machine: "arthur", state: "notConnected", reason: "Lost." });
+    machines.wentAway("arthur");
+    expect(machines.snapshot().waiting.arthur).toBeUndefined();
+    expect(machines.snapshot().away.arthur.map((e) => e.id)).toEqual(["a1", "a2"]);
+    expect(machines.snapshot().notice).toBeUndefined();
+    expect(allWaiting({}, ["arthur"], machines.snapshot().away).map((w) => [w.entry.id, w.away])).toEqual([["a1", true], ["a2", true]]);
+    // The same list on return was seen already; the new list replaces the kept one.
+    machines.waitingList("arthur", [entry("a1", 20)]);
+    expect(machines.snapshot().away.arthur).toBeUndefined();
+    expect(machines.snapshot().notice).toBeUndefined();
+  });
+
   it("keep the folder there in this run only", () => {
     const { store, storage } = memory();
     const machines = new Machines(storage);

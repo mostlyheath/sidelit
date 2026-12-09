@@ -574,8 +574,8 @@ export default function App() {
   ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
     const before = machines.status(status);
-    // Away, its documents waiting cannot be taken; they are listed again when it connects.
-    if (status.state !== "connected") { if (machines.snapshot().waiting[status.machine]) machines.waitingList(status.machine, []); return; }
+    // Away, its documents waiting cannot be taken: the last list is kept, greyed, until it answers with a new one.
+    if (status.state !== "connected") { machines.wentAway(status.machine); return; }
     if (before?.state === "connected") return;
     // Rust has the machine's list before it says it is connected. Nothing on it opens until the person chooses it.
     void api.remoteWaiting().then((all) => {
@@ -884,7 +884,8 @@ export default function App() {
       off.push(await listen<RemoteStatus>("remote-state", (event) => applyStatus(event.payload)));
       off.push(await listen<MachineWaiting>("remote-waiting", (event) => {
         const list = event.payload;
-        if (list && typeof list.machine === "string" && Array.isArray(list.entries)) machines.waitingList(list.machine, list.entries);
+        if (!list || typeof list.machine !== "string" || !Array.isArray(list.entries)) return;
+        if (list.away === true) machines.wentAway(list.machine); else machines.waitingList(list.machine, list.entries);
       }));
       // A watched document changed on its machine. The page reads it again and marks what changed.
       off.push(await listen<{ id: string }>("remote-changed", (event) => {

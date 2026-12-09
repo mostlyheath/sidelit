@@ -133,10 +133,15 @@ export const SEARCH_FROM = 9;
 export interface Waited {
   machine: string;
   entry: WaitingEntry;
+  /** Its machine stopped answering: this is the last list it gave, and nothing on it can be taken now. */
+  away?: boolean;
 }
 
-/** What waits on every connected machine, newest first, for Sidebar shows → All machines. */
-export function allWaiting(waiting: Record<string, WaitingEntry[]>, machines: string[]): Waited[] {
-  return machines.flatMap((machine) => (own(waiting, machine) ?? []).map((entry) => ({ machine, entry })))
-    .sort((a, b) => b.entry.at - a.entry.at);
+/** What waits on every machine, newest first, for Sidebar shows → All machines: those that answer, and the last list of
+ *  those that stopped. */
+export function allWaiting(waiting: Record<string, WaitingEntry[]>, machines: string[], away: Record<string, WaitingEntry[]> = {}): Waited[] {
+  return machines.flatMap((machine) => [
+    ...(own(waiting, machine) ?? []).map((entry) => ({ machine, entry })),
+    ...(own(away, machine) ?? []).map((entry) => ({ machine, entry, away: true })),
+  ]).sort((a, b) => b.entry.at - a.entry.at);
 }

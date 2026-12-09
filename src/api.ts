@@ -258,6 +258,8 @@ export interface MachineWaiting {
   machine: string;
   /** Newest first; empty when there are none, or none can be shown. */
   entries: WaitingEntry[];
+  /** Empty because the machine stopped answering: the window keeps its last list, greyed, until a list comes again. */
+  away?: boolean;
 }
 export interface RemoteListing {
   path: string;

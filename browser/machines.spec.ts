@@ -181,7 +181,25 @@ test("a machine that goes away says so and keeps its open documents listed", asy
   await expect(control(page)).toContainText("Not reachable");
   await expect(sidebar(page)).toContainText("Not reachable: The connection to the Sidelit host was lost.");
   await expect(section(page, "Open").getByRole("button", { name: "findings.md" })).toBeVisible();
-  await expect(section(page, "Waiting")).toHaveCount(0);
+  // What waited there is still listed, greyed, its state in words, and cannot be chosen until arthur answers.
+  const kept = section(page, "Waiting").getByRole("button");
+  await expect(kept).toHaveCount(2);
+  await expect(kept.nth(0)).toContainText("Not reachable · /home/me · 5 minutes ago");
+  await expect(kept.nth(0)).toBeDisabled();
+  await expect(kept.nth(0)).toHaveAttribute("title", /Not reachable: it can be opened when arthur answers again\./);
+  // All machines lists it too, the same way.
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "All machines" }).click();
+  await page.keyboard.press("Escape");
+  const everywhere = section(page, "Waiting on every machine").getByRole("button");
+  await expect(everywhere.filter({ hasText: "arthur · Not reachable" })).toHaveCount(2);
+  await expect(everywhere.filter({ hasText: "build · 30 minutes ago" })).toBeEnabled();
+  expect(await mock.calls("remote_take")).toEqual([]);
+  // Back, it lists what its host gives now, and that can be chosen again.
+  await mock.setWaiting("arthur", [WAITING[0]]);
+  await mock.setRemote({ machine: "arthur", state: "connected", version: "0.12.13" });
+  await expect(everywhere.filter({ hasText: "arthur" })).toHaveCount(1);
+  await expect(everywhere.filter({ hasText: "arthur" })).toBeEnabled();
 });
 
 test("All machines lists what waits everywhere first, newest first, and is remembered with a tint", async ({ page }) => {
