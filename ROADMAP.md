@@ -102,6 +102,8 @@ Spike, 2026-12-08 (SID-89): the app reaches the host through a Rex port forward,
 
 Done (SID-92, 2026-12-08): a document handed over while no app is connected waits. The host keeps the request in a private, bounded list that outlives it (its first state; `docs/host-protocol.md`, "What a host keeps"), and the command says it was kept and exits 0. When the app connects, the status footer says how many documents are waiting, and Open on Another Machine lists them, to open with their walkthroughs or dismiss; nothing opens by itself. Not built: keeping a request when no host is running, and telling another host's clients that the shared list changed.
 
+Done (SID-102, 2026-12-09): a machine switcher at the top of the sidebar, as Plait's. Once another machine is in use, the heading names the machine the sidebar shows, with its state and what waits there in words, and the sidebar follows the active document. Its menu lists This Mac and every machine with its counts, keeps a failure on its row with Retry, chooses one machine or all, and gives a machine a tint of its own. With one Mac nothing of it is drawn. Not built: Ctrl-1 to Ctrl-9 for machines (Ctrl-1 to Ctrl-3 are Read, Edit, and Source), a tint for This Mac, and a quiet link to a machine apart from its one connection.
+
 Done when: a document on a remote machine opens, saves with the same conflict checks, refreshes when an agent there edits it, and survives the connection dropping with its draft intact; and a machine with no host can be set up from the app.
 
 ### 0.14: any agent
