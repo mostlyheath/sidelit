@@ -61,6 +61,19 @@ test("the sidebar follows the active document between this Mac and arthur", asyn
   await expect(control(page)).toContainText("arthur");
 });
 
+test("with Changed chosen, a machine without one marks Files pressed, and This Mac brings Changed back", async ({ page, mock }) => {
+  const views = sidebar(page).getByRole("group", { name: "Sidebar view" });
+  await views.getByRole("button", { name: "Changed" }).click();
+  await expect(views.getByRole("button", { name: "Changed" })).toHaveAttribute("aria-pressed", "true");
+  await handOver(page, mock);
+  await expect(views.getByRole("button", { name: "Changed" })).toHaveCount(0);
+  await expect(views.getByRole("button", { name: "Files" })).toHaveAttribute("aria-pressed", "true");
+  await expect(section(page, "Waiting")).toBeVisible();
+  await tabButton(page, "plan.md").click();
+  await expect(views.getByRole("button", { name: "Changed" })).toHaveAttribute("aria-pressed", "true");
+  await expect(views.getByRole("button", { name: "Files" })).toHaveAttribute("aria-pressed", "false");
+});
+
 test("choosing a document waiting takes it off arthur's list and opens it", async ({ page, mock }) => {
   await handOver(page, mock);
   await section(page, "Waiting").getByRole("button", { name: /^import-report\.md/ }).click();
