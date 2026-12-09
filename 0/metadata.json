@@ -45,14 +45,14 @@
     "subagent_tokens_complete": true
   },
   "redaction": {
-    "replacements": 1752,
+    "replacements": 1765,
     "layers": {
       "betterleaks": 6,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 4,
       "credentialed_uri": 0,
-      "entropy": 1760,
+      "entropy": 1773,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0
@@ -119,6 +119,37 @@
       "collapse": {
         "target": "tool_pair",
         "label": "Skill: sidelit",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_0137iz96mAZfkVNfh4CFKLb9",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "rex"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "50c072a7e838",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 23909,
+        "end": 23910,
+        "entry_ids": [
+          "7d77e525-6ce4-4983-b161-73b959c6f780"
+        ],
+        "tool_use_id": "toolu_0137iz96mAZfkVNfh4CFKLb9"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_0137iz96mAZfkVNfh4CFKLb9"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: rex",
         "default_collapsed": true
       }
     }
