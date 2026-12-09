@@ -8,7 +8,8 @@ use std::{fs, os::unix::fs::PermissionsExt};
 const STAND_IN: &str = r#"#!/bin/sh
 d=$(dirname "$0")
 { for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >> "$d/calls"
-while [ $# -gt 0 ]; do case "$1" in --autostart=*|--color=*|--timeout=*|--server=*) shift;; *) break;; esac; done
+server=""
+while [ $# -gt 0 ]; do case "$1" in --server=*) server="${1#--server=}"; shift;; --autostart=*|--color=*|--timeout=*) shift;; *) break;; esac; done
 answer() {
   dir="$d/$1"; n=$(cat "$dir/count.$2" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$dir/count.$2"
   if [ -f "$dir/$2.$n" ]; then f="$dir/$2.$n"; else f="$dir/$2"; fi
@@ -17,10 +18,12 @@ answer() {
 }
 case "$1 $2" in
   "ls --json") cat "$d/ls.json";;
+  "whoami --json")
+    if [ -n "$server" ] && [ ! -f "$d/fallback" ]; then echo "{\"instance_id\":\"there-$server\"}"; else echo '{"instance_id":"here"}'; fi;;
   "block ls") cat "$d/blocks.$4.json" 2>/dev/null || exit 3;;
   "focus -s") exit 0;;
   "api call")
-    if [ "$3" = "block.event" ]; then exit "$(cat "$d/paste.code" 2>/dev/null || echo 0)"; fi
+    if [ "$3" = "block.event" ]; then cat >> "$d/pastes"; printf '\036' >> "$d/pastes"; exit "$(cat "$d/paste.code" 2>/dev/null || echo 0)"; fi
     block=$(printf '%s' "$6" | sed -n 's/.*"block_id":"\([^"]*\)".*/\1/p')
     [ -d "$d/$block" ] || { echo 'block not found' >&2; exit 3; }
     case "$5" in
@@ -150,6 +153,7 @@ impl StandIn {
     }
     fn clear_calls(&self) {
         let _ = fs::remove_file(self.dir.path().join("calls"));
+        let _ = fs::remove_file(self.dir.path().join("pastes"));
         for entry in fs::read_dir(self.dir.path()).unwrap().flatten() {
             if entry.path().is_dir() {
                 for file in fs::read_dir(entry.path()).unwrap().flatten() {
@@ -161,12 +165,21 @@ impl StandIn {
         }
     }
     /// The text of each paste, in order.
+    /// What each paste carried on Rex's standard input; its arguments carry none of it.
     fn pasted(&self) -> Vec<String> {
-        self.calls()
+        for call in self
+            .calls()
             .iter()
             .filter(|c| c.iter().any(|a| a == "block.event"))
-            .map(|c| {
-                let event: Value = serde_json::from_str(c.last().unwrap()).unwrap();
+        {
+            assert_eq!(call.last().map(String::as_str), Some("-"));
+        }
+        fs::read_to_string(self.dir.path().join("pastes"))
+            .unwrap_or_default()
+            .split('\x1e')
+            .filter(|p| !p.is_empty())
+            .map(|p| {
+                let event: Value = serde_json::from_str(p).unwrap();
                 event["event"]["payload"]["text"]
                     .as_str()
                     .unwrap()
@@ -374,7 +387,8 @@ fn rule_1_a_pane_that_asks_or_works_or_says_nothing_is_never_typed_into() {
 #[test]
 fn rule_1_a_pane_that_starts_asking_after_the_paste_gets_no_enter() {
     let (rex, panes, id) = one_claude();
-    rex.status("block:aaaa-1", Some(2), json!([{"state": "blocked", "kind": "permission", "app": "claude-code", "updated_at": T0, "owner": {"pid": 100, "name": "x"}}]));
+    // Two reads before the paste, the second just before it; the third is the one before Enter.
+    rex.status("block:aaaa-1", Some(3), json!([{"state": "blocked", "kind": "permission", "app": "claude-code", "updated_at": T0, "owner": {"pid": 100, "name": "x"}}]));
     let error = send(&panes, &rex, &id, "req-1", false).unwrap_err();
     assert!(error.contains("did not press Enter"), "{error}");
     assert_eq!(rex.pasted().len(), 1);
@@ -428,9 +442,15 @@ fn input_boxes_are_read_as_each_agent_draws_them() {
         Composer::Empty
     );
     assert_eq!(composer(Codex, &codex_screen("half", " ")), Composer::Typed);
+    // Text with a second line under it is not in a box drawn as Codex draws one, so it is not known to be input.
     assert_eq!(
         composer(Codex, &codex_screen("Reply ok.", "  Second line.")),
-        Composer::Typed
+        Composer::Unknown
+    );
+    // Text that is not framed as the box is not read as typed, so it never stands for a paste either.
+    assert_eq!(
+        composer(Claude, "● menu\n❯\u{a0}1. Yes, proceed\n  2. No\n"),
+        Composer::Unknown
     );
     // A second line typed under an empty first one is not known to be empty.
     assert_eq!(
@@ -758,11 +778,14 @@ fn rule_7_a_request_never_crosses_between_this_mac_and_another_machine() {
     let there = panes.list(&rex.rex(), Some("arthur"), Path::new("/srv/notes/today.md"));
     assert_eq!(there[0].machine.as_deref(), Some("arthur"));
     assert_eq!(there[0].project_root, "remote://arthur/srv/notes");
+    // Every call goes to arthur, but the one that asks which server this Mac's own Rex is.
     assert!(
         rex.calls()
             .iter()
+            .filter(|c| c[3..] != ["whoami", "--json"])
             .all(|c| c.contains(&"--server=arthur".to_string())),
-        "every call goes to arthur"
+        "{:?}",
+        rex.calls()
     );
     let error = panes
         .send(
@@ -810,6 +833,7 @@ fn rule_7_a_request_never_crosses_between_this_mac_and_another_machine() {
     assert!(rex
         .calls()
         .iter()
+        .filter(|c| c[3..] != ["whoami", "--json"])
         .all(|c| c.contains(&"--server=arthur".to_string())));
 }
 
@@ -935,6 +959,28 @@ fn end_to_end_through_real_rex_into_a_stand_in() {
         .collect();
     assert_eq!(ours.len(), 1, "{listed:?}");
     let target = ours[0];
+    // Only the stand-in, which names itself in its status title: never a real agent, whatever block was given.
+    let pane = panes.listed(None, &target.id).unwrap();
+    let status = method(
+        &rex,
+        None,
+        &pane.session,
+        &pane.block,
+        "com.superlogical.terminal.program_status",
+        None,
+    )
+    .unwrap();
+    assert!(
+        status["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["title"] == "pane-standin"),
+        "not the stand-in: {status}"
+    );
+    if let Ok(log) = std::env::var("SIDELIT_PANE_E2E_LOG") {
+        fs::write(log, "").unwrap();
+    }
     assert_eq!(
         (target.label.as_str(), target.agent, target.why),
         ("Claude Code", Some("claude"), None)
@@ -989,4 +1035,155 @@ fn end_to_end_through_real_rex_into_a_stand_in() {
             ]
         );
     }
+}
+
+#[test]
+fn shows_paste_needs_the_paste_in_the_box() {
+    use Agent::*;
+    let first = "Sidelit feedback [req-1]";
+    assert!(shows_paste(Claude, &claude_screen(CLAUDE_PASTED), first));
+    assert!(!shows_paste(Claude, &claude_screen(CLAUDE_EMPTY), first));
+    assert!(!shows_paste(Claude, &claude_screen("half"), first));
+    // A menu line under the marker, outside the framed box, is not the paste.
+    assert!(!shows_paste(
+        Claude,
+        "\u{276f}\u{a0}[Pasted text #1 +3 lines]\n  2. No\n",
+        first
+    ));
+    assert!(shows_paste(
+        Codex,
+        &codex_screen(first, "  Document: {}"),
+        first
+    ));
+    assert!(!shows_paste(Codex, &codex_screen("half", " "), first));
+    assert!(!shows_paste(Other, &claude_screen(CLAUDE_PASTED), first));
+}
+
+#[test]
+fn rule_7_a_machine_label_that_reaches_this_macs_rex_lists_nothing() {
+    let rex = StandIn::new();
+    rex.blocks(&["block:aaaa-1"]);
+    rex.claude("block:aaaa-1", 100, "/srv/notes");
+    rex.set("fallback", "1");
+    let panes = Panes::default();
+    assert!(panes
+        .list(&rex.rex(), Some("arthur"), Path::new("/srv/notes/today.md"))
+        .is_empty());
+    // Listed while arthur was arthur, then the label falls back to this Mac: nothing is typed.
+    let _ = std::fs::remove_file(rex.dir.path().join("fallback"));
+    let there = panes.list(&rex.rex(), Some("arthur"), Path::new("/srv/notes/today.md"));
+    assert_eq!(there.len(), 1);
+    rex.set("fallback", "1");
+    let error = panes
+        .send(
+            &rex.rex(),
+            Some("arthur"),
+            Path::new("/srv/notes/today.md"),
+            &there[0].id,
+            "req-1",
+            "text",
+            false,
+            NOW,
+        )
+        .unwrap_err();
+    assert!(
+        error.contains("this Mac") && error.contains(NOTHING_TYPED),
+        "{error}"
+    );
+    assert!(rex.pasted().is_empty());
+}
+
+#[test]
+fn rule_1_a_program_that_only_says_it_is_claude_code_is_not_typed_into() {
+    let rex = StandIn::new();
+    rex.blocks(&["block:aaaa-1"]);
+    rex.claude("block:aaaa-1", 100, "/work/site");
+    rex.process("block:aaaa-1", None, 100, "python3", "/work/site");
+    let panes = Panes::default();
+    let listed = panes.list(&rex.rex(), None, Path::new("/work/site/notes.md"));
+    assert_eq!(
+        (listed[0].agent, listed[0].connected),
+        (Some("other"), false)
+    );
+    let error = panes
+        .send(
+            &rex.rex(),
+            None,
+            Path::new("/work/site/notes.md"),
+            &listed[0].id,
+            "req-1",
+            "text",
+            false,
+            NOW,
+        )
+        .unwrap_err();
+    assert_eq!(error, OTHER_AGENT);
+    assert!(rex.pasted().is_empty());
+}
+
+#[test]
+fn rule_1_status_records_past_the_bound_are_not_ready() {
+    let (rex, panes, id) = one_claude();
+    let mut records = vec![root("idle", 100, "claude-code", T0)];
+    for n in 0..300 {
+        records.push(json!({"id": format!("t{n}"), "state": "idle", "app": "claude-code", "updated_at": T0, "owner": {"pid": 100, "name": "x"}}));
+    }
+    rex.status("block:aaaa-1", None, json!(records));
+    assert_eq!(
+        send(&panes, &rex, &id, "req-1", false).unwrap_err(),
+        UNKNOWN_STATE
+    );
+    assert!(rex.pasted().is_empty());
+}
+
+#[test]
+fn rule_4_two_sends_at_once_type_once() {
+    let (rex, panes, id) = one_claude();
+    let _held = panes.hold(&id, "req-9").unwrap();
+    for request in ["req-9", "req-10"] {
+        let error = send(&panes, &rex, &id, request, false).unwrap_err();
+        assert!(
+            error.contains("being typed") && error.contains(NOTHING_TYPED),
+            "{error}"
+        );
+    }
+    assert!(rex.pasted().is_empty());
+}
+
+#[test]
+fn rule_6_a_prompt_that_names_a_key_twice_does_not_match() {
+    let message = fixture_message();
+    let prompt = fixture("prompt.txt");
+    assert!(prompt_matches(&message, &prompt));
+    let doubled = prompt.replacen("Document: {", "Document: {\"path\":\"/elsewhere.md\",", 1);
+    assert!(!prompt_matches(&message, &doubled));
+}
+
+#[test]
+fn rule_4_idle_again_is_not_a_turn_that_ended() {
+    let (rex, panes, id) = one_claude();
+    send(&panes, &rex, &id, "req-1", false).unwrap();
+    let status = |n: Option<u32>, state: &str, at: &str| {
+        rex.status(
+            "block:aaaa-1",
+            n,
+            json!([root(state, 100, "claude-code", at)]),
+        )
+    };
+    rex.clear_calls();
+    status(None, "idle", "2026-12-09T01:00:05Z");
+    assert_eq!(
+        panes.status(&rex.rex(), &id, "req-1").unwrap().status,
+        "typed"
+    );
+    status(None, "working", "2026-12-09T01:00:06Z");
+    assert_eq!(
+        panes.status(&rex.rex(), &id, "req-1").unwrap().status,
+        "started"
+    );
+    status(None, "idle", "2026-12-09T01:00:07Z");
+    assert_eq!(
+        panes.status(&rex.rex(), &id, "req-1").unwrap().status,
+        "settled"
+    );
 }

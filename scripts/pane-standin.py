@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # A stand-in for Claude Code in a Rex pane: reports app=claude-code through OSC 7501, turns bracketed paste on,
 # and draws an input box between two rules as Claude Code does. Logs every paste and every submit to the file named
-# as its argument. For the end-to-end test in src-tauri/src/panes/tests.rs; see docs/development.md.
+# as its argument. Start it with argv[0] `claude` (`exec -a claude`), as Sidelit types only into a program that is
+# what it reports. For the end-to-end test in src-tauri/src/panes/tests.rs; see docs/development.md.
 import os, sys, tty, termios, select, time, base64
 if len(sys.argv) != 2:
     sys.exit('usage: pane-standin.py LOG')
@@ -11,7 +12,7 @@ out = sys.stdout
 
 
 def status(state):
-    out.write('\x1b]7501;state=' + state + ':app=claude-code:title=' + base64.b64encode(b'stand-in').decode() + '\x07')
+    out.write('\x1b]7501;state=' + state + ':app=claude-code:title=' + base64.b64encode(b'pane-standin').decode() + '\x07')
     out.flush()
 
 

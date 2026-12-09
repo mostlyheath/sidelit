@@ -107,12 +107,13 @@ fn rule(line: &[(char, bool)]) -> bool {
     drawn.len() >= 3 && drawn.iter().all(|&c| c == '─')
 }
 
-/// What `agent`'s input box holds, read from the end of its screen.
-pub fn composer(agent: Agent, vt: &str) -> Composer {
+/// The input box's first line, with whether it stands framed as `agent` draws an empty or one-line box: the last
+/// line that begins with its marker, among the last lines of the screen.
+fn input_line(agent: Agent, vt: &str) -> Option<(Vec<(char, bool)>, bool)> {
     let marker = match agent {
         Agent::Claude => '❯',
         Agent::Codex => '›',
-        Agent::Other => return Composer::Unknown,
+        Agent::Other => return None,
     };
     let mut lines = cells(vt);
     while lines.last().is_some_and(|l| blank(l)) {
@@ -120,12 +121,9 @@ pub fn composer(agent: Agent, vt: &str) -> Composer {
     }
     let from = lines.len().saturating_sub(LINES);
     let lines = &lines[from..];
-    let Some(at) = lines
+    let at = lines
         .iter()
-        .rposition(|l| l.first().map(|(c, _)| *c) == Some(marker))
-    else {
-        return Composer::Unknown;
-    };
+        .rposition(|l| l.first().map(|(c, _)| *c) == Some(marker))?;
     let framed = match agent {
         Agent::Claude => {
             at > 0 && rule(&lines[at - 1]) && lines.get(at + 1).is_some_and(|l| rule(l))
@@ -133,11 +131,40 @@ pub fn composer(agent: Agent, vt: &str) -> Composer {
         // A second line of input would stand where the blank line is.
         _ => lines.get(at + 1).is_none_or(|l| blank(l)),
     };
-    let content = &lines[at][1..];
+    Some((lines[at][1..].to_vec(), framed))
+}
+
+/// What `agent`'s input box holds, read from the end of its screen. Text that does not stand in a box drawn as the
+/// agent draws it is not known to be its input.
+pub fn composer(agent: Agent, vt: &str) -> Composer {
+    let Some((content, framed)) = input_line(agent, vt) else {
+        return Composer::Unknown;
+    };
     let empty = content.iter().all(|(c, dim)| c.is_whitespace() || *dim);
     match (framed, empty) {
         (true, true) => Composer::Empty,
-        (_, false) => Composer::Typed,
-        (false, true) => Composer::Unknown,
+        (true, false) => Composer::Typed,
+        (false, _) => Composer::Unknown,
+    }
+}
+
+/// Whether the input box shows the paste whose first line is `first`: Claude Code draws a long paste as
+/// `[Pasted text #N +M lines]` in its framed box, Codex the text itself from its marker on.
+pub fn shows_paste(agent: Agent, vt: &str, first: &str) -> bool {
+    let Some((content, framed)) = input_line(agent, vt) else {
+        return false;
+    };
+    let shown: String = content
+        .iter()
+        .filter(|(_, dim)| !dim)
+        .map(|(c, _)| *c)
+        .collect();
+    let shown = shown.trim_start();
+    match agent {
+        Agent::Claude => {
+            framed && (shown.starts_with("[Pasted text #") || shown.starts_with(first))
+        }
+        Agent::Codex => !first.is_empty() && shown.starts_with(first),
+        Agent::Other => false,
     }
 }
