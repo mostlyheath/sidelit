@@ -1,5 +1,17 @@
 # Verification
 
+## Reveal in Finder on a sidebar row (SID-104)
+
+Built on 2026-12-09 on arthur, headless Linux. Nothing here ran on a Mac or in WKWebView: the Finder actually showing the file has not been seen. The macOS branch of `reveal_in_finder` (the opener plugin's `reveal_item_in_dir`, which calls NSWorkspace) was not compiled here either; CI's macOS job is the first to build it.
+
+In headless Chromium on the mocked backend (`browser/reveal.spec.ts`, 8 tests): a right-click on a file row in Files opens Sidelit's menu with the one item **Reveal in Finder**, focused, and the browser's own menu held back; choosing it makes exactly one `reveal_in_finder` call with that file's path and no other backend call, no document write, and gives focus back to the row. The same for a folder row (which neither opens nor closes) and a file row in Changed. Shift-F10 and the menu key on a focused row open it at the row; Arrow keys stay on the item, Enter chooses it, Escape closes it with focus back on the row and nothing else closed. A click elsewhere closes it and chooses nothing; a right-click on another row moves it there. A right-click on the workspace heading, the view switch, the document, the toolbar, or an Outline row opens no Sidelit menu and leaves the browser's. Opened at the window's right and bottom edges at 900 by 480, it stays inside the window. A refusal shows in the window's usual place, without the path, and nothing goes to the error log. `tests/remote.test.ts` holds `api.reveal` to refusing a remote identity before anything is invoked; `tests/app-mount.test.tsx` holds the editors and the tree to one mount through opening and closing the menu. Rust unit tests (`service::tests::reveal_*`): a path not granted is refused, as are a sibling, a parent, `..` out of the grant, a link that leads out of it, and a remote identity, each with a sentence that names no path; a granted file and a granted folder pass, and the test opens nothing (`reveal_target` is checked apart from the reveal). A `desktop-test` build stops after the checks; that build was not made.
+
+The view "sidebar Files, a row's menu" runs the view checks in both themes at 1280 and 720. The keyboard check counts a menu's items as reached by Shift-F10 and the arrow keys (`REACHED_OTHERWISE` in `browser/views/checks.ts`), since Tab leaves a menu and closes it.
+
+Looked at in WebKitGTK (`scripts/webkit-shot.py`, display :37): Stillwater Deep at 1003 by 700 from a right-click, Stillwater Light at 1003 by 700 from Shift-F10 (below the row), and Deep at 1003 by 500 at the bottom-right corner, where it sat 8 px inside both edges (`~/.cache/sidelit-try/shots/reveal-*.png`).
+
+Checked on arthur, with Rex's environment removed: `pnpm check`; `pnpm test` with Node's web storage off (1019, 82 files); `pnpm test:browser` (316: 315 passed, and `remote-pi.spec.ts`'s dropped-connection test failed under load and passed when run again alone); `pnpm test:views` (142); `src-tauri` fmt, clippy `-D warnings`, `cargo test --locked` (223 and 4, 4 ignored). The host crate was not changed and its checks were not run.
+
 ## Plans that open by themselves: Claude Code's hook and Pi's tool (SID-101, part 2)
 
 Built on 2026-12-09 on arthur, headless Linux. Nothing of it has run on a Mac, in the packaged app, in WKWebView, or through Rex; the app's side (Set Up Agents' Claude Code plans row, `set_claude_hook`) ran only against the mocked backend in `browser/setup.spec.ts` and in Rust unit tests.
