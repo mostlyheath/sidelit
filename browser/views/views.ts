@@ -499,6 +499,26 @@ export const VIEWS: View[] = [
     },
   },
   {
+    name: "review waiting",
+    go: async (page, mock) => {
+      await mock.queue([{ path: PLAN, directory: false, source: false, stops: [], append: false, review: { id: "r1", from: "Claude Code" } }]);
+      await expect(page.getByRole("region", { name: "Review bar" })).toContainText("Claude Code is waiting for your review.");
+    },
+  },
+  {
+    name: "review notes",
+    go: async (page, mock) => {
+      await mock.queue([{ path: PLAN, directory: false, source: false, stops: [], append: false, review: { id: "r1", from: "Claude Code" } }]);
+      await expect(page.getByRole("region", { name: "Review bar" })).toBeVisible();
+      await select(page);
+      await selectionActions(page).getByRole("button", { name: "Note" }).click();
+      const notes = page.getByRole("region", { name: "Review notes" });
+      await notes.getByRole("textbox", { name: "Note 1" }).fill("Say who splits it, and when.");
+      await notes.getByRole("button", { name: "Note on the whole document" }).click();
+      await notes.getByRole("textbox", { name: "Note 2" }).fill("Add a date for each step.");
+    },
+  },
+  {
     name: "Check Links",
     config: { files: FILES, open: [LINKS] },
     go: async (page, mock) => {

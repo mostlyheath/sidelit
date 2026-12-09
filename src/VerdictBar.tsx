@@ -36,7 +36,7 @@ export function VerdictNotes({ review, store, open: shown, focus, onClose }: {
     if (shown && focus) list.current?.querySelector<HTMLTextAreaElement>(`textarea[data-note="${CSS.escape(focus)}"]`)?.focus();
   }, [shown, focus]);
   const why = sendBackWhy(review);
-  return <section className="verdict-notes" aria-label="Review notes" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+  return <section className="review-panel verdict-notes" hidden={!shown} aria-label="Review notes" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
     <h2 ref={heading} tabIndex={-1}>Review notes <span>{notesWord(review.notes.length)}</span></h2>
     <p className="review-help">For {waiter(review)}. Select a passage and choose Note, or add one on the whole document. Notes are kept only until the verdict is sent.</p>
     {review.notes.length > 0 && <ol ref={list} className="verdict-note-list">
