@@ -178,6 +178,18 @@ SIDELIT_PANE_E2E_DIR=/tmp/pane-e2e SIDELIT_PANE_E2E_BLOCK=block:… SIDELIT_PANE
 rex session kill SESSION
 ```
 
+`end_to_end_through_real_rex_into_a_real_agent`, also ignored, types one request into a real Claude Code or Codex and follows its turn. It spends one small turn of that agent, and asks for the one word ok. Make the pane yourself, in a folder made for it, and wait for the agent's empty prompt:
+
+```sh
+mkdir -p /tmp/pane-real && echo '# e2e' > /tmp/pane-real/doc.md
+rex session new pane-real --cwd /tmp/pane-real --json -- claude --model haiku
+SIDELIT_PANE_REAL_DIR=/tmp/pane-real SIDELIT_PANE_REAL_BLOCK=block:… \
+  cargo test --manifest-path src-tauri/Cargo.toml into_a_real_agent -- --ignored --nocapture
+rex session kill SESSION
+```
+
+With `SIDELIT_PANE_REAL_EXPECT=refused` it types nothing and passes only if the send is refused: run it while the pane shows a question, such as Claude Code's folder-trust question or Codex's update notice, or with something typed in its input.
+
 The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See [AGENTS.md](../AGENTS.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
 
 ## Checks

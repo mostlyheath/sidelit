@@ -1037,6 +1037,74 @@ fn end_to_end_through_real_rex_into_a_stand_in() {
     }
 }
 
+/// End to end through the real `rex` command into a real Claude Code or Codex, in a pane made for the purpose (see
+/// `docs/development.md`). It spends one small turn of that agent. Off unless both variables are set: the folder the
+/// agent runs in, and its block. With `SIDELIT_PANE_REAL_EXPECT=refused` it types nothing: the pane must be one that
+/// is not ready, such as one showing the folder-trust question or with something typed in its input, and the send
+/// must be refused.
+#[test]
+#[ignore]
+fn end_to_end_through_real_rex_into_a_real_agent() {
+    let (Ok(folder), Ok(block)) = (
+        std::env::var("SIDELIT_PANE_REAL_DIR"),
+        std::env::var("SIDELIT_PANE_REAL_BLOCK"),
+    ) else {
+        panic!("Set SIDELIT_PANE_REAL_DIR and SIDELIT_PANE_REAL_BLOCK.");
+    };
+    let rex = Rex::find().expect("rex");
+    let doc = Path::new(&folder).join("doc.md");
+    let panes = Panes::default();
+    let listed = panes.list(&rex, None, &doc);
+    let ours: Vec<_> = listed
+        .iter()
+        .filter(|t| panes.listed(None, &t.id).unwrap().block == block)
+        .collect();
+    assert_eq!(ours.len(), 1, "{listed:?}");
+    let target = ours[0];
+    let prompt = "Sidelit feedback [real-1]\nA test of typing a request into this pane.\n\nUser instruction:\nReply with the one word ok. Do not use tools and do not edit files.";
+    let send = |again| {
+        panes.send(
+            &rex,
+            None,
+            &doc,
+            &target.id,
+            "real-1",
+            prompt,
+            again,
+            Wait::default(),
+        )
+    };
+    if std::env::var("SIDELIT_PANE_REAL_EXPECT").as_deref() == Ok("refused") {
+        let refusal = send(false).unwrap_err();
+        assert!(refusal.contains(NOTHING_TYPED), "{refusal}");
+        eprintln!(
+            "listed as {:?} ({:?}) and refused: {refusal}",
+            target.label, target.why
+        );
+        return;
+    }
+    assert_eq!(target.why, None, "{target:?}");
+    let ack = send(false).unwrap();
+    assert_eq!(
+        (ack.status.as_str(), ack.delivery.as_str()),
+        ("typed", "pasted")
+    );
+    assert_eq!(send(false).unwrap_err(), MAY_BE_THERE);
+    let mut seen = vec![ack.status];
+    for _ in 0..360 {
+        let status = panes.status(&rex, &target.id, "real-1").unwrap().status;
+        if seen.last() != Some(&status) {
+            seen.push(status.clone());
+        }
+        if status == "settled" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    eprintln!("{} showed {seen:?}", target.label);
+    assert_eq!(seen.last().map(String::as_str), Some("settled"), "{seen:?}");
+}
+
 #[test]
 fn shows_paste_needs_the_paste_in_the_box() {
     use Agent::*;
