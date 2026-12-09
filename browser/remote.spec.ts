@@ -47,6 +47,19 @@ test("someone who never connects to a machine sees nothing of it", async ({ page
   expect((await mock.calls()).filter((call) => call.cmd.startsWith("remote_"))).toEqual([]);
   await expect(page.getByText(/arthur/)).toHaveCount(0);
   await expect(footer(page)).toHaveCount(0);
+  // The sidebar's heading is the folder's name, as it always was: no switcher, mark, glyph, menu, or "This Mac".
+  const sidebar = page.getByRole("complementary", { name: "Document sidebar" });
+  await expect(sidebar.locator(".workspace-heading")).toHaveText("notes");
+  await expect(sidebar.locator(".machine-switcher, .machine-glyph, .mark")).toHaveCount(0);
+  await expect(page.getByText("This Mac")).toHaveCount(0);
+  await expect(sidebar.getByRole("button", { name: "Changed" })).toBeVisible();
+  // Its key is left alone, and the palette lists no machine.
+  await page.keyboard.press("Control+m");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("machine");
+  await expect(page.getByRole("dialog").getByText(/Machine Menu|in the Sidebar/)).toHaveCount(0);
+  expect((await mock.calls()).filter((call) => call.cmd.startsWith("remote_"))).toEqual([]);
 });
 
 test("an agent's request opens the document read only, with its walkthrough, and says where it lives", async ({ page, mock }) => {

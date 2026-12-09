@@ -1,0 +1,177 @@
+// The machine switcher at the top of the sidebar (SID-102): which machine's documents the sidebar lists, following
+// the active document, with each machine's state and what waits there in words, and the two choices kept on the
+// device. Someone with one Mac sees nothing of it (remote.spec.ts, "someone who never connects…").
+import type { Page } from "@playwright/test";
+import { BASE, editor, expect, tabButton, tabs, test, type Mock } from "./fixtures";
+import type { MockConfig, MockWaiting } from "./mock";
+
+const NOW = Math.floor(Date.now() / 1000);
+const FINDINGS = "remote://arthur/home/me/findings.md";
+const REPORT = "remote://arthur/home/me/import-report.md";
+const LONG = "remote://arthur/home/me/reports/overnight.md";
+const WAITING: MockWaiting[] = [
+  { id: "a1", path: REPORT, at: NOW - 5 * 60, walk: false },
+  { id: "b2", path: LONG, at: NOW - 2 * 3600, walk: true },
+];
+const SUMMARY: MockWaiting = { id: "c3", path: "remote://build/srv/ci/summary.md", at: NOW - 30 * 60, walk: false };
+const REMOTE: MockConfig["remote"] = {
+  machines: ["arthur", "zaphod", "build"],
+  files: { [FINDINGS]: "# Findings\n\nThree things went wrong.\n", [REPORT]: "# Import report\n", [LONG]: "# Overnight\n", "remote://build/srv/ci/summary.md": "# CI\n" },
+  waiting: { arthur: WAITING, build: [SUMMARY] },
+  states: { zaphod: { machine: "zaphod", state: "notConnected", reason: "This Mac could not reach the Sidelit host." } },
+};
+const CONFIG: MockConfig = { ...BASE, remote: REMOTE, storage: { remoteMachines: JSON.stringify(["arthur", "zaphod", "build"]) } };
+
+const sidebar = (page: Page) => page.getByRole("complementary", { name: "Document sidebar" });
+const control = (page: Page) => sidebar(page).locator(".machine-control");
+const menu = (page: Page) => page.getByRole("dialog", { name: "Machines" });
+const section = (page: Page, name: string) => sidebar(page).getByRole("region", { name });
+const findingsTab = (page: Page) => tabs(page).getByRole("button", { name: "findings.md on arthur" });
+
+async function handOver(page: Page, mock: Mock) {
+  await mock.fromHost("arthur", [{ path: FINDINGS, directory: false, source: false, stops: [], append: false }]);
+  await expect(findingsTab(page)).toHaveAttribute("aria-current", "page");
+  await expect(editor(page)).toContainText("Three things went wrong.");
+}
+
+test.use({ config: CONFIG });
+
+test.afterEach(async ({ mock }) => {
+  expect(await mock.localCallsWithRemote()).toEqual([]);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("the sidebar follows the active document between this Mac and arthur", async ({ page, mock }) => {
+  await expect(control(page)).toContainText("This Mac");
+  await expect(sidebar(page).locator(".workspace-heading")).toHaveCount(0);
+  await handOver(page, mock);
+  await expect(control(page)).toContainText("arthur");
+  await expect(control(page)).toContainText("2 waiting");
+  await expect(section(page, "Waiting").getByRole("button")).toHaveCount(2);
+  await expect(section(page, "Waiting").getByRole("button").nth(0)).toContainText("import-report.md");
+  await expect(section(page, "Open").getByRole("button", { name: "findings.md" })).toHaveAttribute("aria-current", "page");
+  // This Mac's Changed view is not offered while the sidebar lists arthur.
+  await expect(sidebar(page).getByRole("button", { name: "Changed" })).toHaveCount(0);
+  // Nothing waiting was opened or taken by being listed.
+  expect(await mock.calls("remote_take")).toEqual([]);
+  await tabButton(page, "plan.md").click();
+  await expect(control(page)).toContainText("This Mac");
+  await expect(sidebar(page).getByRole("button", { name: "plan.md" })).toHaveAttribute("aria-current", "page");
+  await findingsTab(page).click();
+  await expect(control(page)).toContainText("arthur");
+});
+
+test("choosing a document waiting takes it off arthur's list and opens it", async ({ page, mock }) => {
+  await handOver(page, mock);
+  await section(page, "Waiting").getByRole("button", { name: /^import-report\.md/ }).click();
+  expect((await mock.calls("remote_take")).map((call) => call.args)).toEqual([{ machine: "arthur", entry: "a1" }]);
+  await expect(tabs(page).getByRole("button", { name: "import-report.md on arthur" })).toHaveAttribute("aria-current", "page");
+  await expect(section(page, "Waiting").getByRole("button")).toHaveCount(1);
+  await expect(section(page, "Open").getByRole("button")).toHaveCount(2);
+});
+
+test("Control-M opens the menu: every machine's state and what waits, in words, and a failure keeps its Retry", async ({ page, mock }) => {
+  await expect(control(page)).toBeVisible();
+  await page.keyboard.press("Control+m");
+  await expect(menu(page)).toBeVisible();
+  const row = (name: string) => menu(page).getByRole("button", { name: new RegExp(`^${name}`) });
+  await expect(row("This Mac")).toContainText("notes");
+  await expect(row("This Mac")).toBeFocused();
+  await expect(row("arthur")).toContainText("2 waiting");
+  await expect(row("build")).toContainText("1 waiting");
+  await expect(row("zaphod")).toContainText("Not reachable");
+  await expect(menu(page)).toContainText("This Mac could not reach the Sidelit host.");
+  // One Tab stop: the arrows move through the rows and the Retry under zaphod's.
+  await page.keyboard.press("ArrowDown");
+  await expect(row("arthur")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu(page).getByRole("button", { name: "Retry zaphod" })).toBeFocused();
+  const before = (await mock.calls("remote_connect")).length;
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await mock.calls("remote_connect")).length).toBe(before + 1);
+  expect((await mock.calls("remote_connect")).at(-1)?.args).toEqual({ machine: "zaphod" });
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(control(page)).toBeFocused();
+  // Choosing a machine changes what the sidebar lists, and opens nothing.
+  await control(page).click();
+  await row("build").click();
+  await expect(control(page)).toContainText("build");
+  await expect(section(page, "Waiting").getByRole("button", { name: /^summary\.md/ })).toBeVisible();
+  expect(await mock.calls("remote_take")).toEqual([]);
+  expect(await mock.calls("remote_open")).toEqual([]);
+});
+
+test("the folder the person let Sidelit list there is listed under arthur, and only after Rust's confirmation", async ({ page, mock }) => {
+  await control(page).click();
+  await menu(page).getByRole("button", { name: /^arthur/ }).click();
+  await expect(section(page, "Folder")).toHaveCount(0);
+  await mock.emit("menu-action", "remote");
+  const dialog = page.getByRole("dialog", { name: /Open on/ });
+  await dialog.getByRole("button", { name: /^arthur/ }).click();
+  await dialog.getByRole("button", { name: "List the Folders" }).click();
+  await expect(dialog.getByRole("list", { name: /Folders and documents in \/home\/me/ })).toBeVisible();
+  expect((await mock.calls("remote_choose")).map((call) => call.args)).toEqual([{ id: "remote://arthur/home/me", folder: true }]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(section(page, "Folder")).toContainText("/home/me");
+  await section(page, "Folder").getByRole("button", { name: /^findings\.md/ }).click();
+  await expect(findingsTab(page)).toHaveAttribute("aria-current", "page");
+  // Granted with the folder: no second question.
+  expect(await mock.calls("remote_choose")).toHaveLength(1);
+});
+
+test("a machine that goes away says so and keeps its open documents listed", async ({ page, mock }) => {
+  await handOver(page, mock);
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host was lost." });
+  await expect(control(page)).toContainText("Not reachable");
+  await expect(sidebar(page)).toContainText("Not reachable: The connection to the Sidelit host was lost.");
+  await expect(section(page, "Open").getByRole("button", { name: "findings.md" })).toBeVisible();
+  await expect(section(page, "Waiting")).toHaveCount(0);
+});
+
+test("All machines lists what waits everywhere first, newest first, and is remembered with a tint", async ({ page }) => {
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "All machines" }).click();
+  await expect(control(page)).toContainText("All machines");
+  const rows = section(page, "Waiting on every machine").getByRole("button");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("arthur · 5 minutes ago");
+  await expect(rows.nth(1)).toContainText("build · 30 minutes ago");
+  await expect(rows.nth(2)).toContainText("arthur · 2 hours ago");
+  await expect(section(page, "Folder").getByRole("button", { name: "plan.md" })).toBeVisible();
+  // A tint for the machine the sidebar shows.
+  await menu(page).getByRole("button", { name: /^arthur/ }).click();
+  await control(page).click();
+  await menu(page).getByRole("radio", { name: "Teal" }).click();
+  await expect(menu(page)).toContainText("Tint for arthur: Teal");
+  await expect(control(page).locator(".machine-glyph")).toHaveAttribute("data-tint", "teal");
+  await expect(rows.nth(0).locator(".machine-glyph")).toHaveAttribute("data-tint", "teal");
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("remoteMachineLooks")))!)).toEqual({ v: 1, tints: { arthur: "teal" }, shows: "all" });
+  // The list of machines an older Sidelit reads is untouched.
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("remoteMachines")))!)).toEqual(["arthur", "zaphod", "build"]);
+});
+
+test.describe("a tinted machine", () => {
+  test.use({ config: { ...CONFIG, storage: { ...CONFIG.storage, remoteMachineLooks: JSON.stringify({ v: 1, tints: { arthur: "purple" }, shows: "this" }) } } });
+  test("marks its tab's label, and the palette lists each machine by name", async ({ page, mock }) => {
+    await handOver(page, mock);
+    await expect(findingsTab(page).locator(".tab-machine .machine-glyph")).toHaveAttribute("data-tint", "purple");
+    await expect(tabButton(page, "plan.md").locator(".machine-glyph")).toHaveCount(0);
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("Show build in the Sidebar");
+    await page.keyboard.press("Enter");
+    await expect(control(page)).toContainText("build");
+  });
+});
+
+test.describe("a newer Sidelit's choices", () => {
+  const NEWER = JSON.stringify({ v: 2, tints: { arthur: "teal" }, shows: "all" });
+  test.use({ config: { ...CONFIG, storage: { ...CONFIG.storage, remoteMachineLooks: NEWER } } });
+  test("are left as they are, and the menu says so", async ({ page }) => {
+    await control(page).click();
+    await expect(menu(page)).toContainText("A newer Sidelit saved these choices.");
+    await menu(page).getByRole("radio", { name: "All machines" }).click();
+    expect(await page.evaluate(() => localStorage.getItem("remoteMachineLooks"))).toBe(NEWER);
+  });
+});

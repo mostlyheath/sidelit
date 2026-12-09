@@ -26,6 +26,14 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: /Open on/ });
 const list = (page: Page) => dialog(page).getByRole("list", { name: "Documents waiting on arthur" });
 const row = (page: Page, name: string) => list(page).getByRole("button", { name: new RegExp("^" + name.replace(".", "\\.")) });
 const thereTab = (page: Page, name: string) => tabs(page).getByRole("button", { name: `${name} on arthur` });
+const sidebar = (page: Page) => page.getByRole("complementary", { name: "Document sidebar" });
+const sidebarWaiting = (page: Page) => sidebar(page).getByRole("region", { name: "Waiting" });
+/** File → Open on Another Machine, then arthur: the dialog's list of documents waiting there. */
+async function openArthur(page: Page, mock: Mock) {
+  await mock.emit("menu-action", "remote");
+  await dialog(page).getByRole("button", { name: /^arthur/ }).click();
+  await expect(list(page)).toBeVisible();
+}
 /** Nothing opened or was taken without the person choosing it. */
 async function nothingOpened(mock: Mock) {
   expect(await mock.calls("remote_take")).toEqual([]);
@@ -56,13 +64,13 @@ test("a machine in use says how many wait, and nothing opens by itself", async (
   await expect(editor(page)).toContainText("The first paragraph");
 });
 
-test("Show lists them newest first; choosing one opens it with its walkthrough and takes it off the list", async ({ page, mock }) => {
+test("Show switches the sidebar to arthur, newest first; choosing one opens it with its walkthrough and takes it off the list", async ({ page, mock }) => {
   const show = notice(page).getByRole("button", { name: "Show" });
   await show.focus();
   await page.keyboard.press("Enter");
-  await expect(dialog(page)).toHaveAccessibleName("Open on arthur");
-  await expect(dialog(page).getByRole("heading", { name: "Handed over while Sidelit was away" })).toBeVisible();
-  const rows = list(page).locator("button.remote-row");
+  await expect(sidebar(page).locator(".machine-control")).toContainText("arthur");
+  await expect(dialog(page)).toHaveCount(0);
+  const rows = sidebarWaiting(page).getByRole("button");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText("notes.md");
   await expect(rows.nth(0)).toContainText("/home/me · 5 minutes ago");
@@ -74,9 +82,8 @@ test("Show lists them newest first; choosing one opens it with its walkthrough a
   await expect(notice(page)).toHaveCount(0);
   await nothingOpened(mock);
   await page.keyboard.press("ArrowDown");
-  await expect(row(page, "overnight.md")).toBeFocused();
+  await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(dialog(page)).toHaveCount(0);
   expect((await mock.calls("remote_take")).map((call) => call.args)).toEqual([{ machine: "arthur", entry: "b2" }]);
   await expect(thereTab(page, "overnight.md")).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("First finding.");
@@ -88,10 +95,13 @@ test("Show lists them newest first; choosing one opens it with its walkthrough a
   await dialog(page).getByRole("button", { name: /^arthur/ }).click();
   await expect(list(page).locator("button.remote-row")).toHaveCount(2);
   await expect(row(page, "overnight.md")).toHaveCount(0);
+  // The sidebar followed the document to arthur, where two still wait.
+  await dialog(page).getByRole("button", { name: "Close" }).click();
+  await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(2);
 });
 
 test("each waiting document says Open, and the button opens it as choosing its row does", async ({ page, mock }) => {
-  await notice(page).getByRole("button", { name: "Show" }).click();
+  await openArthur(page, mock);
   await expect(list(page).getByRole("button", { name: /^Open / })).toHaveCount(3);
   await nothingOpened(mock);
   await list(page).getByRole("button", { name: "Open overnight.md" }).click();
@@ -101,7 +111,7 @@ test("each waiting document says Open, and the button opens it as choosing its r
 });
 
 test("Dismiss takes one off; Dismiss All asks first, and Cancel keeps them", async ({ page, mock }) => {
-  await notice(page).getByRole("button", { name: "Show" }).click();
+  await openArthur(page, mock);
   await list(page).getByRole("button", { name: "Dismiss notes.md" }).click();
   await expect(list(page).locator("button.remote-row")).toHaveCount(2);
   expect((await mock.calls("remote_dismiss")).map((call) => call.args)).toEqual([{ machine: "arthur", entries: ["a1"] }]);
@@ -153,12 +163,17 @@ test("a machine that goes away takes its list with it, and brings it back on ret
 test.describe("two machines", () => {
   const zaphod: MockWaiting = { id: "z1", path: "remote://zaphod/home/me/z.md", at: NOW, walk: false };
   test.use({ config: { ...CONFIG, remote: { ...REMOTE, waiting: { arthur: WAITING, zaphod: [zaphod] } }, storage: { remoteMachines: JSON.stringify(["arthur", "zaphod"]) } } });
-  test("are counted together, and Show goes to the machines", async ({ page }) => {
+  test("are counted together; Show goes to the first, and the switcher counts each", async ({ page, mock }) => {
     await expect(notice(page)).toHaveText(/4 documents from 2 machines are waiting\./);
     await notice(page).getByRole("button", { name: "Show" }).click();
-    await expect(dialog(page)).toHaveAccessibleName("Open on Another Machine");
+    await expect(sidebar(page).locator(".machine-control")).toContainText("arthur3 waiting");
+    await expect(sidebarWaiting(page).getByRole("button")).toHaveCount(3);
+    await sidebar(page).locator(".machine-control").click();
+    const menu = page.getByRole("dialog", { name: "Machines" });
+    await expect(menu.getByRole("button", { name: /^arthur/ })).toContainText("3 waiting");
+    await expect(menu.getByRole("button", { name: /^zaphod/ })).toContainText("1 waiting");
+    await mock.emit("menu-action", "remote");
     await expect(dialog(page).getByRole("button", { name: /^arthur/ })).toContainText("Connected · 3 waiting");
-    await expect(dialog(page).getByRole("button", { name: /^zaphod/ })).toContainText("Connected · 1 waiting");
   });
 });
 
