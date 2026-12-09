@@ -769,6 +769,9 @@ fn doctor_text(value: &Value) {
                 .map(|r| format!("; {r}"))
                 .unwrap_or_default()
         );
+        if let Some(note) = hook["note"].as_str() {
+            println!("  {note}.");
+        }
     }
 }
 

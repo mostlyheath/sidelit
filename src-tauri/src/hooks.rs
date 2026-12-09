@@ -490,10 +490,28 @@ pub struct Found {
     /// `unreadable` (setup leaves the file alone), or `noClaude` (Claude Code's folder does not exist).
     pub state: &'static str,
     pub reason: Option<String>,
+    /// One plain sentence about the same file that matters to the hook whatever its state: today only that
+    /// `permissions.allow` names `ExitPlanMode`, so Claude Code never asks and the hook never runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 fn found(state: &'static str, reason: Option<String>) -> Found {
-    Found { state, reason }
+    Found {
+        state,
+        reason,
+        note: None,
+    }
+}
+
+/// Said when `permissions.allow` in the same file names `ExitPlanMode` exactly. Nothing is rewritten for it.
+pub const ALLOWED_NOTE: &str = "settings.json allows ExitPlanMode in permissions.allow, so Claude Code approves plans without asking and the hook never runs";
+
+/// Whether the settings allow plans outright: `permissions.allow` holds the rule `ExitPlanMode` exactly.
+fn plans_allowed(value: &Value) -> bool {
+    value["permissions"]["allow"]
+        .as_array()
+        .is_some_and(|rules| rules.iter().any(|rule| rule == PLAN_TOOL))
 }
 
 pub fn state_words(state: &str) -> &'static str {
@@ -572,7 +590,11 @@ pub fn state(file: &Path, command: &str) -> Found {
         Ok(None) => return found("missing", None),
         Err(reason) => return found("unreadable", Some(reason)),
     };
-    judge(&settings.value, command)
+    let mut found = judge(&settings.value, command);
+    if plans_allowed(&settings.value) {
+        found.note = Some(ALLOWED_NOTE.into());
+    }
+    found
 }
 
 fn groups(value: &Value) -> &[Value] {
@@ -713,7 +735,12 @@ pub fn setup_result(file: &Path, command: &str, dry: bool, removing: bool) -> Va
 /// What doctor reports for the hook, in both crates.
 pub fn doctor_value(file: &Path, command: &str) -> Value {
     let found = state(file, command);
-    json!({"path": file, "state": found.state, "reason": found.reason, "command": command})
+    let mut value =
+        json!({"path": file, "state": found.state, "reason": found.reason, "command": command});
+    if let Some(note) = found.note {
+        value["note"] = json!(note);
+    }
+    value
 }
 
 /// The words setup and doctor print for the hook.
@@ -1719,6 +1746,34 @@ mod tests {
             // Every key and value but an empty hooks part is as it was.
             assert!(check(&back, &original_value).is_ok(), "{original}\n{back}");
             assert_eq!(remove(&file, false), Ok("absent"));
+        }
+    }
+
+    /// A file that allows ExitPlanMode outright is said so, in doctor and the dialog, and is not rewritten.
+    #[test]
+    fn a_file_that_allows_plans_outright_says_so_and_is_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "{\n  \"permissions\": {\"allow\": [\"Bash(ls)\", \"ExitPlanMode\"]}\n}\n";
+        let file = settings(dir.path(), text);
+        let found = state(&file, COMMAND);
+        assert_eq!(
+            (found.state, found.note.as_deref()),
+            ("missing", Some(ALLOWED_NOTE))
+        );
+        assert_eq!(doctor_value(&file, COMMAND)["note"], ALLOWED_NOTE);
+        assert_eq!(add(&file, COMMAND, false), Ok("installed"));
+        assert_eq!(state(&file, COMMAND).note.as_deref(), Some(ALLOWED_NOTE));
+        assert_eq!(remove(&file, false), Ok("removed"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        // Only the rule exactly: a pattern or another tool's rule says nothing.
+        for other in [
+            "{\"permissions\": {\"allow\": [\"ExitPlanMode(*)\", \"Bash\"]}}",
+            "{\"permissions\": {\"deny\": [\"ExitPlanMode\"]}}",
+            "{}",
+        ] {
+            let file = settings(dir.path(), other);
+            assert_eq!(state(&file, COMMAND).note, None, "{other}");
+            assert!(doctor_value(&file, COMMAND).get("note").is_none());
         }
     }
 

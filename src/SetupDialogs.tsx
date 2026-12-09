@@ -179,6 +179,7 @@ function HookSection({ hook, busy, wait, onSet }: { hook: ClaudeHook; busy: bool
       <span className="setup-path" title={hook.path}>{hook.path}</span>
       <span className={"setup-state" + (hook.error ? " is-error" : "")} role="status">{hookWords(hook)}</span>
     </div>
+    {hook.note && <p className="setup-quiet" role="note">{hook.note}.</p>}
     <p className="setup-quiet">When this is on, a plan Claude Code asks you to approve opens here for your verdict. Approve lets Claude Code go ahead; Send back with notes gives it your notes to revise the plan. Anything else, such as Dismiss, leaves the choice to Claude Code&rsquo;s own question in its terminal. Sidelit adds one entry to this file and keeps everything else in it. Claude Code reads it in sessions it starts from then on. If you start Claude Code with <code>CLAUDE_CONFIG_DIR</code> set, its settings are elsewhere: run <code>sidelit setup --claude-hook</code> in that shell instead.</p>
     <div className="setup-folder-actions">
       {on && <button className="standard" disabled={busy} title={wait} onClick={() => onSet(false)}>Turn Off</button>}

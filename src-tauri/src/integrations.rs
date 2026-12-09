@@ -432,6 +432,8 @@ pub struct Hook {
     path: String,
     state: &'static str,
     reason: Option<String>,
+    /// A sentence about the same file, such as that it allows plans outright.
+    note: Option<String>,
     /// After a change: `installed`, `updated`, or `removed`.
     outcome: Option<&'static str>,
     error: Option<String>,
@@ -474,6 +476,7 @@ fn hook_status(home: &Path, exe: &Path) -> Hook {
             crate::hooks::Found {
                 state: "unreadable",
                 reason: Some(error),
+                note: None,
             },
         ),
     };
@@ -481,6 +484,7 @@ fn hook_status(home: &Path, exe: &Path) -> Hook {
         path,
         state: found.state,
         reason: found.reason,
+        note: found.note,
         outcome: None,
         error: None,
         refused: hook_refused(),
@@ -786,6 +790,9 @@ pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
                             .map(|r| format!("; {r}"))
                             .unwrap_or_default()
                     );
+                    if let Some(note) = hook["note"].as_str() {
+                        println!("  {note}.");
+                    }
                 }
                 if args[0] == "doctor" {
                     println!("Use --json for executable, running builds, installation paths and protocol details.");

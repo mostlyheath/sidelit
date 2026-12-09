@@ -182,6 +182,16 @@ test.describe("Claude Code plans for another copy of Sidelit", () => {
   });
 });
 
+test.describe("Claude Code plans that settings.json allows outright", () => {
+  const note = "settings.json allows ExitPlanMode in permissions.allow, so Claude Code approves plans without asking and the hook never runs";
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "current", note } } } });
+  test("says so in one sentence beside the state", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    await expect(plans(page).getByRole("status")).toHaveText("On.");
+    await expect(plans(page).getByRole("note")).toHaveText(`${note}.`);
+  });
+});
+
 test.describe("Claude Code plans that Sidelit cannot change", () => {
   test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, hook: { state: "unreadable", reason: "settings.json is not plain JSON" } } } });
   test("says why and offers nothing", async ({ page, mock }) => {
