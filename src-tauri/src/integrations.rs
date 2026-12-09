@@ -459,6 +459,14 @@ pub fn claude_hook(home: &Path, exe: &Path) -> Result<(PathBuf, String)> {
     ))
 }
 
+/// Whether this app's entries for requests to Claude Code are on in Claude Code's settings, read once.
+pub fn requests_on() -> bool {
+    let Ok((file, command)) = home().and_then(|home| claude_hook(&home, &this_exe())) else {
+        return false;
+    };
+    crate::hooks::switch_state(crate::hooks::Switch::Requests, &file, &command).state == "current"
+}
+
 /// A test build never puts itself in Claude Code's settings, where real sessions would run it.
 fn hook_refused() -> Option<&'static str> {
     cfg!(feature = "desktop-test").then_some(

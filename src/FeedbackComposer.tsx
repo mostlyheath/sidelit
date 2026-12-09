@@ -239,7 +239,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && (machine
       ? <div className="feedback-status">{noPiOn(machine)} Claude Code or Codex in a Rex pane on {machine} whose folder holds it can take it too.</div>
-      : <div className="feedback-status">No connected Pi session, no Claude Code session with Sidelit's requests turned on, and no Claude Code or Codex in a Rex pane whose folder holds this document. Tools → Set Up Agents… turns on requests to Claude Code; run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
+      : <div className="feedback-status">No connected Pi session, and no Claude Code or Codex in a Rex pane whose folder holds this document. Run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{CLAUDE_MARKERS_WHY}.</div>}
