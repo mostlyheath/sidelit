@@ -68,7 +68,7 @@ import { approveClose, approvalsCurrent, approveFeedbackClose, feedbackAbout, fe
 import { RECOVERY_LEFT_ALONE, RecoveryWriter, sessionSnapshot } from "./recovery";
 import { windowStore } from "./storage";
 import { SHOW_EVERYTHING, SHOW_LESS, buildEntries } from "./command-list";
-import { requestHere } from "./request-view";
+import { requestHere, sentLine } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { saveWhy, statusBar, toolbarItems } from "./frame";
 import Rich, { disposeRich } from "./Rich";
@@ -169,6 +169,9 @@ export default function App() {
   }, remoteSend: async (...args: Parameters<typeof api.remoteSend>) => {
     await beforeDelivery.current();
     return api.remoteSend(...args);
+  }, paneSend: async (...args: Parameters<typeof api.paneSend>) => {
+    await beforeDelivery.current();
+    return api.paneSend(...args);
   } }), []);
   // A request or note edit from a restored session, until it is back in the composer.
   const [restoredUnsent, setRestoredUnsent] = useState<SavedUnsent>();
@@ -180,6 +183,8 @@ export default function App() {
   const requestBegun = !!feedbackAttempt || unsentFeedback;
   // The button opens the request in hand, so its mark and name describe that one, not the most urgent in history.
   const requestMark = buttonMark(feedbackAttempt, unsentFeedback);
+  // A request typed into a pane says what Rex showed, not Pi's words.
+  const requestWord = feedbackAttempt?.target.route === "pane" && requestMark && requestMark !== "draft" ? sentLine(feedbackAttempt).text : undefined;
   // The request or note edit as a checkpoint keeps it: only while unsent, and never once delivery has begun. One
   // restored and not yet back in the composer (Notes still loading) stays in the checkpoint meanwhile.
   const savedUnsent = useMemo<SavedUnsent | undefined>(() => unsentFeedback && feedback
@@ -361,9 +366,24 @@ export default function App() {
     addEventListener("focus", check);
     return () => { live = false; clearInterval(timer); removeEventListener("focus", check); };
   }, [remotePath_, remoteConnected, targetRefresh]);
+  // Claude Code or Codex in a Rex pane on that machine whose folder holds the document can take a request too. Rex is
+  // asked when the document or its connection changes, on focus, and on Refresh, not on a timer: listing panes runs
+  // several rex commands on that machine.
+  const [remotePanes, setRemotePanes] = useState<{ path: string; ready: boolean }>();
+  useEffect(() => {
+    if (!remotePath_ || !remoteConnected) { setRemotePanes(undefined); return; }
+    let live = true;
+    const check = () => void api.paneTargets(remotePath_).then(
+      (list) => { if (live) setRemotePanes({ path: remotePath_, ready: list.some((t) => t.connected) }); },
+      () => { if (live) setRemotePanes({ path: remotePath_, ready: false }); });
+    check();
+    addEventListener("focus", check);
+    return () => { live = false; removeEventListener("focus", check); };
+  }, [remotePath_, remoteConnected, targetRefresh]);
+  const panesThere = !!remotePanes && remotePanes.path === remotePath_ && remotePanes.ready;
   const remoteAgent = remoteAgents && remoteAgents.path === remotePath_ ? remoteAgents : undefined;
-  // A request about the document on screen can go to Pi on its machine.
-  const remoteReady = !!remoteAgent && !remoteAgent.why;
+  // A request about the document on screen can go to Pi on its machine, or to an agent in a Rex pane there.
+  const remoteReady = (!!remoteAgent && !remoteAgent.why) || panesThere;
   // Why not, while it cannot.
   const remoteRequestWhy = !docMachine || remoteReady ? undefined
     : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a Pi session on ${docMachine}…`;
@@ -476,8 +496,14 @@ export default function App() {
     setTargetsLoading(true); setTargetError('');
     // A request about a document on another machine lists only the sessions there; any other, only this Mac's.
     const there = isRemote(feedback.document.path) ? feedback.document.path : undefined;
-    void (there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot)).then((list) => {
+    // And the agents in Rex panes whose folder holds the document, on the same machine. A page is named by its project.
+    const panes = feedback.document.path ? api.paneTargets(feedback.document.path) : feedback.projectRoot ? api.paneTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
+    void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes]).then(([pi, inPanes]) => {
       if (!valid) return;
+      const shown = inPanes.status === "fulfilled" ? inPanes.value : [];
+      // Pi's lookup failing is said only when no pane can take the request either.
+      if (pi.status === "rejected" && !shown.length) throw pi.reason;
+      const list = [...(pi.status === "fulfilled" ? pi.value : []), ...shown];
       setTargets(list);
       setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(requestTargetKey(feedback)), feedback.projectRoot ?? (there && there.slice(0, there.lastIndexOf("/")))));
     }).catch(error => { if (valid) setTargetError(error); }).finally(() => { if (valid) setTargetsLoading(false); });
@@ -1390,6 +1416,7 @@ export default function App() {
         report={report}
         onDevServer={() => setServerDialog(true)}
         requestMark={requestMark}
+        requestWord={requestWord}
         hasSelection={!!selection}
         hasRequest={!!feedback}
         requestBegun={requestBegun}

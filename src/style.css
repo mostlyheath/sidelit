@@ -1986,6 +1986,8 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .request-history-detail blockquote { margin: var(--space-2) 0; padding-left: var(--space-2); border-left: 1px solid var(--line); white-space: pre-wrap; }
 .request-history-instruction { white-space: pre-wrap; }
 .request-history-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.type-again { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.type-again label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-label); }
 .request-history button { text-align: left; }
 .request-history-detail button, .request-file { min-height: var(--compact-height); padding: 2px 8px; }
 

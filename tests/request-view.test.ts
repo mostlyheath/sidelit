@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentTarget } from '../src/api';
+import type { AgentTarget, DeliveryAck } from '../src/api';
+import { LOOK_AT_THE_PANE } from '../src/requests';
 import type { FeedbackMessage } from '../src/inspection';
 import { requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from '../src/request-view';
 
@@ -120,5 +121,17 @@ describe('the notes heading', () => {
     expect(notesHeading(14, 20)).toBe('14');
     expect(notesHeading(15, 20)).toBe('15/20');
     expect(notesHeading(20, 20)).toBe('20/20');
+  });
+  it('says for a pane only what Rex shows: typed, a turn started, a question, a turn ended', () => {
+    const pane = { sending: false, error: '', seen: false, target: { route: 'pane' as const } };
+    const at = (status: DeliveryAck['status']) => sentLine({ ...pane, ack: { id: 'r', status, delivery: 'pasted' } }).text;
+    expect(at('typed')).toBe('Typed into the pane');
+    expect(at('started')).toBe('A turn started in the pane');
+    expect(at('waiting')).toBe('The pane is asking you something');
+    expect(at('settled')).toBe(TURN_ENDED);
+    expect(sentLine({ ...pane, error: 'It is working on a turn, so nothing was typed. Wait for it to finish.' })).toEqual({ kind: 'failed', text: 'Not typed' });
+    expect(sentLine({ ...pane, error: LOOK_AT_THE_PANE })).toEqual({ kind: 'uncertain', text: 'May be in the pane' });
+    expect(sentLine({ ...pane, lost: 'The pane closed.', ack: { id: 'r', status: 'typed', delivery: 'pasted' } }).text).toBe('Typed into the pane, no longer followed');
+    for (const status of ['typed', 'started', 'waiting', 'settled'] as const) expect(at(status)).not.toMatch(/success|done|complete|finished|received|delivered/i);
   });
 });

@@ -42,7 +42,7 @@ export function Waiting({ word, live = true }: { word: string; live?: boolean })
 export function Mark({ kind, word = false, large = false, text: said }: { kind: MarkKind; word?: boolean; large?: boolean; text?: string }) {
   const spec = MARKS[kind];
   const cls = `mark mark-${spec.shape} mark-${spec.tone}${large ? " mark-large" : ""}`;
-  const text = spec.detail ?? spec.word;
+  const text = spec.detail ?? said ?? spec.word;
   if (word) return <span className="mark-line" data-state={kind} title={text}><span className={cls} aria-hidden="true" />{said ?? spec.word}</span>;
   return <span className={cls} data-state={kind} role="img" aria-label={text} title={text} />;
 }

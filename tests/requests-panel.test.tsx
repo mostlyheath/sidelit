@@ -8,7 +8,7 @@ import { Requests } from '../src/requests';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
 
-vi.mock('../src/api', () => ({ api: { focusAgent: vi.fn(), requestChanges: vi.fn() } }));
+vi.mock('../src/api', () => ({ api: { focusAgent: vi.fn(), paneFocus: vi.fn(), requestChanges: vi.fn() } }));
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 const target: AgentTarget = { id: 'pi', label: 'Original Pi', projectRoot: '/repo', connected: true, busy: false };
@@ -141,5 +141,32 @@ describe('document Requests sidebar', () => {
     expect(error).toBe('Check receipt, or retry. The message ID stays the same.');
     expect(error).not.toMatch(/uncertain|disconnected/i);
     expect(document.querySelector('.request-history-detail .error pre')!.textContent).toMatch(/Pi session disconnected/);
+  });
+  it("says a pane request's state in Rex's words, and types it again only after the box is ticked", async () => {
+    const pane: AgentTarget = { id: 'pane-1', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'pane', agent: 'claude', why: null, blockId: 'block:abc' };
+    const paneSend = vi.fn(async (_: string, message: FeedbackMessage, _again: boolean): Promise<DeliveryAck> => ({ id: message.id, status: 'typed', delivery: 'pasted' }));
+    paneSend.mockRejectedValueOnce('Rex did not answer the paste, so the request may be in the pane.');
+    const io = {
+      sendFeedback: vi.fn(), feedbackStatus: vi.fn(), requestChanges: vi.fn(),
+      paneSend, paneStatus: vi.fn(async (_: string, id: string): Promise<DeliveryAck> => ({ id, status: 'started', delivery: 'pasted' })),
+    };
+    const store = new Requests(io);
+    await store.send(context('p'), pane, context('p'));
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} />));
+    const text = () => document.body.textContent ?? '';
+    expect(text()).toContain('May be in the pane');
+    expect(text()).not.toContain('Check receipt');
+    expect(text()).not.toContain('Retry delivery');
+    const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Type it again')!;
+    expect(button().disabled).toBe(true);
+    await act(async () => document.querySelector<HTMLInputElement>('.type-again input')!.click());
+    await act(async () => button().click());
+    expect(paneSend.mock.calls.map(call => call[2])).toEqual([false, true]);
+    expect(text()).toContain('Typed into the pane');
+    expect(text()).toContain('Answers appear in the pane.');
+    expect(text()).not.toMatch(/Waiting for Pi|delivered|success/i);
+    expect(io.sendFeedback).not.toHaveBeenCalled();
   });
 });

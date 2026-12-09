@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
-import { MAX_REQUEST_HISTORY, Requests, requestKind, selectRequest } from '../src/requests';
+import { LOOK_AT_THE_PANE, MAX_REQUEST_HISTORY, Requests, requestKind, selectRequest } from '../src/requests';
 import { protocolWords } from '../src/agent-targets';
 
 const target: AgentTarget = { id: 'pi-1', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
@@ -196,5 +196,66 @@ describe('a request about a document on another machine', () => {
     expect(io.sendFeedback).not.toHaveBeenCalled();
     expect(store.snapshot()[0].error).toBeTruthy();
     expect(JSON.stringify(store.snapshot()[0])).toMatch(/cannot reach Pi on another machine/);
+  });
+});
+
+describe('a request to an agent in a Rex pane', () => {
+  const pane: AgentTarget = { id: 'pane-1', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'pane', agent: 'claude', why: null };
+  const NOT_IDLE = 'It is working on a turn, so nothing was typed. Wait for it to finish.';
+  function panes() {
+    const io = {
+      sendFeedback: vi.fn(async (_t: string, message: FeedbackMessage) => receipt(message.id)),
+      feedbackStatus: vi.fn(async (_t: string, id: string) => receipt(id, 'settled')),
+      requestChanges: vi.fn(async () => ({ files: [], incomplete: false })),
+      paneSend: vi.fn(async (_t: string, message: FeedbackMessage, _again: boolean): Promise<DeliveryAck> => ({ id: message.id, status: 'typed', delivery: 'pasted' })),
+      paneStatus: vi.fn(async (_t: string, id: string): Promise<DeliveryAck> => ({ id, status: 'started', delivery: 'pasted' })),
+    };
+    return { io, store: new Requests(io) };
+  }
+  it("goes through paneSend, never Pi's bridge, and is followed through paneStatus", async () => {
+    const { io, store } = panes();
+    await store.send(context(), pane, context());
+    expect(io.paneSend).toHaveBeenCalledWith('pane-1', expect.objectContaining({ id: 'one' }), false);
+    expect(io.sendFeedback).not.toHaveBeenCalled();
+    expect(store.snapshot()[0].ack?.status).toBe('typed');
+    await store.check('one');
+    expect(io.paneStatus).toHaveBeenCalledWith('pane-1', 'one');
+    expect(store.snapshot()[0].ack?.status).toBe('started');
+    expect(io.feedbackStatus).not.toHaveBeenCalled();
+  });
+  it('is refused before anything is recorded when the list said the pane is not ready', async () => {
+    const { io, store } = panes();
+    await expect(store.send(context(), { ...pane, why: NOT_IDLE }, context())).rejects.toThrow(/working on a turn/);
+    expect(io.paneSend).not.toHaveBeenCalled();
+    expect(store.snapshot()).toEqual([]);
+  });
+  it('leaves no attempt when Rust typed nothing, so it can be sent again plainly', async () => {
+    const { io, store } = panes();
+    io.paneSend.mockRejectedValueOnce(NOT_IDLE);
+    await expect(store.send(context(), pane, context())).rejects.toThrow(/nothing was typed/);
+    expect(store.snapshot()).toEqual([]);
+    await store.send(context(), pane, context());
+    expect(io.paneSend).toHaveBeenLastCalledWith('pane-1', expect.anything(), false);
+  });
+  it("is uncertain when it may be in the pane, and is typed again only with the person's word", async () => {
+    const { io, store } = panes();
+    io.paneSend.mockRejectedValueOnce('Rex did not answer, so the request may be in the pane.');
+    await store.send(context(), pane, context());
+    const [request] = store.snapshot();
+    expect(requestKind(request)).toBe('uncertain');
+    expect(request.error).toBe(LOOK_AT_THE_PANE);
+    await store.send(context(), pane, context(), true);
+    expect(io.paneSend.mock.calls.map(call => call[2])).toEqual([false, true]);
+    expect(io.paneSend.mock.calls[1][1]).toEqual(io.paneSend.mock.calls[0][1]);
+  });
+  it('stops following, without claiming more, when the pane changed after it was typed', async () => {
+    const { io, store } = panes();
+    await store.send(context(), pane, context());
+    io.paneStatus.mockRejectedValueOnce('The program in that pane changed.');
+    await store.check('one');
+    expect(store.snapshot()[0].lost).toMatch(/changed/);
+    expect(store.snapshot()[0].ack?.status).toBe('typed');
+    store.poll();
+    expect(io.paneStatus).toHaveBeenCalledOnce();
   });
 });

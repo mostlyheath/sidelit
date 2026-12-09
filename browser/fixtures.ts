@@ -91,9 +91,10 @@ export class Mock {
   replaceRemote(machine: string) {
     return this.page.evaluate((machine) => window.__mock.replaceRemote(machine), machine);
   }
-  /** Calls to a command that is not a remote one with a remote identity anywhere in their arguments. None may exist. */
+  /** Calls to a command that is not a remote one with a remote identity anywhere in their arguments. None may exist.
+   * The pane commands take either, and panes.rs keeps them apart by the identity. */
   async localCallsWithRemote(): Promise<Call[]> {
-    return (await this.calls()).filter((call) => !call.cmd.startsWith("remote_") && call.cmd !== "plugin:event|listen" && JSON.stringify(call.args).includes("remote://"));
+    return (await this.calls()).filter((call) => !call.cmd.startsWith("remote_") && !call.cmd.startsWith("pane_") && call.cmd !== "plugin:event|listen" && JSON.stringify(call.args).includes("remote://"));
   }
   hold(cmd: string) {
     return this.page.evaluate((cmd) => window.__mock.hold(cmd), cmd);

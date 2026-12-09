@@ -14,6 +14,8 @@ export interface MockConfig {
   open?: string[];
   /** Pi sessions `agent_targets` lists. */
   targets?: AgentTarget[];
+  /** Agents in this Mac's Rex panes `pane_targets` lists, each for a document its folder (`projectRoot`) holds. */
+  panes?: AgentTarget[];
   /** Saved review baselines `load_baseline` returns, by path: the text a document was last reviewed at. */
   baselines?: Record<string, string>;
   /** What `git_status` reports as changed since the last commit. */
@@ -54,6 +56,8 @@ export interface MockConfig {
     pi?: Record<string, AgentTarget[]>;
     /** Machines whose host is from before requests to Pi: it lists no sessions and passes nothing on. */
     noPi?: string[];
+    /** Agents in Rex panes on each machine, as `pane_targets` lists them there; `projectRoot` is the folder there. */
+    panes?: Record<string, AgentTarget[]>;
   };
   /** Where the native Save dialog of `save_copy` puts the copy. Left out: the person cancels it. */
   copyTo?: string;
@@ -166,6 +170,8 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
   const remoteCfg = cfg.remote ?? {};
+  // The ids of the last `pane_targets` list for each machine ("" for this Mac), as panes.rs keeps them.
+  const paneLists: Record<string, string[]> = {};
   const remoteRoot = remoteCfg.root ?? "/home/me";
   const machines = remoteCfg.machines ?? ["arthur"];
   const remote: MockState["remote"] = {
@@ -457,6 +463,32 @@ export function installMock(cfg: MockConfig) {
       machineOf(`remote://${machine}/`);
       return state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" };
     },
+    // As panes.rs: a document here lists this Mac's panes, one there that machine's, each where the pane's folder holds
+    // it. A request is typed only into a pane of the last list for its own machine, and says nothing past what Rex
+    // shows: typed, then a turn started, then a turn ended.
+    pane_targets: ({ path, projectRoot }: { path: string | null; projectRoot: string | null }): AgentTarget[] => {
+      const holds = path ?? projectRoot ?? "";
+      const there = holds.startsWith("remote://");
+      if (there && !remote.open.includes(holds)) throw "That document is not open.";
+      const machine = there ? machineOf(holds) : undefined;
+      const here = machine ? holds.slice(`remote://${machine}`.length) : holds;
+      const list = (machine ? remoteCfg.panes?.[machine] ?? [] : cfg.panes ?? [])
+        .filter((t) => here.startsWith(t.projectRoot.replace(/\/$/, "") + "/") || here === t.projectRoot)
+        // A pane there is named by its folder's remote identity, as panes.rs names it.
+        .map((t) => ({ ...t, route: "pane" as const, ...(machine ? { machine, projectRoot: `remote://${machine}${t.projectRoot}` } : {}) }));
+      paneLists[machine ?? ""] = list.map((t) => t.id);
+      return list;
+    },
+    pane_send: ({ targetId, message, prompt }: { targetId: string; message: { id: string; document: { path?: string } }; prompt: string; again: boolean }): DeliveryAck => {
+      const path = message.document.path ?? "";
+      const machine = path.startsWith("remote://") ? machineOf(path) : "";
+      if (!(paneLists[machine] ?? []).includes(targetId)) throw "That pane is not in Sidelit's last list for this document, so nothing was typed. Refresh the list and choose again.";
+      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\n`)) throw "The prompt does not match the request, so nothing was typed.";
+      return { id: message.id, status: "typed", delivery: "pasted" };
+    },
+    pane_status: ({ id }: { targetId: string; id: string }): DeliveryAck =>
+      state.settled ? { id, status: "settled", delivery: "pasted" } : { id, status: "started", delivery: "pasted" },
+    pane_focus: () => null,
     remote_request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
     remote_request_baseline: ({ path }: { id: string; path: string }) => { machineOf(path); return null; },
     remote_unwatch: ({ id }: { id: string }) => { remote.watched = remote.watched.filter((w) => w !== id); return null; },
