@@ -75,7 +75,7 @@ The command returns once the running app has taken the request, not after anyone
 | 1 | A place held a custom or changed installation, which was kept; or, with `--claude-hook`, Claude Code's settings were left alone. |
 | 2 | An invalid request or an error; with `--json`, the [error shape](#errors). |
 
-With `--claude-hook`, `results` holds one result, `claudeHook`, shown last below. Its `status` is `installed`, `updated` (setup's own entry, which ran a Sidelit that is gone or another copy of Sidelit, was pointed at this one), `current`, `planned` (dry run), `removed`, `absent` (nothing of setup's to remove), or `conflict`, with an `error` saying why the file was left alone: it is not plain JSON (comments, a byte order mark, a repeated key), is a link or not a regular file, is over 1 MiB, holds `hooks` or `hooks.PermissionRequest` of another kind, or another `PermissionRequest` hook would answer `ExitPlanMode`: one whose matcher is missing, empty, `*`, anything but letters, digits, `_`, `-`, spaces, `,`, and `|` (which Claude Code reads as a regular expression), or a list of names that includes `ExitPlanMode`. `command` is the command the entry runs. Setup changes only the bytes of its own entry, with lines that end as the file's do, and writes a temporary file in the same folder that it renames over `settings.json` once it has checked the file did not change: the mode is kept, the owner becomes the person running setup, and extended attributes and ACLs are not carried over. `--remove` keeps every other key and value, and gives back the file byte for byte when the file is as setup's add left it, except that an empty `hooks` object or `PermissionRequest` list that was there before goes with the entry.
+With `--claude-hook`, `results` holds one result, `claudeHook`, shown last below. Its `status` is `installed`, `updated` (setup's own entry, which ran a Sidelit that is gone or another copy of Sidelit, was pointed at this one), `current`, `planned` (dry run), `removed`, `absent` (nothing of setup's to remove), or `conflict`, with an `error` saying why the file was left alone: it is not plain JSON (comments, a byte order mark, an empty file, a repeated key), is not UTF-8, does not hold a JSON object, is a link or not a regular file, is over 1 MiB or could not be read, holds `hooks` or `hooks.PermissionRequest` of another kind, or another `PermissionRequest` hook would answer `ExitPlanMode`: one whose matcher is missing, empty, `*`, anything but letters, digits, `_`, `-`, spaces, `,`, and `|` (which Claude Code reads as a regular expression), or a list of names that includes `ExitPlanMode`. `command` is the command the entry runs. Setup changes only the bytes of its own entry, with lines that end as the file's do, and writes a temporary file in the same folder that it renames over `settings.json` once it has checked the file did not change: the mode is kept, the owner becomes the person running setup, and extended attributes and ACLs are not carried over. `--remove` keeps every other key and value, and gives back the file byte for byte when the file is as setup's add left it, except that an empty `hooks` object or `PermissionRequest` list that was there before goes with the entry.
 
 `status` is `planned` (dry run), `installed`, `current`, or `conflict`. `state`, in a dry run only, is `missing`, `current`, `older` (a package setup made that differs from this one), or `yours`. `from` is `given`, `environment`, `remembered`, or `default`. `rememberedMissing` is the remembered folder when it is gone, otherwise null. `remembered` and `forgotten` appear only when this run changed what setup remembers. `resource` is where the files are kept, when setup installed or plans to install them; `error` comes with a conflict.
 
@@ -243,7 +243,7 @@ It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would
 | --- | --- |
 | `approved` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":TOOL_INPUT}}}`, where `TOOL_INPUT` is the `tool_input` it was given, unchanged. |
 | `changes` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":TEXT}}}`, where `TEXT` is the review's Markdown, as `sidelit review` prints it. |
-| Anything else | Nothing. No verdict of any kind, an invalid request, input it does not read, another event or tool: Claude Code shows its own question. Standard error has `sidelit review`'s sentence when there is one. |
+| Anything else | Nothing. No verdict of any kind, an invalid request, input it does not read, another event or tool: Claude Code shows its own question. Standard error has `sidelit review`'s no-verdict sentence when a review ended with no verdict, and nothing in every other case. |
 
 The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
 
@@ -511,7 +511,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
 | `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
 | `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code). |
-| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, and how many Pi sessions run here. Read only. |
+| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, Claude Code's plan hook (`claudeHook`), and how many Pi sessions run here. Read only. |
 
 <!-- exit: sidelit-host serve -->
 | Code | When |
@@ -811,6 +811,15 @@ Reviews (`sidelit review`) are new messages within protocol 1 ([Reviews](docs/ho
 | This version's host | 0.12.12 or earlier | Any | That host refuses an op it does not know; the command exits 1 at once, "the Sidelit host on this machine is too old for reviews". |
 | 0.12.12 or earlier | This version | This version | Has no `review`; `sidelit review` would open a file named `review` there. |
 | This version's app, on a Mac | | 0.12.12 or earlier running | The older app refuses the review's flag as an unknown option in its receipt; the command exits 1 at once, "the Sidelit app is too old for reviews". The receipt's mapping is tested (`main.rs`); the older app itself needs a Mac. |
+
+Pi's review tool, `sidelit_review`, is in the Pi extension from this version (after 0.12.13); an older extension has no such tool. It runs `sidelit review --from 'Pi: LABEL' --json -- PATH` through Pi and has no link or protocol of its own: the command's output and codes ([`sidelit review`](#sidelit-review)) are what it relies on. Its parameters are a JSON schema:
+
+| Parameter | |
+| --- | --- |
+| `path` | Required. The Markdown file to review, relative to Pi's working folder or absolute; a leading `@` is dropped. |
+| `label` | Optional. A few words shown after `Pi:` in the window, control and direction characters made spaces, the whole cut at 40 characters. |
+
+Its result is `{"content": [{"type": "text", "text": TEXT}], "details": {"verdict": VERDICT}}`, with `"isError": true` added only when Sidelit could not take the review (no `path`, or the command exited with neither 0 nor 1). `VERDICT` is `approved` or `changes` only when the command exited 0 with its documented line and a text whose first line matches, and `TEXT` is then that text; in every other case `VERDICT` is null and `TEXT` says there was no verdict, that no verdict is not approval, and to ask the person.
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 
