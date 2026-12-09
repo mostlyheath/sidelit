@@ -470,6 +470,7 @@ fn main() {
             service::image_data,
             service::open_link,
             service::open_web_link,
+            service::reveal_in_finder,
             service::preview_asset,
             preview::publish_preview,
             preview::release_preview,
