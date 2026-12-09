@@ -10,6 +10,7 @@ import { documents } from "./open-documents";
 import { heldNow, unsentText } from "./held";
 import { sessionSnapshot } from "./recovery";
 import { NATIVE } from "./shortcuts";
+import { verdicts } from "./verdicts";
 
 const name = (path: string) => path.split("/").pop() || path;
 const documentsWord = (n: number) => `${n} ${n === 1 ? "document" : "documents"}`;
@@ -34,6 +35,8 @@ interface Leaving {
   // What the person agreed to discard: the drafts at the revisions they saw, and the unsent request or note edit.
   approved: { path: string; revision: number }[];
   unsent?: string;
+  // Reviews an agent waits for, which get no verdict.
+  reviews: string[];
 }
 
 const UNSENT_NAME = { request: "A request you had not sent", note: "An edit to a saved note you had not saved" } as const;
@@ -68,18 +71,20 @@ export function ErrorScreen({ error }: { error: unknown }) {
   // The final checkpoint, as App's Quit writes it: without the drafts the person discarded. Only after startup
   // finished, so a session that was never restored is not replaced.
   // What is unsaved is still what was asked about: checked when asked, and again after every await before leaving.
-  const unchanged = (approved: Leaving["approved"], unsentId: string | undefined) => {
+  const unchanged = (approved: Leaving["approved"], unsentId: string | undefined, reviews: string[]) => {
     const current = documents.docs.filter(dirty);
+    const waiting = verdicts.waiting();
     return current.length === approved.length && unsentId === heldNow().unsent?.id
+      && waiting.length === reviews.length && waiting.every((r) => reviews.includes(r.id))
       && current.every((d) => approved.some((a) => a.path === d.path && a.revision === d.revision));
   };
-  const go = async (kind: Leaving["kind"], approved: Leaving["approved"], unsentId: string | undefined) => {
+  const go = async (kind: Leaving["kind"], approved: Leaving["approved"], unsentId: string | undefined, reviews: string[]) => {
     setGoing(true);
     try {
       const place = heldNow();
       if (place.initialized && !checkpointFailed.current && (await api.recoveryStatus().then((s) => s.enabled, () => false))) {
         // The checkpoint leaves out what was approved for discarding, so it is written only while that still holds.
-        if (!unchanged(approved, unsentId)) { setStatus("What is unsaved changed. Try again."); return; }
+        if (!unchanged(approved, unsentId, reviews)) { setStatus("What is unsaved changed. Try again."); return; }
         try {
           await api.storeSession(sessionSnapshot(documents, place.workspace, place.active, approved.map((a) => ({ ...a, discard: true }))));
         } catch {
@@ -88,7 +93,8 @@ export function ErrorScreen({ error }: { error: unknown }) {
           return;
         }
       }
-      if (!unchanged(approved, unsentId)) { setStatus("What is unsaved changed. Try again."); return; }
+      if (!unchanged(approved, unsentId, reviews)) { setStatus("What is unsaved changed. Try again."); return; }
+      await verdicts.endAll(kind === "quit" ? "quit" : "closed");
       if (kind === "quit") await api.quit();
       else location.reload();
     } catch (e) {
@@ -103,8 +109,9 @@ export function ErrorScreen({ error }: { error: unknown }) {
     setStatus("");
     const current = documents.docs.filter(dirty);
     const approved = current.map((d) => ({ path: d.path, revision: d.revision }));
-    if (!current.length && !unsent) { void go(kind, [], undefined); return; }
-    setLeaving({ kind, approved, unsent: unsent?.id });
+    const reviews = verdicts.waiting().map((r) => r.id);
+    if (!current.length && !unsent && !reviews.length) { void go(kind, [], undefined, []); return; }
+    setLeaving({ kind, approved, unsent: unsent?.id, reviews });
   };
   // Discarding is approved for what was asked about. A save or a change since then asks again.
   const discard = () => {
@@ -112,10 +119,10 @@ export function ErrorScreen({ error }: { error: unknown }) {
     const wait = busy();
     if (wait) { setStatus(wait); return; }
     const current = documents.docs.filter(dirty);
-    const same = unchanged(leaving.approved, leaving.unsent);
+    const same = unchanged(leaving.approved, leaving.unsent, leaving.reviews);
     setLeaving(undefined);
     if (!same) { setStatus("What is unsaved changed. Try again."); return; }
-    void go(leaving.kind, leaving.approved, leaving.unsent);
+    void go(leaving.kind, leaving.approved, leaving.unsent, leaving.reviews);
   };
   const copied = async () => {
     try { await copyDiagnostics(); setStatus("Diagnostics copied."); }
@@ -179,7 +186,11 @@ export function ErrorScreen({ error }: { error: unknown }) {
     ...(leaving.approved.length ? [`unsaved changes to ${documentsWord(leaving.approved.length)}`] : []),
     ...(leaving.unsent && unsent ? [UNSENT_PHRASE[unsent.kind]] : []),
   ] : [];
-  const asking = leaving && `Discard ${parts.join(" and ")}${parts.length > 1 ? "," : ""} and ${leaving.kind === "quit" ? "quit" : "reload the window"}?`;
+  const then = leaving?.kind === "quit" ? "quit" : "reload the window";
+  const agents = leaving?.reviews.length ? `give no verdict to ${leaving.reviews.length === 1 ? "the agent waiting for your review" : `the ${leaving.reviews.length} agents waiting for your review`}` : "";
+  const asking = leaving && (parts.length
+    ? `Discard ${parts.join(" and ")}${parts.length > 1 || agents ? "," : ""}${agents ? ` ${agents},` : ""} and ${then}?`
+    : `${agents[0].toUpperCase()}${agents.slice(1)} and ${then}?`);
   // Said only when recovery keeps an older checkpoint: before startup finished, or when the final one failed.
   const stale = recovery && (!heldNow().initialized || checkpointFailed.current);
 
@@ -212,7 +223,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
           <button className="destructive" onClick={discard}>{leaving.kind === "quit" ? "Discard and Quit" : "Discard and Reload"}</button>
         </div>
       </div> : <div className="error-screen-row">
-        <Btn className={unsaved.length || unsent ? "standard" : "primary"} why={wait} onClick={() => leave("reload")}>Reload Window</Btn>
+        <Btn className={unsaved.length || unsent || verdicts.waiting().length ? "standard" : "primary"} why={wait} onClick={() => leave("reload")}>Reload Window</Btn>
         <button className="quiet" onClick={() => void copied()}>Copy Diagnostics</button>
       </div>}
       {status && <p className="error-screen-status" role="status">{status}</p>}

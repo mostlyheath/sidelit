@@ -3,7 +3,8 @@ import { INTENT_LABEL, type FeedbackIntent, type SelectionContext } from './insp
 import { paneBounds, placeActions } from './placement';
 
 // Layout only: what the selection captured, and when, is decided before this mounts.
-export default function SelectionActions({ selection, onAction }: { selection: SelectionContext; onAction: (intent: FeedbackIntent) => void }) {
+// `onNote` is there while an agent waits for a review of this document; `ask` whether Explain, Review and Change are.
+export default function SelectionActions({ selection, onAction, onNote, ask = true }: { selection: SelectionContext; onAction: (intent: FeedbackIntent) => void; onNote?: () => void; ask?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number; side?: 'above' | 'below' }>({ left: 24, top: 120 });
   useLayoutEffect(() => {
@@ -19,6 +20,7 @@ export default function SelectionActions({ selection, onAction }: { selection: S
     place(); addEventListener('resize', place); return () => removeEventListener('resize', place);
   }, [selection]);
   return <div ref={ref} className="selection-actions" data-side={position.side} style={{ left: position.left, top: position.top }} role="group" aria-label="Ask about selection" onMouseDown={event => event.preventDefault()}>
-    {(['explain', 'review', 'edit'] as const).map(intent => <button key={intent} onClick={() => onAction(intent)}>{INTENT_LABEL[intent]}</button>)}
+    {onNote && <button className="selection-note" onClick={onNote}>Note</button>}
+    {ask && (['explain', 'review', 'edit'] as const).map(intent => <button key={intent} onClick={() => onAction(intent)}>{INTENT_LABEL[intent]}</button>)}
   </div>;
 }

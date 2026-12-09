@@ -48,6 +48,8 @@ import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts } from "./held";
+import { verdicts, waiter, open as reviewOpenFor, type Ended, type WaitingReview } from "./verdicts";
+import { VerdictBar, VerdictNotes } from "./VerdictBar";
 import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
@@ -212,6 +214,9 @@ export default function App() {
     return () => clearInterval(timer);
   }, [requests]);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Reviews an agent is waiting for, and whether their notes are open in the panel slot, with a note to focus.
+  const verdictList = useSyncExternalStore(verdicts.subscribe, verdicts.snapshot);
+  const [verdictNotes, setVerdictNotes] = useState<{ focus?: string }>();
   const feedbackRef = useRef<FeedbackCloseState>({ message: null, attempted: false });
   feedbackRef.current = { message: feedback, editingId: reviewEditingId, attempted: !!feedbackAttempt };
   const [reviewAttachmentId, setReviewAttachmentId] = useState<string>();
@@ -387,7 +392,10 @@ export default function App() {
   // Why not, while it cannot.
   const remoteRequestWhy = !docMachine || remoteReady ? undefined
     : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a Pi session on ${docMachine}…`;
-  const column =(feedback && feedbackOpen) || (reviewOpen && !locked)
+  // The review of the document on screen, waiting or just ended.
+  const verdict = doc ? verdictList.find((r) => r.path === doc.path) : undefined;
+  const verdictNotesOpen = !!(verdictNotes && verdict && !locked);
+  const column =(feedback && feedbackOpen) || (reviewOpen && !locked) || verdictNotesOpen
     ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
   const reason = doc?.reason;
   const mode = doc?.mode;
@@ -825,6 +833,14 @@ export default function App() {
                   if (next.go) await goToStop(next.walk.stops[next.walk.index]);
                   continue;
                 }
+                if (request.review) {
+                  // A review the window cannot show gets no verdict at once, rather than leave the agent waiting.
+                  const review = request.review;
+                  try { await open(request.path, request.source); }
+                  catch (e) { void api.verdictDismiss(review.id, "closed").catch(() => {}); throw e; }
+                  verdicts.arrive(review, request.path, request.machine ?? null);
+                  continue;
+                }
                 await open(request.path, request.source);
                 if (request.stops.length || request.anchor) await documents.refresh(request.path);
                 if (request.stops[0]) pointTo(request.path, { text: request.stops[0].find });
@@ -863,6 +879,11 @@ export default function App() {
       off.push(
         await listen<string>("service-error", (event) => report(event.payload, "finish that")),
       );
+      // A review ended without a verdict from here: the agent stopped waiting, its machine was lost, or it was replaced.
+      off.push(await listen<{ id: string; why: Ended }>("review-ended", (event) => {
+        const { id, why } = event.payload ?? {};
+        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced")) verdicts.ended(id, why);
+      }));
       if (stopped) off.forEach((fn) => fn());
       else { drainRef.current = drain; drain(); }
     })().catch(report);
@@ -931,9 +952,12 @@ export default function App() {
       unsent: unsentFeedback && feedback ? { kind: reviewEditingId ? "note" : "request", id: reviewEditingId ?? feedback.id, instruction: feedback.instruction, quote: feedback.selection.text } : undefined,
       workspace, active, initialized,
       // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
-      texts: [...messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]), ...requestHistory.flatMap(item => item.answer?.text ? [item.answer.text] : [])],
+      // Review notes and the passages they quote are the person's words too.
+      texts: [...messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]), ...requestHistory.flatMap(item => item.answer?.text ? [item.answer.text] : []), ...verdicts.texts()],
     });
-  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory]);
+  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList]);
+  // One panel at a time in the slot: the composer or Notes coming forward puts the review's notes away.
+  useEffect(() => { if (feedbackOpen || reviewOpen) setVerdictNotes(undefined); }, [feedbackOpen, reviewOpen]);
   const save = async (d = doc) => {
     if (!d) return false;
     try {
@@ -963,11 +987,23 @@ export default function App() {
     `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
     ['Discard', 'Cancel', 'Save to Notes'],
   );
+  // An agent waiting for a verdict is asked about once; going on gives it none, and its notes go with it.
+  const approveVerdicts = async (waiting: WaitingReview[], title: string, go: string) => {
+    if (!waiting.length) return true;
+    const detail = waiting.length === 1
+      ? `${waiter(waiting[0])} is waiting for your review of ${name(waiting[0].path)}. It gets no verdict and asks in its own terminal, and your notes on it are not kept.`
+      : `${waiting.length} agents are waiting for your review. They get no verdict and ask in their own terminals, and your notes on them are not kept.`;
+    return (await ask(title, detail, ["Cancel", go])) === go;
+  };
+  const sameReviews = (asked: WaitingReview[], now: WaitingReview[]) =>
+    asked.length === now.length && now.every((r) => asked.some((a) => a.id === r.id));
   const close = async (d: Document) => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     setLocked(true);
     try {
+      const waitingHere = verdicts.waiting().filter((r) => r.path === d.path);
+      if (!(await approveVerdicts(waitingHere, "Close without a verdict?", "Close Without Verdict"))) return;
       // A request drafted about this document is lost with its tab unless the person keeps it.
       const about = feedbackAbout(() => feedbackRef.current, d.path);
       const requestApproval = await approveFeedbackClose(about, reviews, chooseRequest('closing this tab'));
@@ -979,6 +1015,9 @@ export default function App() {
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
       // Only an unsent draft goes with its tab; a request already sent keeps its status.
       if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
+      if (!sameReviews(waitingHere, verdicts.waiting().filter((r) => r.path === d.path))) throw new Problem("A review of this document arrived. Try closing again.");
+      for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
+      for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       forgetPreviewPosition(d.path);
@@ -1009,6 +1048,9 @@ export default function App() {
       const running = restoring.current;
       if (running) await Promise.race([running.catch(() => {}), new Promise((resolve) => setTimeout(resolve, RESTORE_WAIT_MS))]);
       if (reviews.snapshot().busy) throw new Problem('Wait for review notes to finish saving or sending before quitting.');
+      if (verdicts.snapshot().some((r) => r.state === "sending")) throw new Problem("Wait for the verdict to finish sending before quitting.");
+      const waitingReviews = verdicts.waiting();
+      if (!(await approveVerdicts(waitingReviews, updateVersion ? "Restart without a verdict?" : "Quit without a verdict?", updateVersion ? "Restart Without Verdict" : "Quit Without Verdict"))) return;
       let requestApproval = await approveFeedbackClose(() => feedbackRef.current, reviews, chooseRequest(updateVersion ? 'restarting' : 'quitting'));
       if (!requestApproval) return;
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
@@ -1034,6 +1076,8 @@ export default function App() {
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
+      if (!sameReviews(waitingReviews, verdicts.waiting())) throw new Problem("A review arrived during Quit. Try again.");
+      await verdicts.endAll("quit");
       if (updateVersion) {
         setInstallingUpdate(true);
         await api.installUpdate(updateVersion);
@@ -1393,7 +1437,9 @@ export default function App() {
   } : undefined;
   // The bars that arrive and go sit below the document, so nothing above them moves.
   const conflictShown = !!(doc && doc.pending && !serverUrl && documentKind(doc));
-  const stack = barStack({ conflict: conflictShown, document: !!(barKind && barParts), footer: status.visible });
+  const stack = barStack({ conflict: conflictShown, review: !!verdict, document: !!(barKind && barParts), footer: status.visible });
+  const reviewBar = verdict ? <VerdictBar review={verdict} store={verdicts} notesOpen={verdictNotesOpen}
+    onNotes={() => { if (verdictNotesOpen) setVerdictNotes(undefined); else { setFeedbackOpen(false); setReviewOpen(false); setVerdictNotes({}); } }} /> : null;
   const conflictBar = conflictShown && doc ? (
     <ConflictBar kind={documentKind(doc)!} error={doc.pending!.error} comparing={!!comparison} canCompare={!!doc.pending!.snapshot}
       onCompare={() => setCompare(comparison ? null : doc.pending?.snapshot ? { path: doc.path, kind: "conflict", disk: doc.pending.snapshot, opened: doc.disk.hash } : null)}
@@ -1709,8 +1755,8 @@ export default function App() {
             onDismissAll={() => setMessages([])} />
           </div>
           {stack.map(slot => <Fragment key={slot}>
-            <Contained name={slot === "conflict" ? "The conflict bar" : slot === "document" ? "The bar" : "The status bar"} className="contained-bar">
-              {slot === "conflict" ? conflictBar : slot === "document" ? documentBar : footerBar}
+            <Contained name={slot === "conflict" ? "The conflict bar" : slot === "review" ? "The review bar" : slot === "document" ? "The bar" : "The status bar"} className="contained-bar">
+              {slot === "conflict" ? conflictBar : slot === "review" ? reviewBar : slot === "document" ? documentBar : footerBar}
             </Contained>
           </Fragment>)}
         </main>
@@ -1767,6 +1813,8 @@ export default function App() {
           setFeedback(structuredClone(note)); setReviewEditingId(note.id); setCandidate(null); setReviewAttachmentId(undefined);
           setFeedbackAnchor(undefined); setReviewOpen(false); setFeedbackOpen(true);
         }} /></Contained>, panelSlot)}
+      {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel verdict-panel">
+        <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
       {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
         <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
           onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
@@ -1780,7 +1828,14 @@ export default function App() {
         serverUrl={serverUrl}
         onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
         onServerClose={() => setServerDialog(false)}
-        selectionActions={selection && (!docMachine || remoteReady) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection} onAction={intent => openFeedback(selection, intent)} />}
+        selectionActions={selection && (!docMachine || remoteReady || (verdict && reviewOpenFor(verdict))) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection}
+          ask={!docMachine || remoteReady} onAction={intent => openFeedback(selection, intent)}
+          onNote={verdict && reviewOpenFor(verdict) ? () => {
+            // The passage as it is now, captured once: later edits to the file never change it.
+            const quote = (selectionSnapshot.current?.selection.text ?? selection.text).trim();
+            const id = verdicts.addNote(verdict.id, quote);
+            if (id) { setFeedbackOpen(false); setReviewOpen(false); setVerdictNotes({ focus: id }); }
+          } : undefined} />}
         paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown) : undefined}
         onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
         onPaletteClose={() => setPalette(false)}

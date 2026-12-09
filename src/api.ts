@@ -19,6 +19,8 @@ export interface OpenRequest {
   anchor?: string | null;
   /** Set when a Sidelit host on another machine sent the request; `path` is then a remote identity. */
   machine?: string | null;
+  /** Set when an agent waits for the person's verdict on the document (`sidelit review`): Rust's id for it. */
+  review?: { id: string; from?: string | null } | null;
 }
 export interface RequestFile {
   path: string;
@@ -393,5 +395,10 @@ export const api = {
   /** Pi's answer to an Explain or Review sent from here to a session on that machine, through its host. */
   remoteAnswer: (machine: string, session: string, id: string) => invoke<AgentAnswer>("remote_answer", { machine, session, id }),
   remoteRequestChanges: (id: string) => invoke<RequestReport | null>("remote_request_changes", { id }),
+  /** The one verdict on a review Rust issued: the window passes only the notes, and Rust writes the text. */
+  verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[]) =>
+    invoke<{ verdict: string }>("verdict_send", { id, verdict, notes }),
+  /** No verdict: `dismissed` by the person, `closed` with its tab or the window, or `quit`. */
+  verdictDismiss: (id: string, why: "dismissed" | "closed" | "quit") => invoke<void>("verdict_dismiss", { id, why }),
   remoteRequestBaseline: (id: string, path: string) => onlyThere([path], () => invoke<Snapshot | null>("remote_request_baseline", { id, path })),
 };

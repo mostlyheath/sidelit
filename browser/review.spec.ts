@@ -1,0 +1,108 @@
+// An agent hands a plan over with `sidelit review` and waits (SID-101). The person writes notes on passages and gives one
+// verdict; Rust assembles the text. Notes live in memory only, and closing, quitting, or the agent going gives no verdict.
+import type { Page } from "@playwright/test";
+import { IDEAS, PLAN, dragSelect, editor, expect, tabButton, test, type Mock } from "./fixtures";
+
+const bar = (page: Page) => page.getByRole("region", { name: "Review bar" });
+const notes = (page: Page) => page.getByRole("region", { name: "Review notes" });
+const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
+
+async function review(mock: Mock, path = PLAN, id = "r1", from: string | null = "Claude Code") {
+  await mock.queue([{ path, directory: false, source: false, stops: [], append: false, review: { id, from } }]);
+}
+
+test.afterEach(async ({ mock }) => {
+  expect(await mock.documentWrites()).toEqual([]);
+  // Notes never reach Notes, a checkpoint, a baseline, or the log.
+  for (const cmd of ["store_review", "save_session", "store_baseline", "log_error"]) {
+    expect(JSON.stringify(await mock.calls(cmd))).not.toContain("Run it once");
+  }
+});
+
+test("notes on passages and on the whole document go back with the verdict", async ({ page, mock }) => {
+  await review(mock);
+  await expect(bar(page)).toContainText("Claude Code is waiting for your review.");
+  const sendBack = bar(page).getByRole("button", { name: "Send back with notes" });
+  await expect(sendBack).toHaveAttribute("aria-disabled", "true");
+  await expect(sendBack).toHaveAccessibleDescription("Write a note first");
+
+  await dragSelect(page, editor(page).getByText("The second paragraph explains"), 4, 300);
+  await actions(page).getByRole("button", { name: "Note" }).click();
+  await expect(notes(page)).toBeVisible();
+  const first = notes(page).getByRole("textbox", { name: "Note 1" });
+  await expect(first).toBeFocused();
+  await first.fill("Run it once.");
+  await expect(notes(page).locator("blockquote")).toContainText("The second paragraph");
+
+  await notes(page).getByRole("button", { name: "Note on the whole document" }).click();
+  await notes(page).getByRole("textbox", { name: "Note 2" }).fill("Add a test for the empty case.");
+  await expect(notes(page).getByText("On the whole document", { exact: true })).toBeVisible();
+
+  // The quotes stay as captured when the file changes on disk.
+  await mock.changeOnDisk(PLAN, "# Plan\n\nRewritten.\n");
+  await expect(notes(page).locator("blockquote")).toContainText("The second paragraph");
+
+  await sendBack.click();
+  await expect(bar(page)).toContainText("Sent back with 2 notes. Claude Code has your verdict.");
+  const [sent] = await mock.calls("verdict_send");
+  expect(sent.args.id).toBe("r1");
+  expect(sent.args.verdict).toBe("changes");
+  const sentNotes = sent.args.notes as { quote: string; note: string }[];
+  expect(sentNotes).toHaveLength(2);
+  expect(sentNotes[0].quote).toContain("The second paragraph");
+  expect(sentNotes[0].note).toBe("Run it once.");
+  expect(sentNotes[1]).toEqual({ quote: "", note: "Add a test for the empty case." });
+  // One verdict: nothing more to send.
+  await expect(bar(page).getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await bar(page).getByRole("button", { name: "Done" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  expect(await mock.calls("verdict_send")).toHaveLength(1);
+});
+
+test("approve sends no notes, and a failed send is retried only by a click", async ({ page, mock }) => {
+  await page.evaluate(() => { window.__mock.verdictError = "The verdict could not be sent. Try again."; });
+  await review(mock, PLAN, "r2", null);
+  await expect(bar(page)).toContainText("An agent is waiting for your review.");
+  await bar(page).getByRole("button", { name: "Approve" }).click();
+  await expect(bar(page)).toContainText("The verdict was not sent.");
+  await page.waitForTimeout(300);
+  expect(await mock.calls("verdict_send")).toHaveLength(1);
+  await page.evaluate(() => { window.__mock.verdictError = null; });
+  await bar(page).getByRole("button", { name: "Approve" }).click();
+  await expect(bar(page)).toContainText("Approved. An agent has your verdict.");
+  const calls = await mock.calls("verdict_send");
+  expect(calls.map((c) => [c.args.verdict, c.args.notes])).toEqual([["approved", []], ["approved", []]]);
+});
+
+test("dismiss gives no verdict, and the agent stopping or the machine going says so", async ({ page, mock }) => {
+  await review(mock, PLAN, "r3");
+  await expect(bar(page).getByRole("button", { name: "Dismiss" })).toHaveAttribute("title", /no verdict and asks in its own terminal/);
+  await bar(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(bar(page)).toContainText("Dismissed.");
+  expect((await mock.calls("verdict_dismiss")).map((c) => c.args)).toEqual([{ id: "r3", why: "dismissed" }]);
+  await bar(page).getByRole("button", { name: "Done" }).click();
+
+  await review(mock, PLAN, "r4");
+  await expect(bar(page)).toContainText("is waiting");
+  await mock.emit("review-ended", { id: "r4", why: "withdrawn" });
+  await expect(bar(page)).toContainText("Claude Code stopped waiting. No verdict was sent.");
+  expect(await mock.calls("verdict_send")).toEqual([]);
+});
+
+test("closing the tab asks once and gives no verdict", async ({ page, mock }) => {
+  await review(mock, IDEAS, "r5", "Codex");
+  await expect(bar(page)).toContainText("Codex is waiting for your review.");
+  const tab = tabButton(page, "ideas.md");
+  await tab.hover();
+  await page.getByRole("button", { name: "Close ideas.md" }).click();
+  const dialog = page.getByRole("dialog", { name: "Close without a verdict?" });
+  await expect(dialog).toContainText("Codex is waiting for your review of ideas.md.");
+  // The prompt sits inside the app, which is inert while a close asks, and Chromium then refuses a pointer click on
+  // it. No other spec answers a close prompt; the answer is dispatched instead.
+  await dialog.getByRole("button", { name: "Cancel" }).dispatchEvent("click");
+  await expect(bar(page)).toBeVisible();
+  await page.getByRole("button", { name: "Close ideas.md" }).click();
+  await dialog.getByRole("button", { name: "Close Without Verdict" }).dispatchEvent("click");
+  await expect(tab).toHaveCount(0);
+  expect((await mock.calls("verdict_dismiss")).map((c) => c.args)).toEqual([{ id: "r5", why: "closed" }]);
+});
