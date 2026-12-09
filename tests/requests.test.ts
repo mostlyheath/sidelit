@@ -128,3 +128,64 @@ describe('session request history', () => {
     expect(store.snapshot().some(item => item.context.id === '1')).toBe(false);
   });
 });
+
+describe('a request about a document on another machine', () => {
+  const there: AgentTarget = { id: 'pi-there', label: 'Pi', projectRoot: 'remote://arthur/home/me', connected: true, busy: false, machine: 'arthur' };
+  const remote = (id = 'r1'): FeedbackMessage => ({ ...context(id), document: { path: 'remote://arthur/home/me/doc.md', format: 'markdown', unsaved: false } });
+  function remoteFixture() {
+    const { io } = fixture();
+    const more = {
+      ...io,
+      remoteSend: vi.fn(async (_machine: string, _session: string, message: FeedbackMessage) => receipt(message.id, 'received')),
+      remoteFeedbackStatus: vi.fn(async (_machine: string, _session: string, id: string) => receipt(id, 'settled')),
+      remoteRequestChanges: vi.fn(async (_id: string) => ({ files: [{ path: 'remote://arthur/home/me/doc.md', status: 'modified' as const }], incomplete: false })),
+    };
+    return { io: more, store: new Requests(more) };
+  }
+
+  it('goes to the session on that machine, never through this Mac, and comes back with the same three receipts', async () => {
+    const { io, store } = remoteFixture();
+    await store.send(remote(), there, remote());
+    expect(io.remoteSend).toHaveBeenCalledWith('arthur', 'pi-there', remote());
+    expect(io.sendFeedback).not.toHaveBeenCalled();
+    expect(requestKind(store.snapshot()[0])).toBe('waiting');
+    io.remoteFeedbackStatus.mockResolvedValueOnce(receipt('r1', 'accepted'));
+    await store.check('r1');
+    expect(store.snapshot()[0].ack?.status).toBe('accepted');
+    await store.check('r1');
+    expect(io.remoteFeedbackStatus).toHaveBeenCalledWith('arthur', 'pi-there', 'r1');
+    expect(io.feedbackStatus).not.toHaveBeenCalled();
+    // Pi's turn ended: not success. What changed is asked of that machine.
+    expect(requestKind(store.snapshot()[0])).toBe('unread');
+    expect(io.remoteRequestChanges).toHaveBeenCalledWith('r1');
+    expect(io.requestChanges).not.toHaveBeenCalled();
+    expect(store.snapshot()[0].report?.files[0].path).toBe('remote://arthur/home/me/doc.md');
+  });
+
+  it('is uncertain when the connection ends during delivery, and Retry sends the same ID and payload', async () => {
+    const { io, store } = remoteFixture();
+    io.remoteSend.mockRejectedValueOnce("The connection to the Sidelit host on arthur ended before Pi's receipt came back, so the request may have reached Pi.");
+    const message = { ...remote(), instruction: 'Explain the selected material.\n\nWhy?' };
+    await store.send(remote(), there, message);
+    expect(requestKind(store.snapshot()[0])).toBe('uncertain');
+    await store.send(remote(), there, { ...message, instruction: 'something else' });
+    expect(io.remoteSend).toHaveBeenCalledTimes(2);
+    expect(io.remoteSend.mock.calls[1]).toEqual(['arthur', 'pi-there', message]);
+    expect(store.snapshot()[0].ack?.status).toBe('received');
+  });
+
+  it("drops an attempt the session's extension refused, and says to update it on that machine", async () => {
+    const { io, store } = remoteFixture();
+    io.remoteSend.mockRejectedValueOnce('The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with sidelit-host setup on arthur, then run /reload in Pi.');
+    await expect(store.send(remote(), there, remote())).rejects.toMatchObject({ next: 'Update it with sidelit-host setup on arthur, then run /reload in Pi.' });
+    expect(store.snapshot()).toEqual([]);
+  });
+
+  it('cannot go anywhere from a window that has no way to reach another machine', async () => {
+    const { io, store } = fixture();
+    await store.send(remote(), there, remote());
+    expect(io.sendFeedback).not.toHaveBeenCalled();
+    expect(store.snapshot()[0].error).toBeTruthy();
+    expect(JSON.stringify(store.snapshot()[0])).toMatch(/cannot reach Pi on another machine/);
+  });
+});

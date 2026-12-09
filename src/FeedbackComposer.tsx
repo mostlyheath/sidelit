@@ -15,6 +15,7 @@ import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
 import { contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
+import { machineOf, noPiOn } from './remote-id';
 
 /** A whole-document request is titled with the document's name. */
 export const documentName = (context: Pick<FeedbackMessage, 'document'>) => context.document.path?.split('/').pop() ?? context.document.url ?? 'Document';
@@ -66,6 +67,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   const sentState = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const intent = context.intent ?? 'edit';
+  // A request about a document on another machine goes only to a Pi session there.
+  const machine = machineOf(context.document.path);
   // The session as the last list found it. An attempt's own copy is what it was when delivery began.
   const live = targets.find(t => t.id === (attempt?.target.id ?? targetId));
   const target = attempt?.target ?? live;
@@ -206,7 +209,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {attempt && state && <div className="feedback-sent">
       <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
       <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{ack && <span>Answers appear in Pi.</span>}</div>
-      {ack?.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
+      {ack?.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
     {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
     {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
@@ -216,7 +219,9 @@ export default function FeedbackComposer({ column = false, context, open, target
     </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : undefined} onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
-    {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</div>}
+    {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && (machine
+      ? <div className="feedback-status">{noPiOn(machine)}</div>
+      : <div className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</div>)}
     {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
     {!savedNote && !ack && <ProtocolNotice target={live} onSetUpAgents={onSetUpAgents} />}

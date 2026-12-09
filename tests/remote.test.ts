@@ -12,7 +12,7 @@ import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { statusBar, toolbarItems } from "../src/frame";
 import { allShown } from "../src/shown";
 import { Machines, notGranted, offline } from "../src/remote";
-import { INSTALL_COMMAND, MAX_REMEMBERED, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
+import { INSTALL_COMMAND, MAX_REMEMBERED, hostTooOld, noPiOn, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
 import { NATIVE } from "../src/shortcuts";
 
 const ID = "remote://arthur/home/me/notes.md";
@@ -210,13 +210,22 @@ describe("the store with a document on another machine", () => {
 });
 
 describe("what is off for a document on another machine", () => {
-  const facts = (more: Partial<Facts> = {}): Facts => ({ doc: true, serverUrl: false, format: "markdown", length: 20, findable: true, findOpen: false, walk: false, mode: "rendered", changesShown: true, size: 16, checkingUpdate: false, target: true, remote: "arthur", ...more });
+  const noPi = noPiOn("arthur");
+  const facts = (more: Partial<Facts> = {}): Facts => ({ doc: true, serverUrl: false, format: "markdown", length: 20, findable: true, findOpen: false, walk: false, mode: "rendered", changesShown: true, size: 16, checkingUpdate: false, target: true, remote: "arthur", remoteRequest: noPi, ...more });
 
   it("turns off writing and what needs this Mac, each with its reason", () => {
     const f = facts();
     expect(why("save", f)).toBe("On arthur: read only");
     expect(why("mode-edit", f)).toBe("On arthur: read only");
-    for (const id of ["compare", "links", "inspect", "request"]) expect(why(id, f), id).toBe("Not for a document on arthur");
+    for (const id of ["compare", "links"]) expect(why(id, f), id).toBe("Not for a document on arthur");
+  });
+
+  it("turns requests on only when Pi on that machine can take one, and says why not", () => {
+    for (const id of ["inspect", "request"]) expect(why(id, facts()), id).toBe(noPi);
+    expect(why("request", facts({ remoteRequest: hostTooOld("arthur") }))).toBe("The Sidelit host on arthur is older than this needs. Run the install line there again.");
+    for (const id of ["inspect", "request"]) expect(why(id, facts({ remoteRequest: undefined })), id).toBeUndefined();
+    // Writing stays off.
+    expect(why("save", facts({ remoteRequest: undefined }))).toBe("On arthur: read only");
   });
 
   it("leaves reading on: Read, Source, Find, the outline's steps, appearance, Save As, Close, and the dialog itself", () => {
@@ -265,5 +274,23 @@ describe("local commands refuse a remote identity in the window", () => {
     // A copy on this Mac names no remote path: only a file name is suggested.
     await api.copy(null, "x", "notes.md");
     expect(invoked).toEqual([{ cmd: "save_copy", args: { path: null, text: "x", name: "notes.md" } }]);
+  });
+
+  const request = (path: string, more: object = {}) => ({ id: "r1", source: "sidelit" as const, document: { path, format: "markdown" as const, revision: 1, diskHash: "h", unsaved: false, capturedAt: "t" },
+    selection: { type: "text" as const, text: "x" }, instruction: "", intent: "explain" as const, ...more });
+
+  it("so a request about a remote document never goes to Pi on this Mac, nor a local one to another machine", async () => {
+    invoked.length = 0;
+    await expect(api.sendFeedback("s1", request(ID))).rejects.toThrow(/another machine/);
+    for (const call of [
+      api.remoteAgentTargets("/home/me/notes.md"), api.remoteSend("arthur", "s1", request("/home/me/notes.md")),
+      api.remoteRequestBaseline("r1", "/home/me/notes.md"),
+      // One about a remote document carries no project on this Mac and no unsaved changes.
+      api.remoteSend("arthur", "s1", request(ID, { projectRoot: "/home/me" })),
+      api.remoteSend("arthur", "s1", { ...request(ID), document: { ...request(ID).document, unsavedChanges: "x" } }),
+    ]) await expect(call).rejects.toThrow(/Not a document on another machine/);
+    expect(invoked).toEqual([]);
+    await api.remoteSend("arthur", "s1", request(ID));
+    expect(invoked.map((c) => c.cmd)).toEqual(["remote_send"]);
   });
 });

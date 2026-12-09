@@ -2,7 +2,9 @@ import { Mark, Waiting, type DocumentKind } from "./marks";
 import type { Document } from "./documents";
 import type { AvailableUpdate } from "./api";
 import type { statusBar } from "./frame";
-import type { StateWords } from "./remote-id";
+import { INSTALL_COMMAND, type StateWords } from "./remote-id";
+import { api } from "./api";
+import { useState } from "react";
 
 /** Where a document on another machine lives, and whether the page can still follow it. */
 export interface RemoteFooter {
@@ -16,6 +18,8 @@ export interface RemoteFooter {
   lost: boolean;
   onReconnect: () => void;
   onReopen: () => void;
+  // Why a request cannot go to Pi there, when the install line on that machine fixes it.
+  agents?: string;
 }
 
 // One place says it: on arthur and read only while connected; otherwise that the page is what was last read.
@@ -25,6 +29,10 @@ function RemoteNote({ remote }: { remote: RemoteFooter }) {
     <span className="status-text" title={`The Sidelit host on ${remote.machine} changed, so this document is no longer read from it. ${last}`}>No longer available from {remote.machine}. {last}</span>
     <button onClick={remote.onReopen}>Open Again</button>
   </span>;
+  if (remote.connected && remote.agents) return <span className="status-notice" role="status">
+    <span className="status-text" title={`${remote.agents} ${INSTALL_COMMAND}`}>On {remote.machine} · read only. {remote.agents}</span>
+    <CopyInstall />
+  </span>;
   if (remote.connected) return <span className="status-remote">On {remote.machine} · read only</span>;
   if (remote.connecting) return <span className="status-notice"><Waiting word={`Connecting to ${remote.machine}… ${last}`} live={false} /></span>;
   const said = remote.words.text.startsWith("Not connected") ? `Not connected to ${remote.machine}.` : remote.words.text;
@@ -32,6 +40,14 @@ function RemoteNote({ remote }: { remote: RemoteFooter }) {
     <span className="status-text" title={[said, remote.words.next, last].filter(Boolean).join(" ")}>{said} {last}</span>
     <button onClick={remote.onReconnect}>Reconnect</button>
   </span>;
+}
+
+// The install line, copied for the person to run on that machine; Sidelit never runs it.
+function CopyInstall() {
+  const [copied, setCopied] = useState<"" | "copied" | "failed">("");
+  return <button title={INSTALL_COMMAND} onClick={() => void api.copyText(INSTALL_COMMAND).then(() => setCopied("copied"), () => setCopied("failed"))}>
+    {copied === "copied" ? "Copied" : copied === "failed" ? "Could Not Copy" : "Copy Install Line"}
+  </button>;
 }
 
 /** Documents from another machine wait to be opened: how many, and the two things to do about it. */

@@ -33,12 +33,16 @@ export function nextTarget(current: string, chosenByPerson: boolean, targets: Ag
 
 // One place for how a Pi session is remembered and preselected, shared by the composer and Notes.
 export const targetKey = (projectRoot?: string, url?: string) => 'sidelit.target:' + (projectRoot || url || 'default');
+/** Where the session chosen for a request is remembered: by its project or page, or, on another machine, by the
+ * document's folder there, so a session on this Mac is never remembered for it, nor one there for this Mac. */
+export const requestTargetKey = (message: { projectRoot?: string; document: { path?: string; url?: string } }) =>
+  message.document.path?.startsWith('remote://') ? targetKey(message.document.path.slice(0, message.document.path.lastIndexOf('/'))) : targetKey(message.projectRoot, message.document.url);
 export const rememberedTarget = (key: string) => { try { return windowStore.getItem(key) ?? ''; } catch { return ''; } };
 export const rememberTarget = (key: string, id: string) => { try { windowStore.setItem(key, id); } catch { /* the choice just is not kept */ } };
 
 /** Why sending is off for the destination, or nothing when it can go. */
 export function targetBlocked(id: string, target: AgentTarget | undefined): string | undefined {
-  if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem).text;
+  if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem, target.machine).text;
   if (target?.connected) return undefined;
   if (target) return 'This session needs setup. Run sidelit doctor';
   return id ? 'The session you chose is no longer connected. Choose a session again' : 'Choose a connected Pi session first';
@@ -50,7 +54,9 @@ export const refusedForProtocol = (error: unknown) => /than this Sidelit can use
 
 /** What to say when a session's extension speaks no protocol this app can use, and what to do: the extension is updated
  * by Set Up Agents, and Sidelit by Check for Updates. The words are Rust's, which refuses the same send. */
-export function protocolWords(problem: 'older' | 'newer') {
+export function protocolWords(problem: 'older' | 'newer', machine?: string) {
+  // On another machine, setup is that machine's own command; Set Up Agents here would change this Mac.
+  if (problem === 'older' && machine) return { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: `Update it with sidelit-host setup on ${machine}, then run /reload in Pi.`, setUp: false };
   return problem === 'older'
     ? { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: 'Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi.', setUp: true }
     : { text: 'The Pi extension in this session is newer than this Sidelit can use, so nothing was sent', next: 'Update Sidelit with Sidelit → Check for Updates….', setUp: false };
