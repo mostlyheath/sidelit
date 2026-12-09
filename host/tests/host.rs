@@ -2300,3 +2300,31 @@ fn a_client_sent_a_review_late_is_told_when_it_ends_before_it_queued_it() {
     assert!(c.event(Duration::from_millis(300)).is_none());
     assert!(a.event(Duration::from_millis(300)).is_none());
 }
+
+/// `--timeout` bounds the whole wait, the wait for the app to take the review included.
+#[test]
+fn the_commands_timeout_bounds_the_wait_for_the_app_to_take_the_review() {
+    let place = place();
+    let socket_dir = place.runtime.join("sidelit");
+    fs::create_dir(&socket_dir).unwrap();
+    fs::set_permissions(&socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(socket_dir.join("host.sock")).unwrap();
+    // A host that takes the request and never answers.
+    let host = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let mut reader = BufReader::new(&stream);
+        reader.read_line(&mut line).unwrap();
+        let _ = reader.read_line(&mut line);
+    });
+    let start = std::time::Instant::now();
+    let ended = run(&place, &["review", "--timeout", "5", "--", "a.md"]);
+    let took = start.elapsed();
+    host.join().unwrap();
+    assert_eq!(ended.status.code(), Some(1));
+    assert_eq!(
+        stderr(&ended),
+        "sidelit: no verdict: the wait timed out, and the review was withdrawn\n"
+    );
+    assert!(took < Duration::from_millis(6500), "{took:?}");
+}

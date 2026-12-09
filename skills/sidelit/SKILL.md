@@ -84,7 +84,7 @@ sidelit review --from 'Claude Code' -- 'plan.md'
 sidelit review --from 'Codex' --timeout 1800 --json -- 'plan.md'
 ```
 
-`--from` is how the window names you (up to 40 characters); without it the window says "An agent". `--timeout` is how long to wait, from 5 to 86400 seconds, 3600 by default. Only `.md` and `.markdown` files can be reviewed, with the same path rules as opening one. The command blocks until there is a verdict, so run it where you can wait for it.
+`--from` is how the window names you (up to 40 characters); without it the window says "An agent". `--timeout` is how long to wait in all, from 5 to 86400 seconds, 3600 by default. Only `.md` and `.markdown` files can be reviewed, with the same path rules as opening one. The command blocks until there is a verdict, so run it where you can wait for it.
 
 - **Exit 0:** the verdict, on standard output. Its first line is exactly `# Review: approved` or `# Review: changes requested`. Then each note: the passage it is on, as a block quote, with the person's words under it, or a note on the whole document; and a last line saying the quotes are from the document you handed over. With `--json` it is one line: `{"schemaVersion":1,"verdict":"approved"|"changes","text":"..."}`, where `text` is that same Markdown. Act on the notes; for `changes requested`, revise and ask again only if the person wants another look.
 - **Exit 1:** no verdict, nothing on standard output, and one line on standard error. **No verdict is never approval.** Do not go on as if the plan were approved. Ask the person in your own terminal instead, and do not run the review again on your own:
