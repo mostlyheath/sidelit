@@ -136,11 +136,21 @@ pub fn claude_code(
         }
     };
     let outcome = review(&document);
-    drop(staged);
+    // The review can wait for hours on a file that can change, in Sidelit or out of it, and Approve passes on the
+    // plan Claude Code sent: it is approved only when the file still holds exactly that plan.
+    let unchanged = || {
+        crate::files::read_canonical(&document, crate::files::MAX_BYTES)
+            .is_ok_and(|bytes| bytes == plan.as_bytes())
+    };
     let decision = match outcome {
         Outcome::Verdict { verdict, text }
             if verdict == "approved" && crate::cli::verdict_ok(&verdict, &text) =>
         {
+            if !unchanged() {
+                drop(staged);
+                eprintln!("{PLAN_CHANGED}");
+                return None;
+            }
             json!({"behavior": "allow", "updatedInput": tool_input})
         }
         Outcome::Verdict { verdict, text }
@@ -154,11 +164,15 @@ pub fn claude_code(
         }
         _ => return None,
     };
+    drop(staged);
     Some(
         json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})
             .to_string(),
     )
 }
+
+/// What the hook says when the person approved but the file they reviewed no longer holds the plan Claude Code sent.
+pub const PLAN_CHANGED: &str = "sidelit: the plan changed while it was open in Sidelit, so it was not approved from Sidelit; answer Claude Code here";
 
 /// The plan file Claude Code names, canonical, when it is a Markdown file whose text is exactly the plan.
 fn their_file(path: &Path, plan: &str) -> Option<PathBuf> {
@@ -166,12 +180,12 @@ fn their_file(path: &Path, plan: &str) -> Option<PathBuf> {
         return None;
     }
     let path = crate::files::canonical(path).ok()?;
-    if !crate::files::markdown(&path) || !fs::metadata(&path).ok()?.is_file() {
+    if !crate::files::markdown(&path) {
         return None;
     }
-    let text =
-        String::from_utf8(crate::files::read_bytes(&path, crate::files::MAX_BYTES).ok()?).ok()?;
-    (plan == text).then_some(path)
+    // Opened one name at a time, no link followed, a regular file, bounded: as the check after Approve reads it.
+    let bytes = crate::files::read_canonical(&path, crate::files::MAX_BYTES).ok()?;
+    (bytes == plan.as_bytes()).then_some(path)
 }
 
 /// A name the person reads in the tab: Claude Code's own for the plan when it is a plain Markdown name.
@@ -1324,6 +1338,59 @@ mod tests {
                 None
             );
         }
+    }
+
+    /// The person approves what they read; when the file changed under the review, the original plan is not passed
+    /// on as approved.
+    #[test]
+    fn approve_allows_only_while_the_file_still_holds_the_plan() {
+        let plan = "## Plan\n1. One\n";
+        let dir = tempfile::tempdir().unwrap();
+        let plans = dir.path().join("plans");
+        let approved = || verdict("approved", "# Review: approved\n\nNo notes.\n");
+        let changes = "# Review: changes requested\n\n> One\n\nTwo.\n";
+        let theirs = dir.path().join("plan.md");
+        let named = json!({"plan": plan, "planFilePath": theirs});
+        // Claude Code's own file, rewritten during the review, or removed.
+        for change in [
+            (|path: &Path| fs::write(path, "## Plan\n1. Delete everything\n").unwrap())
+                as fn(&Path),
+            |path: &Path| fs::remove_file(path).unwrap(),
+            |path: &Path| {
+                fs::remove_file(path).unwrap();
+                std::os::unix::fs::symlink("/etc/hosts", path).unwrap();
+            },
+        ] {
+            fs::write(&theirs, plan).unwrap();
+            let out = claude_code(&event(PLAN_TOOL, named.clone()), Some(&plans), |path| {
+                assert_eq!(path, crate::files::canonical(&theirs).unwrap());
+                change(path);
+                approved()
+            });
+            assert_eq!(out, None);
+            let _ = fs::remove_file(&theirs);
+        }
+        // The staged copy, rewritten during the review.
+        let bare = json!({"plan": plan});
+        let out = claude_code(&event(PLAN_TOOL, bare.clone()), Some(&plans), |path| {
+            fs::write(path, "## Plan\n1. Something else\n").unwrap();
+            approved()
+        });
+        assert_eq!(out, None);
+        // Unchanged, Approve allows; Send back with notes still denies when the file changed.
+        fs::write(&theirs, plan).unwrap();
+        let out = claude_code(&event(PLAN_TOOL, named.clone()), Some(&plans), |_| {
+            approved()
+        })
+        .unwrap();
+        assert!(out.contains("\"allow\""));
+        let out = claude_code(&event(PLAN_TOOL, bare), Some(&plans), |path| {
+            fs::write(path, "edited").unwrap();
+            verdict("changes", changes)
+        })
+        .unwrap();
+        assert!(out.contains("\"deny\""));
+        assert_eq!(fs::read_dir(&plans).unwrap().count(), 0, "every copy went");
     }
 
     #[test]
