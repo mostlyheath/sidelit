@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AM6aZ8J3X7E1Ls1KKozTko",
+  "agent_id": "aa01153af733b3978",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-101 hooks build",
+  "token_usage": {
+    "input_tokens": 419,
+    "cache_creation_tokens": 547730,
+    "cache_read_tokens": 41975243,
+    "output_tokens": 156756,
+    "api_call_count": 205
+  },
+  "started_at": "2026-12-09T17:28:51.223453333Z",
+  "completed_at": "2026-12-09T18:02:05.589193015Z"
+}
