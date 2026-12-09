@@ -127,7 +127,7 @@ export function filterRows(rows: MachineRow[], query: string): MachineRow[] {
   return words.length ? rows.filter((row) => words.every((w) => row.name.toLowerCase().includes(w))) : rows;
 }
 
-/** With more than eight machines the menu opens with a search field, as Plait's does. */
+/** With nine entries or more in the menu, This Mac among them, it opens with a search field, as Plait's does. */
 export const SEARCH_FROM = 9;
 
 export interface Waited {
