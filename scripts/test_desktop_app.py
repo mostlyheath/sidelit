@@ -6,7 +6,22 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import focus_guard
 from desktop_app import _pids, fresh_profile, isolated_app
+
+
+class FocusGuardParsingTest(unittest.TestCase):
+    def test_reads_the_lsappinfo_of_macos_27_and_the_older_form(self):
+        found = 'ASN:0x0-0x17017-"Finder":\n'
+        front = '[ NULL ]  ASN:0x0-0x2002: (in front) \n    bundleID="com.apple.loginwindow"\n    bundle path=[ NULL ] \n'
+        self.assertEqual(focus_guard._asn(found), 'ASN:0x0-0x17017:')
+        self.assertEqual(focus_guard._asn(front), 'ASN:0x0-0x2002:')
+        self.assertEqual(focus_guard._bundle_id(front), 'com.apple.loginwindow')
+        self.assertEqual(focus_guard._bundle_id('"bundleid"="app.example"\n'), 'app.example')
+        self.assertEqual(focus_guard._pid('[ NULL ]  \n    bundleID=[ NULL ] \n    pid = 169 !cgsConnection\n'), 169)
+        self.assertEqual(focus_guard._pid('"pid"=170\n'), 170)
+        self.assertIsNone(focus_guard._pid('nothing'))
+        self.assertEqual(focus_guard._bundle_id('bundleID=[ NULL ] '), '')
 
 
 class DesktopAppTest(unittest.TestCase):

@@ -2,16 +2,35 @@
 import json
 import os
 import plistlib
+import re
 import subprocess
 import threading
 import time
 from pathlib import Path
 
 
+# lsappinfo's text has changed between macOS releases: `"pid"=169` once, a block with `pid = 169` and
+# `bundleID="…"` on macOS 27. These read either.
+def _asn(text):
+    found = re.search(r'ASN:[0-9a-fx]+-[0-9a-fx]+:?', text)
+    return found.group(0).rstrip(':') + ':' if found else None
+
+
+def _bundle_id(text):
+    found = re.search(r'"?bundleid"?\s*=\s*"([^"]*)"', text, re.I)
+    return found.group(1) if found else ''
+
+
+def _pid(text):
+    found = re.search(r'"?\bpid"?\s*=\s*(\d+)', text, re.I)
+    return int(found.group(1)) if found else None
+
+
 def _front():
-    asn = subprocess.run(['lsappinfo', 'front'], capture_output=True, text=True).stdout.strip()
-    info = subprocess.run(['lsappinfo', 'info', '-only', 'bundleid', asn], capture_output=True, text=True).stdout
-    return info.split('=', 1)[-1].strip().strip('"')
+    asn = _asn(subprocess.run(['lsappinfo', 'front'], capture_output=True, text=True).stdout)
+    if not asn:
+        return ''
+    return _bundle_id(subprocess.run(['lsappinfo', 'info', '-only', 'bundleid', asn], capture_output=True, text=True).stdout)
 
 
 WINDOWS = """
@@ -25,10 +44,11 @@ print(String(data: try! JSONSerialization.data(withJSONObject: rows), encoding: 
 
 
 def _visible_windows(identifier):
-    asn = subprocess.run(['lsappinfo', 'find', f'bundleid={identifier}'], capture_output=True, text=True).stdout.split()
+    asn = _asn(subprocess.run(['lsappinfo', 'find', f'bundleid={identifier}'], capture_output=True, text=True).stdout)
     assert asn, f'{identifier} is not running'
-    info = subprocess.run(['lsappinfo', 'info', '-only', 'pid', asn[0]], capture_output=True, text=True).stdout
-    pid = int(info.split('=', 1)[-1])
+    info = subprocess.run(['lsappinfo', 'info', '-only', 'pid', asn], capture_output=True, text=True).stdout
+    pid = _pid(info)
+    assert pid, f'no process id for {identifier}'
     rows = json.loads(subprocess.run(['swift', '-'], input=WINDOWS, capture_output=True, text=True, check=True).stdout)
     return [row for row in rows if row['kCGWindowOwnerPID'] == pid and row['kCGWindowAlpha'] > 0]
 
