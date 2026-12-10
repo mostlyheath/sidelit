@@ -140,7 +140,8 @@ The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
 
 fn main() {
-    // Claude Code's hook first, by either name, before the words are read as UTF-8: it never exits 2.
+    // Claude Code's hook first, by either name, before the words are read as UTF-8. It exits 2 only as a waiter
+    // delivering one request the person sent; the plan hook never does.
     let words: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if hooks::is_hook(&words) {
         hooks::quiet_panics();

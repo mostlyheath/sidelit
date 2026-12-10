@@ -33,10 +33,23 @@ impl Drop for Running {
     }
 }
 
-/// Each place's folder for Claude Code's request hooks, beside its runtime folder, so no test's host or hook joins the
-/// person's own sessions. Made by the first hook. (`SIDELIT_TEST_CLAUDE_FOLDER` is read only in a debug build.)
+/// Each place's folder for Claude Code's request hooks, so no test's host or hook joins the person's own sessions.
+/// Made by the first hook, and removed with the place. (`SIDELIT_TEST_CLAUDE_FOLDER` is read only in a debug build.)
+/// It is in `/tmp` under a short name of the place's own, not in the place: a socket's whole path must fit in 103
+/// bytes, and a Mac's own temporary folder leaves little of that.
 fn claude_folder_of(runtime: &Path) -> PathBuf {
-    runtime.with_file_name("c")
+    let own = runtime
+        .parent()
+        .and_then(Path::file_name)
+        .map(|name| {
+            name.to_string_lossy()
+                .trim_start_matches(".tmp")
+                .to_string()
+        })
+        .unwrap_or_default();
+    fs::canonicalize("/tmp")
+        .unwrap_or_else(|_| "/tmp".into())
+        .join(format!("sl-{own}"))
 }
 
 fn start(root: &Path, runtime: &Path) -> Running {
@@ -197,6 +210,12 @@ struct Place {
     root: PathBuf,
     outside: PathBuf,
     runtime: PathBuf,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(claude_folder_of(&self.runtime));
+    }
 }
 
 fn place() -> Place {
@@ -3242,6 +3261,23 @@ fn a_request_reaches_claude_code_here_through_the_hosts_hook_and_is_followed_to_
             json!({"path": report, "format": "markdown"})
         )
     };
+    // A link to the document, and a file that is not Markdown, are refused as a read of them is, for a listing and
+    // for a send, and nothing reaches the waiter.
+    symlink(&report, project.join("link.md")).unwrap();
+    fs::write(project.join("main.rs"), "fn main() {}\n").unwrap();
+    for (name, code) in [("link.md", "denied"), ("main.rs", "not_supported")] {
+        let path = project.join(name);
+        assert_eq!(
+            app.code(json!({"op": "claudeSessions", "path": path})),
+            code,
+            "{name}"
+        );
+        assert_eq!(
+            app.code(json!({"op": "claudeSend", "session": session, "path": path, "request": "x1", "intent": "explain", "prompt": prompt_for("x1", "Explain it.")})),
+            code,
+            "{name}"
+        );
+    }
     let explain = prompt_for("e1", "Explain SECRET-PROMPT.");
     let sent = app.call(json!({"op": "claudeSend", "session": session, "path": report, "request": "e1", "intent": "explain", "prompt": explain}));
     assert_eq!(
@@ -3295,6 +3331,13 @@ fn a_request_reaches_claude_code_here_through_the_hosts_hook_and_is_followed_to_
         json!({"state": "answered", "text": "SECRET-ANSWER: it is a report."})
     );
 
+    // Another app on the same host sending the same request: the host sent it once and does not send it again,
+    // whoever asks, and the waiter goes on waiting.
+    let (mut other, _) = Conn::hello(&host);
+    assert_eq!(
+        other.code(json!({"op": "claudeSend", "session": session, "path": report, "request": "e1", "intent": "explain", "prompt": explain})),
+        "claude_already"
+    );
     // A Change goes the same way, and has no answer.
     let change = prompt_for("c1", "Make it shorter.");
     let sent = app.call(json!({"op": "claudeSend", "session": session, "path": report, "request": "c1", "intent": "edit", "prompt": change}));
@@ -3380,7 +3423,11 @@ fn a_request_reaches_claude_code_here_through_the_hosts_hook_and_is_followed_to_
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     served.sort();
-    assert_eq!(served, ["a.md", "project", "report.md"]);
+    // Only what the test itself put there.
+    assert_eq!(
+        served,
+        ["a.md", "link.md", "main.rs", "project", "report.md"]
+    );
     // And it said nothing of a request, a prompt, an answer, or a document.
     drop(app);
     drop(older);
@@ -3394,53 +3441,6 @@ fn a_request_reaches_claude_code_here_through_the_hosts_hook_and_is_followed_to_
 
 /// SID-107: requests to Claude Code on this machine are off unless the person asks for them by name. Setup adds and
 /// removes only their five entries, apart from the plan hook, and doctor says whether they are on.
-#[test]
-fn setup_turns_requests_to_claude_code_on_only_when_asked_and_doctor_says_so() {
-    let place = place();
-    let home = tempfile::tempdir().unwrap();
-    let settings = home.path().join(".claude/settings.json");
-    fs::create_dir_all(settings.parent().unwrap()).unwrap();
-    let original = "{\n  \"model\": \"opus\"\n}\n";
-    fs::write(&settings, original).unwrap();
-    let doctor = |json: bool| {
-        let args: &[&str] = if json {
-            &["doctor", "--json"]
-        } else {
-            &["doctor"]
-        };
-        String::from_utf8(host_command(&place, home.path(), args).stdout).unwrap()
-    };
-    let state = || serde_json::from_str::<Value>(&doctor(true)).unwrap()["claudeRequests"].clone();
-    // Plain setup never touches the file, and neither does the plan hook's switch add them.
-    host_command(&place, home.path(), &["setup"]);
-    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
-    assert_eq!(state()["state"], "missing");
-    assert!(doctor(false).contains("Claude Code requests: off\n"));
-    host_command(&place, home.path(), &["setup", "--claude-hook"]);
-    assert_eq!(state()["state"], "missing");
-    host_command(&place, home.path(), &["setup", "--claude-hook", "--remove"]);
-    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
-
-    let dry = host_command(
-        &place,
-        home.path(),
-        &["setup", "--claude-requests", "--dry-run"],
-    );
-    assert_eq!(dry.status.code(), Some(0));
-    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
-    let added = host_command(
-        &place,
-        home.path(),
-        &["setup", "--claude-requests", "--json"],
-    );
-    assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
-    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
-    assert_eq!(added["results"][0]["component"], "claudeRequests");
-    assert_eq!(added["results"][0]["status"], "installed");
-    let value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(value["model"], "opus");
-    assert_eq!(value["hooks"].as_object().unwrap().len(), 5);
-    for event in [
 /// On a machine with the app too, its entries are the app's: the host's `--remove` leaves them, and doctor names the
 /// command that mends entries whose Sidelit is gone, since plain `sidelit-host setup` never touches the settings.
 #[test]
@@ -3506,6 +3506,53 @@ fn the_hosts_remove_leaves_another_copys_requests_and_doctor_names_the_command_t
     assert_eq!(left, json!({}));
 }
 
+#[test]
+fn setup_turns_requests_to_claude_code_on_only_when_asked_and_doctor_says_so() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = "{\n  \"model\": \"opus\"\n}\n";
+    fs::write(&settings, original).unwrap();
+    let doctor = |json: bool| {
+        let args: &[&str] = if json {
+            &["doctor", "--json"]
+        } else {
+            &["doctor"]
+        };
+        String::from_utf8(host_command(&place, home.path(), args).stdout).unwrap()
+    };
+    let state = || serde_json::from_str::<Value>(&doctor(true)).unwrap()["claudeRequests"].clone();
+    // Plain setup never touches the file, and neither does the plan hook's switch add them.
+    host_command(&place, home.path(), &["setup"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert_eq!(state()["state"], "missing");
+    assert!(doctor(false).contains("Claude Code requests: off\n"));
+    host_command(&place, home.path(), &["setup", "--claude-hook"]);
+    assert_eq!(state()["state"], "missing");
+    host_command(&place, home.path(), &["setup", "--claude-hook", "--remove"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+
+    let dry = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--dry-run"],
+    );
+    assert_eq!(dry.status.code(), Some(0));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    let added = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--json"],
+    );
+    assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(added["results"][0]["component"], "claudeRequests");
+    assert_eq!(added["results"][0]["status"], "installed");
+    let value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(value["model"], "opus");
+    assert_eq!(value["hooks"].as_object().unwrap().len(), 5);
+    for event in [
         "SessionStart",
         "Stop",
         "UserPromptSubmit",

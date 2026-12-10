@@ -63,9 +63,23 @@ impl Place {
     }
 
     /// The private folder this place's host reads in place of `/tmp/sidelit-claude-UID` (a debug build of the host
-    /// only), so no test joins the person's own Claude Code sessions.
+    /// only), so no test joins the person's own Claude Code sessions. In `/tmp` under a short name of the place's
+    /// own, and removed with the place: a socket's whole path must fit in 103 bytes, and a Mac's own temporary
+    /// folder leaves little of that.
     pub fn claude(&self) -> PathBuf {
-        self.runtime.with_file_name("c")
+        let own = self
+            .runtime
+            .parent()
+            .and_then(Path::file_name)
+            .map(|name| {
+                name.to_string_lossy()
+                    .trim_start_matches(".tmp")
+                    .to_string()
+            })
+            .unwrap_or_default();
+        fs::canonicalize("/tmp")
+            .unwrap_or_else(|_| "/tmp".into())
+            .join(format!("sl-{own}"))
     }
 
     /// Runs the machine's `sidelit` command, as an agent there would.
@@ -77,6 +91,12 @@ impl Place {
             .env("XDG_STATE_HOME", self.state())
             .output()
             .unwrap()
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(self.claude());
     }
 }
 
