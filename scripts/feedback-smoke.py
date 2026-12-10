@@ -1,19 +1,14 @@
 """Read-only product UX probes against the disposable packaged test app."""
-import base64, json, os, plistlib, shutil, signal, socket, subprocess, tempfile, time, urllib.request
+import base64, json, os, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 
+from desktop_app import isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.environ['SIDELIT_TEST_BINARY'])
 OUT = ROOT / 'test-results/ux-review'
-OUT.mkdir(exist_ok=True)
-with (BINARY.parents[1] / 'Info.plist').open('rb') as f:
-    identifier = plistlib.load(f)['CFBundleIdentifier']
-    assert identifier != 'app.sidelit.desktop'
-with socket.socket() as s:
-    assert s.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver'
-
+OUT.mkdir(parents=True, exist_ok=True)
 def req(path, body=None):
     r = urllib.request.Request('http://127.0.0.1:4445' + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(r, timeout=15) as f:
@@ -21,19 +16,19 @@ def req(path, body=None):
     assert not isinstance(v, dict) or 'error' not in v, v
     return v
 
-def wait(fn):
+def wait(fn, what=''):
     for _ in range(100):
         try:
             if fn(): return
         except (OSError, AssertionError): pass
         time.sleep(.1)
-    raise AssertionError('Timed out')
+    raise AssertionError('Timed out ' + what)
 
 def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
 
 report = {}
-try:
+with isolated_app(BINARY):
     with tempfile.TemporaryDirectory(prefix='sidelit-ux-') as folder:
         folder = Path(folder).resolve()
         document = folder / 'reading.md'
@@ -210,10 +205,5 @@ try:
         report['backgroundReceiptsAndUncertainDelivery'] = True
         report['expiredRequestSnapshotKeepsReviewMarks'] = True
         report.update(guard.check())
-finally:
-    for line in subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True).splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[1] == str(BINARY):
-            os.kill(int(parts[0]), signal.SIGTERM)
 (OUT / 'probe.json').write_text(json.dumps(report, indent=2))
 print(json.dumps(report, indent=2))
