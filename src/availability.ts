@@ -13,11 +13,17 @@ export interface Surface {
   dialog: boolean;
   panel: boolean;
   busy: boolean;
+  // The dialog is Settings, which lists the preferences the View menu sets: those stay live behind it, so the menu
+  // and the dialog change each other.
+  settings?: boolean;
 }
+
+const PREFERENCE = /^(theme-|font-|size-|show-)|^(full-width|notify)$/;
 
 /** True when an action must wait: the same answer for its key and its native menu item. */
 export function surfaceBlocks(id: string, s: Surface): boolean {
-  if (s.dialog || s.busy) return true;
+  if (s.busy) return true;
+  if (s.dialog && !(s.settings && PREFERENCE.test(id))) return true;
   return s.panel && !BY_ID.get(id)?.composing;
 }
 

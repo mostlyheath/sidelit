@@ -123,6 +123,28 @@ describe.each([
     if (source) expect(stubs.__props.source.theme).toBe(document.documentElement.dataset.theme);
   });
 
+  it('is not remounted by a change made in the Settings dialog', async () => {
+    await opened();
+    await run('settings');
+    expect(document.querySelector('dialog.settings-dialog'), 'Settings is open').not.toBeNull();
+    const before = document.documentElement.style.getPropertyValue('--document-font-size');
+    const theme = document.documentElement.dataset.theme;
+    await click('button[aria-label="Increase text size"]');
+    expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
+    await click('button[role="radio"][data-value="system"]');
+    expect(document.documentElement.dataset.interfaceFont).toBe('system');
+    await click('button[role="radio"][data-value="full"]');
+    expect(document.documentElement.dataset.readingWidth).toBe('full');
+    await click('.settings-check input');
+    expect(JSON.parse(store.get('shown')!)['status-bar']).toBe(true);
+    // The menu changes the same value while the dialog is open.
+    await run('theme-light');
+    expect(document.documentElement.dataset.theme).not.toBe(theme);
+    expect((document.querySelector('.settings-dialog select') as HTMLSelectElement).value).toBe('light');
+    expect(mounted()).toBe(1);
+    expect(gone()).toBe(0);
+  });
+
   it('is not remounted by opening or closing the sidebar', async () => {
     await opened();
     const start = sidebarShown();

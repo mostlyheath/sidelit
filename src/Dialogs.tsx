@@ -8,6 +8,7 @@ import Dialog from "./Dialog";
 import DevServerDialog from "./DevServerDialog";
 import QuickOpen from "./QuickOpen";
 import SessionDialog from "./SessionDialog";
+import SettingsDialog from "./SettingsDialog";
 import ShortcutsDialog from "./ShortcutsDialog";
 import { CompareDialog, LinkCheckDialog } from "./ToolDialogs";
 import { AgentSetupDialog, CommandLineDialog } from "./SetupDialogs";
@@ -58,7 +59,7 @@ export default function Dialogs({
   paletteEntries, onPaletteRun, onPaletteClose,
   quick, workspace, open, onQuickFind, onQuickClose,
   tool, doc, onToolClose, onCompare, onLinkGo, machinesInUse,
-  sessionDialog, recovery, recoveryStored, startup, restore, changeRecovery, onSessionClose,
+  sessionDialog, recovery, recoveryStored, startup, restore, changeRecovery, onSessionClose, settings,
   setupDialog, onSetupClose, onAgentSetup,
   prompt, onPromptDone,
 }: {
@@ -92,6 +93,8 @@ export default function Dialogs({
   restore: () => Promise<void>;
   changeRecovery: (enabled: boolean) => Promise<void>;
   onSessionClose: () => void;
+  // The props of the Settings dialog while it is open.
+  settings: ComponentProps<typeof SettingsDialog> | undefined;
   // Install Command Line Tool or Set Up Agents, which hands on each state it reads.
   setupDialog: "command-line" | "agents" | undefined;
   onSetupClose: () => void;
@@ -114,6 +117,7 @@ export default function Dialogs({
       {tool === "links" && doc && <LinkCheckDialog doc={doc} close={onToolClose} go={onLinkGo} />}
       {sessionDialog && <SessionDialog status={recovery} stored={recoveryStored} startup={startup} restore={restore}
         change={changeRecovery} close={onSessionClose} quit={api.quit} />}
+      {settings && <Contained name="Settings" note="Open documents are not affected."><SettingsDialog {...settings} /></Contained>}
       {setupDialog && <Contained name={setupDialog === "agents" ? "Set Up Agents" : "Install Command Line Tool"} note="Open documents are not affected.">
         {setupDialog === "agents" ? <AgentSetupDialog close={onSetupClose} onRead={onAgentSetup} /> : <CommandLineDialog close={onSetupClose} />}
       </Contained>}

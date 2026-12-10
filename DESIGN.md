@@ -518,7 +518,7 @@ Nothing leaves the app in this pass except three sentences on the welcome page. 
 - **The palette**, on ⌘K: every action in `src/shortcuts.ts` and every switch, by name.
 - **The native menus**, which already hold nearly every action.
 - **Hover and keyboard focus**, for buttons on a row. A control shown on hover is also shown on focus.
-- **Switches**, each off by default and remembered. They are in **View → Show** and in the palette, and the Settings window lists them when it exists.
+- **Switches**, each off by default and remembered. They are in **View → Show** and in the palette, and **Sidelit → Settings…** lists them.
 
 | Switch | Brings back |
 | --- | --- |
