@@ -244,11 +244,23 @@ An agent on that machine can also open a document for you: it runs `sidelit -- r
 
 ### Add a machine over SSH
 
-With one Mac and one server you can skip Rex. Install the host on the server (above), then on your Mac choose **File → Open on Another Machine…** and **Add a Machine over SSH…**. Type the machine as you give it to `ssh`: a name such as `myserver`, or `me@myserver`, in letters, digits, dots, dashes, and underscores, up to 64 characters. A port, a key file, or a jump host is not part of that name: put it in your `~/.ssh/config` under a name of your own, as you would for `ssh` itself. Sidelit asks once, in its own dialog, naming the machine and what it will run: `ssh MACHINE`, to start and reach the Sidelit host there. After you say yes it remembers the machine, privately, and lists it with the machines Rex lists.
+This is the way for one Mac and one server, with no Rex. If `ssh myserver` works in your terminal without asking you anything, Sidelit can use it.
 
-Sidelit runs `/usr/bin/ssh` with your own `~/.ssh/config`, as your terminal does, and nothing else of what you type or open goes into a command. Each time it connects it asks the machine for its host (`sidelit-host listening`), starts one in the background if none answers (`sidelit-host serve --detach`), and keeps one `ssh -N` running that forwards a socket private to Sidelit on your Mac to the host's port there; it ends when Sidelit does. It never asks for a password or a passphrase and never answers a question about a host key, so ssh must work in a terminal without being asked: load your key into the ssh agent (`ssh-add`), or run `ssh MACHINE` once and answer. If it does not, the dialog says which. A host from before 0.12.21 is too old to start this way: run the install line there, then `sidelit-host stop`.
+1. Install the host on the server (the line above).
+2. On your Mac choose **File → Open on Another Machine…** and **Add a Machine over SSH…**. Type the machine as you give it to `ssh`: a name such as `myserver`, or `me@myserver`, in letters, digits, dots, dashes, and underscores, up to 64 characters. A port, a key file, or a jump host is not part of that name: put it in your `~/.ssh/config` under a name of your own, as you would for `ssh` itself.
+3. Sidelit asks once, in its own dialog, naming the machine and what it will run: `ssh MACHINE`, to start and reach the Sidelit host there. After you say yes it remembers the machine, privately, and lists it with the machines Rex lists, marked **Over SSH**.
+4. Choose it, then a document. Sidelit connects (the first time it starts the host there), and the document opens as for any machine.
 
-Everything else is as for any machine: documents, code and text files, images, documents waiting, reviews, and requests to Pi and Claude Code through the host there. Only the Rex pane route, which types into a Rex terminal, is not offered for a machine added over SSH. If Rex later lists a machine you added, Sidelit uses Rex for it and the dialog says so; **Forget** drops the SSH entry. **Forget** beside a machine you added over SSH removes it from Sidelit's list and disconnects.
+What Sidelit does, and does not do:
+
+- It runs `/usr/bin/ssh` with your own `~/.ssh/config`, as your terminal does, so your aliases, keys, and jump hosts apply. Nothing you type or open goes into a command but the machine's name, and the host's port number.
+- Each time it connects it asks the machine for its host (`sidelit-host listening`), starts one in the background if none answers (`sidelit-host serve --detach`), and runs one `ssh -W` that carries Sidelit's connection to the host's port there. It ends when Sidelit does.
+- It never types a password or a passphrase and never answers a question about a host key, so `ssh MACHINE` must work in a terminal without being asked: load your key into the ssh agent (`ssh-add`), or run `ssh MACHINE` once and answer. If it does not, the dialog says which.
+- Forwards named in your `~/.ssh/config` for that machine (`LocalForward`, `RemoteForward`, `DynamicForward`) are not used by Sidelit's connection, so it neither takes your ports nor fails when a terminal session of yours holds them.
+- The server must allow TCP forwarding, which `sshd` does unless its owner turned it off (`AllowTcpForwarding`). If it did not, the dialog says that this is the server's setting.
+- A host from before 0.12.21 is too old to start this way: run the install line there, then `sidelit-host stop`.
+
+Everything else is as for any machine: documents, code and text files, images, documents waiting, reviews, and requests to Pi and Claude Code through the host there. Only the Rex pane route, which types into a Rex terminal, is not offered for a machine added over SSH. If Rex later lists a machine you added, Sidelit uses Rex for it and the dialog says so. **Forget** beside a machine you added removes it from Sidelit's list and disconnects.
 
 With no machine added over SSH, Sidelit never runs `ssh`.
 

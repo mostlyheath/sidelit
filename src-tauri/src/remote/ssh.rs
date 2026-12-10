@@ -1,26 +1,24 @@
 //! The `ssh` command, for reaching a Sidelit host on a machine the person added over SSH, with no Rex: asking the
-//! machine which host its `sidelit-host` command reaches, starting one when none answers, and one `ssh -N` child
-//! that forwards a Unix socket in a private folder of the app's own to the host's loopback port there. The
-//! destination is a label `destination_ok` accepted and Rust remembered after the person confirmed it
-//! (`Store`); the frontend supplies none. Every other argument is fixed text, apart from the forward's one
-//! `-L`, whose socket path the app made and whose port the host named as a number. The remote commands are fixed
-//! strings. The person's own `~/.ssh/config` applies, as it does in their terminal: it is theirs, not a document's.
+//! machine which host its `sidelit-host` command reaches, starting one when none answers, and one `ssh -W` child
+//! whose standard input and output are one end of a socket pair, the other end being the link's connection to the
+//! host's loopback port there. Nothing is on disk, and the child ends when the app does, since its input then reads
+//! end of file. The destination is a label `destination_ok` accepted and Rust remembered after the person confirmed
+//! it (`Store`); the frontend supplies none. Every other argument is fixed text, or the host's port as a number. The
+//! remote commands are fixed strings. The person's own `~/.ssh/config` applies, as it does in their terminal: it is
+//! theirs, not a document's. `-W` is a forward of its own and `ClearAllForwardings` a `-W` run implies, so the
+//! forwards that file names for the machine are not used.
 use super::{
-    lines::{read_line, Line},
     link::{Failure, State},
-    rex::{self, Asked, Forward, FORWARD},
+    rex::{self, Asked, Forward},
 };
 use serde_json::{json, Value};
 use std::{
     fs,
     io::Read,
-    os::unix::fs::FileTypeExt,
-    path::{Path, PathBuf},
+    os::unix::net::UnixStream,
+    path::PathBuf,
     process::{Command, Stdio},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc, Arc, Mutex,
-    },
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -32,7 +30,6 @@ const MAX_OUTPUT: usize = 64 * 1024;
 // Read only to choose among fixed sentences, never shown.
 const MAX_ERRORS: usize = 8 * 1024;
 const CALL: Duration = Duration::from_secs(30);
-const FORWARD_WAIT: Duration = Duration::from_secs(20);
 /// The version of the file of remembered machines.
 const VERSION: u64 = 1;
 const MAX_FILE: u64 = 8 * 1024;
@@ -74,9 +71,14 @@ fn login_words(dest: &str) -> String {
     format!("Sidelit never types a password or passphrase for SSH. Add your key for {dest} to the SSH agent (ssh-add), or run ssh {dest} in a terminal once, then try again.")
 }
 
+fn forwarding_words(dest: &str) -> String {
+    format!("The SSH server on {dest} does not allow forwarding, which Sidelit needs to reach its host there. That is the server's setting (AllowTcpForwarding), which it allows by default; Sidelit cannot change it.")
+}
+
 enum Cause {
     HostKey,
     Login,
+    Forwarding,
     Unreachable,
 }
 
@@ -97,17 +99,20 @@ fn cause(stderr: &[u8]) -> Cause {
         "authentication failed",
     ]) {
         Cause::Login
+    } else if has(&["administratively prohibited", "open failed"]) {
+        Cause::Forwarding
     } else {
         Cause::Unreachable
     }
 }
 
-/// A login or host-key problem stays until the person fixes it, so the link stops; an unreachable machine is retried.
+/// A login, host-key, or forwarding problem stays until the person or the server's owner fixes it, so the link stops; an unreachable machine is retried.
 fn refused(stderr: &[u8], dest: &str) -> Failure {
     let stop = |reason: String| Failure::Stop(State::NotConnected { reason });
     match cause(stderr) {
         Cause::HostKey => stop(host_key_words(dest)),
         Cause::Login => stop(login_words(dest)),
+        Cause::Forwarding => stop(forwarding_words(dest)),
         Cause::Unreachable => Failure::Retry(unreachable_words(dest)),
     }
 }
@@ -212,7 +217,7 @@ impl Store {
         let _held = self.held.lock().unwrap();
         let mut machines = self.read().map_err(str::to_string)?;
         let before = machines.len();
-        machines.retain(|m| m != label);
+        machines.retain(|m| !m.eq_ignore_ascii_case(label));
         if machines.len() == before {
             return Ok(false);
         }
@@ -225,29 +230,8 @@ const UNUSABLE: &str = "Sidelit's list of machines added over SSH is not a priva
 const NEWER: &str =
     "A newer Sidelit saved the machines added over SSH. This one leaves them as they are.";
 
-/// Where the forward's sockets are: `sidelit-ssh` in the person's own temporary folder on macOS (as
-/// `confstr(_CS_DARWIN_USER_TEMP_DIR)` names it, which no other user can write), `/tmp/sidelit-ssh-UID` elsewhere.
-/// None when a socket's path in it would be too long, which macOS limits to 103 bytes.
-pub fn folder() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let dir = crate::claude_link::darwin_temp()?.join("sidelit-ssh");
-    #[cfg(not(target_os = "macos"))]
-    let dir = PathBuf::from(format!("/tmp/sidelit-ssh-{}", unsafe { libc::geteuid() }));
-    fits(&dir).then_some(dir)
-}
-
-// `PID-N.sock`: a process id of up to ten digits, a dash, a counter of up to ten, and the suffix.
-fn fits(dir: &Path) -> bool {
-    let text = dir.to_string_lossy();
-    // The path goes into `-L`, where a colon would end it, and it is passed as one word.
-    text.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
-        && text.len() + 1 + 10 + 1 + 10 + ".sock".len() <= 103
-}
-
 pub struct Ssh {
     program: PathBuf,
-    folder: Option<PathBuf>,
 }
 
 struct Output {
@@ -270,11 +254,11 @@ fn bounded(mut stream: impl Read + Send + 'static, limit: usize) -> mpsc::Receiv
 
 impl Ssh {
     pub fn system() -> Ssh {
-        Ssh::at(PROGRAM.into(), folder())
+        Ssh::at(PROGRAM.into())
     }
 
-    pub fn at(program: PathBuf, folder: Option<PathBuf>) -> Ssh {
-        Ssh { program, folder }
+    pub fn at(program: PathBuf) -> Ssh {
+        Ssh { program }
     }
 
     /// The options every run has. A shared connection the person's configuration asks for would be left running when
@@ -309,10 +293,12 @@ impl Ssh {
         args
     }
 
-    fn forward_args(dest: &str, spec: &str) -> Vec<String> {
+    /// `-W` is the connection itself: its standard input and output go to the host's port there, and it implies
+    /// `-N`, `-T`, a failure when it cannot forward, and no other forwarding.
+    fn forward_args(dest: &str, port: u16) -> Vec<String> {
         let mut args = Ssh::common();
-        args.extend(["-o", "ExitOnForwardFailure=yes", "-N", "-T", "-L"].map(String::from));
-        args.extend([spec.to_string(), "--".to_string(), dest.to_string()]);
+        args.extend(["-W".to_string(), format!("127.0.0.1:{port}")]);
+        args.extend(["--".to_string(), dest.to_string()]);
         args
     }
 
@@ -399,100 +385,36 @@ impl Ssh {
         }
     }
 
-    /// The folder for sockets, made private if it is not there; None when it is there and not a private folder of ours.
-    fn sockets(&self) -> Option<&Path> {
-        use std::os::unix::fs::DirBuilderExt;
-        let folder = self.folder.as_deref().filter(|f| fits(f))?;
-        if fs::symlink_metadata(folder).is_err() {
-            let _ = fs::DirBuilder::new().mode(0o700).create(folder);
-        }
-        crate::pi_link::private_owned(folder, true).then_some(folder)
-    }
-
-    /// Forwards a Unix socket in the app's private folder to the host's loopback port on the machine, with one `ssh -N`
-    /// child that ends when the app does: it runs under the script Rex's forward does. Returns the forward and its socket.
-    pub fn forward(&self, dest: &str, port: u16) -> Result<(Forward, PathBuf), Failure> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
+    /// One `ssh -W` child, its standard input and output being the other end of the returned stream, which the link
+    /// takes as its connection. Dropping the forward ends the child; the app going ends it too, as its end of the pair
+    /// closes and `ssh` reads end of file. Our end is close-on-exec, so the child has only its own.
+    pub fn forward(&self, dest: &str, port: u16) -> Result<(Forward, UnixStream), Failure> {
         Ssh::checked(dest)?;
         let retry = |words: &str| Failure::Retry(words.to_string());
-        let folder = self.sockets().ok_or_else(|| {
-            retry("Sidelit could not make a private folder for the SSH connection.")
-        })?;
-        sweep(folder);
-        let socket = folder.join(format!(
-            "{}-{}.sock",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_file(&socket);
-        let spec = format!("{}:127.0.0.1:{port}", socket.display());
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", FORWARD, "sh"])
-            .arg(&self.program)
-            .args(Ssh::forward_args(dest, &spec))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+        let (ours, theirs) = UnixStream::pair()
+            .map_err(|_| retry("Sidelit could not make a connection for SSH."))?;
+        let other = theirs
+            .try_clone()
+            .map_err(|_| retry("Sidelit could not make a connection for SSH."))?;
+        let mut child = Command::new(&self.program)
+            .args(Ssh::forward_args(dest, port))
+            .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
+            .stdout(Stdio::from(std::os::fd::OwnedFd::from(other)))
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| retry("SSH could not be started on this Mac."))?;
-        let stdin = child.stdin.take();
-        let pid = child.stdout.take().map(|stdout| {
-            let (send, receive) = mpsc::channel();
-            thread::spawn(move || {
-                let mut reader = std::io::BufReader::new(stdout);
-                // The script's first line is its child's PID; ssh itself prints nothing there.
-                if let Ok(Line::Text(line)) = read_line(&mut reader, 64) {
-                    let _ = send.send(String::from_utf8_lossy(&line).trim().parse::<i32>().ok());
-                }
-                let _ = std::io::copy(&mut reader, &mut std::io::sink());
-            });
-            receive
-        });
         let errors = child
             .stderr
             .take()
             .map(|stderr| bounded(stderr, MAX_ERRORS));
-        // Dropping the forward, on any way out below, ends the child and removes the socket.
-        let mut forward = Forward::ssh(child, stdin, None, socket.clone());
-        let deadline = Instant::now() + FORWARD_WAIT;
-        while Instant::now() < deadline {
-            if let Some(Ok(Some(pid))) = pid.as_ref().map(|p| p.try_recv()) {
-                forward.set_pid(pid);
-            }
-            if fs::symlink_metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
-                return Ok((forward, socket));
-            }
-            if !forward.alive() {
-                let said = errors
-                    .and_then(|e| e.recv_timeout(Duration::from_secs(2)).ok())
-                    .unwrap_or_default();
-                return Err(refused(&said, dest));
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        Err(Failure::Retry(unreachable_words(dest)))
+        Ok((Forward::through_pipe(child, errors), ours))
     }
-}
 
-/// Removes sockets of apps that are gone, so a crash leaves nothing behind for long.
-fn sweep(folder: &Path) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten().take(256) {
-        let name = entry.file_name();
-        let owner = name
-            .to_string_lossy()
-            .strip_suffix(".sock")
-            .and_then(|n| n.split_once('-'))
-            .and_then(|(pid, _)| pid.parse::<i32>().ok());
-        if let Some(pid) = owner.filter(|&pid| pid > 1 && pid != std::process::id() as i32) {
-            let alive = unsafe { libc::kill(pid, 0) } == 0
-                || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
-            if !alive {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
+    /// A connection that failed before the host said hello, when its `ssh` child has ended: what it said chooses the
+    /// sentence. None while it still runs, so the failure stays as the link saw it.
+    pub fn explain(&self, dest: &str, forward: &mut Forward) -> Option<Failure> {
+        let said = forward.said()?;
+        Some(refused(&said, dest))
     }
 }
 

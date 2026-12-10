@@ -6,25 +6,19 @@ use crate::remote::{
     support::{host_bin, place, Direct, Place, StandIn, Window},
     Remote, Routed, Sink, ThroughRex, ThroughSsh,
 };
-use std::{os::unix::fs::PermissionsExt, thread};
+use std::{io::Read, os::unix::fs::PermissionsExt, path::Path, thread};
 
 const STAND_IN: &str = r#"#!/bin/sh
 dir=$(dirname "$0")
 printf '%s\037' "$@" >> "$dir/calls"; printf '\n' >> "$dir/calls"
-forward=; spec=; prev=; last=
+spec=; prev=; last=
 for a in "$@"; do
-  [ "$a" = "-N" ] && forward=1
-  [ "$prev" = "-L" ] && spec=$a
+  [ "$prev" = "-W" ] && spec=$a
   prev=$a; last=$a
 done
-if [ -n "$forward" ]; then
+if [ -n "$spec" ]; then
   if [ -f "$dir/forward.fail" ]; then cat "$dir/forward.fail" >&2; exit 255; fi
-  sock=${spec%%:*}; rest=${spec#*:}; host=${rest%%:*}; port=${rest##*:}
-  python3 -I "$dir/relay.py" "$sock" "$host" "$port" &
-  p=$!
-  trap 'kill "$p" 2>/dev/null; echo stopped >> "$dir/stopped"; exit 0' TERM
-  wait "$p"
-  exit 0
+  exec python3 -I "$dir/relay.py" "${spec%%:*}" "${spec##*:}"
 fi
 case "$last" in
   *listening*) kind=ask ;;
@@ -38,43 +32,31 @@ exit "$(cat "$dir/$kind.code" 2>/dev/null || echo 0)"
 "#;
 
 const RELAY: &str = r#"import os, socket, sys, threading
-path, host, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
-server = socket.socket(socket.AF_UNIX)
-try:
-    os.unlink(path)
-except FileNotFoundError:
-    pass
-server.bind(path)
-server.listen(8)
-def pump(a, b):
+host, port = sys.argv[1], int(sys.argv[2])
+upstream = socket.create_connection((host, port))
+def up():
     try:
         while True:
-            data = a.recv(65536)
+            data = os.read(0, 65536)
             if not data:
                 break
-            b.sendall(data)
+            upstream.sendall(data)
     except OSError:
         pass
-    for s in (a, b):
-        try:
-            s.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-while True:
-    client, _ = server.accept()
-    try:
-        upstream = socket.create_connection((host, port))
-    except OSError:
-        client.close()
-        continue
-    threading.Thread(target=pump, args=(client, upstream), daemon=True).start()
-    threading.Thread(target=pump, args=(upstream, client), daemon=True).start()
+    os._exit(0)
+threading.Thread(target=up, daemon=True).start()
+try:
+    while True:
+        data = upstream.recv(65536)
+        if not data:
+            break
+        os.write(1, data)
+except OSError:
+    pass
 "#;
 
 struct StandInSsh {
     dir: tempfile::TempDir,
-    /// Short, in /tmp: a socket's whole path must fit in 103 bytes on a Mac.
-    sockets: tempfile::TempDir,
 }
 
 impl StandInSsh {
@@ -84,18 +66,10 @@ impl StandInSsh {
             fs::write(dir.path().join(name), text).unwrap();
         }
         fs::set_permissions(dir.path().join("ssh"), fs::Permissions::from_mode(0o755)).unwrap();
-        let sockets = tempfile::Builder::new()
-            .prefix("sl-")
-            .rand_bytes(6)
-            .tempdir_in(fs::canonicalize("/tmp").unwrap())
-            .unwrap();
-        StandInSsh { dir, sockets }
+        StandInSsh { dir }
     }
     fn ssh(&self) -> Ssh {
-        Ssh::at(
-            self.dir.path().join("ssh"),
-            Some(self.sockets.path().join("s")),
-        )
+        Ssh::at(self.dir.path().join("ssh"))
     }
     fn set(&self, name: &str, text: &str) {
         fs::write(self.dir.path().join(name), text).unwrap();
@@ -250,7 +224,6 @@ fn hostile_destinations_run_nothing() {
         assert!(ssh.forward(bad, 4000).is_err());
     }
     assert!(stand.calls().is_empty(), "no ssh process ran");
-    assert!(!stand.sockets.path().join("s").exists());
 }
 
 #[test]
@@ -367,84 +340,86 @@ fn ssh_failures_choose_a_fixed_sentence_and_never_pass_its_words_on() {
 
 #[test]
 fn a_program_that_cannot_run_is_retried() {
-    let ssh = Ssh::at("/no/such/ssh".into(), None);
+    let ssh = Ssh::at("/no/such/ssh".into());
     let (stop, text) = words(ssh.ask("box").err().unwrap());
     assert!(!stop && text.contains("could not reach box"));
 }
 
 #[test]
-fn the_forward_is_one_child_that_ends_with_its_owner() {
+fn the_forward_is_one_w_child_whose_input_and_output_are_the_connection() {
     let stand = StandInSsh::new();
     let ssh = stand.ssh();
-    let (mut forward, socket) = ssh.forward("me@box", 4242).ok().expect("forwarded");
+    let (mut forward, stream) = ssh.forward("me@box", 4242).ok().expect("forwarded");
     assert!(forward.alive());
-    assert!(fs::symlink_metadata(&socket)
-        .unwrap()
-        .file_type()
-        .is_socket());
-    assert!(socket.starts_with(stand.sockets.path().join("s")));
-    assert!(socket.as_os_str().len() <= 103);
-    let folder = fs::metadata(stand.sockets.path().join("s")).unwrap();
-    assert_eq!(folder.permissions().mode() & 0o777, 0o700);
     let mut expected: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
-    expected.extend(["-o", "ExitOnForwardFailure=yes", "-N", "-T", "-L"].map(String::from));
-    expected.push(format!("{}:127.0.0.1:4242", socket.display()));
-    expected.extend(["--", "me@box"].map(String::from));
-    assert_eq!(stand.calls(), vec![expected]);
-    // Closing its owner's end ends the child and removes the socket.
+    expected.extend(["-W", "127.0.0.1:4242", "--", "me@box"].map(String::from));
+    assert!(stand.waits_for("calls"));
+    assert_eq!(stand.calls(), vec![expected.clone()]);
+    for gone in ["-L", "-N", "-T", "ExitOnForwardFailure=yes"] {
+        assert!(!expected.iter().any(|a| a == gone), "{gone}");
+    }
+    assert!(
+        !expected.iter().any(|a| a.contains('/')),
+        "no socket path: {expected:?}"
+    );
+    // The child ends when its owner's end closes: it reads end of file and goes by itself.
+    drop(stream);
+    let start = Instant::now();
+    while forward.alive() && start.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!forward.alive(), "ssh ended when the connection closed");
+}
+
+#[test]
+fn dropping_the_forward_ends_the_child_at_once() {
+    let stand = StandInSsh::new();
+    let ssh = stand.ssh();
+    let (forward, stream) = ssh.forward("me@box", 4242).ok().unwrap();
+    assert!(stand.waits_for("calls"));
     drop(forward);
-    assert!(stand.waits_for("stopped"));
-    assert!(!socket.exists());
+    // The child's end of the pair closes with it, so ours reads end of file.
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut byte = [0u8; 1];
+    assert_eq!((&stream).read(&mut byte).unwrap(), 0);
 }
 
 #[test]
 fn a_forward_that_fails_says_why_in_fixed_words() {
     let stand = StandInSsh::new();
     let ssh = stand.ssh();
-    stand.set("forward.fail", "Permission denied (publickey).");
-    let (stop, text) = words(ssh.forward("me@box", 4242).err().unwrap());
-    assert!(stop && text.contains("password or passphrase"), "{text}");
-    stand.set(
-        "forward.fail",
-        "bind [/x]: Address already in use\nchannel_setup_fwd_listener_streamlocal failed",
-    );
-    let (stop, text) = words(ssh.forward("me@box", 4242).err().unwrap());
-    assert!(!stop && text.contains("could not reach"), "{text}");
-    let left: Vec<_> = fs::read_dir(stand.sockets.path().join("s"))
-        .unwrap()
-        .collect();
-    assert!(left.is_empty(), "no socket is left behind");
-}
-
-#[test]
-fn sockets_of_apps_that_are_gone_are_swept_and_others_left() {
-    let stand = StandInSsh::new();
-    let ssh = stand.ssh();
-    let folder = stand.sockets.path().join("s");
-    fs::create_dir(&folder).unwrap();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
-    let gone = folder.join("2147483-1.sock");
-    let mine = folder.join(format!("{}-999.sock", std::process::id()));
-    let other = folder.join("notes.txt");
-    for file in [&gone, &mine, &other] {
-        fs::write(file, "").unwrap();
+    for (said, stops, has) in [
+        ("Permission denied (publickey).", true, "password or passphrase"),
+        ("Host key verification failed.", true, "host key"),
+        (
+            "channel 0: open failed: administratively prohibited: open failed\nStdio forwarding request failed: Session open refused by peer",
+            true,
+            "does not allow forwarding",
+        ),
+        (
+            "ssh: connect to host 10.9.8.7 port 22: Connection refused",
+            false,
+            "could not reach",
+        ),
+    ] {
+        stand.set("forward.fail", said);
+        let (mut forward, _stream) = ssh.forward("me@box", 4242).ok().unwrap();
+        let (stop, text) = words(ssh.explain("me@box", &mut forward).expect(said));
+        assert_eq!(stop, stops, "{said}");
+        assert!(text.contains(has), "{text}");
+        assert!(text.contains("me@box"));
+        for secret in ["10.9.8.7", "publickey", "Stdio", "channel"] {
+            assert!(!text.contains(secret), "{text}");
+        }
     }
-    let _forward = ssh.forward("box", 4242).ok().unwrap();
-    assert!(!gone.exists() && mine.exists() && other.exists());
-}
-
-#[test]
-fn a_folder_that_is_not_ours_alone_is_not_used() {
-    let stand = StandInSsh::new();
-    let folder = stand.sockets.path().join("s");
-    fs::create_dir(&folder).unwrap();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-    let (stop, text) = words(stand.ssh().forward("box", 1).err().unwrap());
-    assert!(!stop && text.contains("private folder"), "{text}");
-    // A path that could not be one `-L` word, or is too long for a socket, is not a folder either.
-    assert!(!fits(Path::new("/tmp/a:b")) && !fits(Path::new("/tmp/a b")));
-    assert!(fits(Path::new("/tmp/sidelit-ssh-1000")));
-    assert!(!fits(Path::new(&format!("/tmp/{}", "x".repeat(80)))));
+    // While the child still runs there is nothing to say, so the failure stays as the link saw it.
+    let _ = fs::remove_file(stand.dir.path().join("forward.fail"));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (mut forward, _stream) = ssh.forward("me@box", port).ok().unwrap();
+    assert!(ssh.explain("me@box", &mut forward).is_none());
 }
 
 fn store() -> (tempfile::TempDir, Store) {
@@ -478,7 +453,8 @@ fn machines_are_remembered_in_a_private_file() {
         serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(),
         json!({"version": 1, "machines": ["me@box", "arthur"]})
     );
-    assert!(store.forget("me@box").unwrap());
+    // What the window shows is forgotten whatever case it was added in.
+    assert!(store.forget("ME@Box").unwrap());
     assert!(!store.forget("me@box").unwrap());
     assert_eq!(store.list(), vec!["arthur"]);
     // No temporary file is left beside it.
@@ -714,7 +690,7 @@ fn host_pid(place: &Place) -> Option<i32> {
 
 /// The three steps for real: the stand-in `ssh` runs each remote command as a login shell would, in a test HOME, where
 /// `sidelit-host` is the real host built from host/; the host is started in the background by the second step, and
-/// the forward is a real Unix socket relayed to its port. The host is ended by its own pid.
+/// the forward is `ssh -W`, relayed by the stand-in to the host's port. The host is ended by its own pid.
 #[test]
 fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
     let place = place();
@@ -772,10 +748,12 @@ fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
         assert_eq!(call[at + 1], "me@box");
     }
     let forward = calls.last().unwrap();
-    let spec = &forward[forward.iter().position(|a| a == "-L").unwrap() + 1];
-    assert!(spec.starts_with(&*stand.sockets.path().join("s").to_string_lossy()));
+    let mut expected: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
+    expected.push("-W".into());
+    assert_eq!(&forward[..expected.len()], &expected[..]);
+    assert!(forward[expected.len()].starts_with("127.0.0.1:"));
+    assert_eq!(&forward[expected.len() + 1..], ["--", "me@box"]);
     remote.shutdown();
-    assert!(stand.waits_for("stopped"));
 }
 
 #[test]
@@ -818,4 +796,33 @@ fn the_pane_route_knows_which_machines_are_over_ssh() {
     );
     assert!(!plain.over_ssh("arthur"));
     assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn a_server_that_refuses_forwarding_stops_the_link_with_its_own_sentence() {
+    let stand = StandInSsh::new();
+    let rex = StandIn::new();
+    let token = "cd".repeat(32);
+    stand.set(
+        "ask.out",
+        &format!("{{\"v\":1,\"port\":40213,\"token\":\"{token}\",\"version\":\"0.12.24\"}}\n"),
+    );
+    stand.set(
+        "forward.fail",
+        "channel 0: open failed: administratively prohibited: open failed\nStdio forwarding request failed",
+    );
+    let (_dir, store) = arc_store();
+    store.add("me@box").unwrap();
+    let (remote, window) = remote_over(&stand, &rex, store, &[]);
+    remote.0.connect("me@box").unwrap();
+    let state = window.reaches("me@box", Duration::from_secs(30), |s| {
+        matches!(s, State::NotConnected { reason } if reason.contains("does not allow forwarding"))
+    });
+    let State::NotConnected { reason } = state else {
+        panic!("{state:?}");
+    };
+    assert!(
+        reason.contains("me@box") && !reason.contains("channel"),
+        "{reason}"
+    );
 }

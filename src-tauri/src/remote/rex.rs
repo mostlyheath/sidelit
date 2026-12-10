@@ -37,7 +37,7 @@ const START: &str = r#"PATH="$PATH:$HOME/.local/bin"; sidelit-host serve --detac
 // Runs `rex forward new` and stops it with SIGTERM, after which it removes its own forward, when
 // the app closes this script's standard input: when the machine is disconnected, and also when the
 // app exits or crashes, since the pipe closes with it. It exits when the forward does.
-pub(super) const FORWARD: &str = r#"exec 3<&0 0</dev/null; "$@" & p=$!; echo "$p"; { read -r _ <&3; kill -TERM "$p" 2>/dev/null; } & r=$!; wait "$p"; s=$?; kill "$r" 2>/dev/null; exit "$s""#;
+const FORWARD: &str = r#"exec 3<&0 0</dev/null; "$@" & p=$!; echo "$p"; { read -r _ <&3; kill -TERM "$p" 2>/dev/null; } & r=$!; wait "$p"; s=$?; kill "$r" 2>/dev/null; exit "$s""#;
 
 /// A label Rex listed that is also safe as one argument: no option, address, path, or space.
 pub fn label_ok(label: &str) -> bool {
@@ -524,7 +524,8 @@ impl Rex {
             stdin,
             pid: None,
             port: 0,
-            socket: None,
+            errors: None,
+            direct: false,
         };
         let connect = format!("localhost:{port}");
         let deadline = Instant::now() + FORWARD_WAIT;
@@ -684,29 +685,40 @@ pub struct Forward {
     stdin: Option<ChildStdin>,
     pid: Option<i32>,
     pub port: u16,
-    /// An SSH forward's socket, removed with it.
-    socket: Option<PathBuf>,
+    /// An `ssh -W` child's bounded standard error, read only to choose a sentence (`ssh.rs`).
+    errors: Option<mpsc::Receiver<Vec<u8>>>,
+    /// An `ssh -W` child, which ends itself when its pipe closes and is ended at once when dropped.
+    direct: bool,
 }
 
 impl Forward {
-    /// A forward made by `ssh.rs`, which runs `FORWARD` as this module does: `pid` is the script's first line.
-    pub(super) fn ssh(
-        child: Child,
-        stdin: Option<ChildStdin>,
-        pid: Option<i32>,
-        socket: PathBuf,
-    ) -> Forward {
+    /// The child `ssh.rs` runs with its standard input and output on a pipe to the link.
+    pub(super) fn through_pipe(child: Child, errors: Option<mpsc::Receiver<Vec<u8>>>) -> Forward {
         Forward {
             child: Some(child),
-            stdin,
-            pid,
+            stdin: None,
+            pid: None,
             port: 0,
-            socket: Some(socket),
+            errors,
+            direct: true,
         }
     }
 
-    pub(super) fn set_pid(&mut self, pid: i32) {
-        self.pid = Some(pid).filter(|&pid| pid > 1);
+    /// What the child said once it has ended (waiting a moment for that), or None while it still runs.
+    pub(super) fn said(&mut self) -> Option<Vec<u8>> {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while self.alive() {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        Some(
+            self.errors
+                .take()
+                .and_then(|e| e.recv_timeout(Duration::from_secs(2)).ok())
+                .unwrap_or_default(),
+        )
     }
 
     /// The PID, the script's first line, is printed before Rex starts, so it is due by now.
@@ -731,12 +743,16 @@ impl Drop for Forward {
         // Closing the pipe asks the script to stop Rex with SIGTERM, never SIGKILL, which would
         // leave the forward behind. Waiting happens on another thread, so nothing here blocks.
         drop(self.stdin.take());
-        if let Some(socket) = self.socket.take() {
-            let _ = std::fs::remove_file(socket);
-        }
         let Some(mut child) = self.child.take() else {
             return;
         };
+        if self.direct {
+            thread::spawn(move || {
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+            return;
+        }
         let pid = self.pid;
         thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(5);
