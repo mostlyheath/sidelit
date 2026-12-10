@@ -11,6 +11,7 @@ mod claude_link;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/cli.rs"]
 mod cli;
+mod detach;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/files.rs"]
 mod files;
@@ -477,32 +478,28 @@ fn serve(args: &[String]) -> i32 {
         .as_ref()
         .and_then(|l| l.local_addr().ok())
         .map(|a| a.port());
-    // Without its socket the host still serves the app; only the command cannot reach it. In the background it
-    // could not be found at all, so it does not start.
-    let bound = match local::bind() {
-        Ok(bound) => Some(Arc::new(bound)),
-        Err(reason) if detach => {
-            eprintln!("sidelit-host: {reason}; nothing was started");
-            return NOT_OPENED;
+    // In the background the host binds its socket itself, before the command returns, so a question asked the
+    // moment it has returned waits for the host's answer. No thread has started yet.
+    let bound = if detach {
+        match detach::detach() {
+            Ok(bound) => Some(Arc::new(bound)),
+            Err(reason) => {
+                eprintln!("sidelit-host: {reason}; nothing was started");
+                return NOT_OPENED;
+            }
         }
-        Err(reason) => {
-            eprintln!(
-                "sidelit-host: {reason}; the sidelit command on this machine cannot reach this host"
-            );
-            None
+    } else {
+        // Without its socket the host still serves the app; only the command cannot reach it.
+        match local::bind() {
+            Ok(bound) => Some(Arc::new(bound)),
+            Err(reason) => {
+                eprintln!(
+                    "sidelit-host: {reason}; the sidelit command on this machine cannot reach this host"
+                );
+                None
+            }
         }
     };
-    // Everything that can fail has been said; both sockets are open, so a question asked the moment the command
-    // returns waits for the host's answer. No thread has started yet.
-    if detach {
-        if let Err(reason) = detach_now() {
-            if let Some(bound) = &bound {
-                bound.remove();
-            }
-            eprintln!("sidelit-host: {reason}; nothing was started");
-            return NOT_OPENED;
-        }
-    }
     let host = Arc::new(Host {
         root: Arc::new(root),
         token,
@@ -527,44 +524,6 @@ fn serve(args: &[String]) -> i32 {
             0
         }
         Some(listener) => listen(&host, listener),
-    }
-}
-
-/// Leaves the terminal: the command's own process exits 0 at once, printing nothing, and the host goes on in a child
-/// that leads a session of its own, with no controlling terminal, standard input, output, and error on /dev/null,
-/// and `/` as its folder. Returns only in that child. Called before any thread starts, since only the calling
-/// thread survives `fork`.
-fn detach_now() -> Result<(), &'static str> {
-    let null = std::ffi::CString::new("/dev/null").unwrap();
-    // Opened first, so a failure is still said where the person can see it.
-    let fd = unsafe { libc::open(null.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
-    if fd < 0 {
-        return Err("cannot open /dev/null");
-    }
-    let _ = io::stdout().flush();
-    let _ = io::stderr().flush();
-    match unsafe { libc::fork() } {
-        -1 => {
-            unsafe { libc::close(fd) };
-            Err("cannot start a process in the background")
-        }
-        0 => {
-            let root = std::ffi::CString::new("/").unwrap();
-            unsafe {
-                // Cannot fail: a new child never leads a process group.
-                libc::setsid();
-                for target in 0..=2 {
-                    libc::dup2(fd, target);
-                }
-                if fd > 2 {
-                    libc::close(fd);
-                }
-                libc::chdir(root.as_ptr());
-            }
-            Ok(())
-        }
-        // The command: nothing more to say. `_exit`, so nothing of the host's is flushed or removed by it.
-        _ => unsafe { libc::_exit(0) },
     }
 }
 
