@@ -511,7 +511,9 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         launch(reading)
         wait(lambda: js('return document.querySelector(".ProseMirror")?.textContent.includes("Budget is $500.")'), 'dollar signs and raw HTML in the rich editor')
         time.sleep(.3)
-        assert js('return !document.body.dataset.bad && !document.querySelector(".ProseMirror img:not(.ProseMirror-separator),.ProseMirror script,.ProseMirror details")'), 'raw HTML must stay inert in the main window'
+        # Read draws the allowed part of raw HTML (src/html-allow.ts): an image there has no src and no handler, a script is only text.
+        assert js('return !document.body.dataset.bad && !document.querySelector(".ProseMirror script,.ProseMirror img[src]:not(.ProseMirror-separator)") && ![...document.querySelectorAll(".ProseMirror *")].some(e=>[...e.attributes].some(a=>/^on/i.test(a.name)))'), 'raw HTML must stay inert in the main window'
+        assert 'document.body.dataset.bad=1' in body(), 'a script in raw HTML stays visible text'
         screenshot('raw-html-rich.png')
         type_rich('Budget is $600.')
         click('Save')
