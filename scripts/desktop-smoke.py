@@ -1067,7 +1067,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Reload from Disk')
     wait(lambda: js('return !!document.querySelector("dialog[open]")'), 'restored draft discard consent')
     click('Discard and Reload')
-    wait(lambda: 'Checkpointed draft.' not in body() and not js('return !!document.querySelector(".tab.active .mark")'), 'checkpoint test discarded')
+    # A file an agent changed while the app was down may still read Changed since review, which is not a draft.
+    wait(lambda: 'Checkpointed draft.' not in body() and not js('return !!document.querySelector(".tab.active .mark:not([data-state=review])")'), 'checkpoint test discarded: ' + str(js('return [...document.querySelectorAll(".tab.active .mark")].map(m=>m.dataset.state)')))
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
     # Left unreviewed and closed long before the crash above.
     launch(pending)
