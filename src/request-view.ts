@@ -21,7 +21,7 @@ export function sessionName(target: AgentTarget, all: AgentTarget[], details: bo
 export function sessionLine(target: AgentTarget, all: AgentTarget[], details: boolean): string {
   const name = sessionName(target, all, details);
   const project = target.projectRoot ? projectName(target.projectRoot) : '';
-  return 'to ' + name + (project && !name.includes(project) ? ' · ' + project : '') + (target.busy ? ' · busy' : '');
+  return 'to ' + name + (target.route === 'claude' && target.machine ? ` on ${target.machine}` : '') + (project && !name.includes(project) ? ' · ' + project : '') + (target.busy ? ' · busy' : '');
 }
 
 export type SessionChoice = { kind: 'line'; target: AgentTarget } | { kind: 'picker' } | { kind: 'none' };

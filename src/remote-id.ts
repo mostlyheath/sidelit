@@ -38,6 +38,8 @@ export const notOn = (machine: string) => `Not for a document on ${machine}`;
 
 /** Why a request about a document on another machine cannot go yet: no Pi session there holds it. */
 export const noPiOn = (machine: string) => `No Pi session on ${machine} has this document's folder as its project. Start Pi there in a folder that holds it, with the Sidelit extension (sidelit-host setup installs it), then try again.`;
+/** What a remote document's empty picker adds: Claude Code there takes a request through its hook once setup there has asked for it. */
+export const claudeThere = (machine: string) => `Claude Code running on ${machine} in a folder that holds it can take it too, in any terminal, once you have run sidelit-host setup --claude-requests there.`;
 /** What follows the install line wherever a host that is running is too old: it keeps its version until it is stopped,
  * and Sidelit starts a host only when none answers (`remote/rex.rs`). */
 export const THEN_STOP = "then sidelit-host stop there; Sidelit starts the new host when it reconnects.";

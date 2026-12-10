@@ -1,7 +1,7 @@
 import type { AgentAnswer, AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
-import { Problem, deliveryError, rawText } from './messages';
+import { Problem, Unfollowed, deliveryError, rawText } from './messages';
 import { paneWhy, protocolWords, refusedForProtocol } from './agent-targets';
 
 export const MAX_REQUEST_HISTORY = 100;
@@ -43,6 +43,10 @@ interface RequestTransport {
   claudeSend?(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
   claudeStatus?(target: string, id: string): Promise<DeliveryAck>;
   claudeAnswer?(target: string, id: string): Promise<AgentAnswer>;
+  // A Claude Code session on another machine, through its host and the hook there; a `claude` target with a machine.
+  remoteClaudeSend?(machine: string, target: string, message: FeedbackMessage): Promise<DeliveryAck>;
+  remoteClaudeStatus?(machine: string, target: string, id: string): Promise<DeliveryAck>;
+  remoteClaudeAnswer?(machine: string, target: string, id: string): Promise<AgentAnswer>;
   // Pi's answer, from a session here or through the host on its machine. A pane has none.
   agentAnswer?(target: string, id: string): Promise<AgentAnswer>;
   remoteAnswer?(machine: string, session: string, id: string): Promise<AgentAnswer>;
@@ -109,17 +113,20 @@ export class Requests {
   // Where a request goes: a session on this Mac, or one on another machine through its host. Never the other way.
   private deliver(target: AgentTarget, message: FeedbackMessage, again: boolean) {
     if (target.route === 'pane') return this.io.paneSend ? this.io.paneSend(target.id, message, again) : Promise.reject(new Problem(NO_ROUTE));
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeSend ? this.io.remoteClaudeSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_ROUTE));
     if (target.route === 'claude') return this.io.claudeSend ? this.io.claudeSend(target.id, message) : Promise.reject(new Problem(NO_ROUTE));
     if (!target.machine) return this.io.sendFeedback(target.id, message);
     return this.io.remoteSend ? this.io.remoteSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_ROUTE));
   }
   private receipt(target: AgentTarget, id: string) {
     if (target.route === 'pane') return this.io.paneStatus ? this.io.paneStatus(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeStatus ? this.io.remoteClaudeStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     if (target.route === 'claude') return this.io.claudeStatus ? this.io.claudeStatus(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     if (!target.machine) return this.io.feedbackStatus(target.id, id);
     return this.io.remoteFeedbackStatus ? this.io.remoteFeedbackStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
   private asked(target: AgentTarget, id: string) {
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeAnswer ? this.io.remoteClaudeAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     if (target.route === 'claude') return this.io.claudeAnswer ? this.io.claudeAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     if (!target.machine) return this.io.agentAnswer ? this.io.agentAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     return this.io.remoteAnswer ? this.io.remoteAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
@@ -227,6 +234,8 @@ export class Requests {
     this.update(id, { checking: true });
     try { await this.acknowledge(id, await this.receipt(request.target, id), request.target); }
     catch (error) {
+      // The host could not be asked just now, which says nothing about the request: it is asked again on a later tick.
+      if (error instanceof Unfollowed && error.later) return;
       // A Claude Code request whose turn ended stays as it was shown; it is only no longer followed.
       if (open && request.ack) { this.update(id, { ack: { ...request.ack, final: true } }); return; }
       // Typed into a pane for certain; only following its turn failed, as when its program changed.
@@ -238,9 +247,13 @@ export class Requests {
     }
     finally { this.update(id, { checking: false }); }
   }
+  private ticks = 0;
   poll = () => {
+    // Each look at a request on another machine is a round trip through its host: once its turn ended, every 4th tick (6 s).
+    const slow = this.ticks++ % 4 !== 0;
     for (const request of this.state) {
-      if ((request.ack && request.ack.status !== 'settled' && !request.lost) || stillOpen(request)) void this.check(request.context.id);
+      if (stillOpen(request) && request.target.machine) { if (!slow) void this.check(request.context.id); }
+      else if ((request.ack && request.ack.status !== 'settled' && !request.lost) || stillOpen(request)) void this.check(request.context.id);
     }
   };
 }
