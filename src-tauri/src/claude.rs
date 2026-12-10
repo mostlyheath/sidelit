@@ -950,6 +950,7 @@ pub async fn claude_note_targets(
 /// just before asking (`first`): when nothing can have reached the session, that attempt is taken back so the notes can
 /// be sent again; one an earlier try saved stays, since that try may have reached Claude Code.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn claude_send_notes(
     app: tauri::AppHandle,
     claude: tauri::State<'_, Claude>,
