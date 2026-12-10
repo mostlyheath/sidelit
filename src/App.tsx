@@ -1144,6 +1144,8 @@ export default function App() {
           throw new Problem(`Sidelit ${updateVersion} is installed and applies the next time Sidelit opens. Something changed while it installed, so Sidelit did not restart.`,
             "Choose Install & Restart again to be asked about what is unsaved now, or Quit.");
         }
+        // What arrived while the update came down is kept too.
+        await requests.flush().catch(() => {});
         await api.restartAfterUpdate();
       } else await api.quit();
       exiting = true;
@@ -1159,11 +1161,11 @@ export default function App() {
   };
   // Clear History…, from the Requests tab and the action table: asks once, then removes the entries and the file.
   const clearHistory = async () => {
-    if (modalBusy.current || quitting.current || !requests.snapshot().length) return;
+    if (modalBusy.current || quitting.current || (!requests.snapshot().length && !requests.broken)) return;
     modalBusy.current = true;
     try {
       if ((await ask(CLEAR_TITLE, CLEAR_DETAIL, ["Cancel", "Clear History"])) !== "Clear History") return;
-      await requests.clear();
+      await requests.clear(feedback?.id);
     } catch (e) { report(e, "clear the request history"); }
     finally { modalBusy.current = false; }
   };
@@ -1407,7 +1409,7 @@ export default function App() {
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
-    remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length,
+    remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
   useKeyHandler({
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,

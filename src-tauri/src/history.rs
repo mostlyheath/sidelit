@@ -28,6 +28,10 @@ const MAX_QUOTE: usize = 8000;
 const MAX_CONTEXT: usize = 2000;
 const MAX_PATH: usize = 4096;
 const MAX_LABEL: usize = 256;
+const LINKED: &str =
+    "The request history's folder is not a plain folder, so the history was left as it is.";
+/// The latest time a window's `Date` can hold.
+const MAX_TIME: u64 = 8_640_000_000_000_000;
 const LEFT_ALONE: &str = "The request history saved by a newer Sidelit was left alone: this version cannot read it, and saves no history beside it.";
 
 /// Held for every read and write of the file.
@@ -188,6 +192,7 @@ impl Entry {
         {
             return None;
         }
+        self.sent = self.sent.min(MAX_TIME);
         cut(&mut self.instruction, MAX_INSTRUCTION);
         cut(&mut self.quote.text, MAX_QUOTE);
         clip(&mut self.quote.prefix, MAX_CONTEXT);
@@ -251,8 +256,19 @@ fn size(record: &Record) -> u64 {
     serde_json::to_vec(record).map_or(u64::MAX, |bytes| bytes.len() as u64)
 }
 
+/// The history's folder is ours alone: a link in its place is never followed, so nothing is read from, written to, or
+/// made private beyond the app's own data folder.
+fn folder(path: &Path) -> Result<()> {
+    match path.parent().map(fs::symlink_metadata) {
+        Some(Ok(meta)) if !meta.is_dir() => Err(LINKED.into()),
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// The saved history, or the version of a newer file, which is left as it is.
 fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
+    folder(path)?;
     if !path.try_exists().map_err(|e| e.to_string())? {
         return Ok(Ok(Record::default()));
     }
@@ -280,6 +296,12 @@ fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
     // One entry this version cannot make sense of is left out, not the whole history.
     let mut record: Record = match &value {
         Value::Object(_) => {
+            // An `entries` that is not a list is not a history this version can keep beside.
+            if value.get("entries").is_some_and(|e| !e.is_array()) {
+                return Err(unreadable(
+                    "it is not in the form this version keeps".into(),
+                ));
+            }
             let entries = value.get("entries").and_then(Value::as_array);
             let mut extra = value.as_object().cloned().unwrap_or_default();
             extra.remove("version");
@@ -306,6 +328,7 @@ pub fn newer(app: &AppHandle) -> Option<u64> {
 }
 
 fn write(path: &Path, record: &Record) -> Result<()> {
+    folder(path)?;
     let parent = path.parent().ok_or("Missing history directory")?;
     if record.entries.is_empty() {
         return remove(path);
@@ -361,8 +384,18 @@ fn save(path: &Path, entries: Vec<Entry>) -> Result<()> {
 }
 /// Removes the file: the person's Clear History. A newer Sidelit's is left alone.
 fn clear(path: &Path) -> Result<()> {
-    if matches!(read(path), Ok(Err(_))) {
-        return Err(LEFT_ALONE.into());
+    folder(path)?;
+    match read(path) {
+        Ok(Err(_)) => return Err(LEFT_ALONE.into()),
+        // Damaged, or past what this version reads. Only a file as small as this version writes is removed: a larger
+        // one may be a newer Sidelit's, whose version cannot be told.
+        Err(_) => {
+            let big = fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() || m.len() > MAX_BYTES);
+            if big {
+                return Err(LEFT_ALONE.into());
+            }
+        }
+        Ok(Ok(_)) => {}
     }
     remove(path)
 }
@@ -615,6 +648,49 @@ mod tests {
             serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
             serde_json::from_slice::<Value>(&fs::read(&fixture).unwrap()).unwrap()
         );
+    }
+
+    #[test]
+    fn a_linked_folder_is_never_followed_or_made_private() {
+        let (dir, path) = file();
+        let elsewhere = dir.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o755)).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, path.parent().unwrap()).unwrap();
+            assert!(save(&path, vec![entry("one")]).is_err());
+            assert!(read(&path).is_err());
+            assert!(clear(&path).is_err());
+            assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+            assert_eq!(
+                fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+    }
+
+    #[test]
+    fn damage_is_not_overwritten_and_a_huge_file_is_not_cleared() {
+        let (_dir, path) = file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Entries that are not a list: unreadable, so a save leaves them.
+        fs::write(&path, br#"{"version":1,"entries":{"a":1}}"#).unwrap();
+        assert!(read(&path).is_err());
+        assert!(save(&path, vec![entry("one")]).is_err());
+        // A file larger than this version writes may be a newer Sidelit's: Clear leaves it.
+        let big = vec![b' '; MAX_BYTES as usize + 1];
+        fs::write(&path, &big).unwrap();
+        assert!(clear(&path).is_err());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn a_time_a_window_cannot_hold_is_clamped() {
+        let mut late = entry("late");
+        late.sent = u64::MAX;
+        assert_eq!(late.bounded().unwrap().sent, MAX_TIME);
     }
 
     #[test]

@@ -26,6 +26,8 @@ export interface SavedRequest {
 /** What a request read back from the file knows of itself. Rust's memory of what it sent is gone, so nothing about it
  * is followed, asked, retried, or sent again. */
 export interface Restored {
+  // What a newer Sidelit wrote in the entry that this one does not know: kept, and written back.
+  extra?: Record<string, unknown>;
   state: SavedState;
   // Unsaved changes went with it. Only the fact is kept.
   changes: boolean;
@@ -42,7 +44,7 @@ export const HISTORY_LEFT_ALONE = 'The request history saved by a newer Sidelit 
 /** The quiet line in the Requests tab, and what Clear History asks. */
 export const HISTORY_KEPT = 'This history is kept on this Mac until you clear it, with the answers in it.';
 export const CLEAR_TITLE = 'Clear the request history?';
-export const CLEAR_DETAIL = 'This removes every request and answer listed in the Requests tab, and the file Sidelit keeps them in on this Mac. A request still waiting for its turn stays until it ends. Nothing is changed in the agents or the documents.';
+export const CLEAR_DETAIL = 'This removes every request and answer listed in the Requests tab, and the file Sidelit keeps them in on this Mac. A request still waiting for its turn stays in the list until it ends, and is not kept. Nothing is changed in the agents or the documents.';
 export const CLEAR_NOTHING = 'There is no request history to clear';
 
 /** The state a request is saved in, from the one state the window draws. */
@@ -56,9 +58,10 @@ export function savedState(kind: RequestKind, acked: boolean): SavedState {
  * read back is kept as it was read. */
 export function toSaved(request: SentRequest, kind: RequestKind): SavedRequest | undefined {
   const { context, target, answer } = request;
-  const { intent, selection } = context;
-  if (!intent || !(request.sentAt > 0)) return undefined;
+  const { selection } = context, intent = context.intent ?? 'edit';
+  if (!(request.sentAt > 0)) return undefined;
   const saved: SavedRequest = {
+    ...request.restored?.extra,
     id: context.id,
     intent,
     instruction: context.instruction,
@@ -83,7 +86,9 @@ export function toSaved(request: SentRequest, kind: RequestKind): SavedRequest |
 
 /** A saved request as the window holds it. It has no session to be reached through (`connected` is false, its id is
  * none), no receipt to check, and nothing Rust remembers sending. A settled one is shown as read and final. */
-export function fromSaved(saved: SavedRequest): SentRequest {
+export function fromSaved(entry: SavedRequest): SentRequest {
+  const { id, intent, instruction, quote, document, target: who, sent, state, answer: kept, ...extra } = entry;
+  const saved = { id, intent, instruction, quote, document, target: who, sent, state, answer: kept };
   const message: FeedbackMessage = {
     id: saved.id,
     source: 'sidelit',
@@ -106,7 +111,7 @@ export function fromSaved(saved: SavedRequest): SentRequest {
     sending: false,
     checking: false,
     error: '',
-    restored: { state: saved.state, changes: saved.document.changes },
+    restored: { state: saved.state, changes: saved.document.changes, ...(Object.keys(extra).length ? { extra } : {}) },
     // A turn that ended is final: nothing follows it, so it asks no more.
     ...(settled ? { ack: { id: saved.id, status: 'settled' as const, delivery: saved.target.route === 'claude' ? 'hook' as const : 'none' as const, final: true }, seen: true } : {}),
     ...(answer ? { answer: { state: answer.state, ...(answer.text !== undefined ? { text: answer.text } : {}), ...(answer.cut ? { cut: true } : {}), ...(answer.stopped ? { stopped: true } : {}) } } : {}),

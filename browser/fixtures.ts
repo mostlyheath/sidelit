@@ -99,9 +99,10 @@ export class Mock {
     }, { machine, serves });
   }
   /** Calls to a command that is not a remote one with a remote identity anywhere in their arguments. None may exist.
-   * The pane commands take either, and panes.rs keeps them apart by the identity. */
+   * The pane commands take either, and panes.rs keeps them apart by the identity.
+   * `store_history` keeps the request history, remote requests included, and opens no document. */
   async localCallsWithRemote(): Promise<Call[]> {
-    return (await this.calls()).filter((call) => !call.cmd.startsWith("remote_") && !call.cmd.startsWith("pane_") && call.cmd !== "plugin:event|listen" && JSON.stringify(call.args).includes("remote://"));
+    return (await this.calls()).filter((call) => !call.cmd.startsWith("remote_") && !call.cmd.startsWith("pane_") && call.cmd !== "plugin:event|listen" && call.cmd !== "store_history" && JSON.stringify(call.args).includes("remote://"));
   }
   hold(cmd: string) {
     return this.page.evaluate((cmd) => window.__mock.hold(cmd), cmd);
