@@ -391,7 +391,9 @@ describe('versions on the Pi link', async () => {
     expect(registration.protocol).toBeGreaterThanOrEqual(1);
     expect(await exchange(path, app('ping'))).toMatchObject({ id: 'sidelit-doctor', status: 'ready', protocol: expect.any(Number) });
     expect(await exchange(path, app('note'))).toMatchObject({ id: 'note-1', status: 'received' });
-    expect(await exchange(path, app('status'))).toMatchObject({ id: 'note-1' });
+    const status = await exchange(path, app('status'));
+    expect(status).toMatchObject({ id: 'note-1', status: expect.any(String) });
+    expect(status.status).not.toBe('error');
     expect(await exchange(path, app('batch'))).toMatchObject({ id: 'batch-1', status: 'received' });
     expect(sent).toHaveLength(2);
   };

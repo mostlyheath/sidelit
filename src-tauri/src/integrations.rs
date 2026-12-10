@@ -71,14 +71,14 @@ pub struct AgentFolder {
 }
 // The one remembered path is plain text; anything longer is not ours.
 const REMEMBERED_LIMIT: u64 = 4096;
-pub(crate) fn remembered_file(home: &Path) -> PathBuf {
+fn remembered_file(home: &Path) -> PathBuf {
     base(home).join("integrations/pi-agent-folder")
 }
 /// The machines the person added over SSH (`remote/ssh.rs`), beside the other things setup remembers.
 pub(crate) fn ssh_file(home: &Path) -> PathBuf {
     base(home).join("integrations/ssh-machines")
 }
-pub(crate) fn rex_file(home: &Path) -> PathBuf {
+fn rex_file(home: &Path) -> PathBuf {
     base(home).join("integrations/rex-folder")
 }
 fn remembered_in(file: &Path) -> Option<PathBuf> {
@@ -86,7 +86,7 @@ fn remembered_in(file: &Path) -> Option<PathBuf> {
     let path = PathBuf::from(String::from_utf8(bytes).ok()?);
     path.is_absolute().then_some(path)
 }
-pub(crate) fn remembered(home: &Path) -> Option<PathBuf> {
+fn remembered(home: &Path) -> Option<PathBuf> {
     remembered_in(&remembered_file(home))
 }
 /// The folder Rex keeps its `rex` command in, as a `sidelit` run in a Rex terminal last saw it.
@@ -238,7 +238,7 @@ fn same_files(path: &Path, files: &[(&str, &str)]) -> bool {
                 .is_ok_and(|b| b == content.as_bytes())
     })
 }
-pub(crate) fn unmodified_package(path: &Path) -> bool {
+fn unmodified_package(path: &Path) -> bool {
     if !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
         return false;
     }
@@ -284,7 +284,7 @@ pub(crate) fn unmodified_package(path: &Path) -> bool {
     })
 }
 
-pub(crate) fn install(
+fn install(
     home: &Path,
     destination: &Path,
     name: &str,
@@ -1111,6 +1111,28 @@ fn run_with(args: &[String], cwd: &Path, home: &Path, exe: &Path) -> Result<(Val
         json!({"schemaVersion":1,"build":build_info(),"projectRoot":project,"runningApps":running_apps(home),"rex":{"available":rex_available,"pluginRequired":false},"agentDir":folder_value,"integrations":{"pi":{"installed":pi_installed,"current":same_files(&pi_path,PI),"path":pi_path},"skill":{"installed":skill_path.join("SKILL.md").is_file(),"current":same_files(&skill_path,SKILL),"path":skill_path},"claudeCode":claude_path.map(|path| json!({"installed":path.join("SKILL.md").is_file(),"current":same_files(&path,SKILL),"path":path})),"claudeHook":claude_hook,"claudeRequests":claude_requests},"sessions":sessions,"nextSteps":steps}),
         if command == "doctor" && !ready { 1 } else { 0 },
     ))
+}
+
+/// What `compat.rs` (SID-25) reaches. The functions the Sidelit host copies stay private, since a host test holds the
+/// copies to this file's text.
+#[cfg(test)]
+pub(crate) mod for_compat {
+    use super::*;
+    pub fn install(home: &Path, destination: &Path, files: &[(&str, &str)]) -> Result<Value> {
+        super::install(home, destination, "pi", files, false)
+    }
+    pub fn unmodified_package(path: &Path) -> bool {
+        super::unmodified_package(path)
+    }
+    pub fn remembered(home: &Path) -> Option<PathBuf> {
+        super::remembered(home)
+    }
+    pub fn remembered_file(home: &Path) -> PathBuf {
+        super::remembered_file(home)
+    }
+    pub fn rex_file(home: &Path) -> PathBuf {
+        super::rex_file(home)
+    }
 }
 
 #[cfg(test)]

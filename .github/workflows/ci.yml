@@ -103,6 +103,9 @@ jobs:
 
       - name: Compare with the previous release
         run: python3 scripts/compat.py
+
+  # The Sidelit host builds without Tauri. Its first machines are Linux ones.
+  host:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

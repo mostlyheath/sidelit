@@ -69,14 +69,15 @@ def git(*args, cwd=REPO):
 
 
 def previous_tag():
-    """The newest v* tag reachable from HEAD; when HEAD is itself that tag, the one before it."""
+    """The newest release tag (vMAJOR.MINOR.PATCH, as the release workflow takes) reachable from HEAD, by version.
+    When HEAD is itself that tag, a version being released, the one before it."""
     head = git("rev-parse", "HEAD")[1]
-    code, tag, err = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
-    if code == 0 and git("rev-parse", f"{tag}^{{commit}}")[1] == head:
-        code, tag, err = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD^")
-    if code != 0:
-        sys.exit(f"No v* tag is reachable from HEAD ({err or 'none found'}). Fetch the tags: git fetch --tags (CI: fetch-depth 0).")
-    return tag
+    code, listed, err = git("tag", "--merged", "HEAD", "--list", "v[0-9]*", "--sort=-version:refname")
+    tags = [t for t in listed.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)] if code == 0 else []
+    for tag in tags:
+        if git("rev-parse", f"{tag}^{{commit}}")[1] != head:
+            return tag
+    sys.exit(f"No release tag (vX.Y.Z) before HEAD is reachable ({err or 'none found'}). Fetch the tags: git fetch --tags (CI: fetch-depth 0).")
 
 
 def cargo_test(manifest, filter_, env, target=None, extra=()):
@@ -89,25 +90,39 @@ def ran(out):
     return sum(int(n) for n in re.findall(r"test result: ok\. (\d+) passed", out))
 
 
-def judge(report, reading_new):
-    """The problems in a reader's report. `reading_new`: the previous release reading this one's files, where a
-    format left alone as newer is allowed. Returns (problems, counts)."""
+def judge(report, newer_ok, wrote):
+    """The problems in a reader's report. `wrote`: the formats the writer's own reader read back, so a reader that
+    finds none of one has lost it. `newer_ok`: the previous release reading this one's files, where a format
+    left alone as a newer version's is allowed. Returns (problems, counts)."""
     problems, counts = [], {"read": 0, "newer": 0, "absent": 0}
     for name, said in sorted(report["formats"].items()):
         result = said["result"]
         if result == "failed":
             problems.append(f"{name}: could not be read ({said.get('why', '')})")
-        elif result == "newer" and not reading_new:
+        elif result == "newer" and not newer_ok:
             problems.append(f"{name}: read as a newer version's, but the previous release wrote it")
+        elif result == "absent" and name in wrote:
+            problems.append(f"{name}: written, but the reader found nothing")
         else:
             counts[result] += 1
     for name, sha in sorted(report["before"].items()):
         after = report["after"].get(name)
         if after != sha:
             problems.append(f"{name}: " + ("removed" if after is None else "changed") + " by a read")
+    for name in sorted(set(report["after"]) - set(report["before"])):
+        problems.append(f"{name}: made by a read")
     if not counts["read"] and not counts["newer"]:
         problems.append("it read nothing: the harness ran but found no format")
     return problems, counts
+
+
+def read_back(report):
+    """The formats a reader read."""
+    return {name for name, said in report["formats"].items() if said["result"] == "read"}
+
+
+def has_wire(folder):
+    return all((folder / f"app-{n}.json").is_file() for n in WIRE)
 
 
 class Crate:
@@ -129,6 +144,9 @@ class Crate:
         code, out = cargo_test(self.manifest, "compat::", env, self.target)
         if code != 0 or not any(folder.rglob("*")):
             raise Broken(f"the {self.label} {self.name} writer failed or wrote nothing\n{tail(out)}")
+        # This version's writer must write what the Pi link tests need; the previous release's may not.
+        if wire and self.label == "new" and not has_wire(wire):
+            raise Broken(f"the {self.label} {self.name} writer wrote no Pi link messages")
 
     def read(self, folder):
         report = folder.parent / f"{folder.name}.{self.label}.json"
@@ -149,7 +167,8 @@ def saved_files(prev, work):
             mine = work / f"{kind}-new"
             new.write(mine, wire=work / "wire-new" if kind == "app" else None)
             own = new.read(mine)
-            problems, _ = judge(own, False)
+            wrote = read_back(own)
+            problems, _ = judge(own, False, set())
             if problems:
                 part("FAIL", f"{label}, this version reads its own files", "; ".join(problems))
                 continue
@@ -159,11 +178,11 @@ def saved_files(prev, work):
                 continue
             theirs = work / f"{kind}-old"
             old.write(theirs, wire=work / "wire-old" if kind == "app" else None)
-            problems, counts = judge(new.read(theirs), False)
+            problems, counts = judge(new.read(theirs), False, read_back(old.read(theirs)))
             part("FAIL" if problems else "PASS", f"{label}, this version reads the previous release's files",
                  "; ".join(problems) or f"{counts['read']} formats read, {counts['absent']} not written by {prev['tag']}")
             report = old.read(mine)
-            problems, counts = judge(report, True)
+            problems, counts = judge(report, True, wrote)
             unknown = sorted(set(own["formats"]) - set(report["formats"]))
             part("FAIL" if problems else "PASS", f"{label}, the previous release reads this version's files",
                  "; ".join(problems) or f"{counts['read']} formats read, {counts['newer']} left alone as newer"
@@ -174,16 +193,17 @@ def saved_files(prev, work):
 
 def vitest(prev, work):
     wire_new, wire_old = work / "wire-new", work / "wire-old"
-    have = lambda d: all((d / f"app-{n}.json").is_file() for n in WIRE)
     env = {}
     ext, bridge, reader = (prev["root"] / p for p in ("extensions/pi-sidelit/index.ts", "extensions/preview-bridge/sidelit.js", "src/bridge.ts"))
     wanted = {}
-    if ext.is_file() and have(wire_new):
+    if ext.is_file() and has_wire(wire_new):
         env["SIDELIT_COMPAT_PREV_EXTENSION"], env["SIDELIT_COMPAT_WIRE"] = str(ext), str(wire_new)
         wanted["runs the previous release's extension against what this app sends it"] = "Pi link, the previous extension against this app"
+    elif ext.is_file():
+        part("FAIL", "Pi link, the previous extension against this app", "this version wrote no Pi link messages")
     else:
-        part("SKIP", "Pi link, the previous extension against this app", f"{prev['tag']} has no extension at extensions/pi-sidelit/index.ts, or this version wrote no messages")
-    if have(wire_old):
+        part("SKIP", "Pi link, the previous extension against this app", f"{prev['tag']} has no extension at extensions/pi-sidelit/index.ts")
+    if has_wire(wire_old):
         env["SIDELIT_COMPAT_PREV_WIRE"] = str(wire_old)
         wanted["answers what the previous release's app sent"] = "Pi link, this extension against the previous app"
     else:
@@ -220,6 +240,19 @@ def vitest(prev, work):
         part("FAIL", "TypeScript tests", ("failed: " + "; ".join(other)) if other else tail(text))
 
 
+def host_tests(who, against, manifest, host_bin, target, marked):
+    """Runs an app's tests of the real host against `host_bin`. A run that never asked for that host is not a pass:
+    where the tests can say so (`marked`), they leave a file when they take the host."""
+    used = Path(tempfile.mkdtemp(prefix="host-used-")) / "used"
+    env = {"SIDELIT_COMPAT_HOST_BIN": str(host_bin), "SIDELIT_COMPAT_HOST_USED": str(used)}
+    code, out = cargo_test(manifest, "remote::", env, target)
+    count = ran(out)
+    ok = code == 0 and count > 0 and (used.is_file() or not marked)
+    shutil.rmtree(used.parent, ignore_errors=True)
+    note = f"{count} tests" if ok else (tail(out, 40) if code != 0 else "no test took the other host")
+    return "PASS" if ok else "FAIL", f"Sidelit host, {who} against {against}", note
+
+
 def hosts(prev):
     host_new = HOST / "target/debug/sidelit-host"
     code, out = run(["cargo", "build", "--manifest-path", str(HOST / "Cargo.toml"), "--locked", "--target-dir", str(HOST / "target")], env={"CARGO_TARGET_DIR": ""})
@@ -232,19 +265,13 @@ def hosts(prev):
     if code != 0:
         part("FAIL", f"Sidelit host, build of {prev['tag']}", tail(out))
     else:
-        code, out = cargo_test(APP / "Cargo.toml", "remote::", {"SIDELIT_COMPAT_HOST_BIN": str(old_bin)})
-        count = ran(out)
-        ok = code == 0 and count > 0
-        part("PASS" if ok else "FAIL", f"Sidelit host, this app's tests against the {prev['tag']} host", f"{count} tests" if ok else tail(out, 40))
+        part(*host_tests("this app's tests", f"the {prev['tag']} host", APP / "Cargo.toml", old_bin, None, True))
     # The previous app's tests of the real host, against this host: only a release whose tests can take another host.
     support = prev["root"] / "src-tauri/src/remote/support.rs"
     if "SIDELIT_COMPAT_HOST_BIN" not in (support.read_text() if support.is_file() else ""):
         part("SKIP", "Sidelit host, the previous app's tests against this host", f"{prev['tag']} cannot run its tests against another host: reverse direction skipped")
     else:
-        code, out = cargo_test(prev["root"] / "src-tauri/Cargo.toml", "remote::", {"SIDELIT_COMPAT_HOST_BIN": str(host_new)}, prev["target_root"] / "prev-app")
-        count = ran(out)
-        ok = code == 0 and count > 0
-        part("PASS" if ok else "FAIL", f"Sidelit host, the {prev['tag']} app's tests against this host", f"{count} tests" if ok else tail(out, 40))
+        part(*host_tests(f"the {prev['tag']} app's tests", "this host", prev["root"] / "src-tauri/Cargo.toml", host_new, prev["target_root"] / "prev-app", "SIDELIT_COMPAT_HOST_USED" in support.read_text()))
 
 
 def summary():
@@ -267,17 +294,17 @@ def main():
     ask.add_argument("--prev-path", metavar="DIR", help="a checkout to use as the previous release; it is left in place")
     ask.add_argument("--scratch", metavar="DIR", help="where the worktree and the previous release's build go (default: .compat in the repository)")
     args = ask.parse_args()
-    tag = args.prev or previous_tag()
+    tag = args.prev or (None if args.prev_path else previous_tag())
     scratch = Path(args.scratch or REPO / ".compat").resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="work-", dir=scratch))
-    checkout = Path(args.prev_path).resolve() if args.prev_path else scratch / "prev"
+    checkout = Path(args.prev_path).resolve() if args.prev_path else work / "prev"
     added = False
     try:
-        if not args.prev_path:
-            git("worktree", "remove", "--force", str(checkout))
-            shutil.rmtree(checkout, ignore_errors=True)
-            git("worktree", "prune")
+        if args.prev_path:
+            # Named by what it is, since nothing says it is a release.
+            tag = tag or git("describe", "--tags", "--always", cwd=checkout)[1] or str(checkout)
+        else:
             code, _, err = git("worktree", "add", "--detach", str(checkout), tag)
             if code != 0:
                 sys.exit(f"Cannot check out {tag}: {err}")
@@ -291,11 +318,11 @@ def main():
         vitest(prev, work)
         hosts(prev)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        # The checkout is inside `work`, so it goes first, through git.
         if added:
             git("worktree", "remove", "--force", str(checkout))
-            shutil.rmtree(checkout, ignore_errors=True)
-            git("worktree", "prune")
+        shutil.rmtree(work, ignore_errors=True)
+        git("worktree", "prune")
     summary()
     return 1 if any(s == "FAIL" for s, _, _ in parts) else 0
 

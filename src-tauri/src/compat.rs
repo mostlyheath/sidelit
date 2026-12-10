@@ -109,7 +109,7 @@ fn write_all(dir: &Path) {
         .add(MACHINE)
         .unwrap();
     let status =
-        integrations::install(&home, &package_link(dir), "pi", &[PACKAGE_FILE], false).unwrap();
+        integrations::for_compat::install(&home, &package_link(dir), &[PACKAGE_FILE]).unwrap();
     assert_eq!(status["status"], "installed");
 }
 
@@ -227,16 +227,16 @@ fn check_frame(dir: &Path) -> Result<Outcome, String> {
     expect(frame::read(&path).as_deref() == Some(FRAME), "the color")
 }
 fn check_pi_folder(dir: &Path) -> Result<Outcome, String> {
-    if !present(&integrations::remembered_file(&home(dir))) {
+    if !present(&integrations::for_compat::remembered_file(&home(dir))) {
         return Ok(Outcome::Absent);
     }
     expect(
-        integrations::remembered(&home(dir)) == Some(PathBuf::from(PI_FOLDER)),
+        integrations::for_compat::remembered(&home(dir)) == Some(PathBuf::from(PI_FOLDER)),
         "the folder",
     )
 }
 fn check_rex_folder(dir: &Path) -> Result<Outcome, String> {
-    if !present(&integrations::rex_file(&home(dir))) {
+    if !present(&integrations::for_compat::rex_file(&home(dir))) {
         return Ok(Outcome::Absent);
     }
     expect(
@@ -260,7 +260,7 @@ fn check_package(dir: &Path) -> Result<Outcome, String> {
     let Ok(package) = fs::read_link(&link) else {
         return Ok(Outcome::Absent);
     };
-    if integrations::unmodified_package(&package) {
+    if integrations::for_compat::unmodified_package(&package) {
         return Ok(Outcome::Read);
     }
     // A manifest of a newer format is the person's own as far as setup is concerned.
@@ -287,7 +287,7 @@ const CHECKS: [Check; 10] = [
     ("package-manifest", check_package),
 ];
 
-/// The SHA-256 of every file under `dir`, by path, links not followed.
+/// The SHA-256 of every file under `dir`, by path, and the target of every link, which is not followed.
 fn hashes(dir: &Path) -> BTreeMap<String, String> {
     fn walk(root: &Path, dir: &Path, into: &mut BTreeMap<String, String>) {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -298,7 +298,15 @@ fn hashes(dir: &Path) -> BTreeMap<String, String> {
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };
-            if meta.is_dir() {
+            if meta.is_symlink() {
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string();
+                let target = fs::read_link(&path).unwrap_or_default();
+                into.insert(name, format!("link to {}", target.display()));
+            } else if meta.is_dir() {
                 walk(root, &path, into);
             } else if meta.is_file() {
                 let name = path
