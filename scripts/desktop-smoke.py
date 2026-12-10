@@ -984,7 +984,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert js('return document.querySelectorAll(".tab").length') == tab_count
     assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('__featureApi.copy=async()=>{throw new Error("Test save location unavailable")};window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))')
-    wait(lambda: 'Test save location unavailable' in body(), 'Save As failure shown')
+    # The system's text is under the message's Details, which innerText leaves out while it is closed.
+    wait(lambda: js('return !!document.querySelector(".messages")?.textContent.includes("Test save location unavailable")'), 'Save As failure shown')
     assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('document.querySelector("button[aria-label=\\"Dismiss error\\"]").click()')
     click('Source')
