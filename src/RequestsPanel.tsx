@@ -7,7 +7,7 @@ import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
 import { Requests, agentName, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
-import { ANSWERS_IN_PANE, answerLine, sentLine, sessionName } from './request-view';
+import { ANSWERS_IN_PANE, REQUESTS_NOTE, answerLine, sentLine, sessionName } from './request-view';
 import { LOOK_AT_THE_PANE } from './requests';
 import { cannotAsk } from './remote-id';
 
@@ -34,14 +34,14 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
   const [introduce] = useState(note);
   useEffect(() => { if (introduce) onNoted?.(); }, [introduce, onNoted]);
   const history = useSyncExternalStore(store.subscribe, store.snapshot);
-  // Entries left open count as read when Pi finishes while they are open.
+  // Entries left open count as read when the turn ends while they are open.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     for (const item of history) if (opened.has(item.context.id)) store.markSeen(item.context.id);
   }, [history, opened, store]);
   const requests = history.filter(item => url ? item.context.document.url === url : path && item.context.document.path === path);
   return <section className="request-history" aria-label="Requests for current document">
-    {introduce && <p className="request-history-note">Requests sent in this app session, for this document. Pi’s answer to an Explain or Review shows under it when Pi’s turn ends, until Sidelit closes; other answers stay with the agent.</p>}
+    {introduce && <p className="request-history-note">{REQUESTS_NOTE}</p>}
     {!requests.length && <p className="tree-empty">{path || url ? 'No requests sent for this document yet.' : 'Open a document to see its requests.'}</p>}
     <ul>{requests.map(request => {
       const { context, target, ack } = request;

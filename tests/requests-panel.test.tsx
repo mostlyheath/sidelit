@@ -99,7 +99,8 @@ describe('document Requests sidebar', () => {
     const { render } = fixture();
     const noted = vi.fn();
     await render('/repo/one.md', undefined, { note: true, onNoted: noted });
-    expect(document.querySelector('.request-history-note')!.textContent).toContain('this app session');
+    // Whose answers show under a request: Pi's, and Claude Code's through its hook; a pane's stay in the pane.
+    expect(document.querySelector('.request-history-note')!.textContent).toBe('Requests sent in this app session, for this document. An answer to an Explain or Review shows under it when the turn ends, until Sidelit closes: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.');
     expect(noted).toHaveBeenCalledOnce();
     await render('/repo/one.md', undefined, { note: false, onNoted: noted });
     expect(document.querySelector('.request-history-note')).not.toBeNull();
