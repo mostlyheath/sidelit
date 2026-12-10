@@ -336,7 +336,13 @@ export function installMock(cfg: MockConfig) {
     set_claude_requests: ({ on }: { on: boolean }) => {
       if (on && claudeRequests.refused) throw claudeRequests.refused;
       const before = claudeRequests.state;
-      if (on ? before !== "missing" && before !== "another" : before !== "current" && before !== "broken" && before !== "another") return agentSetup();
+      // As hooks.rs: entries that run another copy of Sidelit that is there are that copy's. Turn Off here changes
+      // nothing and says so, with that copy's path.
+      if (!on && before === "another") {
+        const said = agentSetup();
+        return { ...said, requests: { ...said.requests, error: `The entries for Claude Code requests in ${claudeRequests.path} run another copy of Sidelit, ${claudeRequests.reason}, so they are that copy's and nothing was changed. Take them out with that copy's own setup` } };
+      }
+      if (on ? before !== "missing" && before !== "another" : before !== "current" && before !== "broken") return agentSetup();
       claudeRequests = { ...claudeRequests, state: on ? "current" : "missing", reason: null };
       return agentSetup({}, null, on ? (before === "another" ? "updated" : "installed") : "removed");
     },

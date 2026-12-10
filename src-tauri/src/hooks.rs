@@ -935,20 +935,52 @@ pub fn switch_add(
 /// `planned`, or `removed`; an error when it leaves the file alone.
 #[cfg(test)]
 pub fn remove(file: &Path, dry: bool) -> Result<&'static str, String> {
-    switch_remove(Switch::Plans, file, dry)
+    switch_remove(Switch::Plans, file, "", dry)
 }
 
 /// Takes out every entry setup wrote for a switch, and an event's list or `hooks` it leaves empty. As `remove`.
-pub fn switch_remove(switch: Switch, file: &Path, dry: bool) -> Result<&'static str, String> {
+///
+/// For requests, on a machine that has both the app and the host, an entry is taken out only when it runs this
+/// program (`command`, with links resolved) or a Sidelit that is gone. One that runs another copy that is there is
+/// that copy's and stays; when those are all there is, nothing is changed and the refusal names that copy.
+pub fn switch_remove(
+    switch: Switch,
+    file: &Path,
+    command: &str,
+    dry: bool,
+) -> Result<&'static str, String> {
     let Some(settings) = read(file, switch.events())? else {
         return Ok("absent");
     };
-    if !switch.events().iter().any(|event| {
-        event_groups(&settings.value, event)
-            .iter()
-            .any(|g| switch.ours(g))
-    }) {
+    let this = entry_program(command);
+    // The program of a group of setup's that is another copy's: one that is there and is not this one.
+    let theirs = |group: &Value| -> Option<PathBuf> {
+        if switch != Switch::Requests {
+            return None;
+        }
+        let program = entry_program(group["hooks"][0]["command"].as_str()?)?;
+        let here = this
+            .as_ref()
+            .is_some_and(|this| same_program(&program, this));
+        (!here && fs::metadata(&program).is_ok()).then_some(program)
+    };
+    let mine = |group: &Value| switch.ours(group) && theirs(group).is_none();
+    let all: Vec<&Value> = switch
+        .events()
+        .iter()
+        .flat_map(|event| event_groups(&settings.value, event))
+        .filter(|g| switch.ours(g))
+        .collect();
+    if all.is_empty() {
         return Ok("absent");
+    }
+    if !all.iter().any(|g| mine(g)) {
+        let other = all.iter().find_map(|g| theirs(g)).unwrap_or_default();
+        return Err(format!(
+            "The entries for Claude Code requests in {} run another copy of Sidelit, {}, so they are that copy's and nothing was changed. Take them out with that copy's own setup",
+            file.display(),
+            other.display()
+        ));
     }
     if dry {
         return Ok("planned");
@@ -967,10 +999,10 @@ pub fn switch_remove(switch: Switch, file: &Path, dry: bool) -> Result<&'static 
     let mut text = settings.text.clone();
     // The last added first, so a file as setup left it comes back byte for byte.
     for event in switch.events().iter().rev() {
-        text = without_ours(&text, event, &|g| switch.ours(g)).ok_or_else(by_hand)?;
+        text = without_ours(&text, event, &mine).ok_or_else(by_hand)?;
     }
     let mut expected = settings.value.clone();
-    remove_ours(&mut expected, switch);
+    remove_those(&mut expected, switch, &mine);
     check(&text, &expected, switch).map_err(|_| by_hand())?;
     write(file, Some(&settings.bytes), &text)?;
     Ok("removed")
@@ -986,7 +1018,7 @@ pub fn switch_setup_result(
     removing: bool,
 ) -> Value {
     let done = if removing {
-        switch_remove(switch, file, dry)
+        switch_remove(switch, file, command, dry)
     } else {
         switch_add(switch, file, command, dry)
     };
@@ -1072,6 +1104,11 @@ fn check(text: &str, expected: &Value, switch: Switch) -> Result<(), String> {
 }
 
 fn remove_ours(value: &mut Value, switch: Switch) {
+    remove_those(value, switch, &|g| switch.ours(g))
+}
+
+/// Takes the groups `those` names out of a switch's events, and an event's list or `hooks` that leaves empty.
+fn remove_those(value: &mut Value, switch: Switch, those: &dyn Fn(&Value) -> bool) {
     let Some(hooks) = value.get_mut("hooks").and_then(Value::as_object_mut) else {
         return;
     };
@@ -1081,7 +1118,7 @@ fn remove_ours(value: &mut Value, switch: Switch) {
             continue;
         };
         let before = list.len();
-        list.retain(|g| !switch.ours(g));
+        list.retain(|g| !those(g));
         if list.len() == before {
             continue;
         }
@@ -2092,26 +2129,35 @@ mod tests {
                 "missing",
                 "the plan hook is a choice of its own"
             );
-            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(
+                switch_remove(requests, &file, COMMAND, false),
+                Ok("removed")
+            );
             assert_eq!(
                 fs::read_to_string(&file).unwrap(),
                 *original,
                 "removing gives back the bytes"
             );
-            assert_eq!(switch_remove(requests, &file, false), Ok("absent"));
+            assert_eq!(switch_remove(requests, &file, COMMAND, false), Ok("absent"));
             // With the plan hook on first, each comes and goes without the other, byte for byte.
             assert_eq!(add(&file, COMMAND, false), Ok("installed"));
             let planned = fs::read_to_string(&file).unwrap();
             assert_eq!(switch_add(requests, &file, COMMAND, false), Ok("installed"));
             assert_eq!(state(&file, COMMAND).state, "current");
-            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(
+                switch_remove(requests, &file, COMMAND, false),
+                Ok("removed")
+            );
             assert_eq!(fs::read_to_string(&file).unwrap(), planned);
             assert_eq!(remove(&file, false), Ok("removed"));
             assert_eq!(fs::read_to_string(&file).unwrap(), *original, "{original}");
             // Turned on the other way round, taking requests out keeps the plan hook, and every other value.
             switch_add(requests, &file, COMMAND, false).unwrap();
             add(&file, COMMAND, false).unwrap();
-            assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+            assert_eq!(
+                switch_remove(requests, &file, COMMAND, false),
+                Ok("removed")
+            );
             assert_eq!(state(&file, COMMAND).state, "current");
             assert_eq!(switch_state(requests, &file, COMMAND).state, "missing");
             let mut left: Value =
@@ -2159,9 +2205,103 @@ mod tests {
         assert_eq!(switch_state(requests, &file2, COMMAND).state, "broken");
         assert_eq!(switch_add(requests, &file2, COMMAND, false), Ok("updated"));
         assert_eq!(switch_state(requests, &file2, COMMAND).state, "current");
-        assert_eq!(switch_remove(requests, &file, false), Ok("removed"));
+        assert_eq!(
+            switch_remove(requests, &file, COMMAND, false),
+            Ok("removed")
+        );
         let back: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(back, serde_json::from_str::<Value>(theirs).unwrap());
+    }
+
+    /// On a machine with the app and the host, each copy's `--remove` (and Turn Off) leaves the other's entries.
+    #[test]
+    fn removing_requests_takes_out_this_copys_entries_and_never_another_copys_that_is_there() {
+        let requests = Switch::Requests;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = fs::canonicalize(dir.path()).unwrap();
+        let (this, other, link) = (
+            dir.join("a/sidelit"),
+            dir.join("b/sidelit-host"),
+            dir.join("l/sidelit"),
+        );
+        for program in [&this, &other] {
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
+            fs::write(program, "").unwrap();
+        }
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&this, &link).unwrap();
+        let gone = dir.join("gone/sidelit");
+        let command = |program: &Path| command_line(program).unwrap();
+        let file = dir.join("settings.json");
+        // One entry of setup's under each event, running the program given, beside a hook of the person's.
+        let with = |programs: [&Path; 5]| {
+            let mut value = json!({"model": "opus", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+            for (event, program) in REQUEST_EVENTS.iter().zip(programs) {
+                push_entry(&mut value, event, requests.entry(event, &command(program)));
+            }
+            let text = format!("{}\n", serde_json::to_string_pretty(&value).unwrap());
+            fs::write(&file, &text).unwrap();
+            text
+        };
+        // All of them another copy's that is there: nothing is changed, dry or not, and the refusal names it.
+        let theirs = with([&other; 5]);
+        for dry in [true, false] {
+            let refused = switch_remove(requests, &file, &command(&this), dry).unwrap_err();
+            assert!(refused.contains(other.to_str().unwrap()), "{refused}");
+            assert!(
+                refused.contains("so they are that copy's and nothing was changed"),
+                "{refused}"
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+        }
+        let result = switch_setup_result(requests, &file, &command(&this), false, true);
+        assert_eq!(result["status"], "conflict");
+        assert_eq!(fs::read_to_string(&file).unwrap(), theirs);
+        // That copy takes them out itself, by any path to it.
+        assert_eq!(
+            switch_remove(requests, &file, &command(&other), false),
+            Ok("removed")
+        );
+        let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(
+            value,
+            json!({"model": "opus", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}})
+        );
+        // This copy's, by a link to it too, and one whose Sidelit is gone, go; another copy's stay where they are.
+        with([&link, &this, &gone, &other, &other]);
+        assert_eq!(
+            switch_remove(requests, &file, &command(&this), false),
+            Ok("removed")
+        );
+        let value: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let ours = |event: &str| {
+            event_groups(&value, event)
+                .iter()
+                .filter(|g| requests.ours(g))
+                .map(|g| g["hooks"][0]["command"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        for event in ["SessionStart", "Stop", "UserPromptSubmit"] {
+            assert!(ours(event).is_empty(), "{event}");
+        }
+        for event in ["StopFailure", "SessionEnd"] {
+            assert_eq!(ours(event), [command(&other)], "{event}");
+        }
+        assert_eq!(value["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        assert_eq!(
+            switch_state(requests, &file, &command(&this)).state,
+            "another"
+        );
+        // Entries whose Sidelit is gone are nobody's: either copy takes them out.
+        with([&gone; 5]);
+        assert_eq!(
+            switch_remove(requests, &file, &command(&other), false),
+            Ok("removed")
+        );
+        assert_eq!(
+            switch_state(requests, &file, &command(&this)).state,
+            "missing"
+        );
     }
 
     /// An empty `hooks` or `PermissionRequest` spread over lines reads, once setup fills it, the same as one setup

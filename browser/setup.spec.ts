@@ -188,6 +188,21 @@ test.describe("Claude Code requests whose Sidelit is gone", () => {
   });
 });
 
+test.describe("Claude Code requests for another copy of Sidelit", () => {
+  const requests = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code requests" });
+  const other = "/Applications/Sidelit Dev.app/Contents/MacOS/sidelit";
+  test.use({ config: { ...BASE, setup: { places: { pi: "current", skill: "current" }, requests: { state: "another", reason: other } } } });
+  test("are that copy's: Turn Off here takes nothing out and says whose they are, and only Turn On takes them over", async ({ page, mock }) => {
+    await menu(mock, "agents");
+    await requests(page).getByRole("button", { name: "Turn Off" }).click();
+    await expect(requests(page).getByRole("status")).toHaveText(`Not changed: The entries for Claude Code requests in ~/.claude/settings.json run another copy of Sidelit, ${other}, so they are that copy's and nothing was changed. Take them out with that copy's own setup.`);
+    await expect(requests(page).getByRole("button", { name: "Turn Off" })).toBeVisible();
+    await requests(page).getByRole("button", { name: "Turn On" }).click();
+    await expect(requests(page).getByRole("status")).toHaveText("Updated.");
+    expect((await mock.calls("set_claude_requests")).map((call) => call.args)).toEqual([{ on: false }, { on: true }]);
+  });
+});
+
 test.describe("Claude Code requests whose folder cannot be used", () => {
   const requests = (page: Page) => dialog(page, "Set Up Agents").getByRole("region", { name: "Claude Code requests" });
   const note = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again (/tmp/sidelit-claude-501)";
