@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { BASE, PI, dragSelect, editor, expect, tabButton, test, toolbar, type Mock } from "./fixtures";
 import type { AgentTarget } from "../src/api";
 import type { MockConfig } from "./mock";
-import { claudeThere, noPiOn } from "../src/remote-id";
+import { cannotAsk, claudeHostOld, claudeThere, noPiOn } from "../src/remote-id";
 
 const NOTES = "remote://arthur/home/me/notes.md";
 const TEXT = "# Notes on arthur\n\nFirst finding, written overnight.\n\nLast finding.\n";
@@ -182,5 +182,99 @@ test.describe("a connected Claude Code session there alone", () => {
     await expect(composer(page).getByRole("combobox")).toBeVisible();
     await expect(composer(page)).not.toContainText(claudeThere("arthur"));
     await expect(toolbar(page).getByRole("button", { name: /^Request/ })).toBeVisible();
+  });
+});
+
+test.describe("a turn there that ends again while its answer is on its way", () => {
+  test.use({ config: remote({ claude: { arthur: [CLAUDE] } }) });
+  test("has its answer asked for once more, and the last message is the one shown", async ({ page, mock }) => {
+    test.setTimeout(60_000);
+    const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
+    const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
+    await turn({ revision: "ended.1.2", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
+    await handedOver(page, mock);
+    await ask(page, "Explain");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await mock.hold("remote_claude_answer");
+    await mock.settle();
+    await mock.waitForCall("remote_claude_answer");
+    const changes = (await mock.calls("remote_request_changes")).length;
+    await turn({ revision: "ended.2.3", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
+    // A settled request there is looked at every 6 seconds.
+    await expect.poll(async () => (await mock.calls("remote_request_changes")).filter((c) => c.result !== undefined).length, { timeout: 20_000 }).toBeGreaterThan(changes);
+    await page.waitForTimeout(200);
+    expect((await mock.calls("remote_claude_answer")).length).toBe(1);
+    await page.evaluate(() => { window.__mock.release("remote_claude_answer"); window.__mock.hold("remote_claude_answer"); });
+    await mock.waitForCall("remote_claude_answer", 2);
+    await expect(answer).toContainText("First, a plan.");
+    await turn({ revision: "ended.2.3", final: false, answer: { state: "answered", text: "Done: the plan, carried out.", cut: false } });
+    await mock.release("remote_claude_answer");
+    await expect(answer).toContainText("Done: the plan, carried out.");
+    await expect(answer).not.toContainText("First, a plan.");
+    expect((await mock.calls("remote_claude_answer")).length).toBe(2);
+    expect(await mock.calls("claude_answer")).toEqual([]);
+  });
+});
+
+test.describe("a machine that cannot be asked about a request it took", () => {
+  test.use({ clock: true, config: remote({ claude: { arthur: [CLAUDE] } }) });
+  test("is asked less often after about 20 seconds, the window says so, and one look that succeeds ends it", async ({ page, mock }) => {
+    const ticks = async (count: number) => { for (let i = 0; i < count; i++) await page.clock.runFor(1500); };
+    const away = (on: boolean) => page.evaluate((on) => { window.__mock.claudeAway = on; }, on);
+    await handedOver(page, mock);
+    await ask(page, "Explain");
+    await mock.hold("remote_claude_status");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
+    await away(true);
+    await mock.release("remote_claude_status");
+    await ticks(12);
+    await expect(composer(page)).not.toContainText(cannotAsk("arthur"));
+    await ticks(4);
+    await expect(composer(page).getByText(cannotAsk("arthur"))).toBeVisible();
+    // Only that: the request is as it was shown, and nothing says it was not taken or not sent.
+    await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
+    await expect(composer(page)).not.toContainText(/nothing was sent|not sent|not taken|no longer follow/i);
+    await expect(composer(page).getByRole("alert")).toHaveCount(0);
+    const before = (await mock.calls("remote_claude_status")).length;
+    await ticks(8);
+    expect((await mock.calls("remote_claude_status")).length - before).toBe(2);
+    // The machine is back.
+    await away(false);
+    await ticks(4);
+    await expect(state(page, "Claude Code started a turn with it")).toBeVisible();
+    await expect(composer(page)).not.toContainText(cannotAsk("arthur"));
+    const back = (await mock.calls("remote_claude_status")).length;
+    await ticks(4);
+    expect((await mock.calls("remote_claude_status")).length - back).toBe(4);
+  });
+});
+
+test.describe("the last session there gone when the request is opened", () => {
+  test.use({ config: remote({ claude: { arthur: [CLAUDE] } }) });
+  const none = (page: Page) => page.evaluate(() => { window.__mock.handlers.remote_claude_targets = () => []; });
+
+  test("the composer names setup --claude-requests for a host that knows the command", async ({ page, mock }) => {
+    await handedOver(page, mock);
+    await dragSelect(page, editor(page).getByText("First finding, written overnight."));
+    await expect(actions(page)).toBeVisible();
+    await none(page);
+    await actions(page).getByRole("button", { name: "Explain" }).click();
+    await expect(composer(page)).toContainText(noPiOn("arthur"));
+    await expect(composer(page)).toContainText(claudeThere("arthur"));
+    await expect(composer(page)).not.toContainText("needs a newer Sidelit host");
+  });
+
+  test("and for a host from before requests to Claude Code says to install the newer one, never the command it would refuse", async ({ page, mock }) => {
+    await handedOver(page, mock);
+    await dragSelect(page, editor(page).getByText("First finding, written overnight."));
+    await expect(actions(page)).toBeVisible();
+    await none(page);
+    // What Rust says with the state: this host listed no `claudeRequests`.
+    await mock.setRemote({ machine: "arthur", state: "connected", version: "0.12.9", claudeRequests: false });
+    await actions(page).getByRole("button", { name: "Explain" }).click();
+    await expect(composer(page)).toContainText(noPiOn("arthur"));
+    await expect(composer(page)).toContainText(claudeHostOld("arthur"));
+    await expect(composer(page)).not.toContainText("--claude-requests");
   });
 });

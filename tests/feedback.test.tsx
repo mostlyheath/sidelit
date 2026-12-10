@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import FeedbackComposer from '../src/FeedbackComposer';
-import { Requests } from '../src/requests';
+import { AWAY_TICKS, Requests } from '../src/requests';
+import { Unfollowed } from '../src/messages';
 import { api } from '../src/api';
 import { elementContext, feedbackSelection, sourceSelection, textContext, type FeedbackMessage } from '../src/inspection';
 import { locateSelection } from '../src/selection-dom';
@@ -26,6 +27,38 @@ async function mount(send = vi.fn().mockResolvedValue({ id: 'request-1', status:
   }
   await act(async () => root!.render(<Fixture />)); return send;
 }
+describe('a document on another machine', () => {
+  const there = (): FeedbackMessage => ({ ...context(), document: { path: 'remote://arthur/home/me/notes.md', format: 'markdown', revision: 0 } });
+  const NEWER = 'once you have run sidelit-host setup --claude-requests there.';
+  const OLDER = 'Claude Code in any terminal on arthur needs a newer Sidelit host there. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.';
+  it('with no session there names setup --claude-requests only when its host knows the command', async () => {
+    await mount(undefined, { context: there(), targets: [], targetId: '' });
+    const words = document.querySelector('.feedback-status')!.textContent!;
+    expect(words).toContain('No Pi session on arthur');
+    expect(words).toContain(NEWER);
+    expect(words).not.toContain('needs a newer Sidelit host');
+  });
+  it('with no session there and a host from before requests to Claude Code says to install the newer host, then stop the old one', async () => {
+    await mount(undefined, { context: there(), targets: [], targetId: '', claudeHostOlder: true });
+    const words = document.querySelector('.feedback-status')!.textContent!;
+    expect(words).toContain('No Pi session on arthur');
+    expect(words).toContain(OLDER);
+    expect(words).not.toContain('--claude-requests');
+  });
+  it('says its machine cannot be asked once looks have failed for a while, and nothing of the request not being taken', async () => {
+    const claude = { id: 'claude-1', label: 'Claude Code', projectRoot: 'remote://arthur/home/me', connected: true, busy: false, route: 'claude' as const, agent: 'claude' as const, why: null, answers: true, machine: 'arthur' };
+    const later = new Unfollowed('Rex does not list a machine named arthur now.', true);
+    const requests = new Requests({ ...api, sendFeedback: vi.fn(), remoteClaudeSend: vi.fn(async () => ({ id: 'request-1', status: 'taken' as const, delivery: 'hook' as const })), remoteClaudeStatus: vi.fn().mockRejectedValue(later) });
+    await mount(undefined, { context: there(), targets: [claude], targetId: 'claude-1', requests });
+    await act(async () => { await requests.send(there(), claude, there()); });
+    const notice = () => [...document.querySelectorAll('.feedback-notice')].map(p => p.textContent);
+    expect(notice()).toEqual([]);
+    for (let i = 0; i <= AWAY_TICKS; i++) await act(async () => { requests.poll(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(notice()).toEqual(['Sidelit cannot ask arthur about this request now. It will ask again when arthur is back.']);
+    expect(document.querySelector('.feedback-state')!.textContent).toContain('took it');
+    expect(document.querySelector('.feedback-panel')?.textContent ?? document.body.textContent).not.toMatch(/nothing was sent|not sent|not taken/i);
+  });
+});
 describe('request words', () => {
   it('names the request actions Explain, Review, and Change, and sends the edit intent for Change', async () => {
     const onAction = vi.fn();

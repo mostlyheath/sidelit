@@ -15,7 +15,7 @@ import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
-import { HOST_TOO_OLD, TEXT_TOO_OLD, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { HOST_TOO_OLD, TEXT_TOO_OLD, claudeHostOlder, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
@@ -1871,6 +1871,7 @@ export default function App() {
         currentDraft={draftNow}
         onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
         onSetUpAgents={() => setSetupDialog("agents")}
+        claudeHostOlder={claudeHostOlder(own(remote.states, machineOf(feedback.document.path) ?? ""))}
         onCollect={isRemote(feedback.document.path) ? undefined : async (includeDraft) => {
           const now = includeDraft ? draftNow() : undefined;
           await reviews.save({ ...feedback, id: reviewEditingId ?? feedback.id, document: { ...feedback.document, unsavedChanges: now && now.bytes <= MAX_DRAFT_BYTES ? now.text : undefined } });

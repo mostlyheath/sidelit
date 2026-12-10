@@ -21,6 +21,9 @@ export interface SentRequest {
   seen?: boolean;
   // A request typed into a pane whose turn can no longer be followed, with why: its program changed or the pane closed.
   lost?: string;
+  // Its machine could not be asked for a while (`AWAY_TICKS`): it is asked less often and the window says so, until
+  // one look succeeds. Nothing about the request itself changed.
+  away?: boolean;
   // Pi's answer to an Explain or Review: asked for once when its turn ended, again only when the person asks. Untrusted
   // text, kept here only, with the history; it is never saved, checkpointed, noted, or logged.
   answer?: AgentAnswer;
@@ -98,6 +101,10 @@ export const stillOpen = (request: SentRequest) => request.target.route === 'cla
 export const wantsAnswer = (request: Pick<SentRequest, 'context' | 'target'>) =>
   request.target.route !== 'pane' && (request.context.intent === 'explain' || request.context.intent === 'review');
 
+/** How many ticks of looks that could not reach a request's machine, in a row, before it is asked at the slow pace
+ * and the window says its machine cannot be asked: 13 ticks of 1.5 s, about 20 seconds. */
+export const AWAY_TICKS = 13;
+
 // Delivery outlives the composer, so a new selection cannot lose an earlier receipt.
 export class Requests {
   private state: SentRequest[] = [];
@@ -157,11 +164,28 @@ export class Requests {
    * Claude Code's hook said the same turn ended again, so the one shown is replaced by the run's last message. */
   async answer(id: string, again = false) {
     const request = this.state.find(item => item.context.id === id);
-    if (!request || request.answering || request.ack?.status !== 'settled' || !wantsAnswer(request) || (!again && request.answer?.state === 'answered')) return;
+    if (!request || request.ack?.status !== 'settled' || !wantsAnswer(request)) return;
+    // The turn ended again, or the person asked again, while an answer was on its way: that one may be the older
+    // message, so it is asked for once more when it returns.
+    if (request.answering) { if (again) this.askAgain.add(id); return; }
+    if (!again && request.answer?.state === 'answered') return;
     this.update(id, { answering: true, answerError: undefined });
     try { this.update(id, { answer: await this.asked(request.target, id) }); }
     catch (error) { this.update(id, { answerError: rawText(error) }); }
     finally { this.update(id, { answering: false }); }
+    if (this.askAgain.delete(id)) await this.answer(id, true);
+  }
+  private askAgain = new Set<string>();
+  // The tick on which a run of looks that could not reach a request's machine began, by request.
+  private unasked = new Map<string, number>();
+  private missed(id: string) {
+    const since = this.unasked.get(id) ?? this.ticks;
+    this.unasked.set(id, since);
+    if (this.ticks - since >= AWAY_TICKS && !this.state.find(item => item.context.id === id)?.away) this.update(id, { away: true });
+  }
+  private reached(id: string) {
+    this.unasked.delete(id);
+    if (this.state.find(item => item.context.id === id)?.away) this.update(id, { away: undefined });
   }
   markSeen(id: string) {
     const request = this.state.find(item => item.context.id === id);
@@ -232,10 +256,16 @@ export class Requests {
     // Rust keeps no record of a request that may or may not be in a pane, so there is nothing to ask about it.
     if (request.target.route === 'pane' && (!request.ack || request.lost)) return;
     this.update(id, { checking: true });
-    try { await this.acknowledge(id, await this.receipt(request.target, id), request.target); }
+    try {
+      const receipt = await this.receipt(request.target, id);
+      this.reached(id);
+      await this.acknowledge(id, receipt, request.target);
+    }
     catch (error) {
-      // The host could not be asked just now, which says nothing about the request: it is asked again on a later tick.
-      if (error instanceof Unfollowed && error.later) return;
+      // The host could not be asked just now, which says nothing about the request: it is asked again on a later
+      // tick, less often once that has gone on for a while.
+      if (error instanceof Unfollowed && error.later) { this.missed(id); return; }
+      this.reached(id);
       // A Claude Code request whose turn ended stays as it was shown; it is only no longer followed.
       if (open && request.ack) { this.update(id, { ack: { ...request.ack, final: true } }); return; }
       // Typed into a pane for certain; only following its turn failed, as when its program changed.
@@ -249,11 +279,13 @@ export class Requests {
   }
   private ticks = 0;
   poll = () => {
-    // Each look at a request on another machine is a round trip through its host: once its turn ended, every 4th tick (6 s).
+    // Each look at a request on another machine is a round trip through its host: once its turn ended, or while its
+    // machine cannot be asked, every 4th tick (6 s).
     const slow = this.ticks++ % 4 !== 0;
     for (const request of this.state) {
-      if (stillOpen(request) && request.target.machine) { if (!slow) void this.check(request.context.id); }
-      else if ((request.ack && request.ack.status !== 'settled' && !request.lost) || stillOpen(request)) void this.check(request.context.id);
+      if (!((request.ack && request.ack.status !== 'settled' && !request.lost) || stillOpen(request))) continue;
+      if (slow && request.target.machine && (stillOpen(request) || request.away)) continue;
+      void this.check(request.context.id);
     }
   };
 }

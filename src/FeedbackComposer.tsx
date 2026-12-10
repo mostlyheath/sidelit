@@ -17,7 +17,7 @@ import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
 import { answerLine, contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
-import { claudeThere, machineOf, noPiOn, remotePath } from './remote-id';
+import { cannotAsk, claudeHostOld, claudeThere, machineOf, noPiOn, remotePath } from './remote-id';
 
 /** A whole-document request is titled with the document's name. */
 export const documentName = (context: Pick<FeedbackMessage, 'document'>) => context.document.path?.split('/').pop() ?? context.document.url ?? 'Document';
@@ -31,7 +31,7 @@ const hookNote = (target: AgentTarget) => (target.machine ? ` on ${target.machin
 const paneNote = (target: AgentTarget) => (target.machine ? ` on ${target.machine}` : '') + ' · Rex pane'
   + (target.agent === 'other' ? ' · cannot type here' : target.busy ? ' · working' : target.why ? ' · not ready' : '');
 
-export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false, onSetUpAgents }: {
+export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false, onSetUpAgents, claudeHostOlder = false }: {
   column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
   onTarget: (id: string) => void; onChange: (change: Partial<FeedbackMessage>) => void;
   requests: Requests; onClose: () => void; onDiscard: () => void;
@@ -49,6 +49,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   pathInStatus?: boolean;
   // Tools → Set Up Agents…, offered when the session's extension is too old for this app.
   onSetUpAgents?: () => void;
+  // The host on the document's machine is from before requests to Claude Code: it knows no setup --claude-requests.
+  claudeHostOlder?: boolean;
 }) {
   const history = useSyncExternalStore(requests.subscribe, requests.snapshot);
   const attempt = history.find(item => item.context.id === context.id);
@@ -230,6 +232,7 @@ export default function FeedbackComposer({ column = false, context, open, target
       <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
       <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{answerLine(attempt) && <span>{answerLine(attempt)}</span>}</div>
       {attempt.lost && <p className="feedback-notice">Sidelit can no longer follow this {attempt.target.route === 'claude' ? 'session' : 'pane'}: {attempt.lost}</p>}
+      {attempt.away && attempt.target.machine && !attempt.lost && <p className="feedback-notice">{cannotAsk(attempt.target.machine)}</p>}
       <RequestAnswer request={attempt} store={requests} onError={setError} />
       {ack?.status === 'settled' && <RequestChanges agent={agentName(attempt.target)} id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
@@ -242,7 +245,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && (machine
-      ? <div className="feedback-status">{noPiOn(machine)} Claude Code or Codex in a Rex pane on {machine} whose folder holds it can take it too. {claudeThere(machine)}</div>
+      ? <div className="feedback-status">{noPiOn(machine)} Claude Code or Codex in a Rex pane on {machine} whose folder holds it can take it too. {claudeHostOlder ? claudeHostOld(machine) : claudeThere(machine)}</div>
       : <div className="feedback-status">No connected Pi session, and no Claude Code or Codex in a Rex pane whose folder holds this document. Run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
     {!savedNote && !attempt && !live && targets.filter(t => t.route === 'claude' && !t.connected && t.why).map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}

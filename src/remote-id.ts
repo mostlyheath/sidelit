@@ -43,6 +43,12 @@ export const claudeThere = (machine: string) => `Claude Code running on ${machin
 /** What follows the install line wherever a host that is running is too old: it keeps its version until it is stopped,
  * and Sidelit starts a host only when none answers (`remote/rex.rs`). */
 export const THEN_STOP = "then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
+/** Whether the connected host there is from before requests to Claude Code, as Rust says with the state. */
+export const claudeHostOlder = (status: RemoteStatus | undefined) => status?.state === "connected" && status.claudeRequests === false;
+/** In its place when the host there is from before requests to Claude Code: it would refuse that command. */
+export const claudeHostOld = (machine: string) => `Claude Code in any terminal on ${machine} needs a newer Sidelit host there. Run the install line there again, ${THEN_STOP}`;
+/** Said of a request whose machine could not be asked for a while. Nothing about the request itself is known or said. */
+export const cannotAsk = (machine: string) => `Sidelit cannot ask ${machine} about this request now. It will ask again when ${machine} is back.`;
 /** Rust's words when the host there cannot pass a request to Pi: it is from before 0.12.8. The install line updates it. */
 export const HOST_TOO_OLD = /is older than this needs\. Run the install line there again, /;
 export const hostTooOld = (machine: string) => `The Sidelit host on ${machine} is older than this needs. Run the install line there again, ${THEN_STOP}`;

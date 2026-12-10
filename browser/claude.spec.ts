@@ -103,6 +103,34 @@ test.describe("on this Mac", () => {
     expect((await mock.calls("claude_answer")).length).toBe(2);
   });
 
+  test("the answer is asked for once more when the same turn ended again while the first answer was on its way", async ({ page, mock }) => {
+    const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
+    const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
+    await turn({ revision: "ended.1.2", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await mock.hold("claude_answer");
+    await mock.settle();
+    await mock.waitForCall("claude_answer");
+    // The same turn ended again while that reply is held: the window hears of it, and has not asked twice.
+    const changes = (await mock.calls("request_changes")).length;
+    await turn({ revision: "ended.2.3", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
+    await expect.poll(async () => (await mock.calls("request_changes")).filter((c) => c.result !== undefined).length).toBeGreaterThan(changes);
+    await page.waitForTimeout(200);
+    expect((await mock.calls("claude_answer")).length).toBe(1);
+    // The first reply comes, with the earlier message; the question asked meanwhile goes out now, once.
+    await page.evaluate(() => { window.__mock.release("claude_answer"); window.__mock.hold("claude_answer"); });
+    await mock.waitForCall("claude_answer", 2);
+    await expect(answer).toContainText("First, a plan.");
+    await turn({ revision: "ended.2.3", final: false, answer: { state: "answered", text: "Done: the plan, carried out.", cut: false } });
+    await mock.release("claude_answer");
+    await expect(answer).toContainText("Done: the plan, carried out.");
+    await expect(answer).not.toContainText("First, a plan.");
+    await page.waitForTimeout(3200);
+    expect((await mock.calls("claude_answer")).length).toBe(2);
+  });
+
   test("a turn said stopped whose end was recorded late shows its answer", async ({ page, mock }) => {
     const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
     const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
