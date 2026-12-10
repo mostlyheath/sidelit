@@ -62,7 +62,7 @@ fn newer_at(path: &Path) -> Option<u64> {
     files::newer_file(path, "version", FORMAT)
 }
 
-fn load(directory: &Path, document: &Path) -> Result<Option<Saved>> {
+pub(crate) fn load(directory: &Path, document: &Path) -> Result<Option<Saved>> {
     let path = entry(directory, document);
     if !path.try_exists().map_err(|e| e.to_string())? {
         return Ok(None);
@@ -104,7 +104,7 @@ fn remove(directory: &Path, document: &Path) -> Result<()> {
 
 // Too large to keep is not a failure: the marks still last until the tab closes. Neither is an entry from a newer
 // Sidelit, which is not replaced.
-fn store(directory: &Path, document: &Path, text: &str) -> Result<()> {
+pub(crate) fn store(directory: &Path, document: &Path, text: &str) -> Result<()> {
     if text.len() > MAX_TEXT_BYTES {
         return remove(directory, document);
     }

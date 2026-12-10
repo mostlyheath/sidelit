@@ -20,10 +20,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Builds the host once per test run, into its own target folder.
+/// Builds the host once per test run, into its own target folder. `SIDELIT_COMPAT_HOST_BIN` names another host to
+/// run these tests against instead, such as the previous release's (`scripts/compat.py`).
 pub fn host_bin() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
+        if let Some(other) = std::env::var_os("SIDELIT_COMPAT_HOST_BIN") {
+            return PathBuf::from(other);
+        }
         let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host");
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let status = Command::new(cargo)

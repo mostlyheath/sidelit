@@ -28,7 +28,7 @@ fn store(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// The remembered color, if the file holds exactly one.
-fn read(path: &Path) -> Option<String> {
+pub(crate) fn read(path: &Path) -> Option<String> {
     let mut text = String::new();
     fs::File::open(path)
         .ok()?
@@ -38,7 +38,7 @@ fn read(path: &Path) -> Option<String> {
     parse(&text).map(|_| text)
 }
 
-fn remember(path: &Path, color: &str) {
+pub(crate) fn remember(path: &Path, color: &str) {
     if read(path).as_deref() == Some(color) {
         return;
     }

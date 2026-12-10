@@ -312,8 +312,9 @@ describe('versions on the Pi link', async () => {
   // Loaded by name, as above, so the type check does not need Pi's own types.
   const extensionModule = '../extensions/pi-sidelit/index.ts';
   const { OLDEST_PROTOCOL, PROTOCOL, protocolOf } = await import(/* @vite-ignore */ extensionModule);
-  const wire = (name: string) => JSON.parse(readFileSync(`tests/fixtures/compat/0.12/wire/${name}.json`, 'utf8'));
-  const start = async (module: string) => {
+  const wire = (name: string, dir = 'tests/fixtures/compat/0.12/wire') => JSON.parse(readFileSync(`${dir}/${name}.json`, 'utf8'));
+  // `dir` holds the messages some app sent, one file each (the 0.12 app's by default).
+  const start = async (module: string, dir?: string) => {
     // The extension names the Rex session and pane it runs in, which a test run outside Rex does not have.
     vi.stubEnv('REX_SESSION', 'session:00000000-0000-0000-0000-000000000001');
     vi.stubEnv('REX_BLOCK', 'block:00000000-0000-0000-0000-000000000002');
@@ -326,7 +327,7 @@ describe('versions on the Pi link', async () => {
     const path = `${registryDirectory()}/${createHash('sha256').update(`${process.pid}:${session}`).digest('hex').slice(0, 32)}.sock`;
     const registration = JSON.parse(await readFile(path + '.json', 'utf8'));
     // The fixtures name /repo; this session's project is the canonical /tmp.
-    const app = (name: string) => JSON.parse(JSON.stringify(wire(`app-${name}`)).replaceAll('"/repo', JSON.stringify(registration.projectRoot).slice(0, -1)));
+    const app = (name: string) => JSON.parse(JSON.stringify(wire(`app-${name}`, dir)).replaceAll('"/repo', JSON.stringify(registration.projectRoot).slice(0, -1)));
     return { path, registration, sent, app };
   };
   const keys = (value: object) => Object.keys(value).sort();
@@ -380,4 +381,20 @@ describe('versions on the Pi link', async () => {
     expect(await exchange(path, { ...app('status'), v: 1 })).toMatchObject({ id: 'note-1', status: 'received' });
     expect(sent).toHaveLength(1);
   });
+
+  // The previous release, which `scripts/compat.py` points these at (SID-25). Skipped, and said so there, when it does not.
+  // Its extension is run against what this app sends, and this extension against what its app sent.
+  const { SIDELIT_COMPAT_PREV_EXTENSION: prevExtension, SIDELIT_COMPAT_WIRE: thisWire, SIDELIT_COMPAT_PREV_WIRE: prevWire } = process.env;
+  // What each side sends, as the Rust harness wrote it: protocol 1, so `v` is there already.
+  const talk = async (module: string, dir: string) => {
+    const { path, registration, sent, app } = await start(module, dir);
+    expect(registration.protocol).toBeGreaterThanOrEqual(1);
+    expect(await exchange(path, app('ping'))).toMatchObject({ id: 'sidelit-doctor', status: 'ready', protocol: expect.any(Number) });
+    expect(await exchange(path, app('note'))).toMatchObject({ id: 'note-1', status: 'received' });
+    expect(await exchange(path, app('status'))).toMatchObject({ id: 'note-1' });
+    expect(await exchange(path, app('batch'))).toMatchObject({ id: 'batch-1', status: 'received' });
+    expect(sent).toHaveLength(2);
+  };
+  it.runIf(prevExtension && thisWire)('runs the previous release\'s extension against what this app sends it', () => talk(prevExtension!, thisWire!));
+  it.runIf(prevWire)('answers what the previous release\'s app sent', () => talk('../extensions/pi-sidelit/index.ts', prevWire!));
 });

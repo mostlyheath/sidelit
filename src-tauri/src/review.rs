@@ -142,7 +142,7 @@ impl Record {
     }
 }
 /// The saved notes, or the version of a newer file, which is left as it is.
-fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
+pub(crate) fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
     if !path.try_exists().map_err(|e| e.to_string())? {
         return Ok(Ok(Record::default()));
     }
@@ -172,7 +172,7 @@ fn load(path: &Path) -> Result<Record> {
 pub fn newer(app: &AppHandle) -> Option<u64> {
     read(&path(app).ok()?).ok()?.err()
 }
-fn save(path: &Path, record: &Record) -> Result<()> {
+pub(crate) fn save(path: &Path, record: &Record) -> Result<()> {
     record.validate()?;
     // Not replaced, and not deleted either, even by an empty record.
     if matches!(read(path), Ok(Err(_))) {

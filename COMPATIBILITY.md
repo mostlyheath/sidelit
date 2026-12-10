@@ -865,6 +865,20 @@ Not versioned, and not listed: the calls between the window and the app's own Ru
 
 Where they are: the app's data folder is `~/Library/Application Support/app.sidelit.desktop` on a Mac. The bounds and privacy of each store are unchanged: see [docs/limits.md](docs/limits.md) and [docs/safety.md](docs/safety.md).
 
+## How the promises are checked
+
+Two checks, both in CI on every pull request.
+
+- **Frozen copies.** What 0.12 wrote and sent, made by 0.12's own code, is kept in `tests/fixtures/compat` (`0.12`, `0.12.4`, `history-1`) and never changed. Tests read it with this version's readers.
+- **The previous release, both ways.** `scripts/compat.py` (the `compat` job) checks out the newest release tag before this version and runs the two against each other:
+  - Saved files: each release's real writers write every saved format of the app and of the Sidelit host (notes, marks, the recovery checkpoint, the request history, the error log, the frame color, the three files under `integrations`, the installed package's manifest, the host's list of documents waiting and its tailnet file) and the other release's real readers read them. This version must read every format the previous release wrote. The previous release must read every format this version writes, or leave it alone as a newer version's, and no read may change a file.
+  - The Pi extension and the messages the app sends it, and `sidelit.js` and the window's reader of it, each release's against the other's.
+  - The Sidelit host: this version's tests of the real host, run against the previous release's host, and the previous release's against this host.
+
+A release from before the check was added cannot write or read saved files and cannot have its tests run against another host. The script says so for each such part (`SKIPPED`, in the output and in the job's summary) and does not count it as a pass. The first release that has the check takes part in every part with no change. Until then: the previous release's Pi extension and bridge are checked against this version's messages, and this version's host against the previous release's host; not checked are this version's reading of the previous release's saved files, the previous release's reading of this version's, this extension against the previous app's messages, and the previous app against this version's host.
+
+The host's own end-to-end tests (`host/tests/host.rs`) run only this version's host binary.
+
 ## The agent link
 
 The Pi extension's registration names the newest protocol it speaks, `protocol`, and the oldest, `oldestProtocol`; so does its answer to a ping. This app speaks protocol 1 only. Before every send, and in `doctor`, the app compares: when the extension's newest protocol is older than any this app speaks, or its oldest is newer, the request is not sent, nothing is recorded as a delivery attempt, and the window says which side to update:

@@ -18,6 +18,8 @@ mod claude_sessions;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/cli.rs"]
 mod cli;
+#[cfg(test)]
+mod compat;
 mod detach;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/files.rs"]
