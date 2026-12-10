@@ -70,7 +70,7 @@ test.describe("on this Mac", () => {
     await expect(state(page, "Turn ended, not checked")).toBeVisible();
     const answer = composer(page).getByRole("region", { name: "Claude Code’s answer" });
     await expect(answer.getByRole("heading", { name: "Claude Code’s answer" })).toBeVisible();
-    // Drawn as text, its line breaks kept: markup in it stays words.
+    // Drawn from its Markdown: markup in it stays words.
     await expect(answer).toContainText("<b>not markup</b>");
     await expect(answer.locator("b")).toHaveCount(0);
     await expect(answer).toContainText("Claude Code’s words when its turn ended. Sidelit has not checked them");

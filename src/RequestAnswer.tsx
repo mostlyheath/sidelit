@@ -3,11 +3,13 @@ import type { Requests, SentRequest } from './requests';
 import { copyText } from './prompt';
 import { agentName } from './requests';
 import { answerNotes, answerStatus } from './request-view';
+import AnswerText from './AnswerText';
 
 /**
  * Pi's or Claude Code's answer to an Explain or Review, under the request it answers. One reply to one request, read only: there is
- * nothing here to answer it with. The text is the agent's and untrusted, so it is drawn only as text, its line breaks
- * kept, never as markup. It lives with the request in memory and goes when Sidelit closes.
+ * nothing here to answer it with. The text is the agent's and untrusted: `AnswerText` draws it from its Markdown with a
+ * fixed list of elements, its line breaks kept, and never sets it as markup. It lives with the request in memory and
+ * goes when Sidelit closes.
  */
 export default function RequestAnswer({ request, store, onError }: { request: SentRequest; store: Requests; onError: (error: unknown) => void }) {
   const [copied, setCopied] = useState(false);
@@ -28,7 +30,7 @@ export default function RequestAnswer({ request, store, onError }: { request: Se
       <h3>{name}’s answer</h3>
       <button className="quiet" data-copied={copied || undefined} onClick={() => void copyText(text).then(() => setCopied(true), onError)}>{copied ? 'Copied' : 'Copy'}</button>
     </div>
-    <div className="request-answer-text" tabIndex={0}>{text}</div>
+    <AnswerText text={text} />
     {request.answer?.stopped && <p className="request-answer-note">{notes.stopped}</p>}
     {request.answer?.cut && <p className="request-answer-note">{notes.cut}</p>}
     <p className="request-answer-note">{notes.note}</p>
