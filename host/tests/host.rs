@@ -1146,6 +1146,159 @@ fn a_detached_start_returns_at_once_with_nothing_printed() {
     assert_eq!(opened["snapshot"]["text"], "# A\n", "{opened}");
 }
 
+/// Stops, when the test ends, passed or not, every host of one place, each by its own process id: the one its
+/// private socket names, and any whose command line names the place's root, which no other process's does. Never
+/// by name, which would reach a host of the person's own. Made before the first assertion of a test that starts one.
+struct Stopper {
+    runtime: PathBuf,
+    root: PathBuf,
+}
+
+impl Stopper {
+    fn of(place: &Place) -> Stopper {
+        Stopper {
+            runtime: place.runtime.clone(),
+            root: place.root.clone(),
+        }
+    }
+
+    /// The process ids of this place's hosts now.
+    fn pids(&self) -> Vec<libc::pid_t> {
+        let mut pids: Vec<libc::pid_t> = Command::new("pgrep")
+            .args(["-f", "--"])
+            .arg(&self.root)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect();
+        if let Some(pid) = status_at(&self.runtime).and_then(|s| s["pid"].as_i64()) {
+            pids.push(pid as libc::pid_t);
+        }
+        let me = std::process::id() as libc::pid_t;
+        pids.retain(|&pid| pid > 1 && pid != me);
+        pids.sort_unstable();
+        pids.dedup();
+        pids
+    }
+}
+
+impl Drop for Stopper {
+    fn drop(&mut self) {
+        let alive = |pid| unsafe { libc::kill(pid, 0) == 0 };
+        for pid in self.pids() {
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+            let start = Instant::now();
+            while alive(pid) && start.elapsed() < Duration::from_secs(3) {
+                // A plain host the test started is its child until it is reaped.
+                unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if alive(pid) {
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+/// The answer to `status` on the private socket in `runtime`, or None when nothing answers there.
+fn status_at(runtime: &Path) -> Option<Value> {
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(runtime.join("sidelit/host.sock")).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    stream.write_all(b"{\"v\":1,\"op\":\"status\"}\n").ok()?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
+}
+
+/// The app's start script, as `rex.rs` holds it, so the test runs exactly what the app runs.
+fn start_script() -> String {
+    let source = include_str!("../../src-tauri/src/remote/rex.rs");
+    let begin = source.find("const START: &str = r#\"").unwrap() + "const START: &str = r#\"".len();
+    let end = begin + source[begin..].find("\"#;").unwrap();
+    source[begin..end].to_string()
+}
+
+#[cfg(target_os = "macos")]
+const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
+#[cfg(not(target_os = "macos"))]
+const TIOCSCTTY: libc::c_ulong = libc::TIOCSCTTY as libc::c_ulong;
+
+/// The start script in a terminal of its own, as in a Rex pane: the shell leads a new session whose controlling
+/// terminal is a fresh pseudo-terminal. When the shell exits, the system hangs up that terminal's foreground
+/// process group; then the test closes the terminal too. The host, held in that group for a moment before it leaves
+/// it (a debug build's pause), must not die of either.
+#[test]
+fn a_detached_host_outlives_the_terminal_that_started_it() {
+    use std::os::unix::process::CommandExt;
+    let place = place();
+    let _stop = Stopper::of(&place);
+    let bin = place.root.parent().unwrap().join("pathbin");
+    fs::create_dir(&bin).unwrap();
+    symlink(BIN, bin.join("sidelit-host")).unwrap();
+
+    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
+    assert!(master >= 0);
+    let name = unsafe {
+        assert_eq!(libc::grantpt(master), 0);
+        assert_eq!(libc::unlockpt(master), 0);
+        std::ffi::CStr::from_ptr(libc::ptsname(master)).to_owned()
+    };
+    let pause = Duration::from_millis(800);
+    let started = Instant::now();
+    let mut shell = unsafe {
+        Command::new("/bin/sh")
+            .args(["-c", &start_script()])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", &place.root)
+            .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
+            .env(
+                "SIDELIT_TEST_DETACH_PAUSE_MS",
+                pause.as_millis().to_string(),
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .pre_exec(move || {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let tty = libc::open(name.as_ptr(), libc::O_RDWR);
+                if tty < 0 || libc::ioctl(tty, TIOCSCTTY as _, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                for target in 0..=2 {
+                    libc::dup2(tty, target);
+                }
+                libc::close(tty);
+                libc::close(master);
+                Ok(())
+            })
+            .spawn()
+            .unwrap()
+    };
+    let ended = shell.wait().unwrap();
+    let took = started.elapsed();
+    unsafe { libc::close(master) };
+    assert_eq!(ended.code(), Some(0), "the start script");
+    // Past the pause, so a host that is still alive has bound its socket whatever the command did.
+    std::thread::sleep(pause);
+    let status = status_at(&place.runtime).expect("the host outlived its terminal");
+    assert_eq!(status["detached"], true);
+    let pid = status["pid"].as_i64().unwrap() as libc::pid_t;
+    unsafe {
+        assert_eq!(libc::getsid(pid), pid, "it leads its own session");
+        assert_ne!(libc::getsid(pid), shell.id() as libc::pid_t);
+    }
+    assert_eq!(listening(&place).status.code(), Some(0));
+    // The command returned only once the host had left the terminal.
+    assert!(took >= pause, "{took:?}");
+}
+
 #[test]
 fn a_host_on_standard_input_is_not_listening() {
     let place = place();

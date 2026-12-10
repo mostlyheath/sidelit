@@ -563,7 +563,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Command | What it does |
 | --- | --- |
 | `serve [--root DIR] (--listen 127.0.0.1:0 \| --stdio)` | Serves documents under `DIR` (`HOME` if not given). The app starts it through Rex. A host that starts while another runs takes over the command's socket. |
-| `serve --detach [--root DIR] --listen 127.0.0.1:0` | The same, in the background: the command checks everything it can, opens both sockets, and exits 0 at once, printing nothing; the host goes on in a process that leads a session of its own, with no terminal, standard input, output, and error on `/dev/null`, and `/` as its folder. It keeps running after the app disconnects or quits, until it is stopped (`pkill -x sidelit-host`). While a host answers on the socket it starts nothing and exits 1. Not with `--stdio`. The app after 0.12.18 starts it this way, and falls back to `serve` in a tab for a host from before `--detach`. |
+| `serve --detach [--root DIR] --listen 127.0.0.1:0` | The same, in the background: the command checks everything it can, opens both sockets, and exits 0, printing nothing, once the host has left the terminal: it goes on in a process that leads a session of its own, with no terminal, standard input, output, and error on `/dev/null`, and `/` as its folder. It keeps running after the app disconnects or quits, until it is stopped (`pkill -x sidelit-host`). While a host answers on the socket it starts nothing and exits 1. Not with `--stdio`. The app after 0.12.18 starts it this way, and falls back to `serve` in a tab for a host from before `--detach`. |
 | `listening` | Prints the port and token of the host this machine's `sidelit` reaches. The app asks this when it connects. |
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
 | `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
@@ -574,7 +574,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | Standard input ended (with `--stdio`); with `--detach`, the host started in the background. |
-| 1 | It could not listen on the address, or the system's random generator is not available; with `--detach`, also a host already answers on this machine's socket (nothing was started), or the socket could not be opened or the host could not leave the terminal. |
+| 1 | It could not listen on the address, or the system's random generator is not available; with `--detach`, also a host already answers on this machine's socket (nothing was started), or the host could not start in the background or ended before it had opened the socket. |
 | 2 | An invalid request: a bad option, an address that is not loopback, a root that cannot be used, or `--detach` with `--stdio`. A host from before `--detach` also exits 2 for it, which is how the app knows to start it in a tab as before. |
 
 <!-- exit: sidelit-host listening -->
