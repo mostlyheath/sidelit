@@ -250,13 +250,13 @@ It reviews `plan` as `sidelit review --from 'Claude Code' --timeout 86340` would
 
 The only decision it makes for the person is the one they gave: allow comes only from their Approve. Notes written with Approve are not passed on, since Claude Code's allow carries no message.
 
-For the plan hook it never exits 2, which blocks or denies in Claude Code's hooks, by either name. The app's `sidelit`, given one of the five events [requests to Claude Code](#requests-to-claude-code) use, exits 2 only to deliver a request. `sidelit-host hook claude-code` (and the host's `sidelit` link) given one of those events prints nothing, makes no socket, entry, or turns file, and exits 0: requests reach Claude Code only on the app's Mac, so the host never exits 2.
+For the plan hook it never exits 2, which blocks or denies in Claude Code's hooks, by either name. Given one of the five events [requests to Claude Code](#requests-to-claude-code) use, it exits 2 only to deliver a request: the app's `sidelit` on a Mac, and `sidelit-host hook claude-code` (and the host's `sidelit` link) on a machine with the Sidelit host, where it is the same hook and keeps the same files. A host from 0.12.21 or earlier did nothing for those events and exited 0.
 
 <!-- exit: sidelit hook claude-code -->
 | Code | When |
 | --- | --- |
 | 0 | It ran to the end, with a decision on standard output or nothing; and for the events of requests, every time it does not deliver one. |
-| 2 | The app's only, for the events of requests: a waiter delivering the one request the person sent, which is on standard error and nothing else. |
+| 2 | For the events of requests only: a waiter delivering the one request the person sent, which is on standard error and nothing else. |
 | 1 | Words it does not take (anything after `hook` but the one word `claude-code`, including words that are not UTF-8), or a failure inside it; nothing on standard output, and on standard error only `sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided` for the words. |
 | 128 plus the signal's number | Stopped by SIGTERM (143), SIGINT (130), or SIGHUP (129), after removing its copy of the plan; nothing on standard output. |
 
@@ -295,6 +295,8 @@ Messages on the socket (each with `"v": 1`):
 | `{"op": "send", "id", "intent", "prompt"}`, `intent` `explain`, `review`, `edit`, or `batch` (a Notes batch, whose prompt's second line begins `Review batch: `; any other intent with such a prompt, or `batch` without one, is `invalid`) | `status` `taken` (the waiter exits 2 with the prompt), `working` (a turn runs; nothing sent), `duplicate`, `invalid`, `tooLong` (more than 48 KiB, refused and not cut), or `markers` (it holds `<system-reminder`, `</system-reminder`, `<task-notification`, or `</task-notification` in any case of ASCII letters, with `_` for `-`, the full-width `＜` `＞` `／` for their ASCII forms, white space after `<` or `</`, and control characters left out, which Claude Code reads as its own; refused and never rewritten). |
 | `{"op": "answer", "id"}` | `status` `answered` with `text` (at most 64 KiB, cut at a character, `cut` true when cut), or `notHeld`. |
 | `{"op": "held"}` | `status` `held` with `answers`, each `{"id", "text", "cut"}`: every answer the waiter holds, for the newer waiter of the same Claude Code that takes them over. |
+
+On a machine with the Sidelit host, `sidelit-host setup --claude-requests` adds the same five entries to Claude Code's settings there, with `sidelit-host` (or that machine's `sidelit` link) as the command, and the hook keeps the same files and answers the same messages. The app on the Mac never reads that folder or socket: it asks the host there, which does ([Requests to Claude Code](docs/host-protocol.md#requests-to-claude-code) in the host protocol). The app never changes Claude Code's settings on another machine.
 
 A Notes batch is sent only to a waiter whose entry says `batches: true`. An entry without it is from a Sidelit before batches (0.12.19 and earlier): the app refuses before connecting, with a refusal whose `nothingSent` is true, and takes back the delivery record it saved for this send, so nothing is recorded as an attempt; such a waiter would also answer `invalid` to `intent` `batch`. A batch's request in the turns file has `intent` `batch` and no answer (`ended`, never held). Tested in `claude::tests`.
 
@@ -572,8 +574,9 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | `stop` | Stops that host: the one process listening on this machine's private socket, found from the socket's peer (`SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS) after the same folder and privacy checks as every command, and only when it is this user's. It sends that process SIGTERM, never a signal by name, and waits up to 10 seconds for that process to be gone. A host started with `serve --detach` that the socket no longer reaches (a plain `serve` took the socket over) it finds by the process id written in its start lock, only while the lock is held and only when that process is this user's, and stops the same way. A plan hook, a host on another socket, or anything else named `sidelit-host` is left alone. Works on a host of any version. Under the name `sidelit`, `stop` is a file name. |
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
 | `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
-| `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code). |
-| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, Claude Code's plan hook (`claudeHook`), and how many Pi sessions run here. Read only. |
+| `setup --claude-requests [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, the five entries for [requests to Claude Code](#requests-to-claude-code) on this machine, as [`sidelit setup --claude-requests`](#sidelit-setup) does, running this `sidelit-host`. A choice of its own: not with `--claude-hook`, never part of plain `setup`, never run by the install script, and never done by the app from the Mac. Nothing else. |
+| `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code), and the hook for [requests to Claude Code](#requests-to-claude-code) on this machine. |
+| `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, Claude Code's plan hook (`claudeHook`), whether requests to Claude Code are on (`claudeRequests`), and how many Pi sessions run here. Read only. |
 
 <!-- exit: sidelit-host serve -->
 | Code | When |
@@ -609,7 +612,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | The skill, and the Pi extension where Pi is set up, are installed or current. |
-| 1 | A custom skill or extension was kept; or, with `--claude-hook`, Claude Code's settings were left alone. |
+| 1 | A custom skill or extension was kept; or, with `--claude-hook` or `--claude-requests`, Claude Code's settings were left alone. |
 | 2 | An invalid request or an error. |
 
 <!-- json: sidelit-host setup -->
@@ -675,6 +678,8 @@ With `--claude-hook`, one `claudeHook` result, as for [`sidelit setup --claude-h
 }
 ```
 
+With `--claude-requests`, one `claudeRequests` result of the same shape, as for [`sidelit setup --claude-requests`](#sidelit-setup). When a host of another version is running on the machine, `notes` has a second sentence saying so and that `sidelit-host stop` stops it: a host that is running keeps its version, and only a host from this version on passes requests to Claude Code.
+
 <!-- exit: sidelit-host doctor -->
 | Code | When |
 | --- | --- |
@@ -682,7 +687,7 @@ With `--claude-hook`, one `claudeHook` result, as for [`sidelit setup --claude-h
 | 1 | Not: no host, no app, or the host could not be asked. |
 | 2 | An error; with `--json`, the [error shape](#errors). |
 
-`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. `unreached` is there only when a host started with `serve --detach` still runs and holds its start lock but the socket no longer reaches it (a plain `serve` took the socket over): its process id, which `sidelit-host stop` ends; the text says so. For a running host, `pid` is its process id and `detached` is true when it was started with `serve --detach` and runs in the background, false when it runs in the terminal or Rex tab that started it; both are null for a host from before `--detach` (0.12.18 and older), which does not say. Added without a new `schemaVersion`: an older reader passes over them. The text says the same, and that `sidelit-host stop` stops it. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions); doctor's code does not depend on it.
+`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. `unreached` is there only when a host started with `serve --detach` still runs and holds its start lock but the socket no longer reaches it (a plain `serve` took the socket over): its process id, which `sidelit-host stop` ends; the text says so. For a running host, `pid` is its process id and `detached` is true when it was started with `serve --detach` and runs in the background, false when it runs in the terminal or Rex tab that started it; both are null for a host from before `--detach` (0.12.18 and older), which does not say. Added without a new `schemaVersion`: an older reader passes over them. The text says the same, and that `sidelit-host stop` stops it. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, and `claudeRequests` requests to Claude Code on this machine, each as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions) (`claudeRequests` has a `note` only when the hook's folder cannot be used); doctor's code does not depend on either. The text says `Claude Code requests: on` or `off`, or the app's words for the other states. Added without a new `schemaVersion`: an older reader passes over it.
 
 <!-- json: sidelit-host doctor -->
 ```json
@@ -692,6 +697,12 @@ With `--claude-hook`, one `claudeHook` result, as for [`sidelit setup --claude-h
     "path": "/home/you/.claude/settings.json",
     "reason": null,
     "state": "current"
+  },
+  "claudeRequests": {
+    "command": "'/home/you/.local/share/sidelit/host/0.12.2/sidelit-host' hook claude-code",
+    "path": "/home/you/.claude/settings.json",
+    "reason": null,
+    "state": "missing"
   },
   "executable": "/home/you/.local/share/sidelit/host/0.12.2/sidelit-host",
   "host": {
@@ -901,6 +912,16 @@ Code and text files from another machine are served within protocol 1 by the mes
 | This version's host | This version | 0.12.20 or earlier | Markdown exactly as before: that app is never sent a code file's `openRequest`, never sees one on the list of documents waiting (nor in its count), and is answered `not_supported` if it asks for one, as it always was. With only such apps connected, `sidelit -- main.rs` there exits 1 at once, "the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept". With no app connected, the file is kept, and listed only for an app that can open it. |
 | 0.12.20 or earlier | 0.12.20 or earlier | This version | Markdown as before. The older command refuses a code file itself (exit 2). The app asks that host for no code or text file and sends it no such path: a link to one says "The Sidelit host on that machine is too old to open code and text files. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.", and so does reading, opening, or watching one that was opened from a newer host under the same label before (the tab keeps its last text, and its watch is armed again only for a host that lists `textFiles`). A code file such a host named in an `openRequest` or on its list would be refused, not opened. The sentence names both steps because a host that is running keeps its version when the install line is run again. |
 | This version's host | 0.12.20 or earlier, still running | Any | The command reaches the older host, which answers `not_supported`: "the Sidelit host cannot open this file; nothing was opened", exit 2. |
+
+Requests to Claude Code through the host are new messages within protocol 1 ([Requests to Claude Code](docs/host-protocol.md#requests-to-claude-code)), so no older reader could misread one: a host that can pass them lists `claudeRequests` under `capabilities` in its `hello`, and the app sends `claudeSessions`, `claudeSend`, `claudeStatus`, or `claudeAnswer` only to a host that did. The host answers with codes, never sentences; the app says a code it knows in its own words, and treats one it does not know as it must: a reason a session cannot take a request is still a reason, and a refusal of a send it does not know may have reached the session, so that request is never sent again. The hook's files on that machine have their own format version ([Requests to Claude Code](#requests-to-claude-code)), which the host reads as the app reads them on a Mac.
+
+| App | Host | What happens |
+| --- | --- | --- |
+| This version | This version, requests on there | For an open Markdown document there, the picker lists the Claude Code sessions on that machine whose folder holds it, beside Pi's there. One request goes through the host and that session's hook; its states and its answer come back the same way. |
+| This version | This version, requests off there | Nothing is listed and nothing is said of Claude Code requests, except a session that is running with its hook (one started before the entries were removed). `sidelit-host setup --claude-requests`, run by the person on that machine, turns them on; the app never does. |
+| This version | 0.12.21 or earlier | Nothing is listed, and that host is asked nothing about Claude Code. Its `sidelit-host` knows no `--claude-requests` (exit 2) and its hook does nothing for the five events. Run the install line there again, then `sidelit-host stop` there; Sidelit starts the new host when it reconnects. |
+| 0.12.21 or earlier | This version | That app passes over `claudeRequests` and never asks; everything is as it was. A session there with the hook waits for a request no app sends. |
+| This version's hook | A host older or newer than the hook's files | The host lists the session with `why` `claude_hook_older` or `claude_hook_newer`, sends it nothing, and never changes or removes its files; the app says which side to update. |
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line and then `sidelit-host stop`, since a running host keeps its version.
 

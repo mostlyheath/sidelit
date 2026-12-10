@@ -480,43 +480,95 @@ fn claude_hook(home: &Path) -> Result<(PathBuf, String)> {
     ))
 }
 
-/// `sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]`: adds or takes out the plan hook in Claude
-/// Code's settings, and nothing else. Exit 1 when the file was left alone.
-fn setup_claude_hook(home: &Path, dry: bool, removing: bool) -> Result<(Value, i32)> {
+/// Whether this machine's entries for requests to Claude Code are on in Claude Code's settings, read once.
+pub fn requests_on() -> bool {
+    let Ok((file, command)) = home().and_then(|home| claude_hook(&home)) else {
+        return false;
+    };
+    crate::hooks::switch_state(crate::hooks::Switch::Requests, &file, &command).state == "current"
+}
+
+/// For requests, the sentence saying their folder cannot be used, naming it when it can be named: the app's words
+/// (`integrations.rs`'s `folder_note`).
+fn folder_note() -> Option<String> {
+    let dir = crate::claude_link::folder();
+    crate::claude_link::unusable(dir.as_deref()).then(|| match dir {
+        Some(dir) => format!(
+            "{} ({})",
+            crate::claude_link::FOLDER_UNUSABLE,
+            dir.display()
+        ),
+        None => crate::claude_link::FOLDER_MISSING.to_string(),
+    })
+}
+
+/// `sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]`, or the same with `--claude-requests`: adds or
+/// takes out the one thing the person named in Claude Code's settings, and nothing else. Exit 1 when the file was
+/// left alone.
+fn setup_claude_hook(
+    switch: crate::hooks::Switch,
+    home: &Path,
+    dry: bool,
+    removing: bool,
+) -> Result<(Value, i32)> {
     let (file, command) = claude_hook(home)?;
-    let result = crate::hooks::switch_setup_result(
-        crate::hooks::Switch::Plans,
-        &file,
-        &command,
-        dry,
-        removing,
-    );
+    let result = crate::hooks::switch_setup_result(switch, &file, &command, dry, removing);
     let code = if result["status"] == "conflict" { 1 } else { 0 };
+    let mut notes = vec![
+        "Claude Code reads the change in sessions it starts from now on. Nothing else was changed."
+            .to_string(),
+    ];
+    // Requests are passed on by the host that runs, which must be one that can: an older one keeps its version.
+    if switch == crate::hooks::Switch::Requests && !removing {
+        notes.extend(running_note(&status()).map(|note| format!("{note} To stop it: sidelit-host stop; the Sidelit app starts this one when it next connects.")));
+    }
     Ok((
-        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": ["Claude Code reads the change in sessions it starts from now on. Nothing else was changed."]}),
+        json!({"schemaVersion": 1, "version": env!("CARGO_PKG_VERSION"), "dryRun": dry, "results": [result], "notes": notes}),
         code,
     ))
 }
 
 /// `sidelit-host setup [--dry-run] [--json]`: installs the skill and nothing else; with `--claude-hook`, only the
-/// plan hook.
+/// plan hook; with `--claude-requests`, only the entries for requests from Sidelit to Claude Code on this machine.
 pub fn setup(args: &[String]) -> i32 {
-    let args = match flags(args, &["--dry-run", "--json", "--claude-hook", "--remove"]) {
+    let args = match flags(
+        args,
+        &[
+            "--dry-run",
+            "--json",
+            "--claude-hook",
+            "--claude-requests",
+            "--remove",
+        ],
+    ) {
         Ok(args) => args,
         Err(error) => return fail(&error, false),
     };
     let as_json = args.iter().any(|a| a == "--json");
     let dry = args.iter().any(|a| a == "--dry-run");
     let hook = args.iter().any(|a| a == "--claude-hook");
+    let requests = args.iter().any(|a| a == "--claude-requests");
     let removing = args.iter().any(|a| a == "--remove");
-    if removing && !hook {
+    if removing && !hook && !requests {
         return fail(
-            "--remove takes out the Claude Code hook; use it with --claude-hook",
+            "--remove takes out what Sidelit added to Claude Code's settings; use it with --claude-hook or --claude-requests",
             as_json,
         );
     }
-    if hook {
-        return match home().and_then(|home| setup_claude_hook(&home, dry, removing)) {
+    if hook && requests {
+        return fail(
+            "--claude-hook and --claude-requests are separate choices; run each on its own",
+            as_json,
+        );
+    }
+    if hook || requests {
+        // Only the switch the person chose by name.
+        let switch = if hook {
+            crate::hooks::Switch::Plans
+        } else {
+            crate::hooks::Switch::Requests
+        };
+        return match home().and_then(|home| setup_claude_hook(switch, &home, dry, removing)) {
             Ok((value, code)) => {
                 if as_json {
                     println!("{}", serde_json::to_string_pretty(&value).unwrap());
@@ -830,6 +882,26 @@ fn doctor_text(value: &Value) {
             println!("  {note}.");
         }
     }
+    let requests = &value["claudeRequests"];
+    if requests.is_object() {
+        println!(
+            "Claude Code requests: {}{}",
+            requests["state"]
+                .as_str()
+                .map(|state| crate::hooks::switch_state_words(
+                    crate::hooks::Switch::Requests,
+                    state
+                ))
+                .unwrap_or("unknown"),
+            requests["reason"]
+                .as_str()
+                .map(|r| format!("; {r}"))
+                .unwrap_or_default()
+        );
+        if let Some(note) = requests["note"].as_str() {
+            println!("  {note}.");
+        }
+    }
 }
 
 /// `sidelit-host doctor [--json]`: read only. Exit 0 when a host runs and an app is connected.
@@ -855,8 +927,20 @@ pub fn doctor(args: &[String]) -> i32 {
         &agent_folder(&home, env::var_os("PI_CODING_AGENT_DIR")),
         crate::pi::Sessions::default().count(),
     );
-    value["claudeHook"] = match claude_hook(&home) {
-        Ok((file, command)) => crate::hooks::doctor_value(&file, &command),
+    let settings = claude_hook(&home);
+    value["claudeHook"] = match &settings {
+        Ok((file, command)) => crate::hooks::doctor_value(file, command),
+        Err(error) => json!({"state": null, "reason": error}),
+    };
+    value["claudeRequests"] = match &settings {
+        Ok((file, command)) => {
+            let mut requests =
+                crate::hooks::switch_doctor_value(crate::hooks::Switch::Requests, file, command);
+            if let Some(note) = folder_note() {
+                requests["note"] = json!(note);
+            }
+            requests
+        }
         Err(error) => json!({"state": null, "reason": error}),
     };
     if as_json {

@@ -40,18 +40,6 @@ pub const WRONG_WORDS: &str =
     "sidelit: hook takes one word, claude-code, and is run by Claude Code; nothing was decided";
 pub const WRONG_WORDS_CODE: i32 = 1;
 
-/// `sidelit hook …` in either crate: `args` are the words after `hook`, `home` where the plans folder goes, and
-/// `review` runs the review. Exit 0 with at most a decision on standard output; exit 1 with `WRONG_WORDS` and nothing
-/// on standard output for words it does not take, or should anything in it fail outright.
-/// Which of the hook's two jobs this program does: the plan hook in both, and requests from Sidelit only in the app.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Takes {
-    /// The app: plans, and requests from Sidelit to Claude Code (`claude_link.rs`).
-    PlansAndRequests,
-    /// The Sidelit host: plans only. The events of requests get nothing, and exit 0, since no app reads a waiter there.
-    PlansOnly,
-}
-
 /// Before anything else in a hook: a panic prints nothing, since Rust's own message on standard error would reach
 /// Claude Code, and the hook ends as any failure inside it does.
 pub fn quiet_panics() {
@@ -66,10 +54,13 @@ fn forced_panic() {
     }
 }
 
+/// `sidelit hook …` in either crate: `args` are the words after `hook`, `home` where the plans folder goes, and
+/// `review` runs the review. Exit 0 with at most a decision on standard output; exit 1 with `WRONG_WORDS` and nothing
+/// on standard output for words it does not take, or should anything in it fail outright. Given one of the events
+/// of requests from Sidelit, it is the request hook (`claude_link.rs`), in the app and in the Sidelit host alike.
 pub fn command(
     args: &[std::ffi::OsString],
     home: Option<&Path>,
-    takes: Takes,
     review: impl FnOnce(&Path) -> Outcome,
 ) -> i32 {
     use std::io::Read;
@@ -81,9 +72,6 @@ pub fn command(
     let _ = std::io::stdin().take(MAX_INPUT + 1).read_to_end(&mut input);
     // Requests from Sidelit (SID-40) by the event Claude Code names; everything else is the plan hook's.
     if input.len() as u64 <= MAX_INPUT && requests_event(&input) {
-        if takes == Takes::PlansOnly {
-            return 0;
-        }
         let run = std::panic::AssertUnwindSafe(|| {
             forced_panic();
             crate::claude_link::hook(&input)
@@ -1637,12 +1625,7 @@ mod tests {
         const NAME: &str = "hooks::tests::a_hook_that_panics_prints_nothing";
         if std::env::var_os("SIDELIT_TEST_HOOK_CHILD").is_some() {
             quiet_panics();
-            let code = command(
-                &["claude-code".into()],
-                None,
-                Takes::PlansAndRequests,
-                |_| unreachable!(),
-            );
+            let code = command(&["claude-code".into()], None, |_| unreachable!());
             std::process::exit(code);
         }
         let plan = serde_json::json!({"hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "tool_input": {"plan": "Do it."}});

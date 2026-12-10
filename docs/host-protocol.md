@@ -66,10 +66,10 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles"]}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles","claudeRequests"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), and `textFiles` is [Code and text files](#code-and-text-files). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, and one up to 0.12.20 does not list `textFiles`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), `textFiles` is [Code and text files](#code-and-text-files), and `claudeRequests` is [Requests to Claude Code](#requests-to-claude-code). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, one up to 0.12.20 does not list `textFiles`, and one up to 0.12.21 does not list `claudeRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
@@ -228,6 +228,61 @@ The app holds one connection from its checks to its send: it checks that the doc
 
 The host keeps nothing about a request: no list, no copy, no log. It writes nothing about one, its selection, or its document to standard error. A host older than these messages answers them with `unknown_op` and does not list `piRequests` (or, for `piAnswer`, `piAnswers`); the app says the host is older than this needs before asking, and for an answer, that Pi's answer stays in Pi there.
 
+### Requests to Claude Code
+
+Explain, Review, and Change about a Markdown document the app read from this host can also go to a Claude Code session running on this machine, in any terminal, through Claude Code's own hooks. Nothing is typed. It is what the app does for a session on its own Mac ([Claude Code in any terminal](requests.md#claude-code-in-any-terminal)), done here by the host with the same code (`src-tauri/src/claude_sessions.rs` and `claude_link.rs`, compiled into both), because the hook's folder and socket are private to this machine's user and the app is on another machine.
+
+The person turns it on, on this machine, with `sidelit-host setup --claude-requests`, which adds five entries to Claude Code's `settings.json` here that run `sidelit-host hook claude-code` (`--remove` takes them out; [COMPATIBILITY.md](../COMPATIBILITY.md#requests-to-claude-code) has the entries, the hook's files, and its socket's messages). Plain `sidelit-host setup` never adds them, the install script never does, and the app never changes Claude Code's settings on another machine and has no message that could. In a session started after that, the hook waits in `/tmp/sidelit-claude-UID` (on a Mac, `sidelit-claude` in the person's own temporary folder): a folder of this user's closed to everyone else, never a link, with an entry, a turns file, and a socket for each session, each 0600.
+
+```json
+{"v":1,"id":30,"op":"claudeSessions","path":"/home/me/reports/today.md"}
+{"v":1,"id":30,"sessions":[{"id":"claude-6bc42abc1e9f7a0c2e57ef91","label":"Claude Code","projectRoot":"/home/me/reports","busy":false,"answers":true}]}
+```
+
+`path` is checked as `piSessions` checks it: the canonical path `open` returned, a Markdown document, and the very file `read` opens beneath the root. `sessions` are the Claude Code sessions of this user whose Claude Code is running, whose hook made an entry (so a person is at them: the hook does nothing in print mode, under an SDK, or inside a subagent), and whose folder (`CLAUDE_PROJECT_DIR`, else where it runs) holds the document, sorted by label. `id` is made by the host from the session's process and session ids, and is the only name the app has for it: no session id, process id, or socket path is sent. `label` is `Claude Code`, with the first characters of the session id when two share a folder. `why`, when present, is why nothing can be sent to it now, as a code: `claude_working` (a turn is open, and `busy` is true), `claude_not_waiting` (no hook is waiting; one waits again when a turn there ends), `claude_last_failed` (its last turn ended on an error, so none waits until its next turn ends), `claude_hook_older` or `claude_hook_newer` (its hook's files are in a format this host cannot use), or `claude_unsafe_files` (they are not private files of this user's that it can read). Such a session is listed, so the app can say why, and is sent nothing. `notice`, beside `sessions`, is `claude_folder` when the hook's folder is there and is not a private folder of this user's, or `claude_no_folder` when it cannot be named; it is sent only when the request entries are on in Claude Code's settings on this machine. With them off, the host lists nothing and says nothing, except a session that is running with its hook.
+
+```json
+{"v":1,"id":31,"op":"claudeSend","session":"claude-6bc4…","path":"/home/me/reports/today.md","request":"7c2e…","intent":"explain","prompt":"Sidelit feedback [7c2e…]\nDocument: {\"path\":\"/home/me/reports/today.md\",…}\n…"}
+{"v":1,"id":31,"reply":{"id":"7c2e…","status":"taken","delivery":"hook"}}
+```
+
+One request, to the session the person chose. `prompt` is what Claude Code is given: the prompt the app's Copy as prompt gives for the request, with the document named by its path on this machine, which the app checks against the request before sending, as it does for a session on its own Mac. `intent` is `explain`, `review`, or `edit`; a batch of Notes is not sent through a host (`bad_request`). The host checks `path` as `claudeSessions` does, lists again for it, and sends only to a session of that listing with that `id`, whose entry, folder, and turn it reads again just before: the same session in the same folder, not in a turn, with a hook waiting. The prompt must begin `Sidelit feedback [REQUEST]` and a line feed, hold no C0 control character but line feed and tab, no DEL, and no C1 (`claude_prompt`), be at most 48 KiB (`claude_too_long`), and hold none of Claude Code's own markers (`claude_markers`; [COMPATIBILITY.md](../COMPATIBILITY.md#requests-to-claude-code) says how they are read). One that is not is refused, never cut or cleaned, and the hook checks it again. The host then writes one line to the session's socket and reads one answer of at most 4 KiB, and the hook hands the prompt to Claude Code. `taken` means the hook took it; whether Claude Code started a turn with it comes from `claudeStatus`. A request id is sent at most once by a host: a second `claudeSend` with it is `claude_already`, and writes nothing.
+
+```json
+{"v":1,"id":32,"op":"claudeStatus","session":"claude-6bc4…","request":"7c2e…"}
+{"v":1,"id":32,"reply":{"id":"7c2e…","status":"settled","delivery":"hook","revision":"ended.1.48213","final":false}}
+```
+
+What the hooks have recorded of a request this host sent to that session, read from the session's turns file: `taken` (the hook took it), `started` (Claude Code started a turn with it, or took it into a turn already running), or `settled` (that turn ended, failed, or was stopped, which is not success). `revision` moves whenever the request's record does, and `final` is true once nothing more can change it: a later turn of the session ended, or the session did. Until then a turn whose end another `Stop` hook blocked can go on and end again with another last message. The host does not push any of this: the app asks, every 1.5 seconds while the request is `taken` or `started` and about every 6 seconds once it is `settled`, and stops at `final`. Asking is one short line each way and a read of one small file here; a host that pushed would have to keep a watch for every request and for every app, and re-arm it after a reconnect, to save that.
+
+```json
+{"v":1,"id":33,"op":"claudeAnswer","session":"claude-6bc4…","request":"7c2e…"}
+{"v":1,"id":33,"reply":{"state":"answered","text":"The results section reports…","cut":true}}
+```
+
+Claude Code's answer to an Explain or Review this host sent to that session: `answered` with `text`, the last message of the turn the request started (the hook's `last_assistant_message`), at most 64 KiB of UTF-8, cut at a character, with `cut: true` when it was longer; `waiting` while that turn goes on; `joined` for a request taken into a turn already running, which has no answer of its own; `none` when the turn ended with no words; `failed` or `interrupted` when it ended on an error or was stopped; or `gone` when the hook no longer holds the answer. A Change has none (`claude_not_from_here`). The host asks the hook that holds the answer, and before it sends another request through that hook, which ends when it takes one, it takes the answers that hook holds, so they are not lost. The app bounds the text again, asks only about an Explain or Review it sent to that session on that machine, and asks again only when `revision` moved or the person asks.
+
+Refusals are the [error](#errors) shape with these codes. The app says each in its own fixed words, and treats a code it does not know as one that may have reached the session.
+
+| Code | From | Meaning |
+| --- | --- | --- |
+| `claude_not_listed`, `claude_changed`, `claude_not_held` | `claudeSend` | No session with that id holds the document now; it changed or ended since it was listed; its folder does not hold the document. Nothing was sent. |
+| `claude_working`, `claude_not_waiting`, `claude_last_failed`, `claude_hook_older`, `claude_hook_newer`, `claude_unsafe_files` | `claudeSend` | As `why` above. Nothing was sent. |
+| `claude_too_long`, `claude_markers`, `claude_prompt` | `claudeSend` | The prompt was refused as above, by the host or by the hook. Nothing was sent. |
+| `claude_folder`, `claude_no_folder` | `claudeSend` | As `notice` above. Nothing was sent. |
+| `claude_unsafe`, `claude_refused`, `claude_busy` | `claudeSend` | The session's socket is not a private one of this user's; the hook refused the request; another send to that session, or of that request, is under way. Nothing was sent. |
+| `claude_already` | `claudeSend` | This host sent that request before, or the hook says it took it before. It is not sent again. |
+| `claude_unsure` | `claudeSend` | The line was written, or partly, and no answer the host could read came back. The hook may have taken it. |
+| `claude_not_from_here` | `claudeStatus`, `claudeAnswer` | This host has no record of sending that request to that session, or it was a Change and an answer was asked for. A host keeps its record only while it runs. |
+| `claude_session_ended`, `claude_no_longer_kept`, `claude_cannot_read` | `claudeStatus`, `claudeAnswer` | The session ended before the request settled; the hook took the request and has let its record go (it keeps 20, for 48 hours); the session's files cannot be read now. The request can no longer be followed. |
+| `claude_unstarted` | `claudeStatus`, `claudeAnswer` | The hook took the request, and no turn started with it. It is never said not to have been sent. |
+| `claude_not_taken`, `claude_cannot_tell` | `claudeStatus` | Of a send that ended `claude_unsure`: proven not taken (the same hook still waits and its record has none of it), or not provable. |
+| `claude_no_answer`, `claude_unknown` | `claudeAnswer` | The hook's answer could not be had or read; the request's record has a state this host does not know. |
+
+Only `claude_already`, `claude_unsure`, a code the app does not know, and a connection that ends while the app waits mean the request may have reached the session; the app then never sends it again. Every other refusal of `claudeSend`, the document's own (`denied`, `not_found`, `not_supported`, `bad_request`) included, is made before anything is written to the session's socket, or is the hook's own refusal.
+
+What the host keeps of all this is in its memory only, until it stops: for each of its last hundred requests, the ids of the session and the request, the intent, and which hook it wrote to, and for an Explain or Review the answer it took from a hook before sending the next request through it (at most 64 KiB each). Nothing of it is written to disk, and nothing about a request, a prompt, an answer, or a document goes to standard error. After a host is stopped or replaced, a request sent through it can no longer be followed from the app; Claude Code's terminal there has it. A host older than these messages answers them with `unknown_op` and does not list `claudeRequests`; the app asks such a host nothing about Claude Code and lists nothing.
+
 ### Reviews
 
 `sidelit review` on this machine asks the person for one verdict on a Markdown document and waits for it (see [The command on the machine](#the-command-on-the-machine)). The host passes the request to the app and the verdict back, and keeps nothing: a review is never on the list of documents waiting, and none outlives the command's connection. A host may have more than one client connected, such as the Mac app and, later, an app on a phone, and nothing here assumes which or how it connected. Every client whose `hello` listed `reviews` is sent the review, and so is one that says such a `hello` while the review waits; a client that listed nothing is sent nothing. With no client connected, or none that takes reviews, the command is answered at once. Each client that answers `queued` holds the review. The first verdict from any holder is the one the command gets, and every other holder is then sent `reviewWithdrawn` with `why` `answered`, so its bar goes; a second verdict is `no_review`. A `reviewDone` ends the review for that client only: the command gets no verdict when no client holds it any more, by dismissing it or disconnecting, or on its timeout, as before.
@@ -268,7 +323,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | --- | --- |
 | `denied` | The path is outside the root after links are resolved, passes through a link to somewhere missing, now resolves somewhere other than the path given, cannot be read, or the token is wrong. A missing path outside the root is `denied`, never `not_found`, so the answer says nothing about what exists there. |
 | `not_found` | The path does not exist, nothing on the way to it is a link, and its nearest existing folder is inside the root. |
-| `not_supported` | A folder where a document or image was asked for, a document where a folder was, a file type this version does not serve (HTML and MDX always; a code or text file for a client that did not list `textFiles`, and for `piSessions`, `piSend`, and a review; for `image`, anything but the six image extensions), or a path that is not UTF-8. |
+| `not_supported` | A folder where a document or image was asked for, a document where a folder was, a file type this version does not serve (HTML and MDX always; a code or text file for a client that did not list `textFiles`, and for `piSessions`, `piSend`, `claudeSessions`, `claudeSend`, and a review; for `image`, anything but the six image extensions), or a path that is not UTF-8. |
 | `withheld` | A code or text file in a known store of keys or credentials (see [Code and text files](#code-and-text-files)). Only a client that listed `textFiles` can be answered this. |
 | `not_text` | The file is not UTF-8. |
 | `too_large` | The file is larger than `maxBytes`. |
@@ -282,6 +337,7 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `pi_unreachable` | The session's socket could not be reached, or is not a private one of this user's. Nothing was sent. |
 | `pi_no_answer` | The request was written, or may have been, and no whole answer came back. It may have reached Pi. |
 | `answers_unsupported` | `piAnswer` named a session whose Pi extension does not give answers. Nothing was sent. |
+| `claude_…` | A refusal about a Claude Code session; see [Requests to Claude Code](#requests-to-claude-code). |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
 | `too_long` | The line passed 256 KiB. The connection is closed. |
 
@@ -336,7 +392,7 @@ A host that starts while another holds the socket (with `--detach`, only one tha
 
 ## What a host keeps
 
-The list of documents waiting is the first state a host owns, and the only one. (The private socket folder also holds the socket and `host.lock`, which a host started with `--detach` holds for its life so that two started at once cannot both take the socket, and into which it writes its process id, one line, once it holds it. Neither is state: the id is read only while the lock is held, so that `stop` and `doctor` can find that host after a plain `serve` took the socket from it, and is ignored whenever the lock can be taken.) The rule for it:
+The list of documents waiting is the first state a host owns, and the only one on disk. (What it sent to Claude Code sessions is in its memory only, and goes when it stops: see [Requests to Claude Code](#requests-to-claude-code).) (The private socket folder also holds the socket and `host.lock`, which a host started with `--detach` holds for its life so that two started at once cannot both take the socket, and into which it writes its process id, one line, once it holds it. Neither is state: the id is read only while the lock is held, so that `stop` and `doctor` can find that host after a plain `serve` took the socket from it, and is ignored whenever the lock can be taken.) The rule for it:
 
 - **What.** For each request no client took: the canonical path, when it was kept, and the request's own fields, `source`, `stops` (each `--find` text and `--note`, as the agent wrote them), and `append`. Never the document's text. The same path kept again replaces its entry, as the newest, so a document handed over twice appears once.
 - **Where.** One file, `$XDG_STATE_HOME/sidelit/waiting.json`, or `~/.local/state/sidelit/waiting.json` when `XDG_STATE_HOME` is not set. The folder is made 0700 when something is first kept, and closed to others if it was not; a folder that is a link or another user's is not used. The file is 0600, written whole to a temporary file in the same folder (a leftover one from a host killed mid-write is removed at the next write), synced, and renamed over the old one, under a lock (`waiting.lock`, beside it) that every change holds from its read to its write.
@@ -351,9 +407,9 @@ The list of documents waiting is the first state a host owns, and the only one. 
 - Writing: no save, create, rename, or delete. A remote document is read only in the app. A request passed to Pi may lead Pi to change files, as on the Mac; the host itself writes none.
 - Any listener other than loopback, and any network access besides it. The host never makes a connection.
 - HTML and MDX, as pages or as text, and assets other than the images `image` serves. Listing code and text files, and a request, note, or review about one. Images are not watched: the app reads them again when it reads their document again or reconnects.
-- Search and Git. Delivery to any agent but a Pi session of the same user on this machine, and saved Notes sent as a batch.
+- Search and Git. Delivery to any agent but a Pi session of the same user on this machine, or a Claude Code session of theirs here through its hook; saved Notes sent as a batch; and any change to Claude Code's settings, which only `sidelit-host setup --claude-requests`, run by the person here, makes.
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
-- Logging. Nothing is written but the socket, the list of documents waiting, and the one line of each request to a Pi session's socket.
-- Keeping Pi's answers. `piAnswer` passes one on and forgets it.
+- Logging. Nothing is written but the socket, the list of documents waiting, and the one line of each request to a Pi session's socket or a Claude Code session's hook.
+- Keeping Pi's answers. `piAnswer` passes one on and forgets it. Claude Code's answer is held in memory only, and only when the hook that held it had to go.
 - Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.

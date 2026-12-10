@@ -60,6 +60,8 @@ const KEEP: u64 = 48 * 3600;
 /// How often a waiter looks again at whether it is still the session's and its Claude Code still runs.
 const TICK: Duration = Duration::from_millis(1000);
 const IO_WAIT: Duration = Duration::from_secs(2);
+#[cfg(debug_assertions)]
+const TEST_FOLDER: &str = "SIDELIT_TEST_CLAUDE_FOLDER";
 
 /// Claude Code wraps hook feedback in these, and reads them as its own: a prompt holding one, in any case, could pass
 /// document text off as Claude Code's own words, so it is refused on this route, never cut or rewritten. The window
@@ -139,6 +141,12 @@ pub fn sockets_fit(dir: &Path) -> bool {
 /// can make it first; elsewhere `/tmp/sidelit-claude-UID`. None when it cannot be named, or a socket's path in it
 /// would be too long.
 pub fn folder() -> Option<PathBuf> {
+    // Tests give a debug build a private folder of their own, so a hook or host they run never joins the person's
+    // sessions. A release build reads only the real one.
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os(TEST_FOLDER) {
+        return Some(PathBuf::from(dir)).filter(|dir| sockets_fit(dir));
+    }
     #[cfg(target_os = "macos")]
     let dir = darwin_temp()?.join("sidelit-claude");
     #[cfg(not(target_os = "macos"))]
