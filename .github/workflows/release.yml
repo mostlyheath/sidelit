@@ -257,7 +257,35 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.28: read a report on your server over plain SSH. No Rex needed.**
+          **New in 0.12.29: Settings, and every change checked against the release before it.**
+
+          From this release Sidelit is being finished for 1.0: fewer new features, more proof that what is here keeps working. Two things in this one.
+
+          **Settings.** Choose **Sidelit → Settings…**, or press ⌘, (it is in the ⌘K palette too). One dialog holds what was spread over the View menu and other dialogs:
+
+          - **Appearance:** the theme, the interface font, the text size, and the reading width.
+          - **Show:** the six switches of **View → Show** (the status bar, request details, and the four extra toolbar buttons).
+          - **Arrivals:** Notify When a Document Arrives.
+          - **Recovery:** whether recovery is on, with a button that opens Session & Recovery, where it is turned on or off.
+
+          Each control is the same preference as its menu item. Change one in the dialog and the menu's check mark moves; change one in the menu while the dialog is open and the dialog follows. Nothing is saved in a new place, and the menu items stay where they were. A change shows at once and never reloads an editor or touches a document.
+
+          **Checked against the release before.** Sidelit promises that a newer version reads what an older one saved, that an older one leaves a newer one's files alone and says so, and that the app works with an agent extension or a Sidelit host one release apart. Until now those promises were tested against copies of what 0.12.0 wrote. From this release every change is also run against the previous release itself, in both directions:
+
+          - the files each version saves (notes, review marks, the recovery checkpoint, the request history, preferences on disk, the host's lists), written by one version's code and read by the other's, with a check that reading changed no file;
+          - the Pi extension and the messages the app sends it;
+          - the preview bridge script, `sidelit.js`;
+          - the app against the other version's Sidelit host.
+
+          The half that needs the older release to carry the test code starts with the release after this one; until then the check says which parts it skipped. Nothing changes in the app for this.
+
+          **Known in 0.12.29:**
+
+          - Settings has no setting for a default agent. The picker remembers the session you chose for each project, as before.
+          - If you turn off a toolbar button in Settings while that button was the last thing focused, focus goes to the window when Settings closes, not to a control.
+          - Settings was checked in the browser test suite on Linux (the dialog at two window sizes in both Stillwater themes, every control against its menu item). It has not been opened in the packaged app on a Mac.
+
+          **Included from 0.12.28: read a report on your server over plain SSH. No Rex needed.**
 
           Until now Sidelit reached another machine only through Rex. This release adds a second way, for one Mac and one server: if `ssh myserver` works in your terminal without asking you anything, Sidelit can use it.
 
@@ -884,86 +912,7 @@ jobs:
           - **Interface font.** Menus, buttons, and labels use IBM Plex Sans. **View → Interface Font** offers the system font.
           - **Smaller things.** An empty request no longer counts as unsent, so Quit asks nothing about it. The tab strip scrolls to the tab you open. Notes are grouped under their project, with Copy, Export, and Delete all under **More**.
 
-          **Included from 0.9.1: steadier scrolling and clearer sidebar marks.**
-
-          - **No more unexpected scrolling.** After using **Reveal selection** once, switching tabs or returning from Source no longer scrolls the document back to that selection. Images keep their space while a document reloads, such as after an agent edits it, so the page no longer jumps as they redraw.
-          - **Clearer sidebar marks.** A folder containing documents changed in Git now shows a ring, so it no longer looks like a tab's unsaved-changes dot. Both marks have tooltips.
-
-          **Included from 0.9.0: search inside files, link checks, any-commit comparisons, and prompts for any agent.**
-
-          - **Search in Files.** Choose **Actions → Search in Files…**, or **Contents** in Quick Open, to find text inside the workspace's Markdown, HTML, and MDX. Choose a result to open the document at that text.
-          - **Check Links.** **Actions → Check Links…** lists local links in the current document that point at a missing file or heading, including unsaved changes. Web links are not opened or checked.
-          - **Compare with Commit.** **Actions → Compare with Commit…** marks what changed since any branch, tag, or commit, read from Git without running Git programs. It never replaces marks you have not reviewed.
-          - **Copy as prompt.** A request, or selected review notes, can be copied as the same prompt Pi receives, to paste into Claude Code, Codex, or another agent. Sidelit cannot see whether a copied prompt was sent.
-          - **Export notes.** **Notes → More → Export** saves a Markdown copy of review notes as a new file.
-          - **Fixes.** A Markdown file that already contained a `javascript:` or `data:` link could not be edited in the rich editor; now only adding a new such link is refused. Opening a folder inside a large Git worktree, such as a home-directory dotfiles repository, no longer scans the whole worktree. A folder that cannot be watched, such as past the system watch limit, no longer stops a document from opening; Sidelit reports it once and keeps working without live updates for that folder.
-
-          **Included from 0.8.0: fresh requests and session-only history.**
-
-          - **Keep asking.** After sending a request, select another passage and choose Explain, Review, or Edit to start a fresh request. Unsent drafts still require explicit replacement; earlier change marks stay intact.
-          - **Requests sidebar.** Open **Requests** beside Files, Outline, and Changed to see requests for the current document, newest first. Expand an entry to inspect its original context, reveal its selection, check its receipt, or retry the same delivery safely. Answers stay in Pi.
-          - **Tracking continues.** Earlier requests keep their delivery state and change reports while you write the next request. Lost receipts do not create duplicate requests. Pi finishing its turn does not mean the request succeeded.
-          - **Session-only records.** History holds up to 100 recent requests across documents and clears when Sidelit quits. Pending and uncertain deliveries are not removed to make room. Older before-version snapshots can expire without removing document review marks.
-
-          **Included from 0.7.1: Stillwater.**
-
-          - **Stillwater theme.** Choose **View → Theme → Stillwater** for indigo surfaces, frost actions, and an orchid cursor, matching the terminal theme of the same name. The theme covers the shell, rendered Markdown, Source, Compare, Mermaid, and MDX. Switching themes keeps your editor and draft intact.
-          - **Existing preferences stay unchanged.** New installations still default to Dark. System still chooses Light or Dark. HTML and development-server pages keep their own styling.
-          - **More reliable desktop checks.** The New File test now waits for Close to finish. Desktop and companion tests reject an existing test app and stop their own app on success or failure.
-
-          **Included from 0.7.0: marks that last, what changed during a request, and guided walkthroughs.**
-
-          - **Marks last.** Marked changes come back after you close a tab or restart, until you choose **Mark reviewed**. Sidelit keeps a private copy of the version you last reviewed on this computer. Files over 2 MiB are not saved.
-          - **Only real changes are marked.** A rich edit that respells Markdown, such as bullet style, emphasis, or setext headings, no longer marks those passages.
-          - **What changed during a request.** When Pi finishes, Sidelit lists the project's documents that differ from when you sent it. Open one to see only that request's marks, or compare it with the version from when you sent it. These files changed during the request, not necessarily because of it, and Pi finishing does not mean the request succeeded.
-          - **Walkthroughs.** Agents can lead you through a document with `--find` and `--note`, and add stops from other files with `--then`. A bar shows each stop's note, with **Previous**, **Next** (Shift+F9 and F9), and **Done**.
-          - **Find in the rich editor.** Cmd+F searches across bold, italics, and code blocks. Enter or Cmd+G goes to the next match. Find never changes the document.
-          - **Math from source.** Drawn math now reads the Markdown source, so `\{a\}` draws braces and `\$y\$` stays text. The file never changes.
-
-          **Agent users coming from before 0.7.0:** run `sidelit setup --pi --skill` after updating so agents learn `--note` and `--then`.
-
-          **Included from 0.6.0: see what Pi changed, and tell it what you're looking at.**
-
-          - **Marked changes.** When a file changes on disk, changed passages get a margin bar, changed words are highlighted, and removed passages show struck through. Step with F8 and Shift+F8, revert one passage into your draft, compare, or mark it reviewed.
-          - **Send your unsaved draft.** **Include my unsaved changes** sends up to 12 KiB of them with a request.
-          - **Pi finished.** Requests and the toolbar show when Pi finishes its turn, with **Show changes**. Finishing does not mean the request succeeded.
-          - **Agents can point.** `sidelit --find "text" -- file` opens a file and marks the first match in the rich editor, Source, or HTML.
-          - **Outline and anchors.** The sidebar lists headings, and links follow heading anchors within a file and across documents.
-          - **Git status.** The file tree shows changed and new documents, and **Changed** compares them with the last commit. It reads the repository through libgit2 and never runs `git`.
-          - **Math while reading.** `$…$` and `$$…$$` draw in the rich editor and show their source when you edit. The file never changes. `$5` and `$HOME` stay text.
-          - **Fix.** A document ending in a code block or table could be marked unsaved after a reload and a click.
-
-          **Pi users coming from before 0.6.0:** run `/reload` in each Pi session after setup. Draft attachment and **Pi finished** need the updated extension.
-
-          **Included from 0.5.0: one rich editor for Markdown, and live MDX.**
-
-          - **No more read-only Markdown preview.** Markdown opens in the rich editor unless it would lose something there. Fence metadata, byte-order marks, unclosed frontmatter, non-web link schemes, and files over 256 KiB open in Source.
-          - **Diagrams in place.** Mermaid draws inside the rich editor and follows the theme. A broken diagram shows an error, and its toggle reveals the code. An extremely complex diagram can stall the window.
-          - **Raw HTML, math, and comments are kept.** Raw HTML shows as plain text and comments stay hidden. All stay byte-for-byte unchanged when you edit around them. Reference links become inline links on the first rich edit, with the same targets.
-          - **Live MDX.** MDX shows Source beside a render that updates as you type. A syntax error keeps the last good render on screen.
-          - **Ask from Source.** Selecting text in Source now offers Explain, Review, and Edit, with the exact line.
-          - **Clearer Pi failures.** A request Pi never started now fails after about 10 seconds, and retrying sends it again. Run `/reload` in Pi after updating.
-          - **Fixes.** Workspace file operations no longer block each other, CSS in HTML previews is no longer corrupted by `$` sequences, and DOMPurify and KaTeX are patched.
-
-          **Included from 0.4.2: warm accents and a matching welcome icon.**
-
-          - Amber actions in Dark and burnt-orange actions in Light match The Fold icon. Charcoal surfaces and syntax colors are unchanged.
-          - Links, focus rings, editor selections, diagrams, and preview highlights use the new accents. Button labels, selected text, and errors have tested contrast in both themes.
-          - The welcome screen now uses The Fold icon and follows system appearance automatically.
-
-          **Included from 0.4.1: The Fold app icons.**
-
-          - New light and dark icons replace the previous app icon.
-          - The running Dock icon follows system appearance at startup and on changes, independently of the editor theme. Finder keeps the static light icon.
-          - The app does not rewrite its signed bundle when appearance changes.
-
-          **Included from 0.4.0: saved review notes and safer request handling.**
-
-          - **Collect while reading.** Choose **Add to review** to keep up to 20 notes locally. Open **Notes** to edit, remove, or reveal a capture, then select notes from one project and send them as one Pi message. Each note keeps its own Explain, Review, or Edit intent.
-          - **Review before sending.** Choose the Pi session explicitly and inspect the exact batch payload. Changed or restored captures need acknowledgment. Retries keep the same ID, destination, and payload, including after restart. Nothing sends automatically.
-          - **Find your draft.** **Unsent draft** stays visible in the toolbar, including in narrow windows. Escape and Hide clear the selection highlight without deleting the request. **View request** replaces the label once delivery starts.
-          - **Quit safely.** Unsent requests and unsaved note edits offer **Save to Notes**, **Discard**, or **Cancel** on Quit, window close, and update/restart. Failed saves keep the app open and retain the draft. Unchanged saved notes need no extra prompt.
-          - **Read Markdown with HTML comments.** Complete comments remain hidden and unchanged in a read-only Rendered preview. Use Source to edit. Raw HTML and unsupported syntax still keep their fidelity safeguards.
+          **Earlier releases, 0.4.0 to 0.9.1:** their notes are on each release's own page, under Releases.
 
           **Pi users coming from before 0.4.0:** after updating, run `sidelit setup --pi --skill`, then `/reload` in each intended Pi session. Batch delivery needs the updated extension; older extensions still support quick requests. Setup preserves custom installations.
 
