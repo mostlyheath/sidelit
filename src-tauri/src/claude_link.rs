@@ -54,7 +54,7 @@ const MAX_FILE: u64 = 64 * 1024;
 const MAX_SCAN: usize = 1000;
 pub const MAX_SESSIONS: usize = 64;
 /// Requests a turns file remembers, newest last; older ones go.
-const MAX_REQUESTS: usize = 20;
+pub const MAX_REQUESTS: usize = 20;
 /// A request older than this is forgotten (seconds).
 const KEEP: u64 = 48 * 3600;
 /// How often a waiter looks again at whether it is still the session's and its Claude Code still runs.
