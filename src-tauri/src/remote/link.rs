@@ -45,11 +45,23 @@ const LOST: &str = "The connection to the Sidelit host was lost.";
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum State {
     Connecting,
-    Connected { version: String },
-    NotConnected { reason: String },
+    /// `claude_requests`: the host listed `claudeRequests`, so Claude Code there can be asked once the person
+    /// turns requests on there; without it the window says the host is too old for that, never the command.
+    Connected {
+        version: String,
+        #[serde(rename = "claudeRequests")]
+        claude_requests: bool,
+    },
+    NotConnected {
+        reason: String,
+    },
     NotInstalled,
-    TooOld { version: Option<String> },
-    TooNew { version: Option<String> },
+    TooOld {
+        version: Option<String>,
+    },
+    TooNew {
+        version: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -742,6 +754,7 @@ impl Link {
         };
         let _ = conn.stream.set_read_timeout(None);
         let text_files = capabilities(&reply).any(|c| c == TEXT_FILES);
+        let claude_requests = capabilities(&reply).any(|c| c == super::CLAUDE_REQUESTS);
         let version = reply["version"].as_str().unwrap_or("").to_string();
         let host = format!(
             "{}
@@ -778,14 +791,20 @@ impl Link {
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
             shared.text_files = text_files;
-            shared.claude_requests = capabilities(&reply).any(|c| c == super::CLAUDE_REQUESTS);
+            shared.claude_requests = claude_requests;
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }
         self.reader(Arc::clone(&conn), reader, text_files);
         // The list before the state: a window that hears `connected` and asks finds it here.
         self.refresh_waiting();
-        self.set(generation, State::Connected { version });
+        self.set(
+            generation,
+            State::Connected {
+                version,
+                claude_requests,
+            },
+        );
         Ok((conn, text_files))
     }
 

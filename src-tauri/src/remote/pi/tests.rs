@@ -7,10 +7,21 @@ use std::{
     net::TcpListener,
 };
 
+thread_local! {
+    /// How often this thread asked Rex for its machines (`connected`'s stand-in for `rex hosts`).
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn connected(place: &super::super::support::Place) -> (Host, Remote, Arc<Window>) {
     let host = Host::start(place);
     let direct = Arc::new(Direct::to(&host));
-    let remote = Remote::new(direct, Box::new(|| Ok(vec!["arthur".to_string()])));
+    let remote = Remote::new(
+        direct,
+        Box::new(|| {
+            ASKED.with(|asked| asked.set(asked.get() + 1));
+            Ok(vec!["arthur".to_string()])
+        }),
+    );
     let window = Arc::new(Window::default());
     remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
     remote.0.connect("arthur").unwrap();
@@ -108,10 +119,13 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
     );
     assert_eq!(sent.get("projectRoot"), None);
     assert_eq!(sent["selection"]["text"], "Results");
+    // A look at a request is one message on the live link: Rex is asked nothing for it.
+    let asked = ASKED.with(std::cell::Cell::get);
     assert_eq!(
         r.pi_status("arthur", &pi.id, "req-1").unwrap().status,
         "accepted"
     );
+    assert_eq!(ASKED.with(std::cell::Cell::get), asked);
     assert!(r.pi_status("arthur", &pi.id, "req-elsewhere").is_err());
     assert!(r.pi_status("arthur", "another", "req-1").is_err());
     assert_eq!(pi.lines.lock().unwrap().len(), 2);
