@@ -3219,3 +3219,44 @@ fn the_commands_timeout_bounds_the_wait_for_the_app_to_take_the_review() {
     );
     assert!(took < Duration::from_millis(6500), "{took:?}");
 }
+
+/// `stop` waits for the process it signaled to be gone, not for the socket to change hands: this holder lets go of
+/// the socket at once on SIGTERM and only ends a moment later.
+#[test]
+fn stop_returns_only_once_the_process_is_gone() {
+    let place = place();
+    let folder = place.runtime.join("sidelit");
+    fs::create_dir(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = folder.join("host.sock");
+    let script = r#"
+import os, signal, socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1]); s.listen(8)
+def term(*_):
+    s.close(); os.unlink(sys.argv[1]); time.sleep(1.5); os._exit(0)
+signal.signal(signal.SIGTERM, term)
+print("up", flush=True)
+while True:
+    c, _ = s.accept(); c.close()
+"#;
+    let mut holder = Command::new("python3")
+        .args(["-c", script])
+        .arg(&socket)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(holder.stdout.as_mut().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(line, "up\n");
+    let out = stop_at(&place);
+    let ended = holder.try_wait().unwrap();
+    if ended.is_none() {
+        let _ = holder.kill();
+        let _ = holder.wait();
+    }
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(ended.is_some(), "stop returned while the process still ran");
+}

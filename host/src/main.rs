@@ -622,23 +622,57 @@ fn stop(args: &[String]) -> i32 {
             return NOT_OPENED;
         }
     };
+    match end(pid) {
+        Ended::Gone => {
+            println!("Stopped the Sidelit host, process {pid}.");
+            0
+        }
+        failed => failed.say(pid),
+    }
+}
+
+enum Ended {
+    Gone,
+    /// It was gone before the signal.
+    Absent,
+    Refused,
+    TooSlow,
+}
+
+impl Ended {
+    fn say(&self, pid: i32) -> i32 {
+        match self {
+            Ended::Gone => return 0,
+            Ended::Absent => eprintln!("sidelit-host: no Sidelit host is running on this machine"),
+            Ended::Refused => {
+                eprintln!("sidelit-host: could not stop process {pid}, the Sidelit host")
+            }
+            Ended::TooSlow => eprintln!(
+                "sidelit-host: the Sidelit host, process {pid}, did not stop within 10 seconds"
+            ),
+        }
+        NOT_OPENED
+    }
+}
+
+/// Sends that one process SIGTERM and waits, bounded, until it has ended: not until the socket changes hands, so a
+/// new host that starts at once is not taken for a failure, nor another holder for success.
+fn end(pid: i32) -> Ended {
     if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-        eprintln!("sidelit-host: no Sidelit host is running on this machine");
-        return NOT_OPENED;
+        return if io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            Ended::Absent
+        } else {
+            Ended::Refused
+        };
     }
     let deadline = std::time::Instant::now() + STOP_WAIT;
-    // Gone once the socket no longer answers for that process.
-    while matches!(local::host_pid(), Ok(now) if now == pid) {
+    while !local::gone(pid) {
         if std::time::Instant::now() >= deadline {
-            eprintln!(
-                "sidelit-host: the Sidelit host, process {pid}, did not stop within 10 seconds"
-            );
-            return NOT_OPENED;
+            return Ended::TooSlow;
         }
         thread::sleep(Duration::from_millis(50));
     }
-    println!("Stopped the Sidelit host, process {pid}.");
-    0
+    Ended::Gone
 }
 
 /// Whether the host that holds the socket answers `listening` with a port and token, as the app needs.
