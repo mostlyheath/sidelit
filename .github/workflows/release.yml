@@ -257,7 +257,25 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.26: the Sidelit host can listen on your tailnet, for your own devices. Off unless you turn it on.**
+          **New in 0.12.27: your requests and the agents' answers are still there after a restart.**
+
+          Until now the Requests tab lasted one run of the app. Quit Sidelit, or take an update, and every request you had sent and every answer under it was gone. This release keeps them.
+
+          - **What is kept:** each request you sent, as the tab shows it: Explain, Review, or Change, your words, the quoted passage with a little of the text around it, the document, which agent it went to, when, and how far it got. For an Explain or Review, the agent's answer too, up to 64 KiB, drawn as before.
+          - **Where:** one private file on this Mac, in Sidelit's own data folder. At most 100 requests and 4 MiB; the oldest go first. Requests about a document on another machine are kept the same way, on this Mac only. Nothing is sent anywhere.
+          - **What is never kept:** the unsaved changes that went with a request (only that some did), the documents as they stood when it went out, a review's verdict or its notes, and a draft you did not send.
+          - **A request from before the restart is a record, nothing more.** Sidelit no longer remembers what it sent, so it does not follow that request, ask the agent about it, list what changed, or offer to send it again. One whose turn was still running when Sidelit closed says so in one sentence, and that the answer, if any, is in the agent's terminal.
+          - **Clear History…** is at the foot of the Requests tab, in the Tools menu as **Clear Request History…**, and in the ⌘K palette. It asks once, then removes every entry and the file. A request still waiting for its turn stays in the list until it ends, and is not kept.
+          - **A history saved by a newer Sidelit is left alone:** not read, not written over, not deleted. Sidelit says so once and keeps none beside it.
+          - The history, like the answers in it, never goes into a recovery checkpoint, Notes, Copy Diagnostics, or the error log.
+
+          **Also fixed: `sidelit doctor` no longer counts a waiting hook as an app.** With Claude Code requests turned on, a hook waits beside each Claude Code session under the name `sidelit`. `sidelit doctor --json` listed each one under `runningApps` as an app to quit and reopen. A hook, a review waiting for its verdict, and setup, doctor, or sessions at work are now left out.
+
+          **How this was checked.** On Linux: 1,164 unit tests (20 new, for what is kept and what a request read back may do), 316 Rust tests for the app (13 new: the bounds, a file from a newer version, a damaged file, a link in place of the folder, a round trip of a file this version wrote), and 407 browser tests, 5 of them new, which fail if a request from before the restart is followed, asked about, or sent, or if its text shows up in any other call. A review by a second model found ten faults before release, all fixed: among them, Clear leaving running requests to be saved again, and a link in place of the history folder being followed.
+
+          **Not checked:** none of this has run on a Mac. The file's place in the app's data folder, the menu item, and the write at Quit and before an update restarts are covered by tests on Linux only.
+
+          **Included from 0.12.26: the Sidelit host can listen on your tailnet, for your own devices. Off unless you turn it on.**
 
           This is the first step toward Sidelit on an iPhone or iPad. A phone cannot run Rex or SSH, so it has to reach the host over Tailscale. **No Sidelit app uses this yet,** so there is nothing to do today, and nothing changes on a machine where you do not turn it on. It is in this release so the host is ready, and so it can be read and tried before anything depends on it.
 
@@ -273,7 +291,7 @@ jobs:
 
           **How this was checked.** On Linux: 115 unit tests and 66 end-to-end tests of the host, which run the real binary against a stand-in for Tailscale's local service: pairing, a wrong token, another person's device, a tagged device, a shared-in device, Tailscale not answering, removing a device while it is connected, and the switch off. The names of the fields the host reads were compared, read only, with a real Tailscale's replies. An independent review by a second model found nine things; eight were fixed and tested, and the ninth is the first item below.
 
-          **Known in 0.12.26:**
+          **Known from 0.12.26:**
 
           - **No real device has connected to it,** since no app speaks to it yet. It has been driven only by tests.
           - **It relies on Tailscale's own firewall rules,** which are on by default on Linux, to keep traffic for the tailnet addresses from arriving another way. A device token or pairing code is needed either way.
