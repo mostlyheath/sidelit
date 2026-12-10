@@ -1,7 +1,7 @@
 import type { AgentTarget } from './api';
 import { windowStore } from './storage';
 import { rawText } from './messages';
-import { THEN_STOP } from './remote-id';
+import { HOST_TOO_OLD, THEN_STOP, hostTooOld, noPiOn } from './remote-id';
 
 const segments = (path: string) => path.split('/').filter(Boolean);
 /** The same project, as the Rust side decides it: equal, or one inside the other. */
@@ -30,6 +30,29 @@ export function chooseTarget(targets: AgentTarget[], remembered: string, project
  */
 export function nextTarget(current: string, chosenByPerson: boolean, targets: AgentTarget[], remembered: string, projectRoot?: string): string {
   return chosenByPerson ? current : chooseTarget(targets, remembered, projectRoot);
+}
+
+type Listed = PromiseSettledResult<AgentTarget[]>;
+const found = (listed: Listed) => listed.status === 'fulfilled' ? listed.value : [];
+
+/** The composer's list from its three lookups. Why Pi could not be asked is the `error` only when nothing listed can
+ * take the request: a session or pane that can is never hidden behind it, and a notice that is no destination never
+ * hides it. */
+export function listedTargets(pi: Listed, panes: Listed, claude: Listed): { targets: AgentTarget[]; error?: unknown } {
+  const others = [...found(claude), ...found(panes)];
+  if (pi.status === 'rejected' && !others.some(target => target.connected)) return { targets: others, error: pi.reason };
+  return { targets: [...found(pi), ...others] };
+}
+
+/** Whether a request about a document on another machine can go to a session its host listed for it, Pi or Claude
+ * Code, and why Pi there could not be asked or nothing there can take one. A session that can take it is `ready`
+ * whatever Pi's lookup said: the reason stands beside it (the footer says a host is too old for Pi), never in its
+ * place. Claude Code's lookup failing alone is an empty list. */
+export function sessionsThere(machine: string, pi: Listed, claude: Listed): { ready: boolean; why?: string; install?: boolean } {
+  const ready = [...found(pi), ...found(claude)].some(target => target.connected);
+  if (pi.status === 'fulfilled') return { ready, why: ready ? undefined : noPiOn(machine) };
+  const tooOld = HOST_TOO_OLD.test(rawText(pi.reason));
+  return { ready, why: tooOld ? hostTooOld(machine) : `Sidelit could not ask ${machine} for its Pi sessions.`, install: tooOld };
 }
 
 // One place for how a Pi session is remembered and preselected, shared by the composer and Notes.

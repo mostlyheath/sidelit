@@ -15,7 +15,7 @@ import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
-import { HOST_TOO_OLD, TEXT_TOO_OLD, claudeHostOlder, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { TEXT_TOO_OLD, claudeHostOlder, isRemote, linkRefusal, machineOf, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
@@ -87,7 +87,7 @@ import FeedbackComposer from "./FeedbackComposer";
 import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
-import { nextTarget, rememberTarget, rememberedTarget, requestTargetKey } from './agent-targets';
+import { listedTargets, nextTarget, rememberTarget, rememberedTarget, requestTargetKey, sessionsThere } from './agent-targets';
 import { useTabStrip } from './tab-strip';
 import { useRoving, tabStep, treeStep } from './roving';
 import { COMMANDS, FRAME_KEYS } from './shortcuts';
@@ -374,7 +374,7 @@ export default function App() {
   const docMachine = serverUrl ? undefined : (isRemote(doc?.path) ? machineOf(doc.path) ?? "another machine" : undefined);
   // Whether a request about it can go to Pi on that machine: the host there can pass one, and a Pi session there has
   // its folder as the project. Asked again when the document or its connection changes, on focus, and now and then.
-  const [remoteAgents, setRemoteAgents] = useState<{ path: string; why?: string; install?: boolean }>();
+  const [remoteAgents, setRemoteAgents] = useState<{ path: string; ready: boolean; why?: string; install?: boolean }>();
   // Never asked for a code or other text file there: no request goes about one.
   const remotePath_ = docMachine && doc && doc.format !== "text" ? doc.path : undefined;
   const remoteConnected = !!docMachine && remote.states[docMachine]?.state === "connected";
@@ -382,14 +382,10 @@ export default function App() {
     if (!remotePath_ || !remoteConnected) { setRemoteAgents(undefined); return; }
     let live = true;
     const machine = machineOf(remotePath_)!;
-    // Claude Code there through its hook counts too; a failure of that listing alone is an empty list.
-    const check = () => void Promise.all([api.remoteAgentTargets(remotePath_), api.remoteClaudeTargets(remotePath_).catch(() => [] as AgentTarget[])]).then(
-      ([list, claude]) => { if (live) setRemoteAgents({ path: remotePath_, why: [...list, ...claude].some((t) => t.connected) ? undefined : noPiOn(machine) }); },
-      (error) => {
-        if (!live) return;
-        const tooOld = HOST_TOO_OLD.test(rawText(error));
-        setRemoteAgents({ path: remotePath_, why: tooOld ? hostTooOld(machine) : `Sidelit could not ask ${machine} for its Pi sessions.`, install: tooOld });
-      });
+    // Claude Code there through its hook counts too, whatever Pi's lookup said: why Pi could not be asked never
+    // stands in the way of a session there that can take the request.
+    const check = () => void Promise.allSettled([api.remoteAgentTargets(remotePath_), api.remoteClaudeTargets(remotePath_)]).then(
+      ([pi, claude]) => { if (live) setRemoteAgents({ path: remotePath_, ...sessionsThere(machine, pi, claude) }); });
     check();
     const timer = setInterval(check, 20_000);
     addEventListener("focus", check);
@@ -412,7 +408,7 @@ export default function App() {
   const panesThere = !!remotePanes && remotePanes.path === remotePath_ && remotePanes.ready;
   const remoteAgent = remoteAgents && remoteAgents.path === remotePath_ ? remoteAgents : undefined;
   // A request about the document on screen can go to Pi on its machine, or to an agent in a Rex pane there.
-  const remoteReady = (!!remoteAgent && !remoteAgent.why) || panesThere;
+  const remoteReady = !!remoteAgent?.ready || panesThere;
   // Why not, while it cannot.
   const remoteRequestWhy = !docMachine || remoteReady ? undefined
     : doc?.format === "text" ? NOT_TEXT
@@ -535,12 +531,12 @@ export default function App() {
     const hooked = there ? api.remoteClaudeTargets(there) : feedback.document.path ? api.claudeTargets(feedback.document.path) : feedback.projectRoot ? api.claudeTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
     void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes, hooked]).then(([pi, inPanes, claude]) => {
       if (!valid) return;
-      const shown = [...(claude.status === "fulfilled" ? claude.value : []), ...(inPanes.status === "fulfilled" ? inPanes.value : [])];
       // Pi's lookup failing is said only when no pane or session can take the request either: a notice that is no
       // destination does not hide it.
-      if (pi.status === "rejected" && !shown.some(target => target.connected)) { setTargets(shown); throw pi.reason; }
-      const list = [...(pi.status === "fulfilled" ? pi.value : []), ...shown];
+      const listed = listedTargets(pi, inPanes, claude);
+      const list = listed.targets;
       setTargets(list);
+      if ("error" in listed) throw listed.error;
       setTargetId(current => nextTarget(current, targetChosen.current, list, rememberedTarget(requestTargetKey(feedback)), feedback.projectRoot ?? (there && there.slice(0, there.lastIndexOf("/")))));
     }).catch(error => { if (valid) setTargetError(error); }).finally(() => { if (valid) setTargetsLoading(false); });
     return () => { valid = false; };

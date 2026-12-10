@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { BASE, PI, dragSelect, editor, expect, tabButton, test, toolbar, type Mock } from "./fixtures";
 import type { AgentTarget } from "../src/api";
 import type { MockConfig } from "./mock";
-import { cannotAsk, claudeHostOld, claudeThere, noPiOn } from "../src/remote-id";
+import { cannotAsk, claudeHostOld, claudeThere, hostTooOld, noPiOn } from "../src/remote-id";
 
 const NOTES = "remote://arthur/home/me/notes.md";
 const TEXT = "# Notes on arthur\n\nFirst finding, written overnight.\n\nLast finding.\n";
@@ -182,6 +182,26 @@ test.describe("a connected Claude Code session there alone", () => {
     await expect(composer(page).getByRole("combobox")).toBeVisible();
     await expect(composer(page)).not.toContainText(claudeThere("arthur"));
     await expect(toolbar(page).getByRole("button", { name: /^Request/ })).toBeVisible();
+  });
+});
+
+test.describe("Pi there cannot be asked, and a Claude Code session there can take a request", () => {
+  // The host answers for Pi as one too old to pass a request on, and lists Claude Code all the same.
+  test.use({ config: remote({ noPi: ["arthur"], claude: { arthur: [CLAUDE, WORKING] } }) });
+  test("the session is offered and takes the request, with why Pi cannot be asked beside it and never in its place", async ({ page, mock }) => {
+    await handedOver(page, mock);
+    // Why Pi cannot be asked is said where it was, in the footer, and stands in the way of nothing.
+    await expect(page.getByRole("region", { name: "Status" })).toContainText(hostTooOld("arthur"));
+    await expect(toolbar(page).getByRole("button", { name: /^Request/ })).toBeEnabled();
+    await ask(page, "Explain");
+    expect(await picker(page).locator("option").allTextContents()).toEqual(["Choose a session…", "Claude Code on arthur · Claude Code hook", "Claude Code · 5d1e9a07 on arthur · Claude Code hook · working"]);
+    await expect(composer(page).getByRole("alert")).toHaveCount(0);
+    await expect(composer(page)).not.toContainText("older than this needs");
+    await picker(page).selectOption({ label: "Claude Code on arthur · Claude Code hook" });
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, /Claude Code’s hook took it|Claude Code started a turn with it/)).toBeVisible();
+    expect((await mock.calls("remote_claude_send")).map((call) => call.args.targetId)).toEqual([CLAUDE.id]);
+    expect(await mock.calls("remote_send")).toEqual([]);
   });
 });
 
