@@ -312,43 +312,82 @@ fn served(path: &Path, text: bool) -> Result<(), Code> {
 }
 
 /// Folders that hold keys and credentials: nothing but Markdown is served from one, at any depth.
-const SECRET_FOLDERS: [&str; 5] = [".ssh", ".gnupg", ".aws", ".kube", ".docker"];
+const SECRET_FOLDERS: [&str; 6] = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"];
+/// Folders that do, named by two parts in a row.
+const SECRET_PAIRS: [(&str, &str); 2] = [(".config", "gh"), (".config", "gcloud")];
 /// Files that hold them, by their whole name.
-const SECRET_NAMES: [&str; 3] = [".netrc", ".git-credentials", ".env"];
+const SECRET_NAMES: [&str; 8] = [
+    ".netrc",
+    ".git-credentials",
+    ".env",
+    ".envrc",
+    ".npmrc",
+    ".pypirc",
+    ".pgpass",
+    ".credentials.json",
+];
+/// A `.env` written to be shared, which by convention holds no secret.
+const ENV_EXAMPLES: [&str; 3] = [".env.example", ".env.sample", ".env.template"];
+/// What a copy of a key file is often called: its name, with one of these after it.
+const KEY_COPIES: [&str; 6] = ["", ".bak", ".old", ".orig", ".txt", "~"];
 /// The private keys `ssh-keygen` names by type, whatever follows the type.
 const SSH_KEYS: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
 
 /// A path into one of the known stores of keys and credentials, judged by its names alone, in any case of ASCII
-/// letters: a part `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`; a file named `.netrc`, `.git-credentials`,
-/// `.env`, `.env.*`, `*.pem`, or `*.key`; and an SSH private key, `id_*` with no extension or `id_rsa*`,
-/// `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, but never `*.pub`. A second line, not the boundary: what the app may
-/// ask for is the app's rule (invariant 7), and a secret under another name is not known here.
+/// letters:
+///
+/// - a part `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, or `.docker`, or the parts `.config/gh` or `.config/gcloud`;
+/// - `auth.json` directly in a folder `.codex`;
+/// - a file named `.netrc`, `.git-credentials`, `.envrc`, `.npmrc`, `.pypirc`, `.pgpass`, or `.credentials.json`;
+/// - `.env`, `*.env`, and `.env` followed by `.`, `-`, `_`, or `~` and anything, but not `.env.example`,
+///   `.env.sample`, or `.env.template`;
+/// - a shell or program history, `.*_history`;
+/// - `*.pem` and `*.key`, also with `.bak`, `.old`, `.orig`, `.txt`, or `~` after them;
+/// - an SSH private key, `id_*` with no extension or `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, but never
+///   `*.pub`.
+///
+/// A second line, not the boundary: what the app may ask for is the app's rule (invariant 7), and a secret under
+/// another name is not known here.
 pub fn secret(path: &Path) -> bool {
-    let mut parts: Vec<String> = path
+    let parts: Vec<String> = path
         .components()
         .filter_map(|part| match part {
             std::path::Component::Normal(name) => Some(name.to_string_lossy().to_ascii_lowercase()),
             _ => None,
         })
         .collect();
-    let Some(name) = parts.pop() else {
+    let Some((name, folders)) = parts.split_last() else {
         return false;
     };
+    let name = name.as_str();
     if parts
         .iter()
         .any(|part| SECRET_FOLDERS.contains(&part.as_str()))
-        || SECRET_FOLDERS.contains(&name.as_str())
+        || parts.windows(2).any(|pair| {
+            SECRET_PAIRS
+                .iter()
+                .any(|(outer, inner)| pair[0] == *outer && pair[1] == *inner)
+        })
+        || (name == "auth.json" && folders.last().is_some_and(|folder| folder == ".codex"))
     {
         return true;
     }
-    let key = name.starts_with("id_")
+    if ENV_EXAMPLES.contains(&name) {
+        return false;
+    }
+    let env = name.ends_with(".env")
+        || name
+            .strip_prefix(".env")
+            .is_some_and(|rest| rest.starts_with(['.', '-', '_', '~']));
+    let history = name.starts_with('.') && name.ends_with("_history");
+    let key_file = KEY_COPIES.iter().any(|tail| {
+        name.strip_suffix(tail)
+            .is_some_and(|stem| stem.ends_with(".pem") || stem.ends_with(".key"))
+    });
+    let ssh_key = name.starts_with("id_")
         && !name.ends_with(".pub")
         && (!name.contains('.') || SSH_KEYS.iter().any(|kind| name.starts_with(kind)));
-    SECRET_NAMES.contains(&name.as_str())
-        || name.starts_with(".env.")
-        || name.ends_with(".pem")
-        || name.ends_with(".key")
-        || key
+    SECRET_NAMES.contains(&name) || env || history || key_file || ssh_key
 }
 
 /// The image types the app draws, by extension: the same list as the app's `image_type`.
@@ -475,52 +514,150 @@ mod tests {
 
     #[test]
     fn secret_stores_are_withheld_by_name() {
-        for path in [
-            "/home/me/.ssh/config",
-            "/home/me/.ssh/known_hosts",
-            "/home/me/.SSH/config",
-            "/home/me/.gnupg/gpg.conf",
-            "/home/me/.aws/credentials",
-            "/home/me/.kube/config",
-            "/home/me/.docker/config.json",
-            "/home/me/project/.aws/sub/deep/file.txt",
-            "/home/me/.netrc",
-            "/home/me/.git-credentials",
-            "/srv/app/.env",
-            "/srv/app/.env.production",
-            "/srv/app/.ENV.local",
-            "/srv/app/server.pem",
-            "/srv/app/server.KEY",
-            "/srv/app/tls/private.key",
-            "/home/me/keys/id_rsa",
-            "/home/me/keys/id_ed25519",
-            "/home/me/keys/id_ed25519_sk",
-            "/home/me/keys/id_github",
-            "/home/me/keys/id_rsa.old",
-            "/home/me/keys/id_ecdsa-work.bak",
-            "/home/me/keys/id_dsa",
-            "/home/me/.ssh",
-        ] {
-            assert!(secret(Path::new(path)), "{path}");
+        // Every rule of `secret`, each with what it withholds and the names beside it that are served.
+        const WITHHELD: bool = true;
+        const SERVED: bool = false;
+        let table: &[(&str, bool)] = &[
+            // Folders, at any depth, in any case of ASCII letters, and the folder itself.
+            ("/home/me/.ssh/config", WITHHELD),
+            ("/home/me/.ssh/known_hosts", WITHHELD),
+            ("/home/me/.SSH/config", WITHHELD),
+            ("/home/me/.ssh", WITHHELD),
+            ("/home/me/.gnupg/gpg.conf", WITHHELD),
+            ("/home/me/.aws/credentials", WITHHELD),
+            ("/home/me/project/.aws/sub/deep/file.txt", WITHHELD),
+            ("/home/me/.azure/accessTokens.json", WITHHELD),
+            ("/home/me/.kube/config", WITHHELD),
+            ("/home/me/.docker/config.json", WITHHELD),
+            ("/home/me/project/ssh/config", SERVED),
+            ("/home/me/project/aws/readme.txt", SERVED),
+            ("/home/me/project/azure/deploy.yml", SERVED),
+            ("/home/me/project/docker/compose.yml", SERVED),
+            // Two parts in a row.
+            ("/home/me/.config/gh/hosts.yml", WITHHELD),
+            ("/home/me/.config/gh", WITHHELD),
+            ("/home/me/.config/gcloud/credentials.db", WITHHELD),
+            ("/home/me/.config/GCloud/legacy/deep.json", WITHHELD),
+            ("/home/me/.config/ghostty/config", SERVED),
+            ("/home/me/.config/app/gh/hosts.yml", SERVED),
+            ("/home/me/config/gh/hosts.yml", SERVED),
+            ("/home/me/gh/.config/hosts.yml", SERVED),
+            // `auth.json` directly in `.codex`.
+            ("/home/me/.codex/auth.json", WITHHELD),
+            ("/home/me/.CODEX/Auth.json", WITHHELD),
+            ("/home/me/.codex/config.toml", SERVED),
+            ("/home/me/.codex/sessions/auth.json", SERVED),
+            ("/home/me/project/auth.json", SERVED),
+            // Whole names.
+            ("/home/me/.netrc", WITHHELD),
+            ("/home/me/.git-credentials", WITHHELD),
+            ("/home/me/project/.envrc", WITHHELD),
+            ("/home/me/.npmrc", WITHHELD),
+            ("/home/me/.pypirc", WITHHELD),
+            ("/home/me/.pgpass", WITHHELD),
+            ("/home/me/.claude/.credentials.json", WITHHELD),
+            ("/home/me/.Claude/.Credentials.JSON", WITHHELD),
+            ("/home/me/project/netrc", SERVED),
+            ("/home/me/project/npmrc", SERVED),
+            ("/home/me/project/credentials.json", SERVED),
+            ("/home/me/project/.gitignore", SERVED),
+            ("/home/me/.claude/settings.json", SERVED),
+            // `.env` and what is written beside it.
+            ("/srv/app/.env", WITHHELD),
+            ("/srv/app/.env.production", WITHHELD),
+            ("/srv/app/.ENV.local", WITHHELD),
+            ("/srv/app/.env-staging", WITHHELD),
+            ("/srv/app/.env_old", WITHHELD),
+            ("/srv/app/.env~", WITHHELD),
+            ("/srv/app/prod.env", WITHHELD),
+            ("/srv/app/Prod.ENV", WITHHELD),
+            ("/srv/app/.env.example", SERVED),
+            ("/srv/app/.env.sample", SERVED),
+            ("/srv/app/.env.template", SERVED),
+            ("/srv/app/.ENV.Example", SERVED),
+            ("/srv/app/.env.example.local", WITHHELD),
+            ("/srv/app/.env.examples", WITHHELD),
+            ("/home/me/project/env", SERVED),
+            ("/home/me/project/environment.yml", SERVED),
+            ("/home/me/project/.environment", SERVED),
+            ("/home/me/project/env.ts", SERVED),
+            // Histories.
+            ("/home/me/.bash_history", WITHHELD),
+            ("/home/me/.zsh_history", WITHHELD),
+            ("/home/me/.psql_history", WITHHELD),
+            ("/home/me/.Python_History", WITHHELD),
+            ("/home/me/project/git_history", SERVED),
+            ("/home/me/project/.history", SERVED),
+            ("/home/me/project/.bash_history.md", SERVED),
+            // Key files and their copies.
+            ("/srv/app/server.pem", WITHHELD),
+            ("/srv/app/server.KEY", WITHHELD),
+            ("/srv/app/tls/private.key", WITHHELD),
+            ("/srv/app/server.pem.bak", WITHHELD),
+            ("/srv/app/server.key.bak", WITHHELD),
+            ("/srv/app/server.pem.old", WITHHELD),
+            ("/srv/app/server.key.old", WITHHELD),
+            ("/srv/app/server.pem.orig", WITHHELD),
+            ("/srv/app/server.key.orig", WITHHELD),
+            ("/srv/app/server.pem.txt", WITHHELD),
+            ("/srv/app/server.key.txt", WITHHELD),
+            ("/srv/app/server.pem~", WITHHELD),
+            ("/srv/app/server.key~", WITHHELD),
+            ("/srv/app/server.KEY.BAK", WITHHELD),
+            ("/srv/app/server.pem.sha256", SERVED),
+            ("/srv/app/server.crt", SERVED),
+            ("/home/me/project/keys.txt", SERVED),
+            ("/home/me/project/monkey", SERVED),
+            ("/home/me/project/pem.rs", SERVED),
+            // SSH private keys, never the public half.
+            ("/home/me/keys/id_rsa", WITHHELD),
+            ("/home/me/keys/id_dsa", WITHHELD),
+            ("/home/me/keys/id_ed25519", WITHHELD),
+            ("/home/me/keys/id_ed25519_sk", WITHHELD),
+            ("/home/me/keys/id_github", WITHHELD),
+            ("/home/me/keys/id_rsa.old", WITHHELD),
+            ("/home/me/keys/id_ecdsa-work.bak", WITHHELD),
+            ("/home/me/keys/id_rsa.pub", SERVED),
+            ("/home/me/keys/id_ed25519.pub", SERVED),
+            ("/home/me/project/src/id_token.ts", SERVED),
+            ("/home/me/project/src/id_gen.go", SERVED),
+            // Anything else.
+            ("/home/me/project/src/server.rs", SERVED),
+            ("/", SERVED),
+        ];
+        for (path, withheld) in table {
+            assert_eq!(secret(Path::new(path)), *withheld, "{path}");
         }
-        for path in [
-            "/home/me/project/src/server.rs",
-            "/home/me/keys/id_rsa.pub",
-            "/home/me/keys/id_ed25519.pub",
-            "/home/me/project/src/id_token.ts",
-            "/home/me/project/src/id_gen.go",
-            "/home/me/project/ssh/config",
-            "/home/me/project/aws/readme.txt",
-            "/home/me/project/env",
-            "/home/me/project/environment.yml",
-            "/home/me/project/.envrc",
-            "/home/me/project/keys.txt",
-            "/home/me/project/monkey",
-            "/home/me/project/.gitignore",
-            "/home/me/project/netrc",
-            "/",
-        ] {
-            assert!(!secret(Path::new(path)), "{path}");
+        // Every name the rules are written from is in the table, so a new one cannot be added without a row.
+        let rows = |needle: &str, withheld: bool| {
+            table.iter().any(|(path, is)| {
+                *is == withheld
+                    && path
+                        .to_ascii_lowercase()
+                        .contains(&needle.to_ascii_lowercase())
+            })
+        };
+        for folder in SECRET_FOLDERS {
+            assert!(rows(&format!("/{folder}/"), WITHHELD), "{folder}");
+        }
+        for (outer, inner) in SECRET_PAIRS {
+            assert!(
+                rows(&format!("/{outer}/{inner}/"), WITHHELD),
+                "{outer}/{inner}"
+            );
+        }
+        for name in SECRET_NAMES {
+            assert!(rows(&format!("/{name}"), WITHHELD), "{name}");
+        }
+        for name in ENV_EXAMPLES {
+            assert!(rows(&format!("/{name}"), SERVED), "{name}");
+        }
+        for tail in KEY_COPIES {
+            assert!(rows(&format!(".pem{tail}"), WITHHELD), "pem{tail}");
+            assert!(rows(&format!(".key{tail}"), WITHHELD), "key{tail}");
+        }
+        for kind in SSH_KEYS {
+            assert!(rows(&format!("/{kind}"), WITHHELD), "{kind}");
         }
     }
 
@@ -528,19 +665,34 @@ mod tests {
     fn a_secret_store_is_refused_for_text_and_markdown_is_as_before() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = fs::canonicalize(tmp.path()).unwrap();
-        fs::create_dir(dir.join(".ssh")).unwrap();
-        for name in [
+        for folder in [".ssh", ".config/gh", ".codex", ".claude"] {
+            fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        let withheld = [
             ".ssh/config",
-            ".ssh/notes.md",
             ".env",
             "id_rsa",
             "server.pem",
+            ".config/gh/hosts.yml",
+            ".codex/auth.json",
+            ".claude/.credentials.json",
+            "prod.env",
+            ".env-staging",
+            ".bash_history",
+            "server.key.bak",
+            ".npmrc",
+        ];
+        let served = [
             "ok.txt",
-        ] {
+            ".env.example",
+            ".codex/config.toml",
+            ".claude/settings.json",
+        ];
+        for name in withheld.iter().chain(&served).chain(&[".ssh/notes.md"]) {
             fs::write(dir.join(name), "x").unwrap();
         }
         let root = Root::new(&dir).unwrap();
-        for name in [".ssh/config", ".env", "id_rsa", "server.pem"] {
+        for name in withheld {
             let path = dir.join(name);
             assert_eq!(root.document(&path, true), Err(Code::Withheld), "{name}");
             assert_eq!(root.opened(&path, true), Err(Code::Withheld), "{name}");
@@ -567,10 +719,11 @@ mod tests {
         let notes = dir.join(".ssh/notes.md");
         assert_eq!(root.document(&notes, false), Ok(notes.clone()));
         assert_eq!(root.document(&notes, true), Ok(notes));
-        assert_eq!(
-            root.document(&dir.join("ok.txt"), true),
-            Ok(dir.join("ok.txt"))
-        );
+        for name in served {
+            let path = dir.join(name);
+            assert_eq!(root.document(&path, true), Ok(path.clone()), "{name}");
+            assert_eq!(root.watchable(&path, true), Ok(path), "{name}");
+        }
     }
 
     #[test]

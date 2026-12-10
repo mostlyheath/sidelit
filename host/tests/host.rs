@@ -825,6 +825,19 @@ fn a_code_file_is_served_watched_and_refreshed_for_a_client_that_takes_them() {
         );
     }
     assert_eq!(old.event(Duration::from_millis(300)), None);
+    // What a client said in its first hello stands: a second one is refused and changes nothing.
+    assert_eq!(
+        old.code(json!({"op": "hello", "token": host.token, "client": "test",
+            "capabilities": ["textFiles"]})),
+        "bad_request"
+    );
+    for op in ["open", "read", "watch"] {
+        assert_eq!(
+            old.code(json!({"op": op, "path": path})),
+            "not_supported",
+            "{op} after a second hello"
+        );
+    }
 
     let mut app = Conn::hello_text(&host);
     let opened = app.call(json!({"op": "open", "path": path}));
