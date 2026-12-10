@@ -59,9 +59,8 @@ test.describe("with Claude Code requests on", () => {
     await expect(panel(page).getByText("Taken by the hook")).toHaveCount(3);
 
     const [call] = await mock.calls("claude_send_notes");
-    expect(Object.keys(call.args).sort()).toEqual(["first", "message", "prompt", "targetId"]);
+    expect(Object.keys(call.args).sort()).toEqual(["message", "prompt", "targetId"]);
     expect(call.args.targetId).toBe(CLAUDE.id);
-    expect(call.args.first).toBe(true);
     const batch = call.args.message as FeedbackBatch;
     expect(batch.notes.map((n) => [n.id, n.intent])).toEqual([["note-1", "explain"], ["note-2", "review"], ["note-3", "edit"]]);
     // Exactly what Pi receives for the same notes.
