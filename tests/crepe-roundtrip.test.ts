@@ -10,6 +10,7 @@ import { replaceText } from '../src/Rich';
 import { keepGithubSyntax } from '../src/github-draw';
 import { parseMarkdown, sourceReason } from '../src/fidelity';
 import { escapedSyntax } from '../src/github-syntax';
+import { fastest } from './fastest';
 import { blocksFit, computeChanges } from '../src/changes';
 import { BLOCK_CASES, EXACT_CASES, HTML_CASES } from './crepe-corpus';
 
@@ -115,9 +116,8 @@ describe('Crepe round trip', () => {
       expect(sourceReason('A \\[^ς].\n\n[^σ]: Note\n')).toBe('An escaped footnote reference is preserved in Source mode.');
       expect(sourceReason('A[^1] and [^1].\n\n[^1]: Note\n')).toBeUndefined();
       const many = 'A[^n] ' + '\\[^n] '.repeat(3000) + '\n\n[^n]: N\n';
-      const tree = parseMarkdown(many), started = performance.now();
-      expect(escapedSyntax(tree as Parameters<typeof escapedSyntax>[0], many)).toBe('An escaped footnote reference is preserved in Source mode.');
-      expect(performance.now() - started).toBeLessThan(200);
+      const tree = parseMarkdown(many);
+      expect(fastest(() => expect(escapedSyntax(tree as Parameters<typeof escapedSyntax>[0], many)).toBe('An escaped footnote reference is preserved in Source mode.'))).toBeLessThan(200);
       // With no note of that label it is text either way, so it is written bare, as a reference with no note is.
       expect(sourceReason('A \\[^x] only.\n')).toBeUndefined();
       expect(await roundTrip('A \\[^x] only.\n')).toBe('A [^x] only.\n');

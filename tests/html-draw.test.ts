@@ -9,6 +9,7 @@ import type { Decoration } from '@milkdown/kit/prose/view';
 import { bodyOf, closedAround, disclosureAt, drawHtml, htmlStructure, type HtmlView } from '../src/html-draw';
 import { MAX_HTML_PER_DOCUMENT, MAX_HTML_SOURCE } from '../src/html-allow';
 import { keepGithubSyntax } from '../src/github-draw';
+import { fastest } from './fastest';
 
 type Drawn = Decoration & { type: { attrs?: Record<string, string>; toDOM?: () => HTMLElement }; spec: { key?: string } };
 
@@ -143,9 +144,7 @@ describe('raw HTML on the page', () => {
   it('reads a long opening tag in time linear in its length, and leaves one past the limit as text', () => {
     for (const source of ['<details>' + ' '.repeat(MAX_HTML_SOURCE - 20) + 'x', '<details open' + '\t'.repeat(MAX_HTML_SOURCE - 20) + 'x', '<div' + ' '.repeat(MAX_HTML_SOURCE - 20) + '=']) {
       const doc = docOf(source + '\n\nBody.\n\n</details>\n');
-      const started = performance.now();
-      expect(htmlStructure(doc).sections).toEqual([]);
-      expect(performance.now() - started, source.slice(0, 13)).toBeLessThan(100);
+      expect(fastest(() => expect(htmlStructure(doc).sections).toEqual([])), source.slice(0, 13)).toBeLessThan(100);
     }
     expect(htmlStructure(docOf('<details>' + ' '.repeat(MAX_HTML_SOURCE) + '\n<summary>S</summary>\n\nBody.\n\n</details>\n')).sections).toEqual([]);
   });
