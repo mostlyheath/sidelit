@@ -22,7 +22,7 @@ def wait(fn, what=''):
             if fn(): return
         except (OSError, AssertionError): pass
         time.sleep(.1)
-    raise AssertionError('Timed out ' + what)
+    raise AssertionError('Timed out ' + (what() if callable(what) else what))
 
 def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
@@ -184,7 +184,9 @@ with isolated_app(BINARY):
         wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].some(b=>b.textContent==="Requests")'), 'Requests view offered')
         js('[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Turn ended, not checked")'))
+        def statuses():
+            return js('return [...document.querySelectorAll(".request-history-status")].map(n=>n.textContent)')
+        wait(lambda: 'Turn ended, not checked' in statuses(), lambda: str(statuses()))
         js('document.querySelector(".request-history summary").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'))
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
