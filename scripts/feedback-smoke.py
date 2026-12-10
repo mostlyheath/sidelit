@@ -136,10 +136,12 @@ with isolated_app(BINARY):
         (OUT / 'narrow-feedback.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         def delivery_visible():
             return js('const panel=document.querySelector(".feedback-panel").getBoundingClientRect();const footer=document.querySelector(".feedback-delivery").getBoundingClientRect();return footer.top>=panel.top && footer.bottom<=panel.bottom+1 && footer.bottom<innerHeight && footer.right<=innerWidth')
-        assert delivery_visible(), 'Narrow composer must keep delivery controls visible'
+        def delivery_metrics():
+            return js('const r=e=>{const b=document.querySelector(e).getBoundingClientRect();return [b.top,b.right,b.bottom,b.left].map(Math.round)};return {panel:r(".feedback-panel"),footer:r(".feedback-delivery"),innerHeight,innerWidth}')
+        assert delivery_visible(), ('Narrow composer must keep delivery controls visible', delivery_metrics())
         req(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
         time.sleep(.2)
-        assert delivery_visible(), 'Minimum window must keep delivery controls visible'
+        assert delivery_visible(), ('Minimum window must keep delivery controls visible', delivery_metrics())
         (OUT / 'minimum-feedback.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         report['documentBytesUnchangedByApp'] = document.read_text() == original + '\nAn external update.\n'
         assert report['documentBytesUnchangedByApp']
