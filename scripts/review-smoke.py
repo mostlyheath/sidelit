@@ -180,10 +180,11 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
-        # One connected session shows as a line; choosing it opens the picker.
-        wait(lambda: js('return !!document.querySelector(".review-panel .feedback-session-line, .review-panel select")'), 'session control')
+        # One connected session shows as a line; choosing it opens the picker. While sessions load the picker stands in, so wait for the test session.
+        option = 'select[aria-label="Session for notes"] option[value="' + target + '"]'
+        wait(lambda: js('return !!document.querySelector(arguments[0]) || !!document.querySelector(".review-panel .feedback-session-line")', option), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('document.querySelector(".review-panel .feedback-session-line")?.click()')
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Session for notes\\"] option[value=\\"'+target+'\\"]")'), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
+        wait(lambda: js('return !!document.querySelector(arguments[0])', option), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('const s=document.querySelector("select[aria-label=\\"Session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
         size(1180, 820); capture('notes-dark.png')
