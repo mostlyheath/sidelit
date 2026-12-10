@@ -257,7 +257,31 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.25: an agent's answer is drawn as it was written.**
+          **New in 0.12.26: the Sidelit host can listen on your tailnet, for your own devices. Off unless you turn it on.**
+
+          This is the first step toward Sidelit on an iPhone or iPad. A phone cannot run Rex or SSH, so it has to reach the host over Tailscale. **No Sidelit app uses this yet,** so there is nothing to do today, and nothing changes on a machine where you do not turn it on. It is in this release so the host is ready, and so it can be read and tried before anything depends on it.
+
+          - **Opt-in, per machine.** `sidelit-host setup --tailnet` on a Linux machine turns it on; `--remove` turns it off and forgets every paired device. Plain setup, the install script, and the app never turn it on. A host that is already running starts listening the next time it starts.
+          - **Where it listens.** Only on the machine's own Tailscale addresses, which it asks the local Tailscale for. Never on a LAN or public address.
+          - **Who is let in.** For every connection, before answering anything, the host asks the local Tailscale who is calling. It closes the connection unless the caller is another device signed in as the same person, not a tagged device, and not one shared in from another tailnet.
+          - **Pairing.** `sidelit-host pair` prints a one-time code: 10 characters, good for 10 minutes and for one device, void after five wrong tries. The device trades it for a token of its own. The host keeps only the token's SHA-256, and the token works only from the device it was paired on.
+          - **Removing a device.** `sidelit-host devices` lists them; `sidelit-host unpair NAME` removes one and ends its connection within a second. Up to 8 devices.
+          - **What a paired device can do:** exactly what the Sidelit app can do through Rex today. No message was added to the protocol but `pair`.
+          - **`sidelit-host doctor`** says whether it is on, how many devices are paired, and whether the running host is listening there.
+
+          Nothing in the Mac app changes in this release.
+
+          **How this was checked.** On Linux: 115 unit tests and 66 end-to-end tests of the host, which run the real binary against a stand-in for Tailscale's local service: pairing, a wrong token, another person's device, a tagged device, a shared-in device, Tailscale not answering, removing a device while it is connected, and the switch off. The names of the fields the host reads were compared, read only, with a real Tailscale's replies. An independent review by a second model found nine things; eight were fixed and tested, and the ninth is the first item below.
+
+          **Known in 0.12.26:**
+
+          - **No real device has connected to it,** since no app speaks to it yet. It has been driven only by tests.
+          - **It relies on Tailscale's own firewall rules,** which are on by default on Linux, to keep traffic for the tailnet addresses from arriving another way. A device token or pairing code is needed either way.
+          - **Linux only.** On a Mac, `setup --tailnet` says it is not supported yet and changes nothing.
+          - **No QR code for pairing** yet; the code is typed.
+          - **Not run on a Mac.** The Mac build of the host compiles and its tests run in CI.
+
+          **Included from 0.12.25: an agent's answer is drawn as it was written.**
 
           Pi and Claude Code write their answers in Markdown. Until now the answer under a request showed as plain text, so a list showed its dashes, code its backticks, and a table its bars. This release draws them.
 
@@ -271,7 +295,7 @@ jobs:
 
           **How this was checked.** On Linux: 1,144 unit tests, 402 browser tests, and the 156 view checks. Seven of the unit tests are new: they draw answers that hold scripts, images, frames, HTML with handlers, and `javascript:` links, and fail if anything but the listed elements appears or any attribute comes from the answer's text. Pictures of an answer with code, a list, a table, and a link were looked at, at two window widths and in a short window.
 
-          **Known in 0.12.25:**
+          **Known from 0.12.25:**
 
           - **Not run on a Mac,** and no second review: one agent wrote the change and ran every check.
           - **Code in an answer is not highlighted,** and a table's column alignment is not followed.
