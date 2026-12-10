@@ -257,7 +257,35 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.23: a Claude Code session on another machine is never hidden behind Pi.**
+          **New in 0.12.24: the window names the agent you chose, not always Pi.**
+
+          Requests go to Pi, to Claude Code through its hooks, and to Claude Code or Codex in a Rex pane, but many of the window's words still said Pi. Someone who uses only Claude Code read Pi's name on the picker, on **Refresh**, beside their unsaved changes, and in the line that says nothing can take a request, which sent them to Pi's setup. This release changes the words. Nothing about what is sent, or where, changes.
+
+          - **The picker is labelled To,** whatever is listed. **Refresh** looks for sessions, not Pi sessions.
+          - **Send reads Send until a destination is chosen,** then names it as before: **Send to Pi**, **Send to Claude Code**, or the pane. The button keeps one width, so nothing beside it moves when the list arrives. In Notes the same: **Send 3**, then **Send 3 to Claude Code**.
+          - **When nothing can take a request,** the composer says that no agent session is running in a folder that holds the document, and offers **Set Up Agents…**, which shows what can be connected. Notes says the same of the notes chosen. Before, both named Pi's setup steps only.
+          - **The lines around a request say the agent:** "Include my unsaved changes, so the agent can see them", "What should the agent look for?", and **Save as note** "sends nothing".
+          - **The Requests tab's first line says whose answers show:** Pi's, and Claude Code's through its hook. An answer in a Rex pane stays in the pane.
+          - **The shortcut ⇧⌘T is named Choose where the request goes,** in Help and the guide.
+
+          **Wrong words fixed.** Each of these said Pi about something that was not Pi:
+
+          - The finished mark's hover text on a request sent to Claude Code or a pane said "Pi's turn ended". It says the agent's.
+          - For a request typed into a pane, **What changed** said "by Pi or anything else", and two errors named a Pi session. They name Claude Code or Codex, or the pane.
+          - When a receipt for a Claude Code request could not be checked, the message said the request "may already be in Pi".
+          - A request to a Claude Code hook that gives no answers said "Answers appear in Pi".
+          - Several of Rex's own failures (reaching a machine, starting, forwarding the host's port) were shown as "Rex could not show that Pi session". Each now says what it is.
+
+          **How this was checked.** On Linux: 1,137 unit tests, 402 browser tests, and the 156 view checks, run again after the last change, and a picture of the composer with a Pi session and with none. A new browser test sends a request with only a Claude Code session listed and fails if the composer shows the word Pi at any point.
+
+          **Known in 0.12.24:**
+
+          - **Not run on a Mac,** and no second review: one agent wrote the change, and it was read and every check run again before release.
+          - **Send to Pi is a wider button than before,** since the button keeps the width of its longest words.
+          - **In Notes, the Send button can still change width** when a Claude Code session is chosen.
+          - **When the session chosen on arrival is Claude Code's,** the line about its hook appears a moment later and moves the foot of the composer down one line. This is older than this release.
+
+          **Included from 0.12.23: a Claude Code session on another machine is never hidden behind Pi.**
 
           A small release of fixes. Nothing changes for one Mac.
 
@@ -268,7 +296,7 @@ jobs:
 
           **How this was checked.** The checks on Linux, each run again after the last change: 1,125 unit tests, 401 browser tests, and both Rust crates' tests and lint (the host's lint for macOS too). The picker fix has a browser test that fails against the old code.
 
-          **Known in 0.12.23:**
+          **Known from 0.12.23:**
 
           - **Not run on a Mac.** What 0.12.22 lists as known still holds.
           - **No second review.** One agent wrote these changes; they were read and every check run again before release, but not reviewed independently.
