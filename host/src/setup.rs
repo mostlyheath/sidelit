@@ -488,8 +488,16 @@ pub fn requests_on() -> bool {
     crate::hooks::switch_state(crate::hooks::Switch::Requests, &file, &command).state == "current"
 }
 
-/// What doctor says of requests to Claude Code. The app's words, but where they say setup mends the entries: here
-/// plain `sidelit-host setup` never touches Claude Code's settings, so the command that does is named.
+/// What doctor says of Claude Code's plan hook. The app's words, but where they say setup points the entry at this
+/// program: here plain `sidelit-host setup` never touches Claude Code's settings, so the command that does is named.
+fn plans_words(state: &str) -> &'static str {
+    match state {
+        "broken" => "on, but the Sidelit it runs is gone; sidelit-host setup --claude-hook points it at this one",
+        state => crate::hooks::state_words(state),
+    }
+}
+
+/// What doctor says of requests to Claude Code, by the same rule.
 fn requests_words(state: &str) -> &'static str {
     match state {
         "broken" => "on, but some of its entries are missing or run a Sidelit that is gone; sidelit-host setup --claude-requests mends them",
@@ -878,10 +886,7 @@ fn doctor_text(value: &Value) {
     if hook.is_object() {
         println!(
             "Claude Code plan hook: {}{}",
-            hook["state"]
-                .as_str()
-                .map(crate::hooks::state_words)
-                .unwrap_or("unknown"),
+            hook["state"].as_str().map(plans_words).unwrap_or("unknown"),
             hook["reason"]
                 .as_str()
                 .map(|r| format!("; {r}"))
