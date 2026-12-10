@@ -23,6 +23,10 @@ use std::{
 pub const VERSION: u64 = 1;
 /// The capability a host lists, and an app lists in its own hello, for reviews.
 pub const REVIEWS: &str = "reviews";
+/// The capability a host lists, and an app lists in its own hello, for code and other text files: with it on both
+/// sides, `open`, `read`, and `watch` serve any UTF-8 file under the root that is not in a secret store, and an
+/// `openRequest` may name one. An app that does not list it is served, and sent, Markdown only, as before.
+pub const TEXT_FILES: &str = "textFiles";
 // Requests are short: a path and a few flags, or a review's verdict (64 KiB of text, escaped). Snapshots go only
 // the other way.
 pub const MAX_LINE: usize = 256 * 1024;
@@ -202,6 +206,8 @@ struct App {
     out: Outbox,
     /// It said `reviews` in its hello: it takes `reviewRequest`.
     reviews: bool,
+    /// It said `textFiles`: it takes an `openRequest` for a code or other text file.
+    text: bool,
 }
 
 /// A review waiting for an answer: every client that queued it, the request as they were sent it (for a client that
@@ -253,6 +259,8 @@ pub enum Delivery {
     Refused,
     /// The app did not answer in time; it may still.
     NoAnswer(Sent),
+    /// A code or text file, and no connected app takes them: nothing was sent.
+    TooOld,
 }
 
 /// An openRequest that went out: its id and the app it went to.
@@ -267,13 +275,14 @@ impl Hub {
         self.sequence.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    fn join(&self, conn: u64, out: Outbox, reviews: bool) {
+    fn join(&self, conn: u64, out: Outbox, reviews: bool, text: bool) {
         let hello = self.next();
         self.apps.lock().unwrap().push(App {
             conn,
             hello,
             out: out.clone(),
             reviews,
+            text,
         });
         // A client that takes reviews is sent each one already waiting, as the others were.
         if reviews {
@@ -588,17 +597,22 @@ impl Hub {
     }
 
     /// Sends an openRequest to the app whose `hello` came last, and waits briefly for its answer.
-    /// Nothing is kept here; the caller keeps a request no app took.
-    pub fn open_request(&self, mut request: Map<String, Value>) -> Delivery {
-        let Some((conn, out)) = self
-            .apps
-            .lock()
-            .unwrap()
-            .iter()
-            .max_by_key(|app| app.hello)
-            .map(|app| (app.conn, app.out.clone()))
-        else {
-            return Delivery::NotConnected;
+    /// Nothing is kept here; the caller keeps a request no app took. One for a code or text file (`text`) goes to
+    /// the last of the apps that take them, and to none when no connected app does: an app from before them would
+    /// only refuse it.
+    pub fn open_request(&self, mut request: Map<String, Value>, text: bool) -> Delivery {
+        let chosen = {
+            let apps = self.apps.lock().unwrap();
+            if apps.is_empty() {
+                return Delivery::NotConnected;
+            }
+            apps.iter()
+                .filter(|app| app.text || !text)
+                .max_by_key(|app| app.hello)
+                .map(|app| (app.conn, app.out.clone()))
+        };
+        let Some((conn, out)) = chosen else {
+            return Delivery::TooOld;
         };
         let id = format!("h{}", self.next());
         let (send, receive): (Sender<Value>, Receiver<Value>) = mpsc::channel();
@@ -680,6 +694,7 @@ pub fn serve(
         out: out.clone(),
         watches: Watches::new(Arc::clone(&host.root), out.clone()),
         authenticated: Some(authenticated),
+        text: false,
     };
     loop {
         let text = match read_line(&mut input, MAX_LINE) {
@@ -712,6 +727,8 @@ struct Session<'a, F: FnOnce()> {
     out: Outbox,
     watches: Watches,
     authenticated: Option<F>,
+    /// The client said `textFiles` in its hello: it is served code and other text files too.
+    text: bool,
 }
 
 impl<F: FnOnce()> Session<'_, F> {
@@ -753,7 +770,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 if self
                     .host
                     .waiting
-                    .take(self.host.root.path(), &entry)
+                    .take(self.host.root.path(), &entry, |_| true)
                     .is_ok_and(|taken| taken.is_some())
                 {
                     self.host.hub.broadcast(&waiting_changed());
@@ -820,13 +837,16 @@ impl<F: FnOnce()> Session<'_, F> {
         if let Some(authenticated) = self.authenticated.take() {
             authenticated();
         }
-        let takes_reviews = message
-            .get("capabilities")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().take(32).any(|c| c == "reviews"));
+        let takes = |name: &str| {
+            message
+                .get("capabilities")
+                .and_then(Value::as_array)
+                .is_some_and(|list| list.iter().take(32).any(|c| c == name))
+        };
+        self.text = takes(TEXT_FILES);
         self.host
             .hub
-            .join(self.conn, self.out.clone(), takes_reviews);
+            .join(self.conn, self.out.clone(), takes(REVIEWS), self.text);
         self.send(reply(
             id,
             object(json!({
@@ -835,7 +855,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
-                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS],
+                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS, TEXT_FILES],
             })),
         ));
         true
@@ -885,7 +905,7 @@ impl<F: FnOnce()> Session<'_, F> {
         let path = self
             .host
             .root
-            .document(&path.ok_or("bad_request")?)
+            .document(&path.ok_or("bad_request")?, self.text)
             .map_err(Code::as_str)?;
         let snapshot = self.host.root.snapshot(&path).map_err(Code::as_str)?;
         Ok(object(
@@ -901,7 +921,7 @@ impl<F: FnOnce()> Session<'_, F> {
         let path = self
             .host
             .root
-            .opened(&path.ok_or("bad_request")?)
+            .opened(&path.ok_or("bad_request")?, self.text)
             .map_err(Code::as_str)?;
         let snapshot = self.host.root.snapshot(&path).map_err(Code::as_str)?;
         if if_hash == Some(snapshot.hash.as_str()) {
@@ -950,7 +970,7 @@ impl<F: FnOnce()> Session<'_, F> {
         let path = self
             .host
             .root
-            .watchable(&path.ok_or("bad_request")?)
+            .watchable(&path.ok_or("bad_request")?, self.text)
             .map_err(Code::as_str)?;
         self.watches
             .watch(path, seen.map(str::to_owned))
@@ -963,6 +983,12 @@ impl<F: FnOnce()> Session<'_, F> {
         Ok(object(json!({"watching": false})))
     }
 
+    /// Whether this client is told of an entry: one for a code or text file is listed only for a client that takes
+    /// them, so a client from before them sees and takes exactly what it did.
+    fn lists(&self, entry: &waiting::Entry) -> bool {
+        self.text || crate::files::markdown(Path::new(&entry.path))
+    }
+
     /// The requests kept while no app took them, inside this host's root, newest first.
     fn waiting(&self) -> Result<Map<String, Value>, &'static str> {
         let entries = self
@@ -970,7 +996,11 @@ impl<F: FnOnce()> Session<'_, F> {
             .waiting
             .list(self.host.root.path())
             .map_err(|_| "unavailable")?;
-        let entries: Vec<Value> = entries.iter().map(waiting::Entry::listed).collect();
+        let entries: Vec<Value> = entries
+            .iter()
+            .filter(|entry| self.lists(entry))
+            .map(waiting::Entry::listed)
+            .collect();
         Ok(object(json!({"entries": entries})))
     }
 
@@ -980,7 +1010,7 @@ impl<F: FnOnce()> Session<'_, F> {
         let taken = self
             .host
             .waiting
-            .take(self.host.root.path(), id)
+            .take(self.host.root.path(), id, |entry| self.lists(entry))
             .map_err(|_| "unavailable")?
             .ok_or(Code::NotFound.as_str())?;
         self.host.hub.broadcast(&waiting_changed());
@@ -1078,11 +1108,11 @@ mod tests {
     #[test]
     fn open_requests_go_to_the_latest_hello_and_never_wait_long() {
         let hub = Hub::default();
-        assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
+        assert_eq!(hub.open_request(Map::new(), false), Delivery::NotConnected);
         let first = Outbox::default();
         let second = Outbox::default();
-        hub.join(1, first.clone(), false);
-        hub.join(2, second.clone(), false);
+        hub.join(1, first.clone(), false, false);
+        hub.join(2, second.clone(), false, false);
         let next = |out: &Outbox| loop {
             if let Some(text) = out.0 .0.lock().unwrap().lines.pop_front() {
                 return text;
@@ -1090,7 +1120,7 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         };
         let answering = thread::scope(|scope| {
-            let waiting = scope.spawn(|| hub.open_request(Map::new()));
+            let waiting = scope.spawn(|| hub.open_request(Map::new(), false));
             let sent: Value = serde_json::from_str(&next(&second)).unwrap();
             assert_eq!(sent["op"], "openRequest");
             // An answer from another connection is not this app's answer.
@@ -1102,12 +1132,12 @@ mod tests {
         hub.leave(2);
         let start = std::time::Instant::now();
         assert!(matches!(
-            hub.open_request(Map::new()),
+            hub.open_request(Map::new(), false),
             Delivery::NoAnswer(_)
         ));
         assert!(start.elapsed() < ACK_WAIT + Duration::from_secs(1));
         hub.leave(1);
-        assert_eq!(hub.open_request(Map::new()), Delivery::NotConnected);
+        assert_eq!(hub.open_request(Map::new(), false), Delivery::NotConnected);
         drop(first);
     }
 
@@ -1115,9 +1145,9 @@ mod tests {
     fn a_late_queued_answer_is_never_lost_between_waiting_and_keeping() {
         let hub = Hub::default();
         let out = Outbox::default();
-        hub.join(1, out.clone(), false);
+        hub.join(1, out.clone(), false, false);
         let unanswered = |hub: &Hub| {
-            let Delivery::NoAnswer(sent) = hub.open_request(Map::new()) else {
+            let Delivery::NoAnswer(sent) = hub.open_request(Map::new(), false) else {
                 panic!("expected no answer");
             };
             out.0 .0.lock().unwrap().lines.clear();

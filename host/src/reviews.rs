@@ -94,7 +94,7 @@ pub fn serve(host: &Host, stream: UnixStream, message: &Map<String, Value>) {
     let Some(path) = message.get("path").and_then(Value::as_str) else {
         return failed("invalid");
     };
-    let path = match host.root.document(Path::new(path)) {
+    let path = match host.root.document(Path::new(path), false) {
         Ok(path) => path,
         Err(code) => return failed(code.as_str()),
     };

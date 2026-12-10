@@ -18,6 +18,7 @@ pub enum Code {
     TooLarge,
     TooMany,
     Unwatchable,
+    Withheld,
 }
 
 impl Code {
@@ -31,6 +32,7 @@ impl Code {
             Code::TooLarge => "too_large",
             Code::TooMany => "too_many",
             Code::Unwatchable => "unwatchable",
+            Code::Withheld => "withheld",
         }
     }
 }
@@ -169,12 +171,14 @@ impl Root {
         self.bytes(path).ok().map(|bytes| files::hash(&bytes))
     }
 
-    /// A document this version serves: a Markdown file inside the root.
-    pub fn document(&self, path: &Path) -> Result<PathBuf, Code> {
+    /// A document this version serves: a Markdown file inside the root, and, for a client that takes them (`text`),
+    /// a code or other text file there that is not in a secret store. HTML and MDX are not served.
+    pub fn document(&self, path: &Path, text: bool) -> Result<PathBuf, Code> {
         let p = self.resolve(path)?;
-        if p.is_dir() || !files::markdown(&p) {
+        if p.is_dir() {
             return Err(Code::NotSupported);
         }
+        served(&p, text)?;
         Ok(p)
     }
 
@@ -189,20 +193,20 @@ impl Root {
 
     /// A document named by the canonical path `open` returned. A path that now resolves elsewhere,
     /// such as a file replaced by a link, is refused rather than followed.
-    pub fn opened(&self, path: &Path) -> Result<PathBuf, Code> {
-        let p = self.document(path)?;
+    pub fn opened(&self, path: &Path, text: bool) -> Result<PathBuf, Code> {
+        let p = self.document(path, text)?;
         if p != path {
             return Err(Code::Denied);
         }
         Ok(p)
     }
 
-    /// A document named by the canonical path `open` returned that is also the very file `read` opens beneath the
-    /// root held since startup: not one in a folder that has since taken the root's name. For a path given to another
-    /// program, which opens it by name.
+    /// A Markdown document named by the canonical path `open` returned that is also the very file `read` opens beneath
+    /// the root held since startup: not one in a folder that has since taken the root's name. For a path given to
+    /// another program, which opens it by name. Never a code or text file: no request is passed on about one.
     pub fn opened_here(&self, path: &Path) -> Result<PathBuf, Code> {
         use std::os::unix::fs::MetadataExt;
-        let p = self.opened(path)?;
+        let p = self.opened(path, false)?;
         let held = self
             .open_beneath(&p, false)
             .and_then(|file| file.metadata())
@@ -215,13 +219,11 @@ impl Root {
     }
 
     /// Like `opened`, but the file may be absent, so a deleted document can be watched until it returns.
-    pub fn watchable(&self, path: &Path) -> Result<PathBuf, Code> {
+    pub fn watchable(&self, path: &Path, text: bool) -> Result<PathBuf, Code> {
         if !path.is_absolute() {
             return Err(Code::BadRequest);
         }
-        if !files::markdown(path) {
-            return Err(Code::NotSupported);
-        }
+        served(path, text)?;
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(Code::BadRequest);
         };
@@ -294,6 +296,61 @@ impl Root {
     }
 }
 
+/// Whether a path is of a kind this host serves: Markdown always; a code or other text file only to a client that
+/// takes them, and never from a secret store; HTML and MDX never.
+fn served(path: &Path, text: bool) -> Result<(), Code> {
+    if files::markdown(path) {
+        return Ok(());
+    }
+    if !text || !files::plain_text(path) {
+        return Err(Code::NotSupported);
+    }
+    if secret(path) {
+        return Err(Code::Withheld);
+    }
+    Ok(())
+}
+
+/// Folders that hold keys and credentials: nothing but Markdown is served from one, at any depth.
+const SECRET_FOLDERS: [&str; 5] = [".ssh", ".gnupg", ".aws", ".kube", ".docker"];
+/// Files that hold them, by their whole name.
+const SECRET_NAMES: [&str; 3] = [".netrc", ".git-credentials", ".env"];
+/// The private keys `ssh-keygen` names by type, whatever follows the type.
+const SSH_KEYS: [&str; 4] = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
+
+/// A path into one of the known stores of keys and credentials, judged by its names alone, in any case of ASCII
+/// letters: a part `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`; a file named `.netrc`, `.git-credentials`,
+/// `.env`, `.env.*`, `*.pem`, or `*.key`; and an SSH private key, `id_*` with no extension or `id_rsa*`,
+/// `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, but never `*.pub`. A second line, not the boundary: what the app may
+/// ask for is the app's rule (invariant 7), and a secret under another name is not known here.
+pub fn secret(path: &Path) -> bool {
+    let mut parts: Vec<String> = path
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+    let Some(name) = parts.pop() else {
+        return false;
+    };
+    if parts
+        .iter()
+        .any(|part| SECRET_FOLDERS.contains(&part.as_str()))
+        || SECRET_FOLDERS.contains(&name.as_str())
+    {
+        return true;
+    }
+    let key = name.starts_with("id_")
+        && !name.ends_with(".pub")
+        && (!name.contains('.') || SSH_KEYS.iter().any(|kind| name.starts_with(kind)));
+    SECRET_NAMES.contains(&name.as_str())
+        || name.starts_with(".env.")
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+        || key
+}
+
 /// The image types the app draws, by extension: the same list as the app's `image_type`.
 pub fn image_type(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -325,6 +382,197 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    impl Root {
+        /// As a client that does not take code and text files is served.
+        fn document_md(&self, path: &Path) -> Result<PathBuf, Code> {
+            self.document(path, false)
+        }
+    }
+
+    #[test]
+    fn a_code_or_text_file_is_served_only_to_a_client_that_takes_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = fs::canonicalize(tmp.path()).unwrap();
+        fs::create_dir(dir.join("src")).unwrap();
+        for name in [
+            "src/server.rs",
+            "Makefile",
+            ".gitignore",
+            "page.html",
+            "page.HTM",
+            "app.mdx",
+        ] {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        let root = Root::new(&dir).unwrap();
+        for name in ["src/server.rs", "Makefile", ".gitignore"] {
+            let path = dir.join(name);
+            assert_eq!(root.document(&path, true), Ok(path.clone()), "{name}");
+            assert_eq!(root.opened(&path, true), Ok(path.clone()), "{name}");
+            assert_eq!(root.watchable(&path, true), Ok(path.clone()), "{name}");
+            // Exactly as before for a client that did not ask.
+            assert_eq!(
+                root.document(&path, false),
+                Err(Code::NotSupported),
+                "{name}"
+            );
+            assert_eq!(root.opened(&path, false), Err(Code::NotSupported), "{name}");
+            assert_eq!(
+                root.watchable(&path, false),
+                Err(Code::NotSupported),
+                "{name}"
+            );
+            // And never for a request passed on to Pi.
+            assert_eq!(root.opened_here(&path), Err(Code::NotSupported), "{name}");
+        }
+        // A page is not text: it is not served either way, present or absent.
+        for name in ["page.html", "page.HTM", "app.mdx", "absent.html"] {
+            let path = dir.join(name);
+            for text in [false, true] {
+                if name != "absent.html" {
+                    assert_eq!(
+                        root.document(&path, text),
+                        Err(Code::NotSupported),
+                        "{name}"
+                    );
+                }
+                assert_eq!(
+                    root.watchable(&path, text),
+                    Err(Code::NotSupported),
+                    "{name}"
+                );
+            }
+        }
+        // A text file that is gone can be watched until it returns; a link is never followed to one.
+        assert_eq!(
+            root.watchable(&dir.join("gone.rs"), true),
+            Ok(dir.join("gone.rs"))
+        );
+        symlink(dir.join("src/server.rs"), dir.join("alias.rs")).unwrap();
+        assert_eq!(
+            root.document(&dir.join("alias.rs"), true),
+            Ok(dir.join("src/server.rs"))
+        );
+        assert_eq!(root.opened(&dir.join("alias.rs"), true), Err(Code::Denied));
+        // A link named as Markdown that leads to code is judged by where it leads.
+        symlink(dir.join("src/server.rs"), dir.join("alias.md")).unwrap();
+        assert_eq!(
+            root.document(&dir.join("alias.md"), false),
+            Err(Code::NotSupported)
+        );
+        // The listing still shows folders and Markdown only.
+        fs::write(dir.join("notes.md"), "# N").unwrap();
+        let names: Vec<String> = root
+            .list(&dir)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["notes.md", "src"]);
+        assert!(root.list(&dir.join("src")).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn secret_stores_are_withheld_by_name() {
+        for path in [
+            "/home/me/.ssh/config",
+            "/home/me/.ssh/known_hosts",
+            "/home/me/.SSH/config",
+            "/home/me/.gnupg/gpg.conf",
+            "/home/me/.aws/credentials",
+            "/home/me/.kube/config",
+            "/home/me/.docker/config.json",
+            "/home/me/project/.aws/sub/deep/file.txt",
+            "/home/me/.netrc",
+            "/home/me/.git-credentials",
+            "/srv/app/.env",
+            "/srv/app/.env.production",
+            "/srv/app/.ENV.local",
+            "/srv/app/server.pem",
+            "/srv/app/server.KEY",
+            "/srv/app/tls/private.key",
+            "/home/me/keys/id_rsa",
+            "/home/me/keys/id_ed25519",
+            "/home/me/keys/id_ed25519_sk",
+            "/home/me/keys/id_github",
+            "/home/me/keys/id_rsa.old",
+            "/home/me/keys/id_ecdsa-work.bak",
+            "/home/me/keys/id_dsa",
+            "/home/me/.ssh",
+        ] {
+            assert!(secret(Path::new(path)), "{path}");
+        }
+        for path in [
+            "/home/me/project/src/server.rs",
+            "/home/me/keys/id_rsa.pub",
+            "/home/me/keys/id_ed25519.pub",
+            "/home/me/project/src/id_token.ts",
+            "/home/me/project/src/id_gen.go",
+            "/home/me/project/ssh/config",
+            "/home/me/project/aws/readme.txt",
+            "/home/me/project/env",
+            "/home/me/project/environment.yml",
+            "/home/me/project/.envrc",
+            "/home/me/project/keys.txt",
+            "/home/me/project/monkey",
+            "/home/me/project/.gitignore",
+            "/home/me/project/netrc",
+            "/",
+        ] {
+            assert!(!secret(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_secret_store_is_refused_for_text_and_markdown_is_as_before() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = fs::canonicalize(tmp.path()).unwrap();
+        fs::create_dir(dir.join(".ssh")).unwrap();
+        for name in [
+            ".ssh/config",
+            ".ssh/notes.md",
+            ".env",
+            "id_rsa",
+            "server.pem",
+            "ok.txt",
+        ] {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        let root = Root::new(&dir).unwrap();
+        for name in [".ssh/config", ".env", "id_rsa", "server.pem"] {
+            let path = dir.join(name);
+            assert_eq!(root.document(&path, true), Err(Code::Withheld), "{name}");
+            assert_eq!(root.opened(&path, true), Err(Code::Withheld), "{name}");
+            assert_eq!(root.watchable(&path, true), Err(Code::Withheld), "{name}");
+            // A client that did not ask hears what it always heard.
+            assert_eq!(
+                root.document(&path, false),
+                Err(Code::NotSupported),
+                "{name}"
+            );
+        }
+        // Absent, it is still withheld: the name is enough.
+        assert_eq!(
+            root.watchable(&dir.join(".env.local"), true),
+            Err(Code::Withheld)
+        );
+        // A link under a plain name does not lead into one.
+        symlink(dir.join(".ssh/config"), dir.join("plain.txt")).unwrap();
+        assert_eq!(
+            root.document(&dir.join("plain.txt"), true),
+            Err(Code::Withheld)
+        );
+        // Markdown there was served before and still is, to either client.
+        let notes = dir.join(".ssh/notes.md");
+        assert_eq!(root.document(&notes, false), Ok(notes.clone()));
+        assert_eq!(root.document(&notes, true), Ok(notes));
+        assert_eq!(
+            root.document(&dir.join("ok.txt"), true),
+            Ok(dir.join("ok.txt"))
+        );
+    }
+
     #[test]
     fn paths_resolve_only_inside_the_root() {
         let outer = tempfile::tempdir().unwrap();
@@ -338,36 +586,39 @@ mod tests {
         let canonical_a = fs::canonicalize(root_dir.join("a.md")).unwrap();
 
         assert_eq!(
-            root.document(&root_dir.join("a.md")),
+            root.document_md(&root_dir.join("a.md")),
             Ok(canonical_a.clone())
         );
-        assert_eq!(root.document(&root_dir.join("alias.md")), Ok(canonical_a));
         assert_eq!(
-            root.document(&root_dir.join("escape.md")),
+            root.document_md(&root_dir.join("alias.md")),
+            Ok(canonical_a)
+        );
+        assert_eq!(
+            root.document_md(&root_dir.join("escape.md")),
             Err(Code::Denied)
         );
         assert_eq!(
-            root.document(&root_dir.join("sub/../../secret.md")),
+            root.document_md(&root_dir.join("sub/../../secret.md")),
             Err(Code::Denied)
         );
         assert_eq!(
-            root.document(&outer.path().join("absent.md")),
+            root.document_md(&outer.path().join("absent.md")),
             Err(Code::Denied)
         );
         assert_eq!(
-            root.document(&root_dir.join("absent.md")),
+            root.document_md(&root_dir.join("absent.md")),
             Err(Code::NotFound)
         );
         assert_eq!(
-            root.document(Path::new("relative.md")),
+            root.document_md(Path::new("relative.md")),
             Err(Code::BadRequest)
         );
         assert_eq!(
-            root.document(&root_dir.join("sub")),
+            root.document_md(&root_dir.join("sub")),
             Err(Code::NotSupported)
         );
         assert_eq!(
-            root.opened(&root_dir.join("alias.md")),
+            root.opened(&root_dir.join("alias.md"), false),
             Err(Code::Denied),
             "read needs the canonical path"
         );
@@ -412,7 +663,7 @@ mod tests {
         fs::write(outer.join("outside/a.md"), "secret").unwrap();
         fs::write(root_dir.join("sub/a.md"), "mine").unwrap();
         let root = Root::new(&root_dir).unwrap();
-        let checked = root.opened(&root_dir.join("sub/a.md")).unwrap();
+        let checked = root.opened(&root_dir.join("sub/a.md"), false).unwrap();
         // Between the check and the read, the folder becomes a link to one outside.
         fs::rename(root_dir.join("sub"), root_dir.join("old")).unwrap();
         symlink(outer.join("outside"), root_dir.join("sub")).unwrap();
@@ -445,15 +696,15 @@ mod tests {
         symlink(outer.join("absent"), root_dir.join("gone")).unwrap();
         let root = Root::new(&root_dir).unwrap();
         assert_eq!(
-            root.document(&root_dir.join("dangling.md")),
+            root.document_md(&root_dir.join("dangling.md")),
             Err(Code::Denied)
         );
         assert_eq!(
-            root.document(&root_dir.join("gone/a.md")),
+            root.document_md(&root_dir.join("gone/a.md")),
             Err(Code::Denied)
         );
         assert_eq!(
-            root.document(&root_dir.join("no/a.md")),
+            root.document_md(&root_dir.join("no/a.md")),
             Err(Code::NotFound)
         );
     }

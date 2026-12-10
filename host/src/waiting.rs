@@ -408,13 +408,18 @@ impl Store {
     }
 
     /// Removes one entry inside `root` and returns it. `None` when another client took or dismissed
-    /// it first.
-    pub fn take(&self, root: &Path, id: &str) -> Result<Option<Entry>, Problem> {
+    /// it first, or when it is not one `mine` says the asking client is told of.
+    pub fn take(
+        &self,
+        root: &Path,
+        id: &str,
+        mine: impl Fn(&Entry) -> bool,
+    ) -> Result<Option<Entry>, Problem> {
         Ok(self
             .change(false, |entries| {
                 let at = entries
                     .iter()
-                    .position(|e| e.id == id && Path::new(&e.path).starts_with(root));
+                    .position(|e| e.id == id && Path::new(&e.path).starts_with(root) && mine(e));
                 match at {
                     Some(at) => (Some(entries.remove(at)), true),
                     None => (None, false),
@@ -477,7 +482,7 @@ mod tests {
     fn nothing_is_made_until_something_is_kept() {
         let (_base, store, dir) = store();
         assert_eq!(store.list(Path::new("/")).unwrap(), vec![]);
-        assert_eq!(store.take(Path::new("/"), "x").unwrap(), None);
+        assert_eq!(store.take(Path::new("/"), "x", |_| true).unwrap(), None);
         assert_eq!(store.dismiss(Path::new("/"), &["x".into()]).unwrap(), 0);
         assert!(!dir.exists());
         store.keep("/r/a.md", false, vec![], false).unwrap();
@@ -550,12 +555,16 @@ mod tests {
         let a = store.keep("/r/a.md", false, vec![], false).unwrap();
         let b = store.keep("/r/b.md", false, vec![], false).unwrap();
         let c = store.keep("/r/c.md", false, vec![], false).unwrap();
-        assert_eq!(store.take(Path::new("/other"), &a).unwrap(), None);
+        assert_eq!(store.take(Path::new("/other"), &a, |_| true).unwrap(), None);
         assert_eq!(
-            store.take(Path::new("/r"), &a).unwrap().unwrap().path,
+            store
+                .take(Path::new("/r"), &a, |_| true)
+                .unwrap()
+                .unwrap()
+                .path,
             "/r/a.md"
         );
-        assert_eq!(store.take(Path::new("/r"), &a).unwrap(), None);
+        assert_eq!(store.take(Path::new("/r"), &a, |_| true).unwrap(), None);
         assert_eq!(
             store
                 .dismiss(Path::new("/r"), &[b.clone(), c.clone(), a.clone()])
