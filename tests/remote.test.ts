@@ -12,7 +12,7 @@ import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { statusBar, toolbarItems } from "../src/frame";
 import { allShown } from "../src/shown";
 import { Machines, notGranted, offline } from "../src/remote";
-import { INSTALL_COMMAND, MAX_REMEMBERED, hostTooOld, noPiOn, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
+import { INSTALL_COMMAND, MAX_REMEMBERED, hostTooOld, labelOk, noPiOn, REMEMBERED_KEY, cleanPath, isRemote, machineOf, readRemembered, remoteLink, remotePath, stateWords, whereOn } from "../src/remote-id";
 import { NATIVE } from "../src/shortcuts";
 
 const ID = "remote://arthur/home/me/notes.md";
@@ -30,6 +30,20 @@ describe("remote identities", () => {
     // Rust takes any character but NUL in a path, a line break too; so must the window, or the guards would miss it.
     expect(machineOf("remote://arthur/home/me/two\nlines.md")).toBe("arthur");
     expect(remotePath("remote://arthur/home/me/two\nlines.md")).toBe("/home/me/two\nlines.md");
+  });
+
+  it("takes a destination added over SSH as a machine, `USER@` and all, and refuses what Rust refuses", () => {
+    expect(machineOf("remote://me@box/srv/report.md")).toBe("me@box");
+    expect(remotePath("remote://me@box/srv/report.md")).toBe("/srv/report.md");
+    expect(whereOn("remote://me@box/srv/report.md")).toBe("/srv/report.md on me@box");
+    expect(labelOk("me@box") && labelOk("_svc@a.b-c") && labelOk("arthur")).toBe(true);
+    for (const bad of ["", "-oProxyCommand=x", "me@-box", "-me@box", "a@b@c", "@box", "me@", "me@box:22", "a b", "x;y", "$(id)", "a\nb", "ssh://box", "x".repeat(65)]) {
+      expect(labelOk(bad), bad).toBe(false);
+    }
+    expect(machineOf("remote://me@box:22/x.md")).toBeUndefined();
+    expect(machineOf("remote://@box/x.md")).toBeUndefined();
+    expect(machineOf(`remote://${"x".repeat(65)}/x.md`)).toBeUndefined();
+    expect(readRemembered(JSON.stringify(["me@box", "-x@y", "arthur"]))).toEqual(["me@box", "arthur"]);
   });
 
   it("cleans a path as Rust does, refusing one that climbs out of the root", () => {

@@ -54,6 +54,8 @@ export interface MockConfig {
     /** False as when the rex command is not found. */
     rex?: boolean;
     machines?: string[];
+    /** Machines the person added over SSH and Rust remembered: listed after Rex's, a label Rex lists too being Rex's. */
+    ssh?: string[];
     /** Every file on the machines' fake disks, by remote identity (`remote://MACHINE/PATH`). */
     files?: Record<string, string>;
     /** What `remote_image` returns for an image on a machine's fake disk, by remote identity, as `images` does here. */
@@ -228,6 +230,11 @@ export function installMock(cfg: MockConfig) {
   const unsent = (why: string) => ({ why, nothingSent: true });
   const remoteRoot = remoteCfg.root ?? "/home/me";
   const machines = remoteCfg.machines ?? ["arthur"];
+  const ssh = [...(remoteCfg.ssh ?? [])];
+  // As remote/ssh.rs's `destination_ok`.
+  const destinationOk = (text: string) => text.length >= 1 && text.length <= 64 && /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text);
+  const viaSsh = () => ssh.filter((m) => !machines.some((r) => r.toLowerCase() === m.toLowerCase()));
+  const known = () => [...((remoteCfg.rex ?? true) ? machines : []), ...viaSsh()];
   const remote: MockState["remote"] = {
     disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
     states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states }, noText: [...(remoteCfg.noText ?? [])],
@@ -239,9 +246,9 @@ export function installMock(cfg: MockConfig) {
     // As remote/mod.rs says it when the link drops: empty because none can be taken now.
     : { machine, entries: [], away: true };
   const machineOf = (id: string) => {
-    const match = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
+    const match = /^remote:\/\/((?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*)(\/.*)$/.exec(id);
     if (!match) throw "Not a document on another machine.";
-    if (!machines.includes(match[1])) throw "Rex does not list that machine.";
+    if (!known().includes(match[1])) throw "Rex does not list that machine.";
     if (remote.states[match[1]]?.state !== "connected") throw "The Sidelit host on that machine is not connected.";
     return match[1];
   };
@@ -478,10 +485,32 @@ export function installMock(cfg: MockConfig) {
     publish_preview: ({ id, html }: { id: string; html: string }) => { state.previews[id] = html; return `http://preview.invalid/${id}`; },
     release_preview: ({ id }: { id: string }) => { delete state.previews[id]; return null; },
     preview_asset: ({ reference }: { reference: string }): PreviewAsset => { throw `The browser mock has no asset ${reference}.`; },
-    remote_machines: () => ({ rex: remoteCfg.rex ?? true, machines: (remoteCfg.rex ?? true) ? machines.map(remoteStatus) : [] }),
+    remote_machines: () => ({
+      rex: remoteCfg.rex ?? true,
+      machines: known().map(remoteStatus),
+      ssh: viaSsh(),
+      shadowed: ssh.filter((m) => !viaSsh().includes(m)),
+    }),
+    // As remote/mod.rs: Rust checks the destination and Rex's list, asks in a native dialog, and only a yes is remembered.
+    remote_ssh_add: ({ destination }: { destination: string }) => {
+      if (!destinationOk(destination)) throw "Give the machine as the name you give ssh, such as myserver or me@myserver: letters, digits, dots, dashes, and underscores, up to 64 characters. A port, a key file, or a jump host belongs in your ~/.ssh/config, under a name of your own.";
+      if ((remoteCfg.rex ?? true) && machines.some((m) => m.toLowerCase() === destination.toLowerCase())) throw "Rex already reaches that machine.";
+      if (ssh.some((m) => m.toLowerCase() === destination.toLowerCase())) throw "That machine is already added.";
+      if (remoteCfg.decline) return null;
+      ssh.push(destination);
+      return destination;
+    },
+    remote_ssh_forget: ({ machine }: { machine: string }) => {
+      const at = ssh.indexOf(machine);
+      if (at < 0) throw "That machine was not added over SSH.";
+      ssh.splice(at, 1);
+      // A label Rex lists too is Rex's link, which stays.
+      if (!machines.includes(machine)) delete remote.states[machine];
+      return null;
+    },
     remote_status: () => Object.values(remote.states),
     remote_connect: ({ machine }: { machine: string }) => {
-      if (!machines.includes(machine)) throw "Rex does not list that machine.";
+      if (!known().includes(machine)) throw "Rex does not list that machine.";
       return setRemote(remote.outcome[machine] ?? { machine, state: "connected", version: "0.11.1" });
     },
     remote_disconnect: ({ machine }: { machine: string }) => { if (remote.states[machine]) setRemote({ machine, state: "notConnected", reason: "Disconnected." }); return null; },

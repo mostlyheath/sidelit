@@ -936,10 +936,13 @@ export default function App() {
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {
-    for (const machine of machines.snapshot().remembered) {
+    const remembered = machines.snapshot().remembered;
+    for (const machine of remembered) {
       void api.remoteConnect(machine).then(applyStatus)
         .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
     }
+    // Which of them Rust reaches over SSH, for the switcher's marks. Only asked when there is a machine to mark.
+    if (remembered.length) void api.remoteMachines().then((found) => machines.routes(found.ssh)).catch(() => {});
   }, [machines, applyStatus]);
   // Shows a machine's lists in the sidebar, opening the sidebar if a narrow window closed it. From the footer's Show,
   // focus goes to what waits there, as it did in the dialog's list.
@@ -1922,7 +1925,7 @@ export default function App() {
         <DiagramView drawing={diagram.drawing} from={diagram.from} onClose={() => setDiagram(undefined)} />
       </Contained>}
       {remoteDialog && <Contained name="Open on Another Machine" note="Open documents are not affected.">
-        <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
+        <RemoteDialog remote={remote} at={remoteDialog ? remoteDialog.at : undefined} onStatus={applyStatus} onRoutes={(ssh) => machines.routes(ssh)} onRemember={(machine) => machines.remember(machine)} onForget={forgetMachine}
           onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
           onSeen={() => machines.announce()}
           onGranted={(machine, folder) => machines.granted(machine, folder)}

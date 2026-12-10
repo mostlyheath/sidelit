@@ -1,4 +1,4 @@
-// Open on Another Machine: the machines Rex knows, each one's state in words with what to do next, and, once
+// Open on Another Machine: the machines Rex knows and the ones the person added over SSH, each one's state in words with what to do next, and, once
 // connected, a list of the folders and Markdown documents the Sidelit host there serves, worked by keyboard, and a
 // field for a path. Rust asks the one question (the native confirmation naming the machine and the path); this
 // dialog never asks a second. Above the folders, the documents an agent there handed over while Sidelit was away,
@@ -8,7 +8,7 @@ import { api, type Entry, type RemoteMachines, type RemoteStatus, type WaitingEn
 import Dialog from "./Dialog";
 import { Waiting } from "./marks";
 import { ErrorText } from "./MessageView";
-import { INSTALL_COMMAND, cleanPath, isMarkdownName, remoteId, remotePath, stateWords, whenWords } from "./remote-id";
+import { INSTALL_COMMAND, cleanPath, isMarkdownName, labelOk, remoteId, remotePath, stateWords, whenWords } from "./remote-id";
 import { notGranted, type RemoteView } from "./remote";
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)) || "Sidelit could not connect.";
@@ -24,12 +24,14 @@ function rowKeys(event: KeyboardEvent<HTMLElement>, up?: () => void) {
   if ((event.key === "ArrowLeft" || event.key === "Backspace") && up) { event.preventDefault(); up(); }
 }
 
-export default function RemoteDialog({ remote, at, onStatus, onRemember, onForget, onOpen, onSeen, onGranted, confirm, close }: {
+export default function RemoteDialog({ remote, at, onStatus, onRoutes, onRemember, onForget, onOpen, onSeen, onGranted, confirm, close }: {
   remote: RemoteView;
   /** Open at this machine, as Show in the notice of documents waiting does. */
   at?: string;
   /** A state Rust answered with, applied as an event would be. */
   onStatus: (status: RemoteStatus) => void;
+  /** Which machines Rust reaches over SSH, as it listed them. */
+  onRoutes: (ssh: string[]) => void;
   onRemember: (machine: string) => void;
   onForget: (machine: string) => void;
   /** Opens a document; asks Rust's confirmation first when it has not been granted. Rejects with a message. */
@@ -48,7 +50,7 @@ export default function RemoteDialog({ remote, at, onStatus, onRemember, onForge
   const [attempt, setAttempt] = useState(0);
   const load = () => {
     setListed(undefined);
-    void api.remoteMachines().then(setListed).catch((error) => setListed({ error }));
+    void api.remoteMachines().then((found) => { onRoutes(found.ssh); setListed(found); }).catch((error) => setListed({ error }));
   };
   useEffect(load, []);
 
@@ -81,26 +83,34 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
   onReload: () => void;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const loaded = !!listed && "machines" in listed && listed.rex;
+  const [problem, setProblem] = useState<unknown>("");
+  const loaded = !!listed && "machines" in listed && listed.machines.length > 0;
   useEffect(() => { if (loaded) list.current?.querySelector<HTMLElement>("button.remote-row")?.focus(); }, [loaded]);
-  if (!listed) return <p className="search-status"><Waiting word="Asking Rex for its machines…" /></p>;
+  if (!listed) return <p className="search-status"><Waiting word="Asking for the machines…" /></p>;
+  // A failure of Rex's does not keep anyone from adding a machine over SSH.
   if ("error" in listed) return <>
     <div className="dialog-error" role="alert"><ErrorText error={listed.error} doing="ask Rex for its machines" /></div>
     <button className="standard" onClick={onReload}>Try Again</button>
-  </>;
-  if (!listed.rex) return <>
-    <p role="status">Sidelit could not find Rex on this Mac.</p>
-    <p className="remote-next">Sidelit reaches other machines through Rex. If Rex is installed, run <code>sidelit --version</code> in a Rex terminal, then try again: Sidelit remembers where Rex keeps its <code>rex</code> command.</p>
-    <button className="standard" onClick={onReload}>Try Again</button>
+    <AddOverSsh onAdded={onChoose} />
   </>;
   const labels = listed.machines.map((m) => m.machine);
-  // A remembered machine Rex no longer lists stays here, so it can be forgotten.
+  const ssh = new Set(listed.ssh);
+  // A remembered machine that is no longer listed stays here, so it can be forgotten.
   const rows = [...labels, ...remote.remembered.filter((m) => !labels.includes(m))];
   if (!rows.length) return <>
-    <p role="status">Rex lists no machines.</p>
-    <p className="remote-next">Add the machine to Rex on this Mac, then try again.</p>
-    <button className="standard" onClick={onReload}>Try Again</button>
+    <p role="status">No machine is added yet.</p>
+    <p className="remote-next">To read a report on a server, install the Sidelit host there with this line, then add the server below as you give it to <code>ssh</code>. Rex users see their Rex machines here too.</p>
+    <div className="remote-install"><code>{INSTALL_COMMAND}</code></div>
+    <AddOverSsh onAdded={onChoose} />
   </>;
+  const forget = async (machine: string) => {
+    setProblem("");
+    if (ssh.has(machine) || listed.shadowed.includes(machine)) {
+      try { await api.remoteSshForget(machine); } catch (e) { setProblem(e); return; }
+    }
+    onForget(machine);
+    onReload();
+  };
   return <>
     <p className="search-status">Choose a machine with the Sidelit host installed. Sidelit reads Markdown there and cannot change it.</p>
     <ul className="quick-results link-problems remote-list" ref={list} aria-label="Machines" onKeyDown={(event) => rowKeys(event)}>
@@ -108,16 +118,52 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
         const status = remote.states[machine] ?? listed.machines.find((m) => m.machine === machine);
         const unlisted = !labels.includes(machine);
         const waiting = status?.state === "connected" ? remote.waiting[machine]?.length ?? 0 : 0;
-        const words = unlisted ? "Rex does not list it" : stateWords(status, machine).short + (waiting ? ` · ${waiting} waiting` : "");
+        const words = unlisted ? "Not listed now" : (ssh.has(machine) ? "Over SSH · " : "") + stateWords(status, machine).short + (waiting ? ` · ${waiting} waiting` : "");
+        const kept = remote.remembered.includes(machine) || ssh.has(machine) || listed.shadowed.includes(machine);
         return <li key={machine} className="remote-item">
-          <button className="remote-row" disabled={unlisted} title={unlisted ? "Rex does not list this machine now" : undefined} onClick={() => onChoose(machine)}>
+          <button className="remote-row" disabled={unlisted} title={unlisted ? "Neither Rex nor the machines you added over SSH list this machine now" : undefined} onClick={() => onChoose(machine)}>
             <strong>{machine}</strong><span>{words}</span>
           </button>
-          {remote.remembered.includes(machine) && <button className="remote-forget" title={`Disconnect from ${machine} and stop reconnecting to it when Sidelit starts`} aria-label={`Forget ${machine}`} onClick={() => onForget(machine)}>Forget</button>}
+          {kept && <button className="remote-forget" title={ssh.has(machine) ? `Disconnect from ${machine} and remove it from the machines you added over SSH` : `Disconnect from ${machine} and stop reconnecting to it when Sidelit starts`} aria-label={`Forget ${machine}`} onClick={() => void forget(machine)}>Forget</button>}
         </li>;
       })}
     </ul>
+    {listed.shadowed.length > 0 && <p className="remote-next">Rex also lists {listed.shadowed.join(", ")}, so Sidelit reaches {listed.shadowed.length === 1 ? "it" : "them"} through Rex. Forget {listed.shadowed.length === 1 ? "it" : "them"} to drop the SSH entry.</p>}
+    {!!problem && <div className="dialog-error" role="alert"><ErrorText error={problem} doing="forget that machine" /></div>}
+    <AddOverSsh onAdded={onChoose} />
   </>;
+}
+
+/** Add a Machine over SSH…: one field for the destination as `ssh` takes it. Rust checks it and asks the one question, in
+ *  its own dialog naming the destination and what it will run; this form never asks a second. */
+function AddOverSsh({ onAdded }: { onAdded: (machine: string) => void }) {
+  const field = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>("");
+  useEffect(() => { if (open) input.current?.focus(); }, [open]);
+  if (!open) return <button className="standard remote-add" onClick={() => setOpen(true)}>Add a Machine over SSH…</button>;
+  const why = !text.trim() ? "Type the name you give ssh, such as me@myserver" : !labelOk(text.trim()) ? "That is not a name ssh takes here. A port or a key file belongs in ~/.ssh/config." : busy ? "Asking" : undefined;
+  const add = async () => {
+    if (why) return;
+    setBusy(true); setError("");
+    try {
+      const added = await api.remoteSshAdd(text.trim());
+      if (added) onAdded(added);
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  };
+  return <form className="remote-path remote-ssh" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+    <label className="field-label" htmlFor={field}>Machine, as you give it to ssh</label>
+    <div className="remote-path-row">
+      <input id={field} ref={input} className="field" value={text} maxLength={64} spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder="me@myserver" onChange={(event) => setText(event.target.value)} />
+      <button type="submit" className="standard" aria-disabled={why ? true : undefined} title={why}>Add…</button>
+    </div>
+    <p className="remote-next">Sidelit runs <code>ssh</code> with your own settings in <code>~/.ssh/config</code>, so a port or a key file goes there. It never asks for a password or a passphrase: ssh must work in a terminal without one, or the key must be in your ssh agent.</p>
+    {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="add that machine" /></div>}
+  </form>;
 }
 
 function MachineView({ machine, status, waiting, attempt, onRetry, onOpen, onSeen, onGranted, confirm, close }: {
