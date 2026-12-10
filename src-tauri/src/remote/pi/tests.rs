@@ -322,11 +322,14 @@ fn pi_answer_comes_through_the_host_only_for_an_explain_or_review_sent_from_here
         .unwrap();
     // A Change has no answer to ask for.
     assert!(r.pi_answer("arthur", &pi.id, "req-c").is_err());
+    // The answer is one message on the live link, as a look at the request is: Rex is asked nothing for it.
+    let asked = ASKED.with(std::cell::Cell::get);
     let got = r.pi_answer("arthur", &pi.id, "req-a").unwrap();
     assert_eq!(
         (got.state, got.text.as_deref(), got.cut),
         ("answered", Some("Pi's answer there"), false)
     );
+    assert_eq!(ASKED.with(std::cell::Cell::get), asked);
     // Asked of that session only.
     assert!(r.pi_answer("arthur", &old.id, "req-a").is_err());
     let asked: Vec<Value> = pi.lines.lock().unwrap().clone();
@@ -341,6 +344,13 @@ fn pi_answer_comes_through_the_host_only_for_an_explain_or_review_sent_from_here
         crate::agents::Answer::state("older")
     );
     assert_eq!(old.lines.lock().unwrap().len(), 1);
+
+    // The link gone: only now is Rex asked whether it still lists the machine, and no session is asked.
+    let asked = ASKED.with(std::cell::Cell::get);
+    r.disconnect("arthur");
+    assert!(r.pi_answer("arthur", &pi.id, "req-a").is_err());
+    assert_eq!(ASKED.with(std::cell::Cell::get), asked + 1);
+    assert_eq!(pi.lines.lock().unwrap().len(), 3);
 }
 
 /// A host as 0.12.11 answers: it passes requests to Pi (`piRequests`) and knows nothing of answers.
