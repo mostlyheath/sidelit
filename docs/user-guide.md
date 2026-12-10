@@ -168,9 +168,9 @@ More: [Document safety, recovery, and boundaries](safety.md).
 
 ## Read documents on another machine
 
-The Sidelit host lets Sidelit on your Mac read Markdown that lives on another machine, such as a Linux server where an agent writes its reports. It is one small program, `sidelit-host`, that runs on that machine and serves the Markdown in one folder, your home folder unless you choose another. Sidelit on your Mac starts it when it connects; you do not start it yourself.
+The Sidelit host lets Sidelit on your Mac read Markdown that lives on another machine, such as a Linux server where an agent writes its reports, and the code and text files those reports point at. It is one small program, `sidelit-host`, that runs on that machine and serves one folder, your home folder unless you choose another. Sidelit on your Mac starts it when it connects; you do not start it yourself.
 
-In this version you can read those documents but not edit or save them. Only `.md` and `.markdown` files open: no HTML or MDX. Images a document names (PNG, JPEG, GIF, WebP, and SVG, up to 16 MiB) are drawn when they are in the document's own folder or below it, or in a folder you allowed; any other image, and every image from a host too old to serve them, shows a line of text saying where it is. An image is read again when its document is, not when only the image changes.
+In this version you can read those documents but not edit or save them. Markdown (`.md`, `.markdown`) opens as a page, and a code or other text file opens as it does on your Mac, in **Source**, read only and highlighted (see [Code and text files there](#code-and-text-files-there)). HTML and MDX do not open from another machine. Images a document names (PNG, JPEG, GIF, WebP, and SVG, up to 16 MiB) are drawn when they are in the document's own folder or below it, or in a folder you allowed; any other image, and every image from a host too old to serve them, shows a line of text saying where it is. An image is read again when its document is, not when only the image changes.
 
 ### Install the host
 
@@ -261,7 +261,20 @@ These are off, and refused if reached some other way:
 - **Save As…** saves a copy of the text as Sidelit last read it on your Mac, where you choose in the Save dialog, and opens the copy. The copy is a separate local document; it does not follow changes on the other machine.
 - **Compare with Commit**, **Check Links**, Git status, review notes, and **Save as note**: these need the document on this Mac.
 
-Links: a link to another Markdown document on the same machine opens it there, asking first if you have not allowed it; a link to a heading moves to it; a web or mail link opens in your browser. Any other link, such as to an image or a file that is not Markdown, does nothing but say so.
+Links: a link to another Markdown document on the same machine opens it there, asking first if you have not allowed it; a link to a code or text file there opens it under the rule below; a link to a heading moves to it; a web or mail link opens in your browser. A link to an HTML or MDX page, or to anything that is not a file on that machine, does nothing but say so.
+
+### Code and text files there
+
+A code or other text file on another machine (any UTF-8 file up to 16 MiB that is not Markdown, HTML, or MDX) opens in two ways, and no other:
+
+- **An agent there hands it over**: `sidelit --find 'fn serve' -- src/server.rs` on that machine, as on your Mac. If Sidelit is not connected it waits on the list, like any document.
+- **A report open from that machine links to it**, as `[the handler](src/server.rs#L42)`, and the file is in the report's folder or below it, or in a folder you allowed on that machine in **Open on Another Machine…**. It opens at the line, without a question. A link to a file anywhere else says **That file is outside this document's folder and the folders Sidelit may read on that machine.** and opens nothing.
+
+It is the file as on your Mac: **Source** only, read only, highlighted, following changes there with the changes marked. **Edit**, **Save**, **Save As…**, requests, notes, and recovery are off for it; a request goes only about Markdown. The folder list in **Open on Another Machine…** still shows folders and Markdown only, and a path you type there opens only Markdown: a code file is never browsed to.
+
+The rule is Sidelit's own, on your Mac. As a second line, the host never serves the usual stores of keys as text, whoever asks: anything under `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`, and files named `.netrc`, `.git-credentials`, `.env`, `.env.*`, `*.pem`, `*.key`, or an SSH private key such as `id_ed25519`. That list knows a secret only by its name; it is not what keeps a file private.
+
+Both sides need this version. With an older host, a link to a code file says **The Sidelit host on that machine is too old to open code and text files. Run the install line there again.** With an older Sidelit on your Mac, the agent's command says the connected app is too old and nothing is opened or kept; Markdown works as before either way.
 
 ### Not connected
 
