@@ -78,7 +78,8 @@ export interface MockConfig {
     /** Claude Code sessions on each machine, as its host lists them through `remote_claude_targets`; one is listed for a
      * document its folder (`projectRoot`, a remote identity) holds. */
     claude?: Record<string, AgentTarget[]>;
-    /** Machines whose host is from before requests to Claude Code: it lists none. */
+    /** Machines whose host is from before requests to Claude Code: it lists none, and its connected state says so
+     * (`claudeRequests` false), as link.rs says what the host listed in `hello`. */
     noClaude?: string[];
     /** What `remote_claude_send` refuses with, before anything reached a session. */
     claudeRefuse?: string;
@@ -138,6 +139,9 @@ export interface MockState {
   /** Once settled, what `claude_status` says of a Claude Code request's record (its revision, and whether it is final)
    * and what `claude_answer` gives, when set, as claude.rs: a turn whose end another `Stop` hook blocked goes on. */
   claudeTurn: { revision: string; final: boolean; answer?: AgentAnswer };
+  /** While set, `remote_claude_status` says the machine could not be asked just now, as remote/claude.rs does when Rex
+   * no longer lists it or its host does not answer: nothing about the request. */
+  claudeAway: boolean;
   /** What `verdict_send` refuses with, as verdicts.rs does when the command is gone or a write fails; null sends. */
   verdictError: string | null;
   /** Pages handed to `publish_preview`, by id. The fixture serves them at `PREVIEW_ORIGIN`. */
@@ -250,7 +254,9 @@ export function installMock(cfg: MockConfig) {
   const servedThere = (id: string, machine: string) => { if (kindOf(id) !== "markdown" && remote.noText.includes(machine)) throw TEXT_TOO_OLD; };
   const remoteStatus = (machine: string): RemoteStatus => remote.states[machine] ?? { machine, state: "notConnected", reason: "Not connected." };
   // Rust learns the list before it says the machine is connected, and drops it when it is not.
-  const setRemote = (status: RemoteStatus) => {
+  const setRemote = (given: RemoteStatus) => {
+    // As link.rs: a connected state says whether the host there listed `claudeRequests`.
+    const status: RemoteStatus = given.state === "connected" && given.claudeRequests === undefined ? { ...given, claudeRequests: !(remoteCfg.noClaude ?? []).includes(given.machine) } : given;
     const was = remote.states[status.machine]?.state;
     remote.states[status.machine] = status;
     if ((status.state === "connected") !== (was === "connected") && remote.waiting[status.machine]?.length) state.emit("remote-waiting", listed(status.machine));
@@ -729,6 +735,7 @@ export function installMock(cfg: MockConfig) {
       return { id: message.id, status: "taken", delivery: "hook" };
     },
     remote_claude_status: ({ machine, targetId, id }: { machine: string; targetId: string; id: string }): DeliveryAck => {
+      if (state.claudeAway) throw { why: `Rex does not list a machine named ${machine} now.`, later: true };
       if (!remoteClaudeSent.has(machine + "|" + targetId + "|" + id)) throw { why: "That Claude Code session no longer has a record of this request.", later: false };
       return state.settled ? { id, status: "settled", delivery: "hook", revision: state.claudeTurn.revision, final: state.claudeTurn.final } : { id, status: "started", delivery: "hook", revision: "started.0", final: false };
     },
@@ -775,7 +782,7 @@ export function installMock(cfg: MockConfig) {
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claudeTurn: { revision: "ended.1", final: true }, verdictError: null, previews: {}, handlers, hash, remote,
+    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claudeTurn: { revision: "ended.1", final: true }, claudeAway: false, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
       // Only while connected: a change made while the link is down is reported when the watch is armed again.

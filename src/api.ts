@@ -246,7 +246,9 @@ export { REMOTE_PREFIX, isRemote } from "./remote-id";
 /** A machine Rex lists, and how far Sidelit got in reaching the Sidelit host there. */
 export type RemoteStatus = { machine: string } & (
   | { state: "connecting" }
-  | { state: "connected"; version: string }
+  // `claudeRequests`: the host there listed the capability, so Claude Code there can be asked once requests are on
+  // there. False for a host from before it, which knows no `setup --claude-requests`.
+  | { state: "connected"; version: string; claudeRequests?: boolean }
   | { state: "notConnected"; reason: string }
   | { state: "notInstalled" }
   | { state: "tooOld"; version: string | null }

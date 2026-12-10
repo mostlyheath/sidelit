@@ -7,9 +7,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async (cmd: string, args:
 
 import { api, type AgentTarget, type DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
-import { Requests, requestKind } from '../src/requests';
+import { AWAY_TICKS, Requests, requestKind } from '../src/requests';
 import { Unfollowed } from '../src/messages';
-import { claudeThere, noPiOn } from '../src/remote-id';
+import { cannotAsk, claudeHostOld, claudeHostOlder, claudeThere, noPiOn } from '../src/remote-id';
 
 const ID = 'remote://arthur/home/me/notes.md';
 const target: AgentTarget = { id: 'claude-1', label: 'Claude Code', projectRoot: 'remote://arthur/home/me', connected: true, busy: false, route: 'claude', agent: 'claude', why: null, answers: true, machine: 'arthur' };
@@ -72,6 +72,7 @@ describe('a request to Claude Code on another machine', () => {
     };
     return { io, store: new Requests(io) };
   }
+  const polls = async (store: Requests, count: number) => { for (let i = 0; i < count; i++) { store.poll(); await flush(); } };
   const others = (io: ReturnType<typeof world>['io'], except: string[]) => Object.entries(io).filter(([name]) => !except.includes(name)).map(([, fn]) => fn);
 
   it('goes through the remote commands only, and a local one never does', async () => {
@@ -129,6 +130,57 @@ describe('a request to Claude Code on another machine', () => {
     expect(store.snapshot()[0].ack?.status).toBe('started');
   });
 
+  it('whose machine cannot be asked for about 20 seconds is asked every 4th tick and says so, until one look succeeds', async () => {
+    const { io, store } = world();
+    await store.send(message(ID), target, message(ID));
+    io.remoteClaudeStatus.mockRejectedValue(new Unfollowed('Rex does not list a machine named arthur now.', true));
+    await polls(store, AWAY_TICKS);
+    expect(io.remoteClaudeStatus).toHaveBeenCalledTimes(AWAY_TICKS);
+    expect(store.snapshot()[0].away).toBeUndefined();
+    await polls(store, 1);
+    // Nothing about the request itself changed: it is as it was shown, and is not said to be lost or unsent.
+    const [request] = store.snapshot();
+    expect(request.away).toBe(true);
+    expect(request.lost).toBeUndefined();
+    expect(request.error).toBe('');
+    expect(request.ack?.status).toBe('taken');
+    io.remoteClaudeStatus.mockClear();
+    await polls(store, 8);
+    expect(io.remoteClaudeStatus).toHaveBeenCalledTimes(2);
+    // The machine is back: the first look that succeeds clears it and returns to every tick.
+    io.remoteClaudeStatus.mockResolvedValue(ack('one', 'started', 'started.0', false));
+    await polls(store, 4);
+    expect(store.snapshot()[0].away).toBeUndefined();
+    expect(store.snapshot()[0].ack?.status).toBe('started');
+    io.remoteClaudeStatus.mockClear();
+    await polls(store, 4);
+    expect(io.remoteClaudeStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it('counts only looks that fail in a row: one that succeeds starts the count again', async () => {
+    const { io, store } = world();
+    await store.send(message(ID), target, message(ID));
+    const later = new Unfollowed('The host on arthur did not answer in time.', true);
+    io.remoteClaudeStatus.mockRejectedValue(later);
+    await polls(store, AWAY_TICKS);
+    io.remoteClaudeStatus.mockResolvedValueOnce(ack('one', 'started', 'started.0', false));
+    await polls(store, 1);
+    await polls(store, AWAY_TICKS);
+    expect(store.snapshot()[0].away).toBeUndefined();
+    await polls(store, 1);
+    expect(store.snapshot()[0].away).toBe(true);
+    // A host that says it can no longer be followed ends the run too, and that is what is said.
+    io.remoteClaudeStatus.mockRejectedValue(new Unfollowed('That session has ended.', false));
+    await polls(store, 4);
+    expect(store.snapshot()[0]).toMatchObject({ lost: 'That session has ended.' });
+    expect(store.snapshot()[0].away).toBeUndefined();
+  });
+
+  it('says of a machine that cannot be asked only that, never that the request was not taken', () => {
+    expect(cannotAsk('arthur')).toBe('Sidelit cannot ask arthur about this request now. It will ask again when arthur is back.');
+    expect(cannotAsk('arthur')).not.toMatch(/not (sent|taken)|nothing was sent/i);
+  });
+
   it('is no longer followed when the host says it cannot be, and a settled one then counts as final', async () => {
     const { io, store } = world();
     await store.send(message(ID), target, message(ID));
@@ -156,7 +208,6 @@ describe('a request to Claude Code on another machine', () => {
       status.mockClear();
       return { ...w, status };
     }
-    const polls = async (store: Requests, count: number) => { for (let i = 0; i < count; i++) { store.poll(); await flush(); } };
 
     it('is asked of another machine only every 4th tick, and of this Mac every tick', async () => {
       const there = await open(target, ID);
@@ -172,6 +223,56 @@ describe('a request to Claude Code on another machine', () => {
       await store.send(message(ID), target, message(ID));
       await polls(store, 4);
       expect(io.remoteClaudeStatus).toHaveBeenCalledTimes(4);
+    });
+
+    // Shared with this Mac's route: the turn ends again while the first answer is still on its way.
+    for (const [where, target_, path] of [['this Mac', here, '/repo/doc.md'], ['another machine', target, ID]] as const) {
+      it(`asks for the answer once more when the turn ended again while one was on its way, on ${where}`, async () => {
+        const { io, store } = world();
+        const status = target_.machine ? io.remoteClaudeStatus : io.claudeStatus;
+        const answer = (target_.machine ? io.remoteClaudeAnswer : io.claudeAnswer) as unknown as ReturnType<typeof vi.fn>;
+        let release!: (value: unknown) => void;
+        answer.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        answer.mockResolvedValue({ state: 'answered', text: 'The last message.', cut: false });
+        await store.send(message(path), target_, message(path));
+        status.mockResolvedValue(ack('one', 'settled', 'ended.1', false));
+        await store.check('one');
+        await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
+        expect(store.snapshot()[0].answering).toBe(true);
+        // The same turn ended again, twice, before the first reply came: one more question, not two.
+        status.mockResolvedValue(ack('one', 'settled', 'ended.2', false));
+        await store.check('one');
+        status.mockResolvedValue(ack('one', 'settled', 'ended.3', false));
+        await store.check('one');
+        await flush();
+        expect(answer).toHaveBeenCalledTimes(1);
+        release({ state: 'answered', text: 'An earlier message.', cut: false });
+        await vi.waitFor(() => expect(store.snapshot()[0].answer).toEqual({ state: 'answered', text: 'The last message.', cut: false }));
+        expect(answer).toHaveBeenCalledTimes(2);
+        await flush();
+        expect(store.snapshot()[0].answering).toBe(false);
+        expect(answer).toHaveBeenCalledTimes(2);
+        // Nothing is owed after that: a reply with no change is not asked for again.
+        await store.check('one');
+        await flush();
+        expect(answer).toHaveBeenCalledTimes(2);
+      });
+    }
+
+    it('does not ask again for an answer on its way when nothing asked for it again', async () => {
+      const { io, store } = world();
+      const answer = io.remoteClaudeAnswer as unknown as ReturnType<typeof vi.fn>;
+      let release!: (value: unknown) => void;
+      answer.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      await store.send(message(ID), target, message(ID));
+      io.remoteClaudeStatus.mockResolvedValue(ack('one', 'settled', 'ended.1', false));
+      await store.check('one');
+      await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
+      await store.answer('one');
+      release({ state: 'answered', text: 'It is a heading.', cut: false });
+      await vi.waitFor(() => expect(store.snapshot()[0].answering).toBe(false));
+      await flush();
+      expect(answer).toHaveBeenCalledTimes(1);
     });
 
     it('asks for the answer again only when the revision moves, and stops at final', async () => {
@@ -190,6 +291,19 @@ describe('a request to Claude Code on another machine', () => {
       expect(status).not.toHaveBeenCalled();
       expect(io.remoteClaudeAnswer).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe('a host from before requests to Claude Code', () => {
+  it('is known from what Rust says with the connected state, and the command it would refuse is not named', () => {
+    expect(claudeHostOlder({ machine: 'arthur', state: 'connected', version: '0.12.9', claudeRequests: false })).toBe(true);
+    expect(claudeHostOlder({ machine: 'arthur', state: 'connected', version: '0.12.22', claudeRequests: true })).toBe(false);
+    // Unknown is not older: an app's own state from before this says nothing either way.
+    expect(claudeHostOlder({ machine: 'arthur', state: 'connected', version: '0.12.22' })).toBe(false);
+    expect(claudeHostOlder({ machine: 'arthur', state: 'connecting' })).toBe(false);
+    expect(claudeHostOlder(undefined)).toBe(false);
+    expect(claudeHostOld('arthur')).toBe('Claude Code in any terminal on arthur needs a newer Sidelit host there. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.');
+    expect(claudeHostOld('arthur')).not.toContain('--claude-requests');
   });
 });
 

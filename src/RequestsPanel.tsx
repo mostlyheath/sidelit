@@ -9,6 +9,7 @@ import { Requests, agentName, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
 import { ANSWERS_IN_PANE, answerLine, sentLine, sessionName } from './request-view';
 import { LOOK_AT_THE_PANE } from './requests';
+import { cannotAsk } from './remote-id';
 
 /** Typing a request again into a pane where it may already be needs the person's word that they looked. */
 export function TypeAgain({ onType, busy }: { onType: () => void; busy: boolean }) {
@@ -64,6 +65,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {context.selection.type !== 'document' && <button className="quiet" onClick={() => onReveal(context)}>Reveal selection</button>}
           {request.error && <div className="error" role="status"><ErrorLine text={request.error} details={request.errorDetails} /></div>}
           {request.lost && <p className="request-history-note">Sidelit can no longer follow this {target.route === 'claude' ? 'session' : 'pane'}: {request.lost}</p>}
+          {request.away && target.machine && !request.lost && <p className="request-history-note">{cannotAsk(target.machine)}</p>}
           {answerLine(request) && <p className="request-answer-where">{target.route === 'pane' ? ANSWERS_IN_PANE : answerLine(request)}</p>}
           <RequestAnswer request={request} store={store} onError={onError} />
           {ack?.status === 'settled'
