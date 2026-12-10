@@ -218,6 +218,66 @@ test.describe("on this Mac", () => {
   });
 });
 
+// SID-42: someone who uses only Claude Code reads nothing of Pi in a request, from opening it to its turn's end.
+test.describe("with only a Claude Code session listed", () => {
+  test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeAnswer: { state: "answered", text: "Two gaps: no owner, no date.", cut: false } } });
+
+  test("the composer never says Pi, from opening to the sent request", async ({ page, mock }) => {
+    // Every text the composer shows or names itself by, read on each change of the page from before it opens.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { piSeen: string[] }).piSeen = seen;
+      const look = () => {
+        const panel = document.querySelector<HTMLElement>('section[aria-label="Sidelit request"]');
+        if (!panel || panel.hidden) return;
+        const said = [panel.textContent ?? "", ...[panel, ...panel.querySelectorAll("*")].flatMap((el) => ["title", "aria-label", "aria-description", "placeholder", "data-note"].map((name) => el.getAttribute(name) ?? ""))];
+        for (const text of said) if (/\bPi\b/.test(text) && !seen.includes(text)) seen.push(text);
+      };
+      new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    const seen = () => page.evaluate(() => (window as unknown as { piSeen: string[] }).piSeen);
+
+    // While the list is on its way nothing is chosen and the button reads Send. It names Claude Code once the list
+    // arrives, at the same place and width, so More beside it does not move.
+    await mock.hold("claude_targets");
+    await ask(page, "Review", "The second paragraph explains");
+    const send = composer(page).locator(".feedback-footer > button.primary");
+    const more = composer(page).getByRole("button", { name: "More" });
+    await expect(send).toHaveText("Send");
+    await expect(send).toBeDisabled();
+    const across = async () => [await send.boundingBox(), await more.boundingBox()].map((box) => [box!.x, box!.width]);
+    const before = await across();
+    await mock.release("claude_targets");
+    await expect(send).toHaveText("Send to Claude Code");
+    expect(await across()).toEqual(before);
+    // The one session that can take it is chosen, as a line; the picker, opened, is labelled To.
+    await composer(page).getByRole("button", { name: /^to Claude Code/ }).click();
+    await expect(composer(page).getByRole("combobox", { name: "To" })).toHaveValue(CLAUDE.id);
+    await expect(composer(page).getByRole("button", { name: "Refresh sessions" })).toBeVisible();
+    await expect(composer(page).getByRole("textbox", { name: "Request instruction" })).toHaveAttribute("placeholder", "What should the agent look for? (optional)");
+    await composer(page).getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("menuitem", { name: "Save as note" })).toHaveAttribute("title", "Save as note keeps this on this computer until you remove it. It sends nothing.");
+    await expect(page.getByRole("menuitem", { name: "Save as note" })).toHaveAttribute("data-note", "Kept on this computer. Nothing is sent.");
+    await page.keyboard.press("Escape");
+    expect(await seen()).toEqual([]);
+
+    await mock.hold("claude_status");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
+    await mock.release("claude_status");
+    await expect(state(page, "Claude Code started a turn with it")).toBeVisible();
+    await mock.settle();
+    await expect(state(page, "Turn ended, not checked")).toBeVisible();
+    await expect(composer(page).getByText("Turn ended, not checked")).toHaveAttribute("title", /^The agent’s turn ended\. Sidelit has not checked whether the request succeeded\./);
+    await expect(composer(page).getByRole("region", { name: "Claude Code’s answer" })).toContainText("Two gaps: no owner, no date.");
+    await expect(composer(page)).not.toContainText(/\bPi\b/);
+    expect(await seen()).toEqual([]);
+    // The toolbar's button for this request does not say it either.
+    await expect(toolbar(page).getByRole("button", { name: /^Request/ })).not.toHaveAccessibleName(/\bPi\b/);
+    expect((await mock.calls("claude_send")).length).toBe(1);
+  });
+});
+
 // Someone who never turned requests on hears nothing of them, whatever is in the temporary folder; someone who did
 // learns why no session is there.
 test.describe("with Sidelit's folder for requests unusable", () => {
