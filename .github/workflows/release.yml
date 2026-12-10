@@ -257,7 +257,36 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.18: ask Claude Code from the page.**
+          **New in 0.12.19: the host on another machine runs without a Rex tab.**
+
+          - **With only this Mac, nothing changes.** This release is for reading documents from another machine.
+          - **No tab for the host.** When Sidelit connects to a machine and no host is running there, it now starts the host in the background. Nothing is left open in Rex, and closing tabs there cannot break the connection.
+          - **The host keeps running after Sidelit quits,** as it did in its tab. It has to: it keeps the documents agents hand over while your Mac is away.
+          - **`sidelit-host doctor` says where it is.** It says the host runs in the background and gives its process id.
+          - **`sidelit-host stop` stops the host, and only the host.** It replaces `pkill -x sidelit-host` in the guides. That line also ended anything else named `sidelit-host`, such as a Claude Code plan review waiting for your verdict on that machine.
+          - **Sidelit's own Rex session is now named `sidelit-link`.** It was named **Sidelit**, which reads as a project session. Sidelit no longer uses or changes a session named **Sidelit**.
+          - **A host from 0.12.18 or earlier still starts, in a tab as before.** The background start needs the new host.
+
+          **To move a machine to the background host:**
+
+          1. Update Sidelit on the Mac to 0.12.19.
+          2. On the other machine, install the host again: `curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh`
+          3. Stop the old host there: `sidelit-host stop`, or close its tab.
+          4. In Sidelit, open a document from that machine, or choose **Retry** in the machine menu. The host starts in the background.
+
+          An empty session named **Sidelit** left from before can be closed.
+
+          **How this was checked.** On Linux, with the real Rex: the new start ran in a session of its own as the app runs it, the pane went away by itself, the session was closed, and the host still answered afterwards. An installed 0.12.8 host took the fall-back and started in a tab as before. The host's tests start it from a terminal of their own that closes at once, start two at the same moment, and stop it beside a waiting plan review, which is left alone. Two independent reviews found faults, each fixed with a test, among them a start that could be killed in the instant before it left its terminal. Nothing here was run on a Mac, and the app's own connection through Rex to another machine was not run.
+
+          **Known in 0.12.19:**
+
+          - **Not tried from a Mac.** The start was tried through Rex on the machine itself, not from the app on a Mac.
+          - **A host already running in a tab stays there** until you close the tab or stop it. Sidelit never stops a host.
+          - **The background host says nothing on screen.** If it cannot start, the machine menu says the host did not start, and `sidelit-host doctor` on that machine says what it finds.
+          - **A background host that hangs, or that the socket no longer reaches, blocks a new one.** `sidelit-host doctor` on that machine says so, `sidelit-host stop` ends it, and the next connect starts another.
+          - **After a restart of the machine, the host is not running** until Sidelit next connects, as before.
+
+          **Included from 0.12.18: ask Claude Code from the page.**
 
           - **A request goes to a Claude Code session already running in any terminal, with nothing typed.** Select a passage, choose **Explain**, **Review**, or **Change**, pick **Claude Code · Claude Code hook** in the picker, and press **Send to Claude Code**. One Mac is enough, and Rex is not needed.
           - **It is off until you turn it on.** **Tools → Set Up Agents…**, then under **Claude Code requests**, **Turn On**, or run `sidelit setup --claude-requests`. Sidelit adds its own entries to Claude Code's `settings.json` under five hook events and keeps everything else, other hooks under those events included. **Turn Off**, or `--remove`, takes them out. Sessions you start after turning it on take requests.
@@ -270,7 +299,7 @@ jobs:
 
           **How this was checked.** On Linux, with a real Claude Code (2.1.340 and 2.1.341) and about forty short turns: an Explain and a Change to an idle session, requests in a row, a request refused while a turn ran, Esc, plan mode, `/clear`, `--resume`, exit, a killed session, a second `Stop` hook that blocks, and print mode. A stand-in played the app's part on the socket in those runs; the app's own sending code was tested against the real hook code, not a real Claude Code. Setup was run against copies of settings files. Two independent reviews found seventeen faults, each fixed with a test. Nothing here was run on a Mac.
 
-          **Known in 0.12.18:**
+          **Known from 0.12.18:**
 
           - **Not tried on a Mac.** The hook keeps its socket in your own temporary folder on a Mac, and that code has only been run by the tests.
           - **A session started before you turned it on does not take requests.** Start a new one.
