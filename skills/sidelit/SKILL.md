@@ -1,6 +1,6 @@
 ---
 name: sidelit
-description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
+description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file, or a code or text file to read, to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
 license: MIT
 metadata:
   compatibility: macOS with Sidelit installed, or Linux (x86_64 or arm64) with the Sidelit host installed, where `sidelit --version` prints the word host. Other platforms are not yet verified.
@@ -16,7 +16,7 @@ First run `sidelit --version`. If it prints the word `host` (for example `Sideli
 
 ## On a machine with only the Sidelit host
 
-Here `sidelit` is a small command that hands a Markdown file to the Sidelit app on the person's Mac, through the Sidelit host running on this machine. The file stays on this machine. The person reads it in Sidelit on their Mac.
+Here `sidelit` is a small command that hands a Markdown file, or a code or other text file, to the Sidelit app on the person's Mac, through the Sidelit host running on this machine. The file stays on this machine. The person reads it in Sidelit on their Mac.
 
 What works the same as on the Mac: `sidelit -- path`, `--find`, `--note`, `--then`, and `--source`, with the same limits (one file per call, up to 20 `--find` stops, `--find` text up to 300 characters, notes up to 500, each `--note` after its own `--find`, `--then` only with `--find`). Relative paths resolve from your current directory.
 
@@ -26,11 +26,12 @@ sidelit --find 'text to point at' -- 'report.md'
 sidelit --find 'first passage' --note 'Why it matters' --find 'second passage' --note 'What to check' -- 'report.md'
 sidelit --then --find 'in another file' --note 'And here' -- 'other.md'
 sidelit --source -- 'report.md'
+sidelit --find 'fn serve' --note 'The handler the report is about' -- 'src/server.rs'
 ```
 
 What is different in this version:
 
-- Only `.md` and `.markdown` files open, and only inside the folder the host serves (the person's home folder unless they chose another). Write the report there. Folders, HTML, MDX, and other files do not open. Images a report names (relative PNG, JPEG, GIF, WebP, or SVG paths, up to 16 MiB) are drawn when they sit in the report's folder or below it; put charts there. Anything else shows a line of text where the image would be.
+- Markdown (`.md`, `.markdown`) and code or other text files open, and only inside the folder the host serves (the person's home folder unless they chose another). Write the report there. Folders, HTML, and MDX do not open. A code or text file is any other UTF-8 file up to 16 MiB: it opens as plain text in Source, highlighted, read only, whatever `--source` says, and `--find` points at a line in it. The person cannot send a request or write a note about it, so put what you want to say in a Markdown report and link to the file from there: a relative link such as `[the handler](src/server.rs#L42)` opens it at that line, when the file sits in the report's folder or below it (or in a folder the person allowed on this machine). Keys, credentials, and `.env` files are never served (anything under `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`, and files named `.netrc`, `.git-credentials`, `.env`, `.env.*`, `*.pem`, `*.key`, or an SSH private key such as `id_ed25519`); do not copy one to another name to show it. Images a report names (relative PNG, JPEG, GIF, WebP, or SVG paths, up to 16 MiB) are drawn when they sit in the report's folder or below it; put charts there. Anything else shows a line of text where the image would be.
 - The person can read the file but cannot edit or save it from their Mac. They have no draft of it and there are no conflicts from their side, so you may rewrite the file; re-read it before each write all the same.
 - Explain, Review, and Change requests from the app reach a Pi session on this machine only: one of the person's, whose project folder holds the document, with Sidelit's Pi extension loaded (`sidelit-host setup` installs it, then `/reload` in Pi). They do not reach Claude Code, Codex, or any other agent here, and Notes do not reach any agent on this machine. If you are not that Pi session, ask the person to reply to you here.
 - `sidelit setup`, `sidelit doctor`, and `sidelit sessions` do not exist here; they exit 2.
@@ -52,15 +53,19 @@ Exit 1 means nothing was opened or kept, or it is not known whether it was opene
 - `sidelit: the Sidelit app did not answer in time; the request may not have been opened`: as with the line above that says `kept`, but the host's list could not be used, so it is not kept; it may or may not be open.
 - `sidelit: the Sidelit host did not answer in time; the request may not have been opened`: it may or may not be open, and it is not known whether it was kept.
 - `sidelit: the Sidelit host's socket folder is not private to you; nothing was opened`: something on this machine is wrong; tell the person this message.
+- `sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept`: only for a code or text file. The person's Sidelit is from before 0.12.21; Markdown still opens. Tell them the file's path and that updating Sidelit on their Mac lets it open.
 
 Exit 2 means the request was invalid and nothing was sent:
 
 - `sidelit: the file does not exist or cannot be read`
 - `sidelit: the file is outside the folder the Sidelit host serves; nothing was opened`
-- `sidelit: only .md and .markdown files open from this machine for now`
-- `sidelit: opening a folder from this machine is not supported yet; give a Markdown file`
-- `sidelit: the Sidelit host cannot open this file; nothing was opened`
-- `sidelit: give the Markdown file to open, after --. Use --help.`
+- `sidelit: HTML and MDX files do not open from this machine; Markdown, code, and text files do`
+- `sidelit: the Sidelit host does not serve keys, credentials, or .env files; nothing was opened`
+- `sidelit: the file is not UTF-8 text; nothing was opened`
+- `sidelit: the file is larger than 16 MiB; nothing was opened`
+- `sidelit: opening a folder from this machine is not supported yet; give a file`
+- `sidelit: the Sidelit host cannot open this file; nothing was opened`: also what a host from before 0.12.21, still running here, says of a code or text file. The person's app starts the new one when it next connects.
+- `sidelit: give the file to open, after --. Use --help.`
 - `sidelit: unknown option; put -- before a file name that starts with a dash. Use --help.`
 - a message about `--find`, `--note`, or `--then` from the shared parser, such as `sidelit: --then adds --find stops to a walkthrough`.
 

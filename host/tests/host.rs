@@ -86,6 +86,15 @@ impl Conn {
         (conn, reply)
     }
 
+    /// A client that takes code and other text files, as an app from 0.12.21 says in its hello.
+    fn hello_text(host: &Running) -> Conn {
+        let mut conn = Conn::new(host);
+        let reply = conn.call(json!({"op": "hello", "token": host.token, "client": "test",
+            "capabilities": ["textFiles"]}));
+        assert!(reply.get("error").is_none(), "{reply}");
+        conn
+    }
+
     fn raw(&mut self, text: &str) {
         self.writer.write_all(text.as_bytes()).unwrap();
     }
@@ -731,6 +740,273 @@ fn command_hands_the_request_to_the_app() {
     newer.send(&json!({"v": 1, "id": request["id"], "queued": true}));
     assert_eq!(command.wait_with_output().unwrap().status.code(), Some(0));
     assert_eq!(app.event(Duration::from_millis(300)), None);
+
+    // A code file goes the same way, with the same flags, to an app that takes them.
+    fs::create_dir(place.root.join("src")).unwrap();
+    fs::write(place.root.join("src/server.rs"), "fn serve() {}\n").unwrap();
+    let mut taker = Conn::hello_text(&host);
+    let command = spawn(
+        &place,
+        &[
+            "--source",
+            "--then",
+            "--find",
+            "fn serve",
+            "--note",
+            "starts here",
+            "--",
+            "src/server.rs",
+        ],
+    );
+    let request = taker.event(Duration::from_secs(5)).expect("openRequest");
+    assert_eq!(request["op"], "openRequest");
+    assert_eq!(
+        request["path"],
+        json!(canonical(&place.root.join("src/server.rs")))
+    );
+    assert_eq!(request["source"], true);
+    assert_eq!(request["append"], true);
+    assert_eq!(
+        request["stops"],
+        json!([{"find": "fn serve", "note": "starts here"}])
+    );
+    taker.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    let done = command.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(0), "{}", stderr(&done));
+    assert!(done.stderr.is_empty() && done.stdout.is_empty());
+}
+
+#[test]
+fn a_code_file_is_served_watched_and_refreshed_for_a_client_that_takes_them() {
+    let place = place();
+    let root = &place.root;
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join(".ssh")).unwrap();
+    let code = root.join("src/server.rs");
+    fs::write(&code, "fn serve() {}\n").unwrap();
+    fs::write(root.join("Makefile"), "all:\n").unwrap();
+    fs::write(root.join(".ssh/config"), "Host *\n").unwrap();
+    fs::write(root.join(".env"), "TOKEN=1\n").unwrap();
+    fs::write(root.join(".env.local"), "TOKEN=1\n").unwrap();
+    fs::write(root.join("deploy.key"), "k").unwrap();
+    fs::write(root.join("id_rsa"), "k").unwrap();
+    fs::write(root.join("id_rsa.pub"), "ssh-rsa AAAA\n").unwrap();
+    fs::write(root.join("page.html"), "<p>").unwrap();
+    fs::write(root.join("app.mdx"), "# App").unwrap();
+    fs::write(root.join("blob.bin"), [0xff, 0xfe, 0x00]).unwrap();
+    fs::File::create(root.join("huge.log"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    fs::write(place.outside.join("secret.rs"), "fn secret() {}").unwrap();
+    symlink(place.outside.join("secret.rs"), root.join("escape.rs")).unwrap();
+    symlink(&code, root.join("alias.rs")).unwrap();
+    let host = start_and(&place);
+    let path = canonical(&code);
+
+    // The host says what it can do to every client; only one that says so too is served code.
+    let (mut old, reply) = Conn::hello(&host);
+    assert!(reply["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("textFiles")));
+    assert_eq!(reply["maxBytes"], 16 * 1024 * 1024);
+    for op in ["open", "read", "watch"] {
+        assert_eq!(
+            old.code(json!({"op": op, "path": path})),
+            "not_supported",
+            "{op}"
+        );
+        // And a store of keys says nothing new to it.
+        assert_eq!(
+            old.code(json!({"op": op, "path": canonical(&root.join(".env"))})),
+            "not_supported",
+            "{op}"
+        );
+    }
+    assert_eq!(old.event(Duration::from_millis(300)), None);
+
+    let mut app = Conn::hello_text(&host);
+    let opened = app.call(json!({"op": "open", "path": path}));
+    assert_eq!(opened["path"], json!(path));
+    assert_eq!(opened["snapshot"]["text"], "fn serve() {}\n");
+    assert_eq!(opened["snapshot"]["hash"], json!(sha(b"fn serve() {}\n")));
+    // By another name it opens as the file it is, and is read only by that file's own path.
+    let alias = root.join("alias.rs").to_string_lossy().into_owned();
+    assert_eq!(
+        app.call(json!({"op": "open", "path": alias}))["path"],
+        json!(path)
+    );
+    assert_eq!(app.code(json!({"op": "read", "path": alias})), "denied");
+    assert_eq!(
+        app.call(json!({"op": "open", "path": canonical(&root.join("Makefile"))}))["snapshot"]
+            ["text"],
+        "all:\n"
+    );
+    assert_eq!(
+        app.call(json!({"op": "read", "path": path, "ifHash": sha(b"fn serve() {}\n")}))
+            ["unchanged"],
+        true
+    );
+    assert_eq!(
+        app.call(json!({"op": "watch", "path": path}))["watching"],
+        true
+    );
+    fs::write(&code, "fn serve() { listen() }\n").unwrap();
+    let event = app.event(Duration::from_secs(5)).expect("changed");
+    assert_eq!(event["op"], "changed");
+    assert_eq!(event["path"], json!(path));
+    assert_eq!(
+        app.call(json!({"op": "read", "path": path}))["snapshot"]["text"],
+        "fn serve() { listen() }\n"
+    );
+    // Deleted and back: watched until it returns, as a Markdown document is.
+    fs::remove_file(&code).unwrap();
+    assert_eq!(app.event(Duration::from_secs(5)).unwrap()["op"], "changed");
+    assert_eq!(app.code(json!({"op": "read", "path": path})), "not_found");
+    fs::write(&code, "fn back() {}\n").unwrap();
+    assert_eq!(app.event(Duration::from_secs(5)).unwrap()["op"], "changed");
+    assert_eq!(
+        app.call(json!({"op": "read", "path": path}))["snapshot"]["text"],
+        "fn back() {}\n"
+    );
+
+    // Known stores of keys are withheld, by a folder on the way and by name, to open, read, and watch.
+    for name in [".ssh/config", ".env", ".env.local", "deploy.key", "id_rsa"] {
+        let secret = canonical(&root.join(name));
+        for op in ["open", "read", "watch"] {
+            assert_eq!(
+                app.code(json!({"op": op, "path": secret})),
+                "withheld",
+                "{op} {name}"
+            );
+        }
+    }
+    assert_eq!(
+        app.call(json!({"op": "open", "path": canonical(&root.join("id_rsa.pub"))}))["snapshot"]
+            ["text"],
+        "ssh-rsa AAAA\n"
+    );
+    // What is not UTF-8 text, too large, a page, or outside the root has its own code.
+    for (name, code) in [
+        ("blob.bin", "not_text"),
+        ("huge.log", "too_large"),
+        ("page.html", "not_supported"),
+        ("app.mdx", "not_supported"),
+    ] {
+        let named = canonical(&root.join(name));
+        assert_eq!(
+            app.code(json!({"op": "open", "path": named})),
+            code,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        app.code(json!({"op": "open", "path": root.join("escape.rs").to_string_lossy()})),
+        "denied"
+    );
+    assert_eq!(
+        app.code(json!({"op": "open", "path": place.outside.join("secret.rs").to_string_lossy()})),
+        "denied"
+    );
+    assert_eq!(
+        app.code(json!({"op": "open", "path": root.join("absent.rs").to_string_lossy()})),
+        "not_found"
+    );
+
+    // Listing is as it was for both: folders and Markdown, nothing hidden, no code.
+    for client in [&mut old, &mut app] {
+        let listed = client.call(json!({"op": "list", "dir": root.to_string_lossy()}));
+        assert_eq!(
+            listed["entries"],
+            json!([{"name": "a.md", "kind": "document"}, {"name": "src", "kind": "folder"}])
+        );
+        let inside = client.call(json!({"op": "list", "dir": root.join("src").to_string_lossy()}));
+        assert_eq!(inside["entries"], json!([]));
+    }
+}
+
+#[test]
+fn a_code_file_goes_only_to_an_app_that_takes_them_and_waits_only_for_one() {
+    let place = place();
+    fs::create_dir(place.root.join("src")).unwrap();
+    fs::write(place.root.join("src/server.rs"), "fn serve() {}\n").unwrap();
+    fs::write(place.root.join("notes.txt"), "notes\n").unwrap();
+    let host = start_and(&place);
+    let code = canonical(&place.root.join("src/server.rs"));
+
+    // With no app connected the host cannot know which will come: kept, as Markdown is.
+    let kept = run(&place, &["--find", "fn serve", "--", "src/server.rs"]);
+    assert_eq!(kept.status.code(), Some(0), "{}", stderr(&kept));
+    assert_eq!(
+        stderr(&kept),
+        format!(
+            "sidelit: no Sidelit app is connected to {}; kept for when one connects\n",
+            hostname()
+        )
+    );
+    assert_eq!(run(&place, &["a.md"]).status.code(), Some(0));
+
+    // An app from before code files is told only of the Markdown, and cannot take the other by its id.
+    let (mut old, _) = Conn::hello(&host);
+    assert_eq!(paths(&waiting(&mut old)), ["a.md"]);
+    // With only such an app connected, nothing is sent and nothing is kept, and the agent is told why.
+    let out = run(&place, &["notes.txt"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        stderr(&out),
+        "sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept\n"
+    );
+    assert_eq!(old.event(Duration::from_millis(300)), None);
+    assert!(!fs::read_to_string(waiting_file(&place))
+        .unwrap()
+        .contains("notes.txt"));
+    let mut new = Conn::hello_text(&host);
+    let listed = waiting(&mut new);
+    assert_eq!(paths(&listed), ["a.md", "server.rs"]);
+    let entry = listed[1]["id"].clone();
+    assert_eq!(listed[1]["path"], json!(code));
+    assert_eq!(listed[1]["stopCount"], 1);
+    assert_eq!(old.code(json!({"op": "take", "entry": entry})), "not_found");
+    assert_eq!(paths(&waiting(&mut new)), ["a.md", "server.rs"]);
+    let taken = new.call(json!({"op": "take", "entry": entry}));
+    assert_eq!(taken["entry"]["path"], json!(code));
+    assert_eq!(
+        taken["entry"]["stops"],
+        json!([{"find": "fn serve", "note": null}])
+    );
+    assert_eq!(paths(&waiting(&mut new)), ["a.md"]);
+    while old.event(Duration::from_millis(300)).is_some() {}
+    while new.event(Duration::from_millis(300)).is_some() {}
+
+    // The app that takes code files is sent one even when an older app said hello after it; Markdown still goes to
+    // the app whose hello came last.
+    let (mut older, _) = Conn::hello(&host);
+    let command = spawn(&place, &["notes.txt"]);
+    let request = new.event(Duration::from_secs(5)).expect("openRequest");
+    assert_eq!(request["op"], "openRequest");
+    assert_eq!(
+        request["path"],
+        json!(canonical(&place.root.join("notes.txt")))
+    );
+    new.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    let done = command.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(0), "{}", stderr(&done));
+    assert!(done.stderr.is_empty());
+    assert_eq!(older.event(Duration::from_millis(300)), None);
+    assert_eq!(old.event(Duration::from_millis(300)), None);
+    let command = spawn(&place, &["a.md"]);
+    let request = older.event(Duration::from_secs(5)).expect("openRequest");
+    older.send(&json!({"v": 1, "id": request["id"], "queued": true}));
+    assert_eq!(command.wait_with_output().unwrap().status.code(), Some(0));
+
+    // An app that refuses it decided: not kept.
+    let refused = spawn(&place, &["src/server.rs"]);
+    let request = new.event(Duration::from_secs(5)).unwrap();
+    new.send(&json!({"v": 1, "id": request["id"], "error": {"code": "refused"}}));
+    let refused = refused.wait_with_output().unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stderr(&refused).contains("did not accept"));
 }
 
 #[test]
@@ -739,21 +1015,45 @@ fn command_refuses_what_it_cannot_open_without_naming_it() {
     let root = &place.root;
     fs::create_dir(root.join("docs")).unwrap();
     fs::write(root.join("page.html"), "<p>").unwrap();
-    // The app's command opens code read only; this machine's command still serves Markdown only.
-    fs::write(root.join("main.rs"), "fn main() {}\n").unwrap();
+    fs::write(root.join("page.HTM"), "<p>").unwrap();
+    fs::write(root.join("app.mdx"), "# App").unwrap();
+    // A page is not opened as text, and a store of keys is not served: said before the host is asked.
+    fs::create_dir(root.join(".ssh")).unwrap();
+    fs::write(root.join(".ssh/config"), "Host *\n").unwrap();
+    fs::write(root.join(".env"), "TOKEN=1\n").unwrap();
+    fs::write(root.join("id_ed25519"), "key\n").unwrap();
+    fs::write(root.join("server.pem"), "key\n").unwrap();
+    // Read by the host before anything is handed over.
+    fs::write(root.join("blob.bin"), [0xff, 0xfe, 0x00]).unwrap();
+    fs::File::create(root.join("huge.log"))
+        .unwrap()
+        .set_len(16 * 1024 * 1024 + 1)
+        .unwrap();
+    fs::write(place.outside.join("secret.rs"), "fn secret() {}").unwrap();
     symlink(place.outside.join("secret.md"), root.join("escape.md")).unwrap();
+    symlink(place.outside.join("secret.rs"), root.join("escape.rs")).unwrap();
+    symlink(root.join(".env"), root.join("settings.txt")).unwrap();
     let _host = start_and(&place);
     for (args, needle) in [
         (vec!["docs"], "folder"),
-        (vec!["page.html"], ".md and .markdown"),
-        (vec!["main.rs"], ".md and .markdown"),
+        (vec!["page.html"], "HTML and MDX files do not open"),
+        (vec!["page.HTM"], "HTML and MDX files do not open"),
         (
-            vec!["--find", "fn main", "--", "main.rs"],
-            ".md and .markdown",
+            vec!["--find", "App", "--", "app.mdx"],
+            "HTML and MDX files do not open",
         ),
+        (vec![".ssh/config"], "keys, credentials, or .env files"),
+        (vec![".env"], "keys, credentials, or .env files"),
+        (vec!["id_ed25519"], "keys, credentials, or .env files"),
+        (vec!["server.pem"], "keys, credentials, or .env files"),
+        (vec!["settings.txt"], "keys, credentials, or .env files"),
+        (vec!["blob.bin"], "is not UTF-8 text"),
+        (vec!["huge.log"], "larger than 16 MiB"),
+        (vec!["escape.rs"], "outside the folder"),
         (vec!["--", "missing-report.md"], "does not exist"),
+        (vec!["--", "missing-code.rs"], "does not exist"),
         (vec!["escape.md"], "outside the folder"),
-        (vec![], "give the Markdown file"),
+        (vec![], "give the file to open"),
         (vec!["--wat", "a.md"], "unknown option"),
         (vec!["--then", "a.md"], "--then"),
         (vec!["setup", "--pi"], "not available"),
@@ -2194,7 +2494,7 @@ impl OnStdio {
         let hello = host.call(json!({"op": "hello", "client": "test"}));
         assert_eq!(
             hello["capabilities"],
-            json!(["piRequests", "piAnswers", "reviews"]),
+            json!(["piRequests", "piAnswers", "reviews", "textFiles"]),
             "{hello}"
         );
         host

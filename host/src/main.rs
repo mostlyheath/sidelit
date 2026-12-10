@@ -55,21 +55,23 @@ const WRITE_WAIT: Duration = Duration::from_secs(30);
 const START_WAIT: Duration = Duration::from_secs(2);
 
 const COMMAND_HELP: &str =
-    "Sidelit: opens a Markdown file on this machine in a connected Sidelit app, read only.
+    "Sidelit: opens a Markdown, code, or text file on this machine in a connected Sidelit app, read only.
 
 Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
        sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH
        sidelit --help
        sidelit --version
 
-PATH is a .md or .markdown file inside the Sidelit host's root, relative to your current directory.
+PATH is a file inside the Sidelit host's root, relative to your current directory: Markdown (.md,
+.markdown), or any other UTF-8 file up to 16 MiB, such as code, which opens as plain text. HTML and
+MDX do not open from this machine, and neither do keys, credentials, and .env files.
 The command returns once the app has queued the request, not after anyone reads it.
 With no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
 Exit codes: 0 queued or kept, 1 not opened or kept (no Sidelit host running, the app refused
-it, or no answer), 2 invalid request.
+it or is too old for a code file, or no answer), 2 invalid request.
 
-review hands PATH to the connected app and waits until the person gives one verdict: exit 0 with
+review hands PATH, a Markdown file, to the connected app and waits until the person gives one verdict: exit 0 with
 the review on standard output (Markdown whose first line is # Review: approved or # Review:
 changes requested; one JSON line with --json), 1 with no verdict (dismissed, closed, timed out,
 no app connected, or an app or host too old), 2 for an invalid request. A review is never kept
@@ -179,12 +181,17 @@ fn hostname() -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
+const PAGES: &str =
+    "sidelit: HTML and MDX files do not open from this machine; Markdown, code, and text files do";
+const WITHHELD: &str =
+    "sidelit: the Sidelit host does not serve keys, credentials, or .env files; nothing was opened";
+
 fn command(args: &[String]) -> i32 {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let request = match cli::parse(args, &cwd) {
         Ok(Some(request)) => request,
         Ok(None) => {
-            eprintln!("sidelit: give the Markdown file to open, after --. Use --help.");
+            eprintln!("sidelit: give the file to open, after --. Use --help.");
             return USAGE;
         }
         // The parser's own messages are fixed text, except when the path cannot be resolved,
@@ -204,11 +211,21 @@ fn command(args: &[String]) -> i32 {
         }
     };
     if request.directory {
-        eprintln!("sidelit: opening a folder from this machine is not supported yet; give a Markdown file");
+        eprintln!("sidelit: opening a folder from this machine is not supported yet; give a file");
         return USAGE;
     }
-    if !files::markdown(&request.path) || request.path.to_str().is_none() {
-        eprintln!("sidelit: only .md and .markdown files open from this machine for now");
+    if request.path.to_str().is_none() {
+        eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
+        return USAGE;
+    }
+    // A page is not opened as text: the app would draw a file of that name, and nothing from this machine is drawn
+    // but Markdown.
+    if !files::markdown(&request.path) && !files::plain_text(&request.path) {
+        eprintln!("{PAGES}");
+        return USAGE;
+    }
+    if !files::markdown(&request.path) && paths::secret(&request.path) {
+        eprintln!("{WITHHELD}");
         return USAGE;
     }
     let message = json!({
@@ -275,6 +292,24 @@ fn command(args: &[String]) -> i32 {
         "not_supported" | "bad_request" => {
             eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
             USAGE
+        }
+        "withheld" => {
+            eprintln!("{WITHHELD}");
+            USAGE
+        }
+        "not_text" => {
+            eprintln!("sidelit: the file is not UTF-8 text; nothing was opened");
+            USAGE
+        }
+        "too_large" => {
+            eprintln!("sidelit: the file is larger than 16 MiB; nothing was opened");
+            USAGE
+        }
+        "app_too_old" => {
+            eprintln!(
+                "sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept"
+            );
+            NOT_OPENED
         }
         "refused" => {
             eprintln!("sidelit: the Sidelit app did not accept the request; nothing was opened");

@@ -495,10 +495,18 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
         return failed("bad_request");
     };
     // The command checked the path as its own user sees it; check again against this host's root.
-    let path = match host.root.document(Path::new(path)) {
+    let path = match host.root.document(Path::new(path), true) {
         Ok(path) => path,
         Err(code) => return failed(code.as_str()),
     };
+    // A code or other text file is read here first, so one that is not UTF-8 text, or is too large, is said to the
+    // agent that named it and never reaches the app or the list. Markdown is handed over unread, as before.
+    let text = !crate::files::markdown(&path);
+    if text {
+        if let Err(code) = host.root.snapshot(&path) {
+            return failed(code.as_str());
+        }
+    }
     let Some(stops) = stops(message.get("stops")) else {
         return failed("bad_request");
     };
@@ -511,9 +519,11 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     request.insert("append".into(), json!(append));
     // With no app to take it, or none that answered, the request is kept for the list a client
     // asks for when it connects. An app that refused it decided; that is not kept.
-    let (code, sent) = match host.hub.open_request(request) {
+    let (code, sent) = match host.hub.open_request(request, text) {
         Delivery::Queued => return json!({"v": VERSION, "queued": true}),
         Delivery::Refused => return failed("refused"),
+        // An app is connected and it is from before code files: kept for it, the request would never be seen.
+        Delivery::TooOld => return failed("app_too_old"),
         Delivery::NotConnected => ("not_connected", None),
         Delivery::NoAnswer(sent) => ("no_answer", Some(sent)),
     };
@@ -526,7 +536,7 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
                 .as_ref()
                 .is_some_and(|sent| host.hub.kept_late(sent, &entry))
             {
-                let _ = host.waiting.take(host.root.path(), &entry);
+                let _ = host.waiting.take(host.root.path(), &entry, |_| true);
             }
             host.hub.broadcast(&waiting_changed());
             json!({"v": VERSION, "kept": true, "because": code})

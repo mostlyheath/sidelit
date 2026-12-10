@@ -176,6 +176,11 @@ pub fn markdown(path: &Path) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("md") || s.eq_ignore_ascii_case("markdown"))
 }
 
+/// A code or other text file: any name that is not Markdown, HTML, or MDX. Shown in Source, read only.
+pub fn plain_text(path: &Path) -> bool {
+    !supported_document(path)
+}
+
 pub fn supported_document(path: &Path) -> bool {
     markdown(path)
         || path
