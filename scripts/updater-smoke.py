@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.request
 
+from desktop_app import fresh_profile
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,6 +108,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
         initial.write_text('Initial launch file.\n')
         draft = temporary / 'draft.md'
         draft.write_text('Original draft file.\n')
+        fresh_profile('app.sidelit.update-check')
         launcher = temporary / 'sidelit'
         launcher.symlink_to(BINARY)
         guard = FocusGuard(BINARY)
@@ -147,6 +149,14 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
                 raise AssertionError(f'{error}: {text()}') from error
 
         wait(lambda: 'Initial launch file.' in text(), 'initial document')
+        # Recovery is on from the first start and would offer to restore the session after the update restarts the app, which
+        # this test expects to come back with no tabs; recovery has its own checks in desktop-smoke.py.
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"session"})')
+        wait(lambda: 'Turn off and delete saved session' in text(), 'recovery dialog')
+        click('Turn off and delete saved session')
+        wait(lambda: 'Recovery is off' in text(), 'recovery off')
+        click('Close')
+        wait(lambda: not js('return !!document.querySelector("dialog[open]")'), 'recovery dialog closed')
         check_update()
         subprocess.run([str(BINARY), str(draft)], check=True, timeout=20)
         wait(lambda: 'Original draft file.' in text(), 'draft document')

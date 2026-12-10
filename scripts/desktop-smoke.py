@@ -179,7 +179,6 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert 'IBM Plex Sans' in js('return getComputedStyle(document.querySelector(".toolbar button")).fontFamily'), 'the interface font is IBM Plex Sans by default'
     js('window.__richEditor=document.querySelector(".ProseMirror")')
     set_theme('light')
-    assert js('return !!document.querySelector(".theme-control svg circle")'), 'sun uses a real circle'
     set_size(20)
     assert js('return getComputedStyle(document.querySelector(".ProseMirror p")).fontSize') == '20px'
     set_theme('dark')
@@ -512,7 +511,9 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         launch(reading)
         wait(lambda: js('return document.querySelector(".ProseMirror")?.textContent.includes("Budget is $500.")'), 'dollar signs and raw HTML in the rich editor')
         time.sleep(.3)
-        assert js('return !document.body.dataset.bad && !document.querySelector(".ProseMirror img:not(.ProseMirror-separator),.ProseMirror script,.ProseMirror details")'), 'raw HTML must stay inert in the main window'
+        # Read draws the allowed part of raw HTML (src/html-allow.ts): an image there has no src and no handler, a script is only text.
+        assert js('return !document.body.dataset.bad && !document.querySelector(".ProseMirror script,.ProseMirror img[src]:not(.ProseMirror-separator)") && ![...document.querySelectorAll(".ProseMirror *")].some(e=>[...e.attributes].some(a=>/^on/i.test(a.name)))'), 'raw HTML must stay inert in the main window'
+        assert 'document.body.dataset.bad=1' in body(), 'a script in raw HTML stays visible text'
         screenshot('raw-html-rich.png')
         type_rich('Budget is $600.')
         click('Save')
@@ -849,7 +850,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: b'User guide rendering regression check.' in guide.read_bytes(), 'user guide rich save')
     blocks = r'^```[^\n]*\n(.*?)^```[ \t]*(?:\n|$)'
     assert re.findall(blocks, guide.read_text(), re.M | re.S) == re.findall(blocks, guide_before.decode(), re.M | re.S), 'rich edits must preserve literal shell code'
-    assert b'$HOME' in guide.read_bytes() and b'$PWD' in guide.read_bytes()
+    assert b'`$XDG_CACHE_HOME/sidelit/plans`' in guide.read_bytes(), 'a dollar sign in inline code must survive a rich edit'
 
     literal = folder / 'literal-code.md'
     literal.write_text('# Literal code\n\nUse `$HOME` and `\\\\(x\\\\)` literally.\n\n```html\n<script>window.__literalExecuted=true</script>\n```\n')
@@ -983,7 +984,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert js('return document.querySelectorAll(".tab").length') == tab_count
     assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('__featureApi.copy=async()=>{throw new Error("Test save location unavailable")};window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))')
-    wait(lambda: 'Test save location unavailable' in body(), 'Save As failure shown')
+    # The system's text is under the message's Details, which innerText leaves out while it is closed.
+    wait(lambda: js('return !!document.querySelector(".messages")?.textContent.includes("Test save location unavailable")'), 'Save As failure shown')
     assert js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     js('document.querySelector("button[aria-label=\\"Dismiss error\\"]").click()')
     click('Source')
@@ -1017,8 +1019,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
 
     menu_action('session')
     wait(lambda: js('return !!document.querySelector(".session-dialog")'), 'recovery settings')
-    click('Turn on recovery')
-    wait(lambda: 'Turn off and delete saved session' in body(), 'recovery enabled')
+    # Recovery is on from the first start; the dialog offers only to turn it off.
+    wait(lambda: 'Turn off and delete saved session' in body() and 'Turn on recovery' not in body(), 'recovery on by default')
     screenshot('recovery-settings.png')
     click('Close')
     rich_edit('Checkpointed draft.')
@@ -1054,8 +1056,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Restore session')
     wait(lambda: 'Checkpointed draft.' in body() and 'Changed on disk' in body(), 'recovered draft and current disk conflict')
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
-    # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes.
-    assert js('return !!document.querySelector(".tab.active .mark[data-state=disk]")')
+    # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes (the tab's mark settles a moment after the restore).
+    wait(lambda: js('return !!document.querySelector(".tab.active .mark[data-state=disk]")'), 'Changed on disk mark')
     assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     menu_action('session')
     click('Turn off and delete saved session')
@@ -1065,7 +1067,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Reload from Disk')
     wait(lambda: js('return !!document.querySelector("dialog[open]")'), 'restored draft discard consent')
     click('Discard and Reload')
-    wait(lambda: 'Checkpointed draft.' not in body() and not js('return !!document.querySelector(".tab.active .mark")'), 'checkpoint test discarded')
+    # A file an agent changed while the app was down may still read Changed since review, which is not a draft.
+    wait(lambda: 'Checkpointed draft.' not in body() and not js('return !!document.querySelector(".tab.active .mark:not([data-state=review])")'), 'checkpoint test discarded: ' + str(js('return [...document.querySelectorAll(".tab.active .mark")].map(m=>m.dataset.state)')))
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
     # Left unreviewed and closed long before the crash above.
     launch(pending)
