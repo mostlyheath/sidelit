@@ -46,6 +46,14 @@ pub const MARKERS: &str = "The request holds text Claude Code reads as its own m
 pub const FOLDER_WHY: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
 pub const FOLDER_MISSING_WHY: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so nothing was sent.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
+/// Notes go to a session only when its folder holds every document they are about.
+pub const NOT_ALL_HELD: &str = "Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.";
+/// A waiter from before notes could be sent (its entry has no `batches`) is sent none: it would refuse the intent.
+pub const NO_NOTES_YET: &str = "Its Sidelit hook is from before Sidelit could send notes to Claude Code, so nothing was sent. A newer one takes its place when a turn in that session ends.";
+pub const NOTES_TOO_LONG: &str = "These notes together are longer than Sidelit sends to Claude Code (48 KiB), so nothing was sent. Send fewer notes at once.";
+pub const NOTES_MARKERS: &str = "A note holds text Claude Code reads as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Leave that note out, or send the notes to Pi.";
+/// Said where a session would be when a note's document is not one Sidelit was given, so no folder can be compared.
+pub const NOTES_NOT_OPEN: &str = "Open the documents these notes are about, or their folder, to send them to Claude Code, so nothing was sent.";
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
 pub fn format_words(problem: &str) -> &'static str {
@@ -81,8 +89,10 @@ struct Sent {
 
 #[derive(Default)]
 struct State {
-    /// The last listing; only its ids can be named.
+    /// The last listing for a request; only its ids can be named for one.
     listed: Vec<Listed>,
+    /// The last listing for a batch of notes, kept apart so Notes and the composer do not replace each other's.
+    notes_listed: Vec<Listed>,
     /// Requests sent, or that may have been, newest last.
     sent: VecDeque<Sent>,
     /// Sessions and request ids a send is working on now.
@@ -168,6 +178,65 @@ impl Claude {
         requests_on: impl FnOnce() -> bool,
         holds: &Path,
     ) -> Vec<AgentTarget> {
+        self.listing(dir, requests_on, &[holds.to_path_buf()], false)
+    }
+
+    /// The Claude Code sessions whose folder holds any of the documents a batch of notes is about. One that does not
+    /// hold every one of them is listed with why, and takes nothing; so is one whose waiter does not take notes.
+    pub fn list_for_notes(
+        &self,
+        dir: Option<&Path>,
+        requests_on: impl FnOnce() -> bool,
+        holds: &[PathBuf],
+    ) -> Vec<AgentTarget> {
+        self.listing(dir, requests_on, holds, true)
+    }
+
+    /// Said where a session would be, as a notice that is no destination, but only to someone who turned requests on.
+    fn notice(&self, requests_on: impl FnOnce() -> bool, why: &'static str) -> Vec<AgentTarget> {
+        if !requests_on() {
+            return Vec::new();
+        }
+        vec![AgentTarget {
+            id: "claude-folder".into(),
+            label: "Claude Code requests".into(),
+            project_root: String::new(),
+            session_id: None,
+            block_id: None,
+            process: Some("claude".into()),
+            busy: false,
+            connected: false,
+            protocol_problem: None,
+            machine: None,
+            route: Some("claude"),
+            agent: Some("claude"),
+            why: Some(why),
+            answers: false,
+        }]
+    }
+
+    /// Notes whose documents cannot be named, so no session's folder can be compared: nothing is listed, and the
+    /// person who turned requests on is told why.
+    pub fn notes_unnamed(&self, requests_on: impl FnOnce() -> bool) -> Vec<AgentTarget> {
+        self.0.lock().unwrap().notes_listed = Vec::new();
+        self.notice(requests_on, NOTES_NOT_OPEN)
+    }
+
+    fn listing(
+        &self,
+        dir: Option<&Path>,
+        requests_on: impl FnOnce() -> bool,
+        holds: &[PathBuf],
+        notes: bool,
+    ) -> Vec<AgentTarget> {
+        let keep = |listed: Vec<Listed>| {
+            let mut state = self.0.lock().unwrap();
+            if notes {
+                state.notes_listed = listed;
+            } else {
+                state.listed = listed;
+            }
+        };
         // A folder that cannot be used, or named, is said where a session would be, so the person learns why none
         // is there, but only to someone who turned requests on: anyone else hears nothing of them. It is no
         // destination: not connected, so it neither stands for one nor hides why Pi could not be asked.
@@ -177,26 +246,8 @@ impl Claude {
             } else {
                 FOLDER_MISSING_WHY
             };
-            self.0.lock().unwrap().listed = Vec::new();
-            if !requests_on() {
-                return Vec::new();
-            }
-            return vec![AgentTarget {
-                id: "claude-folder".into(),
-                label: "Claude Code requests".into(),
-                project_root: String::new(),
-                session_id: None,
-                block_id: None,
-                process: Some("claude".into()),
-                busy: false,
-                connected: false,
-                protocol_problem: None,
-                machine: None,
-                route: Some("claude"),
-                agent: Some("claude"),
-                why: Some(why),
-                answers: false,
-            }];
+            keep(Vec::new());
+            return self.notice(requests_on, why);
         };
         let mut listed = Vec::new();
         let mut targets = Vec::new();
@@ -205,11 +256,18 @@ impl Claude {
             let Ok(folder) = std::fs::canonicalize(&entry.folder) else {
                 continue;
             };
-            if !holds.starts_with(&folder) {
+            let held = holds.iter().filter(|h| h.starts_with(&folder)).count();
+            if held == 0 {
                 continue;
             }
             let id = target_id(entry.pid, &entry.session_id);
-            let why = why(dir, entry).err();
+            let why = if held < holds.len() {
+                Some(NOT_ALL_HELD)
+            } else if notes && !entry.batches && entry.problem().is_none() {
+                Some(NO_NOTES_YET)
+            } else {
+                why(dir, entry).err()
+            };
             let problem = entry.problem().or_else(|| {
                 (link::read_turns(dir, entry.pid) == Err(link::Unread::Newer)).then_some("newer")
             });
@@ -240,7 +298,8 @@ impl Claude {
                 route: Some("claude"),
                 agent: Some("claude"),
                 why: if problem.is_some() { None } else { why },
-                answers: true,
+                // A batch of notes has no answer of its own.
+                answers: !notes,
             });
             listed.push(Listed {
                 id,
@@ -250,7 +309,7 @@ impl Claude {
             });
         }
         targets.sort_by(|a, b| a.label.cmp(&b.label).then(a.id.cmp(&b.id)));
-        self.0.lock().unwrap().listed = listed;
+        keep(listed);
         targets
     }
 
@@ -283,14 +342,57 @@ impl Claude {
         message: &FeedbackMessage,
         prompt: &str,
     ) -> Result<DeliveryAck, String> {
-        let id = message.id.as_str();
+        let intent = message.intent.clone().unwrap_or_else(|| "edit".into());
+        self.deliver(
+            dir,
+            &[holds.to_path_buf()],
+            target,
+            &message.id,
+            &intent,
+            prompt,
+        )
+    }
+
+    /// Sends a batch of notes, as one request with the intent `batch`, to the session the window chose from the last
+    /// listing for notes: checked as `send` checks a request, with its folder holding every one of `holds` and its
+    /// waiter one that takes notes. `prompt` must already be checked against the batch (`panes::checked_batch`).
+    pub fn send_notes(
+        &self,
+        dir: &Path,
+        holds: &[PathBuf],
+        target: &str,
+        batch: &agents::FeedbackBatch,
+        prompt: &str,
+    ) -> Result<DeliveryAck, String> {
+        self.deliver(dir, holds, target, &batch.id, "batch", prompt)
+    }
+
+    fn deliver(
+        &self,
+        dir: &Path,
+        holds: &[PathBuf],
+        target: &str,
+        id: &str,
+        intent: &str,
+        prompt: &str,
+    ) -> Result<DeliveryAck, String> {
         if !agents::safe_id(id) {
             return Err(format!("Invalid message ID, {NOTHING_SENT}."));
         }
-        let intent = message.intent.clone().unwrap_or_else(|| "edit".into());
+        let notes = intent == "batch";
+        let (too_long, markers) = if notes {
+            (NOTES_TOO_LONG, NOTES_MARKERS)
+        } else {
+            (TOO_LONG, MARKERS)
+        };
         let listed = {
             let state = self.0.lock().unwrap();
-            state.listed.iter().find(|l| l.id == target).cloned()
+            let listed = if notes {
+                &state.notes_listed
+            } else {
+                &state.listed
+            };
+            listed.iter().find(|l| l.id == target).cloned()
         }
         .ok_or(NOT_LISTED)?;
         let _held = self.hold(target, id)?;
@@ -303,18 +405,21 @@ impl Claude {
         if std::fs::canonicalize(&entry.folder).ok().as_deref() != Some(listed.folder.as_path()) {
             return Err(CHANGED.into());
         }
-        if !holds.starts_with(&listed.folder) {
-            return Err(NOT_HELD.into());
+        if holds.is_empty() || !holds.iter().all(|h| h.starts_with(&listed.folder)) {
+            return Err(if notes { NOT_ALL_HELD } else { NOT_HELD }.into());
         }
         why(dir, &entry)?;
+        if notes && !entry.batches {
+            return Err(NO_NOTES_YET.into());
+        }
         // The waiter that takes this request goes with it, and with any answer it holds: take that first.
         self.keep_held(dir, &entry);
         let text = link::clean(prompt);
         if text.len() > link::MAX_PROMPT || text.trim().is_empty() {
-            return Err(TOO_LONG.into());
+            return Err(too_long.into());
         }
         if link::has_markers(&text) {
-            return Err(MARKERS.into());
+            return Err(markers.into());
         }
         // From here the request may reach the session, so it is kept as an attempt.
         {
@@ -323,7 +428,7 @@ impl Claude {
                 target: target.to_string(),
                 id: id.to_string(),
                 pid: listed.pid,
-                intent: intent.clone(),
+                intent: intent.to_string(),
                 answer: None,
                 kept_at: None,
                 taken: false,
@@ -362,8 +467,8 @@ impl Claude {
             }
             Some("working") => WORKING,
             Some("duplicate") => ALREADY,
-            Some("tooLong") => TOO_LONG,
-            Some("markers") => MARKERS,
+            Some("tooLong") => too_long,
+            Some("markers") => markers,
             Some("format") => format_words("older"),
             _ => REFUSED,
         };
@@ -628,6 +733,123 @@ pub async fn claude_send(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The paths a session's folder must hold for a batch of notes: each note's document, as Sidelit was given it (open or
+/// in a folder it opened), or for a note about a live page its project folder. Never one on another machine.
+fn notes_hold(
+    service: &crate::service::Service,
+    paths: &[&str],
+    page_root: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
+    let remote = |p: &str| p.starts_with(crate::remote::PREFIX);
+    if paths.iter().any(|p| remote(p)) || page_root.is_some_and(remote) {
+        return Err(ON_ANOTHER_MACHINE.into());
+    }
+    if paths.len() > 20 || (paths.is_empty() && page_root.is_none()) {
+        return Err(NOTES_NOT_OPEN.into());
+    }
+    let mut holds = Vec::new();
+    for path in paths.iter().copied().chain(page_root) {
+        let held = service
+            .allowed(Path::new(path))
+            .map_err(|_| NOTES_NOT_OPEN)?;
+        if !holds.contains(&held) {
+            holds.push(held);
+        }
+    }
+    Ok(holds)
+}
+
+/// What a batch's notes are about, as `notes_hold` takes them: each note's document path, and the project folder when
+/// a note is about a live page.
+fn batch_places(batch: &agents::FeedbackBatch) -> (Vec<&str>, Option<&str>) {
+    let paths = batch
+        .notes
+        .iter()
+        .filter_map(|note| note.document.get("path").and_then(Value::as_str))
+        .collect::<Vec<_>>();
+    let page = batch
+        .notes
+        .iter()
+        .any(|note| note.document.get("path").and_then(Value::as_str).is_none());
+    (
+        paths,
+        page.then_some(batch.project_root.as_deref()).flatten(),
+    )
+}
+
+/// The Claude Code sessions on this Mac whose folder holds the documents a batch of notes is about: each with why when
+/// its folder does not hold all of them, or its waiter takes no notes. The window passes the notes' document paths, and
+/// for notes about a live page their project folder.
+#[tauri::command]
+pub async fn claude_note_targets(
+    claude: tauri::State<'_, Claude>,
+    service: tauri::State<'_, crate::service::Service>,
+    paths: Vec<String>,
+    project_root: Option<String>,
+) -> Result<Vec<AgentTarget>, String> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let holds = notes_hold(&service, &paths, project_root.as_deref());
+    let claude = claude.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || match holds {
+        Ok(holds) => claude.list_for_notes(
+            link::folder().as_deref(),
+            crate::integrations::requests_on,
+            &holds,
+        ),
+        // Said only to someone who turned requests on, and only when a session of theirs could be compared at all.
+        Err(why) if why == ON_ANOTHER_MACHINE => Vec::new(),
+        Err(_) => claude.notes_unnamed(crate::integrations::requests_on),
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Sends the batch of notes the person chose to the session they chose, as one request. The window saved the attempt
+/// just before asking (`first`): when nothing can have reached the session, that attempt is taken back so the notes can
+/// be sent again; one an earlier try saved stays, since that try may have reached Claude Code.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn claude_send_notes(
+    app: tauri::AppHandle,
+    claude: tauri::State<'_, Claude>,
+    service: tauri::State<'_, crate::service::Service>,
+    requests: tauri::State<'_, crate::requests::Requests>,
+    review: tauri::State<'_, crate::review::Review>,
+    target_id: String,
+    message: agents::FeedbackBatch,
+    prompt: String,
+    first: Option<bool>,
+) -> Result<DeliveryAck, String> {
+    let sent = async {
+        let (paths, page) = batch_places(&message);
+        let holds = notes_hold(&service, &paths, page).map_err(unsent)?;
+        crate::panes::checked_batch(&message, &prompt)
+            .map_err(|e| unsent(e.replace(&format!(", {}", crate::panes::NOTHING_TYPED), "")))?;
+        crate::requests::begin(
+            &service,
+            &requests,
+            &message.id,
+            message.project_root.as_deref(),
+        )
+        .await;
+        let claude = claude.inner().clone();
+        let batch = message.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let dir = link::folder().ok_or(FOLDER_MISSING_WHY)?;
+            claude.send_notes(&dir, &holds, &target_id, &batch, &prompt)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    .await;
+    if let Err(why) = &sent {
+        if first == Some(true) && why.contains(NOTHING_SENT) {
+            crate::review::withdraw(&app, &review, &message.id)?;
+        }
+    }
+    sent
 }
 
 #[tauri::command]

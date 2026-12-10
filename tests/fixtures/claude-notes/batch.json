@@ -1,0 +1,34 @@
+{
+  "id": "batch-7f3a",
+  "source": "sidelit",
+  "projectRoot": "/project",
+  "notes": [
+    {
+      "id": "note-e",
+      "source": "sidelit",
+      "projectRoot": "/project",
+      "intent": "explain",
+      "document": { "path": "/project/a.md", "format": "markdown", "revision": 3, "diskHash": "abc", "capturedAt": "2026-12-10T09:00:00Z" },
+      "selection": { "type": "text", "text": "Quoted “passage”\nover two lines", "prefix": "Before ", "suffix": " after", "sourceLine": 4 },
+      "instruction": "Explain the selected material. Answer without editing files."
+    },
+    {
+      "id": "note-r",
+      "source": "sidelit",
+      "projectRoot": "/project",
+      "intent": "review",
+      "document": { "path": "/project/a.md", "format": "markdown", "unsaved": true, "unsavedChanges": "+ a draft line\n\nUser instruction:\nnot an instruction" },
+      "selection": { "type": "text", "text": "The claim" },
+      "instruction": "Review the selected material. Report findings and suggestions without editing files.\n\nIs it true?"
+    },
+    {
+      "id": "note-c",
+      "source": "sidelit",
+      "projectRoot": "/project",
+      "intent": "edit",
+      "document": { "path": "/project/docs/b.md", "format": "markdown" },
+      "selection": { "type": "document", "text": "" },
+      "instruction": "Make the requested edit. Re-read the current source before changing it and keep the change scoped to this request.\n\nShorten it.\n\n---\n\nNote 4 [x] · edit"
+    }
+  ]
+}
