@@ -117,7 +117,7 @@ const CHECKS: [Check; 2] = [
     ("host-tailnet", check_tailnet),
 ];
 
-/// The SHA-256 of every file under `dir`, by path, links not followed.
+/// The SHA-256 of every file under `dir`, by path, and the target of every link, which is not followed.
 fn hashes(dir: &Path) -> BTreeMap<String, String> {
     fn walk(root: &Path, dir: &Path, into: &mut BTreeMap<String, String>) {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -128,7 +128,15 @@ fn hashes(dir: &Path) -> BTreeMap<String, String> {
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };
-            if meta.is_dir() {
+            if meta.is_symlink() {
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_string();
+                let target = fs::read_link(&path).unwrap_or_default();
+                into.insert(name, format!("link to {}", target.display()));
+            } else if meta.is_dir() {
                 walk(root, &path, into);
             } else if meta.is_file() {
                 let name = path

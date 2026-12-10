@@ -26,6 +26,10 @@ pub fn host_bin() -> PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
         if let Some(other) = std::env::var_os("SIDELIT_COMPAT_HOST_BIN") {
+            // Says the other host was asked for, so a run that never reached a real host is not taken for a pass.
+            if let Some(mark) = std::env::var_os("SIDELIT_COMPAT_HOST_USED") {
+                fs::write(mark, b"used").unwrap();
+            }
             return PathBuf::from(other);
         }
         let host = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host");
