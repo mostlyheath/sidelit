@@ -1455,7 +1455,7 @@ pub async fn remote_ssh_add(
     let label = destination.trim().to_string();
     let checked = label.clone();
     blocking(move || inner.ssh_check(&checked)).await?;
-    let question = format!("Add {label} as a machine over SSH?\n\nSidelit will run ssh {label} on this Mac, with your own SSH settings, to start and reach the Sidelit host there. It never asks for a password or a passphrase. Sidelit reads Markdown there and cannot change it.");
+    let question = format!("Add {label} as a machine over SSH?\n\nSidelit will run ssh {label} on this Mac, with your own SSH settings, to start and reach the Sidelit host there. It never asks for a password or a passphrase. Sidelit reads the documents you open there and never changes them.");
     let confirmed = app
         .dialog()
         .message(question)
