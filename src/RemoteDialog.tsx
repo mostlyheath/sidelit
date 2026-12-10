@@ -163,7 +163,7 @@ function AddOverSsh({ onAdded }: { onAdded: (machine: string) => void }) {
       <input id={field} ref={input} className="field" value={text} maxLength={64} spellCheck={false} autoCapitalize="off" autoComplete="off" placeholder="me@myserver" onChange={(event) => setText(event.target.value)} />
       <button type="submit" className="standard" aria-disabled={why ? true : undefined} title={why}>Add…</button>
     </div>
-    <p className="remote-next">Sidelit runs <code>ssh</code> with your own settings in <code>~/.ssh/config</code>, so a port or a key file goes there. It never asks for a password or a passphrase: ssh must work in a terminal without one, or the key must be in your ssh agent.</p>
+    <p className="remote-next">Sidelit runs <code>ssh</code> with your own settings in <code>~/.ssh/config</code>, so a port, a key file, or a jump host goes there; the forwards that file names are not used. It never types a password or a passphrase and never answers a question about a host key: ssh must work in a terminal without being asked, or the key must be in your ssh agent. The server must allow TCP forwarding, which it does unless its owner turned it off.</p>
     {!!error && <div className="dialog-error" role="alert"><ErrorText error={error} doing="add that machine" /></div>}
   </form>;
 }

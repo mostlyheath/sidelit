@@ -1252,7 +1252,7 @@ impl Reach for ThroughRex {
 }
 
 /// Reaches a machine added over SSH: asks it which host its `sidelit-host` reaches, starts one when none answers,
-/// then forwards a socket of this app's own to the host's port.
+/// then makes one `ssh -W` connection to the host's port.
 struct ThroughSsh(ssh::Ssh);
 
 impl Reach for ThroughSsh {
@@ -1281,18 +1281,11 @@ impl Reach for ThroughSsh {
                 return Err(Failure::Retry("The Sidelit host did not start.".into()))
             }
         };
-        // Keep the forward while the host is the same one.
-        if let Some(mut previous) = previous {
-            if previous.remote == listening.port
-                && previous.forward.as_mut().is_some_and(|f| f.alive())
-            {
-                previous.token = listening.token;
-                return Ok(previous);
-            }
-        }
-        let (forward, socket) = ssh.forward(machine, listening.port)?;
+        // A connection serves once: the last one is ended, and this makes another.
+        drop(previous);
+        let (forward, stream) = ssh.forward(machine, listening.port)?;
         Ok(Endpoint {
-            local: Local::Socket(socket),
+            local: Local::pipe(stream),
             remote: listening.port,
             token: listening.token,
             forward: Some(forward),
@@ -1319,12 +1312,18 @@ impl Reach for Routed {
             .as_ref()
             .is_some_and(|s| s.list().iter().any(|m| m == machine));
         if added && !self.rex.lists(machine) {
-            // A forward made the other way is no use here.
-            let previous = previous.filter(|p| matches!(p.local, Local::Socket(_)));
             return self.ssh.reach(machine, previous);
         }
+        // A forward made the other way is no use here.
         let previous = previous.filter(|p| matches!(p.local, Local::Port(_)));
         self.rex.reach(machine, previous)
+    }
+
+    fn explain(&self, machine: &str, endpoint: &mut Endpoint) -> Option<Failure> {
+        if !matches!(endpoint.local, Local::Pipe(_)) {
+            return None;
+        }
+        self.ssh.0.explain(machine, endpoint.forward.as_mut()?)
     }
 }
 

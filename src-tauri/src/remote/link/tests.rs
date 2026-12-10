@@ -275,3 +275,27 @@ fn a_host_says_what_it_can_do_beyond_reading() {
     assert!(names(hello(json!({}))).is_empty(), "0.12.6 lists none");
     assert!(names(hello(json!({"capabilities": "piRequests"}))).is_empty());
 }
+
+#[test]
+fn a_host_reached_another_way_is_not_the_host_it_was() {
+    let root = Path::new("/home/me");
+    let rex = host_identity("arthur", root, &Local::Port(4000));
+    // The same machine name and root by SSH is not the same host: what was granted through Rex is void.
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let ssh = host_identity("arthur", root, &Local::pipe(ours));
+    assert_ne!(rex, ssh);
+    // The port of a forward is not part of it: a new forward to the same host keeps its grants.
+    assert_eq!(rex, host_identity("arthur", root, &Local::Port(4001)));
+    assert_ne!(
+        rex,
+        host_identity("arthur", Path::new("/home/you"), &Local::Port(4000))
+    );
+}
+
+#[test]
+fn a_pipe_is_one_connection_taken_once() {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    let local = Local::pipe(ours);
+    assert!(Stream::open(&local).is_ok());
+    assert!(Stream::open(&local).is_err());
+}

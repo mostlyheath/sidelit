@@ -72,12 +72,32 @@ pub struct Status {
     pub state: State,
 }
 
-/// Where this Mac's end of the forward is: a port on its loopback (Rex's forward) or a Unix socket in a private folder
-/// of the app's own (the SSH forward).
-#[derive(Clone, Debug, PartialEq)]
+/// Where this Mac's end of the forward is: a port on its loopback (Rex's forward), or the one connection `ssh -W` is
+/// the other end of (the SSH route), which the link takes once. Nothing of it is on disk.
+#[derive(Debug)]
 pub enum Local {
     Port(u16),
-    Socket(PathBuf),
+    Pipe(Mutex<Option<UnixStream>>),
+}
+
+impl Local {
+    pub fn pipe(stream: UnixStream) -> Local {
+        Local::Pipe(Mutex::new(Some(stream)))
+    }
+
+    /// Which way it goes, in the identity of a host: grants made through one route are not carried to the other.
+    fn route(&self) -> &'static str {
+        match self {
+            Local::Port(_) => "rex",
+            Local::Pipe(_) => "ssh",
+        }
+    }
+}
+
+/// What names the host a link reached: its machine's own name, its root, and the route taken to it. A change in any
+/// of them voids what was granted before.
+fn host_identity(machine: &str, root: &Path, local: &Local) -> String {
+    format!("{machine}\n{}\n{}", root.to_string_lossy(), local.route())
 }
 
 /// The connection to the host, whichever end it was made to.
@@ -95,7 +115,12 @@ impl Stream {
                 let _ = stream.set_nodelay(true);
                 Ok(Stream::Tcp(stream))
             }
-            Local::Socket(path) => UnixStream::connect(path).map(Stream::Unix),
+            Local::Pipe(stream) => stream
+                .lock()
+                .unwrap()
+                .take()
+                .map(Stream::Unix)
+                .ok_or_else(|| std::io::Error::other("the connection was used")),
         }
     }
     fn try_clone(&self) -> std::io::Result<Stream> {
@@ -174,6 +199,12 @@ pub enum Failure {
 /// endpoint, whose forward may be kept.
 pub trait Reach: Send + Sync {
     fn reach(&self, machine: &str, previous: Option<Endpoint>) -> Result<Endpoint, Failure>;
+
+    /// Why a connection that failed before it said hello did, when its forward can say (the SSH route's child ends
+    /// with its reason). None leaves the failure as it was.
+    fn explain(&self, _machine: &str, _endpoint: &mut Endpoint) -> Option<Failure> {
+        None
+    }
 }
 
 /// A request the host kept while no app took it, as `waiting` lists it: no stops, no text.
@@ -745,7 +776,10 @@ impl Link {
                         endpoint = Some(found);
                         Failure::Retry(LOST.into())
                     }
-                    Err(failure) => failure,
+                    Err(failure) => self
+                        .reach
+                        .explain(&self.machine, &mut found)
+                        .unwrap_or(failure),
                 },
             };
             match failure {
@@ -831,11 +865,10 @@ impl Link {
         let text_files = capabilities(&reply).any(|c| c == TEXT_FILES);
         let claude_requests = capabilities(&reply).any(|c| c == super::CLAUDE_REQUESTS);
         let version = reply["version"].as_str().unwrap_or("").to_string();
-        let host = format!(
-            "{}
-{}",
+        let host = host_identity(
             reply["machine"].as_str().unwrap_or(""),
-            root.to_string_lossy()
+            &root,
+            &endpoint.local,
         );
         let replaced = {
             let mut shared = self.shared.lock().unwrap();
