@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9GFA2PH1W79ANBY6BQVDCH6",
+  "strategy": "manual-commit",
+  "branch": "sid-45-history",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/release.yml",
+    "ROADMAP.md",
+    "docs/user-guide.md",
+    "host/Cargo.lock",
+    "host/Cargo.toml",
+    "package.json",
+    "src-tauri/Cargo.lock",
+    "src-tauri/Cargo.toml",
+    "src-tauri/tauri.conf.json"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 7538,
+    "cache_read_tokens": 2250921,
+    "output_tokens": 4659,
+    "api_call_count": 10,
+    "subagent_tokens": {
+      "input_tokens": 8,
+      "cache_creation_tokens": 1523,
+      "cache_read_tokens": 1067972,
+      "output_tokens": 675,
+      "api_call_count": 4
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 2873,
+    "layers": {
+      "betterleaks": 8,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 2879,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
