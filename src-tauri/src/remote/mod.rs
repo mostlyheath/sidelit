@@ -1177,7 +1177,7 @@ impl ThroughRex {
             None => Rex::find(),
         };
         rex.and_then(|rex| rex.machines().ok())
-            .is_some_and(|labels| labels.iter().any(|m| m == machine))
+            .is_some_and(|labels| labels.iter().any(|m| m.eq_ignore_ascii_case(machine)))
     }
 }
 
@@ -1390,11 +1390,11 @@ impl Remote {
     /// Whether the machine is one the person added over SSH and Rex does not list: no Rex pane is there to list or
     /// type into, so the pane route lists nothing for it. With none added, nothing is asked.
     pub(crate) fn over_ssh(&self, machine: &str) -> bool {
-        !self.0.remembered().is_empty()
-            && self
-                .0
-                .known()
-                .is_ok_and(|(_, ssh, _)| ssh.iter().any(|m| m == machine))
+        // Added over SSH at all, whatever Rex lists now: a document open from that connection must never reach a Rex pane.
+        self.0
+            .remembered()
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(machine))
     }
 
     /// What is open on that machine as a request leaves through an agent's pane there, for what changed.

@@ -62,12 +62,13 @@ export default function RemoteDialog({ remote, at, onStatus, onRoutes, onRemembe
     void api.remoteConnect(machine).then(onStatus).catch((error) => onStatus({ machine, state: "notConnected", reason: reasonOf(error) }));
   };
   const choose = (machine: string) => { setChosen(machine); connect(machine); };
+  const added = (machine: string) => { void api.remoteMachines().then((found) => onRoutes(found.ssh)).catch(() => {}); choose(machine); };
 
   return <Dialog title={chosen ? `Open on ${chosen}` : "Open on Another Machine"} onClose={close} className={"tool-dialog remote-dialog" + (chosen && remote.states[chosen]?.state === "connected" && remote.waiting[chosen]?.length ? " has-waiting" : "")}>
     {chosen
       ? <MachineView key={chosen} machine={chosen} status={remote.states[chosen]} waiting={remote.waiting[chosen] ?? []} attempt={attempt}
         onRetry={() => connect(chosen)} onOpen={onOpen} onSeen={onSeen} onGranted={onGranted} confirm={confirm} close={close} />
-      : <MachineList listed={listed} remote={remote} onChoose={choose} onForget={onForget} onReload={load} />}
+      : <MachineList listed={listed} remote={remote} onChoose={choose} onAdded={added} onForget={onForget} onReload={load} />}
     <div className="dialog-actions">
       {chosen && <button onClick={() => { setChosen(undefined); load(); }}>Other Machines</button>}
       <button id={`${id}-close`} onClick={close}>Close</button>
@@ -75,10 +76,11 @@ export default function RemoteDialog({ remote, at, onStatus, onRoutes, onRemembe
   </Dialog>;
 }
 
-function MachineList({ listed, remote, onChoose, onForget, onReload }: {
+function MachineList({ listed, remote, onChoose, onAdded, onForget, onReload }: {
   listed: RemoteMachines | { error: unknown } | undefined;
   remote: RemoteView;
   onChoose: (machine: string) => void;
+  onAdded: (machine: string) => void;
   onForget: (machine: string) => void;
   onReload: () => void;
 }) {
@@ -91,7 +93,7 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
   if ("error" in listed) return <>
     <div className="dialog-error" role="alert"><ErrorText error={listed.error} doing="ask Rex for its machines" /></div>
     <button className="standard" onClick={onReload}>Try Again</button>
-    <AddOverSsh onAdded={onChoose} />
+    <AddOverSsh onAdded={onAdded} />
   </>;
   const labels = listed.machines.map((m) => m.machine);
   const ssh = new Set(listed.ssh);
@@ -101,7 +103,7 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
     <p role="status">No machine is added yet.</p>
     <p className="remote-next">To read a report on a server, install the Sidelit host there with this line, then add the server below as you give it to <code>ssh</code>. Rex users see their Rex machines here too.</p>
     <div className="remote-install"><code>{INSTALL_COMMAND}</code></div>
-    <AddOverSsh onAdded={onChoose} />
+    <AddOverSsh onAdded={onAdded} />
   </>;
   const forget = async (machine: string) => {
     setProblem("");
@@ -130,7 +132,7 @@ function MachineList({ listed, remote, onChoose, onForget, onReload }: {
     </ul>
     {listed.shadowed.length > 0 && <p className="remote-next">Rex also lists {listed.shadowed.join(", ")}, so Sidelit reaches {listed.shadowed.length === 1 ? "it" : "them"} through Rex. Forget {listed.shadowed.length === 1 ? "it" : "them"} to drop the SSH entry.</p>}
     {!!problem && <div className="dialog-error" role="alert"><ErrorText error={problem} doing="forget that machine" /></div>}
-    <AddOverSsh onAdded={onChoose} />
+    <AddOverSsh onAdded={onAdded} />
   </>;
 }
 

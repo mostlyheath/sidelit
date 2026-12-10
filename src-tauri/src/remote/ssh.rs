@@ -295,6 +295,8 @@ impl Ssh {
             "ControlPath=none",
             "-o",
             "RemoteCommand=none",
+            "-o",
+            "ForkAfterAuthentication=no",
         ]
         .map(String::from)
         .to_vec()
