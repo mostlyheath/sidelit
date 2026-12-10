@@ -4133,6 +4133,33 @@ fn a_hang_up_before_the_host_leaves_the_group_ends_nothing() {
     assert_eq!(listening(&place).status.code(), Some(0));
 }
 
+/// Whether a process that is no child of this test has ended. `stop` returns once it has, which is before whatever
+/// adopted it has reaped it, and until then a signal can still be addressed to it: on Linux its state says so, and
+/// elsewhere the reaping is waited for, bounded.
+fn has_ended(pid: i32) -> bool {
+    let start = Instant::now();
+    loop {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return true;
+        }
+        #[cfg(target_os = "linux")]
+        if fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|stat| {
+                let after = &stat[stat.rfind(')')? + 1..];
+                after.split_whitespace().next().map(|state| state == "Z")
+            })
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// A plain `serve` (a manual one, or an older app's fall-back) takes the socket from a host in the background and
 /// later ends. The host in the background still runs and holds the start lock: `doctor` says so with its process
 /// id, `stop` finds it by the id it wrote in the lock, and once it has ended a start in the background works again.
@@ -4189,11 +4216,7 @@ fn stop_finds_a_host_in_the_background_the_socket_no_longer_reaches() {
         "{}",
         String::from_utf8_lossy(&out.stdout)
     );
-    assert_ne!(
-        unsafe { libc::kill(hidden, 0) },
-        0,
-        "the hidden host is gone"
-    );
+    assert!(has_ended(hidden), "the hidden host is gone");
     assert_eq!(stop_at(&place).status.code(), Some(1));
 
     let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
