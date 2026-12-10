@@ -1398,6 +1398,58 @@ fn stop_ends_only_the_host_on_its_own_socket() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// A descriptor the starter left open (here the write end of a pipe whose read end the test holds, at 47) is closed
+/// in the host, so whoever waits on it sees its end once the host is up.
+#[test]
+fn a_detached_host_closes_what_it_inherited() {
+    use std::os::unix::process::CommandExt;
+    let place = place();
+    let _stop = Stopper::of(&place);
+    let mut ends = [0; 2];
+    assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
+    for fd in ends {
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    let [read, write] = ends;
+    let status = unsafe {
+        Command::new(BIN)
+            .args(["serve", "--detach", "--root"])
+            .arg(&place.root)
+            .args(["--listen", "127.0.0.1:0"])
+            .env("XDG_RUNTIME_DIR", &place.runtime)
+            .env("XDG_STATE_HOME", state_of(&place.runtime))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // Only in this child: open across exec at a number of its own.
+            .pre_exec(move || {
+                if libc::dup2(write, 47) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            })
+            .status()
+            .unwrap()
+    };
+    unsafe { libc::close(write) };
+    assert_eq!(status.code(), Some(0));
+    assert!(status_at(&place.runtime).is_some(), "the host is up");
+    let mut poll = libc::pollfd {
+        fd: read,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let ready = unsafe { libc::poll(&mut poll, 1, 5000) };
+    let mut byte = 0u8;
+    let got = if ready == 1 {
+        unsafe { libc::read(read, (&mut byte as *mut u8).cast(), 1) }
+    } else {
+        -1
+    };
+    unsafe { libc::close(read) };
+    assert_eq!(got, 0, "end of file: no process holds the pipe's write end");
+}
+
 #[test]
 fn a_host_on_standard_input_is_not_listening() {
     let place = place();
