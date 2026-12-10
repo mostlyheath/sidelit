@@ -17,7 +17,7 @@ fn cstr(text: &str) -> std::ffi::CString {
 /// Forks. Returns only in the child, as the host in the background, with the private socket it bound. The command's
 /// own process exits there: 0 once the child says it is ready, or 1 with one sentence on standard error when the
 /// child ended first. Called before any thread starts, since only the calling thread survives `fork`.
-pub fn detach(keep: &[RawFd]) -> Result<local::Bound, &'static str> {
+pub fn detach(keep: &[RawFd], lock: RawFd) -> Result<local::Bound, &'static str> {
     let null = unsafe { libc::open(cstr("/dev/null").as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
     if null < 0 {
         return Err("cannot open /dev/null");
@@ -54,7 +54,7 @@ pub fn detach(keep: &[RawFd]) -> Result<local::Bound, &'static str> {
         }
         0 => {
             unsafe { libc::close(read) };
-            Ok(child(null, write, &inherited, keep))
+            Ok(child(null, write, &inherited, keep, lock))
         }
         _ => {
             unsafe {
@@ -79,13 +79,20 @@ pub fn detach(keep: &[RawFd]) -> Result<local::Bound, &'static str> {
     }
 }
 
-fn child(null: RawFd, ready: RawFd, inherited: &libc::sigaction, keep: &[RawFd]) -> local::Bound {
+fn child(
+    null: RawFd,
+    ready: RawFd,
+    inherited: &libc::sigaction,
+    keep: &[RawFd],
+    lock: RawFd,
+) -> local::Bound {
     pause_for_tests();
     unsafe {
         // Cannot fail: a new child never leads a process group.
         libc::setsid();
         libc::sigaction(libc::SIGHUP, inherited, std::ptr::null_mut());
     }
+    local::name_in_lock(lock);
     // Bound here, so the process listening on it, which `stop` reads from the socket, is the host itself. A
     // failure is still said on the terminal's standard error; the command's process then says the host did not
     // start.

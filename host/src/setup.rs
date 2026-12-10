@@ -337,6 +337,17 @@ const LINKS: [&str; 2] = ["sidelit-host", "sidelit"];
 /// Asks the running host, if any, for its version, how many apps it has, its process id, and whether it runs in the
 /// background. Read only.
 fn status() -> Value {
+    let mut status = socket_status();
+    // A host in the background that the socket no longer reaches: a plain `serve` took the socket over.
+    if let local::Behind::Host(pid) = local::behind() {
+        if status["pid"].as_u64() != Some(pid as u64) {
+            status["unreached"] = json!(pid);
+        }
+    }
+    status
+}
+
+fn socket_status() -> Value {
     match local::send(&json!({"v": 1, "op": "status"})) {
         local::Outcome::Answer(answer) if answer["apps"].is_u64() => {
             // A host from before `--detach` says neither of the last two.
@@ -376,6 +387,12 @@ fn running_how(status: &Value) -> Option<String> {
         ),
         _ => "To stop it: sidelit-host stop.".to_string(),
     })
+}
+
+fn unreached(pid: u64) -> String {
+    format!(
+        "A Sidelit host is running in the background, as process {pid}, that the socket no longer reaches; the Sidelit app cannot start another while it runs. To stop it: sidelit-host stop."
+    )
 }
 
 fn running_note(status: &Value) -> Option<String> {
@@ -689,6 +706,8 @@ fn doctor_text(value: &Value) {
     let host = &value["host"];
     if let Some(problem) = host["problem"].as_str() {
         println!("Host: unknown; {problem}.");
+    } else if host["running"] != true && host["unreached"].is_u64() {
+        println!("Host: not reached through this machine's socket.");
     } else if host["running"] != true {
         println!("Host: not running on this machine. The Sidelit app starts it when it connects.");
     } else {
@@ -707,6 +726,9 @@ fn doctor_text(value: &Value) {
     }
     if let Some(note) = running_note(host) {
         println!("  {note}");
+    }
+    if let Some(pid) = host["unreached"].as_u64() {
+        println!("  {}", unreached(pid));
     }
     // A count only: the list is the person's, and their app shows it.
     let waiting = &value["waiting"];

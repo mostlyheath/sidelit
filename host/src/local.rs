@@ -151,6 +151,70 @@ pub fn start_lock(wait: Duration) -> Started {
     }
 }
 
+/// Writes this process's id into the start lock it holds, one line, so that `stop` and `doctor` can find a host in
+/// the background that the socket no longer reaches (a plain `serve` took the socket over). Not state: it is read
+/// only while the lock is held, and a host that is not running is never named by it.
+pub fn name_in_lock(lock: std::os::unix::io::RawFd) {
+    let line = format!("{}\n", std::process::id());
+    unsafe {
+        if libc::ftruncate(lock, 0) == 0 {
+            let _ = libc::pwrite(lock, line.as_ptr().cast(), line.len(), 0);
+        }
+    }
+}
+
+/// What the start lock says about a host in the background.
+#[derive(Debug, PartialEq)]
+pub enum Behind {
+    /// No process holds the lock, so no host started with `--detach` runs; the file says nothing.
+    None,
+    /// A process of this user's holds the lock and its id is the one the file names.
+    Host(i32),
+    /// The lock is held, but the file does not name a process of this user's.
+    Unknown,
+}
+
+/// The host in the background that holds the start lock, whether or not it still holds the socket. The lock file
+/// is opened as `start_lock` opens it (never a link, a regular file of this user's, private), but never created,
+/// and its process id is read only when the lock cannot be taken: when it can, no such host runs, it is released
+/// at once, and whatever the file says is ignored.
+pub fn behind() -> Behind {
+    let path = socket();
+    let Some(dir) = path.parent() else {
+        return Behind::None;
+    };
+    if private(dir).is_err() {
+        return Behind::None;
+    }
+    let Ok(mut file) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(dir.join(START_LOCK))
+    else {
+        return Behind::None;
+    };
+    let ours = file
+        .metadata()
+        .is_ok_and(|m| m.file_type().is_file() && m.uid() == uid() && m.mode() & 0o077 == 0);
+    if !ours {
+        return Behind::None;
+    }
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        // Free: released as the file closes.
+        return Behind::None;
+    }
+    let mut line = String::new();
+    let _ = std::io::Read::read_to_string(&mut std::io::Read::take(&mut file, 32), &mut line);
+    match line.trim().parse::<i32>() {
+        Ok(pid)
+            if pid > 1 && pid as u32 != std::process::id() && process_uid(pid) == Some(uid()) =>
+        {
+            Behind::Host(pid)
+        }
+        _ => Behind::Unknown,
+    }
+}
+
 /// The process that listens on a Unix socket this process connected to, from the system's record of the peer.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn peer_pid(stream: &UnixStream) -> io::Result<i32> {
@@ -244,6 +308,22 @@ fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
         )
     };
     (got == size).then_some(info)
+}
+
+/// The user a running process belongs to.
+#[cfg(target_os = "linux")]
+pub fn process_uid(pid: i32) -> Option<u32> {
+    fs::metadata(format!("/proc/{pid}")).ok().map(|m| m.uid())
+}
+
+#[cfg(target_os = "macos")]
+pub fn process_uid(pid: i32) -> Option<u32> {
+    bsd_info(pid).map(|info| info.pbi_uid)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn process_uid(_: i32) -> Option<u32> {
+    None
 }
 
 /// The process id of the host that holds the private socket, as the system knows the socket's peer: the same

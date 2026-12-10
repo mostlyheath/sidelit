@@ -102,7 +102,8 @@ serve      serves documents. The Sidelit app starts it; you do not need to.
 listening  prints the port and token of the host this machine's sidelit command reaches.
            The Sidelit app asks this when it connects.
 stop       stops that host, the one process listening on this machine's private socket, and
-           nothing else. The Sidelit app starts a host again when it next connects.
+           a host started with --detach that the socket no longer reaches, and nothing else.
+           The Sidelit app starts a host again when it next connects.
 setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
            ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), and the Pi extension in
            Pi's agent folder (PI_CODING_AGENT_DIR, or ~/.pi/agent) when there is one, keeping a
@@ -510,7 +511,8 @@ fn serve(args: &[String]) -> i32 {
         .into_iter()
         .flatten()
         .collect();
-        match detach::detach(&keep) {
+        let lock = _start_lock.as_ref().map_or(-1, |f| f.as_raw_fd());
+        match detach::detach(&keep, lock) {
             Ok(bound) => Some(Arc::new(bound)),
             Err(reason) => {
                 eprintln!("sidelit-host: {reason}; nothing was started");
@@ -607,12 +609,9 @@ fn stop(args: &[String]) -> i32 {
     if !args.is_empty() {
         return usage("stop takes no options");
     }
-    let pid = match local::host_pid() {
-        Ok(pid) if pid > 1 && pid as u32 != std::process::id() => pid,
-        Err(local::Outcome::NoHost) => {
-            eprintln!("sidelit-host: no Sidelit host is running on this machine");
-            return NOT_OPENED;
-        }
+    let socket = match local::host_pid() {
+        Ok(pid) if pid > 1 && pid as u32 != std::process::id() => Some(pid),
+        Err(local::Outcome::NoHost) => None,
         Err(local::Outcome::NotPrivate) => {
             eprintln!("sidelit-host: the Sidelit host's socket folder is not private to you; nothing was stopped");
             return NOT_OPENED;
@@ -622,12 +621,32 @@ fn stop(args: &[String]) -> i32 {
             return NOT_OPENED;
         }
     };
-    match end(pid) {
-        Ended::Gone => {
-            println!("Stopped the Sidelit host, process {pid}.");
-            0
+    // Read before the socket's host is stopped, so a host that starts in the background the moment it is gone is
+    // not taken for one the socket did not reach.
+    let behind = local::behind();
+    if let Some(pid) = socket {
+        match end(pid) {
+            Ended::Gone => println!("Stopped the Sidelit host, process {pid}."),
+            failed => return failed.say(pid),
         }
-        failed => failed.say(pid),
+    }
+    match behind {
+        local::Behind::Host(pid) if Some(pid) != socket => match end(pid) {
+            Ended::Gone => {
+                println!("Stopped the Sidelit host in the background that the socket no longer reached, process {pid}.");
+                0
+            }
+            failed => failed.say(pid),
+        },
+        local::Behind::Unknown if socket.is_none() => {
+            eprintln!("sidelit-host: a Sidelit host in the background holds its start lock, but the lock does not name a process of yours; nothing was stopped");
+            NOT_OPENED
+        }
+        _ if socket.is_some() => 0,
+        _ => {
+            eprintln!("sidelit-host: no Sidelit host is running on this machine");
+            NOT_OPENED
+        }
     }
 }
 
