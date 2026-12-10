@@ -49,7 +49,7 @@ def wait(check, label):
         except (OSError, AssertionError):
             pass
         time.sleep(.1)
-    raise AssertionError('Timed out: ' + label)
+    raise AssertionError('Timed out: ' + (label() if callable(label) else label))
 
 
 def stop():
@@ -183,7 +183,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         # One connected session shows as a line; choosing it opens the picker.
         wait(lambda: js('return !!document.querySelector(".review-panel .feedback-session-line, .review-panel select")'), 'session control')
         js('document.querySelector(".review-panel .feedback-session-line")?.click()')
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
+        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Session for notes\\"] option[value=\\"'+target+'\\"]")'), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('const s=document.querySelector("select[aria-label=\\"Session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
         size(1180, 820); capture('notes-dark.png')
