@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DedTmkmB8KWknpM7UJh8Nn",
+  "agent_id": "ac5f436f5ca0433d1",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-35 tailnet listener",
+  "token_usage": {
+    "input_tokens": 194,
+    "cache_creation_tokens": 316238,
+    "cache_read_tokens": 22202225,
+    "output_tokens": 141065,
+    "api_call_count": 97
+  },
+  "started_at": "2026-12-10T15:55:08.53172944Z",
+  "completed_at": "2026-12-10T16:27:22.784279457Z"
+}
