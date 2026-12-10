@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
 
         def click(text, scope='document'):
             # A dialog or menu a click opens takes a moment to draw.
-            wait(lambda: js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=root&&[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), lambda: 'button ' + text + ' in ' + scope + ': ' + js('return document.body.innerText.slice(0,1500) + [...document.querySelectorAll("dialog")].map(d=>d.open+d.innerText).join("|")'))
+            wait(lambda: js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=root&&[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), lambda: 'button ' + text + ' in ' + scope + '; open dialogs: ' + js('return [...document.querySelectorAll("dialog[open]")].map(d=>d.innerText).join(" | ")'))
 
         def notes():
             wait(lambda: js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'), 'notes button')

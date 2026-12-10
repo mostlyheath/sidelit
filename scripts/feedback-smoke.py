@@ -191,7 +191,7 @@ with isolated_app(BINARY):
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
         def statuses():
             return js('return [...document.querySelectorAll(".request-history-status")].map(n=>n.textContent)')
-        wait(lambda: 'Turn ended, not checked' in statuses(), lambda: str(statuses()) + js('return [...document.querySelectorAll(".request-history details")].map(d=>d.textContent).join("|")') + js('return document.querySelector(".request-history").innerText'))
+        wait(lambda: 'Turn ended, not checked' in statuses(), lambda: str(statuses()))
         js('document.querySelector(".request-history summary").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'))
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
