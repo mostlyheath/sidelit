@@ -2,10 +2,15 @@
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useTabStrip } from '../src/tab-strip';
 
 let root: Root | undefined;
+// V8's collector, which Node keeps to itself unless asked.
+setFlagsFromString('--expose-gc');
+const collectGarbage = runInNewContext('gc') as () => void;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 function Strip({ paths, active }: { paths: string[]; active: string }) {
   const ref = useRef<HTMLElement>(null);
@@ -51,12 +56,15 @@ describe('tab strip', () => {
     try {
       const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
       await act(async () => root!.render(<Strip paths={['a']} active="a" />));
+      // However much later the tab opens: a garbage collection in between must not end the watching. happy-dom's
+      // observer went deaf at one (tests/setup/mutation-observer.ts), and then no wait was long enough.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      collectGarbage();
       await act(async () => root!.render(<Strip paths={['a', 'b']} active="b" />));
-      // The mutation observer reports later, and on a busy machine not within one timer turn.
-      await vi.waitFor(() => expect(watched).toContain('b'), { timeout: 10_000 });
+      // The observer reports in a microtask, which the act above has run.
+      expect(watched).toContain('b');
     } finally { globalThis.ResizeObserver = original; }
-  // Longer than the wait above: the default 5 s ended the test before that wait could.
-  }, 15_000);
+  });
   it('fades a clipped edge', () => {
     const css = readFileSync('src/style.css', 'utf8');
     expect(css).toMatch(/\.tabs\[data-clip-start="true"\]\s*\{\s*mask-image/);
