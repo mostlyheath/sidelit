@@ -1,8 +1,10 @@
+mod agent_types;
 mod agents;
 mod arrivals;
 mod baselines;
 mod claude;
 mod claude_link;
+mod claude_sessions;
 mod cli;
 mod clipboard;
 #[cfg(test)]
