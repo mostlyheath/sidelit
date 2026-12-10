@@ -975,40 +975,6 @@ fn listening_names_the_host_the_command_reaches() {
     drop(first);
 }
 
-/// A host in the background, stopped by its own process id when the test ends, whether or not it passed. Never by
-/// name, which would reach a host of the person's own.
-struct Detached(libc::pid_t);
-
-impl Detached {
-    fn alive(&self) -> bool {
-        unsafe { libc::kill(self.0, 0) == 0 }
-    }
-}
-
-impl Drop for Detached {
-    fn drop(&mut self) {
-        unsafe { libc::kill(self.0, libc::SIGTERM) };
-        let start = Instant::now();
-        while self.alive() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        if self.alive() {
-            unsafe { libc::kill(self.0, libc::SIGKILL) };
-        }
-    }
-}
-
-/// The host's own answer to `status` on its private socket, or None when no host answers there.
-fn host_status(place: &Place) -> Option<Value> {
-    let mut stream =
-        std::os::unix::net::UnixStream::connect(place.runtime.join("sidelit/host.sock")).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    stream.write_all(b"{\"v\":1,\"op\":\"status\"}\n").ok()?;
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
-}
-
 /// `serve --detach` run as the given program would, with its output read to the end on another thread, so a host
 /// that kept the command's output open fails the test instead of hanging it.
 fn detach(place: &Place, extra: &[&str]) -> (Option<i32>, Vec<u8>, Duration) {
@@ -1039,90 +1005,46 @@ fn detach(place: &Place, extra: &[&str]) -> (Option<i32>, Vec<u8>, Duration) {
     (code, output, started.elapsed())
 }
 
+/// Its session and process group are its own, so no group of the terminal's that started it holds it. That it
+/// survives the terminal's hang-up is `a_detached_host_outlives_the_terminal_that_started_it`.
 #[test]
-fn a_detached_host_leaves_the_terminal_and_keeps_serving() {
+fn a_detached_host_leads_its_own_session_and_a_second_start_starts_nothing() {
     let place = place();
-    assert!(host_status(&place).is_none());
-
-    // Started from a shell in a process group of its own, as a terminal's program is.
-    let script = format!(
-        "'{BIN}' serve --detach --root '{}' --listen 127.0.0.1:0; echo \"$?\"; exec sleep 30",
-        place.root.display()
-    );
-    let mut starter = {
-        use std::os::unix::process::CommandExt;
-        Command::new("/bin/sh")
-            .args(["-c", &script])
-            .env("XDG_RUNTIME_DIR", &place.runtime)
-            .env("XDG_STATE_HOME", state_of(&place.runtime))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .unwrap()
-    };
-    let starter_group = starter.id() as libc::pid_t;
-    let mut said = String::new();
-    BufReader::new(starter.stdout.take().unwrap())
-        .read_line(&mut said)
-        .unwrap();
-    assert_eq!(said, "0\n", "the command returns 0 and prints nothing");
-
-    // The host answers as soon as the command has returned.
-    let status = host_status(&place).expect("the host answers on its socket");
+    let _stop = Stopper::of(&place);
+    assert!(status_at(&place.runtime).is_none());
+    let (code, output, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+    assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&output));
+    let status = status_at(&place.runtime).expect("the host answers on its socket");
     let pid = status["pid"].as_i64().expect("its process id") as libc::pid_t;
-    let host = Detached(pid);
-    assert!(pid > 1 && pid != starter_group);
+    assert!(pid > 1);
     assert_eq!(status["detached"], true);
-    let out = listening(&place);
-    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-
-    // A session of its own, which it leads, so no process group of the terminal's holds it.
     unsafe {
         assert_eq!(libc::getsid(pid), pid, "it leads its own session");
         assert_eq!(libc::getpgid(pid), pid);
         assert_ne!(libc::getpgid(pid), libc::getpgid(0));
         assert_ne!(libc::getsid(pid), libc::getsid(0));
     }
-    let tty = Command::new("ps")
-        .args(["-o", "tty=", "-p", &pid.to_string()])
-        .output()
-        .unwrap();
-    let tty = String::from_utf8_lossy(&tty.stdout).trim().to_string();
-    assert!(tty.starts_with('?'), "no controlling terminal: {tty:?}");
 
-    // The terminal goes: its process group is hung up on, and the host stays.
-    unsafe { libc::killpg(starter_group, libc::SIGHUP) };
-    starter.wait().unwrap();
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(host.alive());
-    let after = host_status(&place).expect("still answering after the hang-up");
-    assert_eq!(after["pid"], status["pid"]);
-
-    // A second start finds it running and starts nothing; the first still holds the socket.
+    // A second start finds it and starts nothing; the first still holds the socket.
     let (code, output, took) = detach(&place, &["--listen", "127.0.0.1:0"]);
     assert_eq!(code, Some(1), "{}", String::from_utf8_lossy(&output));
     assert!(took < Duration::from_secs(8));
-    assert_eq!(host_status(&place).unwrap()["pid"], status["pid"]);
+    assert_eq!(status_at(&place.runtime).unwrap()["pid"], status["pid"]);
 
     // Never on standard input and output.
     let (code, _, _) = detach(&place, &["--stdio"]);
     assert_eq!(code, Some(2));
-    drop(host);
-    assert!(host_status(&place).is_none());
 }
 
 #[test]
 fn a_detached_start_returns_at_once_with_nothing_printed() {
     let place = place();
+    let _stop = Stopper::of(&place);
     let (code, output, took) = detach(&place, &["--listen", "127.0.0.1:0"]);
-    let pid = host_status(&place).and_then(|s| s["pid"].as_i64());
-    let _host = pid.map(|pid| Detached(pid as libc::pid_t));
     assert_eq!(code, Some(0), "{}", String::from_utf8_lossy(&output));
     assert!(output.is_empty(), "{}", String::from_utf8_lossy(&output));
     assert!(took < Duration::from_secs(5), "{took:?}");
-    assert!(pid.is_some());
+    assert!(status_at(&place.runtime).is_some_and(|s| s["pid"].is_i64()));
     // It serves documents as `serve` does.
     let out = listening(&place);
     let line: Value = serde_json::from_slice(&out.stdout).unwrap();
