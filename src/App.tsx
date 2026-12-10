@@ -14,7 +14,8 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
-import { HOST_TOO_OLD, hostTooOld, isMarkdownName, isRemote, machineOf, noPiOn, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { NOT_TEXT, formatForPath } from "./formats";
+import { HOST_TOO_OLD, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
@@ -371,7 +372,8 @@ export default function App() {
   // Whether a request about it can go to Pi on that machine: the host there can pass one, and a Pi session there has
   // its folder as the project. Asked again when the document or its connection changes, on focus, and now and then.
   const [remoteAgents, setRemoteAgents] = useState<{ path: string; why?: string; install?: boolean }>();
-  const remotePath_ = docMachine && doc ? doc.path : undefined;
+  // Never asked for a code or other text file there: no request goes about one.
+  const remotePath_ = docMachine && doc && doc.format !== "text" ? doc.path : undefined;
   const remoteConnected = !!docMachine && remote.states[docMachine]?.state === "connected";
   useEffect(() => {
     if (!remotePath_ || !remoteConnected) { setRemoteAgents(undefined); return; }
@@ -409,6 +411,7 @@ export default function App() {
   const remoteReady = (!!remoteAgent && !remoteAgent.why) || panesThere;
   // Why not, while it cannot.
   const remoteRequestWhy = !docMachine || remoteReady ? undefined
+    : doc?.format === "text" ? NOT_TEXT
     : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a Pi session on ${docMachine}…`;
   // The review of the document on screen, waiting or just ended.
   const verdict = doc ? verdictList.find((r) => r.path === doc.path) : undefined;
@@ -598,7 +601,9 @@ export default function App() {
     if (isRemote(path)) {
       // From the Sidelit host on that machine, never the local disk. It becomes a tab like any other, read only,
       // with no workspace, and is watched there so the page follows it.
-      if (!isMarkdownName(path)) throw new Problem("Only Markdown documents open from another machine.");
+      // Markdown, or a code or other text file, which is shown in Source. A page there is never drawn or opened.
+      const format = formatForPath(path);
+      if (format !== "markdown" && format !== "text") throw new Problem(pagesNotFrom(machineOf(path) ?? "another machine"));
       const file = await api.remoteOpen(path);
       const known = documents.get(file.path);
       documents.open(file, source ? "source" : "rendered");
@@ -652,13 +657,18 @@ export default function App() {
     await open(granted);
     return true;
   };
-  // A link in a document on another machine: Markdown on the same machine opens as a document there, an anchor goes
-  // to its heading, a web or mail address goes to the browser, and anything else is refused with a reason.
+  // A link in a document on another machine: Markdown on the same machine opens as a document there, a code or other
+  // text file opens when Rust grants it (in this document's folder or one allowed there) and goes to its line, an
+  // anchor goes to its heading, a web or mail address goes to the browser, and anything else is refused with a reason.
   const followRemoteLink = (from: string, href: string) => {
     const link = remoteLink(from, href);
     if (link.kind === "anchor") pointToAnchor(from, link.anchor);
     else if (link.kind === "web") void api.webLink(link.url).catch(report);
     else if (link.kind === "refused") say(link.why);
+    else if (link.kind === "file") void api.remoteLinked(from, link.reference).then(async (id) => {
+      await open(id);
+      if (link.anchor) pointToAnchor(id, link.anchor);
+    }).catch((e) => { const refused = linkRefusal(rawText(e)); report(refused ? new Problem(refused) : e, `open that file on ${machineOf(from) ?? "that machine"}`); });
     else void openChosen(link.id).then((opened) => { if (opened && link.anchor) pointToAnchor(link.id, link.anchor); }).catch(report);
   };
   const goToChange = useCallback((index: number) => {
@@ -1277,6 +1287,9 @@ export default function App() {
     if (!doc || modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     try {
+      // A code or other text file is read only, here or on another machine; Save As is off for it, and a late menu
+      // event goes no further.
+      if (doc.format === "text") return;
       if (isRemote(doc.path)) {
         // A copy on this Mac, through the same native Save dialog, with only the file name suggested. The tab on the
         // other machine stays as it is; the copy is a new local document that does not follow it.
@@ -1288,8 +1301,6 @@ export default function App() {
         say("Saved a copy on this Mac.", `It does not follow changes on ${machineOf(doc.path)}.`);
         return;
       }
-      // A code or other text file is read only; Save As is off for it, and a late menu event goes no further.
-      if (doc.format === "text") return;
       checkDraft(doc.path);
       const now = documents.get(doc.path) ?? doc;
       const file = await api.copy(now.path, now.text);

@@ -53,12 +53,16 @@ describe("links in a document on another machine", () => {
     expect(remoteLink(ID, "mailto:me@example.com")).toEqual({ kind: "web", url: "mailto:me@example.com" });
   });
 
-  it("refuses everything else: other files, file URLs, other hosts, other schemes, and the way out of /", () => {
-    for (const href of ["picture.png", "file:///etc/passwd.md", "//zaphod/x.md", "javascript:alert(1)", "remote://zaphod/x.md", "", "../../../../../x.md/.."]) {
+  it("refuses everything else: pages, file URLs, other hosts, other schemes, and the way out of /", () => {
+    // Any other file there is Rust's to decide (tests/remote-text.test.ts); a picture is answered as not text.
+    expect(remoteLink(ID, "picture.png")).toEqual({ kind: "file", reference: "picture.png", anchor: undefined });
+    for (const href of ["page.html", "file:///etc/passwd.md", "//zaphod/x.md", "javascript:alert(1)", "remote://zaphod/x.md", "", "../../../../../x.md/.."]) {
       expect(remoteLink(ID, href).kind, href).toBe("refused");
     }
-    // A path that climbs above / resolves to / in a URL; it is not Markdown, so it is refused.
-    expect(remoteLink(ID, "../../../../etc").kind).toBe("refused");
+    // A path that climbs above / resolves to / in a URL; it is not a file, so it is refused.
+    expect(remoteLink(ID, "../../../..").kind).toBe("refused");
+    // What it reaches from there is a name like any other, which Rust refuses as outside the document's folder.
+    expect(remoteLink(ID, "../../../../etc").kind).toBe("file");
   });
 });
 

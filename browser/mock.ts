@@ -56,6 +56,8 @@ export interface MockConfig {
     images?: Record<string, string | { url: string; size: [number, number] | null }>;
     /** Machines whose host is from before images: `remote_image` fails as an unknown request does. */
     noImages?: string[];
+    /** Machines whose host is from before code and text files: `remote_linked` says so and asks it nothing. */
+    noText?: string[];
     /** Each host's root folder. Defaults to /home/me. */
     root?: string;
     /** Whether the person declines the native dialog `remote_choose` shows. */
@@ -226,6 +228,11 @@ export function installMock(cfg: MockConfig) {
     return match[1];
   };
   const granted = (id: string) => remote.grants.some((g) => id === g || id.startsWith(g + "/"));
+  // As remote/mod.rs's `readable`: Markdown by its own grant or its folder's; a code or other text file only by its
+  // own (an agent's request, the list, or a link from an open document); a page never.
+  const kindOf = (id: string) => { const name = id.slice(id.lastIndexOf("/") + 1), dot = name.lastIndexOf("."), ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ""; return ext === "md" || ext === "markdown" ? "markdown" : ext === "html" || ext === "htm" || ext === "mdx" ? "page" : "text"; };
+  const readable = (id: string) => kindOf(id) === "markdown" ? granted(id) : kindOf(id) === "text" && remote.grants.includes(id);
+  const NOT_SUPPORTED = "Sidelit cannot open that kind of file from another machine.";
   const remoteStatus = (machine: string): RemoteStatus => remote.states[machine] ?? { machine, state: "notConnected", reason: "Not connected." };
   // Rust learns the list before it says the machine is connected, and drops it when it is not.
   const setRemote = (status: RemoteStatus) => {
@@ -445,15 +452,17 @@ export function installMock(cfg: MockConfig) {
     },
     remote_disconnect: ({ machine }: { machine: string }) => { if (remote.states[machine]) setRemote({ machine, state: "notConnected", reason: "Disconnected." }); return null; },
     remote_root: ({ machine }: { machine: string }) => { machineOf(`remote://${machine}/`); return `remote://${machine}${remoteRoot}`; },
-    remote_choose: ({ id }: { id: string }) => {
+    remote_choose: ({ id, folder }: { id: string; folder: boolean }) => {
       machineOf(id);
+      if (!folder && kindOf(id) !== "markdown") throw NOT_SUPPORTED;
       if (remoteCfg.decline) return null;
       remote.grants.push(id);
       return id;
     },
     remote_open: ({ id }: { id: string }) => {
       machineOf(id);
-      if (!granted(id)) throw "Sidelit has not been allowed to read that on that machine.";
+      if (kindOf(id) === "page") throw NOT_SUPPORTED;
+      if (!readable(id)) throw "Sidelit has not been allowed to read that on that machine.";
       if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
       if (!remote.open.includes(id)) remote.open.push(id);
       return { path: id, parent: parent(id), snapshot: { text: remote.disk[id], hash: hash(remote.disk[id]) } };
@@ -479,6 +488,23 @@ export function installMock(cfg: MockConfig) {
       if (image === undefined) throw "That file or folder does not exist on that machine.";
       return typeof image === "string" ? { url: image, size: null } : image;
     },
+    // As remote/mod.rs's `linked`: the linking document is open and Markdown; the link resolves against it as a file
+    // URL, without its line; only a code or other text file; in the document's folder or below it, or in a granted
+    // folder, before the host is asked; only a host that serves such files; then it is granted by itself.
+    remote_linked: ({ document, reference }: { document: string; reference: string }) => {
+      const machine = machineOf(document);
+      if (!remote.open.includes(document)) throw "That document is not open.";
+      if (kindOf(document) !== "markdown") throw "Only a link in a Markdown document is followed.";
+      const target = new URL(reference, `file://${document.slice(`remote://${machine}`.length)}`);
+      if (target.protocol !== "file:" || target.host) throw "Only a link to a code or text file opens this way.";
+      const id = `remote://${machine}${decodeURIComponent(target.pathname)}`;
+      if (kindOf(id) !== "text") throw "Only a link to a code or text file opens this way.";
+      if (!id.startsWith(parent(document) + "/") && !granted(id)) throw "That file is outside this document's folder and the folders Sidelit may read on that machine.";
+      if ((remoteCfg.noText ?? []).includes(machine)) throw "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+      if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
+      if (!remote.grants.includes(id)) remote.grants.push(id);
+      return id;
+    },
     remote_list: ({ id }: { id: string }): RemoteListing => {
       machineOf(id);
       if (!granted(id)) throw "Sidelit has not been allowed to read that on that machine.";
@@ -487,6 +513,8 @@ export function installMock(cfg: MockConfig) {
         if (!file.startsWith(id + "/")) continue;
         const rest = file.slice(id.length + 1);
         const name = rest.split("/")[0];
+        // A host lists folders and Markdown, never a code or other file.
+        if (!rest.includes("/") && kindOf(file) !== "markdown") continue;
         seen.set(name, { path: `${id}/${name}`, name, directory: rest.includes("/") });
       }
       return { path: id, entries: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)), truncated: false };
@@ -525,6 +553,7 @@ export function installMock(cfg: MockConfig) {
     remote_agent_targets: ({ id }: { id: string }): AgentTarget[] => {
       const machine = machineOf(id);
       if (!remote.open.includes(id)) throw "That document is not open.";
+      if (kindOf(id) !== "markdown") throw "Only Markdown on another machine can be sent to Pi there.";
       if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
       return (remoteCfg.pi?.[machine] ?? []).filter((t) => id.startsWith(t.projectRoot + "/")).map((t) => ({ ...t, machine }));
     },

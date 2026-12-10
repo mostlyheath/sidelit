@@ -654,6 +654,17 @@ export const VIEWS: View[] = [
     go: openThere,
   },
   {
+    // A code file an agent there handed over: Source only, read only, and the footer says where it lives.
+    name: "code file on another machine",
+    config: { remote: { ...REMOTE, files: { ...REMOTE!.files, "remote://arthur/home/me/src/server.rs": "use std::net::TcpListener;\n\nfn serve() {\n    let listener = TcpListener::bind(\"127.0.0.1:0\");\n    println!(\"listening\");\n}\n" } } },
+    go: async (page, mock) => {
+      await mock.fromHost("arthur", [{ path: "remote://arthur/home/me/src/server.rs", directory: false, source: false, stops: [{ find: "fn serve" }], append: false }]);
+      await expect(tabs(page).getByRole("button", { name: "server.rs on arthur" })).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".monaco-editor .view-lines")).toContainText("println!", LAZY);
+      await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");
+    },
+  },
+  {
     name: "documents waiting, notice",
     config: HANDED,
     go: async (page) => { await expect(waitingNotice(page)).toContainText("3 documents from arthur are waiting."); },

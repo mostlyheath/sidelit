@@ -130,7 +130,8 @@ function remoteWhy(id: string, machine: string, request: string | undefined): st
 export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
   if (f.doc && !f.serverUrl && f.remote) {
-    const off = remoteWhy(id, f.remote, f.remoteRequest);
+    // No request goes about a code or text file there, whatever Pi session could take one.
+    const off = f.format === "text" && (id === "request" || id === "inspect") ? NOT_TEXT : remoteWhy(id, f.remote, f.remoteRequest);
     if (off) return off;
   }
   // Save and Save As act on the document even behind a server preview.

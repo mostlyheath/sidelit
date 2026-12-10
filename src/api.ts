@@ -440,6 +440,9 @@ export const api = {
   /** An image beside an open document on another machine, as `image` answers for one here. */
   remoteImage: (document: string, reference: string) =>
     isRemote(document) ? inTurn(() => invoke<LocalImage>("remote_image", { document, reference })) :Promise.reject(new Problem("Not a document on another machine.")),
+  /** Grants the code or text file a link in an open document on another machine leads to, and returns its identity.
+   * Rust decides by its own rule: the file is in that document's folder or below it, or in a folder granted there. */
+  remoteLinked: (document: string, reference: string) => onlyThere([document], () => invoke<string>("remote_linked", { document, reference })),
   remoteList: (id: string) => invoke<RemoteListing>("remote_list", { id }),
   remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
   remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),
