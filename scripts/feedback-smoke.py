@@ -175,7 +175,10 @@ with isolated_app(BINARY):
             if index == 1:
                 wait(lambda: js('return document.querySelector(".feedback-panel .error")?.textContent.includes("Fixture lost receipt")'))
         assert js('return new Set(__sent.map(m=>m.id)).size') == 2
-        js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click();[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
+        js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
+        # The Requests view appears once a request has an outcome.
+        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].some(b=>b.textContent==="Requests")'), 'Requests view offered')
+        js('[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
         wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Turn ended, not checked")'))
         js('document.querySelector(".request-history summary").click()')
