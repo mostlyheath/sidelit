@@ -10,9 +10,8 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 
 Agreed on 2026-12-10. The steps below were built out of order, and most of what they list is in a release; reach is there, the promises lack one test, and proof on a Mac is the weak part. No new feature starts before 1.0 unless the owner asks for it: an idea is added under [After 1.0](#after-10).
 
-To build:
+To build (the old-against-new test in CI, SID-25, is done):
 
-- The old-against-new test in CI (SID-25), under "0.12: promised".
 - A Settings window (SID-29).
 - Undo that survives a tab switch (SID-50).
 - The README picture, the guide, and the release notes describe 1.0 (SID-58), last.
@@ -99,7 +98,7 @@ Done when: the browser suite runs on every pull request, the first notarized bui
 Goal: every interface has a version, so the formats can keep changing until 1.0 without stranding an older copy.
 
 - A version in every message and saved file. Readers ignore fields they do not know. Sending checks the protocol, not only `doctor`. A saved mark from a newer version is kept and reported, not dropped.
-- A test in CI that runs the previous release's extension, bridge script, and saved files against the new app, and the reverse.
+- Done (SID-25): a job in CI, `compat`, runs `scripts/compat.py` on every pull request: this version against the previous release, both ways, for saved files, the Pi extension, the preview bridge, and the Sidelit host. The half that needs the previous release to carry the harness (its code writing and reading saved files) starts with the release after the first one that has it, and is said as skipped until then.
 - `COMPATIBILITY.md`: the promises above, the JSON shapes, the exit codes, the file formats, and how something is retired.
 - The update feed, the release workflow, and the documents name `mostlyheath/sidelit`, with one release that carries installed copies across.
 - **Sidelit → Install Command Line Tool…**, **Tools → Set Up Agents…**, and a first-run page that offers both.
