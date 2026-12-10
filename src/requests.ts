@@ -17,7 +17,7 @@ export interface SentRequest {
   // The system's text behind `error`, for the Details disclosure.
   errorDetails?: string;
   report?: RequestReport | null;
-  // Pi's finish has been looked at: the composer was open on it, or its entry was opened.
+  // The turn's end has been looked at: the composer was open on it, or its entry was opened.
   seen?: boolean;
   // A request typed into a pane whose turn can no longer be followed, with why: its program changed or the pane closed.
   lost?: string;
@@ -55,23 +55,28 @@ interface RequestTransport {
   remoteAnswer?(machine: string, session: string, id: string): Promise<AgentAnswer>;
 }
 const NO_ROUTE = 'This Sidelit cannot reach Pi on another machine.';
+// A pane or a Claude Code session, from a window with no way to it.
+const NO_WAY = 'This Sidelit cannot send a request that way.';
 /** Rust's refusals before anything was typed into a pane end with these words (panes.rs, NOTHING_TYPED). */
 export const nothingTyped = (error: unknown) => /so nothing was typed/.test(rawText(error));
 /** Rust's refusals before anything went to a Claude Code session end with these words (claude.rs, NOTHING_SENT). */
 export const nothingSent = (error: unknown) => /so nothing was sent/.test(rawText(error));
-/** Who a request went to, by name, in what the window says about it. */
-export const agentName = (target: Pick<AgentTarget, 'route'> | undefined) => target?.route === 'claude' ? 'Claude Code' : 'Pi';
+/** Who a request went to, by name, in what the window says about it: Pi, Claude Code through its hook, or the agent
+ * Rex says runs in a pane. Never Pi for a request that went another way. */
+export const agentName = (target: Pick<AgentTarget, 'route' | 'agent'> | undefined) => target?.route === 'claude' ? 'Claude Code'
+  : target?.route !== 'pane' ? 'Pi'
+  : target.agent === 'claude' ? 'Claude Code' : target.agent === 'codex' ? 'Codex' : 'the agent';
 /** What to do when a request may already be in a pane: look before typing it again. */
 export const LOOK_AT_THE_PANE = 'Look at the pane: the request may already be in its input, or sent. Type it again only if it is not there.';
 
-// What a request is, as one state. Pi finishing a turn is not success, so no state says it.
+// What a request is, as one state. An agent finishing a turn is not success, so no state says it.
 export type RequestKind = 'draft' | 'waiting' | 'unread' | 'finished' | 'failed' | 'uncertain';
 export const requestKind = (request: SentRequest): RequestKind => request.sending ? 'waiting'
   : request.error ? (request.error === NOT_STARTED || nothingTyped(request.error) || nothingSent(request.error) ? 'failed' : 'uncertain')
   : request.ack?.status === 'settled' ? (request.seen ? 'finished' : 'unread')
   : request.lost ? 'uncertain'
   : request.ack ? 'waiting' : 'uncertain';
-// A request Pi finished and the person has read needs nothing more, so it has no place in the toolbar.
+// A request whose turn ended and the person has read needs nothing more, so it has no place in the toolbar.
 const URGENCY: RequestKind[] = ['failed', 'uncertain', 'unread', 'waiting', 'draft'];
 /** The one state to show where several requests share a place, such as the toolbar. */
 export const mostUrgent = (kinds: RequestKind[]): RequestKind | undefined => URGENCY.find(kind => kinds.includes(kind));
@@ -119,22 +124,22 @@ export class Requests {
   }
   // Where a request goes: a session on this Mac, or one on another machine through its host. Never the other way.
   private deliver(target: AgentTarget, message: FeedbackMessage, again: boolean) {
-    if (target.route === 'pane') return this.io.paneSend ? this.io.paneSend(target.id, message, again) : Promise.reject(new Problem(NO_ROUTE));
-    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeSend ? this.io.remoteClaudeSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_ROUTE));
-    if (target.route === 'claude') return this.io.claudeSend ? this.io.claudeSend(target.id, message) : Promise.reject(new Problem(NO_ROUTE));
+    if (target.route === 'pane') return this.io.paneSend ? this.io.paneSend(target.id, message, again) : Promise.reject(new Problem(NO_WAY));
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeSend ? this.io.remoteClaudeSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_WAY));
+    if (target.route === 'claude') return this.io.claudeSend ? this.io.claudeSend(target.id, message) : Promise.reject(new Problem(NO_WAY));
     if (!target.machine) return this.io.sendFeedback(target.id, message);
     return this.io.remoteSend ? this.io.remoteSend(target.machine, target.id, message) : Promise.reject(new Problem(NO_ROUTE));
   }
   private receipt(target: AgentTarget, id: string) {
-    if (target.route === 'pane') return this.io.paneStatus ? this.io.paneStatus(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
-    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeStatus ? this.io.remoteClaudeStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
-    if (target.route === 'claude') return this.io.claudeStatus ? this.io.claudeStatus(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
+    if (target.route === 'pane') return this.io.paneStatus ? this.io.paneStatus(target.id, id) : Promise.reject(new Problem(NO_WAY));
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeStatus ? this.io.remoteClaudeStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_WAY));
+    if (target.route === 'claude') return this.io.claudeStatus ? this.io.claudeStatus(target.id, id) : Promise.reject(new Problem(NO_WAY));
     if (!target.machine) return this.io.feedbackStatus(target.id, id);
     return this.io.remoteFeedbackStatus ? this.io.remoteFeedbackStatus(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
   private asked(target: AgentTarget, id: string) {
-    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeAnswer ? this.io.remoteClaudeAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
-    if (target.route === 'claude') return this.io.claudeAnswer ? this.io.claudeAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
+    if (target.route === 'claude' && target.machine) return this.io.remoteClaudeAnswer ? this.io.remoteClaudeAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_WAY));
+    if (target.route === 'claude') return this.io.claudeAnswer ? this.io.claudeAnswer(target.id, id) : Promise.reject(new Problem(NO_WAY));
     if (!target.machine) return this.io.agentAnswer ? this.io.agentAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     return this.io.remoteAnswer ? this.io.remoteAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
@@ -143,7 +148,7 @@ export class Requests {
     return this.io.remoteRequestChanges ? this.io.remoteRequestChanges(id) : Promise.resolve(null);
   }
   private async acknowledge(id: string, ack: DeliveryAck, target: AgentTarget) {
-    if (ack.id !== id) throw new Problem(`${agentName(target)} acknowledged a different request.`);
+    if (ack.id !== id) throw new Problem(target.route === 'pane' ? 'The receipt was for a different request.' : `${agentName(target)} acknowledged a different request.`);
     if (ack.status === 'failed') { this.update(id, { ack: undefined, error: NOT_STARTED, errorDetails: undefined }); return; }
     const before = this.state.find(item => item.context.id === id)?.ack;
     // A Claude Code request whose turn already ended: only a moved revision says more happened in that turn.
@@ -152,7 +157,7 @@ export class Requests {
       if (before.final !== ack.final) this.update(id, { ack });
       return;
     }
-    // Capture the comparison when Pi settles, not when history is opened later; for Claude Code, again when the
+    // Capture the comparison when the turn ends, not when history is opened later; for Claude Code, again when the
     // same turn ended again.
     const report = ack.status === 'settled' ? await this.changes(target, id).catch(() => null) : undefined;
     this.update(id, { ack, error: '', errorDetails: undefined, report });
@@ -194,7 +199,7 @@ export class Requests {
   /** `again` only from the person's own word that a request which may be in its pane should be typed again. */
   async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage, again = false) {
     // Refused before anything is recorded or frozen. A retry is checked against the session as it is now.
-    if (!target.connected) throw new Problem(`That ${agentName(target)} session is not connected.`, 'Refresh the list and choose a connected session.');
+    if (!target.connected) throw new Problem(target.route === 'pane' ? 'That pane cannot take a request.' : `That ${agentName(target)} session is not connected.`, 'Refresh the list and choose a connected session.');
     if (target.protocolProblem) { const words = protocolWords(target.protocolProblem, target.machine); throw new Problem(words.text + '.', words.next); }
     if ((target.route === 'pane' || target.route === 'claude') && target.why) throw new Problem(paneWhy(target.why), 'Refresh the list when it is ready.');
     let request = this.state.find(item => item.context.id === context.id);
@@ -203,7 +208,7 @@ export class Requests {
     if (!request) {
       if (this.state.length >= MAX_REQUEST_HISTORY) {
         const oldest = this.state.reduce((found, item, index) => item.ack?.status === 'settled' && !item.checking && !item.sending ? index : found, -1);
-        if (oldest < 0) throw new Problem('Request history is full of pending deliveries. Wait for Pi to finish before sending more.');
+        if (oldest < 0) throw new Problem('Request history is full of pending deliveries. Wait for one to finish before sending more.');
         this.state = this.state.filter((_, index) => index !== oldest);
       }
       request = { context: structuredClone(context), message: structuredClone(message), target: { ...target }, sentAt: Date.now(), sending: false, checking: false, error: '' };
@@ -272,7 +277,7 @@ export class Requests {
       if (request.target.route === 'pane' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
       // Taken by Claude Code's hook for certain; only following its turn failed, as when the session ended.
       if (request.target.route === 'claude' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
-      const failure = deliveryError(error, 'The receipt could not be checked, and the request may already be in Pi. Try Check receipt again.', 'check the receipt');
+      const failure = deliveryError(error, `The receipt could not be checked, and the request may already be in ${agentName(request.target)}. Try Check receipt again.`, 'check the receipt');
       this.update(id, { error: failure.text, errorDetails: failure.details });
     }
     finally { this.update(id, { checking: false }); }

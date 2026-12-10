@@ -50,6 +50,18 @@ describe('mapping a failure to a sentence', () => {
     expect(pair.details).toMatch(/Pi session disconnected/);
     expect(errorPair('boom', 'save the notes')).toMatchObject({ error: expect.stringContaining('Sidelit could not save the notes.'), errorDetails: 'boom' });
   });
+  // SID-42: each of these is Rust's own sentence (agents.rs, panes.rs, remote/rex.rs, remote/mod.rs).
+  it('names Pi for Rex failing to show a Pi session, and for nothing else Rex could not do', () => {
+    for (const pi of ['Rex could not focus that session. It may have closed.', 'This Pi session is not associated with Rex', 'Could not open Rex: Broken pipe (os error 32)'])
+      expect(explainError(pi, 'finish that').text).toBe('Rex could not show that Pi session.');
+    expect(explainError('Rex could not show that pane. It may have closed.', 'finish that')).toMatchObject({ text: 'Rex could not show that pane.', next: 'It may have closed. Refresh the list.' });
+    for (const other of ['Rex could not show that pane. It may have closed.', 'Rex could not be started.', 'Rex could not do that.', 'Rex could not reach that machine.', 'Rex could not open a pane on that machine.', "Rex could not forward the Sidelit host's port.", "Rex could not make Sidelit's session."]) {
+      const message = explainError(other, 'ask Rex for its machines');
+      expect(sentence(message), other).not.toMatch(/\bPi\b/);
+      expect(message.details).toBe(other);
+    }
+    expect(explainError('Rex could not be started.', 'ask Rex for its machines').text).toBe('Sidelit could not ask Rex for its machines.');
+  });
 });
 
 describe('what a person sees', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
-import { LOOK_AT_THE_PANE, MAX_REQUEST_HISTORY, Requests, requestKind, selectRequest } from '../src/requests';
+import { LOOK_AT_THE_PANE, MAX_REQUEST_HISTORY, Requests, agentName, requestKind, selectRequest } from '../src/requests';
 import { protocolWords } from '../src/agent-targets';
 
 const target: AgentTarget = { id: 'pi-1', label: 'Pi', projectRoot: '/repo', connected: true, busy: false };
@@ -121,7 +121,8 @@ describe('session request history', () => {
   it('bounds history without evicting pending or uncertain deliveries', async () => {
     const { store } = fixture();
     for (let i = 0; i < MAX_REQUEST_HISTORY; i++) await store.send(context(String(i)), target, context(String(i)));
-    await expect(store.send(context('overflow'), target, context('overflow'))).rejects.toThrow('pending deliveries');
+    // Said of whichever agents hold them: the history may be full of requests to any of them.
+    await expect(store.send(context('overflow'), target, context('overflow'))).rejects.toThrow('Request history is full of pending deliveries. Wait for one to finish before sending more.');
     await store.check('1');
     await store.send(context('overflow'), target, context('overflow'));
     expect(store.snapshot()).toHaveLength(MAX_REQUEST_HISTORY);
@@ -222,6 +223,27 @@ describe('a request to an agent in a Rex pane', () => {
     expect(io.paneStatus).toHaveBeenCalledWith('pane-1', 'one');
     expect(store.snapshot()[0].ack?.status).toBe('started');
     expect(io.feedbackStatus).not.toHaveBeenCalled();
+  });
+  // SID-42: Pi's name is not said of a request that went to a pane.
+  it('is named for the agent Rex says runs in the pane, never Pi', async () => {
+    expect(agentName(pane)).toBe('Claude Code');
+    expect(agentName({ ...pane, agent: 'codex' })).toBe('Codex');
+    expect(agentName({ ...pane, agent: 'other' })).toBe('the agent');
+    expect(agentName(target)).toBe('Pi');
+    const { io, store } = panes();
+    await expect(store.send(context(), { ...pane, connected: false }, context())).rejects.toThrow('That pane cannot take a request.');
+    io.paneSend.mockResolvedValueOnce({ id: 'another', status: 'typed', delivery: 'pasted' });
+    await store.send(context(), pane, context());
+    expect(JSON.stringify(store.snapshot())).not.toMatch(/\bPi\b/);
+  });
+  it('says so, without Pi\'s name, in a window with no way to a pane or to Claude Code', async () => {
+    const { store } = fixture();
+    await store.send(context(), pane, context());
+    await store.send(context('two'), { ...pane, id: 'claude-1', route: 'claude' }, context('two'));
+    const said = store.snapshot().map(item => `${item.error} ${item.errorDetails ?? ''}`);
+    expect(said.join('\n')).not.toMatch(/\bPi\b/);
+    expect(said[1]).toContain('This Sidelit cannot send a request that way.');
+    expect(said[0]).toContain('This Sidelit cannot send a request that way.');
   });
   it('is refused before anything is recorded when the list said the pane is not ready', async () => {
     const { io, store } = panes();
@@ -372,6 +394,11 @@ describe('a request to a Claude Code session through its Sidelit hook', () => {
     io.claudeSend.mockRejectedValueOnce("Sidelit could not confirm that Claude Code's hook took the request.");
     await store.send(explain(), claude, explain());
     expect(requestKind(store.snapshot()[0])).toBe('uncertain');
+    // SID-42: a receipt that cannot be checked says where the request may be, which is not Pi.
+    io.claudeStatus.mockRejectedValueOnce('The hook did not answer.');
+    await store.check('one');
+    expect(store.snapshot()[0].error).toBe('The receipt could not be checked, and the request may already be in Claude Code. Try Check receipt again.');
+    expect(`${store.snapshot()[0].error} ${store.snapshot()[0].errorDetails}`).not.toMatch(/\bPi\b/);
   });
   it('a session that ended is said, and following the request stops', async () => {
     const { io, store } = hooked();

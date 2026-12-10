@@ -4,7 +4,7 @@ import { api, type RequestReport } from "./api";
 const letters = { modified: "M", added: "A", removed: "D" };
 const labels = { modified: "Changed", added: "New", removed: "Deleted" };
 // Sidelit only knows the files differ from when the request was sent, not who changed them.
-export default function RequestChanges({ id, root, machine, onOpen, report: supplied, agent = "Pi" }: { id: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null; agent?: string }) {
+export default function RequestChanges({ id, root, machine, onOpen, report: supplied, agent = "the agent" }: { id: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null; agent?: string }) {
   const [loaded, setReport] = useState<RequestReport | null>();
   const report = supplied === undefined ? loaded : supplied;
   useEffect(() => {
