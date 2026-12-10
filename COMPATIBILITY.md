@@ -577,6 +577,10 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
 | `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
 | `setup --claude-requests [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, the five entries for [requests to Claude Code](#requests-to-claude-code) on this machine, as [`sidelit setup --claude-requests`](#sidelit-setup) does, running this `sidelit-host`; `--remove` leaves the entries of another copy of Sidelit that is there (the app's, on a machine with both), by the same rule. A choice of its own: not with `--claude-hook`, never part of plain `setup`, never run by the install script, and never done by the app from the Mac. Nothing else. |
+| `setup --tailnet [--remove] [--dry-run] [--json]` | Turns on, or with `--remove` off, the opt-in listener on this machine's own Tailscale addresses ([Devices on the tailnet](docs/host-protocol.md#devices-on-the-tailnet)), and with `--remove` forgets every paired device. A choice of its own: not with `--claude-hook` or `--claude-requests`, never part of plain `setup`, never run by the install script or the app. Linux only for now: on a Mac it says so in one sentence, exits 1, and changes nothing. A host that is running keeps what it started with, except that turning it off, like `unpair`, ends every device's connections at once. **No Sidelit app uses it yet.** |
+| `pair` | Asks the running host for a one-time pairing code, and prints three lines, `code: …`, `host: …` (the machine's name on the tailnet), and `port: …`. Needs the switch on and a host listening on the tailnet; exit 1 otherwise. |
+| `devices` | Prints each paired device, its label and the day it was paired in UTC, one a line, tab between, or `No devices are paired.` |
+| `unpair LABEL` | Removes that device; a host that is running ends its connections. Exit 1 when no device has the label. |
 | `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code), and the hook for [requests to Claude Code](#requests-to-claude-code) on this machine. |
 | `doctor [--json]` | Says whether a host runs, whether an app is connected, how many documents wait, where the links point, the skill's and the Pi extension's state, Claude Code's plan hook (`claudeHook`), whether requests to Claude Code are on (`claudeRequests`), and how many Pi sessions run here. Read only. |
 
@@ -614,7 +618,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | The skill, and the Pi extension where Pi is set up, are installed or current. |
-| 1 | A custom skill or extension was kept; or, with `--claude-hook` or `--claude-requests`, Claude Code's settings were left alone. |
+| 1 | A custom skill or extension was kept; or, with `--claude-hook` or `--claude-requests`, Claude Code's settings were left alone; or, with `--tailnet`, the machine is a Mac or the tailnet file could not be used (from a newer Sidelit, unreadable, or not writable). |
 | 2 | An invalid request or an error. |
 
 <!-- json: sidelit-host setup -->
@@ -691,6 +695,8 @@ With `--claude-requests`, one `claudeRequests` result of the same shape, as for 
 
 `host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. `unreached` is there only when a host started with `serve --detach` still runs and holds its start lock but the socket no longer reaches it (a plain `serve` took the socket over): its process id, which `sidelit-host stop` ends; the text says so. For a running host, `pid` is its process id and `detached` is true when it was started with `serve --detach` and runs in the background, false when it runs in the terminal or Rex tab that started it; both are null for a host from before `--detach` (0.12.18 and older), which does not say. Added without a new `schemaVersion`: an older reader passes over them. The text says the same, and that `sidelit-host stop` stops it. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, and `claudeRequests` requests to Claude Code on this machine, each as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions) (`claudeRequests` has a `note` only when the hook's folder cannot be used); doctor's code does not depend on either. The text says `Claude Code plan hook:` and `Claude Code requests:`, each `on` or `off`, or the app's words for the other states, except for `broken`: where the app's words say setup mends the entry, the text here names the command that does, `sidelit-host setup --claude-hook` or `sidelit-host setup --claude-requests`, since plain `sidelit-host setup` never touches Claude Code's settings. Added without a new `schemaVersion`: an older reader passes over it.
 
+`tailnet` is the opt-in listener ([Devices on the tailnet](docs/host-protocol.md#devices-on-the-tailnet)): `state` is `off`, `on`, `newer` (its file is from a newer Sidelit, which is left alone and keeps the listener off), `unreadable`, or `unavailable`; for `off` and `on`, `devices` is how many are paired; for `on`, `port` is the fixed port and `host` is `listening`, `not_listening` (with a `reason` in fixed words), `started_before` (the host running now began before the switch was on), or `not_running`. It holds no name and no address. The text says `Tailnet listener:`. `setup --tailnet --json` prints `{"schemaVersion":1,"tailnet":{"on":true,"port","changed","devices","dryRun","hostRunning"}}`, and with `--remove` `{"on":false,"changed","devicesForgotten","dryRun"}`. Added without a new `schemaVersion`: an older reader passes over it.
+
 <!-- json: sidelit-host doctor -->
 ```json
 {
@@ -751,6 +757,13 @@ With `--claude-requests`, one `claudeRequests` result of the same shape, as for 
       "status": "current"
     }
   ],
+  "tailnet": {
+    "devices": 2,
+    "host": "listening",
+    "port": 23456,
+    "reason": null,
+    "state": "on"
+  },
   "version": "0.12.2",
   "waiting": {
     "count": 1
@@ -838,6 +851,8 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Preview bridge messages | `postMessage` between the window and `sidelit.js` | `v`, 1 | Passed over | Not acted on, either way: the window says to update Sidelit, and `sidelit.js` ignores a newer window's messages. |
 | Host protocol | The Sidelit host's connection and socket | `v`, 1; see [docs/host-protocol.md](docs/host-protocol.md#versions) | Passed over | The app says the host is newer and to update Sidelit. |
 | Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1. An entry for a code or text file has the same fields as one for Markdown and did not change the version: a 0.12.20 host reads it as an entry like any other, and the app it lists it to leaves out a path that is not Markdown | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
+| Host's tailnet switch and paired devices | `$XDG_STATE_HOME/sidelit/tailnet.json`, only when the person turned the opt-in tailnet listener on: `{"version":1,"on","port","devices":[{"label","at","sha256"}]}`, the SHA-256 of each device's token and never the token | `version`, 1 | Passed over, and kept when the file is written again unless that would pass its 16 KiB bound; a device entry that cannot be read is left out, so it lets no one in | Left as it is, never read, written, or deleted: the listener stays off, and `setup --tailnet`, `pair`, and `unpair` say the file is from a newer Sidelit. No Sidelit app uses it yet. |
+| Host protocol on the tailnet | The same connection and messages as the host protocol, on the machine's Tailscale addresses, with `pair` (`code`, `label`; answered with `token`, `label`) as the one message a device may send before `hello`, and `bad_code` and `too_many_devices` as its codes | `v`, 1, as the host protocol | Passed over | See [Devices on the tailnet](docs/host-protocol.md#devices-on-the-tailnet); a host from before it answers `pair` with the connection closed, since only a good `hello` is answered. |
 | `--json` output | Standard output | `schemaVersion`, 1 | Not applicable | Not applicable. |
 | Review channel on a Mac | A socket `review.sock` in a private folder `sidelit-review-*` the command makes in the temporary folder, one JSON line each way | `v`, 1 | Passed over | A verdict line of another version is not used, and the command says it got no verdict. |
 | Handoff receipt | A temporary file between the command and the running app | None | Not applicable | **Left without a version.** The command waits for exactly `OK`; a version would break an older command handing over to a newer app. |

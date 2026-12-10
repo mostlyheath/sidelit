@@ -209,6 +209,20 @@ If setup installed the skill (doctor says `current` for it), remove its links to
 rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
 ```
 
+### Over Tailscale, for a client that has no Rex
+
+This is for a device that cannot run Rex or SSH, such as a phone, which can reach the machine only over your tailnet. **No Sidelit app uses it yet**, so you do not need it today; it is here so the host is ready when one does. It is off, on each machine, until you turn it on there, and only Linux machines can turn it on for now.
+
+```sh
+sidelit-host setup --tailnet          # turn it on; --remove turns it off and forgets every device
+sidelit-host stop                     # a host that is running keeps what it started with; Sidelit starts it again
+sidelit-host pair                     # prints a one-time code, and the machine's tailnet name and port
+sidelit-host devices                  # lists the paired devices
+sidelit-host unpair "My phone"        # removes one, and ends its connection at once
+```
+
+With it on, the host also listens on this machine's own Tailscale addresses, never on a LAN or public address. A connection is let in only when Tailscale says it comes from another device signed in as you (not a tagged device, and not one shared in from another tailnet), and then only with the token a device was given when it paired with the code. The code is good for 10 minutes and for one device, and five wrong tries void it. A paired device can do what the Sidelit app on your Mac can do through Rex, and no more. Up to 8 devices can be paired. `sidelit-host doctor` says whether it is on, how many devices are paired, and whether the host now running is listening there. The details are in the [host protocol](host-protocol.md#devices-on-the-tailnet).
+
 ### A host tab from an earlier Sidelit
 
 Sidelit 0.12.18 and earlier started the host in a tab labelled `sidelit-host`, in a Rex session named `Sidelit`, and closing that tab ended the host. That host keeps working as it is: Sidelit finds a running host wherever it runs, and never touches the session named `Sidelit`, its tabs, or its forwards, since that name reads like a project and you may be working in it. To move to a host in the background, update the host on that machine (run the install line again), then close the old `sidelit-host` tab, or run `sidelit-host stop`. The next time Sidelit connects, it starts the new host in the background. If the session named `Sidelit` is now empty and not yours, you can close it. Since Sidelit no longer tidies that session, a port forward an earlier Sidelit left in it stays until then; closing the session closes any forward left in it.

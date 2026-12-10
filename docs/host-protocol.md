@@ -4,7 +4,7 @@
 
 Sidelit is a host and a client. The host is a headless process that serves the documents on its machine; the client is the app, which streams documents from a host. In this document "host" always means the Sidelit host process, and "machine" means the computer it runs on (Rex calls machines hosts).
 
-The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. It can pass a request from the app to a Pi session of the same user on its machine, about a document it serves (see [Requests to Pi](#requests-to-pi)); Pi there may then change files, as it would for a request from the app on its own Mac. The one thing the host writes is its own state: the list of documents waiting (see [What a host keeps](#what-a-host-keeps)), and the one line of each request to the Pi session's socket. This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
+The first host is the one on a remote machine, built from `host/`. It reads; it never writes a document. It can pass a request from the app to a Pi session of the same user on its machine, about a document it serves (see [Requests to Pi](#requests-to-pi)); Pi there may then change files, as it would for a request from the app on its own Mac. The one thing the host writes is its own state: the list of documents waiting and, only when the person turned on the tailnet listener, its switch and paired devices (see [What a host keeps](#what-a-host-keeps)), and the one line of each request to the Pi session's socket. This is protocol version 1. The protocol does not depend on how its bytes are carried: today a Rex port forward, later standard input and output over SSH, or another kind of client.
 
 ## One binary, two names
 
@@ -62,14 +62,14 @@ Readers ignore fields they do not know. A request line may be at most 256 KiB, r
 
 ### hello
 
-The first message on a connection. Until a good `hello`, nothing else is answered: any other first message, a blank line included, closes the connection without a reply.
+The first message on a connection. Until a good `hello`, nothing else is answered: any other first message, a blank line included, closes the connection without a reply (on the tailnet listener, `pair` may come first: see [Devices on the tailnet](#devices-on-the-tailnet)).
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
 {"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles","claudeRequests"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), `textFiles` is [Code and text files](#code-and-text-files), and `claudeRequests` is [Requests to Claude Code](#requests-to-claude-code). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, one up to 0.12.20 does not list `textFiles`, and one up to 0.12.21 does not list `claudeRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), `textFiles` is [Code and text files](#code-and-text-files), and `claudeRequests` is [Requests to Claude Code](#requests-to-claude-code). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, one up to 0.12.20 does not list `textFiles`, and one up to 0.12.21 does not list `claudeRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once, and, with the tailnet listener, at most 8 more from it.
 
 ### open
 
@@ -313,6 +313,39 @@ Each review waits at most its `timeout` and 5 seconds more on the host's side; t
 
 Answers wait for the client to read them. Once 8 MiB of answers are waiting, the host reads no further request from that connection until the client catches up; one answer may pass that bound alone, such as a large snapshot or image. Events and `openRequest` never wait. With `--listen`, a client that reads nothing for 30 seconds while an answer is waiting is disconnected.
 
+## Devices on the tailnet
+
+For a machine with no Rex, such as a phone's client reaching a Linux machine, the host can also listen on the machine's own Tailscale addresses. It is off, per machine, until the person on that machine turns it on, and **no Sidelit app uses it yet**: this section is for a client that is written from it. It adds no message to the protocol: a device that is let in speaks exactly what a loopback client speaks, through the same code, with the same `capabilities` in `hello`. Only how a connection is let in differs. Linux only for now; on a Mac `setup --tailnet` says so in one sentence and changes nothing.
+
+```sh
+sidelit-host setup --tailnet [--remove] [--dry-run] [--json]
+sidelit-host pair
+sidelit-host devices
+sidelit-host unpair LABEL
+```
+
+- **The switch.** `setup --tailnet` turns it on and `--remove` turns it off and forgets every paired device. Plain `setup`, the install script, and the app never turn it on, and no protocol message does. The first time it is turned on it chooses a fixed port in 20000 to 31999 and keeps it; turning it on again changes nothing. A host that is running keeps what it started with: setup says to run `sidelit-host stop` and let Sidelit start the host again (or that the next host to start will listen). Turning it off, and `unpair`, act on the running host at once: it ends the connections of every device, or of that one, and answers no device again, though its listener stays bound until it restarts.
+- **Where it listens.** `serve --listen` (also with `--detach`; never with `--stdio`), when the switch is on, also binds the fixed port on the machine's own Tailscale addresses and nowhere else, never `0.0.0.0`, `::`, a LAN address, or a public one. It learns them from the local `tailscaled`: `GET /localapi/v0/status?peers=false` over `/var/run/tailscale/tailscaled.sock` (plain HTTP/1.1 written by hand, 2-second waits, at most 256 KiB), reading `Self.TailscaleIPs`, and keeps only addresses inside 100.64.0.0/10 or fd7a:115c:a1e0::/48. If Tailscale is not running or signed in (`BackendState` is not `Running`), cannot be asked, lists no such address, names this machine as a tagged node, the port cannot be opened, or the state file is from a newer Sidelit, the host starts as before without the listener and `doctor` says why in fixed words; it also says so once on standard error. Starting the listener comes before the host's first line on standard output, so a command asked at once finds it.
+- **Who may connect.** For every connection, before one byte is read or answered, the host asks `tailscaled` who the peer is: `GET /localapi/v0/whois?addr=IP:PORT` for the connection's own address. It accepts only a peer that is a device of the same person as this machine: `UserProfile.ID` and `Node.User` both equal `Self.UserID` from status, no `Node.Tags`, no `Node.Sharer` (a node shared in from another tailnet), and not a node marked `ShareeNode`. The peer's address must itself be a tailnet address and not one of this machine's own, so a process on this machine that dials its tailnet address is not taken for another device. Any other answer, a missing or malformed field, any failure to ask, or the switch having been turned off since, closes the connection with no reply. At most 8 connections from the tailnet are served at once; a ninth is closed with no reply. A connection that has not completed `hello` within 5 seconds (`pair` included) is closed.
+- **Then a token.** The first message must be a `hello` carrying a device token, or a `pair`. A missing, unknown, or loopback token is answered once with `denied` and the connection is closed; a device token is never accepted on loopback, and the loopback token never here. The token's SHA-256 is compared with every stored hash in constant time.
+- **Pairing.** `sidelit-host pair` asks the running host over its private socket for a one-time code and prints exactly three lines, `code: …` (10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, which has no 0, O, 1, or I; from the system's random generator; read without regard to case), `host: …` (the machine's tailnet name, or its tailnet address when it has no name) and `port: …`. The code is valid for 10 minutes and kept in the host's memory only; a new one voids the one outstanding, and five wrong codes void it too. A client that has passed the check above sends:
+
+  ```json
+  {"v":1,"id":1,"op":"pair","code":"ABCDEFGHJK","label":"Heath's iPhone"}
+  {"v":1,"id":1,"token":"<64 hex characters>","label":"Heath's iPhone"}
+  ```
+
+  The label is 1 to 40 characters with no control character (leading and trailing white space is dropped). A right code is used up at once; the host makes a new 32-byte random token, stores its hash with the label and the date, and answers with the token, which it never shows again. The same connection may then send `hello` with no token. A wrong, expired, or used code is answered `bad_code` and the connection is closed; a label that cannot be used `bad_request`, with the code kept; a ninth device `too_many_devices`, with the code kept; a state file that cannot be written `unavailable`. A label paired before is replaced, so a lost token is made again. At most 8 devices are paired. `pair` is no message once the connection has said `hello`: it is `unknown_op` then.
+- **Devices.** `sidelit-host devices` prints each device's label and the day it was paired in UTC, one per line, tab between; `unpair LABEL` removes the device (exit 1 when none has that label) and a running host ends its connections. Neither needs a host running.
+
+### What the host keeps for it
+
+One more file beside the list of documents waiting: `$XDG_STATE_HOME/sidelit/tailnet.json` (the same folder, 0700; the file 0600, written whole by temporary file and rename under `tailnet.lock`, never following a link, read only when it is a regular file of this user's that no one else can write, at most 16 KiB). `{"version":1,"on":true,"port":23456,"devices":[{"label":"…","at":1796860800,"sha256":"<64 hex characters>"}]}`. It holds whether the switch is on, the fixed port, and for each device its label, when it was paired, and the SHA-256 of its token, never the token, and never a pairing code or an address. Readers ignore fields they do not know and keep them when they write; a device entry that cannot be read is left out, so it lets no one in. A file whose `version` is newer than the host's is left alone, nothing listens, and `setup --tailnet`, `unpair`, and `pair` say so; a file that cannot be read keeps the listener off, and setup says to remove it. `sidelit-host doctor` says whether the switch is on, the port, how many devices are paired, and whether the host now running is listening there, without a name or an address.
+
+The running host's private socket answers three more ops for these commands, `{"v":1,"op":"pair"}` (`code`, `name`, `port`, or the code `not_listening` with a `reason`), `{"v":1,"op":"tailnetDrop","label":…}` (`dropped`), and a `tailnet` object in `status` (`tried`, `listening`, `reason`).
+
+Standard error, as for the rest of the host, never holds a document's text, name, or path, and here never a token, a pairing code (after `pair` printed it), or a peer's address.
+
 ## Errors
 
 ```json
@@ -338,6 +371,8 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | `pi_no_answer` | The request was written, or may have been, and no whole answer came back. It may have reached Pi. |
 | `answers_unsupported` | `piAnswer` named a session whose Pi extension does not give answers. Nothing was sent. |
 | `claude_…` | A refusal about a Claude Code session; see [Requests to Claude Code](#requests-to-claude-code). |
+| `bad_code` | `pair` with a wrong, expired, or used code, or none outstanding. Only on the tailnet; see [Devices on the tailnet](#devices-on-the-tailnet). |
+| `too_many_devices` | `pair` with eight devices already paired and a new label. |
 | `unsupported_version` | `v` is missing or not `1`. Before `hello` the connection is then closed; after it, the connection stays open. |
 | `too_long` | The line passed 256 KiB. The connection is closed. |
 
@@ -392,7 +427,7 @@ A host that starts while another holds the socket (with `--detach`, only one tha
 
 ## What a host keeps
 
-The list of documents waiting is the first state a host owns, and the only one on disk. (What it sent to Claude Code sessions is in its memory only, and goes when it stops: see [Requests to Claude Code](#requests-to-claude-code).) (The private socket folder also holds the socket and `host.lock`, which a host started with `--detach` holds for its life so that two started at once cannot both take the socket, and into which it writes its process id, one line, once it holds it. Neither is state: the id is read only while the lock is held, so that `stop` and `doctor` can find that host after a plain `serve` took the socket from it, and is ignored whenever the lock can be taken.) The rule for it:
+The list of documents waiting is the first state a host owns. The only other on disk is the tailnet file, and only when the person turned the listener on (see [Devices on the tailnet](#devices-on-the-tailnet)). (What it sent to Claude Code sessions is in its memory only, and goes when it stops: see [Requests to Claude Code](#requests-to-claude-code).) (The private socket folder also holds the socket and `host.lock`, which a host started with `--detach` holds for its life so that two started at once cannot both take the socket, and into which it writes its process id, one line, once it holds it. Neither is state: the id is read only while the lock is held, so that `stop` and `doctor` can find that host after a plain `serve` took the socket from it, and is ignored whenever the lock can be taken.) The rule for it:
 
 - **What.** For each request no client took: the canonical path, when it was kept, and the request's own fields, `source`, `stops` (each `--find` text and `--note`, as the agent wrote them), and `append`. Never the document's text. The same path kept again replaces its entry, as the newest, so a document handed over twice appears once.
 - **Where.** One file, `$XDG_STATE_HOME/sidelit/waiting.json`, or `~/.local/state/sidelit/waiting.json` when `XDG_STATE_HOME` is not set. The folder is made 0700 when something is first kept, and closed to others if it was not; a folder that is a link or another user's is not used. The file is 0600, written whole to a temporary file in the same folder (a leftover one from a host killed mid-write is removed at the next write), synced, and renamed over the old one, under a lock (`waiting.lock`, beside it) that every change holds from its read to its write.
@@ -405,11 +440,11 @@ The list of documents waiting is the first state a host owns, and the only one o
 ## Deliberately absent
 
 - Writing: no save, create, rename, or delete. A remote document is read only in the app. A request passed to Pi may lead Pi to change files, as on the Mac; the host itself writes none.
-- Any listener other than loopback, and any network access besides it. The host never makes a connection.
+- Any listener other than loopback, and the one opt-in listener on the machine's own Tailscale addresses (see [Devices on the tailnet](#devices-on-the-tailnet)). No other network access: the host never makes a connection, and asks only the local `tailscaled`, over its Unix socket, when that listener is on.
 - HTML and MDX, as pages or as text, and assets other than the images `image` serves. Listing code and text files, and a request, note, or review about one. Images are not watched: the app reads them again when it reads their document again or reconnects.
 - Search and Git. Delivery to any agent but a Pi session of the same user on this machine, or a Claude Code session of theirs here through its hook; saved Notes sent as a batch; and any change to Claude Code's settings, which only `sidelit-host setup --claude-requests`, run by the person here, makes.
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
 - Logging. Nothing is written but the socket, the list of documents waiting, and the one line of each request to a Pi session's socket or a Claude Code session's hook.
 - Keeping Pi's answers. `piAnswer` passes one on and forgets it. Claude Code's answer is held in memory only, and only when the hook that held it had to go.
-- Encryption of its own: the listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's.
+- Encryption of its own: the loopback listener is loopback only, and the bytes between machines travel inside Rex's own connection, or SSH's, or, on the tailnet listener, inside Tailscale's.

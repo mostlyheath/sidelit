@@ -353,7 +353,7 @@ fn socket_status() -> Value {
             // A host from before `--detach` says neither of the last two.
             let pid = answer["pid"].as_u64().filter(|&pid| pid > 1);
             let detached = answer["detached"].as_bool();
-            json!({"running": true, "version": answer["version"], "apps": answer["apps"], "pid": pid, "detached": detached})
+            json!({"running": true, "version": answer["version"], "apps": answer["apps"], "pid": pid, "detached": detached, "tailnet": answer["tailnet"]})
         }
         // A host from before `status` answers bad_request: it runs, but cannot say more.
         local::Outcome::Answer(_) => {
@@ -555,6 +555,7 @@ pub fn setup(args: &[String]) -> i32 {
             "--json",
             "--claude-hook",
             "--claude-requests",
+            "--tailnet",
             "--remove",
         ],
     ) {
@@ -566,9 +567,19 @@ pub fn setup(args: &[String]) -> i32 {
     let hook = args.iter().any(|a| a == "--claude-hook");
     let requests = args.iter().any(|a| a == "--claude-requests");
     let removing = args.iter().any(|a| a == "--remove");
+    let tailnet = args.iter().any(|a| a == "--tailnet");
+    if tailnet {
+        if hook || requests {
+            return fail(
+                "--tailnet is its own choice; run it without --claude-hook or --claude-requests",
+                as_json,
+            );
+        }
+        return crate::tailnet::setup(removing, dry, as_json, &status());
+    }
     if removing && !hook && !requests {
         return fail(
-            "--remove takes out what Sidelit added to Claude Code's settings; use it with --claude-hook or --claude-requests",
+            "--remove takes out what Sidelit added; use it with --claude-hook, --claude-requests, or --tailnet",
             as_json,
         );
     }
@@ -882,6 +893,9 @@ fn doctor_text(value: &Value) {
             None => {}
         }
     }
+    if value["tailnet"].is_object() {
+        crate::tailnet::doctor_text(&value["tailnet"]);
+    }
     let hook = &value["claudeHook"];
     if hook.is_object() {
         println!(
@@ -943,6 +957,11 @@ pub fn doctor(args: &[String]) -> i32 {
         Ok((file, command)) => crate::hooks::doctor_value(file, command),
         Err(error) => json!({"state": null, "reason": error}),
     };
+    value["tailnet"] = crate::tailnet::doctor_value(&value["host"]);
+    // What the host said of its listener is in `tailnet` now.
+    if let Some(host) = value["host"].as_object_mut() {
+        host.remove("tailnet");
+    }
     value["claudeRequests"] = match &settings {
         Ok((file, command)) => {
             let mut requests =

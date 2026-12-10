@@ -131,6 +131,19 @@ pub struct Host {
     pub claude: claude::Sessions,
     /// Started with `--detach`, in the background.
     pub detached: bool,
+    /// The opt-in listener on the machine's tailnet addresses, and the devices paired to it.
+    pub tailnet: crate::tailnet::Runtime,
+}
+
+/// How a connection from the tailnet is let in, in place of the loopback token: a paired device's token, or a
+/// one-time pairing code. The loopback token is never accepted through a gate, and a device's token never without.
+pub trait Gate {
+    /// The label of the paired device whose token this is.
+    fn token(&self, given: &str) -> Option<String>;
+    /// Uses a pairing code: the new device's token and its label.
+    fn pair(&self, code: &str, label: &str) -> Result<(String, String), &'static str>;
+    /// Whether the device is still paired, and from now on its connection can be ended when it is not.
+    fn admit(&self, label: &str) -> bool;
 }
 
 pub fn line(value: Value) -> String {
@@ -673,8 +686,19 @@ impl Hub {
 pub fn serve(
     host: &Host,
     input: impl Read,
+    output: impl Write + Send + 'static,
+    authenticated: impl FnOnce(),
+) {
+    serve_gated(host, input, output, authenticated, None);
+}
+
+/// `serve`, with a gate in place of the host's token when the connection came from the tailnet.
+pub fn serve_gated(
+    host: &Host,
+    input: impl Read,
     mut output: impl Write + Send + 'static,
     authenticated: impl FnOnce(),
+    gate: Option<&dyn Gate>,
 ) {
     let conn = host.hub.next();
     let out = Outbox::default();
@@ -698,6 +722,8 @@ pub fn serve(
         watches: Watches::new(Arc::clone(&host.root), out.clone()),
         authenticated: Some(authenticated),
         text: false,
+        gate,
+        paired: None,
     };
     loop {
         let text = match read_line(&mut input, MAX_LINE) {
@@ -732,6 +758,9 @@ struct Session<'a, F: FnOnce()> {
     authenticated: Option<F>,
     /// The client said `textFiles` in its hello: it is served code and other text files too.
     text: bool,
+    gate: Option<&'a dyn Gate>,
+    /// The label a `pair` on this connection made: its next `hello` needs no token.
+    paired: Option<String>,
 }
 
 impl<F: FnOnce()> Session<'_, F> {
@@ -759,6 +788,9 @@ impl<F: FnOnce()> Session<'_, F> {
         }
         let op = message.get("op").and_then(Value::as_str);
         if !self.greeted() {
+            if op == Some("pair") && self.gate.is_some() && self.paired.is_none() {
+                return self.pair(&id, &message);
+            }
             return op == Some("hello") && self.hello(&id, &message);
         }
         // A review's answer is replied to once its command has it, from the thread that serves the command.
@@ -836,8 +868,40 @@ impl<F: FnOnce()> Session<'_, F> {
         true
     }
 
+    /// A client from the tailnet pairs with a code: a right one makes it a device and gives it its token, a wrong one
+    /// ends the connection. Either way one fixed code, so a refusal says nothing of why.
+    fn pair(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
+        let Some(gate) = self.gate else {
+            return false;
+        };
+        let text = |name: &str| message.get(name).and_then(Value::as_str).unwrap_or("");
+        match gate.pair(text("code"), text("label")) {
+            Ok((token, label)) => {
+                self.send(reply(id, object(json!({"token": token, "label": label}))));
+                self.paired = Some(label);
+                true
+            }
+            Err(code) => {
+                self.send(error(id, code));
+                false
+            }
+        }
+    }
+
     fn hello(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
-        if let Some(expected) = &self.host.token {
+        if let Some(gate) = self.gate {
+            let label = match &self.paired {
+                Some(label) => Some(label.clone()),
+                None => message
+                    .get("token")
+                    .and_then(Value::as_str)
+                    .and_then(|given| gate.token(given)),
+            };
+            if !label.is_some_and(|label| gate.admit(&label)) {
+                self.send(error(id, Code::Denied.as_str()));
+                return false;
+            }
+        } else if let Some(expected) = &self.host.token {
             let given = message.get("token").and_then(Value::as_str).unwrap_or("");
             if !same_token(given.as_bytes(), expected.as_bytes()) {
                 self.send(error(id, Code::Denied.as_str()));

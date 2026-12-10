@@ -34,6 +34,8 @@ mod pi_link;
 mod protocol;
 mod reviews;
 mod setup;
+mod tailnet;
+mod tailscaled;
 mod waiting;
 mod watch;
 
@@ -102,6 +104,10 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host listening
        sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
+       sidelit-host setup --tailnet [--remove] [--dry-run] [--json]
+       sidelit-host pair
+       sidelit-host devices
+       sidelit-host unpair LABEL
        sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]
        sidelit-host setup --claude-requests [--remove] [--dry-run] [--json]
        sidelit-host doctor [--json]
@@ -130,6 +136,12 @@ setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, 
            this machine can take a request you send from Sidelit about a document here, and
            --remove takes them out. Off unless you choose it, and separate from the plan
            hook. Nothing is typed into a terminal.
+           With --tailnet it turns the opt-in tailnet listener on, or with --remove off, forgetting
+           every paired device. Off unless you choose it; Linux only for now. No Sidelit app uses
+           it yet.
+pair       prints a one-time code, valid for 10 minutes, with this machine's tailnet name and the
+           port, to pair a device. Needs the tailnet listener on and a host running.
+devices    lists the paired devices. unpair LABEL removes one and ends its connections.
 doctor     says whether a host is running, whether an app is connected, how many documents
            are waiting for one, where the sidelit links point, whether the skill and the Pi
            extension are installed, how many Pi sessions run here, and whether Claude Code's
@@ -185,7 +197,10 @@ fn main() {
         Some("setup") => setup::setup(&args[1..]),
         Some("doctor") => setup::doctor(&args[1..]),
         Some("stop") => stop(&args[1..]),
-        _ => usage("use sidelit-host serve, listening, stop, setup, or doctor (see --help), or run it as sidelit to open a document"),
+        Some("pair") if args.len() == 1 => tailnet::pair(),
+        Some("devices") if args.len() == 1 => tailnet::devices(),
+        Some("unpair") if args.len() == 2 => tailnet::unpair(&args[1]),
+        _ => usage("use sidelit-host serve, listening, stop, pair, devices, unpair, setup, or doctor (see --help), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
 }
@@ -595,7 +610,12 @@ fn serve(args: &[String]) -> i32 {
         pi: pi::Sessions::default(),
         claude: claude::Sessions::default(),
         detached: detach,
+        tailnet: Default::default(),
     });
+    // With the listener on, it binds before the app is told the host listens, so a command asked at once finds it.
+    if listener.is_some() {
+        tailnet::launch(&host);
+    }
     if let Some(bound) = &bound {
         let serving = Arc::clone(bound);
         let shared = Arc::clone(&host);
@@ -786,35 +806,47 @@ fn listen(host: &Arc<Host>, listener: TcpListener) -> i32 {
         let host = Arc::clone(host);
         thread::spawn(move || {
             let _slot = slot;
-            connection(&host, stream);
+            connection(&host, stream, HELLO_WAIT, None);
         });
     }
     0
 }
 
-fn connection(host: &Host, stream: TcpStream) {
+/// One client on `stream`. From the tailnet it comes with a `gate` in place of the host's token, and a shorter wait.
+fn connection(
+    host: &Host,
+    stream: TcpStream,
+    hello_wait: Duration,
+    gate: Option<&dyn protocol::Gate>,
+) {
     let _ = stream.set_nodelay(true);
     // A connection that has not said hello within HELLO_WAIT is closed, however it trickles bytes.
     let greeted = Arc::new(AtomicBool::new(false));
     if let Ok(watchdog) = stream.try_clone() {
         let greeted = Arc::clone(&greeted);
         thread::spawn(move || {
-            thread::sleep(HELLO_WAIT);
+            thread::sleep(hello_wait);
             if !greeted.load(Ordering::SeqCst) {
                 let _ = watchdog.shutdown(std::net::Shutdown::Both);
             }
         });
     }
-    let _ = stream.set_read_timeout(Some(HELLO_WAIT));
+    let _ = stream.set_read_timeout(Some(hello_wait));
     // A peer that stops reading cannot hold the connection's writer forever.
     let _ = stream.set_write_timeout(Some(WRITE_WAIT));
     let (Ok(input), Ok(output)) = (stream.try_clone(), stream.try_clone()) else {
         return;
     };
     let waiting = &stream;
-    protocol::serve(host, input, output, || {
-        greeted.store(true, Ordering::SeqCst);
-        let _ = waiting.set_read_timeout(None);
-    });
+    protocol::serve_gated(
+        host,
+        input,
+        output,
+        || {
+            greeted.store(true, Ordering::SeqCst);
+            let _ = waiting.set_read_timeout(None);
+        },
+        gate,
+    );
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }

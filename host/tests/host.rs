@@ -58,10 +58,16 @@ fn start(root: &Path, runtime: &Path) -> Running {
 
 /// A host whose standard error goes where the test says.
 fn start_saying(root: &Path, runtime: &Path, stderr: Stdio) -> Running {
+    start_with(root, runtime, stderr, &[])
+}
+
+/// `start_saying`, with more of the host's environment.
+fn start_with(root: &Path, runtime: &Path, stderr: Stdio, more: &[(&str, &Path)]) -> Running {
     let mut child = Command::new(BIN)
         .args(["serve", "--root"])
         .arg(root)
         .args(["--listen", "127.0.0.1:0"])
+        .envs(more.iter().copied())
         .env("XDG_RUNTIME_DIR", runtime)
         .env("XDG_STATE_HOME", state_of(runtime))
         .env("SIDELIT_TEST_CLAUDE_FOLDER", claude_folder_of(runtime))
@@ -2382,6 +2388,29 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
     keep("stop", host_cmd(&["stop"], h), 1, false);
     keep("stop", host_cmd(&["stop", "--all"], h), 2, false);
     {
+        // The tailnet listener on, against a stand-in tailscaled, so doctor's `tailnet` is held to its example.
+        let ts = stand_in(&place);
+        assert_eq!(
+            tailnet_cmd(&place, &ts, &home, &["setup", "--tailnet"])
+                .status
+                .code(),
+            Some(0)
+        );
+        let _host = start_tailnet(&place, &ts);
+        keep(
+            "doctor",
+            tailnet_cmd(&place, &ts, &home, &["doctor", "--json"]),
+            1,
+            true,
+        );
+        assert_eq!(
+            tailnet_cmd(&place, &ts, &home, &["setup", "--tailnet", "--remove"])
+                .status
+                .code(),
+            Some(0)
+        );
+    }
+    {
         let host = start_and(&place);
         keep("listening", host_cmd(&["listening"], h), 0, true);
         keep("opener", run(&place, &["--", "a.md"]), 0, false);
@@ -4222,4 +4251,717 @@ fn stop_finds_a_host_in_the_background_the_socket_no_longer_reaches() {
     let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
     assert_eq!(code, Some(0), "a start in the background works again");
     assert_eq!(status_at(&place.runtime).unwrap()["detached"], true);
+}
+
+// ---- the tailnet listener (SID-35), against a stand-in tailscaled ----
+
+use std::{
+    os::unix::net::{UnixListener, UnixStream},
+    sync::{Arc, Mutex},
+};
+
+/// Who the stand-in tailscaled says the peer is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Peer {
+    /// A device of the machine's own user.
+    Same,
+    OtherUser,
+    Tagged,
+    SharedIn,
+    /// Its answer to a whois is an error.
+    Unknown,
+    /// Its status is an error: tailscaled is there but not logged in.
+    Down,
+}
+
+/// A stand-in `tailscaled`: answers the two LocalAPI requests the host makes, over a Unix socket in `/tmp` under a
+/// short name (a Mac allows 104 bytes), and records what it was asked. The names and addresses are invented.
+struct StandIn {
+    socket: PathBuf,
+    peer: Arc<Mutex<Peer>>,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.socket);
+    }
+}
+
+fn stand_in(place: &Place) -> StandIn {
+    let own = place
+        .runtime
+        .parent()
+        .and_then(Path::file_name)
+        .map(|n| n.to_string_lossy().trim_start_matches(".tmp").to_string())
+        .unwrap_or_default();
+    let socket = fs::canonicalize("/tmp")
+        .unwrap_or_else(|_| "/tmp".into())
+        .join(format!("sl-{own}-ts"));
+    let _ = fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let peer = Arc::new(Mutex::new(Peer::Same));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (state, log) = (Arc::clone(&peer), Arc::clone(&asked));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (state, log) = (Arc::clone(&state), Arc::clone(&log));
+            std::thread::spawn(move || {
+                let peer = *state.lock().unwrap();
+                answer_localapi(stream, peer, &log)
+            });
+        }
+    });
+    StandIn {
+        socket,
+        peer,
+        asked,
+    }
+}
+
+fn answer_localapi(mut stream: UnixStream, peer: Peer, log: &Mutex<Vec<String>>) {
+    let mut request = String::new();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        if line == "\r\n" {
+            break;
+        }
+        request.push_str(&line);
+    }
+    assert!(
+        request.contains("Host: local-tailscaled.sock\r\n"),
+        "{request}"
+    );
+    let target = request
+        .lines()
+        .next()
+        .unwrap()
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .to_string();
+    log.lock().unwrap().push(target.clone());
+    let own = json!({"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "box.example.ts.net.",
+        "TailscaleIPs": ["100.64.0.9", "fd7a:115c:a1e0::9"], "Tags": null}});
+    let (code, body) = if target.starts_with("/localapi/v0/status") {
+        if peer == Peer::Down {
+            ("500 Internal Server Error", json!({"error": "no"}))
+        } else {
+            ("200 OK", own)
+        }
+    } else if target.starts_with("/localapi/v0/whois?addr=127.0.0.1%3A") {
+        let mut node = json!({"ID": 5, "User": 7, "Name": "phone.example.ts.net."});
+        let mut user = 7;
+        match peer {
+            Peer::OtherUser => {
+                node["User"] = json!(8);
+                user = 8;
+            }
+            Peer::Tagged => node["Tags"] = json!(["tag:ci"]),
+            Peer::SharedIn => node["Sharer"] = json!(12),
+            _ => {}
+        }
+        if peer == Peer::Unknown {
+            ("404 Not Found", json!({"error": "no match"}))
+        } else {
+            (
+                "200 OK",
+                json!({"Node": node, "UserProfile": {"ID": user, "LoginName": "someone@example.com"}}),
+            )
+        }
+    } else {
+        ("404 Not Found", json!({}))
+    };
+    let body = body.to_string();
+    // The whois answer is chunked, as tailscaled's longer answers are.
+    let reply = if target.contains("whois") {
+        let (a, b) = body.split_at(body.len() / 2);
+        format!(
+            "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{a}\r\n{:x}\r\n{b}\r\n0\r\n\r\n",
+            a.len(),
+            b.len()
+        )
+    } else {
+        format!(
+            "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let _ = stream.write_all(reply.as_bytes());
+}
+
+fn tailnet_file(place: &Place) -> PathBuf {
+    state_of(&place.runtime).join("sidelit/tailnet.json")
+}
+
+/// A command of the host's under this place, with the stand-in as its tailscaled.
+fn tailnet_cmd(place: &Place, ts: &StandIn, home: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .args(args)
+        .env("HOME", home)
+        .env_remove("PI_CODING_AGENT_DIR")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .env(
+            "SIDELIT_TEST_CLAUDE_FOLDER",
+            claude_folder_of(&place.runtime),
+        )
+        .env("SIDELIT_TEST_TAILSCALED", &ts.socket)
+        .env("SIDELIT_TEST_TAILNET_BIND", "127.0.0.1")
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap()
+}
+
+fn start_tailnet(place: &Place, ts: &StandIn) -> Running {
+    start_with(
+        &place.root,
+        &place.runtime,
+        Stdio::null(),
+        &[
+            ("SIDELIT_TEST_TAILSCALED", ts.socket.as_path()),
+            ("SIDELIT_TEST_TAILNET_BIND", Path::new("127.0.0.1")),
+        ],
+    )
+}
+
+fn tailnet_port(place: &Place) -> u16 {
+    let file: Value = serde_json::from_slice(&fs::read(tailnet_file(place)).unwrap()).unwrap();
+    file["port"].as_u64().unwrap() as u16
+}
+
+impl Conn {
+    /// A client on the tailnet listener.
+    fn tailnet(port: u16) -> Conn {
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        Conn {
+            reader: BufReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            events: VecDeque::new(),
+            next: 0,
+        }
+    }
+}
+
+fn out(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn doctor_json(place: &Place, ts: &StandIn, home: &Path) -> Value {
+    serde_json::from_slice(&tailnet_cmd(place, ts, home, &["doctor", "--json"]).stdout).unwrap()
+}
+
+/// The code `sidelit-host pair` prints.
+fn pairing_code(place: &Place, ts: &StandIn, home: &Path) -> (String, Output) {
+    let paired = tailnet_cmd(place, ts, home, &["pair"]);
+    assert_eq!(paired.status.code(), Some(0), "{}", stderr(&paired));
+    let text = out(&paired);
+    let code = text
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("code: ")
+        .unwrap()
+        .to_string();
+    (code, paired)
+}
+
+/// Pairs a device and returns its token.
+fn pair_device(place: &Place, ts: &StandIn, home: &Path, port: u16, label: &str) -> String {
+    let (code, _) = pairing_code(place, ts, home);
+    let mut conn = Conn::tailnet(port);
+    let reply = conn.call(json!({"op": "pair", "code": code, "label": label}));
+    assert_eq!(reply["label"], label, "{reply}");
+    reply["token"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn the_tailnet_listener_pairs_a_device_and_lets_it_back_in_by_its_token() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+
+    // Off until the person turns it on, and nothing in plain setup does.
+    let plain = cmd(&["setup"]);
+    assert!(!tailnet_file(&place).exists(), "{}", out(&plain));
+    let off = start_tailnet(&place, &ts);
+    assert_eq!(cmd(&["pair"]).status.code(), Some(1));
+    assert_eq!(
+        doctor_json(&place, &ts, home.path())["tailnet"]["state"],
+        "off"
+    );
+    assert!(
+        ts.asked.lock().unwrap().is_empty(),
+        "an off listener asks tailscaled nothing"
+    );
+    drop(off);
+
+    let on = cmd(&["setup", "--tailnet"]);
+    assert_eq!(on.status.code(), Some(0), "{}", stderr(&on));
+    assert!(
+        out(&on).contains("No Sidelit app uses this yet"),
+        "{}",
+        out(&on)
+    );
+    let file = tailnet_file(&place);
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(file.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let port = tailnet_port(&place);
+    assert!((20_000..32_000).contains(&port), "{port}");
+    // Again changes nothing, the port included.
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    assert_eq!(tailnet_port(&place), port);
+
+    // No host yet: nothing to pair with, and doctor says so.
+    let none = cmd(&["pair"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(
+        stderr(&none).contains("no Sidelit host is running"),
+        "{}",
+        stderr(&none)
+    );
+    let text = out(&cmd(&["doctor"]));
+    assert!(text.contains("Tailnet listener: on, port"), "{text}");
+    assert!(text.contains("No host is running"), "{text}");
+
+    let host = start_tailnet(&place, &ts);
+    assert_eq!(
+        doctor_json(&place, &ts, home.path())["tailnet"],
+        json!({"state": "on", "port": port, "devices": 0, "host": "listening", "reason": null})
+    );
+    assert!(!out(&cmd(&["doctor"])).contains("box.example"));
+
+    // The code, the name, and the port, and nothing else.
+    let (code, printed) = pairing_code(&place, &ts, home.path());
+    let lines: Vec<String> = out(&printed).lines().map(String::from).collect();
+    assert_eq!(
+        lines,
+        [
+            format!("code: {code}"),
+            "host: box.example.ts.net".into(),
+            format!("port: {port}")
+        ]
+    );
+    assert_eq!(code.len(), 10);
+    assert!(stderr(&printed).is_empty());
+
+    // A wrong code, a hello with no token, and the loopback token all end the connection.
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": "WRONGWRONG", "label": "Phone"})),
+        "bad_code"
+    );
+    assert!(conn.closed());
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "hello", "client": "test"})),
+        "denied"
+    );
+    assert!(conn.closed());
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "hello", "token": host.token, "client": "test"})),
+        "denied",
+        "the loopback token opens nothing here"
+    );
+    assert!(conn.closed());
+
+    // A bad label does not use the code up.
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": code, "label": "bad\nlabel"})),
+        "bad_request"
+    );
+    assert!(conn.closed());
+
+    // The right code pairs once: a token, and the same connection then says hello with none.
+    let mut conn = Conn::tailnet(port);
+    let reply =
+        conn.call(json!({"op": "pair", "code": code.to_lowercase(), "label": " Test Phone "}));
+    assert_eq!(reply["label"], "Test Phone", "{reply}");
+    let token = reply["token"].as_str().unwrap().to_string();
+    assert_eq!(token.len(), 64);
+    assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+    let hello = conn.call(json!({"op": "hello", "client": "test", "capabilities": ["textFiles"]}));
+    assert!(hello.get("error").is_none(), "{hello}");
+    // The same hello as on loopback.
+    let (_loopback, loop_hello) = Conn::hello(&host);
+    for field in ["capabilities", "root", "protocols", "maxBytes"] {
+        assert_eq!(hello[field], loop_hello[field], "{field}");
+    }
+    let read = conn.call(json!({"op": "read", "path": place.root.join("a.md")}));
+    assert_eq!(read["snapshot"]["text"], "# A\n", "{read}");
+    // Not a message a loopback client has, once greeted.
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": code, "label": "again"})),
+        "unknown_op"
+    );
+    drop(conn);
+
+    let mut again = Conn::tailnet(port);
+    assert_eq!(
+        again.code(json!({"op": "pair", "code": code, "label": "Other"})),
+        "bad_code",
+        "a code is used once"
+    );
+
+    // What is kept is the token's hash, never the token, in a file only the person reads.
+    let kept = fs::read_to_string(tailnet_file(&place)).unwrap();
+    assert!(!kept.contains(&token) && !kept.contains(&code), "{kept}");
+    assert!(kept.contains(&sha(token.as_bytes())), "{kept}");
+    assert_eq!(
+        fs::metadata(tailnet_file(&place))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    let devices = out(&cmd(&["devices"]));
+    assert!(devices.starts_with("Test Phone\t20"), "{devices}");
+
+    // It comes back by its token, and by nothing else.
+    let mut conn = Conn::tailnet(port);
+    let hello = conn.call(json!({"op": "hello", "token": token, "client": "test"}));
+    assert!(hello.get("error").is_none(), "{hello}");
+    let mut wrong = Conn::tailnet(port);
+    assert_eq!(
+        wrong.code(json!({"op": "hello", "token": "0".repeat(64)})),
+        "denied"
+    );
+    assert!(wrong.closed());
+    // A device token is never accepted on loopback.
+    let mut loopback = Conn::new(&host);
+    assert_eq!(
+        loopback.code(json!({"op": "hello", "token": token})),
+        "denied"
+    );
+    assert!(loopback.closed());
+
+    // Unpaired while connected: the connection ends, and the token opens nothing again.
+    let gone = cmd(&["unpair", "Test Phone"]);
+    assert_eq!(gone.status.code(), Some(0), "{}", stderr(&gone));
+    assert!(conn.closed());
+    let mut after = Conn::tailnet(port);
+    assert_eq!(after.code(json!({"op": "hello", "token": token})), "denied");
+    assert_eq!(cmd(&["unpair", "Test Phone"]).status.code(), Some(1));
+    assert!(out(&cmd(&["devices"])).contains("No devices are paired."));
+    drop(host);
+}
+
+#[test]
+fn five_wrong_codes_void_the_code_and_eight_devices_are_the_most() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    let port = tailnet_port(&place);
+    let _host = start_tailnet(&place, &ts);
+
+    let (code, _) = pairing_code(&place, &ts, home.path());
+    for _ in 0..5 {
+        let mut conn = Conn::tailnet(port);
+        assert_eq!(
+            conn.code(json!({"op": "pair", "code": "AAAAAAAAAA", "label": "x"})),
+            "bad_code"
+        );
+    }
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": code, "label": "x"})),
+        "bad_code",
+        "the code is void"
+    );
+    // A new one replaces the one before it, which is dead.
+    let (first, _) = pairing_code(&place, &ts, home.path());
+    let (second, _) = pairing_code(&place, &ts, home.path());
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": first, "label": "x"})),
+        "bad_code"
+    );
+
+    let mut code = second;
+    for n in 0..8 {
+        let mut conn = Conn::tailnet(port);
+        let reply = conn.call(json!({"op": "pair", "code": code, "label": format!("d{n}")}));
+        assert!(reply["token"].is_string(), "{reply}");
+        code = pairing_code(&place, &ts, home.path()).0;
+    }
+    let mut conn = Conn::tailnet(port);
+    assert_eq!(
+        conn.code(json!({"op": "pair", "code": code, "label": "ninth"})),
+        "too_many_devices"
+    );
+    // A label paired before is replaced, so a lost token can be made again.
+    let mut conn = Conn::tailnet(port);
+    let reply = conn.call(json!({"op": "pair", "code": code, "label": "d3"}));
+    assert!(reply["token"].is_string(), "{reply}");
+    assert_eq!(out(&cmd(&["devices"])).lines().count(), 8);
+}
+
+#[test]
+fn a_peer_tailscale_does_not_vouch_for_is_closed_with_no_reply() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(
+        tailnet_cmd(&place, &ts, home.path(), &["setup", "--tailnet"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let port = tailnet_port(&place);
+    let _host = start_tailnet(&place, &ts);
+    let token = pair_device(&place, &ts, home.path(), port, "Phone");
+    let (code, _) = pairing_code(&place, &ts, home.path());
+
+    for peer in [
+        Peer::OtherUser,
+        Peer::Tagged,
+        Peer::SharedIn,
+        Peer::Unknown,
+        Peer::Down,
+    ] {
+        *ts.peer.lock().unwrap() = peer;
+        // Even with a right token or a right code: not one byte comes back.
+        for message in [
+            json!({"v": 1, "id": "1", "op": "hello", "token": token}),
+            json!({"v": 1, "id": "1", "op": "pair", "code": code, "label": "Other"}),
+            json!({"v": 1, "id": "1", "op": "ping"}),
+        ] {
+            let mut conn = Conn::tailnet(port);
+            conn.send(&message);
+            assert!(conn.closed(), "{peer:?}: {message}");
+        }
+    }
+    // None of them used the code, and the person's own device is let in again.
+    *ts.peer.lock().unwrap() = Peer::Same;
+    let mut conn = Conn::tailnet(port);
+    assert!(conn.call(json!({"op": "pair", "code": code, "label": "Other"}))["token"].is_string());
+    let mut conn = Conn::tailnet(port);
+    assert!(conn.call(json!({"op": "hello", "token": token}))["version"].is_string());
+    // Tailscale was asked about the connection's own address, and nothing else.
+    let asked = ts.asked.lock().unwrap().clone();
+    assert!(
+        asked
+            .iter()
+            .any(|a| a.starts_with("/localapi/v0/whois?addr=127.0.0.1%3A")),
+        "{asked:?}"
+    );
+    assert!(
+        asked
+            .iter()
+            .all(|a| a.starts_with("/localapi/v0/status?peers=false")
+                || a.starts_with("/localapi/v0/whois?addr=")),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn turning_the_switch_off_ends_every_device_and_forgets_them() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    let port = tailnet_port(&place);
+    let host = start_tailnet(&place, &ts);
+    let token = pair_device(&place, &ts, home.path(), port, "Phone");
+    let mut conn = Conn::tailnet(port);
+    assert!(conn.call(json!({"op": "hello", "token": token}))["version"].is_string());
+
+    let dry = cmd(&["setup", "--tailnet", "--remove", "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0));
+    assert!(out(&dry).contains("1 paired device(s)"), "{}", out(&dry));
+    assert!(out(&cmd(&["devices"])).contains("Phone"));
+
+    let off = cmd(&["setup", "--tailnet", "--remove"]);
+    assert_eq!(off.status.code(), Some(0), "{}", stderr(&off));
+    assert!(
+        out(&off).contains("accepts no device from now on"),
+        "{}",
+        out(&off)
+    );
+    assert!(conn.closed(), "the device's connection ends at once");
+    let mut after = Conn::tailnet(port);
+    after.send(&json!({"v": 1, "id": "1", "op": "hello", "token": token}));
+    assert!(after.closed(), "the listener, still bound, answers nothing");
+    assert!(out(&cmd(&["devices"])).contains("No devices are paired."));
+    let file: Value = serde_json::from_slice(&fs::read(tailnet_file(&place)).unwrap()).unwrap();
+    assert_eq!(file["on"], false);
+    assert_eq!(file["devices"], json!([]));
+    assert!(!fs::read_to_string(tailnet_file(&place))
+        .unwrap()
+        .contains(&sha(token.as_bytes())));
+    assert_eq!(cmd(&["pair"]).status.code(), Some(1));
+    // The loopback listener is as it was.
+    assert!(Conn::hello(&host).1.get("error").is_none());
+    drop(host);
+
+    // The next host does not listen at all.
+    let host = start_tailnet(&place, &ts);
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    drop(host);
+    // Turned on again, it starts with no device.
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    assert!(out(&cmd(&["devices"])).contains("No devices are paired."));
+}
+
+#[test]
+fn a_host_that_cannot_reach_tailscale_or_reads_a_newer_file_serves_as_before_and_says_why() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    let cmd = |args: &[&str]| tailnet_cmd(&place, &ts, home.path(), args);
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+
+    // Tailscale answers with an error: no listener, loopback as always.
+    *ts.peer.lock().unwrap() = Peer::Down;
+    let host = start_tailnet(&place, &ts);
+    assert!(Conn::hello(&host).1.get("error").is_none());
+    let value = doctor_json(&place, &ts, home.path());
+    assert_eq!(value["tailnet"]["host"], "not_listening");
+    assert!(
+        value["tailnet"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Tailscale"),
+        "{value}"
+    );
+    let pair = cmd(&["pair"]);
+    assert_eq!(pair.status.code(), Some(1));
+    assert!(
+        stderr(&pair).contains("not listening on the tailnet"),
+        "{}",
+        stderr(&pair)
+    );
+    drop(host);
+
+    // No tailscaled at all.
+    let gone = StandIn {
+        socket: place.runtime.join("none.sock"),
+        peer: Arc::clone(&ts.peer),
+        asked: Arc::clone(&ts.asked),
+    };
+    let host = start_tailnet(&place, &gone);
+    let value = doctor_json(&place, &gone, home.path());
+    assert_eq!(value["tailnet"]["host"], "not_listening");
+    drop(host);
+
+    // A switch turned on after the host started.
+    let _ = cmd(&["setup", "--tailnet", "--remove"]);
+    *ts.peer.lock().unwrap() = Peer::Same;
+    let host = start_tailnet(&place, &ts);
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    assert_eq!(
+        doctor_json(&place, &ts, home.path())["tailnet"]["host"],
+        "started_before"
+    );
+    assert!(out(&cmd(&["setup", "--tailnet"])).contains("keeps what it started with"));
+    drop(host);
+
+    // A file from a newer Sidelit is left as it is, and nothing listens.
+    let newer = br#"{"version": 2, "on": true, "port": 23456, "devices": []}"#;
+    fs::write(tailnet_file(&place), newer).unwrap();
+    fs::set_permissions(tailnet_file(&place), fs::Permissions::from_mode(0o600)).unwrap();
+    let host = start_tailnet(&place, &ts);
+    assert!(Conn::hello(&host).1.get("error").is_none());
+    assert!(TcpStream::connect(("127.0.0.1", 23456)).is_err());
+    assert_eq!(
+        doctor_json(&place, &ts, home.path())["tailnet"]["state"],
+        "newer"
+    );
+    for args in [
+        &["setup", "--tailnet"][..],
+        &["setup", "--tailnet", "--remove"],
+        &["unpair", "x"],
+    ] {
+        let output = cmd(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&output).contains("newer Sidelit"),
+            "{}",
+            stderr(&output)
+        );
+    }
+    assert_eq!(fs::read(tailnet_file(&place)).unwrap(), newer);
+}
+
+#[test]
+fn tailnet_connections_are_few_and_a_silent_one_is_closed() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(
+        tailnet_cmd(&place, &ts, home.path(), &["setup", "--tailnet"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let port = tailnet_port(&place);
+    let _host = start_tailnet(&place, &ts);
+    let mut held: Vec<Conn> = (0..8).map(|_| Conn::tailnet(port)).collect();
+    // The ninth gets nothing at all, not even a refusal.
+    let mut ninth = Conn::tailnet(port);
+    ninth.send(&json!({"v": 1, "id": "1", "op": "ping"}));
+    assert!(ninth.closed());
+    // One that says nothing is closed at the handshake wait, 5 seconds.
+    let started = Instant::now();
+    assert!(held[0].closed());
+    assert!(
+        started.elapsed() < Duration::from_secs(9),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn tailnet_commands_take_their_own_arguments() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        &["setup", "--tailnet", "--claude-hook"][..],
+        &["setup", "--tailnet", "--claude-requests"],
+        &["setup", "--tailnet", "extra"],
+    ] {
+        let output = tailnet_cmd(&place, &ts, home.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    assert!(!tailnet_file(&place).exists());
+    for args in [&["pair", "x"][..], &["devices", "x"], &["unpair"]] {
+        assert_eq!(
+            tailnet_cmd(&place, &ts, home.path(), args).status.code(),
+            Some(2),
+            "{args:?}"
+        );
+    }
+    // The host's own address stays loopback, whatever the switch says.
+    let wild = Command::new(BIN)
+        .args(["serve", "--listen", "0.0.0.0:0", "--root"])
+        .arg(&place.root)
+        .output()
+        .unwrap();
+    assert_eq!(wild.status.code(), Some(2));
 }

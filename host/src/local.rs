@@ -486,7 +486,23 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     // whether it runs in the background.
     if message.get("op") == Some(&json!("status")) {
         return json!({"v": VERSION, "version": env!("CARGO_PKG_VERSION"), "apps": host.hub.apps(),
-            "pid": std::process::id(), "detached": host.detached});
+            "pid": std::process::id(), "detached": host.detached, "tailnet": host.tailnet.status()});
+    }
+    // `sidelit-host pair`: a one-time code for a device, only while this host listens on the tailnet.
+    if message.get("op") == Some(&json!("pair")) {
+        return match host.tailnet.issue_code(std::time::Instant::now()) {
+            Ok((code, name, port)) => {
+                json!({"v": VERSION, "code": code, "name": name, "port": port})
+            }
+            Err(code) => {
+                json!({"v": VERSION, "error": {"code": code, "reason": host.tailnet.status()["reason"]}})
+            }
+        };
+    }
+    // `sidelit-host unpair` and `setup --tailnet --remove`: end a device's connections, or every device's.
+    if message.get("op") == Some(&json!("tailnetDrop")) {
+        let label = message.get("label").and_then(Value::as_str);
+        return json!({"v": VERSION, "dropped": host.tailnet.drop_label(label)});
     }
     if message.get("op") != Some(&json!("open")) {
         return failed("bad_request");
