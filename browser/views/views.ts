@@ -471,6 +471,20 @@ export const VIEWS: View[] = [
     go: async (page, mock) => { await menu(mock, "notes"); await expect(page.locator(".review-panel").getByText("Say who reads it first.")).toBeVisible(); },
   },
   {
+    name: "Notes, sent to Claude Code",
+    config: { review: { version: 1, notes: NOTES }, claude: [{ id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: false }], report: { files: [{ path: PLAN, status: "modified" }], incomplete: false } },
+    go: async (page, mock) => {
+      await menu(mock, "notes");
+      const panel = page.locator(".review-panel");
+      await panel.getByRole("checkbox", { name: "Select note 1" }).check();
+      await panel.getByRole("checkbox", { name: /Send the captured versions/ }).check();
+      await panel.getByRole("combobox", { name: "Session for notes" }).selectOption({ label: "Claude Code · Claude Code hook" });
+      await panel.getByRole("button", { name: "Send 1 to Claude Code" }).click();
+      await mock.settle();
+      await expect(panel.getByRole("status").filter({ hasText: "Turn ended, not checked." })).toBeVisible();
+    },
+  },
+  {
     name: "Notes, none",
     go: async (page, mock) => { await menu(mock, "notes"); await expect(page.locator(".review-panel").getByText("Select text, then choose")).toBeVisible(); },
     empty: { region: ".review-panel", frame: ".feedback-heading, .feedback-footer, .feedback-status, .feedback-target-row" },
