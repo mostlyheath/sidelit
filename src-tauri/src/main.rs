@@ -511,6 +511,8 @@ fn main() {
             claude::claude_send,
             claude::claude_note_targets,
             claude::claude_send_notes,
+            claude::claude_notes_status,
+            claude::claude_notes_unsent,
             claude::claude_status,
             claude::claude_answer,
             service::recovery_status,

@@ -19,8 +19,10 @@ const MAX_BYTES: u64 = 512 * 1024;
 /// says the turn ended. Every other record is still written as 1, which every 0.12 reads.
 pub const FORMAT: u64 = 2;
 const LEFT_ALONE: &str = "Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.";
+/// Held for every read and write of the notes file. It keeps the ids of the delivery records first saved since the
+/// app started: only such a record can be shown never to have been sent (`withdraw_unsent`).
 #[derive(Default)]
-pub struct Review(pub Mutex<()>);
+pub struct Review(pub Mutex<HashSet<String>>);
 
 // Fields this version does not know are kept and written back.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -209,6 +211,43 @@ fn take_back(path: &Path, id: &str) -> Result<()> {
     }
     Ok(())
 }
+/// Saves the notes, and remembers a delivery record that was not there before as first saved in this run.
+fn store(fresh: &mut HashSet<String>, path: &Path, record: &Record) -> Result<()> {
+    let had = load(path)
+        .ok()
+        .and_then(|old| old.attempt)
+        .map(|attempt| attempt.message.id);
+    save(path, record)?;
+    if let Some(attempt) = &record.attempt {
+        if had.as_deref() != Some(attempt.message.id.as_str()) {
+            // Bounded: forgetting one only leaves its record in place.
+            if fresh.len() >= 64 {
+                fresh.clear();
+            }
+            fresh.insert(attempt.message.id.clone());
+        }
+    }
+    Ok(())
+}
+/// Takes back the delivery record of batch `id` that the window saved and then never asked Rust to send. The caller
+/// must know that nothing with that ID was written to a session since the app started (`Claude::never_written`); this
+/// adds that the record was first saved since then, so no earlier run can have sent it. False, and nothing changed,
+/// when that cannot be shown.
+pub fn withdraw_unsent(app: &AppHandle, review: &Review, id: &str) -> Result<bool> {
+    let fresh = review.0.lock().unwrap();
+    take_back_fresh(&fresh, &path(app)?, id)
+}
+fn take_back_fresh(fresh: &HashSet<String>, path: &Path, id: &str) -> Result<bool> {
+    // Only a batch for Claude Code: what went to Pi is not known to the caller's check.
+    let for_claude = load(path)?.attempt.is_some_and(|attempt| {
+        attempt.message.id == id && attempt.route.as_deref() == Some("claude")
+    });
+    if !fresh.contains(id) || !for_claude {
+        return Ok(false);
+    }
+    take_back(path, id)?;
+    Ok(true)
+}
 fn write(path: &Path, record: &Record) -> Result<()> {
     let mut written = record.clone();
     written.version = record.written();
@@ -269,8 +308,8 @@ pub async fn load_review(app: AppHandle, review: State<'_, Review>) -> Result<Lo
 }
 #[tauri::command]
 pub async fn store_review(app: AppHandle, review: State<'_, Review>, record: Record) -> Result<()> {
-    let _guard = review.0.lock().unwrap();
-    save(&path(&app)?, &record)
+    let mut fresh = review.0.lock().unwrap();
+    store(&mut fresh, &path(&app)?, &record)
 }
 
 #[cfg(test)]
@@ -380,6 +419,55 @@ mod tests {
         save(&path, &Record::default()).unwrap();
         save(&path, &r).unwrap();
         take_back(&path, "batch-1").unwrap();
+        assert!(load(&path).unwrap().attempt.is_some());
+        save(&path, &Record::default()).unwrap();
+    }
+    #[test]
+    fn a_record_never_sent_is_taken_back_only_when_it_was_first_saved_in_this_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review/notes.json");
+        let mut r = record();
+        let mut note = r.notes[0].clone();
+        note.instruction = "Edit this".into();
+        r.attempt = Some(Attempt {
+            target: "claude-1".into(),
+            message: FeedbackBatch {
+                id: "batch-1".into(),
+                source: "sidelit".into(),
+                project_root: Some("/repo".into()),
+                notes: vec![note],
+                extra: Default::default(),
+            },
+            route: Some("claude".into()),
+            ack: None,
+            extra: Default::default(),
+        });
+        // Saved by an earlier run: nothing here can show it was never sent, so it stays.
+        save(&path, &r).unwrap();
+        let mut fresh = HashSet::new();
+        assert!(!take_back_fresh(&fresh, &path, "batch-1").unwrap());
+        // Saving the same record again does not make it this run's.
+        store(&mut fresh, &path, &r).unwrap();
+        assert!(fresh.is_empty());
+        assert!(!take_back_fresh(&fresh, &path, "batch-1").unwrap());
+        assert!(load(&path).unwrap().attempt.is_some());
+        // First saved in this run: taken back, its notes kept, and only under its own ID.
+        save(&path, &Record::default()).unwrap();
+        save(&path, &record()).unwrap();
+        store(&mut fresh, &path, &r).unwrap();
+        assert!(fresh.contains("batch-1"));
+        assert!(!take_back_fresh(&fresh, &path, "batch-2").unwrap());
+        assert!(load(&path).unwrap().attempt.is_some());
+        assert!(take_back_fresh(&fresh, &path, "batch-1").unwrap());
+        let back = load(&path).unwrap();
+        assert!(back.attempt.is_none());
+        assert_eq!(back.notes.len(), 1);
+        // A batch for Pi is never taken back this way, first saved in this run or not.
+        r.attempt.as_mut().unwrap().route = None;
+        r.attempt.as_mut().unwrap().message.id = "batch-3".into();
+        store(&mut fresh, &path, &r).unwrap();
+        assert!(fresh.contains("batch-3"));
+        assert!(!take_back_fresh(&fresh, &path, "batch-3").unwrap());
         assert!(load(&path).unwrap().attempt.is_some());
         save(&path, &Record::default()).unwrap();
     }
