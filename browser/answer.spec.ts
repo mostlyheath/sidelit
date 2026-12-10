@@ -24,7 +24,8 @@ async function ask(page: Page, intent: "Explain" | "Review" | "Change", instruct
 
 async function sendAndSettle(page: Page, mock: Mock, label = "Send to Pi") {
   await composer(page).getByRole("button", { name: label }).click();
-  await expect(composer(page).getByRole("status").filter({ hasText: /Pi is working on it|Received|Queued|Typed into the pane/ })).toBeVisible();
+  // Sent and followed, at whichever state the next look has reached: for a pane as for Pi, there are two.
+  await expect(composer(page).getByRole("status").filter({ hasText: /Pi is working on it|Received|Queued|Typed into the pane|A turn started in the pane/ })).toBeVisible();
   await mock.settle();
   await expect(composer(page).getByRole("status").filter({ hasText: "Turn ended, not checked" })).toBeVisible();
 }
