@@ -131,9 +131,9 @@ describe.each([
     const theme = document.documentElement.dataset.theme;
     await click('button[aria-label="Increase text size"]');
     expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
-    await click('button[role="radio"][data-value="system"]');
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'System')!.click(); }); await settle();
     expect(document.documentElement.dataset.interfaceFont).toBe('system');
-    await click('button[role="radio"][data-value="full"]');
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'Full width')!.click(); }); await settle();
     expect(document.documentElement.dataset.readingWidth).toBe('full');
     await click('.settings-check input');
     expect(JSON.parse(store.get('shown')!)['status-bar']).toBe(true);

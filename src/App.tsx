@@ -1101,6 +1101,7 @@ export default function App() {
     setQuick(false);
     setPalette(false);
     setSessionDialog(false);
+    setSettingsDialog(false);
     let exiting = false;
     try {
       // A restore still reading its documents is waited for, but not for ever: past the bound, what is in the window
