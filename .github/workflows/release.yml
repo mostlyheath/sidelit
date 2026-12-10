@@ -257,7 +257,31 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.19: the host on another machine runs without a Rex tab.**
+          **New in 0.12.20: send your notes to Claude Code.**
+
+          - **Notes can go to Claude Code.** In **Notes**, tick the notes you want and choose a running Claude Code session as the destination. They go as one message, each note with its own intent (Explain, Review, or Change) and its passage. Claude Code starts a turn with it by itself. Nothing is typed into a terminal.
+          - **It needs Claude Code requests turned on,** the same switch as 0.12.18's Ask Claude Code: **Tools → Set Up Agents… → Claude Code requests → Turn On**, or `sidelit setup --claude-requests`. If you never turned it on, Notes looks exactly as before.
+          - **A Claude Code session that was already running takes a batch after its next turn ends.** Its hook from before this update cannot take one: Notes says so and sends nothing. The updated hook takes its place when a turn in that session ends, or when you start a new session.
+          - **It is the same text Pi gets.** **Exact payload** shows it before you send.
+          - **Notes says only what the hooks showed:** the hook took the batch, Claude Code started a turn with it, the turn ended. A turn that ended is not checked, and not proof that anything succeeded. What changed among your open documents is listed when the turn ends.
+          - **Answers stay in Claude Code's terminal.** A batch has no answer shown in Sidelit, as with Pi.
+          - **The session's folder must hold every document the ticked notes are about.** A session that holds only some is listed with the reason and takes nothing. Send notes about other folders separately, or to Pi.
+          - **A batch over 48 KiB is refused, never cut.** Notes says to send fewer notes at once. A batch whose text holds Claude Code's own markers (such as `<system-reminder>`) is refused too.
+          - **A batch is sent at most once.** If Sidelit cannot tell whether Claude Code took it, it is not sent again. **Check receipt** asks the hook it went to: when that hook is still waiting and has no record of the batch, within the hour, it took nothing, and the notes can be sent again. Otherwise Notes says it cannot tell, and **Remove attempted notes** clears the record and its notes.
+          - **Notes that were never handed over stay unsent.** If the notes could not be saved, or a document changed, in the moment before sending, nothing is sent and nothing is marked as attempted.
+          - **Fixed for Pi:** the receipt that Pi finished its turn with a batch could be refused by the notes file, so it was not kept. It is kept now.
+
+          **How this was checked.** A real Claude Code (2.1.341, Haiku) with the hooks from this build took a batch of three notes on one document: an Explain, a Review, and a Change. It started a turn with it by itself, answered the Explain and the Review without editing, and made only the Change. A second send of the same batch was refused as a duplicate. A stand-in did the app's part in that run; the app's own sending code is tested against the real hook code. The other tests cover every refusal above, an older session's hook, and a restart with a batch in flight. Two reviews: the first found no way for a batch to reach Claude Code twice, and five cases where notes that were never sent ended up marked as attempted or the words were wrong. The second, of those fixes, found that the new rule leaned on the window behaving well; the app's Rust side now holds each saved batch to one send by itself.
+
+          **Known in 0.12.20:**
+
+          - **Not run on a Mac.** The run above was on Linux.
+          - **After Sidelit restarts, a batch still in flight to Claude Code can no longer be followed or checked.** Notes says Sidelit no longer has its record of sending it. The notes stay marked as attempted until you choose **Remove attempted notes**, which removes them too; look in Claude Code's terminal for what it did.
+          - **The fixes after the second review were not reviewed again.** They are covered by tests.
+          - **The notes file is written in a newer format while its delivery record is a batch to Claude Code, or a batch Pi finished a turn with.** If you go back to Sidelit 0.12.19 or earlier while it is, that version leaves Notes alone and says the notes are from a newer Sidelit, until the record is removed in the newer app. Otherwise the file is as before.
+          - **Nothing changes for a document on another machine.** Notes are for documents on this Mac, as before.
+
+          **Included from 0.12.19: the host on another machine runs without a Rex tab.**
 
           - **With only this Mac, nothing changes.** This release is for reading documents from another machine.
           - **No tab for the host.** When Sidelit connects to a machine and no host is running there, it now starts the host in the background. Nothing is left open in Rex, and closing tabs there cannot break the connection.
@@ -278,7 +302,7 @@ jobs:
 
           **How this was checked.** On Linux, with the real Rex: the new start ran in a session of its own as the app runs it, the pane went away by itself, the session was closed, and the host still answered afterwards. An installed 0.12.8 host took the fall-back and started in a tab as before. The host's tests start it from a terminal of their own that closes at once, start two at the same moment, and stop it beside a waiting plan review, which is left alone. Two independent reviews found faults, each fixed with a test, among them a start that could be killed in the instant before it left its terminal. Nothing here was run on a Mac, and the app's own connection through Rex to another machine was not run.
 
-          **Known in 0.12.19:**
+          **Known from 0.12.19:**
 
           - **Not tried from a Mac.** The start was tried through Rex on the machine itself, not from the app on a Mac.
           - **A host already running in a tab stays there** until you close the tab or stop it. Sidelit never stops a host.
