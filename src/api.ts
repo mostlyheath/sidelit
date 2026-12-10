@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, type FeedbackMessage } from "./inspection";
 import type { FeedbackBatch, ReviewRecord } from "./review";
 import type { LinkTarget } from "./links";
-import { Problem } from "./messages";
+import { Problem, Refused, asRefused } from "./messages";
 import { isRemote, remotePath } from "./remote-id";
 import { promptFor } from "./prompt";
 export type SavedBaseline = Snapshot | { newer: number };
@@ -389,7 +389,14 @@ export const api = {
   /** Sends a batch of notes to a session Rust listed for notes, as the prompt Pi receives for them; Rust checks the
    * prompt against the batch. `first`: the attempt was saved just now, so Rust takes it back when nothing was sent. */
   claudeSendNotes: (targetId: string, message: FeedbackBatch, first = false) =>
-    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message), first })),
+    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message), first }))
+      // Refused here, before Rust was asked, nothing was sent; Rust says which of its own refusals sent nothing.
+      .catch((raw) => { throw raw instanceof Problem ? new Refused(raw.message, true) : asRefused(raw); }),
+  /** A batch's receipt, refused with whether the hook is proven to have taken nothing or Rust no longer knows it. */
+  claudeNotesStatus: (targetId: string, id: string) =>
+    invoke<DeliveryAck>("claude_notes_status", { targetId, id }).catch((raw) => { throw asRefused(raw); }),
+  /** Takes back the delivery record of a batch saved for a send that was then never asked for. Rust decides. */
+  claudeNotesUnsent: (id: string) => invoke<void>("claude_notes_unsent", { id }),
   claudeStatus: (targetId: string, id: string) => invoke<DeliveryAck>("claude_status", { targetId, id }),
   /** Claude Code's answer to an Explain or Review sent from here: only ids pass. */
   claudeAnswer: (targetId: string, id: string) => invoke<AgentAnswer>("claude_answer", { targetId, id }),

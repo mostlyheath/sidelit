@@ -149,7 +149,9 @@ export function notesSendLabel(count: number, state: { busy: boolean; attempted:
 /** What Notes says of a batch sent to Claude Code through its hook: only what the hooks showed, never that it worked,
  * and that a batch has no answer of its own in Sidelit. */
 export function claudeNotesLine(ack: { status: string } | undefined, lost?: string): string {
-  if (!ack) return 'May have reached Claude Code. Check the receipt; the batch is not sent again.';
+  if (!ack) return lost
+    ? `May have reached Claude Code. Sidelit can no longer check it: ${lost.replace(/\.?$/, '.')} The batch is not sent again; look in Claude Code’s terminal.`
+    : 'May have reached Claude Code. Check the receipt; the batch is not sent again.';
   const said = ack.status === 'settled' ? TURN_ENDED + '.' : ack.status === 'started' ? 'Claude Code started a turn with it.' : 'Claude Code’s hook took the batch.';
   const followed = lost ? ` Sidelit can no longer follow it: ${lost.replace(/\.?$/, '.')}` : '';
   return `${said}${followed} Anything it said is in its terminal.`;

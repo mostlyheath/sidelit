@@ -1,6 +1,6 @@
 import type { DeliveryAck } from './api';
 import { feedbackSelection, INTENT_LABEL, type FeedbackMessage } from './inspection';
-import { Problem, errorPair, rawText } from './messages';
+import { Problem, Refused, errorPair, rawText } from './messages';
 import { hasClaudeMarkers, refusedForProtocol } from './agent-targets';
 import { promptFor } from './prompt';
 
@@ -37,8 +37,14 @@ export function claudeNotesWhy(message: FeedbackBatch): string | undefined {
   return undefined;
 }
 export const MAY_HAVE_REACHED_CLAUDE = 'These notes may have reached Claude Code’s hook, so they are not sent again. Check the receipt, or look in Claude Code.';
-/** Rust's refusals before anything went to a Claude Code session end with these words (claude.rs, NOTHING_SENT). */
-const nothingSent = (error: unknown) => /so nothing was sent/.test(rawText(error));
+/** Whether Rust says, as a value of its own, that nothing went to the Claude Code session (claude.rs, `Refusal`).
+ * Never decided by a sentence's words; anything else may have reached it. */
+const nothingSent = (error: unknown) => error instanceof Refused && error.nothingSent;
+const NO_CLAUDE = () => Promise.reject(new Refused('This Sidelit cannot reach Claude Code.', true));
+// The batch this send made was never handed to Rust, yet its saved delivery record could not be taken back.
+export const STILL_RECORDED = 'Nothing was sent, but Sidelit could not take back the delivery record it had saved, so these notes stay marked as attempted.';
+// Why a batch to Claude Code can be neither followed nor checked: Rust keeps what it sent in memory only.
+export const RESTARTED = 'Sidelit was restarted since it was sent.';
 /** Who a batch went to, by name. */
 export const notesAgent = (route: 'claude' | undefined) => route === 'claude' ? 'Claude Code' : 'Pi';
 export const emptyReview = (): ReviewRecord => ({ version: 1, notes: [] });
@@ -66,7 +72,8 @@ interface ReviewTransport {
   feedbackStatus(target: string, id: string): Promise<DeliveryAck>;
   // A Claude Code session on this Mac, through its Sidelit hook (claude.rs). Nothing is typed.
   claudeSendNotes?(target: string, message: FeedbackBatch, first?: boolean): Promise<DeliveryAck>;
-  claudeStatus?(target: string, id: string): Promise<DeliveryAck>;
+  claudeNotesStatus?(target: string, id: string): Promise<DeliveryAck>;
+  claudeNotesUnsent?(id: string): Promise<void>;
 }
 
 export class ReviewNotes {
@@ -137,30 +144,51 @@ export class ReviewNotes {
       if (attempt.ack) return;
       // A batch that may have reached Claude Code's hook is never sent again: Rust and the hook refuse it too.
       if (!created && attempt.route === 'claude') throw new Problem(MAY_HAVE_REACHED_CLAUDE);
+      const claude = attempt.route === 'claude';
       // Keep failed writes frozen too; retries must persist the same attempt before sending.
-      await this.commit(this.state.record);
-      if (!approve()) throw new Problem('The document changed. Review the captured version before retrying.');
+      let saved = false;
+      try {
+        await this.commit(this.state.record);
+        saved = true;
+        if (!approve()) throw new Problem('The document changed. Review the captured version before retrying.');
+      }
+      catch (error) {
+        // Pi's batch stays frozen and can be retried. One for Claude Code could never be sent again, and this one was
+        // never handed to Rust, so it is no attempt: Rust takes its saved record back, if it can show that.
+        if (created && claude) await this.neverAsked(attempt.message.id, saved);
+        throw error;
+      }
       let ack;
       try {
-        ack = attempt.route === 'claude'
-          ? await (this.io.claudeSendNotes ?? (() => Promise.reject(new Problem('This Sidelit cannot reach Claude Code.'))))(attempt.target, attempt.message, created)
+        ack = claude
+          ? await (this.io.claudeSendNotes ?? NO_CLAUDE)(attempt.target, attempt.message, created)
           : await this.io.sendReview(attempt.target, attempt.message, created);
       }
       catch (error) {
         // Nothing reached a session whose extension this app cannot use, or Claude Code's hook, so a batch first sent
         // now is not an attempt. Rust took the saved attempt back before refusing; the window does the same.
-        if (created && (attempt.route === 'claude' ? nothingSent(error) : refusedForProtocol(error))) {
-          const { attempt: _attempt, ...record } = this.state.record;
-          this.update({ record });
+        if (created && (claude ? nothingSent(error) : refusedForProtocol(error))) {
+          this.dropAttempt();
           throw new Problem(rawText(error));
         }
         // Otherwise it may have reached the session: the batch stays an attempt. For Claude Code it is only checked
-        // from now on, never sent again.
-        throw error;
+        // from now on, never sent again, so Rust's own sentence is shown, never one that says to try again.
+        throw claude ? new Problem(rawText(error)) : error;
       }
       if (ack.id !== attempt.message.id) throw new Problem(`${notesAgent(attempt.route)} acknowledged a different batch.`);
       await this.commit({ ...this.state.record, attempt: { ...attempt, ack } });
     });
+  }
+  private dropAttempt() {
+    const { attempt: _attempt, ...record } = this.state.record;
+    this.update({ record });
+  }
+  /** A batch for Claude Code that this send made and never handed to Rust. With nothing saved there is nothing to take
+   * back; a saved record only Rust takes back, and when it cannot the notes stay attempted, and Notes says so. */
+  private async neverAsked(id: string, saved: boolean) {
+    try { await (this.io.claudeNotesUnsent ?? (() => Promise.reject(new Problem(STILL_RECORDED))))(id); }
+    catch { if (saved) throw new Problem(STILL_RECORDED); }
+    this.dropAttempt();
   }
   /** Why a Claude Code batch taken by its hook can no longer be followed (its session ended, or Sidelit restarted and
    * keeps no record of it). Memory only: the receipt shown stays as it was. */
@@ -181,17 +209,26 @@ export class ReviewNotes {
       let ack;
       try {
         ack = claude
-          ? await (this.io.claudeStatus ?? (() => Promise.reject(new Problem('This Sidelit cannot reach Claude Code.'))))(attempt.target, attempt.message.id)
+          ? await (this.io.claudeNotesStatus ?? (() => Promise.reject(new Problem('This Sidelit cannot reach Claude Code.'))))(attempt.target, attempt.message.id)
           : await this.io.feedbackStatus(attempt.target, attempt.message.id);
       }
       catch (error) {
-        // Taken by Claude Code's hook for certain; only following it failed. It is said once, and not asked again.
-        if (claude && attempt.ack) {
-          this.lostWhy = { id: attempt.message.id, why: rawText(error) };
+        if (!claude) throw error;
+        const refused = error instanceof Refused ? error : undefined;
+        // Proven: the hook the batch went to took nothing. Rust took the saved record back; the notes are unsent again.
+        if (refused?.nothingSent && !attempt.ack) {
+          this.dropAttempt();
+          throw new Problem(`${refused.message} The notes can be sent again.`);
+        }
+        // Rust keeps no record of a batch from before the app last started: it can be neither followed nor checked.
+        // Taken by the hook for certain, or not known: said once, and never as not having reached the session.
+        if (refused?.forgotten || attempt.ack) {
+          this.lostWhy = { id: attempt.message.id, why: refused?.forgotten ? RESTARTED : rawText(error) };
           this.update({});
           return;
         }
-        throw error;
+        // Rust's own sentence, never one that says to try again.
+        throw new Problem(rawText(error));
       }
       if (ack.id !== attempt.message.id) throw new Problem(`${notesAgent(attempt.route)} acknowledged a different batch.`);
       if (ack.status === 'failed') {
