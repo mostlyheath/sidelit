@@ -209,7 +209,7 @@ rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
 
 ### A host tab from an earlier Sidelit
 
-Sidelit 0.12.18 and earlier started the host in a tab labelled `sidelit-host`, in a Rex session named `Sidelit`, and closing that tab ended the host. That host keeps working as it is: Sidelit finds a running host wherever it runs, and never touches the session named `Sidelit`, its tabs, or its forwards, since that name reads like a project and you may be working in it. To move to a host in the background, update the host on that machine (run the install line again), then close the old `sidelit-host` tab, or run `sidelit-host stop`. The next time Sidelit connects, it starts the new host in the background. If the session named `Sidelit` is now empty and not yours, you can close it.
+Sidelit 0.12.18 and earlier started the host in a tab labelled `sidelit-host`, in a Rex session named `Sidelit`, and closing that tab ended the host. That host keeps working as it is: Sidelit finds a running host wherever it runs, and never touches the session named `Sidelit`, its tabs, or its forwards, since that name reads like a project and you may be working in it. To move to a host in the background, update the host on that machine (run the install line again), then close the old `sidelit-host` tab, or run `sidelit-host stop`. The next time Sidelit connects, it starts the new host in the background. If the session named `Sidelit` is now empty and not yours, you can close it. Since Sidelit no longer tidies that session, a port forward an earlier Sidelit left in it stays until then; closing the session closes any forward left in it.
 
 ### Connect and open
 
