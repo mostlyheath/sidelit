@@ -3441,6 +3441,71 @@ fn setup_turns_requests_to_claude_code_on_only_when_asked_and_doctor_says_so() {
     assert_eq!(value["model"], "opus");
     assert_eq!(value["hooks"].as_object().unwrap().len(), 5);
     for event in [
+/// On a machine with the app too, its entries are the app's: the host's `--remove` leaves them, and doctor names the
+/// command that mends entries whose Sidelit is gone, since plain `sidelit-host setup` never touches the settings.
+#[test]
+fn the_hosts_remove_leaves_another_copys_requests_and_doctor_names_the_command_that_mends() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let app = fs::canonicalize(home.path()).unwrap().join("app/sidelit");
+    fs::create_dir_all(app.parent().unwrap()).unwrap();
+    fs::write(&app, "").unwrap();
+    let entry = json!({"hooks": [{"type": "command", "command": format!("'{}' hook claude-code", app.display())}]});
+    let theirs = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&json!({"hooks": {
+            "SessionStart": [entry], "Stop": [entry], "UserPromptSubmit": [entry], "StopFailure": [entry],
+            "SessionEnd": [entry],
+        }}))
+        .unwrap()
+    );
+    fs::write(&settings, &theirs).unwrap();
+    let doctor =
+        || String::from_utf8(host_command(&place, home.path(), &["doctor"]).stdout).unwrap();
+    let text = doctor();
+    assert!(
+        text.contains("Claude Code requests: on, for another copy of Sidelit; setup --claude-requests here points it at this one"),
+        "{text}"
+    );
+    for args in [
+        &["setup", "--claude-requests", "--remove"][..],
+        &["setup", "--claude-requests", "--remove", "--dry-run"],
+    ] {
+        let kept = host_command(&place, home.path(), args);
+        assert_eq!(kept.status.code(), Some(1), "{args:?}");
+        let said = String::from_utf8(kept.stdout).unwrap();
+        assert!(said.contains("Claude Code requests: left alone"), "{said}");
+        assert!(
+            said.contains(&format!(
+                "run another copy of Sidelit, {}, so they are that copy's and nothing was changed",
+                app.display()
+            )),
+            "{said}"
+        );
+        assert_eq!(fs::read_to_string(&settings).unwrap(), theirs);
+    }
+    // That Sidelit gone, the entries are nobody's: doctor names the command that mends them, and --remove takes
+    // them out.
+    fs::remove_file(&app).unwrap();
+    let text = doctor();
+    assert!(
+        text.contains("Claude Code requests: on, but some of its entries are missing or run a Sidelit that is gone; sidelit-host setup --claude-requests mends them\n"),
+        "{text}"
+    );
+    host_command(&place, home.path(), &["setup"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), theirs);
+    let removed = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--remove"],
+    );
+    assert_eq!(removed.status.code(), Some(0));
+    let left: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(left, json!({}));
+}
+
         "SessionStart",
         "Stop",
         "UserPromptSubmit",

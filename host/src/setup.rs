@@ -488,6 +488,15 @@ pub fn requests_on() -> bool {
     crate::hooks::switch_state(crate::hooks::Switch::Requests, &file, &command).state == "current"
 }
 
+/// What doctor says of requests to Claude Code. The app's words, but where they say setup mends the entries: here
+/// plain `sidelit-host setup` never touches Claude Code's settings, so the command that does is named.
+fn requests_words(state: &str) -> &'static str {
+    match state {
+        "broken" => "on, but some of its entries are missing or run a Sidelit that is gone; sidelit-host setup --claude-requests mends them",
+        state => crate::hooks::switch_state_words(crate::hooks::Switch::Requests, state),
+    }
+}
+
 /// For requests, the sentence saying their folder cannot be used, naming it when it can be named: the app's words
 /// (`integrations.rs`'s `folder_note`).
 fn folder_note() -> Option<String> {
@@ -888,10 +897,7 @@ fn doctor_text(value: &Value) {
             "Claude Code requests: {}{}",
             requests["state"]
                 .as_str()
-                .map(|state| crate::hooks::switch_state_words(
-                    crate::hooks::Switch::Requests,
-                    state
-                ))
+                .map(requests_words)
                 .unwrap_or("unknown"),
             requests["reason"]
                 .as_str()

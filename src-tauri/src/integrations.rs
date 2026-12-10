@@ -565,7 +565,7 @@ fn set_switch_in(
     let done = if on {
         crate::hooks::switch_add(switch, &file, &command, false)
     } else {
-        crate::hooks::switch_remove(switch, &file, false)
+        crate::hooks::switch_remove(switch, &file, &command, false)
     };
     let mut setup = agent_setup_for(home, exe);
     let row = match switch {
