@@ -14,23 +14,28 @@ use tauri::{AppHandle, Manager, State};
 
 const MAX_BYTES: u64 = 512 * 1024;
 /// The notes file's format. A file with no `version` is read as 1, which is what 0.12 wrote. A file with a later one
-/// is from a newer Sidelit: it is not read, not rewritten, and not deleted.
-pub const FORMAT: u64 = 1;
+/// is from a newer Sidelit: it is not read, not rewritten, and not deleted. Version 2 is written only while the delivery
+/// record holds what a version 1 reader refuses (`Record::written`): a batch sent to Claude Code, or a receipt that
+/// says the turn ended. Every other record is still written as 1, which every 0.12 reads.
+pub const FORMAT: u64 = 2;
 const LEFT_ALONE: &str = "Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.";
 #[derive(Default)]
 pub struct Review(pub Mutex<()>);
 
 // Fields this version does not know are kept and written back.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Attempt {
     target: String,
     message: FeedbackBatch,
+    /// `claude` for a batch sent to a Claude Code session through its hook (`claude.rs`); none for Pi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ack: Option<DeliveryAck>,
     #[serde(flatten)]
     extra: serde_json::Map<String, serde_json::Value>,
 }
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Record {
     #[serde(default = "first")]
     version: u64,
@@ -61,8 +66,22 @@ pub struct Loaded {
     newer: Option<u64>,
 }
 impl Record {
+    /// The version this record is written with: 2 when its delivery record went to Claude Code or says a turn ended,
+    /// which a version 1 reader refuses as a receipt it does not know; otherwise 1.
+    fn written(&self) -> u64 {
+        match &self.attempt {
+            Some(attempt)
+                if attempt.route.is_some()
+                    || attempt.ack.as_ref().is_some_and(|a| a.status == "settled") =>
+            {
+                2
+            }
+            _ => 1,
+        }
+    }
+
     fn validate(&self) -> Result<()> {
-        if self.version != FORMAT || self.notes.len() > 20 {
+        if !(1..=FORMAT).contains(&self.version) || self.notes.len() > 20 {
             return Err("Unsupported review record or more than 20 notes".into());
         }
         let mut ids = HashSet::new();
@@ -83,11 +102,22 @@ impl Record {
             {
                 return Err("Invalid review delivery target or missing note".into());
             }
+            let claude = match attempt.route.as_deref() {
+                None => false,
+                Some("claude") => true,
+                Some(_) => return Err("Invalid review delivery route".into()),
+            };
             if let Some(ack) = &attempt.ack {
-                if ack.id != attempt.message.id
-                    || !matches!(ack.status.as_str(), "received" | "accepted" | "duplicate")
-                    || !matches!(ack.delivery.as_str(), "submitted" | "queued" | "consumed")
-                {
+                let known = if claude {
+                    matches!(ack.status.as_str(), "taken" | "started" | "settled")
+                        && ack.delivery == "hook"
+                } else {
+                    matches!(
+                        ack.status.as_str(),
+                        "received" | "accepted" | "duplicate" | "settled"
+                    ) && matches!(ack.delivery.as_str(), "submitted" | "queued" | "consumed")
+                };
+                if ack.id != attempt.message.id || !known {
                     return Err("Invalid review receipt".into());
                 }
             }
@@ -138,6 +168,7 @@ fn save(path: &Path, record: &Record) -> Result<()> {
         if let Some(previous) = old.attempt {
             if let Some(next) = &record.attempt {
                 if next.target != previous.target
+                    || next.route != previous.route
                     || next.message != previous.message
                     || previous.message.notes.iter().any(|sent| {
                         old.notes.iter().find(|note| note.id == sent.id)
@@ -179,7 +210,9 @@ fn take_back(path: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 fn write(path: &Path, record: &Record) -> Result<()> {
-    let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
+    let mut written = record.clone();
+    written.version = record.written();
+    let bytes = serde_json::to_vec(&written).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("Notes exceed 512 KiB; the previous notes were kept".into());
     }
@@ -321,6 +354,7 @@ mod tests {
                 notes: vec![note],
                 extra: Default::default(),
             },
+            route: None,
             ack: None,
             extra: Default::default(),
         });
@@ -348,6 +382,77 @@ mod tests {
         take_back(&path, "batch-1").unwrap();
         assert!(load(&path).unwrap().attempt.is_some());
         save(&path, &Record::default()).unwrap();
+    }
+
+    #[test]
+    fn a_batch_to_claude_code_keeps_its_route_and_receipts_and_is_written_as_version_2() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let mut r = record();
+        r.notes[0].instruction = "Edit this".into();
+        let attempt = |route: Option<&str>, ack: Option<(&str, &str)>| Attempt {
+            target: "claude-0123456789abcdef01234567".into(),
+            message: FeedbackBatch {
+                id: "batch-1".into(),
+                source: "sidelit".into(),
+                project_root: Some("/repo".into()),
+                notes: vec![r.notes[0].clone()],
+                extra: Default::default(),
+            },
+            route: route.map(str::to_string),
+            ack: ack.map(|(status, delivery)| DeliveryAck {
+                id: "batch-1".into(),
+                status: status.into(),
+                delivery: delivery.into(),
+            }),
+            extra: Default::default(),
+        };
+        let version = || -> u64 {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap()
+                ["version"]
+                .as_u64()
+                .unwrap()
+        };
+        // Saved before sending, with no receipt: an older Sidelit refuses a receipt it does not know, so the record
+        // is one it leaves alone from the start.
+        r.attempt = Some(attempt(Some("claude"), None));
+        save(&path, &r).unwrap();
+        assert_eq!(version(), 2);
+        assert_eq!(
+            load(&path).unwrap().attempt.unwrap().route.as_deref(),
+            Some("claude")
+        );
+        for status in ["taken", "started", "settled"] {
+            r.attempt = Some(attempt(Some("claude"), Some((status, "hook"))));
+            save(&path, &r).unwrap();
+            assert_eq!(
+                load(&path).unwrap().attempt.unwrap().ack.unwrap().status,
+                status
+            );
+        }
+        // The route cannot change once the attempt is saved, and a Claude Code receipt is not Pi's, nor Pi's Claude's.
+        r.attempt = Some(attempt(None, Some(("settled", "consumed"))));
+        assert!(save(&path, &r).is_err());
+        save(&path, &Record::default()).unwrap();
+        assert!(save(&path, &r).is_ok());
+        r.attempt = Some(attempt(None, Some(("taken", "hook"))));
+        assert!(save(&path, &r).is_err());
+        r.attempt = Some(attempt(Some("claude"), Some(("accepted", "queued"))));
+        assert!(save(&path, &Record::default()).is_ok() && save(&path, &r).is_err());
+        r.attempt = Some(attempt(Some("pane"), None));
+        assert!(save(&path, &r).is_err());
+        // Pi's receipt that its turn ended is kept too, as version 2; anything else is written as 1.
+        r.attempt = Some(attempt(None, Some(("settled", "consumed"))));
+        save(&path, &r).unwrap();
+        assert_eq!(version(), 2);
+        save(&path, &Record::default()).unwrap();
+        r.attempt = Some(attempt(None, Some(("accepted", "consumed"))));
+        save(&path, &r).unwrap();
+        assert_eq!(version(), 1);
+        r.attempt = None;
+        save(&path, &Record::default()).unwrap();
+        save(&path, &r).unwrap();
+        assert_eq!(version(), 1);
     }
 
     // Written by 0.12's own `save`, in the commit that added tests/fixtures/compat.
@@ -401,16 +506,16 @@ mod tests {
     fn notes_from_a_newer_sidelit_are_not_read_rewritten_or_deleted() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("notes.json");
-        let newer = br#"{"version":2,"notes":"in some new shape"}"#;
+        let newer = br#"{"version":3,"notes":"in some new shape"}"#;
         fs::write(&path, newer).unwrap();
-        assert_eq!(read(&path).unwrap().unwrap_err(), 2);
+        assert_eq!(read(&path).unwrap().unwrap_err(), 3);
         assert_eq!(load(&path).unwrap_err(), LEFT_ALONE);
         assert_eq!(save(&path, &record()).unwrap_err(), LEFT_ALONE);
         assert_eq!(save(&path, &Record::default()).unwrap_err(), LEFT_ALONE);
         assert_eq!(fs::read(&path).unwrap(), newer);
         // Past this version's bound, so read only for its version: Delete all still leaves it.
         let large = format!(
-            r#"{{"version":2,"notes":[],"pad":"{}"}}"#,
+            r#"{{"version":3,"notes":[],"pad":"{}"}}"#,
             "x".repeat(MAX_BYTES as usize)
         );
         fs::write(&path, &large).unwrap();
