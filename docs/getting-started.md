@@ -113,7 +113,7 @@ If no session appears in the list, run `sidelit doctor --project .` in the proje
 
 ## 4. Read documents on another machine
 
-If your agents work on a Linux server, their reports are there, not on your Mac. A small program on the server, the Sidelit host, lets the app on your Mac read them. Sidelit reaches the server through [Rex](https://www.superlogical.com/rex), so Rex must be on both machines and Rex on your Mac must list the server (`rex hosts` shows the list).
+If your agents work on a Linux server, their reports are there, not on your Mac. A small program on the server, the Sidelit host, lets the app on your Mac read them. All you need on your Mac is what you already use to log in: if `ssh myserver` works in your terminal without asking for a password, Sidelit can reach the server the same way. (If you use [Rex](https://www.superlogical.com/rex), Sidelit reaches the machines Rex lists through Rex instead, with nothing to add.)
 
 1. **On the server**, as your own user, run:
 
@@ -123,8 +123,8 @@ If your agents work on a Linux server, their reports are there, not on your Mac.
 
    It installs the host and a `sidelit` command in `~/.local/bin`, and the agent skill for the agents it finds there. It never uses sudo. You do not start the host; the app does, in the background, so no tab for it appears in Rex. It keeps running after you disconnect, so it can keep documents an agent hands over while your Mac is away.
 
-2. **On your Mac**, choose **File → Open on Another Machine…** and choose the server. The first connection takes a few seconds.
-3. Choose a folder or a document. macOS asks you to confirm the machine and the path the first time.
+2. **On your Mac**, choose **File → Open on Another Machine…**, then **Add a Machine over SSH…**, and type the name you give `ssh`, such as `me@myserver`. Sidelit asks once, naming it and what it will run (`ssh me@myserver`, to start and reach the Sidelit host there). A port, a key file, or a jump host belongs in your `~/.ssh/config`, under a name of your own. Sidelit never asks for a password or a passphrase, so ssh must work in a terminal without one, or your key must be loaded in the ssh agent (`ssh-add`); if it needs to ask you something, run `ssh myserver` once in a terminal and answer it, then try again.
+3. Choose a folder or a document. The first connection takes a few seconds. macOS asks you to confirm the machine and the path the first time.
 
 The document opens in a tab that says **on** and the server's name. It is read only. It updates when the file changes there, with the changes marked.
 
@@ -153,8 +153,9 @@ What works there today: Markdown, with the images it names, and the code and tex
 | `sidelit: command not found` | **Sidelit → Install Command Line Tool…** says whether the link is there, and shows the line to add to your shell profile. |
 | The agent does not know about Sidelit | Start a new agent session after **Set Up Agents**. In Pi, `/skill:sidelit` shows whether the skill loaded. |
 | No Pi session to send to | `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` |
-| The dialog says it could not find Rex | Run `sidelit --version` in a Rex terminal, then **Try Again**. Sidelit remembers where Rex keeps its command. |
-| The other machine is not in the list | Add it to Rex on your Mac; `rex hosts` must show it. |
+| The other machine is not in the list | Choose **Add a Machine over SSH…** in the dialog. If you use Rex, `rex hosts` must show the machine; if the dialog says it could not find Rex, run `sidelit --version` in a Rex terminal, then **Try Again**. |
+| It says Sidelit never types a password or passphrase, or never answers SSH's question about a host key | Run `ssh myserver` in a terminal once and answer what it asks, or load your key into the ssh agent with `ssh-add`. Then **Try Again**. |
+| It says it could not reach the machine over SSH | Check that `ssh myserver` works in a terminal. Sidelit uses your own `~/.ssh/config`, so a name that works there works here. |
 | The dialog says the host is missing or too old | Run the install line on that machine. If a host was already running there, end it with `sidelit-host stop`: it keeps its old version until then. Then **Try Again**. |
 | The agent on the server says the document was kept | Sidelit was not connected. Open Sidelit; the footer lists what is waiting. |
 

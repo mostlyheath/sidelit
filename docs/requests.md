@@ -117,6 +117,8 @@ What is not there. Notes are not sent to Claude Code on another machine; send th
 
 A request can also go to Claude Code or Codex running in a Rex pane. Nothing is installed in the agent: Sidelit types the request into the pane through the `rex` command, as the same prompt **Copy as prompt** gives, and presses Enter. This is the only time Sidelit types into a terminal. It never types into Pi, which keeps its own link, and setup never types into a terminal.
 
+A machine you added over SSH has no Rex pane, so this route lists nothing for a document there: use Pi, or Claude Code through its hook.
+
 Where it goes. The picker lists, beside Pi's sessions, each pane whose program reports itself through Rex as Claude Code or Codex, and is the program of that name (`claude`, `codex`), and whose folder holds the document, with the program's name and "Rex pane". For a document on this Mac, only this Mac's panes; for a document from another machine, only that machine's panes (through `rex --server MACHINE`), where the prompt names the document by its path there. If the machine's label reaches this Mac's own Rex instead, nothing is listed or typed. A live page goes to panes whose folder holds its project. A pane running Pi is not listed again, since Pi's own session already is. Another agent Rex reports is listed and cannot be chosen: Sidelit cannot read its input, so **Copy as prompt** is the way to reach it. When more than one destination matches, nothing is chosen until you choose.
 
 When it types. Rust looks at the pane again just before typing, and types nothing unless all of these hold:
