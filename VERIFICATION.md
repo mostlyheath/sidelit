@@ -1,5 +1,24 @@
 # Verification
 
+## Notes to Claude Code through its hook (SID-106)
+
+Built on 2026-12-10 on arthur, headless Linux. Nothing of it has run on a Mac, in the packaged app, or in WKWebView; the Notes panel's side (the picker, the reasons, the receipts, What changed) ran only against the mocked backend in `browser/notes-claude.spec.ts` and the view "Notes, sent to Claude Code" in `browser/views/views.ts`, and in `tests/review-panel.test.tsx` with a mocked `api`.
+
+**Tests.** `claude::tests` sends a batch through the real waiter (`a_batch_of_notes_goes_once_through_the_real_waiter_with_exactly_its_prompt_and_is_followed_to_final`: the exact prompt reaches the hook, once; no answer is held or asked for; the record goes taken, started, ended, and final after a later turn), refuses before anything reaches the session (markers, past 48 KiB with "Send fewer notes at once", a folder that holds only some of the documents, a running turn, and an older waiter, told by its entry having no `batches`), and holds a batch to its notes' documents (never about another machine; an unopened, ungranted one is refused). `the_batch_prompt_the_window_builds_is_the_one_rust_takes` reads `tests/fixtures/claude-notes/`, whose `prompt.txt` `tests/prompt.test.ts` holds identical to both `src/prompt.ts` and the Pi extension's `promptFor`. `review::tests` writes a Claude batch's record as version 2. `tests/review.test.ts` drives the store: attempt saved with its route before sending, notes locked as for Pi, followed until final, a refusal that says nothing was sent taken back, and an uncertain batch never sent again, not even by Retry or after a restart.
+
+**A real run**, Claude Code 2.1.341 with Haiku, interactive in a private tmux server (`tmux -L sid106`), in a scratch project folder under the session's scratchpad, its trust question answered there; the five hook events given only through `--settings` with a temporary file naming a copy of this branch's debug `sidelit` (plus a logging hook beside each), every `CLAUDE*` and `REX_*` variable unset. A stand-in app (a Python script doing what `claude.rs`'s `send_notes` does: read the entry, check the folder holds every note's document, that the entry says `batches`, and that no turn is open, then send once) sent a batch of three notes about `plan.md`, built by `src/prompt.ts`'s `promptFor`: an Explain, a Review, and a Change (1,818 bytes).
+
+- The entry said `"batches": true`; folder 0700, entry, turns file, lock, and socket 0600.
+- Before sending: the batch's prompt with `intent` `edit`, and a plain prompt with `intent` `batch`, were each `invalid`, and nothing reached Claude Code.
+- The batch: `taken`. Claude Code showed "Stop hook feedback" and started a turn; `UserPromptSubmit` carried the whole batch prompt. The turns file went `started`, then `ended` with `stops: 1` and no holder, after 12 seconds.
+- Claude Code answered the Explain and the Review in its terminal without editing, and made the one Change (the last paragraph became one sentence); the rest of the file was unchanged.
+- Sent again with the same id: no waiter while the turn ran (its socket was gone), and to the next waiter `duplicate`. `answer` for the batch: `notHeld`.
+- `/exit` removed the entry and socket; the turns file and lock, which the next hook would have removed, I removed with the folder. Nothing of the trial was left running. No plan file was written.
+
+One Haiku turn in all.
+
+**Not verified.** A Mac, the packaged app, and the app's own Rust sending to a real Claude Code (the stand-in did the app's part; `claude::tests` runs the app's code against the real waiter). A real waiter from 0.12.19 refusing a batch: the app never sends one, since such a waiter's entry has no `batches`; the old waiter's own `invalid` for `intent` `batch` is read from its code, not run.
+
 ## The host in the background, without a Rex tab (SID-105)
 
 Built on 2026-12-09 on arthur, headless Linux. Nothing of it has run on a Mac: not the host's `--detach` (`fork`, `setsid`, `getsid`/`getpgid` in its test, and `ps -o tty=` reading `??` there are written for macOS but unrun), and not the app's connect path against a real remote machine.
