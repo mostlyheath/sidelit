@@ -4268,6 +4268,8 @@ enum Peer {
     OtherUser,
     Tagged,
     SharedIn,
+    /// Another device of the same user.
+    OtherNode,
     /// Its answer to a whois is an error.
     Unknown,
     /// Its status is an error: tailscaled is there but not logged in.
@@ -4363,6 +4365,7 @@ fn answer_localapi(mut stream: UnixStream, peer: Peer, log: &Mutex<Vec<String>>)
             }
             Peer::Tagged => node["Tags"] = json!(["tag:ci"]),
             Peer::SharedIn => node["Sharer"] = json!(12),
+            Peer::OtherNode => node["ID"] = json!(6),
             _ => {}
         }
         if peer == Peer::Unknown {
@@ -4755,6 +4758,14 @@ fn a_peer_tailscale_does_not_vouch_for_is_closed_with_no_reply() {
             assert!(conn.closed(), "{peer:?}: {message}");
         }
     }
+    // The same person's other device, with the token copied there: it gets the one refusal and nothing else.
+    *ts.peer.lock().unwrap() = Peer::OtherNode;
+    let mut copied = Conn::tailnet(port);
+    assert_eq!(
+        copied.code(json!({"op": "hello", "token": token})),
+        "denied"
+    );
+    assert!(copied.closed());
     // None of them used the code, and the person's own device is let in again.
     *ts.peer.lock().unwrap() = Peer::Same;
     let mut conn = Conn::tailnet(port);
@@ -4796,6 +4807,7 @@ fn turning_the_switch_off_ends_every_device_and_forgets_them() {
     assert!(out(&dry).contains("1 paired device(s)"), "{}", out(&dry));
     assert!(out(&cmd(&["devices"])).contains("Phone"));
 
+    let (stale, _) = pairing_code(&place, &ts, home.path());
     let off = cmd(&["setup", "--tailnet", "--remove"]);
     assert_eq!(off.status.code(), Some(0), "{}", stderr(&off));
     assert!(
@@ -4817,6 +4829,17 @@ fn turning_the_switch_off_ends_every_device_and_forgets_them() {
     assert_eq!(cmd(&["pair"]).status.code(), Some(1));
     // The loopback listener is as it was.
     assert!(Conn::hello(&host).1.get("error").is_none());
+    // A code outstanding when it was turned off is no use when it is turned on again.
+    assert_eq!(cmd(&["setup", "--tailnet"]).status.code(), Some(0));
+    let mut late = Conn::tailnet(port);
+    assert_eq!(
+        late.code(json!({"op": "pair", "code": stale, "label": "Late"})),
+        "bad_code"
+    );
+    assert_eq!(
+        cmd(&["setup", "--tailnet", "--remove"]).status.code(),
+        Some(0)
+    );
     drop(host);
 
     // The next host does not listen at all.
@@ -4964,4 +4987,41 @@ fn tailnet_commands_take_their_own_arguments() {
         .output()
         .unwrap();
     assert_eq!(wild.status.code(), Some(2));
+}
+
+#[test]
+fn a_device_paired_again_or_removed_behind_the_hosts_back_is_ended() {
+    let place = place();
+    let ts = stand_in(&place);
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(
+        tailnet_cmd(&place, &ts, home.path(), &["setup", "--tailnet"])
+            .status
+            .code(),
+        Some(0)
+    );
+    let port = tailnet_port(&place);
+    let _host = start_tailnet(&place, &ts);
+    let old = pair_device(&place, &ts, home.path(), port, "Phone");
+    let mut held = Conn::tailnet(port);
+    assert!(held.call(json!({"op": "hello", "token": old}))["version"].is_string());
+
+    // Paired again under the same label: the first one's connection ends, and its token opens nothing.
+    let new = pair_device(&place, &ts, home.path(), port, "Phone");
+    assert_ne!(new, old);
+    assert!(held.closed());
+    let mut stale = Conn::tailnet(port);
+    assert_eq!(stale.code(json!({"op": "hello", "token": old})), "denied");
+    let mut live = Conn::tailnet(port);
+    assert!(live.call(json!({"op": "hello", "token": new}))["version"].is_string());
+
+    // The file changed by something other than this host's own commands, as when a newer host took its socket and
+    // `unpair` could no longer reach this one: the host notices for itself.
+    let file = tailnet_file(&place);
+    let mut state: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    state["devices"] = json!([]);
+    fs::write(&file, state.to_string()).unwrap();
+    assert!(live.closed(), "the host ends it without being told");
+    let mut after = Conn::tailnet(port);
+    assert_eq!(after.code(json!({"op": "hello", "token": new})), "denied");
 }

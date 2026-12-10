@@ -215,13 +215,14 @@ This is for a device that cannot run Rex or SSH, such as a phone, which can reac
 
 ```sh
 sidelit-host setup --tailnet          # turn it on; --remove turns it off and forgets every device
-sidelit-host stop                     # a host that is running keeps what it started with; Sidelit starts it again
+sidelit-host stop                     # a host that is running keeps what it started with
+sidelit-host serve --detach --listen 127.0.0.1:0   # start it again yourself (Sidelit does too, when it connects)
 sidelit-host pair                     # prints a one-time code, and the machine's tailnet name and port
 sidelit-host devices                  # lists the paired devices
 sidelit-host unpair "My phone"        # removes one, and ends its connection at once
 ```
 
-With it on, the host also listens on this machine's own Tailscale addresses, never on a LAN or public address. A connection is let in only when Tailscale says it comes from another device signed in as you (not a tagged device, and not one shared in from another tailnet), and then only with the token a device was given when it paired with the code. The code is good for 10 minutes and for one device, and five wrong tries void it. A paired device can do what the Sidelit app on your Mac can do through Rex, and no more. Up to 8 devices can be paired. `sidelit-host doctor` says whether it is on, how many devices are paired, and whether the host now running is listening there. The details are in the [host protocol](host-protocol.md#devices-on-the-tailnet).
+With it on, the host also listens on this machine's own Tailscale addresses, never on a LAN or public address. A connection is let in only when Tailscale says it comes from another device signed in as you (not a tagged device, and not one shared in from another tailnet), and then only with the token a device was given when it paired with the code; that token works only from that device. The code is good for 10 minutes and for one device, and five wrong tries void it. A paired device can do what the Sidelit app on your Mac can do through Rex, and no more. Up to 8 devices can be paired. `sidelit-host doctor` says whether it is on, how many devices are paired, and whether the host now running is listening there. The details are in the [host protocol](host-protocol.md#devices-on-the-tailnet).
 
 ### A host tab from an earlier Sidelit
 

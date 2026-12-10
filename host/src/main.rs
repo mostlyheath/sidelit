@@ -822,11 +822,15 @@ fn connection(
     let _ = stream.set_nodelay(true);
     // A connection that has not said hello within HELLO_WAIT is closed, however it trickles bytes.
     let greeted = Arc::new(AtomicBool::new(false));
+    // Dropped when the connection ends, which lets the watchdog go at once instead of holding a thread and a
+    // descriptor for the whole wait.
+    let (ended, ending) = std::sync::mpsc::channel::<()>();
     if let Ok(watchdog) = stream.try_clone() {
         let greeted = Arc::clone(&greeted);
         thread::spawn(move || {
-            thread::sleep(hello_wait);
-            if !greeted.load(Ordering::SeqCst) {
+            if ending.recv_timeout(hello_wait) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                && !greeted.load(Ordering::SeqCst)
+            {
                 let _ = watchdog.shutdown(std::net::Shutdown::Both);
             }
         });
@@ -848,5 +852,6 @@ fn connection(
         },
         gate,
     );
+    drop(ended);
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }

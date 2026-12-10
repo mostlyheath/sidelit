@@ -150,8 +150,32 @@ pub fn same_person(whois: &Value, own_user: i64) -> bool {
         Some(sharer) if sharer.as_i64() == Some(0) => {}
         Some(_) => return false,
     }
-    // A node shared in from another tailnet is also marked as one that is not the tailnet's own.
-    !matches!(node.get("ShareeNode"), Some(Value::Bool(true)))
+    // A node shared in is also marked so in its host information (and, in status, on the node itself).
+    let sharee = |at: Option<&Value>| {
+        matches!(
+            at.and_then(|n| n.get("ShareeNode")),
+            Some(Value::Bool(true))
+        )
+    };
+    !(sharee(Some(node)) || sharee(node.get("Hostinfo")))
+}
+
+/// The node's stable identity from whois: `Node.StableID`, or `Node.ID` when there is none. A credential is kept with
+/// it, so a token copied to another device of the same person opens nothing there.
+pub fn node_id(whois: &Value) -> Option<String> {
+    let node = whois.get("Node")?;
+    if let Some(stable) = node.get("StableID").and_then(Value::as_str) {
+        let plain = !stable.is_empty()
+            && stable.len() <= 64
+            && stable
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        return plain.then(|| stable.to_string());
+    }
+    node.get("ID")
+        .and_then(Value::as_i64)
+        .filter(|&id| id > 0)
+        .map(|id| format!("id{id}"))
 }
 
 /// One GET of the LocalAPI, answered with its JSON. Bounded in time and size; any failure is one error.
@@ -376,6 +400,29 @@ mod tests {
     }
 
     #[test]
+    fn a_node_is_named_by_its_stable_id_or_its_id() {
+        let named = |node: Value| node_id(&json!({"Node": node}));
+        assert_eq!(
+            named(json!({"StableID": "nABC123CNTRL", "ID": 5})),
+            Some("nABC123CNTRL".into())
+        );
+        assert_eq!(named(json!({"ID": 5})), Some("id5".into()));
+        for bad in [
+            json!({}),
+            json!({"ID": 0}),
+            json!({"ID": "5"}),
+            json!({"StableID": "", "ID": 5}),
+            json!({"StableID": "a b", "ID": 5}),
+        ] {
+            assert_eq!(named(bad.clone()), None, "{bad}");
+        }
+        // A stable id that is not a string is passed over for the plain one.
+        assert_eq!(named(json!({"StableID": 4, "ID": 5})), Some("id5".into()));
+        assert_eq!(node_id(&json!({})), None);
+        assert_eq!(named(json!({"StableID": "x".repeat(65)})), None);
+    }
+
+    #[test]
     fn every_other_peer_is_refused() {
         // Another person's node.
         assert!(!same_person(&whois(), 8));
@@ -400,6 +447,12 @@ mod tests {
         let mut w = whois();
         w["Node"]["ShareeNode"] = json!(true);
         assert!(!same_person(&w, 7));
+        let mut w = whois();
+        w["Node"]["Hostinfo"] = json!({"ShareeNode": true});
+        assert!(!same_person(&w, 7));
+        let mut w = whois();
+        w["Node"]["Hostinfo"] = json!({"ShareeNode": false, "OS": "iOS"});
+        assert!(same_person(&w, 7));
         // Missing or malformed.
         for broken in [
             json!({}),

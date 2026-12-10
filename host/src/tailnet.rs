@@ -7,7 +7,7 @@
 //! only the SHA-256 of each token.
 use crate::{
     local, protocol,
-    protocol::{same_token, Host},
+    protocol::{same_token, Credential, Host},
     tailscaled, waiting,
 };
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,8 @@ const MAX_BYTES: u64 = 16 * 1024;
 /// Connections from the tailnet at once, and how long one may stay unanswered before its `hello`.
 pub const MAX_CONNECTIONS: usize = 8;
 pub const HELLO_WAIT: Duration = Duration::from_secs(5);
+/// How often the host looks at its file for a device that is no longer paired.
+const REAP_EVERY: Duration = Duration::from_secs(1);
 pub const CODE_LEN: usize = 10;
 pub const CODE_LIFE: Duration = Duration::from_secs(600);
 pub const MAX_WRONG: u8 = 5;
@@ -107,13 +109,23 @@ pub struct Device {
     pub at: u64,
     /// The SHA-256 of its token, in hex. The token is never kept.
     pub sha256: String,
+    /// The node Tailscale named when it paired. Its token opens nothing from any other node, so a token copied to
+    /// another device of the same person is no use there.
+    pub node: String,
     #[serde(flatten)]
     extra: Map<String, Value>,
+}
+
+fn plain_node(node: &str) -> bool {
+    !node.is_empty()
+        && node.len() <= 64
+        && node.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 impl Device {
     fn ok(&self) -> bool {
         clean_label(&self.label).as_deref() == Some(self.label.as_str())
+            && plain_node(&self.node)
             && self.sha256.len() == 64
             && self
                 .sha256
@@ -421,7 +433,7 @@ pub struct Info {
 
 struct Live {
     id: u64,
-    label: String,
+    credential: Credential,
     stream: TcpStream,
 }
 
@@ -456,71 +468,88 @@ impl Runtime {
         Ok((code, info.name, info.port))
     }
 
-    /// A client's `pair`: with the right code, a new device is stored under its label (a label paired before is
-    /// replaced) and its new token returned; the code is used up. The pairing lock is held throughout, so two
-    /// clients cannot both use one code.
+    /// A client's `pair`: with the right code, a new device is stored under its label, bound to the node Tailscale
+    /// named (a label paired before is replaced, and the connections of the old one end), and its new token
+    /// returned; the code is used up. The pairing lock is held throughout, so two clients cannot both use one code.
     pub fn pair(
         &self,
         code: &str,
         label: &str,
+        node: &str,
         now: Instant,
-    ) -> Result<(String, String), &'static str> {
+    ) -> Result<(String, Credential), &'static str> {
         let label = clean_label(label).ok_or("bad_request")?;
-        let mut slot = self.pairing.lock().unwrap();
-        if check_code(&mut slot, code, now) != Check::Right {
-            return Err("bad_code");
-        }
-        let token = random_hex(32).ok_or("unavailable")?;
-        let device = Device {
-            label: label.clone(),
-            at: now_secs(),
-            sha256: sha_hex(&token),
-            extra: Map::new(),
+        let paired = {
+            let mut slot = self.pairing.lock().unwrap();
+            if check_code(&mut slot, code, now) != Check::Right {
+                return Err("bad_code");
+            }
+            let token = random_hex(32).ok_or("unavailable")?;
+            let device = Device {
+                label: label.clone(),
+                at: now_secs(),
+                sha256: sha_hex(&token),
+                node: node.to_string(),
+                extra: Map::new(),
+            };
+            let credential = (label, device.sha256.clone());
+            change(|state| {
+                if !state.on {
+                    return Err("unavailable");
+                }
+                match state.devices.iter().position(|d| d.label == device.label) {
+                    Some(at) => state.devices[at] = device,
+                    None if state.devices.len() >= MAX_DEVICES => return Err("too_many_devices"),
+                    None => state.devices.push(device),
+                }
+                Ok(())
+            })
+            .map_err(|fail| match fail {
+                Fail::Said(code) => code,
+                Fail::File(_) => "unavailable",
+            })?;
+            *slot = None;
+            (token, credential)
         };
-        change(|state| {
-            if !state.on {
-                return Err("unavailable");
-            }
-            match state.devices.iter().position(|d| d.label == device.label) {
-                Some(at) => state.devices[at] = device,
-                None if state.devices.len() >= MAX_DEVICES => return Err("too_many_devices"),
-                None => state.devices.push(device),
-            }
-            Ok(())
-        })
-        .map_err(|fail| match fail {
-            Fail::Said(code) => code,
-            Fail::File(_) => "unavailable",
-        })?;
-        *slot = None;
-        Ok((token, label))
+        // A device that held the label before is no longer paired.
+        self.reap();
+        Ok(paired)
     }
 
-    /// The label of the paired device whose token this is. Every stored hash is compared, whichever matches.
-    pub fn token(&self, given: &str) -> Option<String> {
+    /// The device whose token this is and which is on `node`. Every stored hash is compared, whichever matches.
+    pub fn token(&self, given: &str, node: &str) -> Option<Credential> {
         let state = load().ok().filter(|s| s.on)?;
         let hash = sha_hex(given);
         let mut found = None;
         for device in &state.devices {
-            if same_token(hash.as_bytes(), device.sha256.as_bytes()) {
-                found = Some(device.label.clone());
+            if same_token(hash.as_bytes(), device.sha256.as_bytes()) && device.node == node {
+                found = Some((device.label.clone(), device.sha256.clone()));
             }
         }
         found
     }
 
-    /// Registers a connection of a device so `unpair` can end it, then checks the device is still paired: a device
-    /// removed in between is refused, and one removed after is ended by `drop_label`.
-    fn admit(&self, id: u64, label: &str, stream: &TcpStream) -> bool {
+    fn paired(credential: &Credential) -> bool {
+        load().is_ok_and(|s| {
+            s.on && s
+                .devices
+                .iter()
+                .any(|d| d.label == credential.0 && d.sha256 == credential.1)
+        })
+    }
+
+    /// Registers a connection of a device so it can be ended, then checks the device is still paired as it was: one
+    /// removed or paired again in between is refused, and one after is ended by `reap`.
+    fn admit(&self, id: u64, credential: &Credential, stream: &TcpStream) -> bool {
         let Ok(stream) = stream.try_clone() else {
             return false;
         };
         self.live.lock().unwrap().push(Live {
             id,
-            label: label.to_string(),
+            credential: credential.clone(),
             stream,
         });
-        let paired = load().is_ok_and(|s| s.on && s.devices.iter().any(|d| d.label == label));
+        let paired = Self::paired(credential);
         if !paired {
             self.forget(id);
         }
@@ -531,20 +560,30 @@ impl Runtime {
         self.live.lock().unwrap().retain(|live| live.id != id);
     }
 
-    /// Ends the connections of one device, or of every device. How many.
-    pub fn drop_label(&self, label: Option<&str>) -> usize {
+    /// Ends every connection of a device that the state file no longer lists as it was, all of them when the switch
+    /// is off or the file cannot be used, and with the switch off forgets the pairing code. How many it ended. Run
+    /// by `unpair`, by `setup --tailnet --remove`, and every second by the host itself, so a host that lost its
+    /// private socket to a newer one still ends them.
+    pub fn reap(&self) -> usize {
+        let state = load().ok().filter(|s| s.on);
+        if state.is_none() {
+            *self.pairing.lock().unwrap() = None;
+        }
         let mut live = self.live.lock().unwrap();
-        let mut dropped = 0;
+        let mut ended = 0;
         live.retain(|l| {
-            if label.is_none_or(|label| label == l.label) {
+            let kept = state.as_ref().is_some_and(|s| {
+                s.devices
+                    .iter()
+                    .any(|d| d.label == l.credential.0 && d.sha256 == l.credential.1)
+            });
+            if !kept {
                 let _ = l.stream.shutdown(std::net::Shutdown::Both);
-                dropped += 1;
-                false
-            } else {
-                true
+                ended += 1;
             }
+            kept
         });
-        dropped
+        ended
     }
 }
 
@@ -552,14 +591,17 @@ impl Runtime {
 pub struct DeviceGate<'a> {
     runtime: &'a Runtime,
     stream: TcpStream,
+    /// The node Tailscale says is on the other end.
+    node: String,
     id: u64,
 }
 
 impl<'a> DeviceGate<'a> {
-    pub fn new(runtime: &'a Runtime, stream: TcpStream) -> Self {
+    pub fn new(runtime: &'a Runtime, stream: TcpStream, node: String) -> Self {
         DeviceGate {
             runtime,
             stream,
+            node,
             id: runtime.sequence.fetch_add(1, Ordering::Relaxed) + 1,
         }
     }
@@ -572,16 +614,16 @@ impl Drop for DeviceGate<'_> {
 }
 
 impl protocol::Gate for DeviceGate<'_> {
-    fn token(&self, given: &str) -> Option<String> {
-        self.runtime.token(given)
+    fn token(&self, given: &str) -> Option<Credential> {
+        self.runtime.token(given, &self.node)
     }
 
-    fn pair(&self, code: &str, label: &str) -> Result<(String, String), &'static str> {
-        self.runtime.pair(code, label, Instant::now())
+    fn pair(&self, code: &str, label: &str) -> Result<(String, Credential), &'static str> {
+        self.runtime.pair(code, label, &self.node, Instant::now())
     }
 
-    fn admit(&self, label: &str) -> bool {
-        self.runtime.admit(self.id, label, &self.stream)
+    fn admit(&self, credential: &Credential) -> bool {
+        self.runtime.admit(self.id, credential, &self.stream)
     }
 }
 
@@ -609,6 +651,12 @@ pub fn launch(host: &Arc<Host>) {
                 let host = Arc::clone(host);
                 thread::spawn(move || accept(&host, listener));
             }
+            // Revocation does not depend on anyone telling this process: it looks at the file itself.
+            let host = Arc::clone(host);
+            thread::spawn(move || loop {
+                thread::sleep(REAP_EVERY);
+                host.tailnet.reap();
+            });
         }
         Err(None) => {}
         Err(Some(reason)) => {
@@ -646,10 +694,21 @@ fn start(info: &mut Info) -> Result<Vec<TcpListener>, Option<&'static str>> {
         None => own.ips,
     };
     let mut listeners = Vec::new();
+    let mut named = None;
+    let mut missed = false;
     for ip in addresses {
-        if let Ok(listener) = TcpListener::bind((ip, state.port)) {
-            listeners.push(listener);
+        match TcpListener::bind((ip, state.port)) {
+            Ok(listener) => {
+                named.get_or_insert(ip);
+                listeners.push(listener);
+            }
+            Err(_) => missed = true,
         }
+    }
+    // A name that resolves to an address nothing here listens on could send a pairing code or a token to whatever
+    // else holds the port there: with any address missed, only one that is bound is given out.
+    if let (true, Some(ip)) = (missed, named) {
+        info.name = ip.to_string();
     }
     if listeners.is_empty() {
         return Err(Some("the tailnet port could not be opened"));
@@ -706,7 +765,10 @@ fn greet(host: &Host, stream: TcpStream) {
     let Ok(clone) = stream.try_clone() else {
         return;
     };
-    let gate = DeviceGate::new(&host.tailnet, clone);
+    let Some(node) = tailscaled::node_id(&who) else {
+        return;
+    };
+    let gate = DeviceGate::new(&host.tailnet, clone, node);
     crate::connection(host, stream, HELLO_WAIT, Some(&gate));
 }
 
@@ -918,8 +980,7 @@ pub fn unpair(label: &str) -> i32 {
     });
     match result {
         Ok(()) => {
-            let _ =
-                local::send(&json!({"v": protocol::VERSION, "op": "tailnetDrop", "label": label}));
+            let _ = local::send(&json!({"v": protocol::VERSION, "op": "tailnetDrop"}));
             println!("Unpaired {label}.");
             0
         }
@@ -998,7 +1059,7 @@ mod tests {
     use super::*;
 
     fn device(label: &str) -> Value {
-        json!({"label": label, "at": 1_765_000_000u64, "sha256": sha_hex(label)})
+        json!({"label": label, "at": 1_765_000_000u64, "sha256": sha_hex(label), "node": "id5"})
     }
 
     #[test]
@@ -1018,7 +1079,7 @@ mod tests {
     fn the_state_keeps_only_what_it_can_read_and_leaves_a_newer_one() {
         let text = json!({"version": 1, "on": true, "port": 23456, "future": [1],
             "devices": [device("a"), device("b"), device("a"), {"label": "c"},
-                {"label": "d", "at": 1, "sha256": "ABC"}, {"label": "e\n", "at": 1, "sha256": sha_hex("e")}]})
+                {"label": "d", "at": 1, "sha256": "ABC", "node": "id5"}, {"label": "e\n", "at": 1, "sha256": sha_hex("e"), "node": "id5"}, {"label": "f", "at": 1, "sha256": sha_hex("f")}, {"label": "g", "at": 1, "sha256": sha_hex("g"), "node": "a b"}]})
         .to_string();
         let state = parse(text.as_bytes()).unwrap();
         assert!(state.on);

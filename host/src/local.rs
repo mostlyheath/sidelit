@@ -499,10 +499,9 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
             }
         };
     }
-    // `sidelit-host unpair` and `setup --tailnet --remove`: end a device's connections, or every device's.
+    // `sidelit-host unpair` and `setup --tailnet --remove`: end the connections of a device that is no longer paired.
     if message.get("op") == Some(&json!("tailnetDrop")) {
-        let label = message.get("label").and_then(Value::as_str);
-        return json!({"v": VERSION, "dropped": host.tailnet.drop_label(label)});
+        return json!({"v": VERSION, "dropped": host.tailnet.reap()});
     }
     if message.get("op") != Some(&json!("open")) {
         return failed("bad_request");

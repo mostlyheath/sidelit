@@ -135,15 +135,19 @@ pub struct Host {
     pub tailnet: crate::tailnet::Runtime,
 }
 
+/// A paired device's identity: its label and the SHA-256 of its token, so that a device paired again under the same
+/// label is another device.
+pub type Credential = (String, String);
+
 /// How a connection from the tailnet is let in, in place of the loopback token: a paired device's token, or a
 /// one-time pairing code. The loopback token is never accepted through a gate, and a device's token never without.
 pub trait Gate {
-    /// The label of the paired device whose token this is.
-    fn token(&self, given: &str) -> Option<String>;
-    /// Uses a pairing code: the new device's token and its label.
-    fn pair(&self, code: &str, label: &str) -> Result<(String, String), &'static str>;
-    /// Whether the device is still paired, and from now on its connection can be ended when it is not.
-    fn admit(&self, label: &str) -> bool;
+    /// The device whose token this is, when it is also the device Tailscale says is on the other end.
+    fn token(&self, given: &str) -> Option<Credential>;
+    /// Uses a pairing code: the new device's token and its credential.
+    fn pair(&self, code: &str, label: &str) -> Result<(String, Credential), &'static str>;
+    /// Whether the device is still paired as it was, and from now on its connection is ended when it is not.
+    fn admit(&self, credential: &Credential) -> bool;
 }
 
 pub fn line(value: Value) -> String {
@@ -759,8 +763,8 @@ struct Session<'a, F: FnOnce()> {
     /// The client said `textFiles` in its hello: it is served code and other text files too.
     text: bool,
     gate: Option<&'a dyn Gate>,
-    /// The label a `pair` on this connection made: its next `hello` needs no token.
-    paired: Option<String>,
+    /// The device a `pair` on this connection made: its next `hello` needs no token.
+    paired: Option<Credential>,
 }
 
 impl<F: FnOnce()> Session<'_, F> {
@@ -876,9 +880,12 @@ impl<F: FnOnce()> Session<'_, F> {
         };
         let text = |name: &str| message.get(name).and_then(Value::as_str).unwrap_or("");
         match gate.pair(text("code"), text("label")) {
-            Ok((token, label)) => {
-                self.send(reply(id, object(json!({"token": token, "label": label}))));
-                self.paired = Some(label);
+            Ok((token, credential)) => {
+                self.send(reply(
+                    id,
+                    object(json!({"token": token, "label": credential.0})),
+                ));
+                self.paired = Some(credential);
                 true
             }
             Err(code) => {
@@ -890,14 +897,14 @@ impl<F: FnOnce()> Session<'_, F> {
 
     fn hello(&mut self, id: &Value, message: &Map<String, Value>) -> bool {
         if let Some(gate) = self.gate {
-            let label = match &self.paired {
-                Some(label) => Some(label.clone()),
+            let credential = match &self.paired {
+                Some(credential) => Some(credential.clone()),
                 None => message
                     .get("token")
                     .and_then(Value::as_str)
                     .and_then(|given| gate.token(given)),
             };
-            if !label.is_some_and(|label| gate.admit(&label)) {
+            if !credential.is_some_and(|credential| gate.admit(&credential)) {
                 self.send(error(id, Code::Denied.as_str()));
                 return false;
             }
