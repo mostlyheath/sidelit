@@ -171,7 +171,7 @@ with isolated_app(BINARY):
             if index == 2:
                 input_text('Keep this unsent edit while I read history.')
                 break
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Send to Pi"&&!b.disabled)'))
+            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Send to Pi"&&!b.disabled)'), lambda: js('return document.querySelector(".feedback-panel").innerText'))
             js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Send to Pi").click()')
             wait(lambda: js('return __sent.length') == index + 1)
             if index == 1:
