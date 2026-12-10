@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UqJpoVXpkcfcS24Zy1sRyi",
+  "agent_id": "a1a1a681cd364106e",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-25 compatibility CI",
+  "token_usage": {
+    "input_tokens": 261,
+    "cache_creation_tokens": 322458,
+    "cache_read_tokens": 28398147,
+    "output_tokens": 101081,
+    "api_call_count": 131
+  },
+  "started_at": "2026-12-10T21:38:26.074695442Z",
+  "completed_at": "2026-12-10T22:13:16.54451999Z"
+}
