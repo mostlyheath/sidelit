@@ -299,7 +299,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         launch(first); wait(lambda: request('/status')['ready'], 'restart after discard')
         session = request('/session', {'capabilities': {}})['sessionId']
         notes(); wait(lambda: js('return document.querySelectorAll(".review-list li").length') == 1, 'saved note retained after discard')
-        assert js('return document.querySelector(".feedback-button").textContent') == 'Request'
+        # Just after a restart the WebDriver server once answered this read with a 500; wait takes that and asks again.
+        wait(lambda: js('return document.querySelector(".feedback-button").textContent') == 'Request', 'no request in hand after the discard')
         click('More', '.review-panel'); click('Delete all', '.review-panel'); click('Remove', 'dialog[open]')
         wait(lambda: not state_path.exists(), 'test notes removed')
         assert len(deliveries) == 2, 'Exit actions must never send feedback'
