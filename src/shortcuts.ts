@@ -102,7 +102,7 @@ export const COMMANDS: Command[] = [
 
   // Keys that belong to an editor or a panel and have no menu item.
   c("send", "Send the request", "", [cmd("Enter")], { where: "In a request" }),
-  c("target", "Choose the Pi session", "", [cmd("t", { shift: true })], { where: "In a request" }),
+  c("target", "Choose where the request goes", "", [cmd("t", { shift: true })], { where: "In a request" }),
   c("dismiss", "Dismiss inspection or a selection, hide the request, or close Find", "", [plain("Escape")]),
   c("tab-close", "Close the focused tab (Backspace too)", "", [plain("Delete")], { where: "On a tab" }),
   c("bold", "Bold", "", [cmd("b")], { where: "In rendered text" }),

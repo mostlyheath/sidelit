@@ -175,7 +175,7 @@ export default function App() {
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [reviewEditingId, setReviewEditingId] = useState<string>();
-  // Before a request goes to Pi, a checkpoint without it is written, so a crash during delivery cannot bring it
+  // Before a request goes to an agent, a checkpoint without it is written, so a crash during delivery cannot bring it
   // back as unsent with a target to choose again (invariant 15).
   const beforeDelivery = useRef(async () => {});
   const requests = useMemo(() => new Requests({ ...api, sendFeedback: async (...args: Parameters<typeof api.sendFeedback>) => {
@@ -226,7 +226,7 @@ export default function App() {
     return map;
   }, [docs, remote.lost, remote.older]);
   const settledRequests = requestHistory.filter(item => item.ack?.status === 'settled').map(item => item.context.id).join(',');
-  // Pi's finish counts as read once the composer is open on that request.
+  // A turn's end counts as read once the composer is open on that request.
   useEffect(() => { if (feedbackOpen && feedbackAttempt) requests.markSeen(feedbackAttempt.context.id); }, [feedbackOpen, feedbackAttempt, requests]);
   useEffect(() => {
     const timer = setInterval(requests.poll, 1500);
@@ -407,12 +407,12 @@ export default function App() {
   }, [remotePath_, remoteConnected, targetRefresh]);
   const panesThere = !!remotePanes && remotePanes.path === remotePath_ && remotePanes.ready;
   const remoteAgent = remoteAgents && remoteAgents.path === remotePath_ ? remoteAgents : undefined;
-  // A request about the document on screen can go to Pi on its machine, or to an agent in a Rex pane there.
+  // A request about the document on screen can go to a session on its machine, or to an agent in a Rex pane there.
   const remoteReady = !!remoteAgent?.ready || panesThere;
   // Why not, while it cannot.
   const remoteRequestWhy = !docMachine || remoteReady ? undefined
     : doc?.format === "text" ? NOT_TEXT
-    : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a Pi session on ${docMachine}…`;
+    : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a session on ${docMachine}…`;
   // The review of the document on screen, waiting or just ended.
   const verdict = doc ? verdictList.find((r) => r.path === doc.path) : undefined;
   const verdictNotesOpen = !!(verdictNotes && verdict && !locked);
@@ -483,7 +483,7 @@ export default function App() {
     setSelection(selected);
   };
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
-    // A request about a document on another machine goes to Pi there, only once a session there can take it.
+    // A request about a document on another machine goes to a session there, only once one there can take it.
     if (docMachine && !remoteReady) return;
     const next =selected === selection && selectionSnapshot.current
       ? { ...selectionSnapshot.current, intent } : captureFeedback(selected, intent);
@@ -1036,7 +1036,7 @@ export default function App() {
     ['Discard', 'Cancel'],
   ) : ask(
     `${editing ? 'Save note changes' : 'Save this unsent request'} before ${leaving}?`,
-    `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer without sending to Pi.`,
+    `${name(note.document.path ?? note.document.url ?? 'Document')}: ${editing ? 'your unsaved note changes' : 'this request'} will be lost if you discard. Save to Notes keeps it on this computer and sends nothing.`,
     ['Discard', 'Cancel', 'Save to Notes'],
   );
   // An agent waiting for a verdict is asked about once; going on gives it none, and its notes go with it.

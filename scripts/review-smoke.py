@@ -180,8 +180,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         # One connected session shows as a line; choosing it opens the picker.
         wait(lambda: js('return !!document.querySelector(".review-panel .feedback-session-line, .review-panel select")'), 'session control')
         js('document.querySelector(".review-panel .feedback-session-line")?.click()')
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Pi session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
-        js('const s=document.querySelector("select[aria-label=\\"Pi session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
+        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
+        js('const s=document.querySelector("select[aria-label=\\"Session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
         size(1180, 820); capture('notes-dark.png')
         js('[...document.querySelectorAll(".review-panel button")].find(b=>/^Send( \\d+)? to Pi$/.test(b.textContent.trim())).click()')

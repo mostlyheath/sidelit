@@ -16,14 +16,14 @@ import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
-import { answerLine, contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
+import { NO_SESSION_HERE, answerLine, contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
 import { cannotAsk, claudeHostOld, claudeThere, machineOf, noPiOn, remotePath } from './remote-id';
 
 /** A whole-document request is titled with the document's name. */
 export const documentName = (context: Pick<FeedbackMessage, 'document'>) => context.document.path?.split('/').pop() ?? context.document.url ?? 'Document';
 
 // Save as note's hover text and accessible description in the More menu; the menu also shows a short note under it.
-const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It does not send to Pi.';
+const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It sends nothing.';
 
 /** A pane's state beside its name in the picker. */
 // A Claude Code session reached through its Sidelit hook, in any terminal: whether it can take a request now.
@@ -77,7 +77,7 @@ export default function FeedbackComposer({ column = false, context, open, target
   const sentState = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const intent = context.intent ?? 'edit';
-  // A request about a document on another machine goes only to a Pi session there.
+  // A request about a document on another machine goes only to a session there.
   const machine = machineOf(context.document.path);
   // The session as the last list found it. An attempt's own copy is what it was when delivery began.
   const live = targets.find(t => t.id === (attempt?.target.id ?? targetId));
@@ -88,7 +88,8 @@ export default function FeedbackComposer({ column = false, context, open, target
   const unreachable = loading || !live?.connected || !!live?.protocolProblem || ((live?.route === 'pane' || live?.route === 'claude') && !!live.why);
   // An agent in a Rex pane is typed into; its name is on the button.
   const pane = (attempt?.target ?? live)?.route === 'pane';
-  const sendLabel = live?.route === 'pane' ? `Send to ${live.label}` : live?.route === 'claude' ? 'Send to Claude Code' : 'Send to Pi';
+  // The button names the destination chosen, and no agent while none is.
+  const sendLabel = !live ? 'Send' : live.route === 'pane' ? `Send to ${live.label}` : live.route === 'claude' ? 'Send to Claude Code' : 'Send to Pi';
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement;
@@ -110,7 +111,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     const frame = requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body && at.isConnected) return;
-      panel.current?.querySelector<HTMLElement>('.feedback-session-line, .feedback-target select, .feedback-target-row button, .feedback-footer button[aria-label="Refresh Pi sessions"]')?.focus();
+      panel.current?.querySelector<HTMLElement>('.feedback-session-line, .feedback-target select, .feedback-target-row button, .feedback-footer button[aria-label="Refresh sessions"]')?.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [loading]);
@@ -141,7 +142,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     uncovered.current = context.id;
     uncoverPassage(anchor, panel.current.getBoundingClientRect());
   }, [open, column, anchor, context.id]);
-  // The same message Send to Pi would deliver, for any other agent.
+  // The same message Send would deliver, for any other agent.
   // Attached only if the person was offered them, and as they are when the request leaves.
   const attached = () => {
     // When the current changes are given, they stand, even as none: the draft may be back at the saved text.
@@ -170,7 +171,7 @@ export default function FeedbackComposer({ column = false, context, open, target
       await requests.send(context, live, outgoing(), again);
     } catch (error) { setError(error); }
   };
-  // Why Send to Pi is off, for its hover text.
+  // Why Send is off, for its hover text.
   const sendBlocked = sending ? 'Wait for delivery to finish'
     : ack ? 'This request was delivered. Use New request to ask again'
     : attempt?.checking ? 'Checking the receipt'
@@ -215,8 +216,8 @@ export default function FeedbackComposer({ column = false, context, open, target
     </div>
     {context.document.unsaved && !draft && <p className="feedback-notice">Captured from an unsaved draft that has since been saved or discarded.</p>}
     {draft && !attempt && (draftFits
-      ? <label className="feedback-notice feedback-draft"><input type="checkbox" checked={includeDraft} disabled={collecting} onChange={event => setIncludeDraft(event.target.checked)} />Include my unsaved changes, so Pi can see them. They are not on disk, so an edit from Pi can conflict with your draft.</label>
-      : <p className="feedback-notice">Your unsaved changes are over 12 KiB, too large to attach. Pi will only see the file on disk. Save first if Pi needs them.</p>)}
+      ? <label className="feedback-notice feedback-draft"><input type="checkbox" checked={includeDraft} disabled={collecting} onChange={event => setIncludeDraft(event.target.checked)} />Include my unsaved changes, so the agent can see them. They are not on disk, so an edit from the agent can conflict with your draft.</label>
+      : <p className="feedback-notice">Your unsaved changes are over 12 KiB, too large to attach. The agent will only see the file on disk. Save first if it needs them.</p>)}
     {attempt?.message.document.unsavedChanges && <p className="feedback-notice">Your unsaved changes were sent with this request.</p>}
     {context.document.url && <p className="feedback-notice">Captured from a live page. Its content may have changed since selection.</p>}
     {stale && <div className="feedback-notice" role="status">This capture may no longer match the open document. This request keeps the earlier context.
@@ -226,7 +227,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {onCollect && !attempt && savedNote && <p className="feedback-status">Save note keeps these changes locally. Send it from Notes.</p>}
     {attempt
       ? <p className="feedback-sent-instruction" tabIndex={0} style={boxHeight ? { height: boxHeight } : undefined}>{context.instruction || 'No additional instruction'}</p>
-      : <textarea ref={input} className="field" value={context.instruction} readOnly={collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should Pi look for? (optional)'} aria-label="Request instruction" rows={3} />}
+      : <textarea ref={input} className="field" value={context.instruction} readOnly={collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should the agent look for? (optional)'} aria-label="Request instruction" rows={3} />}
     </div><div ref={delivery} className="feedback-delivery" style={attempt && deliveryHeight ? { minHeight: deliveryHeight } : undefined}>
     {attempt && state && <div className="feedback-sent">
       <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
@@ -237,36 +238,36 @@ export default function FeedbackComposer({ column = false, context, open, target
       {ack?.status === 'settled' && <RequestChanges agent={agentName(attempt.target)} id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
     {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
-    {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>{targets.some(t => t.route === 'pane' || t.route === 'claude') ? 'To' : 'Pi'}</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
+    {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>To</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
       <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
       {targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
       {targets.map(target => <option key={target.id} value={target.id} title={(target.route === 'pane' || target.route === 'claude') && target.why ? paneWhy(target.why) : target.projectRoot} disabled={!target.connected}>{sessionName(target, targets, details)}{target.route === 'pane' ? paneNote(target) : target.route === 'claude' ? hookNote(target) : target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
-    </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : undefined} onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
+    </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : undefined} onClick={refresh} aria-label="Refresh sessions">Refresh</button></div>}
     {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}
     {!savedNote && !loading && !targets.some(t => t.connected) && !targetError && (machine
       ? <div className="feedback-status">{noPiOn(machine)} Claude Code or Codex in a Rex pane on {machine} whose folder holds it can take it too. {claudeHostOlder ? claudeHostOld(machine) : claudeThere(machine)}</div>
-      : <div className="feedback-status">No connected Pi session, and no Claude Code or Codex in a Rex pane whose folder holds this document. Run <code>sidelit doctor --project .</code> for Pi's setup steps.</div>)}
+      : <div className="feedback-status">{NO_SESSION_HERE}{onSetUpAgents && <> <button onClick={onSetUpAgents}>Set Up Agents…</button></>}</div>)}
     {!savedNote && !attempt && !live && targets.filter(t => t.route === 'claude' && !t.connected && t.why).map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
     {!savedNote && !attempt && live?.route === 'pane' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && live.why && <div className="feedback-status">{live.label}: {paneWhy(live.why)}</div>}
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && marked && <div className="feedback-status">{markedWhy}.</div>}
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && !marked && <div className="feedback-status">Sidelit hands the request to the session's Sidelit hook{live.machine ? ` on ${live.machine}` : ''}, which gives it to Claude Code while no turn runs there. Nothing is typed.</div>}
     {!savedNote && !attempt && live?.route === 'pane' && !live.why && <div className="feedback-status">Sidelit pastes the request into the {live.label} pane{live.machine ? ` on ${live.machine}` : ''} and presses Enter, only while it is idle with nothing typed.</div>}
-    {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button></div>}
+    {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh sessions">Refresh</button></div>}
     {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
     {!savedNote && !ack && <ProtocolNotice target={live} onSetUpAgents={onSetUpAgents} />}
     <div className="feedback-footer"><button className={!savedNote && !attempt ? 'quiet' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
       {!savedNote && !attempt && <Menu items={[
         { label: 'Copy as prompt', onSelect: () => void copyPrompt(), why: collecting ? 'Saving the note' : intent === 'edit' && !context.instruction.trim() ? 'Add a change instruction first' : undefined, title: 'Copy this request as a prompt for Claude Code, Codex, or another agent' },
-        ...(onCollect ? [{ label: 'Save as note', onSelect: () => void collect(), why: sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined, title: NOTE_HINT, note: 'Kept on this computer. Not sent to Pi.' }] : []),
+        ...(onCollect ? [{ label: 'Save as note', onSelect: () => void collect(), why: sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined, title: NOTE_HINT, note: 'Kept on this computer. Nothing is sent.' }] : []),
       ]} />}
       {onCollect && savedNote && <button className="primary" disabled={sending || collecting || collectionBusy} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : collectionBusy ? 'Notes are still loading or saving' : undefined} onClick={() => void collect()}>{collecting ? 'Saving…' : 'Save note'}</button>}
-      {attempt && !ack && <button disabled={loading} title={loading ? 'Looking for sessions' : 'Look again for the session this request is addressed to. The target does not change.'} onClick={refresh} aria-label="Refresh Pi sessions">Refresh</button>}
+      {attempt && !ack && <button disabled={loading} title={loading ? 'Looking for sessions' : 'Look again for the session this request is addressed to. The target does not change.'} onClick={refresh} aria-label="Refresh sessions">Refresh</button>}
       {attempt && !ack && !pane && <button disabled={sending || attempt.checking} title={sending ? 'Wait for delivery to finish' : attempt.checking ? 'Already checking' : undefined} onClick={() => void requests.check(context.id)}>{attempt.checking ? 'Checking…' : 'Check receipt'}</button>}
-      {attempt && ack && (!!targetError || refreshing) && <button disabled={loading} onClick={() => { setRefreshing(true); refresh(); }} aria-label="Refresh Pi sessions" title="Look again for Pi sessions">Refresh</button>}
+      {attempt && ack && (!!targetError || refreshing) && <button disabled={loading} onClick={() => { setRefreshing(true); refresh(); }} aria-label="Refresh sessions" title="Look again for sessions">Refresh</button>}
       {attempt && ack && target?.blockId && <button onClick={() => void (target.route === 'pane' ? api.paneFocus(target.id) : api.focusAgent(target.id)).catch(error => setError(error))}>Show in Rex</button>}
-      {!savedNote && !attempt && <button className="primary" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || marked || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sendLabel}</button>}
+      {!savedNote && !attempt && <button className="primary feedback-send" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || marked || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sendLabel}</button>}
       {attempt && !ack && !mayBeThere && (attempt.target.route !== 'claude' || requestKind(attempt) === 'failed') && <button className="primary" disabled={unreachable || sending || attempt.checking || collecting} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : 'Retry delivery'}</button>}
       {mayBeThere && <TypeAgain busy={sending || !!attempt?.checking || unreachable} onType={() => void send(true)} />}
     </div>

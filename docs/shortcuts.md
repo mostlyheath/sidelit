@@ -68,7 +68,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Keyboard Shortcuts | Help | None |
 | Copy Diagnostics | Help | None |
 | Send the request | In a request | Cmd/Ctrl+Enter |
-| Choose the Pi session | In a request | Cmd/Ctrl+Shift+T |
+| Choose where the request goes | In a request | Cmd/Ctrl+Shift+T |
 | Dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |
 | Close the focused tab (Backspace too) | On a tab | Delete |
 | Bold | In rendered text | Cmd/Ctrl+B |

@@ -56,7 +56,7 @@ describe('a choice the person made', () => {
   });
   it('leaves Send off, with the reason, until they choose again', () => {
     expect(targetBlocked('a', undefined)).toMatch(/no longer connected/);
-    expect(targetBlocked('', undefined)).toMatch(/Choose a connected/);
+    expect(targetBlocked('', undefined)).toBe('Choose a connected session first');
     expect(targetBlocked('a', session('a', '/repo', false))).toMatch(/needs setup/);
     expect(targetBlocked('a', session('a', '/repo'))).toBeUndefined();
   });
