@@ -2184,9 +2184,9 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .feedback-draft input { flex: none; margin-top: 4px; }
 
 .request-history { padding: 0 var(--space-2) var(--space-3); font-size: var(--text-label); overflow-wrap: anywhere; }
-.request-history-note, .request-history-status { color: var(--muted); }
+.request-history-note, .request-history-kept, .request-history-status { color: var(--muted); }
 .request-history time { color: var(--hint); }
-.request-history-note { margin: var(--space-2) 0; line-height: 1.5; }
+.request-history-note, .request-history-kept { margin: var(--space-2) 0; line-height: 1.5; }
 .request-history > ul { list-style: none; padding: 0; margin: 0; }
 .request-history > ul > li { border-top: 1px solid var(--rule); }
 .request-history summary { cursor: pointer; padding: var(--space-2) var(--space-1); border-radius: var(--radius-control); }

@@ -6,6 +6,7 @@ import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
 import { notOn, readOnlyOn } from "./remote-id";
 import { NOT_TEXT, READ_ONLY_TEXT } from "./formats";
+import { CLEAR_NOTHING } from "./request-history";
 
 // What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
 export interface Surface {
@@ -72,6 +73,8 @@ export interface Facts {
   remote?: string;
   // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
   remoteRequest?: string;
+  // How many requests the history holds, listed in the Requests tab.
+  requests?: number;
 }
 
 export const OPEN_FIRST = "Open a document first";
@@ -191,6 +194,8 @@ export function why(id: string, f: Facts): string | undefined {
     case "undo":
     case "redo":
       return f.historyReason;
+    case "clear-history":
+      return f.requests ? undefined : CLEAR_NOTHING;
     case "updates":
       return f.checkingUpdate ? "Already checking" : undefined;
     default:

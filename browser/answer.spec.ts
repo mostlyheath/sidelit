@@ -96,8 +96,11 @@ test.describe("from a session whose extension gives answers", () => {
     expect(await mock.calls("agent_answer")).toHaveLength(1);
     expect(await mock.documentWrites()).toEqual([]);
     expect(await mock.calls("save_session")).not.toEqual([]);
-    const elsewhere = await sentAnywhere(mock, ["agent_answer"]);
+    const elsewhere = await sentAnywhere(mock, ["agent_answer", "store_history"]);
     for (const words of ["The split is by person", "reviews another", "Bold** is"]) expect(elsewhere).not.toContain(words);
+    // It is kept with the request in the history on this Mac (SID-45), and only there.
+    await expect.poll(async () => (await mock.calls("store_history")).at(-1)?.args.entries[0]?.answer?.text).toBe(TEXT);
+    expect((await mock.calls("store_history")).at(-1)!.args.entries[0]).toMatchObject({ intent: "explain", state: "settled" });
   });
 
   test("an answer from a turn that was stopped says so", async ({ page, mock }) => {

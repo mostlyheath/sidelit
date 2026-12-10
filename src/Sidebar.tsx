@@ -156,7 +156,7 @@ function Folder({
 export default function Sidebar({
   asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
   docPath, hasDoc, serverUrl, outline, onPickHeading, details, requestsNote, onRequestsNoted, onInspect, report,
-  onReveal, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks, switcher, files, changedHere = true,
+  onReveal, onClearHistory, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks, switcher, files, changedHere = true,
 }: {
   asideRef: Ref<HTMLElement>;
   width: number;
@@ -179,6 +179,7 @@ export default function Sidebar({
   onInspect: () => void;
   report: (e: unknown, doing?: string) => void;
   onReveal: Parameters<typeof RequestsPanel>[0]["onReveal"];
+  onClearHistory: () => void;
   onOpenChange: (id: string, path: string) => void;
   onOpenChanged: (path: string) => Promise<void>;
   active: string;
@@ -245,7 +246,7 @@ export default function Sidebar({
         {nothingOpen ? null : drawn === "requests" && requestCount > 0 ? (
           <RequestsPanel store={requests} path={docPath} url={serverUrl || undefined} details={details}
             note={requestsNote} onNoted={onRequestsNoted}
-            onInspect={onInspect} onError={report}
+            onInspect={onInspect} onError={report} onClear={onClearHistory}
             onReveal={onReveal} onOpenChange={onOpenChange} />
         ) : drawn === "outline" ? (
           hasDoc && !serverUrl ? <Outline items={outline} onPick={onPickHeading} /> : <div className="tree-empty">Open a document to see its headings.</div>

@@ -16,7 +16,7 @@ async function sidebar(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
     asideRef: { current: null }, width: 260, setWidth: vi.fn(), workspace: '/repo', nothingOpen: false, view: 'files', setView: vi.fn(),
     gitFiles: [], requestCount: 0, requests: new Requests({ sendFeedback: vi.fn(), feedbackStatus: vi.fn(), requestChanges: vi.fn() } as any),
     docPath: undefined, hasDoc: false, serverUrl: '', outline: [], onPickHeading: vi.fn(), details: false, requestsNote: false, onRequestsNoted: vi.fn(),
-    onInspect: vi.fn(), report: vi.fn(), onReveal: vi.fn() as any, onOpenChange: vi.fn(), onOpenChanged: vi.fn(async () => {}), active: '', refresh: 0,
+    onInspect: vi.fn(), report: vi.fn(), onReveal: vi.fn() as any, onClearHistory: vi.fn(), onOpenChange: vi.fn(), onOpenChanged: vi.fn(async () => {}), active: '', refresh: 0,
     open: vi.fn(async () => {}), gitMarks: new Map(), documentMarks: new Map(), ...extra,
   };
   await act(async () => root!.render(<Sidebar {...props} />));

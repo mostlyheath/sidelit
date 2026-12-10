@@ -62,7 +62,7 @@ export function contextLines(context: FeedbackMessage, time: (iso: string) => st
 }
 
 /** The Requests tab's first line, the first time it opens: what it lists, and whose answers show under a request. */
-export const REQUESTS_NOTE = 'Requests sent in this app session, for this document. An answer to an Explain or Review shows under it when the turn ends, until Sidelit closes: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.';
+export const REQUESTS_NOTE = 'Requests sent for this document, kept on this Mac until you clear them. An answer to an Explain or Review shows under it when the turn ends: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.';
 
 /** Where an agent's answer is, said beside a sent request's state. Pi's own answer to an Explain or Review shows under
  * the request once its turn ends; until then, and for anything else, this says where to read it. */
@@ -70,11 +70,11 @@ export const ANSWERS_IN_PI = 'Answers appear in Pi.';
 export const ANSWERS_IN_PANE = 'Answers appear in the pane. Rex cannot tie a turn there to this request.';
 export const ANSWER_LATER = 'Pi’s answer will show here when its turn ends.';
 /** Under an answer: whose words they are, that nothing checked them, how long they stay, and that it is not a conversation. */
-export const ANSWER_NOTE = 'Pi’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
+export const ANSWER_NOTE = 'Pi’s words when its turn ended. Sidelit has not checked them, and keeps them on this Mac until you clear the history. To ask more, start a new request.';
 export const ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Pi.';
 export const ANSWER_STOPPED = 'Pi’s turn stopped before it finished. This is the last thing it said.';
-/** Claude Code's words, as for Pi's: whose they are, unchecked, kept only until Sidelit closes, and not a conversation. */
-export const CLAUDE_ANSWER_NOTE = 'Claude Code’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
+/** Claude Code's words, as for Pi's: whose they are, unchecked, kept on this Mac until the history is cleared, and not a conversation. */
+export const CLAUDE_ANSWER_NOTE = 'Claude Code’s words when its turn ended. Sidelit has not checked them, and keeps them on this Mac until you clear the history. To ask more, start a new request.';
 export const CLAUDE_ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Claude Code.';
 // Rust flags no Claude Code answer as stopped today; were it to, the words would not be Pi's.
 export const CLAUDE_ANSWER_STOPPED = 'Claude Code’s turn stopped before it finished. This is the last thing it said.';
@@ -125,8 +125,10 @@ export function answerStatus(request: AnswerFacts): { text: string; again: boole
 export interface SentLine { kind: RequestKind; text: string }
 
 /** A sent request's state as one phrase. A turn that ended says it was not checked; nothing says it worked. */
-export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' | 'seen' | 'lost'> & { target?: Pick<AgentTarget, 'route'> }): SentLine {
+export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' | 'seen' | 'lost' | 'restored'> & { target?: Pick<AgentTarget, 'route'> }): SentLine {
   const kind = requestKind(request as SentRequest);
+  // Read back after a restart: only how far it had got when Sidelit closed.
+  if (request.restored) return { kind, text: kind === 'finished' ? TURN_ENDED : kind === 'failed' ? 'Delivery failed' : 'Closed before it ended' };
   if (request.sending) return { kind, text: 'Sending…' };
   const ack = request.ack;
   if (kind === 'unread' || kind === 'finished') return { kind, text: TURN_ENDED };

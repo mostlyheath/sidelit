@@ -166,6 +166,7 @@ pub const MENUS: &[Top] = &[
             check("inspect", "Inspect Element", Some("CmdOrCtrl+Shift+I")),
             item("request", "Request…", Some("CmdOrCtrl+Shift+A")),
             item("notes", "Notes", None),
+            item("clear-history", "Clear Request History…", None),
             item("server", "Dev Server…", None),
             Entry::Separator,
             item("change-next", "Next Change", Some("F8")),

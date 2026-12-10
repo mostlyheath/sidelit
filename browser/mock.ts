@@ -4,6 +4,7 @@
 import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
+import type { SavedRequest } from "../src/request-history";
 
 export interface MockConfig {
   /** The folder the app starts with; empty for none. */
@@ -31,6 +32,9 @@ export interface MockConfig {
   git?: GitFile[];
   /** Saved notes `load_review` returns. */
   review?: ReviewRecord;
+  /** The request history `load_history` returns, as the file kept across a restart; `historyNewer` is a newer Sidelit's format. */
+  history?: SavedRequest[];
+  historyNewer?: number;
   /** What `agent_answer` and `remote_answer` give, once the turn ended, for an Explain or Review sent from here to a
    * session whose extension gives answers (`answers` on its target). Default: none kept. */
   answer?: AgentAnswer;
@@ -466,6 +470,9 @@ export function installMock(cfg: MockConfig) {
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
     load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
     store_review: () => null,
+    load_history: () => ({ entries: cfg.historyNewer ? [] : cfg.history ?? [], ...(cfg.historyNewer ? { newer: cfg.historyNewer } : {}) }),
+    store_history: () => null,
+    clear_history: () => null,
     send_review: ({ message }: { message: { id: string } }): DeliveryAck => ({ id: message.id, status: "received", delivery: "submitted" }),
     // The page is kept here for the fixture to serve. No fixture page loads assets of its own.
     publish_preview: ({ id, html }: { id: string; html: string }) => { state.previews[id] = html; return `http://preview.invalid/${id}`; },

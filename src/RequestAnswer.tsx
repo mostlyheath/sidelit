@@ -8,8 +8,8 @@ import AnswerText from './AnswerText';
 /**
  * Pi's or Claude Code's answer to an Explain or Review, under the request it answers. One reply to one request, read only: there is
  * nothing here to answer it with. The text is the agent's and untrusted: `AnswerText` draws it from its Markdown with a
- * fixed list of elements, its line breaks kept, and never sets it as markup. It lives with the request in memory and
- * goes when Sidelit closes.
+ * fixed list of elements, its line breaks kept, and never sets it as markup. It is kept with the request on this Mac
+ * until the history is cleared (`history.rs`), and never anywhere else.
  */
 export default function RequestAnswer({ request, store, onError }: { request: SentRequest; store: Requests; onError: (error: unknown) => void }) {
   const [copied, setCopied] = useState(false);
