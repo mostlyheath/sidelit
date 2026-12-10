@@ -1975,10 +1975,21 @@ mod tests {
     }
 
     /// A hook still waiting holds a lock on its folder, so its copy outlives a sweep however old the folder looks;
-    /// once the lock goes, the sweep removes it.
+    /// once the hook is gone, however it went, the sweep removes it. The hook is a child process of this test
+    /// binary, as a hook is a process of its own: a lock taken in this process would also be held by any child
+    /// another test had forked and not yet run, and so would outlast its drop here by a moment.
     #[test]
     fn a_sweep_keeps_a_locked_copy_however_old() {
+        use std::io::BufRead;
         use std::time::{Duration, SystemTime};
+        const NAME: &str = "hooks::tests::a_sweep_keeps_a_locked_copy_however_old";
+        if let Some(folder) = std::env::var_os("SIDELIT_TEST_LOCK_FOLDER") {
+            let _held = lock_folder(Path::new(&folder)).expect("a folder locks");
+            println!("locked");
+            // Until this test kills it, or ends and closes the pipe.
+            let _ = std::io::stdin().lines().count();
+            std::process::exit(0);
+        }
         let home = tempfile::tempdir().unwrap();
         let plans = home.path().join("plans");
         fs::create_dir(&plans).unwrap();
@@ -1986,13 +1997,27 @@ mod tests {
         let folder = plans.join("plan-waiting");
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join("plan.md"), "# Plan\n").unwrap();
-        let held = lock_folder(&folder).expect("a folder locks");
+        let mut hook = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture", "--test-threads=1", "-q"])
+            .env("SIDELIT_TEST_LOCK_FOLDER", &folder)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let said = std::io::BufReader::new(hook.stdout.take().unwrap())
+            .lines()
+            .map_while(|line| line.ok())
+            .any(|line| line == "locked");
+        assert!(said, "the hook locks its folder");
         assert!(lock_folder(&folder).is_none(), "a second lock is refused");
         let old = SystemTime::now() - LEFT_OVER * 2;
         fs::File::open(&folder).unwrap().set_modified(old).unwrap();
         sweep(&plans, SystemTime::now());
         assert!(folder.join("plan.md").exists());
-        drop(held);
+        // Killed outright: the system lets the lock go as the process ends, and the wait returns after that.
+        hook.kill().unwrap();
+        hook.wait().unwrap();
         sweep(&plans, SystemTime::now() + Duration::from_secs(1));
         assert!(!folder.exists());
         // A staged copy is locked from the start.
