@@ -121,7 +121,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
             return request(f'/session/{session}/execute/sync', {'script': script, 'args': list(args)})
 
         def click(text, scope='document'):
-            assert js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), text
+            # A dialog or menu a click opens takes a moment to draw.
+            wait(lambda: js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=root&&[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), 'button ' + text + ' in ' + scope)
 
         def notes():
             wait(lambda: js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'), 'notes button')
