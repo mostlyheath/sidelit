@@ -9,7 +9,8 @@ import { api, type AgentTarget, type DeliveryAck } from '../src/api';
 import type { FeedbackMessage } from '../src/inspection';
 import { AWAY_TICKS, Requests, requestKind } from '../src/requests';
 import { Unfollowed } from '../src/messages';
-import { cannotAsk, claudeHostOld, claudeHostOlder, claudeThere, noPiOn } from '../src/remote-id';
+import { cannotAsk, claudeHostOld, claudeHostOlder, claudeThere, hostTooOld, noPiOn } from '../src/remote-id';
+import { listedTargets, sessionsThere } from '../src/agent-targets';
 
 const ID = 'remote://arthur/home/me/notes.md';
 const target: AgentTarget = { id: 'claude-1', label: 'Claude Code', projectRoot: 'remote://arthur/home/me', connected: true, busy: false, route: 'claude', agent: 'claude', why: null, answers: true, machine: 'arthur' };
@@ -311,6 +312,51 @@ describe('the empty picker for a document on another machine', () => {
   it('says Pi, a Rex pane, and then Claude Code on that machine, once setup there has asked for it', () => {
     expect(claudeThere('arthur')).toBe('Claude Code running on arthur in a folder that holds it can take it too, in any terminal, once you have run sidelit-host setup --claude-requests there.');
     expect(noPiOn('arthur')).toContain('No Pi session on arthur');
+  });
+});
+
+// Pi's lookup failing (its host too old for Pi requests, say) once hid a Claude Code session there.
+describe('a Claude Code session there that can take a request, when Pi there cannot be asked', () => {
+  type Listed = PromiseSettledResult<AgentTarget[]>;
+  const found = (value: AgentTarget[]): Listed => ({ status: 'fulfilled', value });
+  const failed = (reason: unknown): Listed => ({ status: 'rejected', reason });
+  const TOO_OLD = 'The Sidelit host on arthur is older than this needs. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.';
+  const pi: AgentTarget = { id: 'pi-1', label: 'pi · me', projectRoot: 'remote://arthur/home/me', connected: true, busy: false, machine: 'arthur' };
+  const pane: AgentTarget = { ...target, id: 'pane-1', route: 'pane' };
+  const notice: AgentTarget = { ...target, id: 'claude-folder', connected: false, why: 'Its folder is not private, so nothing was sent.' };
+
+  it('makes the request possible, with why Pi cannot be asked beside it and never in its place', () => {
+    expect(sessionsThere('arthur', failed(TOO_OLD), found([target]))).toEqual({ ready: true, why: hostTooOld('arthur'), install: true });
+    expect(sessionsThere('arthur', failed('The registry there could not be read.'), found([target]))).toEqual({ ready: true, why: 'Sidelit could not ask arthur for its Pi sessions.', install: false });
+    // Rust's own words reach nobody: only the fixed sentences.
+    expect(JSON.stringify(sessionsThere('arthur', failed('The registry there could not be read.'), found([target])))).not.toContain('registry');
+  });
+
+  it('is not needed when Pi there can: either one alone is enough, and Claude Code\'s lookup failing alone is an empty list', () => {
+    expect(sessionsThere('arthur', found([pi]), found([]))).toEqual({ ready: true, why: undefined });
+    expect(sessionsThere('arthur', found([]), found([target]))).toEqual({ ready: true, why: undefined });
+    expect(sessionsThere('arthur', found([pi]), failed('no'))).toEqual({ ready: true, why: undefined });
+    expect(sessionsThere('arthur', found([]), failed('no'))).toEqual({ ready: false, why: noPiOn('arthur') });
+  });
+
+  it('with nothing there that can take one, the reason is said as before', () => {
+    expect(sessionsThere('arthur', found([]), found([]))).toEqual({ ready: false, why: noPiOn('arthur') });
+    expect(sessionsThere('arthur', failed(TOO_OLD), found([]))).toEqual({ ready: false, why: hostTooOld('arthur'), install: true });
+    expect(sessionsThere('arthur', failed(TOO_OLD), failed('no'))).toEqual({ ready: false, why: hostTooOld('arthur'), install: true });
+    // A notice is no destination.
+    expect(sessionsThere('arthur', failed(TOO_OLD), found([notice])).ready).toBe(false);
+  });
+
+  it('is in the picker\'s list whatever Pi\'s lookup said, and the lookup\'s failure is an error only with no destination', () => {
+    expect(listedTargets(failed(TOO_OLD), found([]), found([target]))).toEqual({ targets: [target] });
+    expect(listedTargets(failed(TOO_OLD), found([pane]), found([]))).toEqual({ targets: [pane] });
+    expect(listedTargets(failed(TOO_OLD), failed('no'), found([target, notice]))).toEqual({ targets: [target, notice] });
+    // A notice does not hide why Pi could not be asked, and stays listed beside it.
+    expect(listedTargets(failed(TOO_OLD), found([]), found([notice]))).toEqual({ targets: [notice], error: TOO_OLD });
+    expect(listedTargets(failed(TOO_OLD), found([]), found([]))).toEqual({ targets: [], error: TOO_OLD });
+    // Pi first, then Claude Code, then panes.
+    expect(listedTargets(found([pi]), found([pane]), found([target])).targets.map(t => t.id)).toEqual(['pi-1', 'claude-1', 'pane-1']);
+    expect('error' in listedTargets(found([]), failed('no'), failed('no'))).toBe(false);
   });
 });
 
