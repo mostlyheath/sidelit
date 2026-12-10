@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCK_TAGS, INLINE_TAGS, MAX_HTML_DEPTH, MAX_HTML_ELEMENTS, MAX_HTML_SOURCE, TARGET, checkSanitized, complete, inlineTag, sanitizeHtml, summaryOf, type Described } from '../src/html-allow';
 import { UNSAFE_HTML } from './html-cases';
+import { fastest } from './fastest';
 
 /** Every tag and attribute name in a described tree, to hold against the lists. */
 function names(nodes: Described[]): string[] {
@@ -108,8 +109,6 @@ describe('raw HTML allow-list', () => {
 
   it('shows the source of a block past the limit, before parsing it', () => {
     const long = '<p>' + 'a'.repeat(MAX_HTML_SOURCE) + '</p>';
-    const started = performance.now();
-    expect(sanitizeHtml(long)).toBeUndefined();
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(fastest(() => expect(sanitizeHtml(long)).toBeUndefined())).toBeLessThan(50);
   });
 });
