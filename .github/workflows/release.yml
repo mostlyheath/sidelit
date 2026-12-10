@@ -257,7 +257,25 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.29: Settings, and every change checked against the release before it.**
+          **New in 0.12.30: Undo survives a tab switch.**
+
+          Until now, switching to another tab threw away the history of the one you left: you came back, pressed ⌘Z, and nothing happened. Now it is kept.
+
+          - Type in a document, switch to another tab, come back, and **Undo** takes back what you typed, step by step, as if you had never left. **Redo** puts it back. Undoing all the way returns the file's original bytes, and the tab is clean again.
+          - It works in **Edit** and in **Source**. Each keeps its own history, as before; Undo is not carried from one to the other.
+          - A tab you come back to opens in Read, as every tab does. Choose **Edit** (or **Source**) and Undo is there.
+          - The history is used only when the document's text is exactly what you last saw in that editor. If the text changed while you were away (the file was reloaded from disk, an agent's change was taken in, you edited it in the other mode), the history is dropped, so Undo can never bring back a version you were not looking at.
+          - It lasts while the tab is open. Closing the tab or quitting ends it, and nothing about it is written to disk.
+
+          **Run on a Mac.** The packaged app's own smoke tests had not been run since the interface was rebuilt. They now run on a Mac again, against the packaged app in the system's own web view: opening, editing, saving, conflicts, and recovery after the app is killed; request drafts and receipts; notes, batches, and the questions Quit and an update ask before a draft is lost. All three passed on 0.12.28 and on 0.12.29, with nothing found wrong in the app. On 0.12.29 one of them stopped once on an error from the test driver just after a restart, and passed when run again. The tests themselves needed repairs, which are in the source.
+
+          **Known in 0.12.30:**
+
+          - If a file is replaced on disk and then put back byte for byte while its tab is in the background, Undo is still there when you return. Every step it holds is one you made in that editor.
+          - At most 12 documents keep an Edit history at once; with more tabs open than that, the one left longest ago loses its history first.
+          - Undo across a tab switch was checked in the browser test suite on Linux, with the real editors. It has not been tried by hand in the packaged app.
+
+          **Included from 0.12.29: Settings, and every change checked against the release before it.**
 
           From this release Sidelit is being finished for 1.0: fewer new features, more proof that what is here keeps working. Two things in this one.
 
@@ -279,7 +297,7 @@ jobs:
 
           The half that needs the older release to carry the test code starts with the release after this one; until then the check says which parts it skipped. Nothing changes in the app for this.
 
-          **Known in 0.12.29:**
+          **Known from 0.12.29:**
 
           - Settings has no setting for a default agent. The picker remembers the session you chose for each project, as before.
           - If you turn off a toolbar button in Settings while that button was the last thing focused, focus goes to the window when Settings closes, not to a control.
