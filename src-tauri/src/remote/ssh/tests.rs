@@ -132,7 +132,7 @@ fn words(failure: Failure) -> (bool, String) {
     }
 }
 
-const COMMON: [&str; 14] = [
+const COMMON: [&str; 16] = [
     "-o",
     "BatchMode=yes",
     "-o",
@@ -147,6 +147,8 @@ const COMMON: [&str; 14] = [
     "ControlPath=none",
     "-o",
     "RemoteCommand=none",
+    "-o",
+    "ForkAfterAuthentication=no",
 ];
 
 #[test]
@@ -801,7 +803,9 @@ fn the_pane_route_knows_which_machines_are_over_ssh() {
     store.add("zaphod").unwrap();
     let (remote, _) = remote_over(&stand, &rex, store, &["arthur", "zaphod"]);
     assert!(remote.over_ssh("me@box"));
-    assert!(!remote.over_ssh("arthur") && !remote.over_ssh("zaphod"));
+    assert!(!remote.over_ssh("arthur"));
+    // Added over SSH at all means no pane, whoever lists it now.
+    assert!(remote.over_ssh("zaphod") && remote.over_ssh("ME@BOX"));
     // With none added the question is never put to Rex.
     let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = Arc::clone(&asked);
