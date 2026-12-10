@@ -53,7 +53,7 @@ test.describe("with Claude Code requests on", () => {
     expect((await mock.calls("claude_note_targets")).at(-1)?.args).toEqual({ paths: [PLAN], projectRoot: null });
     await picker.selectOption({ label: "Claude Code · Claude Code hook" });
     await expect(panel(page)).toContainText("Nothing is typed.");
-    await mock.hold("claude_status");
+    await mock.hold("claude_notes_status");
     await panel(page).getByRole("button", { name: "Send 3 to Claude Code" }).click();
     await expect(status(page, "Claude Code’s hook took the batch.")).toBeVisible();
     await expect(panel(page).getByText("Taken by the hook")).toHaveCount(3);
@@ -68,7 +68,7 @@ test.describe("with Claude Code requests on", () => {
     expect(call.args.prompt).toBe(promptFor(batch));
     expect((call.args.prompt as string).startsWith(`Sidelit feedback [${batch.id}]\nReview batch: 3 notes.`)).toBe(true);
 
-    await mock.release("claude_status");
+    await mock.release("claude_notes_status");
     await expect(status(page, "Claude Code started a turn with it.")).toBeVisible();
     await mock.settle();
     await expect(status(page, "Turn ended, not checked.")).toBeVisible();

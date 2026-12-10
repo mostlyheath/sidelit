@@ -204,6 +204,8 @@ export function installMock(cfg: MockConfig) {
   let claudeList: string[] = [];
   let claudeNoteList: string[] = [];
   const claudeSent = new Map<string, string>();
+  // A refusal made before anything reached a session, as claude.rs sends it: the value decides, not the words.
+  const unsent = (why: string) => ({ why, nothingSent: true });
   const remoteRoot = remoteCfg.root ?? "/home/me";
   const machines = remoteCfg.machines ?? ["arthur"];
   const remote: MockState["remote"] = {
@@ -618,19 +620,26 @@ export function installMock(cfg: MockConfig) {
       return list;
     },
     claude_send_notes: ({ targetId, message, prompt }: { targetId: string; message: { id: string; notes: { document: { path?: string } }[] }; prompt: string; first: boolean }): DeliveryAck => {
-      if (!claudeNoteList.includes(targetId)) throw "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
-      if (claudeSent.has(targetId + "|" + message.id)) throw "This request already went to Claude Code, so it was not sent again.";
+      if (!claudeNoteList.includes(targetId)) throw unsent("That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.");
+      if (claudeSent.has(targetId + "|" + message.id)) throw { why: "This request already went to Claude Code, so it was not sent again.", nothingSent: false };
       const target = (cfg.claude ?? []).find((t) => t.id === targetId);
-      if (target?.why) throw target.why;
-      if (!message.notes.every((note) => (note.document.path ?? "").startsWith(target!.projectRoot.replace(/\/$/, "") + "/"))) throw "Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.";
-      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\nReview batch: ${message.notes.length} notes.`)) throw "The prompt does not match the request, so nothing was sent.";
+      if (target?.why) throw unsent(target.why);
+      if (!message.notes.every((note) => (note.document.path ?? "").startsWith(target!.projectRoot.replace(/\/$/, "") + "/"))) throw unsent("Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.");
+      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\nReview batch: ${message.notes.length} notes.`)) throw unsent("The prompt does not match the request, so nothing was sent.");
       claudeSent.set(targetId + "|" + message.id, "batch");
       return { id: message.id, status: "taken", delivery: "hook" };
     },
     claude_status: ({ targetId, id }: { targetId: string; id: string }): DeliveryAck => {
-      if (!claudeSent.has(targetId + "|" + id)) throw "Claude Code's Sidelit hook has no record of this request, so it did not reach the session.";
+      if (!claudeSent.has(targetId + "|" + id)) throw "No request with that ID went to that Claude Code session from here.";
       return state.settled ? { id, status: "settled", delivery: "hook", revision: state.claudeTurn.revision, final: state.claudeTurn.final } : { id, status: "started", delivery: "hook", revision: "started.0", final: false };
     },
+    // As claude.rs: a batch Rust keeps no record of (sent before the app last started) is refused as forgotten.
+    claude_notes_status: ({ targetId, id }: { targetId: string; id: string }): DeliveryAck => {
+      if (!claudeSent.has(targetId + "|" + id)) throw { why: "No request with that ID went to that Claude Code session from here.", nothingSent: false, forgotten: true };
+      return state.settled ? { id, status: "settled", delivery: "hook", revision: state.claudeTurn.revision, final: state.claudeTurn.final } : { id, status: "started", delivery: "hook", revision: "started.0", final: false };
+    },
+    // Nothing here saves a delivery record, so there is none to take back.
+    claude_notes_unsent: () => null,
     claude_answer: ({ targetId, id }: { targetId: string; id: string }): AgentAnswer => {
       const intent = claudeSent.get(targetId + "|" + id);
       if (intent !== "explain" && intent !== "review") throw "No Explain or Review with that ID went to that Claude Code session from here.";

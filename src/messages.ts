@@ -8,6 +8,20 @@ export class Problem extends Error {
   constructor(message: string, readonly next?: string) { super(message); }
 }
 
+/**
+ * A refusal from Rust that says, as a value of its own, whether anything could have reached the session (claude.rs,
+ * `Refusal`). Its message is Rust's sentence for the person; the window decides by the values, never by the words.
+ */
+export class Refused extends Problem {
+  constructor(message: string, readonly nothingSent: boolean, readonly forgotten = false) { super(message); }
+}
+/** A rejected command's value as a `Refused` when Rust sent one, otherwise as it came. */
+export function asRefused(raw: unknown): unknown {
+  const value = raw as { why?: unknown; nothingSent?: unknown; forgotten?: unknown } | null;
+  return value && typeof value === 'object' && typeof value.why === 'string' && typeof value.nothingSent === 'boolean'
+    ? new Refused(value.why, value.nothingSent, value.forgotten === true) : raw;
+}
+
 export interface Message {
   tone: "error" | "notice";
   text: string;
