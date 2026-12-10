@@ -1,4 +1,5 @@
 use crate::{
+    claude,
     files::MAX_BYTES,
     paths::{Code, Root},
     pi,
@@ -126,6 +127,8 @@ pub struct Host {
     pub waiting: Store,
     /// The Pi sessions of this user on this machine, for requests from the app.
     pub pi: pi::Sessions,
+    /// The Claude Code sessions of this user on this machine that wait for a request, and what was sent to them.
+    pub claude: claude::Sessions,
     /// Started with `--detach`, in the background.
     pub detached: bool,
 }
@@ -817,6 +820,13 @@ impl<F: FnOnce()> Session<'_, F> {
                 message.get("session").and_then(Value::as_str),
                 message.get("request").and_then(Value::as_str),
             ),
+            "claudeSessions" => self
+                .host
+                .claude
+                .list(&self.host.root, message.get("path").and_then(Value::as_str)),
+            "claudeSend" => self.host.claude.send(&self.host.root, &message),
+            "claudeStatus" => self.host.claude.status(&message),
+            "claudeAnswer" => self.host.claude.answer(&message),
             _ => Err("unknown_op"),
         };
         self.send(match result {
@@ -855,7 +865,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
-                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS, TEXT_FILES],
+                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS, TEXT_FILES, claude::CAPABILITY],
             })),
         ));
         true

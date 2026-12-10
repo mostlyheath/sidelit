@@ -33,16 +33,31 @@ impl Drop for Running {
     }
 }
 
+/// Each place's folder for Claude Code's request hooks, beside its runtime folder, so no test's host or hook joins the
+/// person's own sessions. Made by the first hook. (`SIDELIT_TEST_CLAUDE_FOLDER` is read only in a debug build.)
+fn claude_folder_of(runtime: &Path) -> PathBuf {
+    runtime.with_file_name("c")
+}
+
 fn start(root: &Path, runtime: &Path) -> Running {
+    start_saying(root, runtime, Stdio::null())
+}
+
+/// A host whose standard error goes where the test says.
+fn start_saying(root: &Path, runtime: &Path, stderr: Stdio) -> Running {
     let mut child = Command::new(BIN)
         .args(["serve", "--root"])
         .arg(root)
         .args(["--listen", "127.0.0.1:0"])
         .env("XDG_RUNTIME_DIR", runtime)
         .env("XDG_STATE_HOME", state_of(runtime))
+        .env("SIDELIT_TEST_CLAUDE_FOLDER", claude_folder_of(runtime))
+        // Requests to Claude Code are off here: no settings file is in this home.
+        .env("HOME", runtime)
+        .env_remove("CLAUDE_CONFIG_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(stderr)
         .spawn()
         .unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
@@ -1252,6 +1267,10 @@ fn host_command(place: &Place, home: &Path, args: &[&str]) -> Output {
         .env_remove("CLAUDE_CONFIG_DIR")
         .env("XDG_RUNTIME_DIR", &place.runtime)
         .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .env(
+            "SIDELIT_TEST_CLAUDE_FOLDER",
+            claude_folder_of(&place.runtime),
+        )
         .env("PATH", "/usr/bin:/bin")
         .output()
         .unwrap()
@@ -2491,6 +2510,12 @@ impl OnStdio {
             .args(["serve", "--stdio", "--root"])
             .arg(&place.root)
             .env("SIDELIT_TEST_PI_REGISTRY", registry_of(place))
+            .env(
+                "SIDELIT_TEST_CLAUDE_FOLDER",
+                claude_folder_of(&place.runtime),
+            )
+            .env("HOME", &place.runtime)
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("XDG_RUNTIME_DIR", &place.runtime)
             .env("XDG_STATE_HOME", state_of(&place.runtime))
             .stdin(Stdio::piped())
@@ -2507,7 +2532,13 @@ impl OnStdio {
         let hello = host.call(json!({"op": "hello", "client": "test"}));
         assert_eq!(
             hello["capabilities"],
-            json!(["piRequests", "piAnswers", "reviews", "textFiles"]),
+            json!([
+                "piRequests",
+                "piAnswers",
+                "reviews",
+                "textFiles",
+                "claudeRequests"
+            ]),
             "{hello}"
         );
         host
@@ -3062,81 +3093,421 @@ fn the_plan_hook_decides_only_for_the_persons_verdict() {
     drop(host);
 }
 
-/// SID-40: requests from Sidelit reach Claude Code only on the app's Mac. Given any of their five events, the host's
-/// hook prints nothing, makes no socket, entry, or turns file, and exits 0 at once, by either name.
-#[test]
-fn the_hosts_hook_takes_no_request_events() {
-    use std::io::Write;
-    let place = place();
-    // A process standing in for Claude Code, whose id the hook would name its files by.
-    let mut claude = Command::new("sleep").arg("60").spawn().unwrap();
-    let pid = claude.id();
-    // Where the app's hook would keep them (`claude_link::folder`).
-    #[cfg(target_os = "macos")]
-    let folder = {
-        let temp = Command::new("getconf")
-            .arg("DARWIN_USER_TEMP_DIR")
-            .output()
-            .unwrap();
-        PathBuf::from(String::from_utf8(temp.stdout).unwrap().trim()).join("sidelit-claude")
-    };
-    #[cfg(not(target_os = "macos"))]
-    let folder = PathBuf::from(format!("/tmp/sidelit-claude-{}", unsafe {
-        libc::geteuid()
-    }));
-    for program in [place.opener.as_path(), Path::new(BIN)] {
-        for event in [
-            "SessionStart",
-            "Stop",
-            "UserPromptSubmit",
-            "StopFailure",
-            "SessionEnd",
-        ] {
-            let input = serde_json::json!({"hook_event_name": event, "session_id": "s-1", "cwd": place.root, "source": "startup", "prompt": "hi", "prompt_id": "p1", "last_assistant_message": "done", "reason": "other"});
-            let mut child = Command::new(program)
-                .args(["hook", "claude-code"])
-                .env("HOME", &place.root)
-                .env("XDG_RUNTIME_DIR", &place.runtime)
-                .env("XDG_STATE_HOME", state_of(&place.runtime))
-                .env("CLAUDE_PID", pid.to_string())
-                .env("CLAUDE_PROJECT_DIR", &place.root)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(input.to_string().as_bytes())
-                .unwrap();
-            let started = std::time::Instant::now();
-            while child.try_wait().unwrap().is_none() {
-                if started.elapsed() > std::time::Duration::from_secs(10) {
-                    let _ = child.kill();
-                    panic!("{event}: the host's hook waited, as a waiter would");
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            let done = child.wait_with_output().unwrap();
-            assert_eq!(done.status.code(), Some(0), "{program:?} {event}");
-            assert!(done.stdout.is_empty() && done.stderr.is_empty(), "{event}");
-            for name in [
-                format!("{pid}.json"),
-                format!("{pid}.turns.json"),
-                format!("{pid}.lock"),
-            ] {
-                assert!(!folder.join(&name).exists(), "{event} made {name}");
-            }
+/// One event given to the hook as Claude Code gives it, for the Claude Code process `claude`, in the place's own
+/// folder for the hooks and with nothing of the session these tests may run in.
+fn request_hook(
+    place: &Place,
+    program: &Path,
+    claude: u32,
+    input: &Value,
+    env: (&str, &str),
+) -> Child {
+    let mut child = Command::new(program)
+        .args(["hook", "claude-code"])
+        .current_dir(&place.root)
+        .env("HOME", &place.runtime)
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .env(
+            "SIDELIT_TEST_CLAUDE_FOLDER",
+            claude_folder_of(&place.runtime),
+        )
+        .env("CLAUDE_PID", claude.to_string())
+        .env("CLAUDE_PROJECT_DIR", &place.root)
+        .env(env.0, env.1)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    child
+}
+
+/// What a hook that ends exited with and printed. One that waits on, as a waiter does, fails the test.
+fn ended(mut child: Child) -> (Option<i32>, String, String) {
+    let started = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            panic!("the hook did not end");
         }
+        std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = claude.kill();
-    let _ = claude.wait();
+    output_of(child)
+}
+
+/// Waits until the entry of Claude Code `claude` names `waiter` as the process waiting for a request.
+fn armed(place: &Place, claude: u32, waiter: u32) {
+    let entry = claude_folder_of(&place.runtime).join(format!("{claude}.json"));
+    let started = Instant::now();
+    loop {
+        let named = fs::read(&entry)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|entry| entry["waiter"] == json!(waiter));
+        if named {
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "no waiter was armed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// SID-107: a request from the app reaches a Claude Code session on the host's machine through Claude Code's own
+/// hooks. The real binary is the hook, by either name, for all five events, and the real host passes on one Explain
+/// and one Change, follows them, and brings back the answer. The hook exits 2 only to hand a request over, with only
+/// its prompt on standard error; the host keeps nothing on disk and says nothing of a request on standard error; and
+/// an app that never asks hears nothing.
+#[test]
+fn a_request_reaches_claude_code_here_through_the_hosts_hook_and_is_followed_to_its_answer() {
+    let place = place();
+    let project = place.root.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("report.md"), "# Report\n").unwrap();
+    let report = canonical(&project.join("report.md"));
+    let claude = Command::new("sleep").arg("60").spawn().unwrap();
+    let pid = claude.id();
+    let event = |name: &str, fields: Value| {
+        let mut input = json!({"hook_event_name": name, "session_id": "s-1", "cwd": place.root});
+        for (key, field) in fields.as_object().unwrap() {
+            input[key] = field.clone();
+        }
+        input
+    };
+    let quiet = |program: &Path, name: &str, fields: Value| {
+        let done = ended(request_hook(
+            &place,
+            program,
+            pid,
+            &event(name, fields),
+            ("X", ""),
+        ));
+        assert_eq!(done, (Some(0), String::new(), String::new()), "{name}");
+    };
+    let woken = |prompt: &str| {
+        format!("<system-reminder>\nStop hook blocking error from command \"Stop\": {prompt}\n\n</system-reminder>")
+    };
+
+    // SessionStart, by the `sidelit` link: a waiter, which goes on waiting.
+    let first = request_hook(
+        &place,
+        &place.opener,
+        pid,
+        &event("SessionStart", json!({"source": "startup"})),
+        ("X", ""),
+    );
+    armed(&place, pid, first.id());
+
+    let said = place.runtime.with_file_name("said");
+    let host = start_saying(
+        &place.root,
+        &place.runtime,
+        Stdio::from(fs::File::create(&said).unwrap()),
+    );
+    let (mut app, hello) = Conn::hello(&host);
+    assert!(hello["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("claudeRequests")));
+    // An app from before this, which asks nothing about Claude Code.
+    let (mut older, _) = Conn::hello(&host);
+
+    let listed = app.call(json!({"op": "claudeSessions", "path": report}));
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1, "{listed}");
+    assert_eq!(sessions[0]["projectRoot"], json!(place.root));
+    let session = sessions[0]["id"].as_str().unwrap().to_string();
+    // A document outside the folder the host serves lists nothing and is refused as a read of it is.
+    let outside = canonical(&place.outside.join("secret.md"));
+    assert_eq!(
+        app.code(json!({"op": "claudeSessions", "path": outside})),
+        "denied"
+    );
+
+    let prompt_for = |id: &str, words: &str| {
+        format!(
+            "Sidelit feedback [{id}]\nDocument: {}\n\nUser instruction:\n{words}",
+            json!({"path": report, "format": "markdown"})
+        )
+    };
+    let explain = prompt_for("e1", "Explain SECRET-PROMPT.");
+    let sent = app.call(json!({"op": "claudeSend", "session": session, "path": report, "request": "e1", "intent": "explain", "prompt": explain}));
+    assert_eq!(
+        sent["reply"],
+        json!({"id": "e1", "status": "taken", "delivery": "hook"}),
+        "{sent}"
+    );
+    // The one exit 2: the request's prompt, alone on standard error.
+    assert_eq!(ended(first), (Some(2), String::new(), explain.clone()));
+    let status = |app: &mut Conn, request: &str| {
+        app.call(json!({"op": "claudeStatus", "session": session, "request": request}))["reply"]
+            .clone()
+    };
+    assert_eq!(status(&mut app, "e1")["status"], "taken");
+
+    // UserPromptSubmit, by `sidelit-host`: the turn the request started. While it is open nothing is sent.
+    quiet(
+        Path::new(BIN),
+        "UserPromptSubmit",
+        json!({"prompt": woken(&explain), "prompt_id": "p1"}),
+    );
+    assert_eq!(status(&mut app, "e1")["status"], "started");
+    let review = prompt_for("e2", "Review it.");
+    assert_eq!(
+        app.code(json!({"op": "claudeSend", "session": session, "path": report, "request": "e2", "intent": "review", "prompt": review})),
+        "claude_working"
+    );
+
+    // Stop: the turn ended, and the next waiter holds its last message.
+    let second = request_hook(
+        &place,
+        Path::new(BIN),
+        pid,
+        &event(
+            "Stop",
+            json!({"prompt_id": "p1", "last_assistant_message": "SECRET-ANSWER: it is a report."}),
+        ),
+        ("X", ""),
+    );
+    armed(&place, pid, second.id());
+    let settled = status(&mut app, "e1");
+    assert_eq!(
+        (&settled["status"], &settled["final"]),
+        (&json!("settled"), &json!(false))
+    );
+    let answer = app.call(json!({"op": "claudeAnswer", "session": session, "request": "e1"}))
+        ["reply"]
+        .clone();
+    assert_eq!(
+        answer,
+        json!({"state": "answered", "text": "SECRET-ANSWER: it is a report."})
+    );
+
+    // A Change goes the same way, and has no answer.
+    let change = prompt_for("c1", "Make it shorter.");
+    let sent = app.call(json!({"op": "claudeSend", "session": session, "path": report, "request": "c1", "intent": "edit", "prompt": change}));
+    assert_eq!(sent["reply"]["status"], "taken", "{sent}");
+    assert_eq!(ended(second), (Some(2), String::new(), change.clone()));
+    assert_eq!(
+        app.code(json!({"op": "claudeAnswer", "session": session, "request": "c1"})),
+        "claude_not_from_here"
+    );
+    // The same request again may have been taken, and is not sent.
+    assert_eq!(
+        app.code(json!({"op": "claudeSend", "session": session, "path": report, "request": "c1", "intent": "edit", "prompt": change})),
+        "claude_already"
+    );
+
+    // Its turn fails: StopFailure arms no waiter. A later turn having ended, the Explain is final, with its answer.
+    quiet(
+        &place.opener,
+        "UserPromptSubmit",
+        json!({"prompt": woken(&change), "prompt_id": "p2"}),
+    );
+    quiet(
+        &place.opener,
+        "StopFailure",
+        json!({"prompt_id": "p2", "error": "rate_limit"}),
+    );
+    assert_eq!(status(&mut app, "c1")["status"], "settled");
+    let done = status(&mut app, "e1");
+    assert_eq!(
+        (&done["status"], &done["final"]),
+        (&json!("settled"), &json!(true))
+    );
+    let again = app.call(json!({"op": "claudeAnswer", "session": session, "request": "e1"}))
+        ["reply"]
+        .clone();
+    assert_eq!(again, answer);
+
+    // SessionEnd: the session is no longer listed.
+    quiet(Path::new(BIN), "SessionEnd", json!({"reason": "other"}));
+    assert_eq!(
+        app.call(json!({"op": "claudeSessions", "path": report}))["sessions"],
+        json!([])
+    );
+
+    // A session no person is at, or an event from inside a subagent: the hook does nothing, so it is never listed.
+    let unattended = Command::new("sleep").arg("60").spawn().unwrap();
+    let start = event("SessionStart", json!({"source": "startup"}));
+    let mut inside = start.clone();
+    inside["agent_id"] = json!("a1");
+    for (input, env) in [
+        (&start, ("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")),
+        (&start, ("CLAUDE_CODE_SESSION_ATTENDED", "0")),
+        (&inside, ("X", "")),
+    ] {
+        let done = ended(request_hook(
+            &place,
+            Path::new(BIN),
+            unattended.id(),
+            input,
+            env,
+        ));
+        assert_eq!(done, (Some(0), String::new(), String::new()), "{env:?}");
+    }
+    assert!(!claude_folder_of(&place.runtime)
+        .join(format!("{}.json", unattended.id()))
+        .exists());
+    assert_eq!(
+        app.call(json!({"op": "claudeSessions", "path": report}))["sessions"],
+        json!([])
+    );
+
+    // The app that never asked heard nothing.
+    assert!(older.event(Duration::from_millis(300)).is_none());
+    // The host kept nothing: no state, and nothing in the folder it serves but what was there.
+    let state = state_of(&place.runtime);
+    assert!(
+        !state.exists() || fs::read_dir(&state).unwrap().next().is_none(),
+        "the host wrote to its state folder"
+    );
+    let mut served: Vec<_> = fs::read_dir(&place.root)
+        .unwrap()
+        .chain(fs::read_dir(&project).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    served.sort();
+    assert_eq!(served, ["a.md", "project", "report.md"]);
+    // And it said nothing of a request, a prompt, an answer, or a document.
+    drop(app);
+    drop(older);
+    drop(host);
+    assert_eq!(fs::read_to_string(&said).unwrap(), "");
+    for mut process in [claude, unattended] {
+        let _ = process.kill();
+        let _ = process.wait();
+    }
+}
+
+/// SID-107: requests to Claude Code on this machine are off unless the person asks for them by name. Setup adds and
+/// removes only their five entries, apart from the plan hook, and doctor says whether they are on.
+#[test]
+fn setup_turns_requests_to_claude_code_on_only_when_asked_and_doctor_says_so() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let original = "{\n  \"model\": \"opus\"\n}\n";
+    fs::write(&settings, original).unwrap();
+    let doctor = |json: bool| {
+        let args: &[&str] = if json {
+            &["doctor", "--json"]
+        } else {
+            &["doctor"]
+        };
+        String::from_utf8(host_command(&place, home.path(), args).stdout).unwrap()
+    };
+    let state = || serde_json::from_str::<Value>(&doctor(true)).unwrap()["claudeRequests"].clone();
+    // Plain setup never touches the file, and neither does the plan hook's switch add them.
+    host_command(&place, home.path(), &["setup"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert_eq!(state()["state"], "missing");
+    assert!(doctor(false).contains("Claude Code requests: off\n"));
+    host_command(&place, home.path(), &["setup", "--claude-hook"]);
+    assert_eq!(state()["state"], "missing");
+    host_command(&place, home.path(), &["setup", "--claude-hook", "--remove"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+
+    let dry = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--dry-run"],
+    );
+    assert_eq!(dry.status.code(), Some(0));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    let added = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--json"],
+    );
+    assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+    let added: Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(added["results"][0]["component"], "claudeRequests");
+    assert_eq!(added["results"][0]["status"], "installed");
+    let value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(value["model"], "opus");
+    assert_eq!(value["hooks"].as_object().unwrap().len(), 5);
+    for event in [
+        "SessionStart",
+        "Stop",
+        "UserPromptSubmit",
+        "StopFailure",
+        "SessionEnd",
+    ] {
+        let entry = &value["hooks"][event][0]["hooks"][0];
+        let command = entry["command"].as_str().unwrap();
+        assert!(
+            command.starts_with('\'') && command.ends_with("/sidelit-host' hook claude-code"),
+            "{event}: {command}"
+        );
+        // The two that wait run in the background and wake the session.
+        let waits = matches!(event, "SessionStart" | "Stop");
+        assert_eq!(entry["asyncRewake"] == json!(true), waits, "{event}");
+    }
+    assert_eq!(state()["state"], "current");
+    let text = doctor(false);
+    assert!(text.contains("Claude Code requests: on\n"), "{text}");
+    assert!(text.contains("Claude Code plan hook: off\n"), "{text}");
+    let again = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--json"],
+    );
+    let again: Value = serde_json::from_slice(&again.stdout).unwrap();
+    assert_eq!(again["results"][0]["status"], "current");
+
+    // A folder for the hooks that is not private is said, in doctor's fixed sentence.
+    let folder = claude_folder_of(&place.runtime);
+    fs::create_dir(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let note = state()["note"].as_str().unwrap().to_string();
+    assert!(
+        note.starts_with("Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again ("),
+        "{note}"
+    );
+    assert!(doctor(false).contains(&format!("  {note}.\n")));
+    fs::remove_dir(&folder).unwrap();
+    assert!(state().get("note").is_none());
+
+    // Each switch is a choice of its own.
+    let before = fs::read_to_string(&settings).unwrap();
+    let both = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-hook", "--claude-requests"],
+    );
+    assert_eq!(both.status.code(), Some(2));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), before);
+    let removed = host_command(
+        &place,
+        home.path(),
+        &["setup", "--claude-requests", "--remove"],
+    );
+    assert_eq!(removed.status.code(), Some(0));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), original);
+    assert_eq!(state()["state"], "missing");
+    // A file it cannot read is left alone, with exit 1.
+    fs::write(&settings, "{ // mine\n}").unwrap();
+    let kept = host_command(&place, home.path(), &["setup", "--claude-requests"]);
+    assert_eq!(kept.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&settings).unwrap(), "{ // mine\n}");
 }
 
 /// SID-101: exit 2 blocks or denies in Claude Code's hooks, so nothing reached through `hook` exits 2, by either
-/// name: wrong or extra words, another agent, words that are not UTF-8.
+/// name, but a request the person sent (the test above): wrong or extra words, another agent, words that are not UTF-8.
 #[test]
 fn the_hook_never_exits_2_whatever_its_words() {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};
@@ -3182,7 +3553,7 @@ fn the_hook_never_exits_2_whatever_its_words() {
         assert_eq!((done.status.code(), done.stdout.len()), (Some(0), 0));
         codes.insert(0);
     }
-    // The page lists 2 for the app's requests; the host never exits 2.
+    // The page lists 2 for a request delivered, and for nothing here.
     assert!(!codes.contains(&2));
     let mut documented = documented::exit_codes("sidelit hook claude-code");
     documented.remove(&2);

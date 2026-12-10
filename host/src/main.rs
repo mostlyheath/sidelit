@@ -1,13 +1,20 @@
 //! The Sidelit host: a headless process that serves the documents on its machine to a Sidelit
 //! client, read only, and passes the client's requests about them to a Pi session of the same
-//! user on this machine. One binary under two names. Run as `sidelit-host serve`, it
+//! user on this machine, or to a Claude Code session of theirs through its hooks. One binary under two names. Run as `sidelit-host serve`, it
 //! serves Markdown under a root; run as `sidelit` (a link to the same file), it is the machine's
 //! command for agents and hands a document to the connected app, as the app's own command does.
 //! The protocol is in docs/host-protocol.md. Nothing here writes a document, and nothing writes
 //! document or request text, names, or paths to standard error.
 #[allow(dead_code)]
+#[path = "../../src-tauri/src/agent_types.rs"]
+mod agent_types;
+mod claude;
+#[allow(dead_code)]
 #[path = "../../src-tauri/src/claude_link.rs"]
 mod claude_link;
+#[allow(dead_code)]
+#[path = "../../src-tauri/src/claude_sessions.rs"]
+mod claude_sessions;
 #[allow(dead_code)]
 #[path = "../../src-tauri/src/cli.rs"]
 mod cli;
@@ -81,11 +88,14 @@ by default. Run it once and wait; no verdict is not approval.
 hook claude-code is Claude Code's plan hook, which sidelit-host setup --claude-hook adds: it reads
 Claude Code's PermissionRequest for ExitPlanMode on standard input, asks for your verdict on the
 plan, and prints a decision only for Approve or Send back with notes. Anything else prints nothing,
-so Claude Code asks you itself.";
+so Claude Code asks you itself. It is also the hook sidelit-host setup --claude-requests adds, which
+waits in a Claude Code session for a request you send from Sidelit: exit 2 with only that request
+on standard error to hand it to Claude Code, and 0 with nothing otherwise.";
 
 const HOST_HELP: &str =
     "Sidelit host: serves the Markdown on this machine to a Sidelit app, read only, and passes the
-app's requests about it to a Pi session of yours on this machine. It never writes a document.
+app's requests about it to a Pi or Claude Code session of yours on this machine. It never writes a
+document.
 
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host serve --detach [--root DIR] --listen 127.0.0.1:0
@@ -93,6 +103,7 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
        sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]
+       sidelit-host setup --claude-requests [--remove] [--dry-run] [--json]
        sidelit-host doctor [--json]
        sidelit-host --help
        sidelit-host --version
@@ -114,10 +125,16 @@ setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, 
            (CLAUDE_CONFIG_DIR, or ~/.claude) so an agent's plan opens in Sidelit for your
            verdict, and --remove takes it out. Off unless you choose it. Exit 1 when
            settings.json was left alone.
+           With --claude-requests it only adds five entries there (SessionStart, Stop,
+           UserPromptSubmit, StopFailure, SessionEnd) so a Claude Code session running on
+           this machine can take a request you send from Sidelit about a document here, and
+           --remove takes them out. Off unless you choose it, and separate from the plan
+           hook. Nothing is typed into a terminal.
 doctor     says whether a host is running, whether an app is connected, how many documents
            are waiting for one, where the sidelit links point, whether the skill and the Pi
            extension are installed, how many Pi sessions run here, and whether Claude Code's
-           plan hook is on. Read only. Exit 0 when an app is connected.
+           plan hook and requests to Claude Code are on. Read only. Exit 0 when an app is
+           connected.
 
 The same file, run under the name sidelit, is the command that opens a document.
 The protocol is described in docs/host-protocol.md in Sidelit's repository.";
@@ -420,14 +437,15 @@ fn run_review(review: &cli::Review) -> cli::Outcome {
 
 /// `sidelit hook …` or `sidelit-host hook …`, with the words after `hook`: Claude Code's PermissionRequest hook for
 /// ExitPlanMode, through this machine's host. It prints a decision only for the person's verdict, and exits 0 or 1;
-/// see `hooks.rs` in the app's sources. When setup found no `sidelit` link, the entry runs `sidelit-host`. The events
-/// of requests from Sidelit (`claude_link.rs`) get nothing here and exit 0: requests reach Claude Code only on the
-/// app's Mac, and this host's setup never adds them. It never exits 2.
+/// see `hooks.rs` in the app's sources. When setup found no `sidelit` link, the entry runs `sidelit-host`. Given one
+/// of the events of requests from Sidelit, it is the request hook, as on the app's Mac (`claude_link.rs`): a waiter
+/// on `SessionStart` and `Stop` that exits 2 only to hand over one request the person sent, with only its prompt on
+/// standard error, and 0 with nothing in every other case.
 fn hook(args: &[std::ffi::OsString]) -> i32 {
     let home = env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|home| home.is_absolute());
-    hooks::command(args, home.as_deref(), hooks::Takes::PlansOnly, |path| {
+    hooks::command(args, home.as_deref(), |path| {
         let args = hooks::review_args(path);
         match cli::parse_review(&args[1..], std::path::Path::new("/")) {
             Ok(review) => run_review(&review),
@@ -574,6 +592,7 @@ fn serve(args: &[String]) -> i32 {
         hub: Hub::default(),
         waiting: waiting::Store::new(waiting::folder()),
         pi: pi::Sessions::default(),
+        claude: claude::Sessions::default(),
         detached: detach,
     });
     if let Some(bound) = &bound {
