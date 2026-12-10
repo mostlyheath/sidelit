@@ -149,19 +149,17 @@ with isolated_app(BINARY):
         # Keep delivery faults in the test API object, outside the shipping bridge.
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         js('document.querySelector(".messages button[aria-label^=\\"Dismiss\\"]")?.click()')
-        js('''import(document.querySelector('script[type=module]').src).then(m=>{
-          const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');
-          window.__sent=[];window.__settled=false;
-          api.agentTargets=async()=>[{id:'fixture-pi',label:'Fixture Pi',projectRoot:arguments[0],connected:true,busy:false}];
-          api.sendFeedback=async(_target,message)=>{__sent.push(message);if(__sent.length===2)throw Error('Fixture lost receipt');return {id:message.id,status:'received',delivery:'queued'}};
-          // Requests keeps the api functions it was built with, so its status and change reads are answered at the transport.
-          const path=arguments[1],real=window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
+        # A fixed agent and its answers, given at the transport: Requests keeps the api functions it was built with, so nothing
+        # patched on `api` after startup reaches its status and change reads. The shipping bridge has no test hooks.
+        js('''window.__sent=[];window.__settled=false;
+          const root=arguments[0],path=arguments[1],real=window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
           window.__TAURI_INTERNALS__.invoke=(cmd,args,options)=>{
+            if(cmd==='agent_targets')return Promise.resolve([{id:'fixture-pi',label:'Fixture Pi',projectRoot:root,connected:true,busy:false}]);
+            if(cmd==='send_feedback'){__sent.push(args.message);if(__sent.length===2)return Promise.reject(Error('Fixture lost receipt'));return Promise.resolve({id:args.message.id,status:'received',delivery:'queued'})}
             if(cmd==='feedback_status')return Promise.resolve({id:args.id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
             if(cmd==='request_changes')return Promise.resolve({files:[{path,status:'modified'}],incomplete:false});
             return real(cmd,args,options)};
-          window.__requestsFixture=true;
-        })''', str(folder), str(document))
+          window.__requestsFixture=true''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
         for index, intent in enumerate(['Explain', 'Review', 'Change']):
             js('const p=document.querySelector(arguments[0]),r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))', '.ProseMirror h2' if index == 1 else '.ProseMirror p')
