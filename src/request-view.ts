@@ -61,6 +61,9 @@ export function contextLines(context: FeedbackMessage, time: (iso: string) => st
   return lines;
 }
 
+/** The Requests tab's first line, the first time it opens: what it lists, and whose answers show under a request. */
+export const REQUESTS_NOTE = 'Requests sent in this app session, for this document. An answer to an Explain or Review shows under it when the turn ends, until Sidelit closes: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.';
+
 /** Where an agent's answer is, said beside a sent request's state. Pi's own answer to an Explain or Review shows under
  * the request once its turn ends; until then, and for anything else, this says where to read it. */
 export const ANSWERS_IN_PI = 'Answers appear in Pi.';
