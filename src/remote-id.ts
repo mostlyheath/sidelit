@@ -2,6 +2,7 @@
 // label and the path the Sidelit host there returned. Pure, so it can be imported anywhere, including where a test
 // replaces `api`. The stores key a remote document by this string; nothing here treats it as a path on this Mac.
 import type { RemoteStatus, WaitingEntry } from "./api";
+import { formatForPath } from "./formats";
 
 export const REMOTE_PREFIX = "remote://";
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -56,16 +57,32 @@ export function cleanPath(path: string): string | undefined {
 
 export const isMarkdownName = (path: string) => /\.(md|markdown)$/i.test(path);
 
+/** Why a page there is not opened: it would be drawn, and only Markdown from another machine is. */
+export const pagesNotFrom = (machine: string) => `HTML and MDX pages do not open from ${machine}. Markdown, code, and text files there do.`;
+/** Why any other link in a document there goes nowhere. */
+export const linksFrom = (machine: string) => `Only links to files on ${machine} and web links open from a document there.`;
+/** Rust's words when a linked code or text file is outside the folders it may read there (`remote/mod.rs`). */
+export const LINK_OUTSIDE = "That file is outside this document's folder and the folders Sidelit may read on that machine.";
+/** Rust's words when the host there is from before code and text files. The install line updates it. */
+export const LINK_TOO_OLD = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+
+/** Rust's answer about a linked file when it is one of those two sentences, which the window says as it is, and
+ * nothing for any other failure, which is explained as any failure is. */
+export const linkRefusal = (text: string): string | undefined => text === LINK_OUTSIDE || text === LINK_TOO_OLD ? text : undefined;
+
 export type RemoteLink =
   | { kind: "anchor"; anchor: string }
   | { kind: "document"; id: string; anchor?: string }
+  // A code or other text file there. Rust decides whether it opens, from the open document and the link as written.
+  | { kind: "file"; reference: string; anchor?: string }
   | { kind: "web"; url: string }
   | { kind: "refused"; why: string };
 
 /**
  * What a link in a remote document leads to. A relative or absolute path to Markdown on the same machine is
- * another remote document; an anchor is a heading on this page; a web or mail address is handed to the browser.
- * Anything else (a file that is not Markdown, a `file:` URL, another scheme) is refused.
+ * another remote document; one to a code or other text file there is a file, which Rust opens only from this
+ * document's folder or one the person allowed; an anchor is a heading on this page; a web or mail address is handed
+ * to the browser. Anything else (an HTML or MDX page, a `file:` URL, another scheme) is refused.
  */
 export function remoteLink(document: string, href: string): RemoteLink {
   const machine = machineOf(document);
@@ -81,11 +98,15 @@ export function remoteLink(document: string, href: string): RemoteLink {
     return { kind: "refused", why: "That link could not be read." };
   }
   if (url.protocol === "http:" || url.protocol === "https:" || url.protocol === "mailto:") return { kind: "web", url: url.href };
-  if (url.protocol !== "sidelit-remote:" || url.host !== "") return { kind: "refused", why: `Only links to Markdown on ${machine} and web links open from a document there.` };
+  if (url.protocol !== "sidelit-remote:" || url.host !== "") return { kind: "refused", why: linksFrom(machine) };
   const path = cleanPath(decode(url.pathname));
-  if (!path || !isMarkdownName(path)) return { kind: "refused", why: `Only links to Markdown on ${machine} and web links open from a document there.` };
+  // The way out of `/` and a link to a folder are not files.
+  if (!path || path === "/" || /\/$/.test(url.pathname)) return { kind: "refused", why: linksFrom(machine) };
   const anchor = url.hash ? decode(url.hash.slice(1)) : undefined;
-  return { kind: "document", id: remoteId(machine, path), anchor };
+  const format = formatForPath(path);
+  if (format === "markdown") return { kind: "document", id: remoteId(machine, path), anchor };
+  if (format !== "text") return { kind: "refused", why: pagesNotFrom(machine) };
+  return { kind: "file", reference, anchor };
 }
 
 function decode(text: string) {

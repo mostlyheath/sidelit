@@ -241,12 +241,15 @@ test.describe("what is off", () => {
   });
 });
 
-test("links: Markdown there opens there, a web address goes to the browser, anything else is refused", async ({ page, mock }) => {
+test("links: Markdown there opens there, a web address goes to the browser, and a file that cannot open says so", async ({ page, mock }) => {
   await handedOver(page, mock);
   await editor(page).getByRole("link", { name: "the pull request" }).click();
   await expect.poll(async () => (await mock.calls("open_web_link")).map((call) => call.args)).toEqual([{ url: "https://example.com/pr/1" }]);
+  // Any other file is Rust's to open, as a code or text file (remote-text.spec.ts); a picture is not one.
   await editor(page).getByRole("link", { name: "a picture" }).click();
-  await expect(page.getByText("Only links to Markdown on arthur and web links open from a document there.")).toBeVisible();
+  await expect(page.getByText("Sidelit could not open that file on arthur.")).toBeVisible();
+  expect((await mock.calls("remote_linked")).map((call) => call.args)).toEqual([{ document: NOTES, reference: "chart.png" }]);
+  await expect(tabs(page).getByRole("button", { name: /chart\.png/ })).toHaveCount(0);
   await editor(page).getByRole("link", { name: "the plan" }).click();
   await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");
   await expect(thereTab(page, "plan.md")).toContainText("on arthur");
