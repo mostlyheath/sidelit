@@ -153,6 +153,13 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         # The Notes button shows with saved notes or its switch; turn the switch on once, since there may be none yet.
         # The switch is remembered and a menu action toggles it, so turn it on only when the button is not there.
         wait(lambda: js('return !!document.querySelector(".app:not([inert])")'), 'app ready')
+        # Recovery is on from the first start and would offer to restore the session at each restart below. These checks are
+        # about Notes; desktop-smoke.py covers recovery itself, so turn it off here, in this test profile.
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"session"})')
+        click('Turn off and delete saved session', 'dialog[open]')
+        wait(lambda: js('return document.querySelector("dialog[open]")?.textContent.includes("Recovery is off")'), 'recovery off')
+        click('Close', 'dialog[open]')
+        wait(lambda: js('return !document.querySelector("dialog[open]")'), 'recovery dialog closed')
         if not js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'):
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"show-toolbar-notes"})')
         notes()
