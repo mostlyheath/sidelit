@@ -15,6 +15,7 @@ import time
 import urllib.request
 import uuid
 
+from desktop_app import _pids, fresh_profile
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +23,8 @@ BINARY = Path(os.environ['SIDELIT_TEST_BINARY'])
 with (BINARY.parents[1] / 'Info.plist').open('rb') as file:
     identifier = plistlib.load(file)['CFBundleIdentifier']
 assert identifier != 'app.sidelit.desktop', 'Use an isolated desktop-test bundle.'
+assert not _pids(BINARY.resolve()), f'Test app is already running: {BINARY}. Stop it before this run.'
+fresh_profile(identifier)
 guard = FocusGuard(BINARY)
 with socket.socket() as probe:
     assert probe.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver'
@@ -46,7 +49,7 @@ def wait(check, label):
         except (OSError, AssertionError):
             pass
         time.sleep(.1)
-    raise AssertionError('Timed out: ' + label)
+    raise AssertionError('Timed out: ' + (label() if callable(label) else label))
 
 
 def stop():
@@ -118,7 +121,8 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
             return request(f'/session/{session}/execute/sync', {'script': script, 'args': list(args)})
 
         def click(text, scope='document'):
-            assert js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), text
+            # A dialog or menu a click opens takes a moment to draw.
+            wait(lambda: js('const root=arguments[1]==="document"?document:document.querySelector(arguments[1]);const b=root&&[...root.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(!b||b.disabled)return false;b.click();return true', text, scope), lambda: 'button ' + text + ' in ' + scope + '; open dialogs: ' + js('return [...document.querySelectorAll("dialog[open]")].map(d=>d.innerText).join(" | ")'))
 
         def notes():
             wait(lambda: js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'), 'notes button')
@@ -149,6 +153,13 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         # The Notes button shows with saved notes or its switch; turn the switch on once, since there may be none yet.
         # The switch is remembered and a menu action toggles it, so turn it on only when the button is not there.
         wait(lambda: js('return !!document.querySelector(".app:not([inert])")'), 'app ready')
+        # Recovery is on from the first start and would offer to restore the session at each restart below. These checks are
+        # about Notes; desktop-smoke.py covers recovery itself, so turn it off here, in this test profile.
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"session"})')
+        click('Turn off and delete saved session', 'dialog[open]')
+        wait(lambda: js('return document.querySelector("dialog[open]")?.textContent.includes("Recovery is off")'), 'recovery off')
+        click('Close', 'dialog[open]')
+        wait(lambda: js('return !document.querySelector("dialog[open]")'), 'recovery dialog closed')
         if not js('return !!document.querySelector("button[aria-label^=\\"Notes (\\"]")'):
             js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"show-toolbar-notes"})')
         notes()
@@ -177,10 +188,11 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         notes()
         js('document.querySelectorAll(".review-note-choice input").forEach(input=>input.click())')
         wait(lambda: js('return document.querySelector(".review-payload pre")?.textContent.includes("Make the paragraph")'), 'exact batch payload')
-        # One connected session shows as a line; choosing it opens the picker.
-        wait(lambda: js('return !!document.querySelector(".review-panel .feedback-session-line, .review-panel select")'), 'session control')
+        # One connected session shows as a line; choosing it opens the picker. While sessions load the picker stands in, so wait for the test session.
+        option = 'select[aria-label="Session for notes"] option[value="' + target + '"]'
+        wait(lambda: js('return !!document.querySelector(arguments[0]) || !!document.querySelector(".review-panel .feedback-session-line")', option), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('document.querySelector(".review-panel .feedback-session-line")?.click()')
-        wait(lambda: js('return !!document.querySelector("select[aria-label=\\"Session for notes\\"] option[value=\\"'+target+'\\"]")'), 'test Pi target')
+        wait(lambda: js('return !!document.querySelector(arguments[0])', option), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('const s=document.querySelector("select[aria-label=\\"Session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
         js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
         size(1180, 820); capture('notes-dark.png')

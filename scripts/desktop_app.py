@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import signal
 import socket
 import subprocess
@@ -23,6 +24,18 @@ def _signal(pids, sig):
             pass
 
 
+def fresh_profile(identifier, home=None):
+    """Forget what an earlier or failed run left in the test app's own data folder.
+
+    A run that stops half way leaves a recovery checkpoint (the next start offers to restore it, which holds every
+    action back behind a dialog) and a request history. Only a test bundle's folder is ever touched.
+    """
+    assert identifier.startswith('app.sidelit.') and identifier != 'app.sidelit.desktop', identifier
+    data = Path(home or Path.home()) / 'Library/Application Support' / identifier
+    for name in ('recovery', 'history'):
+        shutil.rmtree(data / name, ignore_errors=True)
+
+
 @contextmanager
 def isolated_app(binary):
     binary = Path(binary).resolve()
@@ -32,6 +45,7 @@ def isolated_app(binary):
     assert not _pids(binary), f'Test app is already running: {binary}. Stop it before this run.'
     with socket.socket() as probe:
         assert probe.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver. Stop it before this run.'
+    fresh_profile(identifier)
     try:
         yield identifier
     finally:

@@ -1,19 +1,14 @@
 """Read-only product UX probes against the disposable packaged test app."""
-import base64, json, os, plistlib, shutil, signal, socket, subprocess, tempfile, time, urllib.request
+import base64, json, os, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 
+from desktop_app import isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARY = Path(os.environ['SIDELIT_TEST_BINARY'])
 OUT = ROOT / 'test-results/ux-review'
-OUT.mkdir(exist_ok=True)
-with (BINARY.parents[1] / 'Info.plist').open('rb') as f:
-    identifier = plistlib.load(f)['CFBundleIdentifier']
-    assert identifier != 'app.sidelit.desktop'
-with socket.socket() as s:
-    assert s.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver'
-
+OUT.mkdir(parents=True, exist_ok=True)
 def req(path, body=None):
     r = urllib.request.Request('http://127.0.0.1:4445' + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(r, timeout=15) as f:
@@ -21,19 +16,19 @@ def req(path, body=None):
     assert not isinstance(v, dict) or 'error' not in v, v
     return v
 
-def wait(fn):
+def wait(fn, what=''):
     for _ in range(100):
         try:
             if fn(): return
         except (OSError, AssertionError): pass
         time.sleep(.1)
-    raise AssertionError('Timed out')
+    raise AssertionError('Timed out ' + (what() if callable(what) else what))
 
 def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
 
 report = {}
-try:
+with isolated_app(BINARY):
     with tempfile.TemporaryDirectory(prefix='sidelit-ux-') as folder:
         folder = Path(folder).resolve()
         document = folder / 'reading.md'
@@ -127,7 +122,7 @@ try:
         launch(other)
         wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Another document')
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this unsent request.'
-        assert js('return document.querySelector(".feedback-document").textContent') == 'reading.md'
+        assert js('return document.querySelector(".feedback-context strong").textContent') == 'reading.md'  # a whole-document request names its file in the heading
         launch(document)
         wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Reading and asking')
         document.write_text(original + '\nAn external update.\n')
@@ -140,11 +135,13 @@ try:
         assert js('return document.documentElement.scrollWidth <= innerWidth')
         (OUT / 'narrow-feedback.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         def delivery_visible():
-            return js('const panel=document.querySelector(".feedback-panel").getBoundingClientRect();const footer=document.querySelector(".feedback-delivery").getBoundingClientRect();return footer.top>=panel.top && footer.bottom<=panel.bottom+1 && footer.bottom<innerHeight && footer.right<=innerWidth')
-        assert delivery_visible(), 'Narrow composer must keep delivery controls visible'
+            return js('const panel=document.querySelector(".feedback-panel").getBoundingClientRect();const footer=document.querySelector(".feedback-panel .feedback-delivery").getBoundingClientRect();return footer.top>=panel.top && footer.bottom<=panel.bottom+1 && footer.bottom<innerHeight && footer.right<=innerWidth')
+        def delivery_metrics():
+            return js('const r=e=>{const b=document.querySelector(e).getBoundingClientRect();return [b.top,b.right,b.bottom,b.left].map(Math.round)};return {text:document.querySelector(".feedback-panel").innerText.slice(0,600),display:getComputedStyle(document.querySelector(".feedback-panel .feedback-delivery")).display,panel:r(".feedback-panel"),footer:r(".feedback-panel .feedback-delivery"),innerHeight,innerWidth}')
+        assert delivery_visible(), ('Narrow composer must keep delivery controls visible', delivery_metrics())
         req(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
         time.sleep(.2)
-        assert delivery_visible(), 'Minimum window must keep delivery controls visible'
+        assert delivery_visible(), ('Minimum window must keep delivery controls visible', delivery_metrics())
         (OUT / 'minimum-feedback.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         report['documentBytesUnchangedByApp'] = document.read_text() == original + '\nAn external update.\n'
         assert report['documentBytesUnchangedByApp']
@@ -152,13 +149,22 @@ try:
         # Keep delivery faults in the test API object, outside the shipping bridge.
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         js('document.querySelector(".messages button[aria-label^=\\"Dismiss\\"]")?.click()')
+        # A fixed agent and its answers. `api.sendFeedback` and `api.agentTargets` are read when used, so they are replaced on
+        # the api object; the Requests store was built with copies of its other functions, so the status, change, and answer
+        # reads are replaced on its own transport, found through React as the Monaco editor is in desktop-smoke.py.
+        # Nothing here is a hook in the shipping app.
         js('''import(document.querySelector('script[type=module]').src).then(m=>{
           const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');
           window.__sent=[];window.__settled=false;
           api.agentTargets=async()=>[{id:'fixture-pi',label:'Fixture Pi',projectRoot:arguments[0],connected:true,busy:false}];
           api.sendFeedback=async(_target,message)=>{__sent.push(message);if(__sent.length===2)throw Error('Fixture lost receipt');return {id:message.id,status:'received',delivery:'queued'}};
-          api.feedbackStatus=async(_target,id)=>({id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
-          const path=arguments[1];api.requestChanges=async()=>({files:[{path,status:'modified'}],incomplete:false});
+          const el=document.querySelector('.app');let store;
+          for(let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];f&&!store;f=f.return)for(let h=f.memoizedState;h&&typeof h==='object'&&!store;h=h.next){const v=h.memoizedState,c=Array.isArray(v)?v[0]:v;if(c&&c.io&&typeof c.io.feedbackStatus==='function'&&typeof c.snapshot==='function')store=c}
+          if(!store)throw Error('Requests store not found');
+          const path=arguments[1];
+          store.io.feedbackStatus=async(_target,id)=>({id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
+          store.io.requestChanges=async()=>({files:[{path,status:'modified'}],incomplete:false});
+          store.io.agentAnswer=async()=>({state:'none'});
           window.__requestsFixture=true;
         })''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
@@ -172,15 +178,20 @@ try:
             if index == 2:
                 input_text('Keep this unsent edit while I read history.')
                 break
-            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Send to Pi"&&!b.disabled)'))
+            wait(lambda: js('return [...document.querySelectorAll(".feedback-panel button")].some(b=>b.textContent==="Send to Pi"&&!b.disabled)'), lambda: js('return document.querySelector(".feedback-panel").innerText'))
             js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Send to Pi").click()')
             wait(lambda: js('return __sent.length') == index + 1)
             if index == 1:
                 wait(lambda: js('return document.querySelector(".feedback-panel .error")?.textContent.includes("Fixture lost receipt")'))
         assert js('return new Set(__sent.map(m=>m.id)).size') == 2
-        js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click();[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
+        js('window.__settled=true;if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
+        # The Requests view appears once a request has an outcome.
+        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].some(b=>b.textContent==="Requests")'), 'Requests view offered')
+        js('[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests").click()')
         wait(lambda: js('return document.querySelectorAll(".request-history > ul > li").length') == 2)
-        wait(lambda: js('return [...document.querySelectorAll(".request-history-status")].some(n=>n.textContent==="Turn ended, not checked")'))
+        def statuses():
+            return js('return [...document.querySelectorAll(".request-history-status")].map(n=>n.textContent)')
+        wait(lambda: 'Turn ended, not checked' in statuses(), lambda: str(statuses()))
         js('document.querySelector(".request-history summary").click()')
         wait(lambda: js('return document.querySelector(".feedback-panel").hidden'))
         js('[...document.querySelectorAll(".request-history button")].find(b=>b.textContent==="Check receipt").click()')
@@ -210,10 +221,5 @@ try:
         report['backgroundReceiptsAndUncertainDelivery'] = True
         report['expiredRequestSnapshotKeepsReviewMarks'] = True
         report.update(guard.check())
-finally:
-    for line in subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True).splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and parts[1] == str(BINARY):
-            os.kill(int(parts[0]), signal.SIGTERM)
 (OUT / 'probe.json').write_text(json.dumps(report, indent=2))
 print(json.dumps(report, indent=2))
