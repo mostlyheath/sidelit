@@ -66,6 +66,7 @@ export function diagnosticsText(native: NativeDiagnostics | null, app: AppFacts,
   // What a newer Sidelit saved and this one left alone: which, and its format. Never a path or any of its text.
   const left = [
     native?.newer?.notes && `notes (format ${native.newer.notes})`,
+    native?.newer?.history && `request history (format ${native.newer.history})`,
     native?.newer?.recovery && `recovery data (format ${native.newer.recovery})`,
     native?.newer?.marks && `marks for ${native.newer.marks} ${native.newer.marks === 1 ? "document" : "documents"}`,
     app.storageNewer && `window preferences (format ${app.storageNewer})`,

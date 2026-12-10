@@ -52,7 +52,7 @@ import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
-import { hold, messageTexts } from "./held";
+import { hold, messageTexts, requestTexts } from "./held";
 import { verdicts, waiter, open as reviewOpenFor, type Ended, type WaitingReview } from "./verdicts";
 import { VerdictBar, VerdictNotes } from "./VerdictBar";
 import { saveState } from "./save-state";
@@ -84,6 +84,7 @@ import { feedbackSelection, hasContent, type FeedbackMessage, type SelectionCont
 import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
+import { CLEAR_DETAIL, CLEAR_TITLE } from "./request-history";
 import { Requests, buttonMark, dropsWhenHidden, mostUrgent, requestKind, selectRequest } from './requests';
 import ReviewPanel from './ReviewPanel';
 import { notesMarkdown, ReviewNotes } from './review';
@@ -338,6 +339,9 @@ export default function App() {
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
   // A failed write is reported and does not stop the request: recovery must never keep a person from sending.
   beforeDelivery.current = () => journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current)).catch(report);
+  requests.tell = { report, say };
+  // Read once at startup; what it holds is shown as from before the restart.
+  useEffect(() => { void requests.load(); }, [requests]);
   const baselines = useMemo(() => new Baselines(documents, api, report,
     (path) => say(`Marks a newer Sidelit saved for ${path.split("/").pop()} were left alone: this version cannot read them.`)), [report, say]);
   useEffect(() => { baselines.sync(); }, [baselines, docs]);
@@ -1005,7 +1009,7 @@ export default function App() {
       workspace, active, initialized,
       // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
       // Review notes and the passages they quote are the person's words too.
-      texts: [...messageTexts([...reviewState.record.notes, ...requestHistory.map(item => item.context)]), ...requestHistory.flatMap(item => item.answer?.text ? [item.answer.text] : []), ...verdicts.texts()],
+      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts()],
     });
   }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList]);
   // One panel at a time in the slot: the composer or Notes coming forward puts the review's notes away.
@@ -1125,6 +1129,8 @@ export default function App() {
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
+      // The history is written once more. A write that fails is said, and does not keep Sidelit from closing.
+      await requests.flush().catch(() => {});
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
       if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
@@ -1150,6 +1156,16 @@ export default function App() {
         journal.queue(sessionSnapshot(documents, workspaceRef.current, activeRef.current, [], savedUnsentRef.current));
       }
     }
+  };
+  // Clear History…, from the Requests tab and the action table: asks once, then removes the entries and the file.
+  const clearHistory = async () => {
+    if (modalBusy.current || quitting.current || !requests.snapshot().length) return;
+    modalBusy.current = true;
+    try {
+      if ((await ask(CLEAR_TITLE, CLEAR_DETAIL, ["Cancel", "Clear History"])) !== "Clear History") return;
+      await requests.clear();
+    } catch (e) { report(e, "clear the request history"); }
+    finally { modalBusy.current = false; }
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
@@ -1206,6 +1222,7 @@ export default function App() {
     if (action === "server") setServerDialog(true);
     if (action === "notes") { dismissFeedback(); setReviewOpen(value => !value); }
     if (action === "request") resumeFeedback();
+    if (action === "clear-history") void clearHistory();
     // The toolbar button also puts the panels away; the key and the menu only toggle, so a request being typed stays.
     if (action === "inspect") setInspect(value => !value);
     if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path).catch(report); }
@@ -1390,7 +1407,7 @@ export default function App() {
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
-    remote: docMachine, remoteRequest: remoteRequestWhy,
+    remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length,
   };
   useKeyHandler({
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
@@ -1588,6 +1605,7 @@ export default function App() {
             onInspect={() => { setFeedbackOpen(false); setReviewOpen(false); }}
             report={report}
             onReveal={revealFeedback}
+            onClearHistory={() => void clearHistory()}
             onOpenChange={(id, path) => void openFromRequest(id, path).catch(report)}
             onOpenChanged={openChanged}
             active={active}

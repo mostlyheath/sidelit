@@ -12,6 +12,7 @@ mod documented;
 mod files;
 mod frame;
 mod git;
+mod history;
 mod hooks;
 mod icons;
 mod integrations;
@@ -414,6 +415,7 @@ fn main() {
         .manage(service::Service::default())
         .manage(recovery::Recovery::default())
         .manage(review::Review::default())
+        .manage(history::History::default())
         .manage(baselines::Baselines::default())
         .manage(requests::Requests::default())
         .manage(panes::Panes::default())
@@ -497,6 +499,9 @@ fn main() {
             agents::send_review,
             review::load_review,
             review::store_review,
+            history::load_history,
+            history::store_history,
+            history::clear_history,
             agents::feedback_status,
             agents::agent_answer,
             agents::focus_agent,

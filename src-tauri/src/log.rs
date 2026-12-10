@@ -419,8 +419,15 @@ pub async fn diagnostics(
             .await
             .map_err(|e| e.to_string())?
     };
+    let history = {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::history::newer(&app))
+            .await
+            .map_err(|e| e.to_string())?
+    };
     let newer = newer_data(
         notes,
+        history,
         recovery.0.lock().unwrap_or_else(|e| e.into_inner()).newer(),
         baselines.newer(),
     );
@@ -437,12 +444,20 @@ pub async fn diagnostics(
     Ok(value)
 }
 
-/// Which saved data from a newer Sidelit was left alone: the notes' and recovery's versions, and how many documents'
+/// Which saved data from a newer Sidelit was left alone: the notes', request history's, and recovery's versions, and how many documents'
 /// marks.
-fn newer_data(notes: Option<u64>, recovery: Option<u64>, marks: usize) -> Value {
+fn newer_data(
+    notes: Option<u64>,
+    history: Option<u64>,
+    recovery: Option<u64>,
+    marks: usize,
+) -> Value {
     let mut out = serde_json::Map::new();
     if let Some(version) = notes {
         out.insert("notes".into(), json!(version));
+    }
+    if let Some(version) = history {
+        out.insert("history".into(), json!(version));
     }
     if let Some(version) = recovery {
         out.insert("recovery".into(), json!(version));
@@ -732,10 +747,10 @@ mod tests {
 
     #[test]
     fn diagnostics_name_what_was_left_alone_and_nothing_else() {
-        assert_eq!(newer_data(None, None, 0), json!({}));
+        assert_eq!(newer_data(None, None, None, 0), json!({}));
         assert_eq!(
-            newer_data(Some(2), Some(3), 4),
-            json!({"notes": 2, "recovery": 3, "marks": 4})
+            newer_data(Some(2), Some(5), Some(3), 4),
+            json!({"notes": 2, "history": 5, "recovery": 3, "marks": 4})
         );
     }
 }

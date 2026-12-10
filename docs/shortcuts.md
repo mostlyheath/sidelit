@@ -59,6 +59,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Inspect Element | Tools | Cmd/Ctrl+Shift+I |
 | Request… | Tools | Cmd/Ctrl+Shift+A |
 | Notes | Tools | None |
+| Clear Request History… | Tools | None |
 | Dev Server… | Tools | None |
 | Next Change | Tools | F8 or Cmd+Ctrl+Down |
 | Previous Change | Tools | Shift+F8 or Cmd+Ctrl+Up |

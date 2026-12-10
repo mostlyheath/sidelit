@@ -89,6 +89,7 @@ export const COMMANDS: Command[] = [
   c("inspect", "Inspect Element", "Tools", [cmd("i", { shift: true })], { composing: true, frame: true }),
   c("request", "Request…", "Tools", [cmd("a", { shift: true })], { composing: true, frame: true }),
   c("notes", "Notes", "Tools"),
+  c("clear-history", "Clear Request History…", "Tools"),
   c("server", "Dev Server…", "Tools"),
   c("change-next", "Next Change", "Tools", [plain("F8"), secondary("ArrowDown")], { soft: true }),
   c("change-prev", "Previous Change", "Tools", [plain("F8", { shift: true }), secondary("ArrowUp")], { soft: true }),

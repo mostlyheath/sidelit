@@ -5,6 +5,7 @@ import type { LinkTarget } from "./links";
 import { Problem, Refused, asRefused, asUnfollowed } from "./messages";
 import { isRemote, remotePath } from "./remote-id";
 import { promptFor } from "./prompt";
+import type { SavedRequest } from "./request-history";
 export type SavedBaseline = Snapshot | { newer: number };
 export interface Snapshot {
   text: string;
@@ -234,7 +235,7 @@ export interface NativeDiagnostics {
   agentFolder?: { from: AgentSetup["folder"]["from"]; rememberedMissing: boolean } | null;
   /** Saved data from a newer Sidelit that was left alone: the notes' and recovery's formats, and how many documents'
    * marks. Never a path. */
-  newer?: { notes?: number; recovery?: number; marks?: number };
+  newer?: { notes?: number; history?: number; recovery?: number; marks?: number };
   rex: boolean;
   log?: { path: string; entries: string[] };
 }
@@ -358,6 +359,10 @@ export const api = {
     onThisMac(messagePaths(message), () => invoke<DeliveryAck>("send_feedback", { targetId, message: { ...message, selection: feedbackSelection(message.selection) } })),
   // Notes from a newer Sidelit are not read: the record is empty, and `newer` is their format.
   loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
+  // The request history kept across a restart (history.rs). A file from a newer Sidelit comes back empty with `newer`.
+  loadHistory: () => invoke<{ entries: SavedRequest[]; newer?: number }>('load_history'),
+  storeHistory: (entries: SavedRequest[]) => invoke<void>('store_history', { entries }),
+  clearHistory: () => invoke<void>('clear_history'),
   storeReview: (record: ReviewRecord) => onThisMac(record.notes.flatMap(messagePaths), () => invoke<void>('store_review', { record })),
   // `first`: the attempt was saved just now, not by an earlier try that may have reached Pi.
   sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message, first })),

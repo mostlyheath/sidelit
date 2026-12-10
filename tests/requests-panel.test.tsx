@@ -23,7 +23,7 @@ function fixture() {
   async function render(path?: string, url?: string, extra: Partial<React.ComponentProps<typeof RequestsPanel>> = {}) {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     if (!root) { const host = document.createElement('div'); document.body.append(host); root = createRoot(host); }
-    await act(async () => root!.render(<RequestsPanel store={store} path={path} url={url} onReveal={reveal} onOpenChange={open} onInspect={inspect} onError={vi.fn()} {...extra} />));
+    await act(async () => root!.render(<RequestsPanel store={store} path={path} url={url} onReveal={reveal} onOpenChange={open} onInspect={inspect} onError={vi.fn()} onClear={vi.fn()} {...extra} />));
   }
   return { io, store, reveal, open, inspect, render };
 }
@@ -100,7 +100,7 @@ describe('document Requests sidebar', () => {
     const noted = vi.fn();
     await render('/repo/one.md', undefined, { note: true, onNoted: noted });
     // Whose answers show under a request: Pi's, and Claude Code's through its hook; a pane's stay in the pane.
-    expect(document.querySelector('.request-history-note')!.textContent).toBe('Requests sent in this app session, for this document. An answer to an Explain or Review shows under it when the turn ends, until Sidelit closes: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.');
+    expect(document.querySelector('.request-history-note')!.textContent).toBe('Requests sent for this document, kept on this Mac until you clear them. An answer to an Explain or Review shows under it when the turn ends: Pi’s, and Claude Code’s through its hook. An answer in a Rex pane stays in the pane.');
     expect(noted).toHaveBeenCalledOnce();
     await render('/repo/one.md', undefined, { note: false, onNoted: noted });
     expect(document.querySelector('.request-history-note')).not.toBeNull();
@@ -155,7 +155,7 @@ describe('document Requests sidebar', () => {
     await store.send(context('p'), pane, context('p'));
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} />));
+    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} onClear={vi.fn()} />));
     const text = () => document.body.textContent ?? '';
     expect(text()).toContain('May be in the pane');
     expect(text()).not.toContain('Check receipt');
@@ -186,7 +186,7 @@ describe('document Requests sidebar', () => {
     await store.send(context('p'), to, context('p')); await store.check('p');
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} />));
+    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} onClear={vi.fn()} />));
     expect(document.querySelector('.request-history-status')!.textContent).toBe('Turn ended, not checked');
     expect(document.querySelector('.request-changes p')!.textContent).toBe(`Changed during this request, by ${agent} or anything else:`);
     expect(document.querySelector('.request-history-status .mark-line')!.getAttribute('title')).toBe('The agent’s turn ended. Sidelit has not checked whether the request succeeded. Not yet read.');
