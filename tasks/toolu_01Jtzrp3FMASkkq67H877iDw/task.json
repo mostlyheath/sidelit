@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Jtzrp3FMASkkq67H877iDw",
+  "agent_id": "a400856daa83db40e",
+  "subagent_type": "general-purpose",
+  "task_description": "Review SID-107 remote Claude Code",
+  "token_usage": {
+    "input_tokens": 159,
+    "cache_creation_tokens": 494169,
+    "cache_read_tokens": 15287539,
+    "output_tokens": 84973,
+    "api_call_count": 80
+  },
+  "started_at": "2026-12-10T07:17:55.349680864Z",
+  "completed_at": "2026-12-10T07:33:35.264763932Z"
+}

@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9FFZ9R8NKP2ZK684QZJBC93",
+  "strategy": "manual-commit",
+  "branch": "sid-107-claude-code-on-another-machine",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "browser/mock.ts",
+    "browser/setup.spec.ts",
+    "host/src/setup.rs",
+    "host/tests/host.rs",
+    "src-tauri/src/hooks.rs",
+    "src-tauri/src/integrations.rs"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 44,
+    "cache_creation_tokens": 44523,
+    "cache_read_tokens": 3978782,
+    "output_tokens": 19561,
+    "api_call_count": 18,
+    "subagent_tokens": {
+      "input_tokens": 455,
+      "cache_creation_tokens": 1092167,
+      "cache_read_tokens": 48630828,
+      "output_tokens": 211318,
+      "api_call_count": 225
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 2653,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 2661,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
