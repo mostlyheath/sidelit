@@ -262,7 +262,7 @@ To add a view, add an entry to `VIEWS`: a name, the mock config it starts from o
 
 `browser/view-checks.spec.ts` shows each check failing when its rule is broken: it puts a fault into a view (a 13px label, a 7px gap, text too dim, a control shown only on hover, one Tab cannot reach, a second sentence, a late element, a spinning one) and asserts that the check names it.
 
-For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Desktop and companion reject an already running test app and stop their own app on success or failure. They do not stop an app left by an earlier run; stop that app before trying again.
+For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Every script but the updater's rejects an already running test app, and desktop, feedback, and companion stop their own app on success or failure (review and updater stop theirs themselves). They do not stop an app left by an earlier run; stop that app before trying again. Each starts from a fresh profile: it clears the test bundle's own `recovery` and `history` folders (`fresh_profile` in `scripts/desktop_app.py`), because recovery is on by default and a checkpoint left by a failed run would make the next start offer to restore it. The review and updater smoke tests turn recovery off, since they restart the app; the desktop smoke test checks it.
 
 Check the test-app cleanup with `python3 -m unittest discover -s scripts -p 'test_desktop_app.py'`.
 
