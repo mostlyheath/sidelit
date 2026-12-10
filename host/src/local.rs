@@ -200,6 +200,52 @@ pub fn peer_pid(_: &UnixStream) -> io::Result<i32> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
+/// Whether a process has ended: the system knows no such process, or it has ended and waits only to be reaped.
+pub fn gone(pid: i32) -> bool {
+    if unsafe { libc::kill(pid, 0) } != 0 {
+        return io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    }
+    zombie(pid)
+}
+
+#[cfg(target_os = "linux")]
+fn zombie(pid: i32) -> bool {
+    // The state follows the name, which is in parentheses and may hold anything.
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            let after = &stat[stat.rfind(')')? + 1..];
+            after.split_whitespace().next().map(|state| state == "Z")
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn zombie(pid: i32) -> bool {
+    bsd_info(pid).is_some_and(|info| info.pbi_status == libc::SZOMB)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn zombie(_: i32) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn bsd_info(pid: i32) -> Option<libc::proc_bsdinfo> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    (got == size).then_some(info)
+}
+
 /// The process id of the host that holds the private socket, as the system knows the socket's peer: the same
 /// folder and privacy checks as every command, and a peer of this user's only. Sends the host nothing.
 pub fn host_pid() -> Result<i32, Outcome> {

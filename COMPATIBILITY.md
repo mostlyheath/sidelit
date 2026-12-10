@@ -582,7 +582,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | It stopped the host; one line on standard output names its process id. |
-| 1 | No host is running on this machine, its socket folder is not private, the system did not say which process it is, or it did not stop within 10 seconds; one line on standard error. |
+| 1 | No host is running on this machine, its socket folder is not private, the system did not say which process it is or refused the signal (it could not stop process N), or the process was not gone within 10 seconds; one line on standard error. |
 | 2 | An option was given; it takes none. |
 
 <!-- exit: sidelit-host listening -->
