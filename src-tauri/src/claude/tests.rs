@@ -1117,10 +1117,11 @@ fn notes_are_refused_before_anything_reaches_the_session() {
         .is_none());
     assert_eq!(send(&holds, &prompt), NO_NOTES_YET);
     assert!(claude.status(&world.dir, &target, "b1").is_err());
-    // Written again by a waiter that takes notes, the batch goes, once.
-    let served = serving(stopped);
+    // Written again by a waiter that takes notes, the batch goes, once. The waiter serves only after this write: it
+    // reads its entry as it waits, and this write, unlike a hook's, is not by temporary file and rename.
     entry["batches"] = true.into();
     std::fs::write(&entry_path, entry.to_string()).unwrap();
+    let served = serving(stopped);
     claude.list_for_notes(Some(&world.dir), || true, &holds);
     assert_eq!(
         claude
