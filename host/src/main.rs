@@ -94,7 +94,7 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
 
 serve      serves documents. The Sidelit app starts it; you do not need to.
            With --detach it runs in the background, apart from the terminal, and the command
-           returns at once; it refuses, with exit 1, while a host is running. Stop it with
+           returns once it has; it refuses, with exit 1, while a listening host runs. Stop it with
            pkill -x sidelit-host; doctor gives its process id.
 listening  prints the port and token of the host this machine's sidelit command reaches.
            The Sidelit app asks this when it connects.
@@ -440,13 +440,10 @@ fn serve(args: &[String]) -> i32 {
         Ok(root) => root,
         Err(error) => return usage(&error),
     };
-    // A host in the background that took the socket over would leave the one before it running unseen.
-    if detach
-        && matches!(
-            local::send(&json!({"v": protocol::VERSION, "op": "status"})),
-            local::Outcome::Answer(_) | local::Outcome::NoAnswer
-        )
-    {
+    // A host in the background that took the socket over from one the app can reach would leave that one running
+    // unseen. Any other holder (a host on standard input and output, one that does not answer) the app cannot use,
+    // so the socket is taken over as plain `serve` takes it.
+    if detach && listening_host() {
         eprintln!(
             "sidelit-host: a Sidelit host is already running on this machine; nothing was started"
         );
@@ -566,6 +563,17 @@ fn listening() -> i32 {
         json!({"v": protocol::VERSION, "port": port, "token": token, "version": version})
     );
     0
+}
+
+/// Whether the host that holds the socket answers `listening` with a port and token, as the app needs.
+fn listening_host() -> bool {
+    match local::send(&json!({"v": protocol::VERSION, "op": "listening"})) {
+        local::Outcome::Answer(answer) => {
+            answer.get("port").and_then(Value::as_u64).is_some()
+                && answer.get("token").and_then(Value::as_str).is_some()
+        }
+        _ => false,
+    }
 }
 
 fn listen(host: &Arc<Host>, listener: TcpListener) -> i32 {

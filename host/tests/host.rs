@@ -1299,6 +1299,65 @@ fn a_detached_host_outlives_the_terminal_that_started_it() {
     assert!(took >= pause, "{took:?}");
 }
 
+/// Something of this user's on a place's private socket that answers every line with `reply`, or, with None, reads
+/// and never answers.
+fn stand_in_socket(place: &Place, reply: Option<Value>) {
+    use std::os::unix::net::UnixListener;
+    let folder = place.runtime.join("sidelit");
+    let _ = fs::create_dir(&folder);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = UnixListener::bind(folder.join("host.sock")).unwrap();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            match &reply {
+                Some(reply) => {
+                    let _ = stream.write_all(format!("{reply}\n").as_bytes());
+                }
+                None => held.push(stream),
+            }
+        }
+    });
+}
+
+#[test]
+fn a_detached_start_refuses_only_a_host_the_app_can_reach() {
+    for (holder, takes_over) in [
+        // A host on standard input and output: it answers, but has no port for the app.
+        (
+            Some(json!({"v": 1, "error": {"code": "not_listening"}})),
+            true,
+        ),
+        // One that never answers.
+        (None, true),
+        // A host the app reaches: left alone.
+        (
+            Some(json!({"v": 1, "port": 40213, "token": "ab".repeat(32), "version": "0.12.18"})),
+            false,
+        ),
+    ] {
+        let place = place();
+        let _stop = Stopper::of(&place);
+        stand_in_socket(&place, holder.clone());
+        let (code, output, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+        let said = String::from_utf8_lossy(&output).into_owned();
+        let now = listening(&place);
+        let line: Value = serde_json::from_slice(&now.stdout).unwrap_or_default();
+        if takes_over {
+            assert_eq!(code, Some(0), "{holder:?}: {said}");
+            assert_ne!(line["port"], 40213, "{holder:?}");
+            assert_eq!(status_at(&place.runtime).unwrap()["detached"], true);
+        } else {
+            assert_eq!(code, Some(1), "{said}");
+            assert!(said.contains("already running"), "{said}");
+            assert_eq!(line["port"], 40213);
+        }
+    }
+}
+
 #[test]
 fn a_host_on_standard_input_is_not_listening() {
     let place = place();
