@@ -518,14 +518,16 @@ When setup, doctor, or sessions cannot run and `--json` was given, they print th
 
 ### `sidelit` on another machine
 
-On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and opens a document in the connected app, read only: `sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH`, with the same flags and limits as on the Mac. `PATH` is a `.md` or `.markdown` file inside the host's root. With no app connected, the host keeps the request in its list of documents waiting. `setup`, `doctor`, `sessions`, a folder, and other files are refused.
+On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and opens a document in the connected app, read only: `sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH`, with the same flags and limits as on the Mac. `PATH` is a `.md` or `.markdown` file inside the host's root, or a code or other text file there: any other UTF-8 file up to 16 MiB that is not HTML or MDX and not in a known store of keys or credentials ([Code and text files](docs/host-protocol.md#code-and-text-files) has the list). With no app connected, the host keeps the request in its list of documents waiting. `setup`, `doctor`, `sessions`, a folder, and an HTML or MDX file are refused.
 
 <!-- exit: sidelit on another machine -->
 | Code | When |
 | --- | --- |
 | 0 | The app queued the request, or the host kept it for when an app connects. |
-| 1 | Not opened or kept: no Sidelit host running, the app refused it, or no answer. |
-| 2 | An invalid request. |
+| 1 | Not opened or kept: no Sidelit host running, the app refused it, no answer, or, for a code or text file, every connected app is too old to open one. |
+| 2 | An invalid request: among them a folder, an HTML or MDX file, a file that does not exist or is outside the host's root, a key or credentials file, and a code or text file that is not UTF-8 or is larger than 16 MiB. |
+
+The sentences for a code or text file, which agents may match, each after `sidelit: ` on standard error: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept (exit 1) · HTML and MDX files do not open from this machine; Markdown, code, and text files do · the Sidelit host does not serve keys, credentials, or .env files; nothing was opened · the file is not UTF-8 text; nothing was opened · the file is larger than 16 MiB; nothing was opened (each exit 2). In 0.12.20 and earlier every file but Markdown was refused with exit 2 and "only .md and .markdown files open from this machine for now"; that sentence is gone.
 
 ### `sidelit review`
 
@@ -822,7 +824,7 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Pi link messages | One JSON line each way on the registration's socket | `v`, see [The agent link](#the-agent-link) | Kept in a request; passed over in a reply | A request is refused before anything is sent or recorded. A receipt in a newer protocol is not used, and the request stays an attempt, since it may have reached Pi. |
 | Preview bridge messages | `postMessage` between the window and `sidelit.js` | `v`, 1 | Passed over | Not acted on, either way: the window says to update Sidelit, and `sidelit.js` ignores a newer window's messages. |
 | Host protocol | The Sidelit host's connection and socket | `v`, 1; see [docs/host-protocol.md](docs/host-protocol.md#versions) | Passed over | The app says the host is newer and to update Sidelit. |
-| Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1 | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
+| Host's documents waiting | `$XDG_STATE_HOME/sidelit/waiting.json` | `version`, 1. An entry for a code or text file has the same fields as one for Markdown and did not change the version: a 0.12.20 host reads it as an entry like any other, and the app it lists it to leaves out a path that is not Markdown | Kept, at the top and in each entry, within the same bound | Left untouched and reported on standard error; the host keeps nothing more. |
 | `--json` output | Standard output | `schemaVersion`, 1 | Not applicable | Not applicable. |
 | Review channel on a Mac | A socket `review.sock` in a private folder `sidelit-review-*` the command makes in the temporary folder, one JSON line each way | `v`, 1 | Passed over | A verdict line of another version is not used, and the command says it got no verdict. |
 | Handoff receipt | A temporary file between the command and the running app | None | Not applicable | **Left without a version.** The command waits for exactly `OK`; a version would break an older command handing over to a newer app. |
@@ -890,6 +892,15 @@ Pi's review tool, `sidelit_review`, is in the Pi extension from this version (af
 | `label` | Optional. A few words shown after `Pi:` in the window, control and direction characters made spaces, the whole cut at 40 characters. |
 
 Its result is `{"content": [{"type": "text", "text": TEXT}], "details": {"verdict": VERDICT}}`, with `"isError": true` added only when Sidelit could not take the review (no `path`, or the command exited with neither 0 nor 1). `VERDICT` is `approved` or `changes` only when the command exited 0 with its documented line, at most 256 KiB of output, and a text whose first line matches, and `TEXT` is then that text; in every other case `VERDICT` is null and `TEXT` says there was no verdict, that no verdict is not approval, and to ask the person.
+
+Code and text files from another machine are served within protocol 1 by the messages that serve Markdown (`open`, `read`, `watch`, `openRequest`, the list of documents waiting), so nothing new can be misread; what is new is which paths they carry. A host that serves them lists `textFiles` under `capabilities` in its `hello`, and so does an app that shows them; a host serves, sends, and lists one only to an app that listed it, and an app asks only a host that did ([Code and text files](docs/host-protocol.md#code-and-text-files)). Tested in the host's tests with a client of each kind, and in `remote::tests` against this version's host and a stand-in for an older one:
+
+| Command | Host | App | What happens |
+| --- | --- | --- | --- |
+| This version's host | This version | This version | A code or text file an agent hands over, or one a report there links to under the app's folder rule, opens in Source, read only. With no app connected it waits on the list. |
+| This version's host | This version | 0.12.20 or earlier | Markdown exactly as before: that app is never sent a code file's `openRequest`, never sees one on the list of documents waiting (nor in its count), and is answered `not_supported` if it asks for one, as it always was. With only such apps connected, `sidelit -- main.rs` there exits 1 at once, "the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept". With no app connected, the file is kept, and listed only for an app that can open it. |
+| 0.12.20 or earlier | 0.12.20 or earlier | This version | Markdown as before. The older command refuses a code file itself (exit 2). The app asks that host for no code or text file: a link to one says "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.", and a code file such a host named in an `openRequest` or on its list would be refused, not opened. |
+| This version's host | 0.12.20 or earlier, still running | Any | The command reaches the older host, which answers `not_supported`: "the Sidelit host cannot open this file; nothing was opened", exit 2. |
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line.
 

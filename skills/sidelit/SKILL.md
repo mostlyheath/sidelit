@@ -53,7 +53,7 @@ Exit 1 means nothing was opened or kept, or it is not known whether it was opene
 - `sidelit: the Sidelit app did not answer in time; the request may not have been opened`: as with the line above that says `kept`, but the host's list could not be used, so it is not kept; it may or may not be open.
 - `sidelit: the Sidelit host did not answer in time; the request may not have been opened`: it may or may not be open, and it is not known whether it was kept.
 - `sidelit: the Sidelit host's socket folder is not private to you; nothing was opened`: something on this machine is wrong; tell the person this message.
-- `sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept`: only for a code or text file. The person's Sidelit is from before 0.12.21; Markdown still opens. Tell them the file's path and that updating Sidelit on their Mac lets it open.
+- `sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept`: only for a code or text file. The person's Sidelit is 0.12.20 or older; Markdown still opens. Tell them the file's path and that updating Sidelit on their Mac lets it open.
 
 Exit 2 means the request was invalid and nothing was sent:
 
@@ -64,7 +64,7 @@ Exit 2 means the request was invalid and nothing was sent:
 - `sidelit: the file is not UTF-8 text; nothing was opened`
 - `sidelit: the file is larger than 16 MiB; nothing was opened`
 - `sidelit: opening a folder from this machine is not supported yet; give a file`
-- `sidelit: the Sidelit host cannot open this file; nothing was opened`: also what a host from before 0.12.21, still running here, says of a code or text file. The person's app starts the new one when it next connects.
+- `sidelit: the Sidelit host cannot open this file; nothing was opened`: also what a host of 0.12.20 or older, still running here, says of a code or text file. The person's app starts the new one when it next connects.
 - `sidelit: give the file to open, after --. Use --help.`
 - `sidelit: unknown option; put -- before a file name that starts with a dash. Use --help.`
 - a message about `--find`, `--note`, or `--then` from the shared parser, such as `sidelit: --then adds --find stops to a walkthrough`.

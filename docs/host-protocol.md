@@ -66,10 +66,10 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews"]}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles"]}
 ```
 
-`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, and `reviews` is [Reviews](#reviews). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews"]`; an app that lists nothing is sent no review. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
+`version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), and `textFiles` is [Code and text files](#code-and-text-files). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, and one up to 0.12.20 does not list `textFiles`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once.
 
 ### open
 
@@ -78,7 +78,18 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 {"v":1,"id":2,"path":"/home/me/reports/today.md","snapshot":{"text":"# Today\n","hash":"<sha-256 hex>"}}
 ```
 
-`path` must be absolute. The reply's `path` is canonical: links resolved. Use it for every later message about the document. The snapshot is the app's own (`files.rs`): the bytes must be UTF-8, at most `maxBytes`, and `hash` is the SHA-256 of the bytes. Only `.md` and `.markdown` files are served as documents in this version; images go through `image`.
+`path` must be absolute. The reply's `path` is canonical: links resolved. Use it for every later message about the document. The snapshot is the app's own (`files.rs`): the bytes must be UTF-8, at most `maxBytes`, and `hash` is the SHA-256 of the bytes. `.md` and `.markdown` files are served as documents to every client; a code or other text file only to a client that listed `textFiles` (below); images go through `image`.
+
+### Code and text files
+
+A client that lists `textFiles` in its `hello` is served, by `open`, `read`, and `watch`, any file under the root that is not Markdown, HTML, or MDX, under the same rules as a document: the path resolved inside the root, the bytes UTF-8 (`not_text` otherwise) and at most `maxBytes` (`too_large`). The app shows such a file as plain text, read only. To every other client such a path is `not_supported`, as it always was, so an app from before this is answered exactly as before.
+
+- **HTML and MDX are not served**, to any client, as text or otherwise: `.html`, `.htm`, and `.mdx` are `not_supported`. They are pages, which the app draws on its own Mac in a sandbox with the project's assets beside them; from another machine there is no such preview yet, and the same file opening as a page on the Mac and as source text from a machine would be two meanings for one name. They stay refused until a page can be served as one.
+- **Known stores of keys and credentials are withheld**, with the code `withheld`: any path with a part named `.ssh`, `.gnupg`, `.aws`, `.kube`, or `.docker`; a file named `.netrc`, `.git-credentials`, `.env`, `.env.*`, `*.pem`, or `*.key`; and an SSH private key, a name starting `id_` with no extension, or starting `id_rsa`, `id_dsa`, `id_ecdsa`, or `id_ed25519`, unless it ends `.pub`. Names are compared without regard to the case of ASCII letters, on the canonical path. This is a second line and not the boundary: it knows a secret only by these names, and a key saved as `notes.txt` is a text file to it. What may be asked for at all is the app's rule (below). Markdown is served as before wherever it lies.
+- **`list` is unchanged**: folders and Markdown documents only. A code or text file is never listed, so nothing in a folder is offered for browsing but its Markdown.
+- **`piSessions` and `piSend` are unchanged**: a request goes only about Markdown; for any other path they answer `not_supported`. `reviewRequest` is for Markdown only too.
+
+The boundary is the app's, as it is for images. The host serves what is under its root to whoever holds the token, which is this user's own app. The app asks for a code or text file only when an agent on the machine handed it over (`openRequest`, or the person taking it from the list of documents waiting), or when a Markdown document it has open from this host links to it and the file is in that document's folder or below it, or in a folder the person allowed on that machine; it checks that before asking and again against the canonical path the host returns. A folder the person allowed lets its Markdown be opened and listed, never a code file by itself, and the app's own confirmation dialog opens Markdown only. An app asks a host that does not list `textFiles` for no such file: it says the host is too old and how to update it.
 
 ### read
 
@@ -105,7 +116,7 @@ An image a document names, for the app to draw. `path` must be absolute, and is 
 {"v":1,"id":4,"dir":"/home/me/reports","entries":[{"name":"old","kind":"folder"},{"name":"today.md","kind":"document"}],"truncated":false}
 ```
 
-The folders and servable documents directly inside `dir`, names only, sorted. Left out: names starting with `.`, names that are not UTF-8, other kinds of file, and links that resolve outside the root. At most 1000 entries are returned, and at most 20,000 are looked at; when either bound cuts the listing short, `truncated` is `true` and the entries are an arbitrary subset.
+The folders and Markdown documents directly inside `dir`, names only, sorted, for every client. Left out: names starting with `.`, names that are not UTF-8, other kinds of file, and links that resolve outside the root. At most 1000 entries are returned, and at most 20,000 are looked at; when either bound cuts the listing short, `truncated` is `true` and the entries are an arbitrary subset.
 
 ### watch and unwatch
 
@@ -119,7 +130,7 @@ The folders and servable documents directly inside `dir`, names only, sorted. Le
 
 After a watched document is edited, replaced by a rename (how editors and atomic writers save), deleted, or created again, the host sends `changed` once its folder has been quiet for 350 ms. The client answers with `read`. The host watches the document's folder, never the file, and after each quiet period reads each watched document in that folder again: `changed` is sent only when the hash, or whether the file can be read at all, differs from the last one. Writing the same bytes again is not a change.
 
-Give `ifHash`, the hash the client last read: if the document changed between that read and the watch, `changed` is sent at once instead of being lost. A document that does not exist yet can be watched, to see it arrive. Each connection may watch up to 256 documents; watches end with the connection. A watched folder that is itself renamed or replaced is not followed to its new place in this version.
+Give `ifHash`, the hash the client last read: if the document changed between that read and the watch, `changed` is sent at once instead of being lost. A document that does not exist yet can be watched, to see it arrive. A code or text file is watched the same way by a client that lists `textFiles`; one in a withheld store is `withheld`. Each connection may watch up to 256 documents; watches end with the connection. A watched folder that is itself renamed or replaced is not followed to its new place in this version.
 
 ### ping
 
@@ -143,6 +154,8 @@ Sent by the host to the client when an agent on the machine runs `sidelit`:
 
 When more than one client is connected, the request goes to the one whose `hello` came last: the most recently connected one is the one the person is most likely at.
 
+A request for a code or text file is sent only to a client that listed `textFiles`, the last of those to say `hello`. When clients are connected and none of them lists it, nothing is sent and nothing is kept: the command says the connected app is too old (below), since an app that cannot show the file would never list it either. An older client is therefore never sent a path it would refuse.
+
 With no client connected, or none that answers within the 3 seconds, the host keeps the request in its list of documents waiting (below) instead of dropping it. A client that refused it is not asked again and nothing is kept: it was there and decided. A client that answers `{"queued":true}` after the host stopped waiting has opened it after all, so the host takes the entry it kept off the list again.
 
 ### Documents waiting
@@ -154,7 +167,7 @@ Requests the host kept because no client took them. A client asks for the list a
 {"v":1,"id":8,"entries":[{"id":"3f9a0c1d2b4e5f60","path":"/home/me/reports/today.md","at":1765190400,"source":false,"append":false,"stopCount":1}]}
 ```
 
-Newest first, at most 200. `id` is the entry's, made by the host from the system's random generator: 16 hex characters now, at most 64 letters and digits in any version. `at` is when the host kept it, in seconds since 1970 on the machine's clock. `stopCount` is how many `--find` stops the request has; the stops themselves come with `take`. Only entries inside this host's root are listed. When the list cannot be used (its file is from a newer host, or the state folder is not private), the answer is the code `unavailable`.
+Newest first, at most 200. `id` is the entry's, made by the host from the system's random generator: 16 hex characters now, at most 64 letters and digits in any version. `at` is when the host kept it, in seconds since 1970 on the machine's clock. `stopCount` is how many `--find` stops the request has; the stops themselves come with `take`. Only entries inside this host's root are listed, and an entry for a code or text file only to a client that listed `textFiles`: to any other client it is not on the list, is not counted, and `take` of it is `not_found`, so it stays for a client that can open it. When the list cannot be used (its file is from a newer host, or the state folder is not private), the answer is the code `unavailable`.
 
 ```json
 {"v":1,"id":9,"op":"take","entry":"3f9a0c1d2b4e5f60"}
@@ -246,7 +259,8 @@ Answers wait for the client to read them. Once 8 MiB of answers are waiting, the
 | --- | --- |
 | `denied` | The path is outside the root after links are resolved, passes through a link to somewhere missing, now resolves somewhere other than the path given, cannot be read, or the token is wrong. A missing path outside the root is `denied`, never `not_found`, so the answer says nothing about what exists there. |
 | `not_found` | The path does not exist, nothing on the way to it is a link, and its nearest existing folder is inside the root. |
-| `not_supported` | A folder where a document or image was asked for, a document where a folder was, a file type this version does not serve (for `image`, anything but the six image extensions), or a path that is not UTF-8. |
+| `not_supported` | A folder where a document or image was asked for, a document where a folder was, a file type this version does not serve (HTML and MDX always; a code or text file for a client that did not list `textFiles`, and for `piSessions`, `piSend`, and a review; for `image`, anything but the six image extensions), or a path that is not UTF-8. |
+| `withheld` | A code or text file in a known store of keys or credentials (see [Code and text files](#code-and-text-files)). Only a client that listed `textFiles` can be answered this. |
 | `not_text` | The file is not UTF-8. |
 | `too_large` | The file is larger than `maxBytes`. |
 | `too_many` | The connection already watches 256 documents. |
@@ -280,7 +294,7 @@ The same parser and limits as the app's command (`src-tauri/src/cli.rs`, shared,
 
 For `sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH` the command sends `{"v":1,"op":"review","path":…,"from":…,"timeout":…}` and keeps the connection open. The host checks the path as for `open`, sends [`reviewRequest`](#reviews), and answers `{"v":1,"queued":true}`, or an error: `not_connected` (no app), `reviews_unsupported` (no app that lists `reviews`), `too_many`, `refused`, `no_answer`, or a code from the table above. A host from before reviews answers `bad_request`, which the command reports as a host too old for reviews. After `queued` the host sends one more line, the verdict `{"v":1,"verdict":…,"text":…}` or `{"v":1,"none":WHY}` (`dismissed`, `closed`, `quit`, `replaced`, `lost`, or `timeout`), and the command answers a verdict with `{"v":1,"received":true}` before it prints it. Exit 0 with the verdict on standard output; 1 with no verdict and one sentence on standard error that starts `sidelit: no verdict:`; 2 for an invalid request. Nothing is kept, and the 5-second bound applies only until `queued`.
 
-The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N,"pid":…,"detached":…}`, the host's version, how many apps are connected, its process id, and whether it was started with `--detach` (a host from before `--detach` sends neither of the last two). For `open`, the host checks the path against its root and the stops against the parser's limits again, then sends `openRequest`, and answers `{"v":1,"queued":true}`; `{"v":1,"kept":true,"because":"not_connected"}` or `"no_answer"` when it kept the request for the list; or `{"v":1,"error":{"code":…}}` with `not_connected` or `no_answer` (only when the list could not take it), `refused`, or a code from the table above. The whole exchange ends within 5 seconds.
+The socket also answers `{"v":1,"op":"listening"}`, for `sidelit-host listening` above, with `{"v":1,"port":…,"token":…,"version":…}`, or with the code `not_listening` from a host on `--stdio`. It answers `{"v":1,"op":"status"}` with `{"v":1,"version":…,"apps":N,"pid":…,"detached":…}`, the host's version, how many apps are connected, its process id, and whether it was started with `--detach` (a host from before `--detach` sends neither of the last two). For `open`, the host checks the path against its root and the stops against the parser's limits again, reads a code or text file to see that it is UTF-8 and within `maxBytes`, then sends `openRequest`, and answers `{"v":1,"queued":true}`; `{"v":1,"kept":true,"because":"not_connected"}` or `"no_answer"` when it kept the request for the list; or `{"v":1,"error":{"code":…}}` with `not_connected` or `no_answer` (only when the list could not take it), `refused`, `app_too_old` (a code or text file, and apps are connected but none lists `textFiles`; nothing was sent or kept), or a code from the table above. The whole exchange ends within 5 seconds.
 
 Exit codes are the app's: 0 when a client has queued the request or the host kept it (not when anyone has read it), 1 when nothing was opened, 2 for an invalid request. A queued request prints nothing. A kept one prints one line on standard error, like the command's other lines, and exits 0:
 
@@ -295,7 +309,19 @@ With no host running, or a list the host cannot use, nothing is kept:
 sidelit: no Sidelit app is connected to arthur; nothing was opened
 ```
 
-A request the app refused is not kept (`the Sidelit app did not accept the request; nothing was opened`, exit 1). The command never waits more than 5 seconds, except `sidelit review` once its review is queued. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
+A request the app refused is not kept (`the Sidelit app did not accept the request; nothing was opened`, exit 1). The command never waits more than 5 seconds, except `sidelit review` once its review is queued. A folder, an HTML or MDX file, and `setup`, `doctor`, and `sessions` are refused with exit 2.
+
+A code or text file is handed over with the same flags and kept on the list the same way. With no app connected it is kept, and listed later only for an app that lists `textFiles`. The command's own lines for it:
+
+```text
+sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept
+sidelit: HTML and MDX files do not open from this machine; Markdown, code, and text files do
+sidelit: the Sidelit host does not serve keys, credentials, or .env files; nothing was opened
+sidelit: the file is not UTF-8 text; nothing was opened
+sidelit: the file is larger than 16 MiB; nothing was opened
+```
+
+The first is exit 1 (`app_too_old`); the others are exit 2, the command judging the name itself where it can and the host answering `withheld`, `not_text`, or `too_large` otherwise. A host from before this (0.12.20 and earlier) that is still running answers a code file with `not_supported`, which the command says as `the Sidelit host cannot open this file; nothing was opened`, exit 2. `sidelit --version` prints the version and the word `host`. Error messages never name the file, and an unknown option is not repeated, since it may be a file name that starts with a dash.
 
 A host that starts while another holds the socket (with `--detach`, only one that does not answer `listening` and was not itself started in the background, which holds the start lock until `sidelit-host stop` ends it) takes it over once it is listening, so the command reaches the newest host; the older one keeps its clients but receives no more requests from the command. A host that cannot listen leaves the socket alone. A host removes its socket when it exits normally, if the socket is still its own.
 
@@ -315,7 +341,7 @@ The list of documents waiting is the first state a host owns, and the only one. 
 
 - Writing: no save, create, rename, or delete. A remote document is read only in the app. A request passed to Pi may lead Pi to change files, as on the Mac; the host itself writes none.
 - Any listener other than loopback, and any network access besides it. The host never makes a connection.
-- HTML, MDX, and assets other than the images `image` serves. Images are not watched: the app reads them again when it reads their document again or reconnects.
+- HTML and MDX, as pages or as text, and assets other than the images `image` serves. Listing code and text files, and a request, note, or review about one. Images are not watched: the app reads them again when it reads their document again or reconnects.
 - Search and Git. Delivery to any agent but a Pi session of the same user on this machine, and saved Notes sent as a batch.
 - Opening a kept request by itself. It waits on the list until the person chooses it.
 - Keeping a request when no host is running: the command then has no one to give it to, and does not write the list itself.
