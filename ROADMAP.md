@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.29 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
+Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.30 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
@@ -10,9 +10,8 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 
 Agreed on 2026-12-10. The steps below were built out of order, and most of what they list is in a release; reach is there, the promises lack one test, and proof on a Mac is the weak part. No new feature starts before 1.0 unless the owner asks for it: an idea is added under [After 1.0](#after-10).
 
-To build (the old-against-new test in CI, SID-25, and Settings, SID-29, are done):
+To build (the old-against-new test in CI, SID-25, Settings, SID-29, and Undo across a tab switch, SID-50, are done):
 
-- Undo that survives a tab switch (SID-50).
 - The README picture, the guide, and the release notes describe 1.0 (SID-58), last.
 
 To check on a Mac, with the packaged app:
@@ -151,7 +150,7 @@ Goal: agent-written documents read as they will appear, and the editor forgives.
 - Done (SID-47): the safe part of raw HTML drawn while reading: a short allow-list, sanitized, drawn over the text as math is, never entering the draft; `samples/Readme.md` draws without source showing.
 - Done (SID-48): local SVG images in Markdown and drawn HTML, as inert image data: only an `<img>`'s source, under the same grants and size bound as other images.
 - Done (SID-49): footnotes and GitHub alerts drawn; the source stays byte for byte.
-- Undo that survives a tab switch.
+- Done (SID-50, 0.12.30): Undo that survives a tab switch, in Edit and in Source, used only when the text is what that editor last showed and dropped when the tab closes.
 - A VoiceOver pass over open, read, select, request, review changes, and save.
 - A read-only view of any text file, so links from a plan open and "what changed" can list code.
 - After 1.0 (2026-12-10). Paste or drop an image: saved beside the document, with a relative link.
