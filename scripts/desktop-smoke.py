@@ -1056,8 +1056,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Restore session')
     wait(lambda: 'Checkpointed draft.' in body() and 'Changed on disk' in body(), 'recovered draft and current disk conflict')
     assert merge.read_text() == '# Agent changed while closed\n\nDo not overwrite this.\n'
-    # The disk changed while the draft was dirty: the state is Changed on disk, which outranks Unsaved changes.
-    assert js('return !!document.querySelector(".tab.active .mark[data-state=disk]")')
+    # The disk changed while the draft was dirty: the state is Conflict (a readable disk version and a draft with something to lose), which outranks Unsaved changes.
+    assert js('return !!document.querySelector(".tab.active .mark[data-state=conflict]")'), js('return [...document.querySelectorAll(".tab.active .mark")].map(m=>m.dataset.state)')
     assert not js('return !!document.querySelector(".tab.active .mark[data-state=unsaved]")')
     menu_action('session')
     click('Turn off and delete saved session')
