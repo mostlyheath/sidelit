@@ -10,7 +10,8 @@
 # and ~/.local/bin/sidelit to it. Then it runs `sidelit-host setup`, which installs the agent skill.
 # There is no signature check: the checksum comes from the same release as the archive.
 # It never uses sudo, never edits a shell profile, and never replaces a sidelit or sidelit-host
-# that is not its own link. Everything it changes, it prints.
+# that is not its own link. Everything it changes, it prints. It never stops a host that is
+# running: that one keeps its old version until `sidelit-host stop`, and the script says so.
 #
 # SIDELIT_HOST_BASE_URL replaces https://github.com/mostlyheath/sidelit/releases, for a mirror or a
 # test. It must have the same layout: latest/download/FILE and download/vVERSION/FILE.
@@ -210,7 +211,8 @@ sidelit_install_host() (
 		say "Linked $link to $destination/sidelit-host"
 	done
 	if [ -n "$switched" ]; then
-		say "A Sidelit host that is already running keeps running its old version until it is restarted."
+		say "A Sidelit host that is already running keeps its old version until it is stopped. This script stops nothing."
+		say "To use the new version, run $bin/sidelit-host stop. The Sidelit app starts the new one when it next connects."
 	fi
 
 	# Run from the version's own folder, the files just checked, not through the link.

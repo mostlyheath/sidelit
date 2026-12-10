@@ -158,6 +158,9 @@ def main():
             on_path = run(shell, home, server, f"{bin_}:{path}")
             check(on_path.returncode == 0 and "not on your PATH" not in on_path.stdout, f"{shell} on PATH")
             check("already points to version 0.12.0" in on_path.stdout, f"{shell} second run of same version")
+            # Nothing was replaced, so there is no older host to speak of.
+            for first in (result, on_path):
+                check("sidelit-host stop" not in first.stdout, f"{shell} no stop note without an update")
             print("  " + result.stdout.strip().replace("\n", "\n  "))
 
             case("a second version switches the links and keeps the first")
@@ -167,7 +170,10 @@ def main():
             for name in ("sidelit", "sidelit-host"):
                 check(os.readlink(bin_ / name) == str(versions / "0.13.0/sidelit-host"), f"{shell} {name} switched")
             check((versions / "0.12.0/sidelit-host").exists(), f"{shell} old version kept")
-            check("keeps running its old version until it is restarted" in result.stdout, f"{shell} restart note")
+            # The script stops nothing; it says which command does, by its full path.
+            check("keeps its old version until it is stopped. This script stops nothing." in result.stdout, f"{shell} restart note")
+            check(f"run {bin_}/sidelit-host stop. The Sidelit app starts the new one when it next connects." in result.stdout,
+                  f"{shell} stop command")
 
             case("a version given as an argument")
             result = run(shell, home, server, path, ["v0.12.0"])
