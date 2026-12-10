@@ -287,7 +287,7 @@ impl Inner {
         if !agents::safe_id(session) || !agents::safe_id(id) {
             return Err("Invalid message ID".into());
         }
-        self.listed(machine)?;
+        self.reachable(machine)?;
         let link = self.pinned(machine)?;
         if !self.pi_asked.lock().unwrap().contains(&(
             machine.to_string(),
