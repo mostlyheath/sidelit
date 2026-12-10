@@ -8,7 +8,7 @@ use std::{
     env, fs, io,
     io::{BufReader, Write},
     os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         io::AsRawFd,
         net::{UnixListener, UnixStream},
     },
@@ -73,12 +73,7 @@ impl Bound {
 pub fn bind() -> Result<Bound, &'static str> {
     let path = socket();
     let dir = path.parent().ok_or("no folder")?;
-    match fs::DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(_) => return Err("cannot make the socket folder"),
-    }
-    private(dir).map_err(|_| "the socket folder is not private")?;
+    made_private(dir)?;
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_socket() => {
             fs::remove_file(&path).map_err(|_| "cannot replace the old socket")?
@@ -95,6 +90,65 @@ pub fn bind() -> Result<Bound, &'static str> {
         path,
         identity: (meta.dev(), meta.ino()),
     })
+}
+
+/// The socket folder, made private if it is not there, and refused when it is there but not private.
+fn made_private(dir: &Path) -> Result<(), &'static str> {
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err("cannot make the socket folder"),
+    }
+    private(dir).map_err(|_| "the socket folder is not private")
+}
+
+/// The lock a host in the background takes before it looks for a running host, and holds for its life, so two
+/// started at once cannot both find none and the second take the socket from the first. Not state: it holds
+/// nothing, and the system lets it go when the host ends.
+pub const START_LOCK: &str = "host.lock";
+
+pub enum Started {
+    Locked(fs::File),
+    /// Another host in the background is starting or running.
+    Busy,
+    Failed(&'static str),
+}
+
+/// Takes the start lock, waiting at most `wait` for a host that is starting to finish.
+pub fn start_lock(wait: Duration) -> Started {
+    let path = socket();
+    let Some(dir) = path.parent() else {
+        return Started::Failed("no folder");
+    };
+    if let Err(reason) = made_private(dir) {
+        return Started::Failed(reason);
+    }
+    let Ok(file) = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(dir.join(START_LOCK))
+    else {
+        return Started::Failed("cannot open the start lock in the socket folder");
+    };
+    let ours = file
+        .metadata()
+        .is_ok_and(|m| m.file_type().is_file() && m.uid() == uid() && m.mode() & 0o077 == 0);
+    if !ours {
+        return Started::Failed("the start lock in the socket folder is not private");
+    }
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Started::Locked(file);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Started::Busy;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]

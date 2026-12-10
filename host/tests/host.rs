@@ -1359,6 +1359,43 @@ fn a_detached_start_refuses_only_a_host_the_app_can_reach() {
 }
 
 #[test]
+fn two_detached_starts_at_once_leave_one_host() {
+    for round in 0..8 {
+        let place = place();
+        let stop = Stopper::of(&place);
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let starts: Vec<_> = (0..2)
+            .map(|_| {
+                let gate = std::sync::Arc::clone(&gate);
+                let (root, runtime) = (place.root.clone(), place.runtime.clone());
+                std::thread::spawn(move || {
+                    let mut command = Command::new(BIN);
+                    command
+                        .args(["serve", "--detach", "--root"])
+                        .arg(&root)
+                        .args(["--listen", "127.0.0.1:0"])
+                        .env("XDG_RUNTIME_DIR", &runtime)
+                        .env("XDG_STATE_HOME", state_of(&runtime))
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null());
+                    gate.wait();
+                    command.status().unwrap().code()
+                })
+            })
+            .collect();
+        let mut codes: Vec<Option<i32>> = starts.into_iter().map(|t| t.join().unwrap()).collect();
+        codes.sort();
+        let hosts = stop.pids();
+        assert_eq!(hosts.len(), 1, "round {round}: {hosts:?}, codes {codes:?}");
+        assert_eq!(codes, [Some(0), Some(1)], "round {round}");
+        let status = status_at(&place.runtime).expect("the one host answers");
+        assert_eq!(status["pid"].as_i64(), Some(hosts[0] as i64));
+        assert_eq!(listening(&place).status.code(), Some(0));
+    }
+}
+
+#[test]
 fn a_host_on_standard_input_is_not_listening() {
     let place = place();
     let mut child = Command::new(BIN)
