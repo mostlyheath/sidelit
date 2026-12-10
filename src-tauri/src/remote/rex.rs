@@ -1,8 +1,7 @@
 //! The `rex` command, for reaching a Sidelit host on another machine: the machines Rex lists, the
 //! app's own session there (`sidelit-link`), the panes that ask for and start the host, and the
-//! port forward. Every argument is fixed text, an
-//! ID Rex returned, or a machine label Rex listed and `label_ok` accepted; the frontend supplies
-//! none of them, and no shell ever sees one.
+//! port forward. Every argument is fixed text, an ID Rex returned, or a machine label Rex listed
+//! and `label_ok` accepted; the frontend supplies none of them, and no shell ever sees one.
 use super::lines::{read_line, Line};
 use serde_json::Value;
 use std::{
