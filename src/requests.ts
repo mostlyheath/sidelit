@@ -34,6 +34,8 @@ export interface SentRequest {
   // Read back from the file kept across a restart. Rust remembers nothing of what it sent then, so such a request is
   // never followed, asked about, retried, or sent again, and has no What changed.
   restored?: Restored;
+  // Cleared by the person while its turn was still going: it stays in the list until it ends, and is not kept.
+  forgotten?: boolean;
 }
 interface RequestTransport {
   sendFeedback(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
@@ -141,9 +143,16 @@ export class Requests {
   private writing: Promise<void> = Promise.resolve();
   private failing = false;
   private newerFormat?: number;
+  private unreadable = false;
+  /** The file could not be read, so nothing is written beside it; Clear History can still remove it. */
+  get broken() { return this.unreadable; }
   /** The format of a history saved by a newer Sidelit and left alone, if there is one. */
   get newer() { return this.newerFormat; }
-  private saved() { return this.state.flatMap(item => toSaved(item, requestKind(item)) ?? []); }
+  // A request is kept once its delivery has an outcome: before that it may not have left the window, and is no more
+  // than a draft. One the person cleared while it was going is never kept.
+  private saved() {
+    return this.state.flatMap(item => item.forgotten || (item.sending && !item.ack && !item.error) ? [] : toSaved(item, requestKind(item)) ?? []);
+  }
   private schedule() {
     if (!this.ready || this.timer) return;
     this.timer = setTimeout(() => { this.timer = undefined; void this.write().catch(() => {}); }, HISTORY_DELAY_MS);
@@ -180,7 +189,7 @@ export class Requests {
       this.kept = before ? '' : JSON.stringify(this.saved());
       this.publish();
     }
-    catch (error) { this.tell.report(error, 'read the request history'); }
+    catch (error) { this.unreadable = true; this.tell.report(error, 'read the request history'); this.publish(); }
   }
   /** Writes what is waiting to be written, before Quit or an update restarts. A failed write is said and rejects. */
   flush() {
@@ -188,18 +197,21 @@ export class Requests {
     this.failing = false;
     return this.write();
   }
-  /** The person's Clear History: removes the requests and answers listed, and the file. A request still waiting for its
-   * turn stays, since it is being followed. Nothing is removed when the file could not be. */
-  async clear() {
+  /** The person's Clear History: removes the requests and answers listed, and the file. A request whose turn is still
+   * going stays in the list, since it is being followed, and so does the one the composer holds (`keep`), which would
+   * otherwise read as unsent; neither is kept. Nothing is removed when the file could not be. */
+  async clear(keep?: string) {
     if (!this.io.clearHistory) return;
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
     const io = this.io.clearHistory.bind(this.io);
     const done = this.writing.then(() => io());
     this.writing = done.catch(() => {});
     await done;
-    this.state = this.state.filter(item => !item.restored && ['waiting', 'uncertain'].includes(requestKind(item)));
-    // The file is gone, so a request left is written again, and the file is read-and-writable even if it was not.
+    const going = (item: SentRequest) => !item.restored && (item.sending || item.checking || (!!item.ack && item.ack.status !== 'settled' && !item.lost) || stillOpen(item));
+    this.state = this.state.filter(item => going(item) || item.context.id === keep).map(item => ({ ...item, forgotten: true }));
+    // The file is gone, so it is read and written again even if it could not be before.
     this.ready = true;
+    this.unreadable = false;
     this.kept = '[]';
     this.publish();
   }
@@ -292,7 +304,8 @@ export class Requests {
     const created = !request;
     if (!request) {
       if (this.state.length >= MAX_REQUEST_HISTORY) {
-        const oldest = this.state.reduce((found, item, index) => item.ack?.status === 'settled' && !item.checking && !item.sending ? index : found, -1);
+        // A request read back has no turn to wait for, so it goes first, like a settled one.
+        const oldest = this.state.reduce((found, item, index) => item.restored || (item.ack?.status === 'settled' && !item.checking && !item.sending) ? index : found, -1);
         if (oldest < 0) throw new Problem('Request history is full of pending deliveries. Wait for one to finish before sending more.');
         this.state = this.state.filter((_, index) => index !== oldest);
       }

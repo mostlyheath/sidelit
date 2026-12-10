@@ -210,6 +210,52 @@ describe('when the history is written', () => {
   });
 });
 
+describe('what is kept and what is not', () => {
+  it('keeps nothing of a request until its delivery has an outcome', async () => {
+    let release!: (ack: DeliveryAck) => void;
+    const { io, store } = fixture([], { remoteClaudeSend: vi.fn(() => new Promise<DeliveryAck>(resolve => { release = resolve; })) });
+    await store.load();
+    const sending = store.send(message('slow'), claude, message('slow'));
+    await vi.advanceTimersByTimeAsync(HISTORY_DELAY_MS * 3);
+    expect(io.storeHistory).not.toHaveBeenCalled();
+    release({ id: 'slow', status: 'taken', delivery: 'hook' });
+    await sending;
+    await store.flush();
+    expect(io.storeHistory.mock.calls.at(-1)![0][0]).toMatchObject({ id: 'slow', state: 'waiting' });
+  });
+
+  it('gives up its oldest read-back entry to a new request when the list is full of them', async () => {
+    const { store } = fixture(Array.from({ length: 100 }, (_, n) => saved('old-' + n, { state: 'waiting' })));
+    await store.load();
+    await store.send(message('new'), claude, message('new'));
+    const ids = store.snapshot().map(item => item.context.id);
+    expect(ids).toHaveLength(100);
+    expect(ids[0]).toBe('new');
+    expect(ids).not.toContain('old-99');
+  });
+
+  it('writes back what a newer Sidelit added to an entry, which this one does not know', async () => {
+    const { io, store } = fixture([{ ...saved('a'), later: { n: 1 } } as SavedRequest]);
+    await store.load();
+    await store.send(message('b'), claude, message('b'));
+    await store.flush();
+    const written = io.storeHistory.mock.calls.at(-1)![0] as unknown as Record<string, unknown>[];
+    expect(written.find(entry => entry.id === 'a')).toMatchObject({ later: { n: 1 } });
+  });
+
+  it('can clear a history it could not read, and writes nothing beside it until then', async () => {
+    const { io, store } = fixture([], { loadHistory: vi.fn(async () => { throw 'Cannot read the request history: it could not be opened. The saved file was not changed.'; }) });
+    await store.load();
+    expect(store.broken).toBe(true);
+    await store.clear();
+    expect(io.clearHistory).toHaveBeenCalledOnce();
+    expect(store.broken).toBe(false);
+    await store.send(message('a'), claude, message('a'));
+    await store.flush();
+    expect(io.storeHistory).toHaveBeenCalled();
+  });
+});
+
 describe('Clear History', () => {
   it('removes the entries and the file, but not a request still waiting for its turn', async () => {
     const { io, store } = fixture([saved('old'), saved('going', { state: 'waiting' })]);
@@ -219,10 +265,30 @@ describe('Clear History', () => {
     await store.send(message('pi-live'), { ...pi }, message('pi-live'));
     await store.clear();
     expect(io.clearHistory).toHaveBeenCalledOnce();
-    // The one a turn is still running for stays, and is written again; the rest, restored or sent, go.
+    // The ones a turn is still running for stay in the list, and are not kept; the rest, restored or sent, go.
     expect(store.snapshot().map(item => item.context.id)).toEqual(['pi-live', 'live']);
     await store.flush();
-    expect(io.storeHistory.mock.calls.at(-1)![0].map((entry: SavedRequest) => entry.id)).toEqual(['pi-live', 'live']);
+    await vi.advanceTimersByTimeAsync(HISTORY_DELAY_MS * 3);
+    expect(io.storeHistory).not.toHaveBeenCalled();
+    // Their turns ending does not bring them back.
+    io.remoteClaudeStatus.mockImplementation(async (_m, _t, id) => ({ id, status: 'settled', delivery: 'hook', revision: 'r', final: true }));
+    await store.check('live');
+    await vi.advanceTimersByTimeAsync(HISTORY_DELAY_MS * 3);
+    await store.flush();
+    expect(io.storeHistory).not.toHaveBeenCalled();
+    // A new request is kept as usual.
+    await store.send(message('after'), claude, message('after'));
+    await store.flush();
+    expect(io.storeHistory.mock.calls.at(-1)![0].map((entry: SavedRequest) => entry.id)).toEqual(['after']);
+  });
+
+  it('keeps the request the composer holds in the list, so it does not read as unsent', async () => {
+    const { store } = fixture([saved('old')]);
+    await store.load();
+    await store.send(message('open'), claude, message('open'));
+    await store.clear('open');
+    expect(store.snapshot().map(item => item.context.id)).toEqual(['open']);
+    expect(store.snapshot()[0].forgotten).toBe(true);
   });
 
   it('removes nothing when the file could not be removed', async () => {

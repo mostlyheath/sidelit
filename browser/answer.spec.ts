@@ -5,6 +5,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { BASE, PI, ROOT, dragSelect, editor, expect, test, type Mock } from "./fixtures";
 import type { AgentTarget, AgentAnswer } from "../src/api";
+import type { SavedRequest } from "../src/request-history";
 
 const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
 const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
@@ -99,8 +100,9 @@ test.describe("from a session whose extension gives answers", () => {
     const elsewhere = await sentAnywhere(mock, ["agent_answer", "store_history"]);
     for (const words of ["The split is by person", "reviews another", "Bold** is"]) expect(elsewhere).not.toContain(words);
     // It is kept with the request in the history on this Mac (SID-45), and only there.
-    await expect.poll(async () => (await mock.calls("store_history")).at(-1)?.args.entries[0]?.answer?.text).toBe(TEXT);
-    expect((await mock.calls("store_history")).at(-1)!.args.entries[0]).toMatchObject({ intent: "explain", state: "settled" });
+    const kept = async () => ((await mock.calls("store_history")).at(-1)?.args as { entries: SavedRequest[] } | undefined)?.entries[0];
+    await expect.poll(async () => (await kept())?.answer?.text).toBe(TEXT);
+    expect(await kept()).toMatchObject({ intent: "explain", state: "settled" });
   });
 
   test("an answer from a turn that was stopped says so", async ({ page, mock }) => {
