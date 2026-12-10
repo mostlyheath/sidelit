@@ -504,7 +504,7 @@ fn folder_note() -> Option<String> {
     crate::claude_link::unusable(dir.as_deref()).then(|| match dir {
         Some(dir) => format!(
             "{} ({})",
-            crate::claude_link::FOLDER_UNUSABLE,
+            crate::claude_link::folder_words(&dir),
             dir.display()
         ),
         None => crate::claude_link::FOLDER_MISSING.to_string(),

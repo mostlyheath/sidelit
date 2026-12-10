@@ -60,6 +60,8 @@ const KEEP: u64 = 48 * 3600;
 /// How often a waiter looks again at whether it is still the session's and its Claude Code still runs.
 const TICK: Duration = Duration::from_millis(1000);
 const IO_WAIT: Duration = Duration::from_secs(2);
+/// How often a waiter sets the times of its session's files to now, so no cleaner of temporary folders takes them.
+const REFRESH: Duration = Duration::from_secs(12 * 3600);
 #[cfg(debug_assertions)]
 const TEST_FOLDER: &str = "SIDELIT_TEST_CLAUDE_FOLDER";
 
@@ -176,6 +178,8 @@ fn darwin_temp() -> Option<PathBuf> {
 
 /// Said by doctor and Set Up Agents when the folder is there but cannot be used.
 pub const FOLDER_UNUSABLE: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so no Claude Code session can take a request. Remove it, then start Claude Code again";
+/// Said in its place when the folder is another user's: in a sticky `/tmp` the person cannot remove that themselves.
+pub const FOLDER_OTHERS: &str = "Sidelit's folder for requests to Claude Code belongs to another user, so no Claude Code session can take a request. Ask its owner or an administrator to remove it, then start Claude Code again";
 /// Said by doctor and Set Up Agents when the folder cannot be named: the system gave no private temporary folder, or
 /// a socket's path in it would be too long. There is nothing for the person to remove.
 pub const FOLDER_MISSING: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so no Claude Code session can take a request";
@@ -186,6 +190,38 @@ pub fn unusable(dir: Option<&Path>) -> bool {
     match dir {
         None => true,
         Some(dir) => fs::symlink_metadata(dir).is_ok() && !crate::pi_link::private_owned(dir, true),
+    }
+}
+
+/// Whether what is at the folder's name is another user's, judged without following a link.
+pub fn others(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(dir).is_ok_and(|meta| meta.uid() != euid())
+}
+
+/// The sentence for a folder that is there and cannot be used: whose it is decides who can remove it.
+pub fn folder_words(dir: &Path) -> &'static str {
+    if others(dir) {
+        FOLDER_OTHERS
+    } else {
+        FOLDER_UNUSABLE
+    }
+}
+
+/// Sets a file's times to now, without following a link. A cleaner of temporary folders (`systemd-tmpfiles` after 10
+/// days in `/tmp`, macOS after 3 days without a read) would otherwise take the files of a session that sat idle.
+fn touch(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    unsafe {
+        libc::utimensat(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            std::ptr::null(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        );
     }
 }
 
@@ -802,6 +838,8 @@ pub struct Waiter {
     listener: std::os::unix::net::UnixListener,
     /// Answers held, oldest first, within `MAX_HELD` and `MAX_HELD_TEXT`.
     held: Vec<Held>,
+    /// How often it refreshes its files' times: `REFRESH`, but in a test.
+    refresh: Duration,
 }
 
 /// One answer a waiter holds: the request's id, Claude Code's last message (at most `MAX_ANSWER_TEXT`), and whether it
@@ -961,6 +999,7 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
         socket: socket.clone(),
         listener,
         held,
+        refresh: REFRESH,
     };
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).ok()?;
     let entry = Entry {
@@ -1042,14 +1081,33 @@ impl Waiter {
                 .is_some_and(|e| e.waiter == self.me && Path::new(&e.socket_path) == self.socket)
     }
 
+    /// Sets the times of this session's files, and of their folder, to now. Only while it is the session's waiter:
+    /// `serve` asks that first. A link put where one of them was is not followed.
+    fn keep_files(&self) {
+        for path in [
+            entry_path(&self.dir, self.pid),
+            turns_path(&self.dir, self.pid),
+            lock_path(&self.dir, self.pid),
+            self.socket.clone(),
+            self.dir.clone(),
+        ] {
+            touch(&path);
+        }
+    }
+
     /// Waits until a request comes, and returns its prompt; or returns none when it is retired, its Claude Code is
     /// gone, or `until` passes (tests only; Claude Code's own timeout ends a real one with a signal).
     pub fn serve(mut self, until: Option<std::time::Instant>) -> Option<String> {
         use std::os::unix::io::AsRawFd;
         self.listener.set_nonblocking(true).ok()?;
+        let mut refreshed = std::time::Instant::now();
         loop {
             if !self.current() || until.is_some_and(|u| std::time::Instant::now() >= u) {
                 return None;
+            }
+            if refreshed.elapsed() >= self.refresh {
+                self.keep_files();
+                refreshed = std::time::Instant::now();
             }
             let mut fd = libc::pollfd {
                 fd: self.listener.as_raw_fd(),
@@ -2399,6 +2457,89 @@ mod tests {
         fs::set_permissions(&made, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(unusable(Some(&made)));
         assert!(unusable(None));
+        // Whose it is decides the remedy: one's own is removed, another user's is theirs or an administrator's to.
+        assert_eq!(folder_words(&made), FOLDER_UNUSABLE);
+        assert!(FOLDER_UNUSABLE.contains("Remove it, then"));
+        if euid() != 0 {
+            assert!(unusable(Some(Path::new("/"))));
+            assert_eq!(folder_words(Path::new("/")), FOLDER_OTHERS);
+            assert!(FOLDER_OTHERS.contains("Ask its owner or an administrator to remove it"));
+            assert!(!FOLDER_OTHERS.contains("Remove it, then"));
+        }
+    }
+
+    /// A session that sits idle for days keeps its files: its waiter sets their times to now as it waits, so a
+    /// cleaner of temporary folders does not take them. A link put in a file's place is not followed.
+    #[test]
+    fn a_waiting_hook_keeps_its_files_times_fresh_without_following_a_link() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let tmp = private_dir();
+        let place = place(tmp.path());
+        let pids = Pids::new(1);
+        let (mut waiter, entry) = armed(
+            &place,
+            &event("SessionStart", json!({"source": "startup"})),
+            pids.get(0),
+        );
+        let outside = tmp.path().join("outside");
+        fs::write(&outside, "theirs").unwrap();
+        // The lock replaced by a link: its target's times must stay.
+        let lock = lock_path(&place.dir, place.pid);
+        let _ = fs::remove_file(&lock);
+        std::os::unix::fs::symlink(&outside, &lock).unwrap();
+        let old = |path: &Path| {
+            let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            let long_ago = libc::timespec {
+                tv_sec: 1_000_000,
+                tv_nsec: 0,
+            };
+            let times = [long_ago, long_ago];
+            assert_eq!(
+                unsafe {
+                    libc::utimensat(
+                        libc::AT_FDCWD,
+                        name.as_ptr(),
+                        times.as_ptr(),
+                        libc::AT_SYMLINK_NOFOLLOW,
+                    )
+                },
+                0,
+                "{path:?}"
+            );
+        };
+        let files = [
+            entry_path(&place.dir, place.pid),
+            turns_path(&place.dir, place.pid),
+            PathBuf::from(&entry.socket_path),
+            outside.clone(),
+        ];
+        for file in &files {
+            assert!(fs::symlink_metadata(file).is_ok(), "{file:?}");
+            old(file);
+        }
+        let times = |path: &Path| {
+            let meta = fs::symlink_metadata(path).unwrap();
+            (meta.atime(), meta.mtime())
+        };
+        assert_eq!(times(&files[0]), (1_000_000, 1_000_000));
+        // It waits for a short while, refreshing on every look.
+        waiter.refresh = Duration::ZERO;
+        let until = std::time::Instant::now() + Duration::from_millis(1200);
+        assert_eq!(waiter.serve(Some(until)), None);
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        for file in &files[..2] {
+            let (read, changed) = times(file);
+            assert!(now - read < 60 && now - changed < 60, "{file:?}");
+        }
+        assert_eq!(
+            times(&outside),
+            (1_000_000, 1_000_000),
+            "a link is not followed"
+        );
     }
 
     /// Text that Claude Code would read as its own markers is refused by the waiter, in any case, and nothing is taken.

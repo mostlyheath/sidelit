@@ -237,6 +237,19 @@ fn with_requests_off_here_a_folder_that_cannot_be_used_is_not_spoken_of() {
     );
     assert_eq!(on.send(&world.root, &message), Err("claude_folder"));
     assert_eq!(unnamed.send(&world.root, &message), Err("claude_no_folder"));
+    // Another user's folder is said as that: the person cannot remove it from a sticky /tmp themselves.
+    if unsafe { libc::geteuid() } != 0 {
+        let theirs = Sessions::at(Some("/".into()), || true);
+        let listed = theirs.list(&world.root, Some(&world.document)).unwrap();
+        assert_eq!(listed["notice"], "claude_folder_others");
+        assert_eq!(
+            theirs.send(&world.root, &message),
+            Err("claude_folder_others")
+        );
+        let quiet = Sessions::at(Some("/".into()), || false);
+        let listed = quiet.list(&world.root, Some(&world.document)).unwrap();
+        assert_eq!(Value::Object(listed), json!({"sessions": []}));
+    }
 }
 
 #[test]
@@ -475,6 +488,7 @@ fn every_sentence_a_send_or_a_question_can_fail_with_has_a_code() {
         UNSAFE_FILES,
         MARKERS,
         FOLDER_WHY,
+        FOLDER_OTHERS_WHY,
         FOLDER_MISSING_WHY,
         BUSY,
         NO_SUCH_ANSWER,
