@@ -382,6 +382,14 @@ export const api = {
     const sent = { ...message, selection: feedbackSelection(message.selection) };
     return onThisMac(messagePaths(sent), () => invoke<DeliveryAck>("claude_send", { targetId, message: sent, prompt: promptFor(sent) }));
   },
+  /** Claude Code sessions on this Mac whose folder holds the documents notes are about: their paths, and for notes about
+   * a live page its project folder. One that holds only some of them is listed with why (claude.rs). */
+  claudeNoteTargets: (paths: string[], projectRoot?: string) =>
+    onThisMac([...paths, projectRoot], () => invoke<AgentTarget[]>("claude_note_targets", { paths, projectRoot: projectRoot ?? null })),
+  /** Sends a batch of notes to a session Rust listed for notes, as the prompt Pi receives for them; Rust checks the
+   * prompt against the batch. `first`: the attempt was saved just now, so Rust takes it back when nothing was sent. */
+  claudeSendNotes: (targetId: string, message: FeedbackBatch, first = false) =>
+    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message), first })),
   claudeStatus: (targetId: string, id: string) => invoke<DeliveryAck>("claude_status", { targetId, id }),
   /** Claude Code's answer to an Explain or Review sent from here: only ids pass. */
   claudeAnswer: (targetId: string, id: string) => invoke<AgentAnswer>("claude_answer", { targetId, id }),

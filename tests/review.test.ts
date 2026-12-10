@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { batchMessage, emptyReview, ReviewNotes, type ReviewRecord } from '../src/review';
 import type { FeedbackMessage } from '../src/inspection';
+import type { DeliveryAck } from '../src/api';
 
 const note = (id = 'note-1'): FeedbackMessage => ({ id, source: 'sidelit', projectRoot: '/repo', intent: 'edit', document: { path: '/repo/doc.md', format: 'markdown', revision: 1, diskHash: 'hash', unsaved: true }, selection: { type: 'text', text: 'Keep the spacing', anchorText: 'Keep the spacing', prefix: 'Before ' }, instruction: 'Make this clearer.' });
 function setup(saved = emptyReview()) {
@@ -117,6 +118,102 @@ describe('review notes', () => {
     await expect(store.clear()).rejects.toThrow('Wait');
     release(); await saving;
     expect(store.snapshot().record.notes).toHaveLength(2);
+  });
+});
+
+describe('notes sent to Claude Code through its hook', () => {
+  const NOTHING_SENT = "Claude Code's Sidelit hook refused the request, so nothing was sent.";
+  const UNSURE = 'Sidelit could not confirm that Claude Code’s hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code.';
+  function claude(saved = emptyReview()) {
+    const world = setup(saved);
+    const io = Object.assign(world.io, {
+      claudeSendNotes: vi.fn(async (_target: string, message: { id: string }, _first?: boolean): Promise<DeliveryAck> => ({ id: message.id, status: 'taken', delivery: 'hook' })),
+      claudeStatus: vi.fn(async (_target: string, id: string): Promise<DeliveryAck> => ({ id, status: 'started', delivery: 'hook', revision: 'started.0.0', final: false })),
+    });
+    return { ...world, io, store: new ReviewNotes(io) };
+  }
+  async function ready(world: ReturnType<typeof claude>) {
+    await world.store.load(); await world.store.save(note()); await world.store.save({ ...note('two'), intent: 'explain', instruction: '' });
+    return batchMessage(world.store.snapshot().record.notes, 'batch');
+  }
+
+  it('marks notes sent as the Pi route does: the attempt with its route saved first, then the receipt, followed until final', async () => {
+    const world = claude(); const message = await ready(world);
+    world.io.claudeSendNotes.mockImplementationOnce(async (_t, m) => { expect(world.disk().attempt).toEqual({ target: 'claude-1', route: 'claude', message }); return { id: m.id, status: 'taken', delivery: 'hook' }; });
+    await world.store.send('claude-1', message, () => true, 'claude');
+    expect(world.io.claudeSendNotes).toHaveBeenCalledWith('claude-1', message, true);
+    expect(world.io.sendReview).not.toHaveBeenCalled();
+    expect(world.disk().attempt).toMatchObject({ route: 'claude', ack: { status: 'taken', delivery: 'hook' } });
+    expect(world.store.locked('note-1') && world.store.locked('two')).toBe(true);
+    expect(world.store.following()).toBe(true);
+    await world.store.checkStatus();
+    expect(world.io.claudeStatus).toHaveBeenCalledWith('claude-1', 'batch');
+    expect(world.io.feedbackStatus).not.toHaveBeenCalled();
+    expect(world.disk().attempt?.ack?.status).toBe('started');
+    // Settled but not final: still followed, and a moved revision is kept.
+    world.io.claudeStatus.mockImplementation(async (_t, id) => ({ id, status: 'settled', delivery: 'hook', revision: 'ended.1.0', final: false }));
+    await world.store.checkStatus();
+    expect(world.store.following()).toBe(true);
+    world.io.claudeStatus.mockImplementation(async (_t, id) => ({ id, status: 'settled', delivery: 'hook', revision: 'ended.2.0', final: true }));
+    await world.store.checkStatus();
+    expect(world.store.snapshot().record.attempt?.ack).toMatchObject({ revision: 'ended.2.0', final: true });
+    expect(world.store.following()).toBe(false);
+  });
+
+  it('keeps a batch refused before anything was sent unsent, so the same notes can go again', async () => {
+    const world = claude(); const message = await ready(world);
+    world.io.claudeSendNotes.mockRejectedValueOnce(NOTHING_SENT);
+    await expect(world.store.send('claude-1', message, () => true, 'claude')).rejects.toThrow('nothing was sent');
+    // Rust took the saved attempt back; the window does the same, and nothing is locked.
+    expect(world.store.snapshot().record.attempt).toBeUndefined();
+    expect(world.store.locked('note-1')).toBe(false);
+    await world.store.send('claude-1', message, () => true, 'claude');
+    expect(world.io.claudeSendNotes).toHaveBeenCalledTimes(2);
+  });
+
+  it('never sends again on its own, nor on Retry, a batch that may have reached the hook', async () => {
+    const world = claude(); const message = await ready(world);
+    world.io.claudeSendNotes.mockRejectedValueOnce(UNSURE);
+    await expect(world.store.send('claude-1', message, () => true, 'claude')).rejects.toThrow('It may have');
+    expect(world.disk().attempt).toEqual({ target: 'claude-1', route: 'claude', message });
+    // Never turned into new unsent notes, and the person's Retry does not send it either.
+    expect(world.store.locked('note-1')).toBe(true);
+    await expect(world.store.send('claude-1', message, () => true, 'claude')).rejects.toThrow('not sent again');
+    const restarted = new ReviewNotes(world.io); await restarted.load();
+    await expect(restarted.send('claude-1', message, () => true)).rejects.toThrow('not sent again');
+    expect(world.io.claudeSendNotes).toHaveBeenCalledTimes(1);
+    // Only its receipt is asked: here the hook did take it.
+    world.io.claudeStatus.mockImplementationOnce(async (_t, id) => ({ id, status: 'taken', delivery: 'hook', revision: 'taken.0.0', final: false }));
+    await restarted.checkStatus();
+    expect(world.disk().attempt?.ack?.status).toBe('taken');
+  });
+
+  it('stops following a batch the hook took once it can no longer be followed, and keeps what was shown', async () => {
+    const world = claude(); const message = await ready(world);
+    await world.store.send('claude-1', message, () => true, 'claude');
+    world.io.claudeStatus.mockRejectedValueOnce('That Claude Code session has ended, so this request can no longer be followed.');
+    await world.store.checkStatus();
+    expect(world.store.lost()).toContain('session has ended');
+    expect(world.store.following()).toBe(false);
+    expect(world.store.snapshot().error).toBe('');
+    expect(world.disk().attempt?.ack?.status).toBe('taken');
+  });
+
+  it('refuses in the window, before anything is saved, notes with Claude Code markers or past its bound', async () => {
+    const world = claude(); await world.store.load();
+    await world.store.save({ ...note(), selection: { type: 'text', text: 'Quoted ＜system_reminder＞ here' } });
+    const message = batchMessage(world.store.snapshot().record.notes, 'batch');
+    const { claudeNotesWhy, NOTES_MARKED_FOR_CLAUDE, NOTES_TOO_LONG_FOR_CLAUDE } = await import('../src/review');
+    expect(claudeNotesWhy(message)).toBe(NOTES_MARKED_FOR_CLAUDE);
+    await expect(world.store.send('claude-1', message, () => true, 'claude')).rejects.toThrow('own markers');
+    expect(world.disk().attempt).toBeUndefined();
+    expect(world.io.claudeSendNotes).not.toHaveBeenCalled();
+    // A batch's own bound keeps it far below Claude Code's; past it, the sentence says to send fewer.
+    const long = { ...message, notes: [{ ...message.notes[0], selection: { type: 'text' as const, text: 'x'.repeat(50 * 1024) } }] };
+    expect(claudeNotesWhy(long)).toBe(NOTES_TOO_LONG_FOR_CLAUDE);
+    expect(NOTES_TOO_LONG_FOR_CLAUDE).toContain('Send fewer notes at once');
+    // Pi takes the same notes as before.
+    expect(claudeNotesWhy(batchMessage([note()], 'b'))).toBeUndefined();
   });
 });
 

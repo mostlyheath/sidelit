@@ -5,7 +5,7 @@ import RequestChanges from './RequestChanges';
 import RequestAnswer from './RequestAnswer';
 import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
-import { Requests, requestKind } from './requests';
+import { Requests, agentName, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
 import { ANSWERS_IN_PANE, answerLine, sentLine, sessionName } from './request-view';
 import { LOOK_AT_THE_PANE } from './requests';
@@ -67,7 +67,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
           {answerLine(request) && <p className="request-answer-where">{target.route === 'pane' ? ANSWERS_IN_PANE : answerLine(request)}</p>}
           <RequestAnswer request={request} store={store} onError={onError} />
           {ack?.status === 'settled'
-            ? <RequestChanges id={context.id} root={context.projectRoot} machine={target.machine} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
+            ? <RequestChanges agent={agentName(target)} id={context.id} root={context.projectRoot} machine={target.machine} report={request.report} onOpen={path => onOpenChange(context.id, path)} />
             : <div className="request-history-actions">
               {/* A pane has no receipt: only a request typed for certain has a turn to look for, until the pane changes. */}
               {(target.route !== 'pane' || (ack && !request.lost)) && <button className="quiet" disabled={request.sending || request.checking} title={request.sending ? 'Wait for delivery to finish' : request.checking ? 'Already checking' : undefined} onClick={() => void store.check(context.id)}>{request.checking ? 'Checking…' : target.route === 'pane' ? 'Check the pane' : 'Check receipt'}</button>}

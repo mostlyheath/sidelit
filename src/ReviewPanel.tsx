@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type AgentTarget } from './api';
 import { selectionSummary, INTENT_LABEL, type FeedbackMessage } from './inspection';
-import { batchMessage, MAX_REVIEW_NOTES, NOTES_LEFT_ALONE, type ReviewNotes } from './review';
+import { batchMessage, claudeNotesWhy, MAX_REVIEW_NOTES, NOTES_LEFT_ALONE, notesAgent, type ReviewNotes } from './review';
 import RequestChanges from './RequestChanges';
 import { copyText, promptFor } from './prompt';
 import Menu from './Menu';
 import { Waiting } from './marks';
 import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
-import { notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
-import { nextTarget, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
+import { claudeNotesLine, notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
+import { nextTarget, paneWhy, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
+
+// A Claude Code session reached through its Sidelit hook: whether it can take the notes now, as the composer says it.
+const hookNote = (target: AgentTarget) => ' · Claude Code hook' + (target.busy ? ' · working' : target.why ? ' · not ready' : '');
 import ProtocolNotice from './ProtocolNotice';
 
 export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport, details = false, onSetUpAgents }: {
@@ -58,8 +61,37 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   const stale = chosen.some(isStale);
   // The chosen notes' project, or the only one there is, so a session can be preselected before anything is ticked.
   const project = chosen[0]?.projectRoot ?? (groups.length === 1 && groups[0][0] ? groups[0][0] : undefined);
-  const target = targets.find(t => t.id === (attempt?.target ?? targetId));
-  const choice = sessionChoice(targets, targetId, loading, asked);
+  // Claude Code sessions whose folder holds the documents of the notes chosen (or, before any is ticked, of the
+  // project's notes), listed by Rust only when a session of this feature runs or requests are on. A notice that is no
+  // destination is said, never offered.
+  const [hooked, setHooked] = useState<AgentTarget[]>([]);
+  const [hookLoading, setHookLoading] = useState(false);
+  const about = chosen.length ? chosen : record.notes.filter(note => (note.projectRoot ?? '') === (project ?? ''));
+  const paths = [...new Set(about.flatMap(note => note.document.path ? [note.document.path] : []))];
+  const pageRoot = about.some(note => !note.document.path) ? project : undefined;
+  const placesKey = JSON.stringify([paths, pageRoot ?? null]);
+  useEffect(() => {
+    if (!open || (!paths.length && !pageRoot)) { setHooked([]); return; }
+    let alive = true;
+    setHookLoading(true);
+    void api.claudeNoteTargets(paths, pageRoot).then(list => { if (alive) setHooked(list); }).catch(() => { if (alive) setHooked([]); })
+      .finally(() => { if (alive) setHookLoading(false); });
+    return () => { alive = false; setHookLoading(false); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, placesKey, refresh]);
+  const listed = useMemo(() => [...targets, ...hooked.filter(t => t.connected)], [targets, hooked]);
+  const hookNotices = hooked.filter(t => !t.connected && t.why);
+  // Preselected only when one destination of all the lists matches: nothing is chosen for the person among several.
+  useEffect(() => {
+    if (!loading && !hookLoading && !chosenByPerson.current) setTargetId(nextTarget('', false, listed, rememberedTarget(targetKey(project)), project));
+  }, [listed, loading, hookLoading, project]);
+  const target = listed.find(t => t.id === (attempt?.target ?? targetId));
+  const route = attempt ? attempt.route : target?.route === 'claude' ? 'claude' as const : undefined;
+  const agent = notesAgent(route);
+  // Said before anything is sent: Claude Code would read these as its own markers, or they are past its bound.
+  const claudeWhy = !attempt && route === 'claude' && prepared.message ? claudeNotesWhy(prepared.message) : undefined;
+  const lost = store.lost();
+  const choice = sessionChoice(listed, targetId, loading, asked);
   useEffect(() => { if (asked) picker.current?.focus(); }, [asked]);
   useEffect(() => { if (!loading && !targetError) setRefreshing(false); }, [loading, targetError]);
   useEffect(() => { setAcknowledged(false); }, [staleKey]);
@@ -81,28 +113,35 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     if (!open) return;
     let alive = true;
     setLoading(true); setTargetError('');
-    void api.agentTargets(project).then(list => { if (!alive) return; setTargets(list); setTargetId(current => nextTarget(current, chosenByPerson.current, list, rememberedTarget(targetKey(project)), project)); })
+    void api.agentTargets(project).then(list => { if (alive) setTargets(list); })
       .catch(error => { if (alive) setTargetError(error); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [open, project, refresh]);
+  // Followed in the same 1.5-second loop as a request: Pi's until its turn ended, Claude Code's until it is final.
+  const following = store.following();
   useEffect(() => {
-    if (!open || busy || !attempt?.ack || attempt.ack.status === 'settled') return;
+    if (!open || busy || !following) return;
     const timer = setTimeout(() => { void store.checkStatus().catch(() => {}); }, 1500);
     return () => clearTimeout(timer);
-  }, [open, busy, attempt, store]);
-  // Why Send to Pi is off, for its hover text.
+  }, [open, busy, attempt, store, following]);
+  // A batch that may have reached Claude Code's hook is only checked, never sent again.
+  const uncertainForClaude = !!attempt && !attempt.ack && attempt.route === 'claude';
+  // Why Send is off, for its hover text.
   const sendBlocked = !ready ? 'Notes are still loading'
     : busy ? 'Wait for the current step to finish'
     : attempt?.ack ? 'This batch was delivered'
+    : uncertainForClaude ? 'It may have reached Claude Code, so it is not sent again. Check the receipt'
     : !prepared.message ? (prepared.error || 'Select at least one note first')
     : loading ? 'Looking for sessions'
     : targetBlocked(attempt?.target ?? targetId, target) ? targetBlocked(attempt?.target ?? targetId, target)
+    : claudeWhy ? claudeWhy
     : stale && !acknowledged ? 'Tick Send the captured versions first'
     : undefined;
   const send = () => {
-    if (!prepared.message || !target?.connected || target.protocolProblem || loading || busy || (stale && !acknowledged)) return;
-    void store.send(attempt?.target ?? targetId, prepared.message, () => acknowledged || !chosen.some(isStale)).catch(() => {});
+    if (!prepared.message || !target?.connected || target.protocolProblem || loading || busy || (stale && !acknowledged) || uncertainForClaude || claudeWhy) return;
+    if (target.route === 'claude' && target.why) return;
+    void store.send(attempt?.target ?? targetId, prepared.message, () => acknowledged || !chosen.some(isStale), route).catch(() => {});
   };
   const copyPrompt = async () => {
     if (!prepared.message) return;
@@ -112,7 +151,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   };
   useEffect(() => { setCopied(''); setCopyError(''); }, [prepared.message]);
   const clearAttempt = async () => {
-    if (await confirm('Remove attempted notes?', 'This removes these notes and their local delivery record. It does not cancel work already received by Pi. An uncertain delivery may already be queued.')) {
+    if (await confirm('Remove attempted notes?', `This removes these notes and their local delivery record. It does not cancel work already received by ${agent}. An uncertain delivery may already be ${route === 'claude' ? 'in Claude Code' : 'queued'}.`)) {
       await store.clearAttempt(); setSelected([]);
     }
   };
@@ -128,7 +167,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     <div className="feedback-heading"><h2 ref={heading} tabIndex={-1}>Notes <span>{notesHeading(record.notes.length, MAX_REVIEW_NOTES)}</span></h2><button onClick={onClose}>Hide</button></div>
     <div className="feedback-body">
       {ready && record.notes.length > 0 && <details className="review-details"><summary>Details</summary>
-        <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to Pi sends only the notes you tick.</p>
+        <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to {agent} sends only the notes you tick.</p>
       </details>}
       {!ready && !error && <Waiting word="Loading saved notes…" />}
       {ready && !!newer && <p role="status">{NOTES_LEFT_ALONE}</p>}
@@ -160,15 +199,21 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionLine(target, targets, details) : attempt.target + ' · disconnected'}>{target ? sessionLine(target, targets, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh Pi sessions for notes">Refresh</button>}</div>}
+      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}>{target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh Pi sessions for notes">Refresh</button>}</div>}
       {!attempt && choice.kind === 'none' && !loading && <div className="feedback-target-row"><span /><button disabled={busy} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>}
-      {!attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
-      {!attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>Pi</span><select ref={picker} className="field" aria-label="Pi session for notes" value={targetId} disabled={busy || loading} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
+      {!attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, listed, details)}{choice.target.route === 'claude' ? hookNote(choice.target) : ''}</button>}
+      {!attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>{hooked.some(t => t.connected) ? 'To' : 'Pi'}</span><select ref={picker} className="field" aria-label={hooked.some(t => t.connected) ? 'Session for notes' : 'Pi session for notes'} value={targetId} disabled={busy || loading} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
-        {targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
-        {targets.map(target => <option key={target.id} value={target.id} disabled={!target.connected}>{sessionName(target, targets, details)} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
+        {targetId && !listed.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
+        {listed.map(target => target.route === 'claude'
+          ? <option key={target.id} value={target.id} title={target.why ? paneWhy(target.why) : target.projectRoot}>{sessionName(target, listed, details)}{hookNote(target)}</option>
+          : <option key={target.id} value={target.id} disabled={!target.connected}>{sessionName(target, listed, details)} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
       </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>}
       {!attempt?.ack && <ProtocolNotice target={target} onSetUpAgents={onSetUpAgents} />}
+      {!attempt && !target && hookNotices.map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
+      {!attempt && target?.route === 'claude' && target.why && <div className="feedback-status">{target.label}: {paneWhy(target.why)}</div>}
+      {!attempt && target?.route === 'claude' && !target.why && claudeWhy && <div className="feedback-status" role="status">{claudeWhy}.</div>}
+      {!attempt && target?.route === 'claude' && !target.why && !claudeWhy && <div className="feedback-status">Sidelit hands the notes to the session's Sidelit hook as one request, which gives them to Claude Code while no turn runs there. Nothing is typed.</div>}
       <div className="feedback-footer">
         {attempt && <button className="destructive" disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void clearAttempt().catch(() => {})}>Remove attempted notes</button>}
         <span className="toolbar-space" />
@@ -177,15 +222,15 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
           ...(onExport ? [{ label: 'Export', onSelect: () => onExport(chosen.length ? chosen : record.notes), why: !ready ? 'Notes are still loading' : !record.notes.length ? 'There are no notes to export' : undefined, title: chosen.length ? 'Save a Markdown copy of the selected notes as a new file' : 'Save a Markdown copy of all notes as a new file' }] : []),
           { label: 'Delete all', destructive: true, onSelect: () => void clear().catch(() => {}), why: busy ? 'Wait for the current step to finish' : ready && !record.notes.length ? 'There are no notes to delete' : undefined, title: 'Delete every saved note and its delivery record, after confirming' },
         ]} />
-        <button className="primary" disabled={!ready || busy || loading || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged)} title={sendBlocked} onClick={send}>{notesSendLabel(chosen.length, { busy, attempted: !!attempt, delivered: !!attempt?.ack })}</button>
+        <button className="primary" disabled={!ready || busy || loading || hookLoading || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged) || uncertainForClaude || !!claudeWhy || (target.route === 'claude' && !!target.why)} title={sendBlocked} onClick={send}>{notesSendLabel(chosen.length, { busy, attempted: !!attempt, delivered: !!attempt?.ack }, agent)}</button>
       </div>
-      {attempt && <div className="feedback-status" role="status">{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? TURN_ENDED + '.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'}{attempt.ack && ' Answers appear in Pi.'}
+      {attempt && <div className="feedback-status" role="status">{attempt.route === 'claude' ? claudeNotesLine(attempt.ack, lost) : <>{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? TURN_ENDED + '.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'}{attempt.ack && ' Answers appear in Pi.'}</>}
         {!attempt.ack && <button disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.checkStatus().catch(() => {})}>Check receipt</button>}
-        {attempt.ack?.status === 'settled' && <RequestChanges id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
+        {attempt.ack?.status === 'settled' && <RequestChanges key={attempt.ack.revision ?? ''} agent={agent} id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
         {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(e))}>Show in Rex</button>}
       </div>}
       {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="reach Pi" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}
-      {!loading && ready && !targets.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</p>}
+      {!loading && ready && !listed.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</p>}
       {copied && <p className="feedback-status" role="status">{copied}</p>}
     </div>
   </section>;
