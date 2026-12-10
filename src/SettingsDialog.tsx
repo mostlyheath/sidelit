@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { RecoveryStatus } from "./api";
 import Dialog from "./Dialog";
+import { tabStep, useRoving } from "./roving";
 import {
   INTERFACE_FONTS, INTERFACE_FONT_NAMES, MAX_FONT_SIZE, MIN_FONT_SIZE, THEMES, THEME_NAMES,
   themePreference, interfaceFont, type InterfaceFont, type ThemePreference,
@@ -103,15 +104,15 @@ function Segments<T extends string>({ labelledBy, value, onChange, options }: {
   onChange: (value: T) => void;
   options: { value: T; label: string }[];
 }) {
-  return <div className="settings-segments" role="radiogroup" aria-labelledby={labelledBy}>
-    {options.map((o) => <button key={o.value} role="radio" aria-checked={value === o.value} tabIndex={value === o.value ? 0 : -1}
-      onClick={() => onChange(o.value)} onKeyDown={(e) => {
-        const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-        if (!step) return;
-        e.preventDefault();
-        const next = options[(options.findIndex((x) => x.value === value) + step + options.length) % options.length];
-        onChange(next.value);
-        (e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-value="${next.value}"]`))?.focus();
-      }} data-value={o.value}>{o.label}</button>)}
+  // A change from the menu moves the choice; focus inside the group follows it, so Space does not undo it.
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active && group.current?.contains(active) && active.getAttribute("aria-checked") !== "true") group.current.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, [value]);
+  // One Tab stop; the arrow keys move focus, and Space or Enter chooses.
+  useRoving(group, ".settings-segment", tabStep, '[aria-checked="true"]');
+  return <div className="settings-segments" role="radiogroup" aria-labelledby={labelledBy} ref={group}>
+    {options.map((o) => <button key={o.value} role="radio" className="settings-segment" aria-checked={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>)}
   </div>;
 }
