@@ -4,7 +4,7 @@
 use crate::local;
 use std::{
     io::{self, Write},
-    os::unix::io::RawFd,
+    os::unix::io::{AsRawFd, RawFd},
 };
 
 /// The parent's word that the child has left the terminal and opened the socket.
@@ -17,7 +17,7 @@ fn cstr(text: &str) -> std::ffi::CString {
 /// Forks. Returns only in the child, as the host in the background, with the private socket it bound. The command's
 /// own process exits there: 0 once the child says it is ready, or 1 with one sentence on standard error when the
 /// child ended first. Called before any thread starts, since only the calling thread survives `fork`.
-pub fn detach() -> Result<local::Bound, &'static str> {
+pub fn detach(keep: &[RawFd]) -> Result<local::Bound, &'static str> {
     let null = unsafe { libc::open(cstr("/dev/null").as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
     if null < 0 {
         return Err("cannot open /dev/null");
@@ -54,7 +54,7 @@ pub fn detach() -> Result<local::Bound, &'static str> {
         }
         0 => {
             unsafe { libc::close(read) };
-            Ok(child(null, write, &inherited))
+            Ok(child(null, write, &inherited, keep))
         }
         _ => {
             unsafe {
@@ -79,7 +79,7 @@ pub fn detach() -> Result<local::Bound, &'static str> {
     }
 }
 
-fn child(null: RawFd, ready: RawFd, inherited: &libc::sigaction) -> local::Bound {
+fn child(null: RawFd, ready: RawFd, inherited: &libc::sigaction, keep: &[RawFd]) -> local::Bound {
     pause_for_tests();
     unsafe {
         // Cannot fail: a new child never leads a process group.
@@ -104,10 +104,59 @@ fn child(null: RawFd, ready: RawFd, inherited: &libc::sigaction) -> local::Bound
             libc::close(null);
         }
         libc::chdir(cstr("/").as_ptr());
+    }
+    // Nothing the terminal or the starter left open stays open for the host's life: a pipe a caller waits on
+    // would never end.
+    let mut kept = keep.to_vec();
+    kept.extend([bound.listener.as_raw_fd(), ready]);
+    close_others(&kept);
+    unsafe {
         let _ = libc::write(ready, (&READY as *const u8).cast(), 1);
         libc::close(ready);
     }
     bound
+}
+
+/// Closes every descriptor from 3 up but those in `keep`: by `close_range` on Linux, where the system has it,
+/// otherwise one by one up to the process's limit, at most 65536.
+fn close_others(keep: &[RawFd]) {
+    let mut keep: Vec<RawFd> = keep.iter().copied().filter(|&fd| fd > 2).collect();
+    keep.sort_unstable();
+    keep.dedup();
+    let mut from: RawFd = 3;
+    for &fd in &keep {
+        if fd > from {
+            close_between(from, fd - 1);
+        }
+        from = fd + 1;
+    }
+    close_between(from, RawFd::MAX);
+}
+
+fn close_between(low: RawFd, high: RawFd) {
+    #[cfg(target_os = "linux")]
+    {
+        let done = unsafe {
+            libc::syscall(
+                libc::SYS_close_range,
+                low as libc::c_uint,
+                high as libc::c_uint,
+                0,
+            )
+        };
+        if done == 0 {
+            return;
+        }
+    }
+    let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
+    let most: RawFd = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0 {
+        limit.rlim_cur.min(65536) as RawFd
+    } else {
+        65536
+    };
+    for fd in low..=high.min(most - 1) {
+        unsafe { libc::close(fd) };
+    }
 }
 
 /// Debug builds only, for tests: the child waits this many milliseconds before it leaves the terminal's session,

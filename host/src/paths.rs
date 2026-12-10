@@ -76,6 +76,12 @@ impl Root {
         &self.0
     }
 
+    /// The descriptor the root folder is held open by, which a host in the background keeps.
+    pub fn fd(&self) -> std::os::unix::io::RawFd {
+        use std::os::unix::io::AsRawFd;
+        self.1.as_raw_fd()
+    }
+
     fn inside(&self, path: &Path) -> bool {
         path.starts_with(&self.0)
     }

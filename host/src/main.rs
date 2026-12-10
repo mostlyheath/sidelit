@@ -500,7 +500,17 @@ fn serve(args: &[String]) -> i32 {
     // In the background the host binds its socket itself, before the command returns, so a question asked the
     // moment it has returned waits for the host's answer. No thread has started yet.
     let bound = if detach {
-        match detach::detach() {
+        use std::os::unix::io::AsRawFd;
+        // Every descriptor the host goes on with; the child closes every other it inherited.
+        let keep: Vec<i32> = [
+            listener.as_ref().map(|l| l.as_raw_fd()),
+            _start_lock.as_ref().map(|f| f.as_raw_fd()),
+            Some(root.fd()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        match detach::detach(&keep) {
             Ok(bound) => Some(Arc::new(bound)),
             Err(reason) => {
                 eprintln!("sidelit-host: {reason}; nothing was started");
