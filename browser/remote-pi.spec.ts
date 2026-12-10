@@ -106,6 +106,8 @@ test.describe("with a Pi session on that machine", () => {
     await composer(page).getByRole("button", { name: "Send to Pi" }).click();
     await expect(composer(page).getByRole("status").filter({ hasText: "Delivery uncertain" })).toBeVisible();
     await expect(composer(page)).toContainText("may have reached Pi");
+    // The next look at the receipt, at most a second and a half away, would say Pi is working on it.
+    await mock.hold("remote_feedback_status");
     await composer(page).getByRole("button", { name: "Retry delivery" }).click();
     await expect(composer(page).getByRole("status").filter({ hasText: "Received, waiting for Pi to accept" })).toBeVisible();
     const [first, second] = await mock.calls("remote_send");
