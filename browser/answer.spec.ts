@@ -2,7 +2,7 @@
 // mock.ts. It is one reply to one request, read only: nothing in it takes input, and nothing of it is written to disk,
 // to a recovery checkpoint, to notes, or to the error log. An extension from before answers, a Change, and a pane keep
 // what they said before.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { BASE, PI, ROOT, dragSelect, editor, expect, test, type Mock } from "./fixtures";
 import type { AgentTarget, AgentAnswer } from "../src/api";
 
@@ -10,8 +10,18 @@ const composer = (page: Page) => page.getByRole("region", { name: "Sidelit reque
 const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
 const answer = (page: Page) => composer(page).getByRole("region", { name: "Pi’s answer" });
 const GIVES: AgentTarget = { ...PI, answers: true };
-// Agent text is untrusted: markup in it must stay text.
-const TEXT = "The split is by person, not by task.\n\nThat means <img src=x onerror=\"window.__pwned=1\"> each owner\n  - writes one part\n  - reviews another\n\n**Bold** stays as written.";
+// Agent text is untrusted: its Markdown is drawn, and markup in it must stay text.
+const TEXT = "The split is by person, not by task.\n\nThat means <img src=x onerror=\"window.__pwned=1\"> each owner\n  - writes one part\n  - reviews another\n\n**Bold** is drawn bold, and `code` as code.";
+const DRAWN = "The split is by person, not by task.\n\nThat means <img src=x onerror=\"window.__pwned=1\"> each owner\n\nwrites one part\nreviews another\n\nBold is drawn bold, and code as code.";
+async function drawnAsMarkdown(text: Locator) {
+  await expect(text.locator("p").first()).toHaveText("The split is by person, not by task.");
+  await expect(text.locator("li")).toHaveText(["writes one part", "reviews another"]);
+  await expect(text.locator("strong")).toHaveText("Bold");
+  await expect(text.locator("code")).toHaveText("code");
+  // Markup in it is words on the page.
+  await expect(text).toContainText('That means <img src=x onerror="window.__pwned=1"> each owner');
+  expect((await text.innerText()).replace(/\n+/g, "\n")).toBe(DRAWN.replace(/\n+/g, "\n"));
+}
 const ANSWERED: AgentAnswer = { state: "answered", text: TEXT, cut: false };
 
 async function ask(page: Page, intent: "Explain" | "Review" | "Change", instruction = "") {
@@ -51,9 +61,9 @@ test.describe("from a session whose extension gives answers", () => {
     // Only the session Rust listed and the request's id.
     expect(call.args).toEqual({ targetId: PI.id, id: (sent.args.message as { id: string }).id });
 
-    // The text, exactly, with its line breaks; markup in it is text, and nothing in the answer takes input.
+    // Its Markdown drawn, every word there; markup in it is text, and nothing in the answer takes input.
     const text = answer(page).locator(".request-answer-text");
-    await expect(text).toHaveText(TEXT, { useInnerText: true });
+    await drawnAsMarkdown(text);
     await expect(answer(page).getByRole("heading", { name: "Pi’s answer" })).toBeVisible();
     await expect(answer(page).locator("img, script, a, [onerror], [style*='url']")).toHaveCount(0);
     await expect(answer(page).locator("input, textarea, select, [contenteditable]:not([contenteditable='false'])")).toHaveCount(0);
@@ -73,13 +83,13 @@ test.describe("from a session whose extension gives answers", () => {
     await text.click({ clickCount: 3 });
     const selected = await page.evaluate(() => window.getSelection()!.toString().trim());
     expect(selected.length).toBeGreaterThan(3);
-    expect(TEXT).toContain(selected);
+    expect(DRAWN).toContain(selected);
 
     // The Requests tab shows the same answer under the request.
     await page.getByRole("button", { name: "Requests", exact: true }).click();
     const history = page.getByRole("region", { name: "Requests for current document" });
     await history.locator("summary").first().click();
-    await expect(history.getByRole("region", { name: "Pi’s answer" }).locator(".request-answer-text")).toHaveText(TEXT, { useInnerText: true });
+    await drawnAsMarkdown(history.getByRole("region", { name: "Pi’s answer" }).locator(".request-answer-text"));
 
     // Asked once; nothing of it written to a document, a checkpoint, notes, or the log.
     await page.waitForTimeout(2000);
@@ -87,7 +97,7 @@ test.describe("from a session whose extension gives answers", () => {
     expect(await mock.documentWrites()).toEqual([]);
     expect(await mock.calls("save_session")).not.toEqual([]);
     const elsewhere = await sentAnywhere(mock, ["agent_answer"]);
-    for (const words of ["The split is by person", "reviews another", "Bold** stays"]) expect(elsewhere).not.toContain(words);
+    for (const words of ["The split is by person", "reviews another", "Bold** is"]) expect(elsewhere).not.toContain(words);
   });
 
   test("an answer from a turn that was stopped says so", async ({ page, mock }) => {
