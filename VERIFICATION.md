@@ -15,6 +15,8 @@ Built on 2026-12-10 on arthur, headless Linux. One real Claude Code session on L
 - No prompt or answer text was in the hooks' folder, the host's state or runtime folders, or its home. The host's standard error was empty in both runs.
 - `/exit` removed the entry and the socket. `/tmp/sidelit-claude-1001` never existed.
 
+**The same run again, after the review's fixes**, on the final code, with one host for the whole run: the Explain was `taken`, `started`, and `settled` after 3 seconds, and its answer came back; a second request while the turn was open was `claude_working`, and the first sent again `claude_already`; the Change was taken and made the one-word change. After the Change's turn ended, `claudeStatus` for the Explain said `final`, and the host still gave its answer. No prompt or answer text was on disk, and the host's standard error was empty.
+
 This shows a real Claude Code reading the entries `sidelit-host setup` wrote, running the host's hook, and starting a turn from its exit 2. It does not show the app: the stand-in spoke for it.
 
 **What I decided, none of it confirmed by the owner.**
