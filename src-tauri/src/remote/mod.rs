@@ -5,8 +5,9 @@
 //! local absolute path can equal it, so every local filesystem command refuses it (`files::identity`
 //! takes absolute paths only), and every command here refuses anything else. The window chooses
 //! only among the machines Rex lists, read again on every call, and among paths Rust granted: the
-//! ones a host sent in an `openRequest`, and the ones the person confirmed in a native dialog. It
-//! never names an address, a port, or a command.
+//! ones a host sent in an `openRequest`, the ones the person confirmed in a native dialog, and a
+//! code or text file an open document there links to, in that document's folder or a granted one
+//! (`linked`). It never names an address, a port, or a command.
 mod lines;
 mod link;
 mod pi;
@@ -104,6 +105,20 @@ impl Grants {
         self.open
             .get(machine)
             .is_some_and(|open| open.contains(path))
+    }
+
+    /// Whether the window may read a file as a document. Markdown: granted by itself or by its folder. A code or
+    /// other text file: only granted by itself, by a host's `openRequest`, the person's choice from the list, or a
+    /// link from an open document (`linked`); a granted folder is for the Markdown in it. HTML and MDX: never.
+    fn readable(&self, machine: &str, path: &Path) -> bool {
+        if crate::files::markdown(path) {
+            return self.document(machine, path);
+        }
+        crate::files::plain_text(path)
+            && self
+                .documents
+                .get(machine)
+                .is_some_and(|docs| docs.contains(path))
     }
 }
 
@@ -307,7 +322,7 @@ impl Inner {
         // An agent on that machine asked for this document, so the window may open it.
         let new = {
             let mut grants = self.grants.lock().unwrap();
-            let new = !grants.document(machine, &request.path);
+            let new = !grants.readable(machine, &request.path);
             if new && insert(&mut grants.documents, machine, &request.path).is_err() {
                 return false;
             }
@@ -479,6 +494,12 @@ fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
 
 const NOT_GRANTED: &str = "Sidelit has not been allowed to read that on that machine.";
 const OUTSIDE: &str = "That image is outside the folders Sidelit may read on that machine.";
+/// Why a link from a document on another machine to a code or text file there does not open. The window shows
+/// these as they are; `tests/remote-text.test.ts` holds its copies to them.
+pub const LINK_OUTSIDE: &str =
+    "That file is outside this document's folder and the folders Sidelit may read on that machine.";
+pub const LINK_TOO_OLD: &str = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+const LINK_KIND: &str = "Only a link to a code or text file opens this way.";
 
 /// The raster type an image's own bytes name, by their first bytes.
 fn raster(bytes: &[u8]) -> Option<&'static str> {
@@ -583,6 +604,16 @@ impl Inner {
     /// Asks the host where a path leads, so the person is asked about the place itself.
     pub fn resolve(&self, id: &str, folder: bool) -> Result<Resolved> {
         let (machine, path) = parse(id)?;
+        // The person is asked about Markdown only: a code or text file opens when an agent there hands it over, or
+        // from a link in an open document (`linked`), never by naming it here.
+        let markdown = |path: &Path| {
+            if folder || crate::files::markdown(path) {
+                Ok(())
+            } else {
+                Err(link::refusal(Some("not_supported")))
+            }
+        };
+        markdown(&path)?;
         self.listed(&machine)?;
         let link = self.link(&machine)?;
         let reply = if folder {
@@ -591,6 +622,7 @@ impl Inner {
             link.call("open", object(json!({"path": path.to_string_lossy()})))?
         };
         let path = path_field(&reply, if folder { "dir" } else { "path" })?;
+        markdown(&path)?;
         Ok(Resolved {
             host: link.host(),
             machine,
@@ -620,7 +652,16 @@ impl Inner {
 
     pub fn open(&self, id: &str) -> Result<Opened> {
         let (machine, path) = parse(id)?;
-        if !self.grants.lock().unwrap().document(&machine, &path) {
+        // A page from another machine is not opened, as text or drawn.
+        let kind = |path: &Path| {
+            if crate::files::markdown(path) || crate::files::plain_text(path) {
+                Ok(())
+            } else {
+                Err(link::refusal(Some("not_supported")))
+            }
+        };
+        kind(&path)?;
+        if !self.grants.lock().unwrap().readable(&machine, &path) {
             return Err(NOT_GRANTED.into());
         }
         self.listed(&machine)?;
@@ -628,10 +669,11 @@ impl Inner {
             .link(&machine)?
             .call("open", object(json!({"path": path.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
+        kind(&canonical)?;
         let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
         let mut grants = self.grants.lock().unwrap();
-        // A link may lead somewhere the person was not asked about.
-        if !grants.document(&machine, &canonical) {
+        // A link may lead somewhere the person was not asked about, or to a file of another kind.
+        if !grants.readable(&machine, &canonical) {
             return Err(NOT_GRANTED.into());
         }
         insert(&mut grants.open, &machine, &canonical)?;
@@ -723,6 +765,53 @@ impl Inner {
             raster(&bytes).ok_or("Not a PNG, JPEG, GIF, or WebP image")?
         };
         crate::service::image_of(bytes, mime)
+    }
+
+    /// Grants a code or other text file that an open document on another machine links to, and returns its
+    /// identity for `open`. The window names only the open document and the link as written; the rule is here, and
+    /// it is the image's: the linking document is open, and the file lies in that document's folder or below it, or
+    /// in a folder the person allowed on that machine, both where the link points and where the host says it leads.
+    /// Only a host that lists `textFiles` is asked, and its answer is held to the app's own bound and hash.
+    pub fn linked(&self, document: &str, reference: &str) -> Result<String> {
+        let (machine, doc) = self.opened(document)?;
+        if !crate::files::markdown(&doc) {
+            return Err("Only a link in a Markdown document is followed.".into());
+        }
+        let base = url::Url::from_file_path(&doc).map_err(|_| "Invalid document path")?;
+        let target = base.join(reference).map_err(|e| e.to_string())?;
+        if target.scheme() != "file" {
+            return Err(LINK_KIND.into());
+        }
+        let target = crate::service::local_file(&target)
+            .and_then(|p| clean(p.to_str()?))
+            .ok_or("Invalid file path")?;
+        if !crate::files::plain_text(&target) {
+            return Err(LINK_KIND.into());
+        }
+        let folder = doc.parent().unwrap_or(Path::new("/"));
+        let allowed = |grants: &Grants, path: &Path| {
+            grants.opened(&machine, &doc)
+                && (path.starts_with(folder) || grants.folder(&machine, path))
+        };
+        if !allowed(&self.grants.lock().unwrap(), &target) {
+            return Err(LINK_OUTSIDE.into());
+        }
+        // One connection for the whole exchange, so what is granted is what this host resolved.
+        let host = self.link(&machine)?.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !host.text_files {
+            return Err(LINK_TOO_OLD.into());
+        }
+        let reply = host.call("open", object(json!({"path": target.to_string_lossy()})))?;
+        let canonical = path_field(&reply, "path")?;
+        verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
+        // A link on that machine may lead out of both, or to a file of another kind. Checked and granted under one
+        // lock: a host that took the label meanwhile has cleared what was open, and nothing is granted on it.
+        let mut grants = self.grants.lock().unwrap();
+        if !crate::files::plain_text(&canonical) || !allowed(&grants, &canonical) {
+            return Err(LINK_OUTSIDE.into());
+        }
+        insert(&mut grants.documents, &machine, &canonical)?;
+        Ok(identity(&machine, &canonical))
     }
 
     pub fn list(&self, id: &str) -> Result<Listing> {
@@ -984,9 +1073,14 @@ impl Sink for AppSink {
 }
 
 impl Remote {
-    /// The machine and path of an open remote document, its machine listed by Rex now. Anything else is refused.
+    /// The machine and path of an open remote Markdown document, its machine listed by Rex now, for a request
+    /// about it. Anything else is refused: no request goes about a code or text file there.
     pub(crate) fn opened_document(&self, id: &str) -> Result<(String, PathBuf)> {
-        self.0.opened(id)
+        let (machine, path) = self.0.opened(id)?;
+        if !crate::files::markdown(&path) {
+            return Err(pi::ONLY_MARKDOWN.into());
+        }
+        Ok((machine, path))
     }
 
     /// What is open on that machine as a request leaves through an agent's pane there, for what changed.
@@ -1106,6 +1200,18 @@ pub async fn remote_image(
 ) -> Result<Image> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.image(&document, &reference)).await
+}
+
+/// Grants the code or text file a link in an open remote document leads to, under the image's folder rule, and
+/// returns its identity for `remote_open`.
+#[tauri::command]
+pub async fn remote_linked(
+    remote: Managed<'_, Remote>,
+    document: String,
+    reference: String,
+) -> Result<String> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.linked(&document, &reference)).await
 }
 
 #[tauri::command]

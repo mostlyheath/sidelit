@@ -37,6 +37,8 @@ const MAX_REQUESTS: usize = 8;
 const MAX_SENT: usize = 100;
 const BUDGET: Duration = Duration::from_secs(3);
 
+pub const ONLY_MARKDOWN: &str = "Only Markdown on another machine can be sent to Pi there.";
+
 pub fn too_old(machine: &str) -> String {
     format!(
         "The Sidelit host on {machine} is older than this needs. Run the install line there again."
@@ -121,6 +123,10 @@ impl Inner {
         let (machine, _) = parse(id)?;
         let link = self.pinned(&machine)?;
         let (machine, path) = self.opened(id)?;
+        // No session is listed for a code or text file: no request goes about one.
+        if !crate::files::markdown(&path) {
+            return Err(ONLY_MARKDOWN.into());
+        }
         let reply = link
             .call(
                 "piSessions",
@@ -213,8 +219,10 @@ impl Inner {
         {
             return refuse("A document on another machine has no unsaved changes to send.");
         }
-        if message.document.get("format").and_then(Value::as_str) != Some("markdown") {
-            return refuse("Only Markdown on another machine can be sent to Pi there.");
+        if message.document.get("format").and_then(Value::as_str) != Some("markdown")
+            || !crate::files::markdown(&path)
+        {
+            return refuse(ONLY_MARKDOWN);
         }
         let mut there = message.clone();
         there.document["path"] = json!(path.to_string_lossy());

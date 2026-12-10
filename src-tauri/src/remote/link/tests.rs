@@ -81,7 +81,7 @@ fn open_requests_are_held_to_the_command_limits() {
         for (key, value) in fields.as_object().unwrap() {
             message[key] = value.clone();
         }
-        open_request(message.as_object().unwrap())
+        open_request(message.as_object().unwrap(), false)
     };
     let plain = request(json!({})).unwrap();
     assert_eq!(plain.path, PathBuf::from("/home/me/a.md"));
@@ -109,6 +109,53 @@ fn open_requests_are_held_to_the_command_limits() {
 }
 
 #[test]
+fn a_code_file_is_taken_only_from_a_host_that_serves_them() {
+    let request = |path: &str, text_files: bool| {
+        let message = json!({"v": 1, "id": "h1", "op": "openRequest", "path": path,
+            "stops": [{"find": "fn serve", "note": null}]});
+        open_request(message.as_object().unwrap(), text_files)
+    };
+    for path in [
+        "/home/me/src/server.rs",
+        "/home/me/Makefile",
+        "/home/me/.gitignore",
+    ] {
+        assert!(request(path, false).is_none(), "{path}");
+        let taken = request(path, true).unwrap();
+        assert_eq!(taken.path, PathBuf::from(path));
+        assert_eq!(taken.stops[0].find, "fn serve");
+    }
+    // A page is never taken, and the path is held to `clean` as Markdown's is.
+    for path in [
+        "/home/me/page.html",
+        "/home/me/page.HTM",
+        "/home/me/app.mdx",
+        "/home/me/../etc/passwd",
+        "relative.rs",
+    ] {
+        assert!(request(path, true).is_none(), "{path}");
+    }
+    assert!(request("/home/me/a.md", true).is_some());
+    assert!(request("/home/me/a.md", false).is_some());
+
+    // The list of documents waiting is held the same way.
+    let list = |text_files: bool| {
+        let reply = json!({"entries": [
+            {"id": "a1", "path": "/home/me/a.md", "at": 3, "stopCount": 0},
+            {"id": "b2", "path": "/home/me/src/server.rs", "at": 2, "stopCount": 1},
+            {"id": "c3", "path": "/home/me/page.html", "at": 1, "stopCount": 0},
+        ]});
+        let entries = waiting_reply(Ok(reply.as_object().unwrap().clone()), text_files).unwrap();
+        entries
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list(false), ["a1"]);
+    assert_eq!(list(true), ["a1", "b2"]);
+}
+
+#[test]
 fn refusals_never_name_a_path() {
     for code in [
         "denied",
@@ -118,6 +165,7 @@ fn refusals_never_name_a_path() {
         "too_large",
         "too_many",
         "unwatchable",
+        "withheld",
         "/home/me/secret.md",
     ] {
         assert!(!refusal(Some(code)).contains('/'));

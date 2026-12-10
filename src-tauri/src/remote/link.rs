@@ -298,6 +298,9 @@ pub fn refusal(code: Option<&str>) -> String {
         Some("not_found") => "That file or folder does not exist on that machine.",
         Some("not_supported") => "Sidelit cannot open that kind of file from another machine.",
         Some("not_text") => "That file is not UTF-8 text.",
+        Some("withheld") => {
+            "The Sidelit host on that machine does not serve keys, credentials, or .env files."
+        }
         Some("too_large") => "That file is too large to open.",
         Some("too_many") | Some("unwatchable") => {
             "The Sidelit host cannot watch that file for changes."
@@ -322,12 +325,23 @@ struct Shared {
     pi_requests: bool,
     /// It lists `piAnswers`: it can pass on Pi's answer to an Explain or Review.
     pi_answers: bool,
+    /// It lists `textFiles`: it serves code and other text files, and may hand one over.
+    text_files: bool,
+}
+
+/// A path a host may name in an `openRequest` or on its list: Markdown from any host, a code or other text file only
+/// from one that lists `textFiles`, and never HTML or MDX.
+fn handed(path: &Path, text_files: bool) -> bool {
+    crate::files::markdown(path) || (text_files && crate::files::plain_text(path))
 }
 
 /// The host's answer to `waiting`, held to the protocol's bounds, or `None` when there is nothing to
 /// tell: the ask failed, timed out, or was answered with nothing readable, on a link that may well be
 /// up, so the list told last stands. An older host's `unknown_op` is a host that keeps no list.
-fn waiting_reply(reply: Result<Map<String, Value>, Delivery>) -> Option<Vec<Waiting>> {
+fn waiting_reply(
+    reply: Result<Map<String, Value>, Delivery>,
+    text_files: bool,
+) -> Option<Vec<Waiting>> {
     let reply = match reply {
         Ok(reply) => reply,
         Err(Delivery::Refused(code)) if code.as_deref() == Some("unknown_op") => {
@@ -342,7 +356,7 @@ fn waiting_reply(reply: Result<Map<String, Value>, Delivery>) -> Option<Vec<Wait
             .filter_map(|entry| {
                 let id = entry.get("id")?.as_str().filter(|id| entry_ok(id))?;
                 let path = clean(entry.get("path")?.as_str()?)?;
-                if !crate::files::markdown(&path) {
+                if !handed(&path, text_files) {
                     return None;
                 }
                 Some(Waiting {
@@ -368,6 +382,8 @@ pub struct Pinned {
     pub pi_requests: bool,
     /// It can pass on Pi's answer to a request.
     pub pi_answers: bool,
+    /// It serves code and other text files.
+    pub text_files: bool,
 }
 
 impl Pinned {
@@ -476,6 +492,7 @@ impl Link {
             host: shared.host.clone()?,
             pi_requests: shared.pi_requests,
             pi_answers: shared.pi_answers,
+            text_files: shared.text_files,
         })
     }
 
@@ -525,10 +542,16 @@ impl Link {
     /// has since been replaced.
     fn refresh_waiting(&self) {
         let _order = self.listing.lock().unwrap();
-        let Some(conn) = self.shared.lock().unwrap().conn.clone() else {
-            return;
+        let (conn, text_files) = {
+            let shared = self.shared.lock().unwrap();
+            let Some(conn) = shared.conn.clone() else {
+                return;
+            };
+            (conn, shared.text_files)
         };
-        let Some(entries) = waiting_reply(conn.exchange("waiting", Map::new(), CALL_WAIT)) else {
+        let Some(entries) =
+            waiting_reply(conn.exchange("waiting", Map::new(), CALL_WAIT), text_files)
+        else {
             return;
         };
         let current = self
@@ -546,13 +569,15 @@ impl Link {
     /// Takes an entry off the host's list for every client, and returns its request with stops.
     /// A kept request opens as its own: `--then` meant the walkthrough on screen when it was sent.
     pub fn take(&self, entry: &str) -> Result<OpenRequest, String> {
-        let reply = self.call("take", object(json!({"entry": entry})))?;
+        // The connection and what its host said it serves, together: the answer is judged by the host that gave it.
+        let pinned = self.pinned().ok_or(NOT_CONNECTED)?;
+        let reply = pinned.call("take", object(json!({"entry": entry})))?;
         let Some(Value::Object(taken)) = reply.get("entry") else {
             return Err(UNREADABLE.into());
         };
         let mut taken = taken.clone();
         taken.insert("append".into(), json!(false));
-        open_request(&taken).ok_or_else(|| UNREADABLE.into())
+        open_request(&taken, pinned.text_files).ok_or_else(|| UNREADABLE.into())
     }
 
     pub fn dismiss(&self, entries: &[String]) -> Result<u64, String> {
@@ -658,8 +683,10 @@ impl Link {
             next: AtomicU64::new(2),
         });
         // `reviews`: this app takes `reviewRequest`; a host never sends one to an app that does not say so.
+        // `textFiles`: it takes a code or other text file too; a host serves and sends only Markdown to an app that
+        // does not say so.
         let hello = json!({"v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
-            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS]});
+            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS, TEXT_FILES]});
         if !conn.write(&hello) {
             return Err(retry(LOST));
         }
@@ -696,6 +723,7 @@ impl Link {
             }
         };
         let _ = conn.stream.set_read_timeout(None);
+        let text_files = capabilities(&reply).any(|c| c == TEXT_FILES);
         let version = reply["version"].as_str().unwrap_or("").to_string();
         let host = format!(
             "{}
@@ -731,18 +759,25 @@ impl Link {
             shared.host = Some(host);
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
+            shared.text_files = text_files;
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }
-        self.reader(Arc::clone(&conn), reader);
+        self.reader(Arc::clone(&conn), reader, text_files);
         // The list before the state: a window that hears `connected` and asks finds it here.
         self.refresh_waiting();
         self.set(generation, State::Connected { version });
         Ok(conn)
     }
 
-    /// Reads replies and events until the connection ends, on a thread of its own.
-    fn reader(self: &Arc<Self>, conn: Arc<Conn>, mut reader: BufReader<TcpStream>) {
+    /// Reads replies and events until the connection ends, on a thread of its own. `text_files`: this connection's
+    /// host said it serves code and other text files, so an `openRequest` from it may name one.
+    fn reader(
+        self: &Arc<Self>,
+        conn: Arc<Conn>,
+        mut reader: BufReader<TcpStream>,
+        text_files: bool,
+    ) {
         let events = Arc::clone(&self.events);
         let machine = self.machine.clone();
         // The reader may outlive the link's supervisor, so it holds the link weakly.
@@ -821,7 +856,7 @@ impl Link {
                     Some("openRequest") => {
                         let id = message.get("id").cloned().unwrap_or(Value::Null);
                         let queued = !id.is_null()
-                            && open_request(&message)
+                            && open_request(&message, text_files)
                                 .is_some_and(|request| events.open_request(&machine, request));
                         let answer = if queued {
                             json!({"v": PROTOCOL, "id": id, "queued": true})
@@ -959,6 +994,8 @@ fn hello_reply(reply: &Value) -> Result<PathBuf, Failure> {
 
 /// The capability the app lists in its own hello when it takes reviews.
 pub const REVIEWS: &str = "reviews";
+/// The capability a host lists when it serves code and other text files, and the app when it takes them.
+pub const TEXT_FILES: &str = "textFiles";
 const MAX_REVIEW_KEY: usize = 64;
 
 /// A reviewRequest as the host sent it, held to the command's own limits.
@@ -987,10 +1024,11 @@ fn review_request(message: &Map<String, Value>) -> Option<ReviewRequest> {
     })
 }
 
-/// An openRequest as the host sent it, held to the app command's own limits.
-fn open_request(message: &Map<String, Value>) -> Option<OpenRequest> {
+/// An openRequest as the host sent it, held to the app command's own limits. `text_files`: the host that sent it
+/// lists that capability; from any other, only Markdown is taken, as before.
+fn open_request(message: &Map<String, Value>, text_files: bool) -> Option<OpenRequest> {
     let path = clean(message.get("path")?.as_str()?)?;
-    if !crate::files::markdown(&path) {
+    if !handed(&path, text_files) {
         return None;
     }
     let flag = |name: &str| match message.get(name) {

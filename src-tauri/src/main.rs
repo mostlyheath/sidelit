@@ -538,6 +538,7 @@ fn main() {
             remote::remote_open,
             remote::remote_read,
             remote::remote_image,
+            remote::remote_linked,
             remote::remote_list,
             remote::remote_watch,
             remote::remote_unwatch,

@@ -981,3 +981,551 @@ fn images_load_from_the_documents_folder_or_an_allowed_one_and_are_judged_here()
     r.close(&report).unwrap();
     assert!(r.image(&report, "charts/run.png").is_err());
 }
+
+/// What `remote_linked` does and then `remote_open`: the window follows a link from an open document.
+fn follow(remote: &Remote, document: &str, reference: &str) -> Result<Opened> {
+    let id = remote.0.linked(document, reference)?;
+    remote.0.open(&id)
+}
+
+#[test]
+fn a_code_file_an_agent_hands_over_opens_reads_and_is_watched() {
+    let place = place();
+    let root = &place.root;
+    fs::create_dir(root.join("src")).unwrap();
+    let code = root.join("src/server.rs");
+    fs::write(&code, "fn serve() {}\n").unwrap();
+    fs::write(root.join("notes.txt"), "kept\n").unwrap();
+    fs::write(root.join("page.html"), "<p>").unwrap();
+    // Handed over before any app is there: kept by the host, with its stop.
+    let host = Host::start(&place);
+    let kept = place.hand_over(&["--find", "kept", "--", "notes.txt"]);
+    assert_eq!(kept.status.code(), Some(0));
+    let direct = Arc::new(Direct::to(&host));
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let r = &remote.0;
+
+    // Listed like any other document waiting; listing grants nothing.
+    let notes = id(&root.join("notes.txt"));
+    let lists = r.waiting_lists();
+    assert_eq!(lists.len(), 1);
+    assert_eq!(lists[0].entries.len(), 1);
+    assert_eq!(lists[0].entries[0].path, notes);
+    assert!(lists[0].entries[0].walk);
+    assert_eq!(r.open(&notes).unwrap_err(), NOT_GRANTED);
+    let entry = lists[0].entries[0].id.clone();
+    assert_eq!(r.take("arthur", &entry).unwrap(), notes);
+    {
+        let queued = window.queued.lock().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].path, PathBuf::from(&notes));
+        assert_eq!(queued[0].stops[0].find, "kept");
+    }
+    assert_eq!(r.open(&notes).unwrap().snapshot.text, "kept\n");
+
+    // Handed over while connected: the request is the grant, with its flags.
+    let done = place.hand_over(&["--source", "--find", "fn serve", "--", "src/server.rs"]);
+    assert_eq!(
+        done.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(done.stderr.is_empty());
+    let server = id(&code);
+    {
+        let queued = window.queued.lock().unwrap();
+        assert_eq!(queued.len(), 2);
+        assert_eq!(queued[1].path, PathBuf::from(&server));
+        assert_eq!(queued[1].machine.as_deref(), Some("arthur"));
+        assert!(queued[1].source && !queued[1].directory);
+        assert_eq!(queued[1].stops[0].find, "fn serve");
+    }
+    let opened = r.open(&server).unwrap();
+    assert_eq!(opened.path, server);
+    assert_eq!(opened.parent, id(&root.join("src")));
+    assert_eq!(opened.snapshot.text, "fn serve() {}\n");
+    assert_eq!(r.read(&server, Some(&opened.snapshot.hash)).unwrap(), None);
+    r.watch(&server, Some(opened.snapshot.hash.clone()))
+        .unwrap();
+    fs::write(&code, "fn serve() { listen() }\n").unwrap();
+    assert!(window.saw_change(&server, Duration::from_secs(10)));
+    assert_eq!(
+        r.read(&server, None).unwrap().unwrap().text,
+        "fn serve() { listen() }\n"
+    );
+
+    // No request goes about it, to Pi there or to an agent's pane there.
+    assert_eq!(r.pi_targets(&server).unwrap_err(), pi::ONLY_MARKDOWN);
+    assert_eq!(
+        remote.opened_document(&server).unwrap_err(),
+        pi::ONLY_MARKDOWN
+    );
+    // Its own grant is not a folder's: the file beside it stays closed, and so does every other kind.
+    fs::write(root.join("src/other.rs"), "fn other() {}\n").unwrap();
+    assert_eq!(
+        r.open(&id(&root.join("src/other.rs"))).unwrap_err(),
+        NOT_GRANTED
+    );
+    // A page is refused by the command there, and by the app whatever a host says.
+    let page = place.hand_over(&["page.html"]);
+    assert_eq!(page.status.code(), Some(2));
+    assert_eq!(window.queued.lock().unwrap().len(), 2);
+    assert_eq!(
+        r.open(&id(&root.join("page.html"))).unwrap_err(),
+        link::refusal(Some("not_supported"))
+    );
+    // The person is asked only about Markdown: a code file is never opened by naming it.
+    assert_eq!(
+        r.resolve(&id(&root.join("src/other.rs")), false)
+            .unwrap_err(),
+        link::refusal(Some("not_supported"))
+    );
+    // A folder the person allowed is for the Markdown in it.
+    choose(&remote, &id(&root.join("src")), true);
+    assert_eq!(
+        r.open(&id(&root.join("src/other.rs"))).unwrap_err(),
+        NOT_GRANTED
+    );
+    remote.shutdown();
+}
+
+#[test]
+fn a_linked_code_file_opens_only_under_the_images_folder_rule() {
+    let place = place();
+    let root = &place.root;
+    fs::create_dir_all(root.join("docs/src/deep")).unwrap();
+    fs::create_dir(root.join("other")).unwrap();
+    fs::create_dir(root.join("docs/.ssh")).unwrap();
+    fs::write(root.join("docs/report.md"), "# Report\n").unwrap();
+    fs::write(root.join("docs/build.sh"), "make\n").unwrap();
+    fs::write(root.join("docs/src/server.rs"), "fn serve() {}\n").unwrap();
+    fs::write(root.join("docs/src/deep/mod.rs"), "mod deep;\n").unwrap();
+    fs::write(root.join("docs/page.html"), "<p>").unwrap();
+    fs::write(root.join("docs/blob.bin"), [0xff, 0xfe, 0x00]).unwrap();
+    fs::File::create(root.join("docs/huge.log"))
+        .unwrap()
+        .set_len(crate::files::MAX_BYTES + 1)
+        .unwrap();
+    fs::write(root.join("docs/.env"), "TOKEN=1\n").unwrap();
+    fs::write(root.join("docs/.ssh/config"), "Host *\n").unwrap();
+    fs::write(root.join("other/shared.rs"), "fn shared() {}\n").unwrap();
+    fs::write(root.join("top.rs"), "fn top() {}\n").unwrap();
+    fs::write(place.outside.join("secret.rs"), "fn secret() {}\n").unwrap();
+    let link = std::os::unix::fs::symlink;
+    link(root.join("other/shared.rs"), root.join("docs/link.rs")).unwrap();
+    link(root.join("other"), root.join("docs/away")).unwrap();
+    link(place.outside.join("secret.rs"), root.join("docs/escape.rs")).unwrap();
+    link(root.join("docs/page.html"), root.join("docs/page.txt")).unwrap();
+    let (_host, _, remote, _) = connected(&place);
+    let r = &remote.0;
+    let report = id(&root.join("docs/report.md"));
+
+    // The linking document must be open.
+    assert_eq!(
+        r.linked(&report, "src/server.rs").unwrap_err(),
+        "That document is not open."
+    );
+    choose(&remote, &report, false);
+    r.open(&report).unwrap();
+
+    // In its folder and below it, with the line and query left to the window.
+    let server = id(&root.join("docs/src/server.rs"));
+    assert_eq!(
+        r.open(&server).unwrap_err(),
+        NOT_GRANTED,
+        "not before a link"
+    );
+    let opened = follow(&remote, &report, "src/server.rs#L42").unwrap();
+    assert_eq!(opened.path, server);
+    assert_eq!(opened.snapshot.text, "fn serve() {}\n");
+    for (reference, name) in [
+        ("build.sh", "docs/build.sh"),
+        ("./src/deep/mod.rs?v=2#L1-L3", "docs/src/deep/mod.rs"),
+        ("src/../build.sh", "docs/build.sh"),
+    ] {
+        assert_eq!(
+            follow(&remote, &report, reference).unwrap().path,
+            id(&root.join(name)),
+            "{reference}"
+        );
+    }
+    // Opened this way it is read and watched as any open document.
+    assert!(r.read(&server, None).unwrap().is_some());
+    r.watch(&server, None).unwrap();
+
+    // Out of the document's folder only into a folder the person allowed, whether the link points there or a link
+    // on that machine leads there.
+    for reference in [
+        "../other/shared.rs",
+        "../top.rs",
+        "link.rs",
+        "away/shared.rs",
+        "/etc/hosts",
+    ] {
+        assert_eq!(
+            r.linked(&report, reference).unwrap_err(),
+            LINK_OUTSIDE,
+            "{reference}"
+        );
+    }
+    // Out of the folder the host serves, the host refuses, and the refusal names no path.
+    assert_eq!(
+        r.linked(&report, "escape.rs").unwrap_err(),
+        link::refusal(Some("denied"))
+    );
+    assert_eq!(
+        r.open(&id(&root.join("other/shared.rs"))).unwrap_err(),
+        NOT_GRANTED
+    );
+    // Only a code or text file opens this way: Markdown is asked about, a page is not opened, and nothing off the
+    // machine is a file there. A name that leads to a page is judged by where it leads.
+    for reference in [
+        "page.html",
+        "other.md",
+        "https://example.com/server.rs",
+        "//example.com/server.rs",
+        "file://example.com/home/server.rs",
+        "data:text/plain,hello",
+    ] {
+        assert!(r.linked(&report, reference).is_err(), "{reference}");
+    }
+    assert_eq!(r.linked(&report, "page.html").unwrap_err(), LINK_KIND);
+    assert_eq!(
+        r.linked(&report, "page.txt").unwrap_err(),
+        link::refusal(Some("not_supported"))
+    );
+    // The host's own refusals, in the app's words, without the path.
+    for (reference, code) in [
+        ("blob.bin", "not_text"),
+        ("huge.log", "too_large"),
+        ("absent.rs", "not_found"),
+        (".env", "withheld"),
+        (".ssh/config", "withheld"),
+    ] {
+        assert_eq!(
+            r.linked(&report, reference).unwrap_err(),
+            link::refusal(Some(code)),
+            "{reference}"
+        );
+    }
+    choose(&remote, &id(&root.join("other")), true);
+    for reference in ["../other/shared.rs", "link.rs", "away/shared.rs"] {
+        assert_eq!(
+            follow(&remote, &report, reference).unwrap().path,
+            id(&root.join("other/shared.rs")),
+            "{reference}"
+        );
+    }
+    assert_eq!(r.linked(&report, "../top.rs").unwrap_err(), LINK_OUTSIDE);
+
+    // A code file lends nothing: a link is followed only from Markdown. Nor does a local path, another machine's
+    // document, or a closed one.
+    assert!(r.linked(&server, "deep/mod.rs").is_err());
+    let local = root.join("docs/report.md").to_string_lossy().into_owned();
+    assert!(r.linked(&local, "src/server.rs").is_err());
+    assert!(r
+        .linked(
+            &identity("zaphod", &root.join("docs/report.md")),
+            "build.sh"
+        )
+        .is_err());
+    r.close(&report).unwrap();
+    assert_eq!(
+        r.linked(&report, "build.sh").unwrap_err(),
+        "That document is not open."
+    );
+    remote.shutdown();
+}
+
+/// A stand-in host with a script: what it lists in hello, what it sends by itself once greeted, and how it answers
+/// `open`. It keeps every request it was sent, and every answer to its own.
+struct Scripted {
+    port: u16,
+    asked: Arc<Mutex<Vec<Value>>>,
+    answered: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Scripted {
+    fn start(
+        capabilities: Value,
+        sends: Vec<Value>,
+        waiting: Value,
+        open: impl Fn(&str) -> Value + Send + 'static,
+    ) -> Scripted {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answered = Arc::new(Mutex::new(Vec::new()));
+        let (kept, heard) = (Arc::clone(&asked), Arc::clone(&answered));
+        thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().unwrap();
+            for line in std::io::BufReader::new(stream).lines() {
+                let Ok(line) = line else { break };
+                let message: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                let id = message["id"].clone();
+                let Some(op) = message["op"].as_str() else {
+                    heard.lock().unwrap().push(message);
+                    continue;
+                };
+                if op != "hello" && op != "ping" {
+                    kept.lock().unwrap().push(message.clone());
+                }
+                let mut answer = match op {
+                    "hello" => json!({"version": "0.12.20", "protocols": [1], "root": "/home/me",
+                        "machine": "arthur", "maxBytes": 16777216, "capabilities": capabilities}),
+                    "ping" => json!({"pong": true}),
+                    "waiting" => json!({"entries": waiting}),
+                    "take" => json!({"entry": waiting[0]}),
+                    "open" => open(message["path"].as_str().unwrap_or("")),
+                    "watch" => json!({"watching": true}),
+                    _ => json!({"error": {"code": "unknown_op"}}),
+                };
+                answer["v"] = json!(1);
+                answer["id"] = id;
+                if writeln!(writer, "{answer}").is_err() {
+                    break;
+                }
+                if op == "hello" {
+                    for send in &sends {
+                        let _ = writeln!(writer, "{send}");
+                    }
+                }
+            }
+        });
+        Scripted {
+            port,
+            asked,
+            answered,
+        }
+    }
+
+    fn ops(&self) -> Vec<String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|m| m["op"].as_str().unwrap_or("").to_string())
+            .collect()
+    }
+
+    /// Waits for the app's answer to the request the host sent with this id.
+    fn answer_to(&self, id: &str) -> Value {
+        let start = Instant::now();
+        loop {
+            if let Some(answer) = self
+                .answered
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|m| m["id"] == json!(id))
+            {
+                return answer.clone();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "no answer to {id}"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+fn snapshot_of(text: &str) -> Value {
+    serde_json::to_value(crate::files::text_snapshot(text)).unwrap()
+}
+
+fn scripted_remote(host: &Scripted) -> (Remote, Arc<Window>) {
+    let direct = Arc::new(Direct::default());
+    direct.set(host.port, "token");
+    let (remote, window) = remote(Arc::clone(&direct) as Arc<dyn Reach>, &["arthur"]);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    (remote, window)
+}
+
+#[test]
+fn a_host_without_the_capability_hands_over_and_serves_markdown_only() {
+    let code = json!({"v": 1, "id": "h1", "op": "openRequest", "path": "/home/me/src/server.rs"});
+    let markdown = json!({"v": 1, "id": "h2", "op": "openRequest", "path": "/home/me/a.md"});
+    let waiting = json!([
+        {"id": "c0de", "path": "/home/me/src/kept.rs", "at": 2, "stopCount": 0, "stops": []},
+        {"id": "d0c5", "path": "/home/me/kept.md", "at": 1, "stopCount": 0},
+    ]);
+    // An older host lists other capabilities, or none, and by this app's rule its word for a code file is not taken.
+    for capabilities in [json!(["piRequests", "piAnswers", "reviews"]), Value::Null] {
+        let host = Scripted::start(
+            capabilities,
+            vec![code.clone(), markdown.clone()],
+            waiting.clone(),
+            |path| json!({"path": path, "snapshot": snapshot_of("# Report\n")}),
+        );
+        let (remote, window) = scripted_remote(&host);
+        let r = &remote.0;
+        assert_eq!(host.answer_to("h1")["error"]["code"], "refused");
+        assert_eq!(host.answer_to("h2")["queued"], true);
+        {
+            let queued = window.queued.lock().unwrap();
+            assert_eq!(queued.len(), 1);
+            assert_eq!(
+                queued[0].path,
+                PathBuf::from("remote://arthur/home/me/a.md")
+            );
+        }
+        let server = "remote://arthur/home/me/src/server.rs";
+        assert_eq!(r.open(server).unwrap_err(), NOT_GRANTED);
+        // Its list shows the Markdown only, and a code file is not taken off it by an id the window made up.
+        let lists = r.waiting_lists();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(
+            lists[0]
+                .entries
+                .iter()
+                .map(|e| e.path.as_str())
+                .collect::<Vec<_>>(),
+            ["remote://arthur/home/me/kept.md"]
+        );
+        assert_eq!(r.take("arthur", "c0de").unwrap_err(), link::UNREADABLE);
+        assert_eq!(window.queued.lock().unwrap().len(), 1);
+        assert_eq!(
+            r.open("remote://arthur/home/me/src/kept.rs").unwrap_err(),
+            NOT_GRANTED
+        );
+        // A link to a code file there is answered in a fixed sentence, and the host is not asked.
+        let report = "remote://arthur/home/me/a.md";
+        r.open(report).unwrap();
+        let before = host.ops();
+        assert_eq!(r.linked(report, "src/server.rs").unwrap_err(), LINK_TOO_OLD);
+        assert_eq!(host.ops(), before, "nothing new is asked of an older host");
+        assert_eq!(r.open(server).unwrap_err(), NOT_GRANTED);
+        remote.shutdown();
+    }
+}
+
+#[test]
+fn a_linked_file_is_checked_before_the_host_is_asked_and_after_it_answers() {
+    let waiting = json!([
+        {"id": "c0de", "path": "/home/me/src/kept.rs", "at": 2, "stopCount": 1,
+            "stops": [{"find": "fn kept", "note": null}]},
+    ]);
+    let code = json!({"v": 1, "id": "h1", "op": "openRequest", "path": "/home/me/src/server.rs"});
+    let page = json!({"v": 1, "id": "h2", "op": "openRequest", "path": "/home/me/page.html"});
+    let large = "x".repeat(crate::files::MAX_BYTES as usize + 1);
+    let host = Scripted::start(
+        json!(["textFiles"]),
+        vec![code, page],
+        waiting,
+        move |path| match path {
+            // A link on that machine leads out of the document's folder, or to a page.
+            "/home/me/docs/leads-out.rs" => {
+                json!({"path": "/home/me/elsewhere/secret.rs", "snapshot": snapshot_of("x")})
+            }
+            "/home/me/docs/leads-to-a-page.rs" => {
+                json!({"path": "/home/me/docs/page.html", "snapshot": snapshot_of("x")})
+            }
+            // An answer past the app's own bound, one whose hash is not its text's, and one with no text.
+            "/home/me/docs/large.rs" => json!({"path": path, "snapshot": snapshot_of(&large)}),
+            "/home/me/docs/forged.rs" => {
+                json!({"path": path, "snapshot": {"text": "x", "hash": "0".repeat(64)}})
+            }
+            "/home/me/docs/bytes.rs" => {
+                json!({"path": path, "snapshot": {"text": [255, 254], "hash": ""}})
+            }
+            "/home/me/docs/binary.rs" => json!({"error": {"code": "not_text"}}),
+            "/home/me/docs/big.rs" => json!({"error": {"code": "too_large"}}),
+            "/home/me/docs/unclean.rs" => {
+                json!({"path": "/home/me/docs/../docs/x.rs", "snapshot": snapshot_of("x")})
+            }
+            _ => json!({"path": path, "snapshot": snapshot_of("fn ok() {}\n")}),
+        },
+    );
+    let (remote, window) = scripted_remote(&host);
+    let r = &remote.0;
+    // From a host that serves them, a code file is taken and a page still is not.
+    assert_eq!(host.answer_to("h1")["queued"], true);
+    assert_eq!(host.answer_to("h2")["error"]["code"], "refused");
+    assert_eq!(
+        window.queued.lock().unwrap()[0].path,
+        PathBuf::from("remote://arthur/home/me/src/server.rs")
+    );
+    assert!(r.open("remote://arthur/home/me/src/server.rs").is_ok());
+    // And its list shows one, which the person opens with its stops.
+    assert_eq!(
+        r.waiting_lists()[0].entries[0].path,
+        "remote://arthur/home/me/src/kept.rs"
+    );
+    assert_eq!(
+        r.take("arthur", "c0de").unwrap(),
+        "remote://arthur/home/me/src/kept.rs"
+    );
+    assert_eq!(window.queued.lock().unwrap()[1].stops[0].find, "fn kept");
+
+    let report = "remote://arthur/home/me/docs/report.md";
+    r.grant_path("arthur", Path::new("/home/me/docs/report.md"), false)
+        .unwrap();
+    r.open(report).unwrap();
+    let opens = |host: &Scripted| host.ops().iter().filter(|op| *op == "open").count();
+    let before = opens(&host);
+    // Outside the rule: refused before the host hears of it.
+    for reference in [
+        "../src/server.rs",
+        "/etc/hosts",
+        "../../etc/passwd",
+        "page.html",
+    ] {
+        assert!(r.linked(report, reference).is_err(), "{reference}");
+    }
+    assert_eq!(
+        r.linked(report, "../src/server.rs").unwrap_err(),
+        LINK_OUTSIDE
+    );
+    assert_eq!(
+        opens(&host),
+        before,
+        "the host was asked about a file outside"
+    );
+    // Inside it where the link points, but not where the host says it leads: refused after, and nothing granted.
+    for reference in ["leads-out.rs", "leads-to-a-page.rs"] {
+        assert_eq!(
+            r.linked(report, reference).unwrap_err(),
+            LINK_OUTSIDE,
+            "{reference}"
+        );
+    }
+    assert_eq!(opens(&host), before + 2);
+    assert_eq!(
+        r.open("remote://arthur/home/me/elsewhere/secret.rs")
+            .unwrap_err(),
+        NOT_GRANTED
+    );
+    // The text is bounded and checked here too, whatever the host sent.
+    for reference in ["large.rs", "forged.rs", "bytes.rs", "unclean.rs"] {
+        assert_eq!(
+            r.linked(report, reference).unwrap_err(),
+            link::UNREADABLE,
+            "{reference}"
+        );
+        let id = format!("remote://arthur/home/me/docs/{reference}");
+        assert_eq!(r.open(&id).unwrap_err(), NOT_GRANTED, "{reference}");
+    }
+    assert_eq!(
+        r.linked(report, "binary.rs").unwrap_err(),
+        link::refusal(Some("not_text"))
+    );
+    assert_eq!(
+        r.linked(report, "big.rs").unwrap_err(),
+        link::refusal(Some("too_large"))
+    );
+    assert_eq!(
+        r.linked(report, "ok.rs#L3").unwrap(),
+        "remote://arthur/home/me/docs/ok.rs"
+    );
+    assert!(r.open("remote://arthur/home/me/docs/ok.rs").is_ok());
+    remote.shutdown();
+}
