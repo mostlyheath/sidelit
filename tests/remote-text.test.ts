@@ -122,7 +122,7 @@ describe("a code or text file on another machine", () => {
     // The reason App would give for Markdown on a machine with a session ready is none at all.
     for (const id of ["request", "inspect"]) {
       expect(why(id, { ...facts, remoteRequest: undefined }), id).toBe(NOT_TEXT);
-      expect(why(id, { ...facts, remoteRequest: "Looking for a Pi session on arthur…" }), id).toBe(NOT_TEXT);
+      expect(why(id, { ...facts, remoteRequest: "Looking for a session on arthur…" }), id).toBe(NOT_TEXT);
       expect(why(id, { ...facts, format: "markdown", remoteRequest: undefined }), id).toBeUndefined();
     }
   });

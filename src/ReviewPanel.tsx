@@ -8,7 +8,7 @@ import Menu from './Menu';
 import { Waiting } from './marks';
 import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
-import { claudeNotesLine, notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
+import { claudeNotesLine, NO_SESSION_FOR_NOTES, notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
 import { nextTarget, paneWhy, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
 
 // A Claude Code session reached through its Sidelit hook: whether it can take the notes now, as the composer says it.
@@ -88,6 +88,8 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
   const target = listed.find(t => t.id === (attempt?.target ?? targetId));
   const route = attempt ? attempt.route : target?.route === 'claude' ? 'claude' as const : undefined;
   const agent = notesAgent(route);
+  // The button and the help name the destination chosen, and no agent while none is.
+  const chosenAgent = attempt || target ? agent : undefined;
   // Said before anything is sent: Claude Code would read these as its own markers, or they are past its bound.
   const claudeWhy = !attempt && route === 'claude' && prepared.message ? claudeNotesWhy(prepared.message) : undefined;
   const lost = store.lost();
@@ -156,7 +158,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     }
   };
   const clear = async () => {
-    if (await confirm('Delete all saved review notes?', 'This deletes the local notes and delivery record. It does not change documents or cancel work in Pi.')) {
+    if (await confirm('Delete all saved review notes?', 'This deletes the local notes and delivery record. It does not change documents or cancel work an agent already received.')) {
       await store.clear(); setSelected([]);
     }
   };
@@ -167,7 +169,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
     <div className="feedback-heading"><h2 ref={heading} tabIndex={-1}>Notes <span>{notesHeading(record.notes.length, MAX_REVIEW_NOTES)}</span></h2><button onClick={onClose}>Hide</button></div>
     <div className="feedback-body">
       {ready && record.notes.length > 0 && <details className="review-details"><summary>Details</summary>
-        <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; Send to {agent} sends only the notes you tick.</p>
+        <p className="review-help">Notes are saved on this computer until removed, with private OS permissions but not encrypted. Nothing sends automatically; {chosenAgent ? `Send to ${chosenAgent}` : 'Send'} sends only the notes you tick.</p>
       </details>}
       {!ready && !error && <Waiting word="Loading saved notes…" />}
       {ready && !!newer && <p role="status">{NOTES_LEFT_ALONE}</p>}
@@ -199,16 +201,16 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}>{target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh Pi sessions for notes">Refresh</button>}</div>}
-      {!attempt && choice.kind === 'none' && !loading && <div className="feedback-target-row"><span /><button disabled={busy} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>}
+      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}>{target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh sessions for notes">Refresh</button>}</div>}
+      {!attempt && choice.kind === 'none' && !loading && <div className="feedback-target-row"><span /><button disabled={busy} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh sessions for notes">Refresh</button></div>}
       {!attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, listed, details)}{choice.target.route === 'claude' ? hookNote(choice.target) : ''}</button>}
-      {!attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>{hooked.some(t => t.connected) ? 'To' : 'Pi'}</span><select ref={picker} className="field" aria-label={hooked.some(t => t.connected) ? 'Session for notes' : 'Pi session for notes'} value={targetId} disabled={busy || loading} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
+      {!attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>To</span><select ref={picker} className="field" aria-label="Session for notes" value={targetId} disabled={busy || loading} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {targetId && !listed.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
         {listed.map(target => target.route === 'claude'
           ? <option key={target.id} value={target.id} title={target.why ? paneWhy(target.why) : target.projectRoot}>{sessionName(target, listed, details)}{hookNote(target)}</option>
           : <option key={target.id} value={target.id} disabled={!target.connected}>{sessionName(target, listed, details)} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
-      </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh Pi sessions for notes">Refresh</button></div>}
+      </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh sessions for notes">Refresh</button></div>}
       {!attempt?.ack && <ProtocolNotice target={target} onSetUpAgents={onSetUpAgents} />}
       {!attempt && !target && hookNotices.map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}
       {!attempt && target?.route === 'claude' && target.why && <div className="feedback-status">{target.label}: {paneWhy(target.why)}</div>}
@@ -222,15 +224,15 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
           ...(onExport ? [{ label: 'Export', onSelect: () => onExport(chosen.length ? chosen : record.notes), why: !ready ? 'Notes are still loading' : !record.notes.length ? 'There are no notes to export' : undefined, title: chosen.length ? 'Save a Markdown copy of the selected notes as a new file' : 'Save a Markdown copy of all notes as a new file' }] : []),
           { label: 'Delete all', destructive: true, onSelect: () => void clear().catch(() => {}), why: busy ? 'Wait for the current step to finish' : ready && !record.notes.length ? 'There are no notes to delete' : undefined, title: 'Delete every saved note and its delivery record, after confirming' },
         ]} />
-        <button className="primary" disabled={!ready || busy || loading || hookLoading || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged) || uncertainForClaude || !!claudeWhy || (target.route === 'claude' && !!target.why)} title={sendBlocked} onClick={send}>{notesSendLabel(chosen.length, { busy, attempted: !!attempt, delivered: !!attempt?.ack }, agent)}</button>
+        <button className="primary" disabled={!ready || busy || loading || hookLoading || !prepared.message || !target?.connected || !!attempt?.ack || (stale && !acknowledged) || uncertainForClaude || !!claudeWhy || (target.route === 'claude' && !!target.why)} title={sendBlocked} onClick={send}>{notesSendLabel(chosen.length, { busy, attempted: !!attempt, delivered: !!attempt?.ack }, chosenAgent)}</button>
       </div>
       {attempt && <div className="feedback-status" role="status">{attempt.route === 'claude' ? claudeNotesLine(attempt.ack, lost) : <>{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? TURN_ENDED + '.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'}{attempt.ack && ' Answers appear in Pi.'}</>}
         {!attempt.ack && !lost && <button disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.checkStatus().catch(() => {})}>Check receipt</button>}
         {attempt.ack?.status === 'settled' && <RequestChanges key={attempt.ack.revision ?? ''} agent={agent} id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
         {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(e))}>Show in Rex</button>}
       </div>}
-      {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="reach Pi" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}
-      {!loading && ready && !listed.some(target => target.connected) && <p className="feedback-status">No connected Pi session. Run <code>sidelit doctor --project .</code> for setup steps.</p>}
+      {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="look for sessions" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}
+      {!loading && ready && !listed.some(target => target.connected) && <p className="feedback-status">{NO_SESSION_FOR_NOTES}{onSetUpAgents && <> <button onClick={onSetUpAgents}>Set Up Agents…</button></>}</p>}
       {copied && <p className="feedback-status" role="status">{copied}</p>}
     </div>
   </section>;

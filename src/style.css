@@ -967,9 +967,12 @@ button.tree-row.selected {
   gap: 8px;
   min-width: 0;
   font-size: var(--text-label);
-  /* Send to Pi is the last control and stays on the row; the buttons keep their labels whole. */
+  /* Send is the last control and stays on the row; the buttons keep their labels whole. */
   flex-wrap: nowrap;
 }
+/* Send names the destination chosen. It keeps the width of its longest words (Send to Claude Code), so nothing in
+   the foot moves when the list of sessions arrives or another is chosen. */
+.feedback-footer > .feedback-send { min-width: 11.75em; }
 .feedback-footer > button, .feedback-footer .menu-trigger { white-space: nowrap; flex: none; }
 .feedback-footer > .toolbar-space { flex: 1 1 0; min-width: 0; }
 .feedback-kind { color: var(--strong); font-weight: 500; }

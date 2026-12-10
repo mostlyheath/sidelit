@@ -39,6 +39,12 @@ export function sessionChoice(targets: AgentTarget[], chosen: string, loading: b
   return { kind: 'picker' };
 }
 
+/** Nothing listed can take a request about a document on this Mac, or the notes chosen. Neither names an agent or a
+ * route (invariant 24: with Claude Code requests off, nothing here speaks of its hook); Set Up Agents shows what can
+ * be connected, and is offered as a button beside the sentence. */
+export const NO_SESSION_HERE = 'No agent session running in a folder that holds this document can take the request. Tools → Set Up Agents… shows what can be connected.';
+export const NO_SESSION_FOR_NOTES = 'No agent session running in a folder that holds every note’s document can take them. Tools → Set Up Agents… shows what can be connected.';
+
 export interface ContextLine { key: string; text: string }
 
 /**
@@ -139,12 +145,13 @@ export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' 
   return { kind, text: kind === 'failed' ? 'Delivery failed' : 'Delivery uncertain' };
 }
 
-/** The Send button for Notes: the count is in it, and who it goes to. */
-export function notesSendLabel(count: number, state: { busy: boolean; attempted: boolean; delivered: boolean }, agent: 'Pi' | 'Claude Code' = 'Pi'): string {
+/** The Send button for Notes: the count is in it, and who it goes to once a destination is chosen. */
+export function notesSendLabel(count: number, state: { busy: boolean; attempted: boolean; delivered: boolean }, agent?: 'Pi' | 'Claude Code'): string {
   if (state.busy) return 'Working…';
   if (state.delivered) return 'Sent';
   if (state.attempted) return 'Retry batch';
-  return count > 0 ? `Send ${count} to ${agent}` : `Send to ${agent}`;
+  const to = agent ? ` to ${agent}` : '';
+  return count > 0 ? `Send ${count}${to}` : `Send${to}`;
 }
 
 /** What Notes says of a batch sent to Claude Code through its hook: only what the hooks showed, never that it worked,

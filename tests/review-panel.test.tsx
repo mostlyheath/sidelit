@@ -15,7 +15,7 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, se
 afterEach(async () => { store.clear(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 const note = (id: string): FeedbackMessage => ({ id, source: 'sidelit', intent: 'explain', projectRoot: '/repo', document: { path: `/repo/${id}.md`, format: 'markdown', revision: 0 }, selection: { type: 'text', text: `Quote ${id}` }, instruction: '' });
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => b.textContent === text)!;
-async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], failSend = false, saved = true) {
+async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], failSend = false, saved = true, onSetUpAgents?: () => void) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(api.agentTargets).mockResolvedValue(sessions);
   const send = vi.fn(async (_target: string, message: { id: string }) => ({ id: message.id, status: 'accepted' as const, delivery: 'consumed' as const }));
@@ -23,22 +23,22 @@ async function fixture(stale = false, sessions = [{ id: 'pi', label: 'Pi', proje
   await store.load(); if (saved) { await store.save(note('one')); await store.save(note('two')); }
   const onEdit = vi.fn(), onReveal = vi.fn(), onClose = vi.fn(), confirm = vi.fn(async (_title: string, _detail: string) => true), onExport = vi.fn();
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  const render = (open: boolean) => act(async () => root!.render(<ReviewPanel store={store} open={open} onClose={onClose} onEdit={onEdit} onReveal={onReveal} isStale={() => stale} confirm={confirm} onExport={onExport} />));
+  const render = (open: boolean) => act(async () => root!.render(<ReviewPanel store={store} open={open} onClose={onClose} onEdit={onEdit} onReveal={onReveal} isStale={() => stale} confirm={confirm} onExport={onExport} onSetUpAgents={onSetUpAgents} />));
   await render(true);
   return { store, send, onEdit, onReveal, onClose, render, confirm, onExport };
 }
-const sendButton = () => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => /^(Send( \d+)? to Pi|Working…|Sent|Retry batch)$/.test(b.textContent!))!;
+const sendButton = () => [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => /^(Send( \d+)?( to Pi)?|Working…|Sent|Retry batch)$/.test(b.textContent!))!;
 const more = () => act(async () => button('More').click());
 const item = (text: string) => [...document.querySelectorAll<HTMLElement>('.review-panel [role="menuitem"]')].find(b => b.textContent === text)!;
 async function selectNote() { await act(async () => document.querySelector<HTMLInputElement>('input[aria-label="Select note 1"]')!.click()); }
-async function selectTarget() { await act(async () => { const line = document.querySelector<HTMLElement>('.feedback-session-line'); if (line) line.click(); }); await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function selectTarget() { await act(async () => { const line = document.querySelector<HTMLElement>('.feedback-session-line'); if (line) line.click(); }); await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!; select.value = 'pi'; select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 describe('review list controls', () => {
   it('requires an explicit target, shows the exact payload, and sends only selected notes', async () => {
     const { send } = await fixture();
     expect(document.activeElement?.tagName).toBe('H2');
     expect(sendButton().disabled).toBe(true);
     // The only connected session is already chosen, as in the composer, and is one line, not a picker.
-    expect(document.querySelector('select[aria-label="Pi session for notes"]')).toBeNull();
+    expect(document.querySelector('select[aria-label="Session for notes"]')).toBeNull();
     expect(document.querySelector('.feedback-session-line')!.textContent).toBe('to Pi · repo');
     expect(sendButton().textContent).toBe('Send to Pi');
     await selectNote(); expect(sendButton().textContent).toBe('Send 1 to Pi'); expect(sendButton().disabled).toBe(false);
@@ -147,7 +147,7 @@ describe('Notes layout and sessions', () => {
   it('keeps the session the person chose when it disconnects, and does not move to another', async () => {
     const both = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
     const { send } = await fixture(false, both);
-    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
+    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!;
     await act(async () => { select().value = 'a'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     await selectNote();
     expect(sendButton().disabled).toBe(false);
@@ -165,7 +165,7 @@ describe('Notes layout and sessions', () => {
   it('keeps the chosen session across closing and reopening Notes, even when another is the only one connected', async () => {
     const both = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
     const { send, render } = await fixture(false, both);
-    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
+    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!;
     await act(async () => { select().value = 'a'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     await selectNote();
     await render(false);
@@ -195,10 +195,39 @@ describe('Notes layout and sessions', () => {
   it('does not choose between several connected sessions, and remembers the choice', async () => {
     const two = [{ id: 'a', label: 'A', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'B', projectRoot: '/repo', connected: true, busy: false }];
     await fixture(false, two);
-    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Pi session for notes"]')!;
+    const select = () => document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!;
     expect(select().value).toBe('');
     await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
     expect(localStorage.getItem('sidelit.target:/repo')).toBe('b');
+  });
+  // SID-42: the picker and Send name an agent only once one is chosen, whatever is listed.
+  it('labels the picker To with only Pi sessions listed, and reads Send until one is chosen', async () => {
+    const two = [{ id: 'a', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'Pi', projectRoot: '/repo/site', connected: true, busy: false }];
+    await fixture(false, two);
+    const select = () => document.querySelector<HTMLSelectElement>('.review-panel .feedback-target select')!;
+    expect(document.querySelector('.review-panel .feedback-target span')!.textContent).toBe('To');
+    expect(select().getAttribute('aria-label')).toBe('Session for notes');
+    expect(button('Refresh').getAttribute('aria-label')).toBe('Refresh sessions for notes');
+    const help = () => document.querySelector('.review-help')!.textContent;
+    expect(sendButton().textContent).toBe('Send');
+    expect(help()).toContain('Nothing sends automatically; Send sends only the notes you tick.');
+    await selectNote();
+    expect(sendButton().textContent).toBe('Send 1');
+    expect(sendButton().title).toBe('Choose a connected session first');
+    await act(async () => { select().value = 'b'; select().dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(sendButton().textContent).toBe('Send 1 to Pi');
+    expect(help()).toContain('Send to Pi sends only the notes you tick.');
+  });
+  it('offers Set Up Agents beside the setup sentence, and Delete all names no agent', async () => {
+    const setUp = vi.fn();
+    const { confirm } = await fixture(false, [], false, true, setUp);
+    const status = document.querySelector('.review-panel p.feedback-status')!;
+    expect(status.textContent).toBe('No agent session running in a folder that holds every note’s document can take them. Tools → Set Up Agents… shows what can be connected. Set Up Agents…');
+    await act(async () => status.querySelector('button')!.click());
+    expect(setUp).toHaveBeenCalledOnce();
+    await more();
+    await act(async () => item('Delete all').click());
+    expect(confirm.mock.calls[0][1]).toBe('This deletes the local notes and delivery record. It does not change documents or cancel work an agent already received.');
   });
   it('says what belongs in empty Notes in one sentence, and draws no empty groups', async () => {
     await fixture(false, [{ id: 'pi', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }], false, false);
@@ -208,9 +237,12 @@ describe('Notes layout and sessions', () => {
   });
   it('offers Refresh, and the setup sentence, when no session is connected, and Refresh looks again', async () => {
     const { send } = await fixture(false, []);
-    expect(document.body.textContent).toContain('No connected Pi session. Run sidelit doctor --project . for setup steps.');
+    expect([...document.querySelectorAll('.review-panel p.feedback-status')].map(p => p.textContent)).toEqual(['No agent session running in a folder that holds every note’s document can take them. Tools → Set Up Agents… shows what can be connected.']);
+    // No agent is named where none is chosen, and no route: someone who uses only Claude Code is not sent to Pi's setup.
+    expect(document.querySelector('.review-panel .feedback-delivery')!.textContent).not.toMatch(/\bPi\b|Claude Code|Codex|hook|doctor/);
+    expect(sendButton().textContent).toBe('Send');
     const before = vi.mocked(api.agentTargets).mock.calls.length;
-    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh sessions for notes"]')!.click());
     expect(vi.mocked(api.agentTargets).mock.calls.length).toBe(before + 1);
     expect(send).not.toHaveBeenCalled();
   });
@@ -220,7 +252,7 @@ describe('Notes layout and sessions', () => {
     await act(async () => sendButton().click());
     expect(document.querySelector('.review-panel .feedback-session')!.textContent).toBe('to Pi · repo');
     expect(document.body.textContent).toContain('Delivery unconfirmed');
-    const reload = document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!;
+    const reload = document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh sessions for notes"]')!;
     expect(reload.disabled).toBe(false);
     const lookups = vi.mocked(api.agentTargets).mock.calls.length;
     vi.mocked(api.agentTargets).mockResolvedValue([{ id: 'other', label: 'Other', projectRoot: '/repo', connected: true, busy: false }]);
@@ -234,7 +266,7 @@ describe('Notes layout and sessions', () => {
     await selectNote();
     await act(async () => sendButton().click());
     vi.mocked(api.agentTargets).mockResolvedValue([]);
-    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh Pi sessions for notes"]')!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('.review-panel [aria-label="Refresh sessions for notes"]')!.click());
     const line = document.querySelector<HTMLElement>('.review-panel .feedback-session')!;
     expect(line.textContent).toBe('pi · disconnected'); expect(line.title).toBe('pi · disconnected');
     expect(readFileSync('src/style.css', 'utf8')).toMatch(/\.feedback-session \{[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/);

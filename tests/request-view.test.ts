@@ -82,8 +82,12 @@ describe('a sent request\'s state', () => {
 describe('Notes words', () => {
   it('puts the count in the Send button', () => {
     const idle = { busy: false, attempted: false, delivered: false };
-    expect(notesSendLabel(0, idle)).toBe('Send to Pi');
-    expect(notesSendLabel(3, idle)).toBe('Send 3 to Pi');
+    // No agent is named until a destination is chosen.
+    expect(notesSendLabel(0, idle)).toBe('Send');
+    expect(notesSendLabel(3, idle)).toBe('Send 3');
+    expect(notesSendLabel(0, idle, 'Pi')).toBe('Send to Pi');
+    expect(notesSendLabel(3, idle, 'Pi')).toBe('Send 3 to Pi');
+    expect(notesSendLabel(3, idle, 'Claude Code')).toBe('Send 3 to Claude Code');
     expect(notesSendLabel(3, { ...idle, attempted: true })).toBe('Retry batch');
     expect(notesSendLabel(3, { ...idle, attempted: true, delivered: true })).toBe('Sent');
     expect(notesSendLabel(3, { ...idle, busy: true })).toBe('Working…');

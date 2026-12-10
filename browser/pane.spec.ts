@@ -46,7 +46,7 @@ test.describe("on this Mac", () => {
     const options = await picker(page).locator("option").allTextContents();
     expect(options).toEqual(["Choose a session…", "pi · notes", "Claude Code · Rex pane", "Codex · Rex pane · working", "aider · Rex pane · cannot type here"]);
     await expect(picker(page)).toHaveValue("");
-    await expect(composer(page).getByRole("button", { name: /^Send to/ })).toBeDisabled();
+    await expect(composer(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     expect((await mock.calls("pane_targets")).map((c) => c.args)).toContainEqual({ path: PLAN, projectRoot: null });
     // An agent other than Claude Code or Codex is listed but cannot be chosen.
     await expect(picker(page).locator("option", { hasText: "aider" })).toBeDisabled();

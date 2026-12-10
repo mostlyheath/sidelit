@@ -415,7 +415,7 @@ export const VIEWS: View[] = [
     slow: {
       hold: ["agent_targets"],
       go: async (page) => { await toolbar(page).getByRole("button", { name: /^Request/ }).click(); },
-      waiting: (page) => composer(page).getByRole("combobox", { name: "Pi" }),
+      waiting: (page) => composer(page).getByRole("combobox", { name: "To" }),
       arrived: (page) => composer(page).getByRole("button", { name: /^to pi · notes/ }),
     },
   },

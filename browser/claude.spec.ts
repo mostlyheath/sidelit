@@ -14,6 +14,8 @@ const composer = (page: Page) => page.getByRole("region", { name: "Sidelit reque
 const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
 const picker = (page: Page) => composer(page).getByRole("combobox");
 const state = (page: Page, text: string | RegExp) => composer(page).getByRole("status").filter({ hasText: text });
+// Said when nothing listed can take the request: no agent and no route is named.
+const NO_SESSION = "No agent session running in a folder that holds this document can take the request. Tools → Set Up Agents… shows what can be connected.";
 
 async function ask(page: Page, intent: "Explain" | "Review" | "Change", words: string) {
   await dragSelect(page, editor(page).getByText(words));
@@ -223,8 +225,10 @@ test.describe("with Sidelit's folder for requests unusable", () => {
 
   test("with requests off, the composer says nothing of Claude Code", async ({ page, mock }) => {
     await ask(page, "Explain", "The second paragraph explains");
-    await expect(composer(page)).toContainText("No connected Pi session");
-    await expect(composer(page)).not.toContainText(/Claude Code (hook|requests|session)|folder for requests|Set Up Agents/);
+    // The sentence names no agent and no route; it points at Set Up Agents, which shows what can be connected.
+    await expect(composer(page).getByText(NO_SESSION)).toBeVisible();
+    await expect(composer(page)).not.toContainText(/Claude Code|hook|folder for requests|claude-requests|\bPi\b|doctor/);
+    await expect(composer(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await expect(composer(page).getByRole("combobox")).toHaveCount(0);
     expect((await mock.calls("claude_targets")).length).toBeGreaterThan(0);
   });
@@ -235,8 +239,8 @@ test.describe("with Sidelit's folder for requests unusable", () => {
     test("the composer says why no session can take a request, and the notice is no destination", async ({ page, mock }) => {
       await ask(page, "Explain", "The second paragraph explains");
       await expect(composer(page)).toContainText("Claude Code requests: Sidelit's folder for requests to Claude Code is not a private folder of yours");
-      await expect(composer(page)).toContainText("No connected Pi session");
-      await expect(composer(page).getByRole("button", { name: /Send to/ })).toBeDisabled();
+      await expect(composer(page).getByText(NO_SESSION)).toBeVisible();
+      await expect(composer(page).getByRole("button", { name: "Send", exact: true })).toBeDisabled();
       expect(await mock.calls("claude_send")).toEqual([]);
     });
   });

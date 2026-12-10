@@ -55,7 +55,7 @@ export function sessionsThere(machine: string, pi: Listed, claude: Listed): { re
   return { ready, why: tooOld ? hostTooOld(machine) : `Sidelit could not ask ${machine} for its Pi sessions.`, install: tooOld };
 }
 
-// One place for how a Pi session is remembered and preselected, shared by the composer and Notes.
+// One place for how a session is remembered and preselected, shared by the composer and Notes.
 export const targetKey = (projectRoot?: string, url?: string) => 'sidelit.target:' + (projectRoot || url || 'default');
 /** Where the session chosen for a request is remembered: by its project or page, or, on another machine, by the
  * document's folder there, so a session on this Mac is never remembered for it, nor one there for this Mac. */
@@ -101,7 +101,7 @@ export function targetBlocked(id: string, target: AgentTarget | undefined): stri
   if (target?.connected && target.protocolProblem) return protocolWords(target.protocolProblem, target.machine).text;
   if (target?.connected) return undefined;
   if (target) return 'This session needs setup. Run sidelit doctor';
-  return id ? 'The session you chose is no longer connected. Choose a session again' : 'Choose a connected Pi session first';
+  return id ? 'The session you chose is no longer connected. Choose a session again' : 'Choose a connected session first';
 }
 
 /** Rust's refusal when the session's extension, as it is at the moment of sending, speaks no protocol this app can

@@ -196,7 +196,7 @@ describe('request continuity', () => {
     expect(document.querySelector('.feedback-target select')).toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
     // The session still reads as connected from the last list, yet Refresh is there: a retry must not depend on a stale list.
-    const reload = document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!;
+    const reload = document.querySelector<HTMLButtonElement>('[aria-label="Refresh sessions"]')!;
     expect(reload.disabled).toBe(false);
     await act(async () => reload.click());
     expect(refresh).toHaveBeenCalledOnce();
@@ -209,7 +209,7 @@ describe('request continuity', () => {
     const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)!;
     await act(async () => button('Send to Pi').click());
     await act(async () => (globalThis as any).dropSession());
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh sessions"]')!.click());
     expect(refresh).toHaveBeenCalledOnce();
     expect(button('Retry delivery').disabled).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
@@ -217,23 +217,33 @@ describe('request continuity', () => {
   it('offers Refresh beside the setup sentence when no session is connected', async () => {
     const refresh = vi.fn();
     await mount(undefined, { targets: [], targetId: '', onRefreshTargets: refresh });
-    expect(document.body.textContent).toContain('No connected Pi session, and no Claude Code or Codex in a Rex pane whose folder holds this document. Run sidelit doctor --project . for Pi\'s setup steps.');
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!.click());
+    expect(document.querySelector('.feedback-status')!.textContent).toBe('No agent session running in a folder that holds this document can take the request. Tools → Set Up Agents… shows what can be connected.');
+    // No agent is named where none is chosen, and no route: someone who uses only Claude Code is not sent to Pi's setup.
+    expect(document.querySelector('.feedback-panel')!.textContent).not.toMatch(/\bPi\b|Claude Code|Codex|hook|doctor/);
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh sessions"]')!.click());
     expect(refresh).toHaveBeenCalledOnce();
+  });
+  it('offers Set Up Agents beside that sentence, as the notice about an older extension does', async () => {
+    const setUp = vi.fn();
+    await mount(undefined, { targets: [], targetId: '', onSetUpAgents: setUp });
+    const status = document.querySelector('.feedback-status')!;
+    expect(status.textContent).toBe('No agent session running in a folder that holds this document can take the request. Tools → Set Up Agents… shows what can be connected. Set Up Agents…');
+    await act(async () => status.querySelector('button')!.click());
+    expect(setUp).toHaveBeenCalledOnce();
   });
   it('offers Refresh when the first lookup failed, so the picker and the setup sentence are both absent', async () => {
     const refresh = vi.fn();
     await mount(undefined, { targets: [], targetId: '', targetError: 'Rex did not answer', onRefreshTargets: refresh });
-    expect(document.body.textContent).not.toContain('No connected Pi session');
+    expect(document.body.textContent).not.toContain('No agent session');
     expect(document.querySelector('.feedback-target select')).toBeNull();
-    expect(document.querySelectorAll('[aria-label="Refresh Pi sessions"]')).toHaveLength(1);
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!.click());
+    expect(document.querySelectorAll('[aria-label="Refresh sessions"]')).toHaveLength(1);
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh sessions"]')!.click());
     expect(refresh).toHaveBeenCalledOnce();
   });
   it('drops Refresh once Pi has received the request', async () => {
     await mount(vi.fn().mockResolvedValue({ id: 'request-1', status: 'received', delivery: 'submitted' }));
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Send to Pi')!.click());
-    expect(document.querySelector('[aria-label="Refresh Pi sessions"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Refresh sessions"]')).toBeNull();
   });
   it('captures Source selections with their exact line', () => {
     const source = '# One\r\n\r\nTwo three\r\n';
@@ -301,12 +311,12 @@ describe('standing help and small words', () => {
   });
   it('puts what Save as note does in its menu item, and changes nothing outside the menu while it is focused', async () => {
     await mount(undefined, { onCollect: vi.fn() });
-    expect(document.body.textContent).not.toContain('It does not send to Pi.');
+    expect(document.body.textContent).not.toContain('It sends nothing.');
     await act(async () => [...document.querySelectorAll<HTMLElement>('.feedback-footer button')].find(b => b.textContent === 'More')!.click());
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === 'Save as note')!;
-    expect(item.title).toContain('does not send to Pi');
-    expect(item.getAttribute('aria-description')).toContain('does not send to Pi');
-    expect(item.dataset.note).toBe('Kept on this computer. Not sent to Pi.');
+    expect(item.title).toBe('Save as note keeps this on this computer until you remove it. It sends nothing.');
+    expect(item.getAttribute('aria-description')).toBe(item.title);
+    expect(item.dataset.note).toBe('Kept on this computer. Nothing is sent.');
     const outside = () => document.querySelector('.feedback-panel')!.cloneNode(true) as HTMLElement;
     const strip = (el: HTMLElement) => { el.querySelector('.menu-popup')?.remove(); return el.innerHTML; };
     const before = strip(outside());
@@ -334,13 +344,13 @@ describe('the session control', () => {
   it('is one line for one connected session, which opens the picker with Refresh in it', async () => {
     await mount();
     expect(document.querySelector('.feedback-target select')).toBeNull();
-    expect(document.querySelector('[aria-label="Refresh Pi sessions"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Refresh sessions"]')).toBeNull();
     const line = document.querySelector<HTMLButtonElement>('.feedback-session-line')!;
     expect(line.textContent).toBe('to Pi · repo');
     await act(async () => line.click());
     expect(document.querySelector('.feedback-session-line')).toBeNull();
     expect(document.querySelector('.feedback-target select')).not.toBeNull();
-    expect(document.querySelector('[aria-label="Refresh Pi sessions"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Refresh sessions"]')).not.toBeNull();
     expect(document.activeElement).toBe(document.querySelector('.feedback-target select'));
   });
   it('is the picker for several sessions', async () => {
@@ -348,6 +358,38 @@ describe('the session control', () => {
     await mount(undefined, { targets: two, targetId: 'a' });
     expect(document.querySelector('.feedback-session-line')).toBeNull();
     expect(document.querySelector('.feedback-target select')).not.toBeNull();
+  });
+  // SID-42: the picker and Send name an agent only once one is chosen, whatever is listed.
+  const pis = [{ id: 'a', label: 'Pi', projectRoot: '/repo', connected: true, busy: false }, { id: 'b', label: 'Pi', projectRoot: '/repo/site', connected: true, busy: false }];
+  it('is labelled To with only Pi sessions listed, and neither it nor Refresh is named for Pi', async () => {
+    await mount(undefined, { targets: pis, targetId: '' });
+    const label = document.querySelector('.feedback-target')!;
+    expect(label.querySelector('span')!.textContent).toBe('To');
+    expect(label.querySelector('select')!.getAttribute('aria-label')).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('.feedback-target-row button')!.getAttribute('aria-label')).toBe('Refresh sessions');
+    expect([...document.querySelectorAll('.feedback-panel [aria-label], .feedback-panel [title]')].map(el => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''}`).join('\n')).not.toMatch(/\bPi\b/);
+  });
+  it('reads Send with nothing chosen, and names the destination once one is', async () => {
+    const pane = { id: 'p', label: 'Codex', projectRoot: '/repo', connected: true, busy: false, route: 'pane' as const, agent: 'codex' as const, why: null };
+    const claude = { id: 'c', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'claude' as const, agent: 'claude' as const, why: null, answers: true };
+    const primary = () => document.querySelector<HTMLButtonElement>('.feedback-footer button.primary')!;
+    await mount(undefined, { targets: [...pis, pane, claude], targetId: '' });
+    expect(primary().textContent).toBe('Send');
+    expect(primary().disabled).toBe(true);
+    expect(primary().title).toBe('Choose a connected session first');
+    for (const [id, words] of [['a', 'Send to Pi'], ['p', 'Send to Codex'], ['c', 'Send to Claude Code']]) {
+      await act(async () => root!.unmount()); document.body.replaceChildren();
+      await mount(undefined, { targets: [...pis, pane, claude], targetId: id });
+      expect(primary().textContent).toBe(words);
+    }
+  });
+  it('says the agent, not Pi, in what it says before a destination is chosen', async () => {
+    await mount(undefined, { targets: pis, targetId: '', context: { ...context(), intent: 'review', instruction: '' }, draft: { text: '+ one', bytes: 5 }, onCollect: vi.fn() });
+    expect(document.querySelector('.feedback-draft')!.textContent).toBe('Include my unsaved changes, so the agent can see them. They are not on disk, so an edit from the agent can conflict with your draft.');
+    expect(document.querySelector('textarea')!.placeholder).toBe('What should the agent look for? (optional)');
+    await act(async () => root!.unmount()); document.body.replaceChildren();
+    await mount(undefined, { targets: pis, targetId: '', draft: { text: 'x', bytes: 13 * 1024 } });
+    expect([...document.querySelectorAll('.feedback-notice')].map(p => p.textContent)).toContain('Your unsaved changes are over 12 KiB, too large to attach. The agent will only see the file on disk. Save first if it needs them.');
   });
   it('is a line of text, with no picker, once the request is sent', async () => {
     await mount();
@@ -438,7 +480,7 @@ describe('a sent request, later states', () => {
     await mount(undefined, { onRefreshTargets: refresh, targetError: 'Rex did not answer' });
     await act(async () => button('Send to Pi')!.click());
     expect(document.querySelector('[role="alert"]')).not.toBeNull();
-    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh Pi sessions"]')!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh sessions"]')!.click());
     expect(refresh).toHaveBeenCalledOnce();
   });
   it('sets the foot section\'s minimum height to what it had before sending (a later error can still add to it)', async () => {
