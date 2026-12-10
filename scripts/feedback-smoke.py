@@ -154,8 +154,12 @@ with isolated_app(BINARY):
           window.__sent=[];window.__settled=false;
           api.agentTargets=async()=>[{id:'fixture-pi',label:'Fixture Pi',projectRoot:arguments[0],connected:true,busy:false}];
           api.sendFeedback=async(_target,message)=>{__sent.push(message);if(__sent.length===2)throw Error('Fixture lost receipt');return {id:message.id,status:'received',delivery:'queued'}};
-          api.feedbackStatus=async(_target,id)=>({id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
-          const path=arguments[1];api.requestChanges=async()=>({files:[{path,status:'modified'}],incomplete:false});
+          // Requests keeps the api functions it was built with, so its status and change reads are answered at the transport.
+          const path=arguments[1],real=window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
+          window.__TAURI_INTERNALS__.invoke=(cmd,args,options)=>{
+            if(cmd==='feedback_status')return Promise.resolve({id:args.id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
+            if(cmd==='request_changes')return Promise.resolve({files:[{path,status:'modified'}],incomplete:false});
+            return real(cmd,args,options)};
           window.__requestsFixture=true;
         })''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
