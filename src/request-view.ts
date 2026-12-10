@@ -138,12 +138,21 @@ export function sentLine(request: Pick<SentRequest, 'sending' | 'ack' | 'error' 
   return { kind, text: kind === 'failed' ? 'Delivery failed' : 'Delivery uncertain' };
 }
 
-/** The Send button for Notes: the count is in it. */
-export function notesSendLabel(count: number, state: { busy: boolean; attempted: boolean; delivered: boolean }): string {
+/** The Send button for Notes: the count is in it, and who it goes to. */
+export function notesSendLabel(count: number, state: { busy: boolean; attempted: boolean; delivered: boolean }, agent: 'Pi' | 'Claude Code' = 'Pi'): string {
   if (state.busy) return 'Working…';
   if (state.delivered) return 'Sent';
   if (state.attempted) return 'Retry batch';
-  return count > 0 ? `Send ${count} to Pi` : 'Send to Pi';
+  return count > 0 ? `Send ${count} to ${agent}` : `Send to ${agent}`;
+}
+
+/** What Notes says of a batch sent to Claude Code through its hook: only what the hooks showed, never that it worked,
+ * and that a batch has no answer of its own in Sidelit. */
+export function claudeNotesLine(ack: { status: string } | undefined, lost?: string): string {
+  if (!ack) return 'May have reached Claude Code. Check the receipt; the batch is not sent again.';
+  const said = ack.status === 'settled' ? TURN_ENDED + '.' : ack.status === 'started' ? 'Claude Code started a turn with it.' : 'Claude Code’s hook took the batch.';
+  const followed = lost ? ` Sidelit can no longer follow it: ${lost.replace(/\.?$/, '.')}` : '';
+  return `${said}${followed} Anything it said is in its terminal.`;
 }
 
 /** A heading names the project only when notes come from more than one, so it is never the only way to tell them apart. */
@@ -153,6 +162,9 @@ export const showProjectHeadings = (groups: ReadonlyArray<readonly [string, unkn
 export function noteStatus(locked: boolean, ack: { status: string } | undefined): string {
   if (!locked) return 'Unsent';
   if (!ack) return 'Delivery unconfirmed';
+  // Claude Code's hook: taken, a turn started with it, or that turn ended.
+  if (ack.status === 'taken') return 'Taken by the hook';
+  if (ack.status === 'started') return 'Turn started';
   return ack.status === 'received' ? 'Received' : ack.status === 'settled' ? TURN_ENDED : 'Accepted';
 }
 

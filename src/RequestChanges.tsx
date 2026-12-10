@@ -4,7 +4,7 @@ import { api, type RequestReport } from "./api";
 const letters = { modified: "M", added: "A", removed: "D" };
 const labels = { modified: "Changed", added: "New", removed: "Deleted" };
 // Sidelit only knows the files differ from when the request was sent, not who changed them.
-export default function RequestChanges({ id, root, machine, onOpen, report: supplied }: { id: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null }) {
+export default function RequestChanges({ id, root, machine, onOpen, report: supplied, agent = "Pi" }: { id: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null; agent?: string }) {
   const [loaded, setReport] = useState<RequestReport | null>();
   const report = supplied === undefined ? loaded : supplied;
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function RequestChanges({ id, root, machine, onOpen, report: supp
   const partial = !report.incomplete ? "" : machine ? ` Not every document open from ${machine} could be read again.` : " This folder was too large to check completely.";
   if (!report.files.length) return <p className="request-changes">No {noun} changed during this request.{partial}</p>;
   return <div className="request-changes">
-    <p>Changed during this request, by Pi or anything else:{partial}</p>
+    <p>Changed during this request, by {agent} or anything else:{partial}</p>
     <ul>{report.files.map((file) => <li key={file.path}>
       {file.status === "removed"
         ? <span className="request-file" title={file.path}><span className="tree-name">{shown(file.path)}</span></span>

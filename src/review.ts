@@ -1,7 +1,8 @@
 import type { DeliveryAck } from './api';
 import { feedbackSelection, INTENT_LABEL, type FeedbackMessage } from './inspection';
-import { Problem, errorPair } from './messages';
-import { refusedForProtocol } from './agent-targets';
+import { Problem, errorPair, rawText } from './messages';
+import { hasClaudeMarkers, refusedForProtocol } from './agent-targets';
+import { promptFor } from './prompt';
 
 export const MAX_REVIEW_NOTES = 20;
 export const MAX_BATCH_BYTES = 30 * 1024;
@@ -14,10 +15,32 @@ export const NOTES_LEFT_ALONE = 'Notes saved by a newer Sidelit were left alone:
 export const NOT_STARTED = 'Pi did not start this request. Check its model and login in Pi, then retry. The message stays the same.';
 export interface FeedbackBatch { id: string; source: 'sidelit'; projectRoot?: string; notes: FeedbackMessage[] }
 export interface ReviewRecord {
-  version: 1;
+  /** Rust writes 2 while the delivery record holds what an older Sidelit refuses (a batch to Claude Code, or a turn
+   * that ended), 1 otherwise; it reads both. */
+  version: number;
   notes: FeedbackMessage[];
-  attempt?: { target: string; message: FeedbackBatch; ack?: DeliveryAck };
+  /** `route: 'claude'` for a batch sent to a Claude Code session through its hook; none for Pi. */
+  attempt?: { target: string; route?: 'claude'; message: FeedbackBatch; ack?: DeliveryAck };
 }
+/** Claude Code's bound for what its hook hands over, refused and never cut (claude_link.rs, `MAX_PROMPT`). */
+export const CLAUDE_MAX_PROMPT = 48 * 1024;
+// Said before anything is sent, in the window's words; Rust and the hook refuse the same with their own.
+export const NOTES_TOO_LONG_FOR_CLAUDE = 'These notes together are longer than Sidelit sends to Claude Code (48 KiB). Send fewer notes at once, or send them to Pi';
+export const NOTES_MARKED_FOR_CLAUDE = 'A note holds text Claude Code reads as its own markers, so these notes are not sent to Claude Code. Leave that note out, or send the notes to Pi';
+/** Why a batch cannot go to Claude Code, decided from the prompt Pi would receive for it, as the hook and Rust read it:
+ * control characters left out before it is measured. */
+export function claudeNotesWhy(message: FeedbackBatch): string | undefined {
+  const prompt = promptFor(message);
+  if (hasClaudeMarkers(prompt)) return NOTES_MARKED_FOR_CLAUDE;
+  // eslint-disable-next-line no-control-regex
+  if (new TextEncoder().encode(prompt.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')).length > CLAUDE_MAX_PROMPT) return NOTES_TOO_LONG_FOR_CLAUDE;
+  return undefined;
+}
+export const MAY_HAVE_REACHED_CLAUDE = 'These notes may have reached Claude Code’s hook, so they are not sent again. Check the receipt, or look in Claude Code.';
+/** Rust's refusals before anything went to a Claude Code session end with these words (claude.rs, NOTHING_SENT). */
+const nothingSent = (error: unknown) => /so nothing was sent/.test(rawText(error));
+/** Who a batch went to, by name. */
+export const notesAgent = (route: 'claude' | undefined) => route === 'claude' ? 'Claude Code' : 'Pi';
 export const emptyReview = (): ReviewRecord => ({ version: 1, notes: [] });
 export function reviewScope(note: FeedbackMessage) {
   return note.projectRoot ? 'project:' + note.projectRoot : note.document.url ? 'page:' + new URL(note.document.url).origin : '';
@@ -41,6 +64,9 @@ interface ReviewTransport {
   storeReview(record: ReviewRecord): Promise<void>;
   sendReview(target: string, message: FeedbackBatch, first?: boolean): Promise<DeliveryAck>;
   feedbackStatus(target: string, id: string): Promise<DeliveryAck>;
+  // A Claude Code session on this Mac, through its Sidelit hook (claude.rs). Nothing is typed.
+  claudeSendNotes?(target: string, message: FeedbackBatch, first?: boolean): Promise<DeliveryAck>;
+  claudeStatus?(target: string, id: string): Promise<DeliveryAck>;
 }
 
 export class ReviewNotes {
@@ -92,49 +118,90 @@ export class ReviewNotes {
       await this.commit({ ...this.state.record, notes: this.state.record.notes.filter(note => note.id !== id) });
     });
   }
-  send(target: string, message: FeedbackBatch, approve: () => boolean) {
+  /** `route: 'claude'` sends the batch to a Claude Code session through its hook; the route of an attempt already saved
+   * is the attempt's own. */
+  send(target: string, message: FeedbackBatch, approve: () => boolean, route?: 'claude') {
     return this.run(async () => {
       if (!approve()) throw new Problem('The document changed. Review the captured version before sending.');
       const created = !this.state.record.attempt;
       if (!this.state.record.attempt) {
         const current = this.state.record.notes.filter(note => message.notes.some(sent => sent.id === note.id));
         if (JSON.stringify(batchMessage(current, message.id)) !== JSON.stringify(message)) throw new Problem('The notes changed. Review the payload again.');
-        if (!target) throw new Problem('Choose a Pi session.');
-        this.update({ record: { ...this.state.record, attempt: { target, message: structuredClone(message) } } });
+        if (!target) throw new Problem('Choose a session.');
+        // Refused before anything is saved or sent; the hook and Rust refuse the same.
+        const why = route === 'claude' ? claudeNotesWhy(message) : undefined;
+        if (why) throw new Problem(why + '.');
+        this.update({ record: { ...this.state.record, attempt: { target, ...(route ? { route } : {}), message: structuredClone(message) } } });
       }
       const attempt = this.state.record.attempt!;
       if (attempt.ack) return;
+      // A batch that may have reached Claude Code's hook is never sent again: Rust and the hook refuse it too.
+      if (!created && attempt.route === 'claude') throw new Problem(MAY_HAVE_REACHED_CLAUDE);
       // Keep failed writes frozen too; retries must persist the same attempt before sending.
       await this.commit(this.state.record);
       if (!approve()) throw new Problem('The document changed. Review the captured version before retrying.');
       let ack;
-      try { ack = await this.io.sendReview(attempt.target, attempt.message, created); }
+      try {
+        ack = attempt.route === 'claude'
+          ? await (this.io.claudeSendNotes ?? (() => Promise.reject(new Problem('This Sidelit cannot reach Claude Code.'))))(attempt.target, attempt.message, created)
+          : await this.io.sendReview(attempt.target, attempt.message, created);
+      }
       catch (error) {
-        // Nothing reached a session whose extension this app cannot use, so a batch first sent now is not an attempt.
-        // Rust took the saved attempt back before refusing; the window does the same.
-        if (created && refusedForProtocol(error)) {
+        // Nothing reached a session whose extension this app cannot use, or Claude Code's hook, so a batch first sent
+        // now is not an attempt. Rust took the saved attempt back before refusing; the window does the same.
+        if (created && (attempt.route === 'claude' ? nothingSent(error) : refusedForProtocol(error))) {
           const { attempt: _attempt, ...record } = this.state.record;
           this.update({ record });
+          throw new Problem(rawText(error));
         }
+        // Otherwise it may have reached the session: the batch stays an attempt. For Claude Code it is only checked
+        // from now on, never sent again.
         throw error;
       }
-      if (ack.id !== attempt.message.id) throw new Problem('Pi acknowledged a different batch.');
+      if (ack.id !== attempt.message.id) throw new Problem(`${notesAgent(attempt.route)} acknowledged a different batch.`);
       await this.commit({ ...this.state.record, attempt: { ...attempt, ack } });
     });
+  }
+  /** Why a Claude Code batch taken by its hook can no longer be followed (its session ended, or Sidelit restarted and
+   * keeps no record of it). Memory only: the receipt shown stays as it was. */
+  lost(): string | undefined { return this.lostWhy?.id === this.state.record.attempt?.message.id ? this.lostWhy?.why : undefined; }
+  private lostWhy?: { id: string; why: string };
+  /** Whether the receipt still moves: Pi's until its turn ended, Claude Code's until Rust says it is final. */
+  following(): boolean {
+    const { attempt } = this.state.record;
+    if (!attempt?.ack || this.lost()) return false;
+    if (attempt.ack.status !== 'settled') return true;
+    return attempt.route === 'claude' && attempt.ack.final === false;
   }
   checkStatus() {
     return this.run(async () => {
       const { attempt } = this.state.record;
       if (!attempt) return;
-      const ack = await this.io.feedbackStatus(attempt.target, attempt.message.id);
-      if (ack.id !== attempt.message.id) throw new Problem('Pi acknowledged a different batch.');
+      const claude = attempt.route === 'claude';
+      let ack;
+      try {
+        ack = claude
+          ? await (this.io.claudeStatus ?? (() => Promise.reject(new Problem('This Sidelit cannot reach Claude Code.'))))(attempt.target, attempt.message.id)
+          : await this.io.feedbackStatus(attempt.target, attempt.message.id);
+      }
+      catch (error) {
+        // Taken by Claude Code's hook for certain; only following it failed. It is said once, and not asked again.
+        if (claude && attempt.ack) {
+          this.lostWhy = { id: attempt.message.id, why: rawText(error) };
+          this.update({});
+          return;
+        }
+        throw error;
+      }
+      if (ack.id !== attempt.message.id) throw new Problem(`${notesAgent(attempt.route)} acknowledged a different batch.`);
       if (ack.status === 'failed') {
         // Keep the frozen target and payload; dropping the receipt re-enables retry.
         const { ack: _ack, ...kept } = attempt;
         await this.commit({ ...this.state.record, attempt: kept });
         throw new Problem(NOT_STARTED);
       }
-      if (attempt.ack?.status === ack.status && attempt.ack?.delivery === ack.delivery) return;
+      const before = attempt.ack;
+      if (before?.status === ack.status && before?.delivery === ack.delivery && before?.revision === ack.revision && before?.final === ack.final) return;
       await this.commit({ ...this.state.record, attempt: { ...attempt, ack } });
     });
   }

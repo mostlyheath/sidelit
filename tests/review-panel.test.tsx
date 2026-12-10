@@ -8,7 +8,7 @@ import { api } from '../src/api';
 import { emptyReview, ReviewNotes } from '../src/review';
 import type { FeedbackMessage } from '../src/inspection';
 
-vi.mock('../src/api', () => ({ api: { agentTargets: vi.fn(), focusAgent: vi.fn() } }));
+vi.mock('../src/api', () => ({ api: { agentTargets: vi.fn(), focusAgent: vi.fn(), claudeNoteTargets: vi.fn(async () => []) } }));
 let root: Root | undefined;
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), clear: () => store.clear() });
@@ -263,5 +263,43 @@ describe('Notes layout and sessions', () => {
     const buttons = [...document.querySelectorAll('.review-note-actions button')];
     expect(buttons.every(b => b.classList.contains('quiet') && !b.classList.contains('destructive'))).toBe(true);
     expect(css).toMatch(/\.review-note-actions button \{[^}]*color: var\(--muted\)/);
+  });
+});
+
+describe('Claude Code in the Notes picker', () => {
+  const CLAUDE = { id: 'claude-1', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'claude' as const, agent: 'claude' as const, answers: false };
+  const options = () => [...document.querySelectorAll<HTMLOptionElement>('.review-panel select option')].map(o => o.textContent);
+  const status = () => [...document.querySelectorAll('.review-panel .feedback-status')].map(s => s.textContent).join('\n');
+  it('lists a session Rust lists beside Pi, chooses neither, and asks Rust about the notes ticked', async () => {
+    vi.mocked(api.claudeNoteTargets).mockResolvedValue([CLAUDE]);
+    await fixture();
+    expect(options()).toEqual(['Choose a session…', 'Pi · /repo', 'Claude Code · Claude Code hook']);
+    expect(document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!.value).toBe('');
+    // Before any is ticked, the project's notes; then only the ticked ones.
+    expect(vi.mocked(api.claudeNoteTargets).mock.calls[0]).toEqual([['/repo/one.md', '/repo/two.md'], undefined]);
+    await selectNote();
+    expect(vi.mocked(api.claudeNoteTargets).mock.calls.at(-1)).toEqual([['/repo/one.md'], undefined]);
+    await act(async () => { const select = document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!; select.value = 'claude-1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect([...document.querySelectorAll('.review-panel button')].some(b => b.textContent === 'Send 1 to Claude Code')).toBe(true);
+    expect(status()).toContain('Nothing is typed.');
+  });
+  it('says why a session takes nothing, and offers no notice as a destination', async () => {
+    const why = 'Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.';
+    vi.mocked(api.claudeNoteTargets).mockResolvedValue([{ ...CLAUDE, why }, { id: 'claude-folder', label: 'Claude Code requests', projectRoot: '', connected: false, busy: false, route: 'claude', agent: 'claude', answers: false, why: 'Open the documents these notes are about, or their folder, to send them to Claude Code, so nothing was sent.' }]);
+    await fixture(false, []);
+    await selectNote();
+    // Only a destination is an option; the lone one is chosen, and says why it takes nothing.
+    expect(document.querySelector('.feedback-session-line')!.textContent).toBe('to Claude Code · repo · Claude Code hook · not ready');
+    expect(status()).toContain('Claude Code: Its folder does not hold every document these notes are about. Select notes');
+    const send = [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => b.textContent === 'Send 1 to Claude Code')!;
+    expect(send.disabled).toBe(true);
+    expect(send.title).toContain('does not hold every document');
+  });
+  it('shows nothing of Claude Code when Rust lists none, as for someone who never turned requests on', async () => {
+    vi.mocked(api.claudeNoteTargets).mockResolvedValue([]);
+    await fixture();
+    await selectNote();
+    expect(document.querySelector('.review-panel')!.textContent).not.toContain('Claude Code');
+    expect(sendButton().textContent).toBe('Send 1 to Pi');
   });
 });

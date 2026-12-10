@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import { LOOK_AT_THE_PANE } from '../src/requests';
 import type { FeedbackMessage } from '../src/inspection';
-import { requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
+import { claudeNotesLine, requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
 
 const target = (id: string, extra: Partial<AgentTarget> = {}): AgentTarget => ({ id, label: 'Pi', projectRoot: '/work/sidelit', connected: true, busy: false, ...extra });
 const message = (extra: Partial<FeedbackMessage['document']> = {}, selection: Partial<FeedbackMessage['selection']> = {}): FeedbackMessage => ({
@@ -98,6 +98,18 @@ describe('Notes words', () => {
     expect(noteStatus(true, { status: 'received' })).toBe('Received');
     expect(noteStatus(true, { status: 'accepted' })).toBe('Accepted');
     expect(noteStatus(true, { status: 'settled' })).toBe(TURN_ENDED);
+    // Claude Code's hook: only what the hooks showed.
+    expect(noteStatus(true, { status: 'taken' })).toBe('Taken by the hook');
+    expect(noteStatus(true, { status: 'started' })).toBe('Turn started');
+  });
+  it('says of a batch to Claude Code only what its hooks showed, and that it has no answer here', () => {
+    expect(notesSendLabel(2, { busy: false, attempted: false, delivered: false }, 'Claude Code')).toBe('Send 2 to Claude Code');
+    expect(claudeNotesLine({ status: 'taken' })).toBe('Claude Code’s hook took the batch. Anything it said is in its terminal.');
+    expect(claudeNotesLine({ status: 'started' })).toBe('Claude Code started a turn with it. Anything it said is in its terminal.');
+    expect(claudeNotesLine({ status: 'settled' })).toBe(`${TURN_ENDED}. Anything it said is in its terminal.`);
+    expect(claudeNotesLine(undefined)).toContain('not sent again');
+    expect(claudeNotesLine({ status: 'taken' }, 'That Claude Code session has ended')).toContain('Sidelit can no longer follow it: That Claude Code session has ended.');
+    for (const status of ['taken', 'started', 'settled']) expect(claudeNotesLine({ status })).not.toMatch(/success|succeeded|delivered|complete|answer/i);
   });
 });
 

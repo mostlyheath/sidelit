@@ -4,7 +4,7 @@ import { api, type AgentTarget } from './api';
 import { selectionSummary, INTENT_LABEL, type FeedbackMessage, type SelectionRect } from './inspection';
 
 import { intentInstruction } from './review';
-import { LOOK_AT_THE_PANE, Requests, requestKind } from './requests';
+import { LOOK_AT_THE_PANE, Requests, agentName, requestKind } from './requests';
 import { TypeAgain } from './RequestsPanel';
 import { MAX_DRAFT_BYTES } from './changes';
 import RequestChanges from './RequestChanges';
@@ -229,7 +229,7 @@ export default function FeedbackComposer({ column = false, context, open, target
       <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{answerLine(attempt) && <span>{answerLine(attempt)}</span>}</div>
       {attempt.lost && <p className="feedback-notice">Sidelit can no longer follow this {attempt.target.route === 'claude' ? 'session' : 'pane'}: {attempt.lost}</p>}
       <RequestAnswer request={attempt} store={requests} onError={setError} />
-      {ack?.status === 'settled' && <RequestChanges id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
+      {ack?.status === 'settled' && <RequestChanges agent={agentName(attempt.target)} id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
     {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
     {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>{targets.some(t => t.route === 'pane' || t.route === 'claude') ? 'To' : 'Pi'}</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>

@@ -202,6 +202,7 @@ export function installMock(cfg: MockConfig) {
   // The ids of the last `claude_targets` list, and the requests sent to each session with their intent, as claude.rs
   // keeps them.
   let claudeList: string[] = [];
+  let claudeNoteList: string[] = [];
   const claudeSent = new Map<string, string>();
   const remoteRoot = remoteCfg.root ?? "/home/me";
   const machines = remoteCfg.machines ?? ["arthur"];
@@ -595,6 +596,35 @@ export function installMock(cfg: MockConfig) {
       if (target?.why) throw target.why;
       if (!prompt.startsWith(`Sidelit feedback [${message.id}]\n`)) throw "The request is not one Sidelit can send, so nothing was sent.";
       claudeSent.set(targetId + "|" + message.id, message.intent ?? "edit");
+      return { id: message.id, status: "taken", delivery: "hook" };
+    },
+    // As claude.rs for notes: a session whose folder holds any of the notes' documents, with why when it does not hold
+    // every one; its own list, apart from the composer's; a batch sent once, as one request with the intent `batch`.
+    claude_note_targets: ({ paths, projectRoot }: { paths: string[]; projectRoot: string | null }): AgentTarget[] => {
+      const holds = [...paths, ...(projectRoot && !paths.length ? [projectRoot] : [])];
+      if (holds.some((p) => p.startsWith("remote://"))) throw "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
+      if (cfg.claudeFolder) {
+        claudeNoteList = [];
+        return claudeRequests.state !== "current" ? [] : [{ id: "claude-folder", label: "Claude Code requests", projectRoot: "", busy: false, connected: false, route: "claude", agent: "claude", answers: false, why: "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again." }];
+      }
+      const inside = (folder: string, path: string) => path === folder || path.startsWith(folder.replace(/\/$/, "") + "/");
+      const list = (cfg.claude ?? [])
+        .filter((t) => holds.some((path) => inside(t.projectRoot, path)))
+        .map((t) => ({
+          ...t, route: "claude" as const, agent: "claude" as const, answers: false,
+          why: holds.every((path) => inside(t.projectRoot, path)) ? t.why : "Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.",
+        }));
+      claudeNoteList = list.map((t) => t.id);
+      return list;
+    },
+    claude_send_notes: ({ targetId, message, prompt }: { targetId: string; message: { id: string; notes: { document: { path?: string } }[] }; prompt: string; first: boolean }): DeliveryAck => {
+      if (!claudeNoteList.includes(targetId)) throw "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
+      if (claudeSent.has(targetId + "|" + message.id)) throw "This request already went to Claude Code, so it was not sent again.";
+      const target = (cfg.claude ?? []).find((t) => t.id === targetId);
+      if (target?.why) throw target.why;
+      if (!message.notes.every((note) => (note.document.path ?? "").startsWith(target!.projectRoot.replace(/\/$/, "") + "/"))) throw "Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.";
+      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\nReview batch: ${message.notes.length} notes.`)) throw "The prompt does not match the request, so nothing was sent.";
+      claudeSent.set(targetId + "|" + message.id, "batch");
       return { id: message.id, status: "taken", delivery: "hook" };
     },
     claude_status: ({ targetId, id }: { targetId: string; id: string }): DeliveryAck => {
