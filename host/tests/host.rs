@@ -3260,3 +3260,38 @@ while True:
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     assert!(ended.is_some(), "stop returned while the process still ran");
 }
+
+/// The direct case: a hang-up sent to the starter's process group while the host is still in it (a debug build's
+/// pause, before `setsid`) ends neither the start nor the host.
+#[test]
+fn a_hang_up_before_the_host_leaves_the_group_ends_nothing() {
+    use std::os::unix::process::CommandExt;
+    let place = place();
+    let _stop = Stopper::of(&place);
+    let pause = Duration::from_millis(800);
+    let mut start = Command::new(BIN)
+        .args(["serve", "--detach", "--root"])
+        .arg(&place.root)
+        .args(["--listen", "127.0.0.1:0"])
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .env(
+            "SIDELIT_TEST_DETACH_PAUSE_MS",
+            pause.as_millis().to_string(),
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let group = start.id() as libc::pid_t;
+    // Well inside the pause: the starter has forked and both wait in its group.
+    std::thread::sleep(pause / 2);
+    assert_eq!(unsafe { libc::killpg(group, libc::SIGHUP) }, 0);
+    let ended = start.wait().unwrap();
+    assert_eq!(ended.code(), Some(0), "the start: {ended:?}");
+    let status = status_at(&place.runtime).expect("the host outlived the hang-up");
+    assert_eq!(status["detached"], true);
+    assert_eq!(listening(&place).status.code(), Some(0));
+}
