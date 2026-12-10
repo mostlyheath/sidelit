@@ -138,7 +138,7 @@ On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bund
 | `remote_feedback_status(machine, session, id)` | A `DeliveryAck`, as `feedback_status` |
 | `remote_request_changes(id)`, `remote_request_baseline(id, path)` | As `request_changes` and `request_baseline`, for the documents open from that machine |
 
-`RemoteStatus` is `{machine, state}` with `state` one of `connecting`, `connected` (with the host's `version`), `notConnected` (with a plain `reason`), `notInstalled`, `tooOld`, and `tooNew` (each with the host's `version` when known). No state, event, or error carries a path or document text.
+`RemoteStatus` is `{machine, state}` with `state` one of `connecting`, `connected` (with the host's `version`, and `claudeRequests`, whether it listed that capability in `hello`), `notConnected` (with a plain `reason`), `notInstalled`, `tooOld`, and `tooNew` (each with the host's `version` when known). No state, event, or error carries a path or document text.
 
 **Events:** `remote-state` (a `RemoteStatus`), `remote-changed` (`{id}`, for a watched document; read it again), `remote-waiting` (`{machine, entries}`, a machine's list of documents waiting, empty when it emptied, the machine disconnected, or its host keeps none; `away: true` when it is empty because the machine disconnected; an ask for the list that fails or times out while the link is up sends nothing, and the list told last stands), and `open-requests`, as for the command line. A request from a host carries `machine`, and its `path` is a remote identity; the host is told it was queued only once it is in the same queue `ready` drains. At most 64 wait there.
 
