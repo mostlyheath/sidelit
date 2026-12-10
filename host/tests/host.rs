@@ -3295,3 +3295,71 @@ fn a_hang_up_before_the_host_leaves_the_group_ends_nothing() {
     assert_eq!(status["detached"], true);
     assert_eq!(listening(&place).status.code(), Some(0));
 }
+
+/// A plain `serve` (a manual one, or an older app's fall-back) takes the socket from a host in the background and
+/// later ends. The host in the background still runs and holds the start lock: `doctor` says so with its process
+/// id, `stop` finds it by the id it wrote in the lock, and once it has ended a start in the background works again.
+#[test]
+fn stop_finds_a_host_in_the_background_the_socket_no_longer_reaches() {
+    let place = place();
+    let _stop = Stopper::of(&place);
+    let home = tempfile::tempdir().unwrap();
+    let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+    assert_eq!(code, Some(0));
+    let hidden = status_at(&place.runtime).unwrap()["pid"].as_i64().unwrap() as i32;
+
+    let mut plain = start_and(&place);
+    let now = status_at(&place.runtime).unwrap();
+    assert_eq!(
+        now["pid"],
+        json!(plain.child.id()),
+        "the plain host took the socket"
+    );
+    // Its doctor names both.
+    let both = host_command(&place, home.path(), &["doctor", "--json"]);
+    let both: Value = serde_json::from_slice(&both.stdout).unwrap();
+    assert_eq!(both["host"]["running"], true);
+    assert_eq!(both["host"]["unreached"], json!(hidden));
+    unsafe { libc::kill(plain.child.id() as i32, libc::SIGTERM) };
+    let _ = plain.child.wait();
+    assert_eq!(
+        unsafe { libc::kill(hidden, 0) },
+        0,
+        "the hidden host still runs"
+    );
+
+    let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+    assert_eq!(code, Some(1), "a new start cannot take the lock");
+
+    let text = host_command(&place, home.path(), &["doctor"]);
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains(&format!(
+            "A Sidelit host is running in the background, as process {hidden}, that the socket no longer reaches"
+        )),
+        "{text}"
+    );
+    assert!(text.contains("To stop it: sidelit-host stop."), "{text}");
+    let json = host_command(&place, home.path(), &["doctor", "--json"]);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["host"]["running"], false);
+    assert_eq!(json["host"]["unreached"], json!(hidden));
+
+    let out = stop_at(&place);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains(&format!("process {hidden}.")),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_ne!(
+        unsafe { libc::kill(hidden, 0) },
+        0,
+        "the hidden host is gone"
+    );
+    assert_eq!(stop_at(&place).status.code(), Some(1));
+
+    let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+    assert_eq!(code, Some(0), "a start in the background works again");
+    assert_eq!(status_at(&place.runtime).unwrap()["detached"], true);
+}
