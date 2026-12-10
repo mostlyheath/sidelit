@@ -15,6 +15,7 @@ import time
 import urllib.request
 import uuid
 
+from desktop_app import _pids, fresh_profile
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,6 +23,8 @@ BINARY = Path(os.environ['SIDELIT_TEST_BINARY'])
 with (BINARY.parents[1] / 'Info.plist').open('rb') as file:
     identifier = plistlib.load(file)['CFBundleIdentifier']
 assert identifier != 'app.sidelit.desktop', 'Use an isolated desktop-test bundle.'
+assert not _pids(BINARY.resolve()), f'Test app is already running: {BINARY}. Stop it before this run.'
+fresh_profile(identifier)
 guard = FocusGuard(BINARY)
 with socket.socket() as probe:
     assert probe.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver'
