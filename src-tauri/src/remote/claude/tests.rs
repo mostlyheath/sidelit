@@ -494,6 +494,92 @@ fn only_a_refusal_this_sidelit_knows_says_nothing_was_sent_and_a_reply_is_read_s
     );
 }
 
+/// Following a request is one small message on the link it went through: Rex is asked nothing while that link is
+/// live, and is asked whether it still lists the machine only once the link is gone.
+#[test]
+fn a_look_at_a_request_asks_rex_nothing_while_its_link_is_live() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (port, lines) = scripted(CAPABLE, move |message| match message["op"].as_str() {
+        Some("claudeSessions") => {
+            json!({"sessions": [{"id": "claude-aaaa", "label": "Claude Code", "projectRoot": "/home/me", "answers": true}], "notice": "claude_folder_others"})
+        }
+        Some("claudeSend") => {
+            json!({"reply": {"id": message["request"], "status": "taken", "delivery": "hook"}})
+        }
+        Some("claudeStatus") => {
+            json!({"reply": {"id": message["request"], "status": "settled", "delivery": "hook", "revision": "ended.1.7", "final": false}})
+        }
+        Some("claudeAnswer") => json!({"reply": {"state": "answered", "text": "An answer."}}),
+        _ => refused("not_found"),
+    });
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    let direct = Arc::new(Direct::default());
+    direct.set(port, "token");
+    let remote = Remote::new(
+        direct,
+        Box::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(vec!["arthur".to_string()])
+        }),
+    );
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    remote.0.connect("arthur").unwrap();
+    window.connected("arthur");
+    let r = &remote.0;
+    // The window is told the host listed the capability, with the state.
+    assert!(r.statuses().iter().any(|s| s.machine == "arthur"
+        && matches!(
+            s.state,
+            crate::remote::link::State::Connected {
+                claude_requests: true,
+                ..
+            }
+        )));
+    let notes = opened(&remote, "/home/me/notes.md");
+    let targets = r.claude_targets(&notes).unwrap();
+    // Another user's folder there is said as theirs to remove, or an administrator's.
+    let notice = targets.iter().find(|t| t.id == "claude-folder").unwrap();
+    assert!(
+        notice
+            .why
+            .is_some_and(|why| why.contains("its owner or an administrator removes it")),
+        "{:?}",
+        notice.why
+    );
+    let (message, prompt) = request("r1", "explain", &notes);
+    r.claude_send("arthur", "claude-aaaa", &message, &prompt)
+        .unwrap();
+    let before = asked.load(Ordering::SeqCst);
+    for _ in 0..5 {
+        assert_eq!(
+            r.claude_status("arthur", "claude-aaaa", "r1")
+                .unwrap()
+                .status,
+            "settled"
+        );
+    }
+    assert_eq!(
+        r.claude_answer("arthur", "claude-aaaa", "r1")
+            .unwrap()
+            .state,
+        "answered"
+    );
+    assert_eq!(ops(&lines, "claudeStatus").len(), 5);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        before,
+        "Rex was asked nothing for a look on a live link"
+    );
+    // The link gone: nothing is known of the request, and only now is Rex asked.
+    r.disconnect("arthur");
+    let later = r.claude_status("arthur", "claude-aaaa", "r1").unwrap_err();
+    assert!(later.later);
+    assert_eq!(asked.load(Ordering::SeqCst), before + 1);
+    assert_eq!(ops(&lines, "claudeStatus").len(), 5);
+}
+
 #[test]
 fn a_host_from_before_this_is_asked_nothing_and_lists_nothing() {
     let (port, lines) = scripted(&["piRequests", "piAnswers", "reviews", "textFiles"], |_| {

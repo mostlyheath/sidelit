@@ -434,7 +434,7 @@ impl Inner {
                     words::NOT_FROM_HERE
                 })
             })?;
-        self.listed(machine).map_err(Unfollowed::later)?;
+        self.reachable(machine).map_err(Unfollowed::later)?;
         let link = self
             .claude_link(machine)
             .map_err(Unfollowed::later)?

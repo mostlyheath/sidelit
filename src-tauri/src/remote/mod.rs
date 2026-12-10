@@ -556,6 +556,18 @@ impl Inner {
         }
     }
 
+    /// Before a look at a request already sent to a machine: with a live connection to it nothing is asked of Rex,
+    /// since the look goes through that connection, which was made while Rex listed the machine, and names nothing
+    /// to Rex. A request is looked at every second and a half, and for as long as its session there sits idle, and
+    /// `rex hosts` is a subprocess. Only with no live connection is Rex asked whether it still lists the machine.
+    fn reachable(&self, machine: &str) -> Result<()> {
+        let link = self.links.lock().unwrap().get(machine).cloned();
+        if link.is_some_and(|link| link.pinned().is_some()) {
+            return Ok(());
+        }
+        self.listed(machine)
+    }
+
     fn link(&self, machine: &str) -> Result<Arc<Link>> {
         self.links
             .lock()
