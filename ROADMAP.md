@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.12.27 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
+Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.12.28 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
@@ -89,7 +89,7 @@ Goal: open a folder on another host and work in it as if it were local.
 - A headless Sidelit host on the remote machine: the Rust core without the window. It reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
 - One protocol between app and host that does not depend on how the bytes travel.
 - Rex first, where Rex on the Mac is connected to the machine: the app starts the host through Rex. A host started through Rex keeps running when the connection drops.
-- SSH second, for a machine with no Rex: the app starts the host over an SSH login the person already has and talks to it on standard input and output, so nothing listens on the remote machine.
+- SSH second, for a machine with no Rex. Built in 0.12.28 (SID-33): the person adds the machine by the name they give `ssh`; the app asks the machine for its host over that login, starts one in the background when none answers, and carries its connection on one `ssh -W` to the host's loopback port there, so the host is the same one the machine's `sidelit` command reaches and nothing new listens on either machine.
 - A Tailscale listener, opt-in, for a client that can run neither Rex nor SSH, such as a phone. Decided on 2026-12-10 and built on the host in 0.12.26: only the person's own devices, each paired with a one-time code. No app uses it yet.
 - Installing the host from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
 - Every document, note, mark, and request records which machine it belongs to.

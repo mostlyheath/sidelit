@@ -257,7 +257,37 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.27: your requests and the agents' answers are still there after a restart.**
+          **New in 0.12.28: read a report on your server over plain SSH. No Rex needed.**
+
+          Until now Sidelit reached another machine only through Rex. This release adds a second way, for one Mac and one server: if `ssh myserver` works in your terminal without asking you anything, Sidelit can use it.
+
+          1. Install the Sidelit host on the server, with the install line in the user guide. The dialog shows it too.
+          2. On your Mac choose **File → Open on Another Machine…**, then **Add a Machine over SSH…**, and type the machine as you give it to `ssh`: `myserver`, or `me@myserver`.
+          3. Sidelit asks once, in its own dialog, naming the machine and what it will run. After a yes it remembers the machine and lists it, marked **Over SSH**.
+          4. Choose it, then a document. The first time, Sidelit starts the host there.
+
+          Everything else is as for a machine reached through Rex: Markdown drawn as on your Mac, code and text files, images, documents an agent there hands over, reviews, and requests to Pi and Claude Code there with their answers back. Only the Rex pane route is not offered, since there is no Rex pane to type into.
+
+          **What Sidelit runs, and what it never does:**
+
+          - It runs `/usr/bin/ssh` with your own `~/.ssh/config`, as your terminal does, so your aliases, keys, and jump hosts apply. A port or a key file is not part of the name you type: it goes in that file.
+          - The only things that reach a command are the machine's name, which Rust checks (letters, digits, dots, dashes, underscores, an optional `user@`, never an option), and the host's port, a number. The window passes nothing else.
+          - Each time it connects it asks the machine which host is running (`sidelit-host listening`), starts one in the background if none answers, and runs one `ssh -W` that carries the connection. Nothing listens on your Mac for it, and it ends when Sidelit does.
+          - It never types a password or a passphrase and never answers a host-key question. When one of those is in the way, the dialog says which, and what to run in a terminal once.
+          - Forwards in your `~/.ssh/config` for that machine are not used by Sidelit's connection, so it neither takes your ports nor fails when a terminal session of yours holds them.
+          - The server must allow TCP forwarding, which `sshd` does by default. If its owner turned that off, the dialog says so.
+          - What `ssh` prints is never shown or logged: Sidelit reads a bounded part of it only to choose among its own sentences.
+          - If Rex also lists a machine you added, Sidelit uses Rex for it and says so. **Forget** removes a machine you added and disconnects.
+
+          Someone with no Rex and no machine added sees one sentence, the install line, and the Add button, in place of "Sidelit could not find Rex".
+
+          **How this was checked.** On Linux, with a stand-in `ssh` that the tests hold to every argument, and in one test the real Sidelit host behind it: 1,166 unit tests, 339 Rust tests for the app (23 new), the host's 181, and 412 browser tests (5 new). A review by a second model ran twice, and what it found was fixed: among them, a pane in Rex being offered for a machine added over SSH, and a connection that could be left behind by an `ssh` option in the person's own configuration.
+
+          **Checked against the real `ssh` too,** by hand, on Linux with OpenSSH 10.2 and a throwaway `sshd` on loopback with temporary keys: the exact options Sidelit passes; the exit codes it reads (0, 1, 2, 127, 255); `-W` carrying a connection both ways over a socket pair and ending when Sidelit's end closes; a host key not yet accepted, a key the server refuses, a closed port, and a server with forwarding turned off each producing the words Sidelit looks for; and a `LocalForward` in the configuration, even with `ClearAllForwardings no`, not being opened.
+
+          **Not checked:** nothing here has run on a Mac, whose `ssh` is an older OpenSSH, and the app itself has not connected to a real server: the pieces were checked, not the whole. If adding your server fails with a sentence that does not fit what is wrong, what `ssh MACHINE` prints in a terminal is the thing to report.
+
+          **Included from 0.12.27: your requests and the agents' answers are still there after a restart.**
 
           Until now the Requests tab lasted one run of the app. Quit Sidelit, or take an update, and every request you had sent and every answer under it was gone. This release keeps them.
 
