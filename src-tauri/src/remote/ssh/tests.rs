@@ -218,7 +218,7 @@ fn hostile_destinations_run_nothing() {
         "ssh://host",
         &"x".repeat(65),
     ] {
-        let (stop, _) = words(ssh.ask(bad).err().expect(bad));
+        let (stop, _) = words(ssh.ask(bad).expect_err(bad));
         assert!(stop, "{bad:?}");
         assert!(ssh.start(bad).is_err());
         assert!(ssh.forward(bad, 4000).is_err());
