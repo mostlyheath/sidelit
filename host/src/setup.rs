@@ -365,12 +365,12 @@ fn running_how(status: &Value) -> Option<String> {
     }
     Some(match (status["pid"].as_u64(), status["detached"].as_bool()) {
         (Some(pid), Some(true)) => format!(
-            "It runs in the background, as process {pid}, with no terminal or tab. To stop it: pkill -x sidelit-host. The Sidelit app starts it again when it connects."
+            "It runs in the background, as process {pid}, with no terminal or tab. To stop it: sidelit-host stop. The Sidelit app starts it again when it connects."
         ),
         (Some(pid), _) => format!(
-            "It runs as process {pid}, in the terminal or Rex tab that started it. To stop it, close that, or: pkill -x sidelit-host."
+            "It runs as process {pid}, in the terminal or Rex tab that started it. To stop it, close that, or: sidelit-host stop."
         ),
-        _ => "To stop it: pkill -x sidelit-host.".to_string(),
+        _ => "To stop it: sidelit-host stop.".to_string(),
     })
 }
 
@@ -1163,20 +1163,17 @@ mod tests {
             away.starts_with("It runs in the background, as process 4242,"),
             "{away}"
         );
-        assert!(
-            away.contains("To stop it: pkill -x sidelit-host."),
-            "{away}"
-        );
+        assert!(away.contains("To stop it: sidelit-host stop."), "{away}");
         let tab = running(json!(4242), json!(false));
         assert!(
             tab.contains("process 4242, in the terminal or Rex tab"),
             "{tab}"
         );
-        assert!(tab.contains("pkill -x sidelit-host"), "{tab}");
+        assert!(tab.contains("sidelit-host stop"), "{tab}");
         // A host from before says neither.
         assert_eq!(
             running(Value::Null, Value::Null),
-            "To stop it: pkill -x sidelit-host."
+            "To stop it: sidelit-host stop."
         );
         assert_eq!(running_how(&json!({"running": false})), None);
         assert_eq!(running_how(&json!({"running": null, "problem": "x"})), None);

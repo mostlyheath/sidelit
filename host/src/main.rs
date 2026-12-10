@@ -88,6 +88,7 @@ app's requests about it to a Pi session of yours on this machine. It never write
 Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
        sidelit-host serve --detach [--root DIR] --listen 127.0.0.1:0
        sidelit-host listening
+       sidelit-host stop
        sidelit-host setup [--dry-run] [--json]
        sidelit-host setup --claude-hook [--remove] [--dry-run] [--json]
        sidelit-host doctor [--json]
@@ -97,9 +98,11 @@ Usage: sidelit-host serve [--root DIR] (--listen 127.0.0.1:0 | --stdio)
 serve      serves documents. The Sidelit app starts it; you do not need to.
            With --detach it runs in the background, apart from the terminal, and the command
            returns once it has; it refuses, with exit 1, while a listening host runs. Stop it with
-           pkill -x sidelit-host; doctor gives its process id.
+           sidelit-host stop; doctor gives its process id.
 listening  prints the port and token of the host this machine's sidelit command reaches.
            The Sidelit app asks this when it connects.
+stop       stops that host, the one process listening on this machine's private socket, and
+           nothing else. The Sidelit app starts a host again when it next connects.
 setup      installs the Sidelit agent skill in ~/.agents/skills/sidelit (Codex, Pi) and, when
            ~/.claude exists, ~/.claude/skills/sidelit (Claude Code), and the Pi extension in
            Pi's agent folder (PI_CODING_AGENT_DIR, or ~/.pi/agent) when there is one, keeping a
@@ -160,7 +163,8 @@ fn main() {
         Some("listening") if args.len() == 1 => listening(),
         Some("setup") => setup::setup(&args[1..]),
         Some("doctor") => setup::doctor(&args[1..]),
-        _ => usage("use sidelit-host serve, listening, setup, or doctor (see --help), or run it as sidelit to open a document"),
+        Some("stop") => stop(&args[1..]),
+        _ => usage("use sidelit-host serve, listening, stop, setup, or doctor (see --help), or run it as sidelit to open a document"),
     };
     std::process::exit(code);
 }
@@ -580,6 +584,50 @@ fn listening() -> i32 {
         "{}",
         json!({"v": protocol::VERSION, "port": port, "token": token, "version": version})
     );
+    0
+}
+
+// How long `stop` waits for the host to go.
+const STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// `sidelit-host stop`: ends the host that holds this machine's private socket, found by the socket's peer, with
+/// SIGTERM to that one process, and waits for it to go. Never by name, so a plan hook or any other process called
+/// sidelit-host is left alone.
+fn stop(args: &[String]) -> i32 {
+    if !args.is_empty() {
+        return usage("stop takes no options");
+    }
+    let pid = match local::host_pid() {
+        Ok(pid) if pid > 1 && pid as u32 != std::process::id() => pid,
+        Err(local::Outcome::NoHost) => {
+            eprintln!("sidelit-host: no Sidelit host is running on this machine");
+            return NOT_OPENED;
+        }
+        Err(local::Outcome::NotPrivate) => {
+            eprintln!("sidelit-host: the Sidelit host's socket folder is not private to you; nothing was stopped");
+            return NOT_OPENED;
+        }
+        _ => {
+            eprintln!("sidelit-host: the system did not say which process the Sidelit host is; nothing was stopped");
+            return NOT_OPENED;
+        }
+    };
+    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+        eprintln!("sidelit-host: no Sidelit host is running on this machine");
+        return NOT_OPENED;
+    }
+    let deadline = std::time::Instant::now() + STOP_WAIT;
+    // Gone once the socket no longer answers for that process.
+    while matches!(local::host_pid(), Ok(now) if now == pid) {
+        if std::time::Instant::now() >= deadline {
+            eprintln!(
+                "sidelit-host: the Sidelit host, process {pid}, did not stop within 10 seconds"
+            );
+            return NOT_OPENED;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    println!("Stopped the Sidelit host, process {pid}.");
     0
 }
 

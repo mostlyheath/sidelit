@@ -299,7 +299,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 **The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, when the Pi extension or skill is from the older Sidelit, the footer says so, once for each version, with **Update…**, which opens **Set Up Agents**. Nothing is installed until you choose its button. Then run `/reload` in Pi, so the extension and skill match the app. From a terminal, `sidelit setup --pi --skill` does the same, in the Pi agent folder it remembers. The command line tool needs nothing after an update: it is a link to the app, which the update replaces in place.
 
-**The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `pkill -x sidelit-host`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
+**The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `sidelit-host stop`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
 
 To remove the host and its skill from a machine:
 

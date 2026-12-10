@@ -144,7 +144,7 @@ What works there today: Markdown, with the images it names, read only: Sidelit n
 
 - **The app** checks for updates when it starts and once a day, and asks before it installs one.
 - **The skill and the Pi extension** come from the app. After an update, if they are from the older version, the footer says so with **Update…**. Choose it, then run `/reload` in Pi. If you turned on Claude Code's plan hook and Sidelit has moved since, the footer says so too, and **Update** points the hook at this copy.
-- **The host** on a server updates when you run its install line again. Then end the running one with `pkill -x sidelit-host` (or close its `sidelit-host` tab, if an older Sidelit started it in one); the app starts the new one in the background when it reconnects.
+- **The host** on a server updates when you run its install line again. Then end the running one with `sidelit-host stop` (or close its `sidelit-host` tab, if an older Sidelit started it in one); the app starts the new one in the background when it reconnects.
 
 ## When something does not work
 
