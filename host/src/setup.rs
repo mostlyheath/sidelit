@@ -352,14 +352,18 @@ fn status() -> Value {
         local::Outcome::NotPrivate => {
             json!({"running": null, "problem": "the host's socket folder is not private to you"})
         }
-        local::Outcome::NoAnswer => {
-            json!({"running": null, "problem": "a host is listening but did not answer"})
-        }
+        local::Outcome::NoAnswer => json!({"running": null, "problem": NO_ANSWER}),
     }
 }
 
+const NO_ANSWER: &str = "a host is listening but did not answer";
+
 /// Where the running host runs and how to stop it, for doctor's text.
 fn running_how(status: &Value) -> Option<String> {
+    if status["problem"] == NO_ANSWER {
+        // It holds the socket, so stop finds it.
+        return Some("To stop it: sidelit-host stop.".to_string());
+    }
     if status["running"] != true {
         return None;
     }
@@ -1177,6 +1181,13 @@ mod tests {
         );
         assert_eq!(running_how(&json!({"running": false})), None);
         assert_eq!(running_how(&json!({"running": null, "problem": "x"})), None);
+        assert_eq!(
+            running_how(
+                &json!({"running": null, "problem": "a host is listening but did not answer"})
+            )
+            .as_deref(),
+            Some("To stop it: sidelit-host stop.")
+        );
     }
 
     #[test]
