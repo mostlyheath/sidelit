@@ -257,7 +257,32 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.20: send your notes to Claude Code.**
+          **New in 0.12.21: code and text files from another machine.**
+
+          - **A code or text file on another machine opens on your Mac,** read only, in **Source**, highlighted, as one on your Mac already does. Until now only Markdown opened from another machine.
+          - **An agent there can hand one over:** `sidelit --find 'fn serve' -- src/server.rs` on that machine. If Sidelit is not connected, it waits on that machine's list like any document.
+          - **A link in a report from that machine opens it,** as `[the handler](src/server.rs#L42)`, at the line, when the file is in the report's folder or below it, or in a folder you allowed on that machine. A link to a file anywhere else opens nothing and says so.
+          - **A link to a hidden file asks first.** When a name below the report's folder begins with `.` (such as `.config/tool/settings.toml` from a report in your home folder), macOS asks, naming the machine and the file, before anything opens. **Cancel** opens nothing.
+          - **It follows the file,** with changes marked, as a Markdown document does. **Edit**, **Save**, **Save As…**, requests, notes, and recovery are off for it.
+          - **Any UTF-8 file up to 16 MiB** that is not HTML or MDX. HTML and MDX do not open from another machine, as before: the command says so.
+          - **Browsing is unchanged.** The folder list in **Open on Another Machine…** still shows folders and Markdown only. A code file is never browsed to.
+          - **The rule is Sidelit's own, on your Mac.** As a second line, the host never serves the usual stores of keys as text: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `gh` and `gcloud` settings, `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`, `.pgpass`, `.env` files (but not `.env.example`), shell history files, `*.pem`, `*.key`, and SSH private keys. That list knows a secret only by its name; it is not what keeps a file private. The user guide has the full list.
+          - **Both sides need this version.** Update Sidelit on your Mac, then on the other machine run the install line again and then `sidelit-host stop`. Sidelit starts the new host when it reconnects. **Running the install line is not enough by itself:** a host that is already running keeps its old version until it is stopped.
+          - **With an older host,** a link to a code file says the host is too old and how to update it. With an older Sidelit on your Mac, the agent's command says the connected app is too old, and nothing is opened or kept. Markdown works as before in both cases.
+          - **Corrected everywhere:** Sidelit's other sentences about a host that is too old (for requests to Pi there, for Pi's answers, and in **Open on Another Machine…**) said only to run the install line again. They now say to stop the old host too, and the install script says so when it replaces one.
+
+          **How this was checked.** On Linux: the real host and the real `sidelit` command against a stand-in app, for a code file handed over, served, watched, and refreshed, and for an older app; the app's rule against a scripted host, for a link inside the folder, below it, in an allowed folder, outside, to a hidden file (yes and no), through percent-encoded and backslash paths, and to a place the host resolves elsewhere; and the window in a browser against a mocked backend. An independent review traced the boundary and found no way for the window or a document to read a file outside the rule. It found six other things, all fixed here: the wrong remedy for an older host; that a hidden file opened without a question; gaps in the host's list; an image that could be asked for with a code file as its document; a code file's path sent to a host that came back older; and one file name the window and the app judged differently.
+
+          **Known in 0.12.21:**
+
+          - **Not run on a Mac,** and not against a real second machine through Rex. The question macOS asks for a hidden file is shown only by the packaged app and has not been seen.
+          - **The fixes after the review were not reviewed again.** They are covered by tests.
+          - **A hidden file is read by the host before you answer the question,** so that the question can name where the link really leads. Its text is discarded on your Mac and reaches the window only after you say yes.
+          - **The host's list withholds some harmless files** by their names, such as `cert.pem` or a project's `.docker/compose.yml`. An agent cannot show those from another machine.
+          - **A picture or other file that is not text** linked from a report there says only that Sidelit could not open it.
+          - **Requests and notes are for Markdown only,** on another machine as on your Mac.
+
+          **Included from 0.12.20: send your notes to Claude Code.**
 
           - **Notes can go to Claude Code.** In **Notes**, tick the notes you want and choose a running Claude Code session as the destination. They go as one message, each note with its own intent (Explain, Review, or Change) and its passage. Claude Code starts a turn with it by itself. Nothing is typed into a terminal.
           - **It needs Claude Code requests turned on,** the same switch as 0.12.18's Ask Claude Code: **Tools → Set Up Agents… → Claude Code requests → Turn On**, or `sidelit setup --claude-requests`. If you never turned it on, Notes looks exactly as before.
@@ -273,7 +298,7 @@ jobs:
 
           **How this was checked.** A real Claude Code (2.1.341, Haiku) with the hooks from this build took a batch of three notes on one document: an Explain, a Review, and a Change. It started a turn with it by itself, answered the Explain and the Review without editing, and made only the Change. A second send of the same batch was refused as a duplicate. A stand-in did the app's part in that run; the app's own sending code is tested against the real hook code. The other tests cover every refusal above, an older session's hook, and a restart with a batch in flight. Two reviews: the first found no way for a batch to reach Claude Code twice, and five cases where notes that were never sent ended up marked as attempted or the words were wrong. The second, of those fixes, found that the new rule leaned on the window behaving well; the app's Rust side now holds each saved batch to one send by itself.
 
-          **Known in 0.12.20:**
+          **Known from 0.12.20:**
 
           - **Not run on a Mac.** The run above was on Linux.
           - **After Sidelit restarts, a batch still in flight to Claude Code can no longer be followed or checked.** Notes says Sidelit no longer has its record of sending it. The notes stay marked as attempted until you choose **Remove attempted notes**, which removes them too; look in Claude Code's terminal for what it did.
