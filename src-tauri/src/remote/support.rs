@@ -62,6 +62,12 @@ impl Place {
         self.runtime.join("pi")
     }
 
+    /// The private folder this place's host reads in place of `/tmp/sidelit-claude-UID` (a debug build of the host
+    /// only), so no test joins the person's own Claude Code sessions.
+    pub fn claude(&self) -> PathBuf {
+        self.runtime.with_file_name("c")
+    }
+
     /// Runs the machine's `sidelit` command, as an agent there would.
     pub fn hand_over(&self, args: &[&str]) -> std::process::Output {
         Command::new(&self.opener)
@@ -111,6 +117,10 @@ impl Host {
             .arg(&place.root)
             .args(["--listen", "127.0.0.1:0"])
             .env("SIDELIT_TEST_PI_REGISTRY", place.registry())
+            .env("SIDELIT_TEST_CLAUDE_FOLDER", place.claude())
+            // Requests to Claude Code are off there: this home has no settings file.
+            .env("HOME", &place.runtime)
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("XDG_RUNTIME_DIR", &place.runtime)
             .env("XDG_STATE_HOME", place.state())
             .stdin(Stdio::null())

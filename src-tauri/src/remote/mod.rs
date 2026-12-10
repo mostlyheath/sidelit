@@ -8,6 +8,7 @@
 //! ones a host sent in an `openRequest`, the ones the person confirmed in a native dialog, and a
 //! code or text file an open document there links to, in that document's folder or a granted one
 //! (`linked`). It never names an address, a port, or a command.
+mod claude;
 mod lines;
 mod link;
 mod pi;
@@ -16,6 +17,7 @@ pub mod rex;
 mod support;
 
 use crate::{cli, files::Snapshot, service::Image};
+pub use claude::CLAUDE_REQUESTS;
 use link::{
     Delivery, Endpoint, Events, Failure, Link, OpenRequest, Reach, ReviewLine, ReviewRequest,
     State, Status, Waiting,
@@ -259,6 +261,8 @@ pub struct Inner {
     pi_sent: pi::Sent,
     /// The Explain and Review requests among them: only these have an answer to ask for.
     pi_asked: pi::Sent,
+    /// The Claude Code sessions listed on other machines and the requests sent to them, in memory only.
+    claude: Mutex<claude::Kept>,
 }
 
 #[derive(Clone)]
@@ -285,6 +289,7 @@ impl Remote {
             requests: Default::default(),
             pi_sent: Default::default(),
             pi_asked: Default::default(),
+            claude: Default::default(),
         }))
     }
 
@@ -1396,6 +1401,58 @@ pub async fn remote_answer(
 ) -> Result<crate::agents::Answer> {
     let inner = Arc::clone(&remote.0);
     blocking(move || inner.pi_answer(&machine, &session, &id)).await
+}
+
+/// The Claude Code sessions on an open remote document's machine whose folder holds it, as its host lists them.
+#[tauri::command]
+pub async fn remote_claude_targets(
+    remote: Managed<'_, Remote>,
+    id: String,
+) -> Result<Vec<crate::agents::AgentTarget>> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.claude_targets(&id)).await
+}
+
+/// Sends a request about an open remote document to a Claude Code session on its machine, through the host there
+/// and that session's hook. The window passes only the id Rust listed, the request, and the prompt it built from it.
+#[tauri::command]
+pub async fn remote_claude_send(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    target_id: String,
+    message: crate::agents::FeedbackMessage,
+    prompt: String,
+) -> Result<crate::agents::DeliveryAck> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.claude_send(&machine, &target_id, &message, &prompt)).await
+}
+
+#[tauri::command]
+pub async fn remote_claude_status(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    target_id: String,
+    id: String,
+) -> std::result::Result<crate::claude_sessions::Receipt, claude::Unfollowed> {
+    let inner = Arc::clone(&remote.0);
+    tauri::async_runtime::spawn_blocking(move || inner.claude_status(&machine, &target_id, &id))
+        .await
+        .map_err(|_| claude::Unfollowed {
+            why: "Sidelit could not finish that.".into(),
+            later: true,
+        })?
+}
+
+/// Claude Code's answer to an Explain or Review sent from here to a session on that machine, through its host.
+#[tauri::command]
+pub async fn remote_claude_answer(
+    remote: Managed<'_, Remote>,
+    machine: String,
+    target_id: String,
+    id: String,
+) -> Result<crate::agents::Answer> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.claude_answer(&machine, &target_id, &id)).await
 }
 
 #[tauri::command]
