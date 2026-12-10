@@ -149,17 +149,24 @@ with isolated_app(BINARY):
         # Keep delivery faults in the test API object, outside the shipping bridge.
         js('[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Discard").click()')
         js('document.querySelector(".messages button[aria-label^=\\"Dismiss\\"]")?.click()')
-        # A fixed agent and its answers, given at the transport: Requests keeps the api functions it was built with, so nothing
-        # patched on `api` after startup reaches its status and change reads. The shipping bridge has no test hooks.
-        js('''window.__sent=[];window.__settled=false;
-          const root=arguments[0],path=arguments[1],real=window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
-          window.__TAURI_INTERNALS__.invoke=(cmd,args,options)=>{
-            if(cmd==='agent_targets')return Promise.resolve([{id:'fixture-pi',label:'Fixture Pi',projectRoot:root,connected:true,busy:false}]);
-            if(cmd==='send_feedback'){__sent.push(args.message);if(__sent.length===2)return Promise.reject(Error('Fixture lost receipt'));return Promise.resolve({id:args.message.id,status:'received',delivery:'queued'})}
-            if(cmd==='feedback_status')return Promise.resolve({id:args.id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
-            if(cmd==='request_changes')return Promise.resolve({files:[{path,status:'modified'}],incomplete:false});
-            return real(cmd,args,options)};
-          window.__requestsFixture=true''', str(folder), str(document))
+        # A fixed agent and its answers. `api.sendFeedback` and `api.agentTargets` are read when used, so they are replaced on
+        # the api object; the Requests store was built with copies of its other functions, so the status, change, and answer
+        # reads are replaced on its own transport, found through React as the Monaco editor is in desktop-smoke.py.
+        # Nothing here is a hook in the shipping app.
+        js('''import(document.querySelector('script[type=module]').src).then(m=>{
+          const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');
+          window.__sent=[];window.__settled=false;
+          api.agentTargets=async()=>[{id:'fixture-pi',label:'Fixture Pi',projectRoot:arguments[0],connected:true,busy:false}];
+          api.sendFeedback=async(_target,message)=>{__sent.push(message);if(__sent.length===2)throw Error('Fixture lost receipt');return {id:message.id,status:'received',delivery:'queued'}};
+          const el=document.querySelector('.app');let store;
+          for(let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];f&&!store;f=f.return)for(let h=f.memoizedState;h&&typeof h==='object'&&!store;h=h.next){const v=h.memoizedState,c=Array.isArray(v)?v[0]:v;if(c&&c.io&&typeof c.io.feedbackStatus==='function'&&typeof c.snapshot==='function')store=c}
+          if(!store)throw Error('Requests store not found');
+          const path=arguments[1];
+          store.io.feedbackStatus=async(_target,id)=>({id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
+          store.io.requestChanges=async()=>({files:[{path,status:'modified'}],incomplete:false});
+          store.io.agentAnswer=async()=>({state:'none'});
+          window.__requestsFixture=true;
+        })''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
         for index, intent in enumerate(['Explain', 'Review', 'Change']):
             js('const p=document.querySelector(arguments[0]),r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))', '.ProseMirror h2' if index == 1 else '.ProseMirror p')
