@@ -21,6 +21,16 @@ export function asRefused(raw: unknown): unknown {
   return value && typeof value === 'object' && typeof value.why === 'string' && typeof value.nothingSent === 'boolean'
     ? new Refused(value.why, value.nothingSent, value.forgotten === true) : raw;
 }
+/** Why a request on another machine cannot be followed (remote_claude_status). `later`: the host could not be asked just
+ * now and says nothing about the request, so it is asked again; otherwise it can no longer be followed. */
+export class Unfollowed extends Problem {
+  constructor(message: string, readonly later: boolean) { super(message); }
+}
+export function asUnfollowed(raw: unknown): unknown {
+  const value = raw as { why?: unknown; later?: unknown } | null;
+  return value && typeof value === 'object' && typeof value.why === 'string' && typeof value.later === 'boolean'
+    ? new Unfollowed(value.why, value.later) : raw;
+}
 
 export interface Message {
   tone: "error" | "notice";

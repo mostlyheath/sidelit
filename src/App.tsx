@@ -187,6 +187,9 @@ export default function App() {
   }, paneSend: async (...args: Parameters<typeof api.paneSend>) => {
     await beforeDelivery.current();
     return api.paneSend(...args);
+  }, remoteClaudeSend: async (...args: Parameters<typeof api.remoteClaudeSend>) => {
+    await beforeDelivery.current();
+    return api.remoteClaudeSend(...args);
   }, claudeSend: async (...args: Parameters<typeof api.claudeSend>) => {
     await beforeDelivery.current();
     return api.claudeSend(...args);
@@ -379,8 +382,9 @@ export default function App() {
     if (!remotePath_ || !remoteConnected) { setRemoteAgents(undefined); return; }
     let live = true;
     const machine = machineOf(remotePath_)!;
-    const check = () => void api.remoteAgentTargets(remotePath_).then(
-      (list) => { if (live) setRemoteAgents({ path: remotePath_, why: list.some((t) => t.connected) ? undefined : noPiOn(machine) }); },
+    // Claude Code there through its hook counts too; a failure of that listing alone is an empty list.
+    const check = () => void Promise.all([api.remoteAgentTargets(remotePath_), api.remoteClaudeTargets(remotePath_).catch(() => [] as AgentTarget[])]).then(
+      ([list, claude]) => { if (live) setRemoteAgents({ path: remotePath_, why: [...list, ...claude].some((t) => t.connected) ? undefined : noPiOn(machine) }); },
       (error) => {
         if (!live) return;
         const tooOld = HOST_TOO_OLD.test(rawText(error));
@@ -528,7 +532,7 @@ export default function App() {
     // And the agents in Rex panes whose folder holds the document, on the same machine. A page is named by its project.
     const panes = feedback.document.path ? api.paneTargets(feedback.document.path) : feedback.projectRoot ? api.paneTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
     // And, for a document on this Mac, the Claude Code sessions whose Sidelit hook waits for a request, in any terminal.
-    const hooked = there ? Promise.resolve([]) : feedback.document.path ? api.claudeTargets(feedback.document.path) : feedback.projectRoot ? api.claudeTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
+    const hooked = there ? api.remoteClaudeTargets(there) : feedback.document.path ? api.claudeTargets(feedback.document.path) : feedback.projectRoot ? api.claudeTargets(undefined, feedback.projectRoot) : Promise.resolve([]);
     void Promise.allSettled([there ? api.remoteAgentTargets(there) : api.agentTargets(feedback.projectRoot), panes, hooked]).then(([pi, inPanes, claude]) => {
       if (!valid) return;
       const shown = [...(claude.status === "fulfilled" ? claude.value : []), ...(inPanes.status === "fulfilled" ? inPanes.value : [])];

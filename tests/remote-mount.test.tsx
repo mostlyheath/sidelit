@@ -36,7 +36,7 @@ vi.mock('../src/api', () => {
     loadReview: () => ({ version: 1, notes: [] }),
     agentTargets: () => [],
     // No Pi session on arthur: a request stays off.
-    remoteAgentTargets: () => [],
+    remoteAgentTargets: () => [], remoteClaudeTargets: () => [],
     // Nor an agent in a Rex pane there.
     paneTargets: () => [],
     checkUpdate: () => null,

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, type FeedbackMessage } from "./inspection";
 import type { FeedbackBatch, ReviewRecord } from "./review";
 import type { LinkTarget } from "./links";
-import { Problem, Refused, asRefused } from "./messages";
+import { Problem, Refused, asRefused, asUnfollowed } from "./messages";
 import { isRemote, remotePath } from "./remote-id";
 import { promptFor } from "./prompt";
 export type SavedBaseline = Snapshot | { newer: number };
@@ -107,8 +107,9 @@ export interface AgentTarget {
   /** The machine a session on another machine runs on, reached through the Sidelit host there. Its `projectRoot` is
    * then a remote identity, and it has no Rex pane this Mac can show. */
   machine?: string;
-  /** `pane` for an agent reached by pasting into its Rex pane (panes.rs); `claude` for a Claude Code session on this
-   * Mac reached through its Sidelit hook (claude.rs), in any terminal; left out for Pi's own bridge. */
+  /** `pane` for an agent reached by pasting into its Rex pane (panes.rs); `claude` for a Claude Code session reached
+   * through its Sidelit hook (claude.rs), in any terminal: on this Mac, or with `machine`, on that machine through its
+   * host; left out for Pi's own bridge. */
   route?: "pane" | "claude";
   /** For a pane: the agent Rex says runs in it. Only Claude Code and Codex can be typed into. `claude` for a hook. */
   agent?: "claude" | "codex" | "other";
@@ -463,6 +464,20 @@ export const api = {
   remoteFeedbackStatus: (machine: string, session: string, id: string) => invoke<DeliveryAck>("remote_feedback_status", { machine, session, id }),
   /** Pi's answer to an Explain or Review sent from here to a session on that machine, through its host. */
   remoteAnswer: (machine: string, session: string, id: string) => invoke<AgentAnswer>("remote_answer", { machine, session, id }),
+  /** The Claude Code sessions on an open remote document's machine whose folder holds it, each with its Sidelit hook there. */
+  remoteClaudeTargets: (id: string) => onlyThere([id], () => invoke<AgentTarget[]>("remote_claude_targets", { id })),
+  /** A request about an open remote document, to a Claude Code session on its machine through its hook, as the prompt
+   * Copy as prompt gives with the document named by its path there. It carries no project and no draft; nothing is typed. */
+  remoteClaudeSend: (machine: string, targetId: string, message: FeedbackMessage) =>
+    onlyThere([message.document.path], () => {
+      if (message.projectRoot || message.document.unsavedChanges !== undefined) return Promise.reject(new Problem(THERE));
+      const sent = { ...message, selection: feedbackSelection(message.selection) };
+      return invoke<DeliveryAck>("remote_claude_send", { machine, targetId, message: sent, prompt: promptFor({ ...sent, document: { ...sent.document, path: remotePath(sent.document.path!) } }) });
+    }),
+  /** Rejects with `Unfollowed`: `later` when the host could not be asked just now, which says nothing of the request. */
+  remoteClaudeStatus: (machine: string, targetId: string, id: string) =>
+    invoke<DeliveryAck>("remote_claude_status", { machine, targetId, id }).catch((raw) => { throw asUnfollowed(raw); }),
+  remoteClaudeAnswer: (machine: string, targetId: string, id: string) => invoke<AgentAnswer>("remote_claude_answer", { machine, targetId, id }),
   remoteRequestChanges: (id: string) => invoke<RequestReport | null>("remote_request_changes", { id }),
   /** The one verdict on a review Rust issued: the window passes only the notes, and Rust writes the text. */
   verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[]) =>

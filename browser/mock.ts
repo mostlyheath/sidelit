@@ -75,6 +75,13 @@ export interface MockConfig {
     noPi?: string[];
     /** Machines whose host passes requests to Pi but is from before answers: `remote_answer` says `hostOlder`. */
     noAnswers?: string[];
+    /** Claude Code sessions on each machine, as its host lists them through `remote_claude_targets`; one is listed for a
+     * document its folder (`projectRoot`, a remote identity) holds. */
+    claude?: Record<string, AgentTarget[]>;
+    /** Machines whose host is from before requests to Claude Code: it lists none. */
+    noClaude?: string[];
+    /** What `remote_claude_send` refuses with, before anything reached a session. */
+    claudeRefuse?: string;
     /** Agents in Rex panes on each machine, as `pane_targets` lists them there; `projectRoot` is the folder there. */
     panes?: Record<string, AgentTarget[]>;
   };
@@ -207,6 +214,8 @@ export function installMock(cfg: MockConfig) {
   let claudeList: string[] = [];
   let claudeNoteList: string[] = [];
   const claudeSent = new Map<string, string>();
+  let remoteClaudeList: string[] = [];
+  const remoteClaudeSent = new Map<string, string>();
   // A refusal made before anything reached a session, as claude.rs sends it: the value decides, not the words.
   const unsent = (why: string) => ({ why, nothingSent: true });
   const remoteRoot = remoteCfg.root ?? "/home/me";
@@ -685,6 +694,40 @@ export function installMock(cfg: MockConfig) {
     claude_notes_unsent: () => null,
     claude_answer: ({ targetId, id }: { targetId: string; id: string }): AgentAnswer => {
       const intent = claudeSent.get(targetId + "|" + id);
+      if (intent !== "explain" && intent !== "review") throw "No Explain or Review with that ID went to that Claude Code session from here.";
+      return state.settled ? state.claudeTurn.answer ?? cfg.claudeAnswer ?? { state: "none" } : { state: "waiting" };
+    },
+    // As remote/claude.rs: the host there lists only sessions whose folder holds the open document, and an older host or a
+    // machine with requests off lists none, with no error. Sent to by an id of the last list, once each.
+    remote_claude_targets: ({ id }: { id: string }): AgentTarget[] => {
+      const machine = machineOf(id);
+      if (!remote.open.includes(id)) throw "That document is not open.";
+      remoteClaudeList = [];
+      if (kindOf(id) !== "markdown" || (remoteCfg.noClaude ?? []).includes(machine)) return [];
+      const list = (remoteCfg.claude?.[machine] ?? []).filter((t) => id.startsWith(t.projectRoot + "/")).map((t) => ({ ...t, machine, route: "claude" as const, agent: "claude" as const, answers: true }));
+      remoteClaudeList = list.map((t) => machine + "|" + t.id);
+      return list;
+    },
+    remote_claude_send: ({ machine, targetId, message, prompt }: { machine: string; targetId: string; message: { id: string; intent?: string; projectRoot?: string; document: { path?: string; unsavedChanges?: string } }; prompt: string }): DeliveryAck => {
+      const path = message.document.path ?? "";
+      if (machineOf(path) !== machine || !remote.open.includes(path)) throw "That request is about a document on another machine, so nothing was sent.";
+      if (message.projectRoot || message.document.unsavedChanges !== undefined) throw "A request to Claude Code on another machine is one request about one document, so nothing was sent.";
+      if (remoteCfg.claudeRefuse) throw remoteCfg.claudeRefuse;
+      if (!remoteClaudeList.includes(machine + "|" + targetId)) throw "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
+      if (remoteClaudeSent.has(machine + "|" + targetId + "|" + message.id)) throw "This request already went to Claude Code, so it was not sent again.";
+      const target = (remoteCfg.claude?.[machine] ?? []).find((t) => t.id === targetId);
+      if (target?.why) throw target.why;
+      // Named by its path there, as the prompt that is sent says it.
+      if (!prompt.startsWith(`Sidelit feedback [${message.id}]\n`) || prompt.includes("remote://")) throw "The request is not one Sidelit can send, so nothing was sent.";
+      remoteClaudeSent.set(machine + "|" + targetId + "|" + message.id, message.intent ?? "edit");
+      return { id: message.id, status: "taken", delivery: "hook" };
+    },
+    remote_claude_status: ({ machine, targetId, id }: { machine: string; targetId: string; id: string }): DeliveryAck => {
+      if (!remoteClaudeSent.has(machine + "|" + targetId + "|" + id)) throw { why: "That Claude Code session no longer has a record of this request.", later: false };
+      return state.settled ? { id, status: "settled", delivery: "hook", revision: state.claudeTurn.revision, final: state.claudeTurn.final } : { id, status: "started", delivery: "hook", revision: "started.0", final: false };
+    },
+    remote_claude_answer: ({ machine, targetId, id }: { machine: string; targetId: string; id: string }): AgentAnswer => {
+      const intent = remoteClaudeSent.get(machine + "|" + targetId + "|" + id);
       if (intent !== "explain" && intent !== "review") throw "No Explain or Review with that ID went to that Claude Code session from here.";
       return state.settled ? state.claudeTurn.answer ?? cfg.claudeAnswer ?? { state: "none" } : { state: "waiting" };
     },
