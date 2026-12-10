@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The whole app on a mocked backend, as in app-mount.test.tsx. A part is made to fail by mocking its module, so
 // nothing in src/ carries a way to throw on demand.
@@ -95,6 +95,9 @@ const reload = vi.fn();
 let root: Root | undefined;
 let unwatch = () => {};
 afterEach(async () => { unwatch(); await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; localStorage.clear(); vi.restoreAllMocks(); });
+// The first import of the app reads and transforms every module it is made of: done here, once, not in the first
+// test's time (tests/app-mount.test.tsx).
+beforeAll(async () => { await import('../src/App'); }, 120_000);
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 async function boot() {
