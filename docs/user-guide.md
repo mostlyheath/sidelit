@@ -118,7 +118,7 @@ More: [Review, find, and math](reviewing.md).
 
 ## Notes
 
-**Save as note** saves a request on this computer without sending it. Open **Notes** to edit, reveal, or remove notes. Tick notes from one project and press **Send 3 to Pi**, where 3 is the number ticked. The notes go to Pi as one message. With Claude Code requests on, the picker also lists Claude Code sessions whose folder holds every ticked note's document, and **Send 3 to Claude Code** gives them to Claude Code through its hook, as the same message; anything it says is in its terminal, and Notes lists what changed when its turn ends. **Check receipt** asks Pi without sending. **Retry batch** sends the same message again.
+**Save as note** saves a request on this computer without sending it. Open **Notes** to edit, reveal, or remove notes. Tick notes from one project and press **Send 3 to Pi**, where 3 is the number ticked. The notes go to Pi as one message. With Claude Code requests on, the picker also lists Claude Code sessions whose folder holds every ticked note's document, and **Send 3 to Claude Code** gives them to Claude Code through its hook, as the same message; anything it says is in its terminal, and Notes lists what changed when its turn ends. **Check receipt** asks without sending. **Retry batch** sends the same message to Pi again; a batch to Claude Code is never sent again, and **Remove attempted notes** clears one Sidelit cannot confirm.
 
 **More → Copy** puts the selected notes on the clipboard as one prompt. **More → Export** saves them as a new Markdown file.
 
