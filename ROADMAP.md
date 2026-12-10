@@ -2,9 +2,35 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07 and 2026-12-08, 0.12.28 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
+Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.28 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
+
+### What is left for 1.0
+
+Agreed on 2026-12-10. The steps below were built out of order, and most of what they list is in a release; reach is there, the promises lack one test, and proof on a Mac is the weak part. No new feature starts before 1.0 unless the owner asks for it: an idea is added under [After 1.0](#after-10).
+
+To build:
+
+- The old-against-new test in CI (SID-25), under "0.12: promised".
+- A Settings window (SID-29).
+- Undo that survives a tab switch (SID-50).
+- The README picture, the guide, and the release notes describe 1.0 (SID-58), last.
+
+To check on a Mac, with the packaged app:
+
+- The smoke scripts, and every flow that has only been run on Linux since 0.12.14: requests and answers, reviews and the plan hook, documents on another machine through Rex and over SSH, the request history, the notification, Print and Export. Every release since then was published on Linux checks alone.
+- Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
+- The numbers for a large document (SID-86), the title bar's color (SID-63), Rex found when Sidelit starts from Finder (SID-97), and the ghost scroll (SID-11).
+- A VoiceOver pass over open, read, select, request, review changes, and save (SID-51).
+
+The owner's:
+
+- What 1.x does not promise (SID-59), and the rule for retiring something, which `COMPATIBILITY.md` only proposes.
+- The welcome page's terminal hint, and whether a blinking caret counts as motion (SID-85).
+- The release candidate: seven days of daily use.
+
+Moved after 1.0 on the same day, from the steps below: saving, search, and Git on another machine (SID-32, SID-36), so a document there stays read only in 1.0; installing the host from the app (SID-34), since the one-line install works; Codex's own route with a receipt (SID-39), since Codex is reached in a Rex pane; pasting or dropping an image (SID-53); a second window (SID-55); and the Linux desktop package in CI (SID-38).
 
 ### Decided
 
@@ -12,7 +38,7 @@ Under semantic versioning, 1.0 is a promise about what will not break. Sidelit a
 - **Apple Silicon only.** The oldest supported macOS is the oldest one a CI runner offers: 15, on `macos-15`. Intel was built for every release up to 0.10.3 and run on none.
 - **Plait stepped back; Rex and Sidelit are the focus** (2026-12-07). Opening a file in Sidelit from Plait and sending a request to a thread in Plait are after 1.0.
 - **Send reaches Pi, Claude Code, and Codex.** An agent in a Rex pane is reached through Rex first. Each agent's own route (Codex's queue, a Claude Code channel) is second, for a session outside Rex or for a stronger receipt. Pi keeps its own bridge. Typing into a Rex pane happens only into a pane known to be idle, never into one waiting on a permission prompt, never over half-typed text, and is shown as typed, not confirmed. This replaces the rule that delivery never types into a terminal.
-- **Files and agents on another machine are part of 1.0.** Agents often run on a remote host, and Sidelit opens only local files today.
+- **Files and agents on another machine are part of 1.0.** Agents often run on a remote host. Amended on 2026-12-10: 1.0 reads a document there and sends requests about it to the agents there; saving there is after 1.0.
 - **Drafts survive a crash by default.** Recovery is on for new installations, said on the first-run page, and can be turned off in Settings. This changes invariant 12.
 - **1.0 is a public release.** The release candidate holds for seven days of daily use with no lost work and no interface change.
 - **Windows comes after 1.0.**
@@ -86,15 +112,15 @@ Done when: the old-against-new test passes both ways, `COMPATIBILITY.md` matches
 
 Goal: open a folder on another host and work in it as if it were local.
 
-- A headless Sidelit host on the remote machine: the Rust core without the window. It reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
+- A headless Sidelit host on the remote machine: the Rust core without the window. Built: reading and watching. After 1.0 (2026-12-10): writing, search, and Git. As first written: it reads, writes, watches, searches, and reads Git, under the same path grants and the same save rules as the local service.
 - One protocol between app and host that does not depend on how the bytes travel.
 - Rex first, where Rex on the Mac is connected to the machine: the app starts the host through Rex. A host started through Rex keeps running when the connection drops.
 - SSH second, for a machine with no Rex. Built in 0.12.28 (SID-33): the person adds the machine by the name they give `ssh`; the app asks the machine for its host over that login, starts one in the background when none answers, and carries its connection on one `ssh -W` to the host's loopback port there, so the host is the same one the machine's `sidelit` command reaches and nothing new listens on either machine.
 - A Tailscale listener, opt-in, for a client that can run neither Rex nor SSH, such as a phone. Decided on 2026-12-10 and built on the host in 0.12.26: only the person's own devices, each paired with a one-time code. No app uses it yet.
-- Installing the host from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
-- Every document, note, mark, and request records which machine it belongs to.
+- After 1.0 (2026-12-10). Installing the host from the app over the same SSH connection: a signed Linux archive for each architecture, checked before it is unpacked, with no `sudo`. Plait's host installs this way.
+- Every document and request records which machine it belongs to. Notes and marks on a remote document are after 1.0 (2026-12-10), with saving there.
 - Agent discovery and delivery run in the host, so the next milestone's routes work on either side.
-- Linux: the host is tested on a headless machine. The desktop package is checked in CI under a virtual display, because no Linux machine with a screen is at hand.
+- Linux: the host is tested on a headless machine, in CI. After 1.0 (2026-12-10): the desktop package checked in CI under a virtual display, because no Linux machine with a screen is at hand.
 
 Decided on 2026-12-03: Sidelit ships its own host. The host still needs neither Plait nor Rex on the machine to run, and the protocol does not depend on the transport. On 2026-12-07 the order changed: Rex is the first way to start and reach the host, and SSH is second. A Plait host can be added later as another way to start it. Not chosen: files over SFTP alone or a mounted folder (changes are found late and delivery cannot reach the agent), a port of Sidelit's own with a pairing code (except, since 2026-12-10, the opt-in tailnet listener above), a relay service, and the interface served to a browser.
 
@@ -106,13 +132,13 @@ Done (SID-102, 2026-12-09): a machine switcher at the top of the sidebar, as Pla
 
 Done (SID-100, 2026-12-10): a code or other text file opens from another machine, read only in Source, when an agent there hands it over or a report open from there links to it (`src/server.rs#L42`) from its own folder or below, or a folder the person allowed there. The rule is the app's, as for images; the host withholds the usual stores of keys as a second line, lists folders and Markdown only as before, and serves such files only to an app that lists `textFiles`, so an older app or host on either side behaves as it did (`docs/host-protocol.md`, "Code and text files").
 
-Done when: a document on a remote machine opens, saves with the same conflict checks, refreshes when an agent there edits it, and survives the connection dropping with its draft intact; and a machine with no host can be set up from the app.
+Done when, as amended on 2026-12-10: a document on a remote machine opens, refreshes when an agent there edits it, and is still there, with any request about it, after the connection drops and returns. Saving there with the same conflict checks, and setting up a machine with no host from the app, are after 1.0.
 
 ### 0.14: any agent
 
 Goal: the whole loop works with Pi, Claude Code, and Codex, on this machine or another.
 
-- Send to Claude Code and Codex with a receipt, the same marks, and the same list of what changed during the request. See [Send to any agent](#send-to-any-agent).
+- Send to Claude Code with a receipt (built, through its hooks) and to Codex (built in a Rex pane, which says only what Rex shows; Codex's own route with a receipt is after 1.0, 2026-12-10), the same marks, and the same list of what changed during the request. See [Send to any agent](#send-to-any-agent).
 - Words that fit any agent: **Send**, one agent picker, and `doctor` and Set Up Agents for each.
 - Request history that survives a restart, private and bounded as notes are. Built in 0.12.27 (SID-45): one private file on this Mac, the answers in it, until the person clears it.
 - The agent's answer to an Explain or Review, shown beside its passage, within the limits under [Rules these steps change](#rules-these-steps-change).
@@ -130,12 +156,14 @@ Goal: agent-written documents read as they will appear, and the editor forgives.
 - Undo that survives a tab switch.
 - A VoiceOver pass over open, read, select, request, review changes, and save.
 - A read-only view of any text file, so links from a plan open and "what changed" can list code.
-- Paste or drop an image: saved beside the document, with a relative link.
+- After 1.0 (2026-12-10). Paste or drop an image: saved beside the document, with a relative link.
 - Print, PDF, and a standalone HTML copy of the rendered page.
 
 Done when: a README-style sample added to `samples/` draws without source showing, VoiceOver can complete the core loop, and undo survives a tab switch.
 
 ### 0.16: more than one window
+
+After 1.0 (2026-12-10).
 
 Goal: a second window with its own folder.
 
@@ -154,6 +182,9 @@ Done when: Quit, update, and recovery ask about and restore every window's draft
 - Open in Sidelit from Plait.
 - A request sent to a thread in Plait. Plait must first accept a message from another app, which changes its host contract.
 - Windows. The Pi link uses Unix sockets and file permissions, and nothing has been built or tested there.
+- Moved here on 2026-12-10: saving, search, Git, notes, and marks for a document on another machine; installing the host from the app; Codex's own route with a receipt; pasting or dropping an image; a second window; the Linux desktop package in CI.
+- An iPhone and iPad app (SID-98). The host's opt-in tailnet listener, built in 0.12.26, is its first step.
+- Requests about a code or text file on another machine, which is read only and takes no request today (invariant 7).
 
 ## Design rebuild
 
