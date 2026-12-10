@@ -375,7 +375,7 @@ impl Inner {
         remember(&self.pi_sent, machine, session, id);
     }
 
-    fn begin(&self, link: &Pinned, machine: &str, id: &str) {
+    pub(super) fn begin(&self, link: &Pinned, machine: &str, id: &str) {
         if self.requests.lock().unwrap().iter().any(|c| c.id == id) {
             return;
         }

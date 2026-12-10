@@ -327,6 +327,8 @@ struct Shared {
     pi_answers: bool,
     /// It lists `textFiles`: it serves code and other text files, and may hand one over.
     text_files: bool,
+    /// It can pass a request to Claude Code on its machine.
+    claude_requests: bool,
 }
 
 /// A path a host may name in an `openRequest` or on its list: Markdown from any host, a code or other text file only
@@ -391,6 +393,8 @@ pub struct Pinned {
     pub pi_answers: bool,
     /// It serves code and other text files.
     pub text_files: bool,
+    /// It can pass a request to a Claude Code session on its machine, through Claude Code's hooks.
+    pub claude_requests: bool,
 }
 
 impl Pinned {
@@ -500,6 +504,7 @@ impl Link {
             pi_requests: shared.pi_requests,
             pi_answers: shared.pi_answers,
             text_files: shared.text_files,
+            claude_requests: shared.claude_requests,
         })
     }
 
@@ -773,6 +778,7 @@ impl Link {
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
             shared.text_files = text_files;
+            shared.claude_requests = capabilities(&reply).any(|c| c == super::CLAUDE_REQUESTS);
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }
