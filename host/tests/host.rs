@@ -1907,6 +1907,47 @@ fn setup_adds_the_claude_code_plan_hook_only_when_asked_and_takes_it_out() {
     assert_eq!(bad.status.code(), Some(2));
 }
 
+/// Plain `sidelit-host setup` never touches Claude Code's settings, so for a plan hook whose Sidelit is gone doctor
+/// names the command that points the entry at this one.
+#[test]
+fn doctor_names_the_command_that_mends_a_plan_hook_whose_sidelit_is_gone() {
+    let place = place();
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join(".claude/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, "{}\n").unwrap();
+    let added = host_command(&place, home.path(), &["setup", "--claude-hook"]);
+    assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+    let doctor =
+        || String::from_utf8(host_command(&place, home.path(), &["doctor"]).stdout).unwrap();
+    let text = doctor();
+    assert!(text.contains("Claude Code plan hook: on\n"), "{text}");
+    // The same entry, running a Sidelit that is no longer there.
+    let mut value: Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    let gone = fs::canonicalize(home.path()).unwrap().join("gone/sidelit");
+    value["hooks"]["PermissionRequest"][0]["hooks"][0]["command"] =
+        json!(format!("'{}' hook claude-code", gone.display()));
+    let broken = format!("{}\n", serde_json::to_string_pretty(&value).unwrap());
+    fs::write(&settings, &broken).unwrap();
+    let state = host_command(&place, home.path(), &["doctor", "--json"]);
+    let state: Value = serde_json::from_slice(&state.stdout).unwrap();
+    assert_eq!(state["claudeHook"]["state"], "broken");
+    let text = doctor();
+    assert!(
+        text.contains("Claude Code plan hook: on, but the Sidelit it runs is gone; sidelit-host setup --claude-hook points it at this one\n"),
+        "{text}"
+    );
+    // Plain setup leaves it, and the command doctor named mends it.
+    host_command(&place, home.path(), &["setup"]);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), broken);
+    let mended = host_command(&place, home.path(), &["setup", "--claude-hook", "--json"]);
+    assert_eq!(mended.status.code(), Some(0), "{}", stderr(&mended));
+    let mended: Value = serde_json::from_slice(&mended.stdout).unwrap();
+    assert_eq!(mended["results"][0]["status"], "updated");
+    let text = doctor();
+    assert!(text.contains("Claude Code plan hook: on\n"), "{text}");
+}
+
 #[test]
 fn doctor_says_whether_a_host_runs_and_an_app_is_connected() {
     let place = place();
