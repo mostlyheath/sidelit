@@ -52,7 +52,7 @@ test.describe("a history from before the restart", () => {
     await page.getByRole("button", { name: "Requests", exact: true }).click();
     await tab(page).getByRole("button", { name: "Clear History…" }).click();
     const dialog = page.getByRole("dialog", { name: "Clear the request history?" });
-    await expect(dialog).toContainText("A request still waiting for its turn stays until it ends.");
+    await expect(dialog).toContainText("A request still waiting for its turn stays in the list until it ends, and is not kept.");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(await mock.calls("clear_history")).toEqual([]);
     await expect(tab(page).locator("li")).toHaveCount(4);
