@@ -5,9 +5,9 @@ import type { FeedbackMessage } from './inspection';
 import { agentName, requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
 import { THEN_STOP } from './remote-id';
 
-/** The one phrase for a turn Pi ended. Nothing in it reads as success (invariant 16). */
+/** The one phrase for a turn that ended, whichever agent's. Nothing in it reads as success (invariant 16). */
 export const TURN_ENDED = 'Turn ended, not checked';
-export const TURN_ENDED_DETAIL = 'Pi’s turn ended. Sidelit has not checked whether the request succeeded.';
+export const TURN_ENDED_DETAIL = 'The agent’s turn ended. Sidelit has not checked whether the request succeeded.';
 
 const projectName = (root: string) => root.split('/').filter(Boolean).pop() ?? root;
 
@@ -76,11 +76,13 @@ export const ANSWER_STOPPED = 'Pi’s turn stopped before it finished. This is t
 /** Claude Code's words, as for Pi's: whose they are, unchecked, kept only until Sidelit closes, and not a conversation. */
 export const CLAUDE_ANSWER_NOTE = 'Claude Code’s words when its turn ended. Sidelit has not checked them, and keeps them only until it closes. To ask more, start a new request.';
 export const CLAUDE_ANSWER_CUT = 'Cut at 64 KiB. The whole answer is in Claude Code.';
+// Rust flags no Claude Code answer as stopped today; were it to, the words would not be Pi's.
+export const CLAUDE_ANSWER_STOPPED = 'Claude Code’s turn stopped before it finished. This is the last thing it said.';
 export const ANSWERS_IN_CLAUDE = 'Answers appear in Claude Code.';
 export const CLAUDE_ANSWER_LATER = 'Claude Code’s answer will show here when its turn ends.';
 /** The notes under an answer, in the words for whoever gave it. */
 export const answerNotes = (target: Pick<AgentTarget, 'route'>) => target.route === 'claude'
-  ? { note: CLAUDE_ANSWER_NOTE, cut: CLAUDE_ANSWER_CUT, stopped: ANSWER_STOPPED }
+  ? { note: CLAUDE_ANSWER_NOTE, cut: CLAUDE_ANSWER_CUT, stopped: CLAUDE_ANSWER_STOPPED }
   : { note: ANSWER_NOTE, cut: ANSWER_CUT, stopped: ANSWER_STOPPED };
 
 type AnswerFacts = Pick<SentRequest, 'context' | 'target' | 'ack' | 'answer' | 'answering' | 'answerError'>;
@@ -91,7 +93,7 @@ export function answerLine(request: AnswerFacts): string | undefined {
   if (request.target.route === 'pane') return ANSWERS_IN_PANE;
   const claude = request.target.route === 'claude';
   if (!wantsAnswer(request)) return claude ? ANSWERS_IN_CLAUDE : ANSWERS_IN_PI;
-  if (request.ack.status !== 'settled') return request.target.answers ? (claude ? CLAUDE_ANSWER_LATER : ANSWER_LATER) : ANSWERS_IN_PI;
+  if (request.ack.status !== 'settled') return request.target.answers ? (claude ? CLAUDE_ANSWER_LATER : ANSWER_LATER) : claude ? ANSWERS_IN_CLAUDE : ANSWERS_IN_PI;
   return undefined;
 }
 

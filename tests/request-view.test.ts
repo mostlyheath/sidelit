@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import { LOOK_AT_THE_PANE } from '../src/requests';
 import type { FeedbackMessage } from '../src/inspection';
-import { claudeNotesLine, requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
+import { claudeNotesLine, requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerNotes, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
 
 const target = (id: string, extra: Partial<AgentTarget> = {}): AgentTarget => ({ id, label: 'Pi', projectRoot: '/work/sidelit', connected: true, busy: false, ...extra });
 const message = (extra: Partial<FeedbackMessage['document']> = {}, selection: Partial<FeedbackMessage['selection']> = {}): FeedbackMessage => ({
@@ -199,6 +199,8 @@ describe('what a request to Claude Code through its hook says', () => {
     const settled = { context: explain, target: claude, ack: ack('settled') };
     expect(answerLine({ ...settled, ack: ack('started') })).toBe('Claude Code’s answer will show here when its turn ends.');
     expect(answerLine({ ...settled, context: message() , ack: ack('started') })).toBe('Answers appear in Claude Code.');
+    // SID-42: a hook that gives no answers (an older one on another machine) keeps them in Claude Code, not in Pi.
+    expect(answerLine({ ...settled, target: { ...claude, answers: false }, ack: ack('started') })).toBe('Answers appear in Claude Code.');
     expect(answerStatus({ ...settled, answering: true })?.text).toBe('Getting Claude Code’s answer…');
     for (const [state, words] of [['none', /no words/], ['joined', /already running/], ['failed', /on an error/], ['interrupted', /stopped, or another began/], ['gone', /^Claude Code’s hook no longer holds this answer; it is in the terminal\.$/]] as const) {
       const said = answerStatus({ ...settled, answer: { state } });
@@ -207,5 +209,9 @@ describe('what a request to Claude Code through its hook says', () => {
       expect(said?.text, state).not.toMatch(/\bPi\b/);
     }
     expect(answerStatus({ ...settled, answer: { state: 'waiting' } })).toEqual({ text: 'Claude Code’s answer is not ready yet.', again: true });
+    // None of the lines under its answer is Pi's.
+    expect(Object.values(answerNotes(claude)).join(' ')).not.toMatch(/\bPi\b/);
+    expect(answerNotes(claude).stopped).toBe('Claude Code’s turn stopped before it finished. This is the last thing it said.');
+    expect(answerNotes(target('pi')).stopped).toBe('Pi’s turn stopped before it finished. This is the last thing it said.');
   });
 });

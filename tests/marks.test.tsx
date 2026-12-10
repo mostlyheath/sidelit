@@ -60,6 +60,9 @@ describe('request states', () => {
     expect(MARKS.finished.word).toBe('Turn ended, not checked');
     expect(MARKS.unread.detail).toMatch(/has not checked whether the request succeeded/);
     expect(MARKS.finished.detail).toMatch(/has not checked whether the request succeeded/);
+    // The mark is the same for a turn of Pi's, of Claude Code's, or in a pane, so its hover text names none of them.
+    expect(MARKS.finished.detail).toBe('The agent’s turn ended. Sidelit has not checked whether the request succeeded.');
+    expect(MARKS.unread.detail).toBe('The agent’s turn ended. Sidelit has not checked whether the request succeeded. Not yet read.');
   });
 });
 

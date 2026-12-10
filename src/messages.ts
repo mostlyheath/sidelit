@@ -54,7 +54,9 @@ const KNOWN: { test: RegExp; text: string; next: string }[] = [
   { test: /no commit, branch, or tag/i, text: "Git has no commit, branch, or tag by that name.", next: "Check the name and try again." },
   { test: /different project/i, text: "That Pi session belongs to a different project.", next: "Choose a session for this project." },
   { test: /pi session disconnected|no longer connected|could not reach pi|did not acknowledge/i, text: "Sidelit could not reach that Pi session.", next: "Check that Pi is still running, then choose the session again." },
-  { test: /rex could not|not associated with rex|could not open rex/i, text: "Rex could not show that Pi session.", next: "It may have closed. Choose the session again." },
+  // Only what agents.rs says of a Pi session: Rex failing at anything else is not about Pi.
+  { test: /rex could not focus that session|not associated with rex|could not open rex/i, text: "Rex could not show that Pi session.", next: "It may have closed. Choose the session again." },
+  { test: /rex could not show that pane/i, text: "Rex could not show that pane.", next: "It may have closed. Refresh the list." },
   { test: /unsafe pi bridge/i, text: "Sidelit would not use Pi's connection because its permissions are unsafe.", next: "Restart Pi, then try again." },
   { test: /update operation is already running/i, text: "An update is already in progress.", next: "Wait for it to finish." },
   { test: /the update changed/i, text: "The update changed while Sidelit was getting it.", next: "Check for updates again." },

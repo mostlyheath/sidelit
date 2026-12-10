@@ -170,4 +170,27 @@ describe('document Requests sidebar', () => {
     expect(text()).not.toMatch(/Waiting for Pi|delivered|success/i);
     expect(io.sendFeedback).not.toHaveBeenCalled();
   });
+  // SID-42: a request that went another way than Pi is never said in Pi's name.
+  it.each([
+    ['a Codex pane', { id: 'pane-1', label: 'Codex', projectRoot: '/repo', connected: true, busy: false, route: 'pane', agent: 'codex', why: null } as AgentTarget, 'Codex'],
+    ['a Claude Code pane', { id: 'pane-2', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'pane', agent: 'claude', why: null } as AgentTarget, 'Claude Code'],
+    ['Claude Code through its hook', { id: 'claude-1', label: 'Claude Code', projectRoot: '/repo', connected: true, busy: false, route: 'claude', agent: 'claude', why: null, answers: true } as AgentTarget, 'Claude Code'],
+  ])('never says Pi of a request whose turn ended in %s', async (_name, to, agent) => {
+    const settled = async (_: string, id: string): Promise<DeliveryAck> => ({ id, status: 'settled', delivery: 'pasted' });
+    const sent = async (_: string, message: FeedbackMessage): Promise<DeliveryAck> => ({ id: message.id, status: 'started', delivery: 'pasted' });
+    const store = new Requests({
+      sendFeedback: vi.fn(), feedbackStatus: vi.fn(),
+      requestChanges: vi.fn(async () => ({ files: [{ path: '/repo/one.md', status: 'modified' as const }], incomplete: false })),
+      paneSend: sent, paneStatus: settled, claudeSend: sent, claudeStatus: settled, claudeAnswer: vi.fn(async () => ({ state: 'none' as const })),
+    });
+    await store.send(context('p'), to, context('p')); await store.check('p');
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<RequestsPanel store={store} path="/repo/one.md" onReveal={vi.fn()} onOpenChange={vi.fn()} onInspect={vi.fn()} onError={vi.fn()} />));
+    expect(document.querySelector('.request-history-status')!.textContent).toBe('Turn ended, not checked');
+    expect(document.querySelector('.request-changes p')!.textContent).toBe(`Changed during this request, by ${agent} or anything else:`);
+    expect(document.querySelector('.request-history-status .mark-line')!.getAttribute('title')).toBe('The agent’s turn ended. Sidelit has not checked whether the request succeeded. Not yet read.');
+    const said = [document.body.textContent, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap(el => [el.getAttribute('title'), el.getAttribute('aria-label')])].join('\n');
+    expect(said).not.toMatch(/\bPi\b/);
+  });
 });
