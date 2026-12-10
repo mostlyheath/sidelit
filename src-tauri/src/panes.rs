@@ -1056,6 +1056,8 @@ fn untyped(why: String) -> String {
     }
 }
 
+const NOT_OVER_SSH: &str = "A machine added over SSH has no Rex pane to type into. Ask a Pi or Claude Code session there instead";
+
 fn rex() -> Result<Rex, String> {
     Rex::find().ok_or_else(|| crate::remote::rex::NOT_FOUND.to_string())
 }
@@ -1070,6 +1072,9 @@ fn scope(
     let path = message.document.get("path").and_then(Value::as_str);
     if let Some(id) = path.filter(|p| p.starts_with(crate::remote::PREFIX)) {
         let (machine, path) = remote.opened_document(id)?;
+        if remote.over_ssh(&machine) {
+            return Err(NOT_OVER_SSH.into());
+        }
         let message = there(message, &machine, &path)?;
         return Ok(Scope {
             machine: Some(machine),
@@ -1113,6 +1118,10 @@ pub async fn pane_targets(
     let (machine, holds) = match path.as_deref() {
         Some(id) if id.starts_with(crate::remote::PREFIX) => {
             let (machine, path) = remote.opened_document(id)?;
+            // A machine added over SSH has no Rex pane to list.
+            if remote.over_ssh(&machine) {
+                return Ok(Vec::new());
+            }
             (Some(machine), path)
         }
         Some(path) => (None, service.document(Path::new(path))?),

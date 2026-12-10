@@ -1,26 +1,28 @@
 //! Documents on another machine, read through the Sidelit host there (docs/host-protocol.md),
-//! reached by running the `rex` command. Read only: the protocol has no way to write.
+//! reached by running the `rex` command, or `ssh` for a machine the person added (`ssh.rs`). Read only: the protocol
+//! has no way to write.
 //!
 //! A remote document or folder is named to the window as `remote://MACHINE/ABSOLUTE/PATH`. No
 //! local absolute path can equal it, so every local filesystem command refuses it (`files::identity`
 //! takes absolute paths only), and every command here refuses anything else. The window chooses
-//! only among the machines Rex lists, read again on every call, and among paths Rust granted: the
-//! ones a host sent in an `openRequest`, the ones the person confirmed in a native dialog, and a
-//! code or text file an open document there links to, in that document's folder or a granted one
-//! (`linked`). It never names an address, a port, or a command.
+//! only among the machines Rex lists, read again on every call, and the ones the person added over SSH and
+//! Rust remembered, and among paths Rust granted: the ones a host sent in an `openRequest`, the ones the person
+//! confirmed in a native dialog, and a code or text file an open document there links to, in that document's
+//! folder or a granted one (`linked`). It never names an address, a port, or a command.
 mod claude;
 mod lines;
 mod link;
 mod pi;
 pub mod rex;
+pub mod ssh;
 #[cfg(test)]
 mod support;
 
 use crate::{cli, files::Snapshot, service::Image};
 pub use claude::CLAUDE_REQUESTS;
 use link::{
-    Delivery, Endpoint, Events, Failure, Link, OpenRequest, Reach, ReviewLine, ReviewRequest,
-    State, Status, Waiting,
+    Delivery, Endpoint, Events, Failure, Link, Local, OpenRequest, Reach, ReviewLine,
+    ReviewRequest, State, Status, Waiting,
 };
 pub use pi::{PI_ANSWERS, PI_REQUESTS};
 use rex::{Asked, Rex};
@@ -66,10 +68,16 @@ pub fn parse(id: &str) -> Result<(String, PathBuf)> {
     let rest = id.strip_prefix(PREFIX).ok_or_else(refused)?;
     let slash = rest.find('/').ok_or_else(refused)?;
     let (machine, path) = rest.split_at(slash);
-    if !rex::label_ok(machine) {
+    if !machine_ok(machine) {
         return Err(refused());
     }
     Ok((machine.to_string(), clean(path).ok_or_else(refused)?))
+}
+
+/// A machine's label as an identity carries it: one Rex lists (`rex::label_ok`), or a destination added over SSH,
+/// which may be `USER@NAME`.
+pub fn machine_ok(label: &str) -> bool {
+    rex::label_ok(label) || ssh::destination_ok(label)
 }
 
 /// What Rust lets the window read on each machine, for this run of the app.
@@ -234,6 +242,10 @@ pub struct Machines {
     /// Whether the rex command was found.
     rex: bool,
     machines: Vec<Status>,
+    /// The machines in the list that are reached over SSH, which the person added.
+    ssh: Vec<String>,
+    /// Machines the person added over SSH that Rex lists too: Rex reaches those, and the window says so.
+    shadowed: Vec<String>,
 }
 
 /// A path the host resolved, before the person is asked about it.
@@ -256,6 +268,8 @@ pub struct Inner {
     reach: Arc<dyn Reach>,
     /// The machines Rex lists, read again each time.
     listed: Box<Lister>,
+    /// The machines the person added over SSH.
+    store: Option<Arc<ssh::Store>>,
     /// What was open on a machine when a request went to Pi there, in memory only.
     requests: pi::Captures,
     pi_sent: pi::Sent,
@@ -270,15 +284,30 @@ pub struct Remote(Arc<Inner>);
 
 impl Default for Remote {
     fn default() -> Self {
-        Remote::new(
-            Arc::new(ThroughRex(None)),
+        let store = ssh::Store::for_app();
+        Remote::with_store(
+            Arc::new(Routed {
+                rex: ThroughRex(None),
+                ssh: ThroughSsh(ssh::Ssh::system()),
+                store: store.clone(),
+            }),
             Box::new(|| Rex::find().ok_or(rex::NOT_FOUND.to_string())?.machines()),
+            store,
         )
     }
 }
 
 impl Remote {
+    #[cfg(test)]
     pub fn new(reach: Arc<dyn Reach>, listed: Box<Lister>) -> Self {
+        Remote::with_store(reach, listed, None)
+    }
+
+    fn with_store(
+        reach: Arc<dyn Reach>,
+        listed: Box<Lister>,
+        store: Option<Arc<ssh::Store>>,
+    ) -> Self {
         Remote(Arc::new(Inner {
             links: Mutex::default(),
             grants: Mutex::default(),
@@ -286,6 +315,7 @@ impl Remote {
             sink: OnceLock::new(),
             reach,
             listed,
+            store,
             requests: Default::default(),
             pi_sent: Default::default(),
             pi_asked: Default::default(),
@@ -548,9 +578,33 @@ const GONE: &str =
     "That document is no longer waiting. It may have been opened or dismissed from another Mac.";
 
 impl Inner {
+    /// What the person added over SSH.
+    fn remembered(&self) -> Vec<String> {
+        self.store.as_ref().map(|s| s.list()).unwrap_or_default()
+    }
+
+    /// Every machine the window may name, read again each time: the ones Rex lists, then the ones added over SSH that
+    /// Rex does not list (Rex wins), and the added ones Rex does list. Rex being absent or failing is no failure when
+    /// machines were added over SSH.
+    fn known(&self) -> Result<(Vec<String>, Vec<String>, Vec<String>)> {
+        let added = self.remembered();
+        let rex = match (self.listed)() {
+            Ok(labels) => labels,
+            Err(e) if added.is_empty() => return Err(e),
+            Err(_) => Vec::new(),
+        };
+        let (shadowed, ssh): (Vec<String>, Vec<String>) = added
+            .into_iter()
+            .partition(|a| rex.iter().any(|r| r.eq_ignore_ascii_case(a)));
+        Ok((rex, ssh, shadowed))
+    }
+
     fn listed(&self, machine: &str) -> Result<()> {
-        if (self.listed)()?.iter().any(|m| m == machine) {
+        let (rex, ssh, _) = self.known()?;
+        if rex.iter().chain(&ssh).any(|m| m == machine) {
             Ok(())
+        } else if self.store.is_some() {
+            Err("Rex does not list that machine, and it was not added over SSH.".into())
         } else {
             Err("Rex does not list that machine.".into())
         }
@@ -568,6 +622,69 @@ impl Inner {
         self.listed(machine)
     }
 
+    /// Whether a destination may be offered to the person: well formed, not already added, not one Rex reaches,
+    /// and room for it.
+    fn ssh_check(&self, destination: &str) -> Result<()> {
+        if !ssh::destination_ok(destination) {
+            return Err(ssh::REFUSED.into());
+        }
+        let store = self
+            .store
+            .as_ref()
+            .ok_or("This build of Sidelit does not add machines over SSH.")?;
+        let added = store.list();
+        if added.iter().any(|m| m.eq_ignore_ascii_case(destination)) {
+            return Err("That machine is already added.".into());
+        }
+        // Rex failing or missing says nothing: Rex reaches only what it lists.
+        if (self.listed)()
+            .is_ok_and(|labels| labels.iter().any(|l| l.eq_ignore_ascii_case(destination)))
+        {
+            return Err("Rex already reaches that machine.".into());
+        }
+        if added.len() >= ssh::MAX_MACHINES {
+            return Err(format!(
+                "Sidelit keeps at most {} machines added over SSH. Forget one first.",
+                ssh::MAX_MACHINES
+            ));
+        }
+        Ok(())
+    }
+
+    /// Remembers what the person confirmed, checking again, since Rex may have listed it while they decided.
+    fn ssh_add(&self, destination: &str) -> Result<String> {
+        self.ssh_check(destination)?;
+        self.store
+            .as_ref()
+            .ok_or("This build of Sidelit does not add machines over SSH.")?
+            .add(destination)?;
+        Ok(destination.to_string())
+    }
+
+    fn ssh_forget(&self, machine: &str) -> Result<()> {
+        let store = self
+            .store
+            .as_ref()
+            .ok_or("This build of Sidelit does not add machines over SSH.")?;
+        if !store.list().iter().any(|m| m == machine) {
+            return Err("That machine was not added over SSH.".into());
+        }
+        store.forget(machine)?;
+        // A label Rex lists too is Rex's link, which stays.
+        if self
+            .known()
+            .is_ok_and(|(rex, _, _)| rex.iter().any(|r| r == machine))
+        {
+            return Ok(());
+        }
+        if let Some(link) = self.links.lock().unwrap().remove(machine) {
+            link.stop("Forgotten.");
+        }
+        self.replaced(machine);
+        self.waiting.lock().unwrap().remove(machine);
+        Ok(())
+    }
+
     fn link(&self, machine: &str) -> Result<Arc<Link>> {
         self.links
             .lock()
@@ -577,10 +694,11 @@ impl Inner {
             .ok_or_else(|| link::NOT_CONNECTED.into())
     }
 
-    pub fn machines(&self) -> Result<Vec<Status>> {
-        let labels = (self.listed)()?;
+    pub fn machines(&self, rex: bool) -> Result<Machines> {
+        let (mut labels, ssh, shadowed) = self.known()?;
+        labels.extend(ssh.iter().cloned());
         let links = self.links.lock().unwrap();
-        Ok(labels
+        let machines = labels
             .into_iter()
             .map(|machine| match links.get(&machine) {
                 Some(link) => link.status(),
@@ -591,7 +709,13 @@ impl Inner {
                     },
                 },
             })
-            .collect())
+            .collect();
+        Ok(Machines {
+            rex,
+            machines,
+            ssh,
+            shadowed,
+        })
     }
 
     pub fn statuses(&self) -> Vec<Status> {
@@ -1045,6 +1169,18 @@ fn object(value: Value) -> Map<String, Value> {
 /// in tests, a stand-in.
 struct ThroughRex(Option<PathBuf>);
 
+impl ThroughRex {
+    /// Whether Rex lists the machine now. Rex missing or failing says no.
+    fn lists(&self, machine: &str) -> bool {
+        let rex = match &self.0 {
+            Some(program) => Some(Rex::at(program.clone())),
+            None => Rex::find(),
+        };
+        rex.and_then(|rex| rex.machines().ok())
+            .is_some_and(|labels| labels.iter().any(|m| m == machine))
+    }
+}
+
 impl Reach for ThroughRex {
     fn reach(
         &self,
@@ -1107,11 +1243,88 @@ impl Reach for ThroughRex {
             .forward(machine, &session, listening.port)
             .map_err(retry)?;
         Ok(Endpoint {
-            local: forward.port,
+            local: link::Local::Port(forward.port),
             remote: listening.port,
             token: listening.token,
             forward: Some(forward),
         })
+    }
+}
+
+/// Reaches a machine added over SSH: asks it which host its `sidelit-host` reaches, starts one when none answers,
+/// then forwards a socket of this app's own to the host's port.
+struct ThroughSsh(ssh::Ssh);
+
+impl Reach for ThroughSsh {
+    fn reach(
+        &self,
+        machine: &str,
+        previous: Option<Endpoint>,
+    ) -> std::result::Result<Endpoint, Failure> {
+        let ssh = &self.0;
+        let mut asked = ssh.ask(machine)?;
+        if asked == Asked::NotRunning {
+            ssh.start(machine)?;
+            for _ in 0..6 {
+                thread::sleep(Duration::from_millis(500));
+                asked = ssh.ask(machine)?;
+                if asked != Asked::NotRunning {
+                    break;
+                }
+            }
+        }
+        let listening = match asked {
+            Asked::Listening(listening) => listening,
+            Asked::NotInstalled => return Err(Failure::Stop(State::NotInstalled)),
+            Asked::TooOld => return Err(Failure::Stop(State::TooOld { version: None })),
+            Asked::NotRunning => {
+                return Err(Failure::Retry("The Sidelit host did not start.".into()))
+            }
+        };
+        // Keep the forward while the host is the same one.
+        if let Some(mut previous) = previous {
+            if previous.remote == listening.port
+                && previous.forward.as_mut().is_some_and(|f| f.alive())
+            {
+                previous.token = listening.token;
+                return Ok(previous);
+            }
+        }
+        let (forward, socket) = ssh.forward(machine, listening.port)?;
+        Ok(Endpoint {
+            local: Local::Socket(socket),
+            remote: listening.port,
+            token: listening.token,
+            forward: Some(forward),
+        })
+    }
+}
+
+/// Chooses the way to a machine each time: a label added over SSH that Rex does not list goes over SSH, any other
+/// through Rex.
+struct Routed {
+    rex: ThroughRex,
+    ssh: ThroughSsh,
+    store: Option<Arc<ssh::Store>>,
+}
+
+impl Reach for Routed {
+    fn reach(
+        &self,
+        machine: &str,
+        previous: Option<Endpoint>,
+    ) -> std::result::Result<Endpoint, Failure> {
+        let added = self
+            .store
+            .as_ref()
+            .is_some_and(|s| s.list().iter().any(|m| m == machine));
+        if added && !self.rex.lists(machine) {
+            // A forward made the other way is no use here.
+            let previous = previous.filter(|p| matches!(p.local, Local::Socket(_)));
+            return self.ssh.reach(machine, previous);
+        }
+        let previous = previous.filter(|p| matches!(p.local, Local::Port(_)));
+        self.rex.reach(machine, previous)
     }
 }
 
@@ -1174,6 +1387,16 @@ impl Remote {
         Ok((machine, path))
     }
 
+    /// Whether the machine is one the person added over SSH and Rex does not list: no Rex pane is there to list or
+    /// type into, so the pane route lists nothing for it. With none added, nothing is asked.
+    pub(crate) fn over_ssh(&self, machine: &str) -> bool {
+        !self.0.remembered().is_empty()
+            && self
+                .0
+                .known()
+                .is_ok_and(|(_, ssh, _)| ssh.iter().any(|m| m == machine))
+    }
+
     /// What is open on that machine as a request leaves through an agent's pane there, for what changed.
     pub(crate) fn capture_request(&self, machine: &str, id: &str) {
         self.0.capture_for(machine, id)
@@ -1201,18 +1424,51 @@ async fn blocking<T: Send + 'static>(
 pub async fn remote_machines(remote: Managed<'_, Remote>) -> Result<Machines> {
     let inner = Arc::clone(&remote.0);
     blocking(move || {
-        if Rex::find().is_none() {
+        let rex = Rex::find().is_some();
+        if !rex && inner.remembered().is_empty() {
             return Ok(Machines {
-                rex: false,
+                rex,
                 machines: Vec::new(),
+                ssh: Vec::new(),
+                shadowed: Vec::new(),
             });
         }
-        Ok(Machines {
-            rex: true,
-            machines: inner.machines()?,
-        })
+        inner.machines(rex)
     })
     .await
+}
+
+/// Adds a machine over SSH: the person types its destination, Rust checks it and asks in a native dialog naming it and
+/// what Sidelit will run, and only a yes is remembered. Returns the destination, or `None` for Cancel.
+#[tauri::command]
+pub async fn remote_ssh_add(
+    app: AppHandle,
+    remote: Managed<'_, Remote>,
+    destination: String,
+) -> Result<Option<String>> {
+    let inner = Arc::clone(&remote.0);
+    let label = destination.trim().to_string();
+    let checked = label.clone();
+    blocking(move || inner.ssh_check(&checked)).await?;
+    let question = format!("Add {label} as a machine over SSH?\n\nSidelit will run ssh {label} on this Mac, with your own SSH settings, to start and reach the Sidelit host there. It never asks for a password or a passphrase. Sidelit reads Markdown there and cannot change it.");
+    let confirmed = app
+        .dialog()
+        .message(question)
+        .title("Add a machine over SSH")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show();
+    if !confirmed {
+        return Ok(None);
+    }
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.ssh_add(&label).map(Some)).await
+}
+
+/// Forgets a machine added over SSH, and ends its link.
+#[tauri::command]
+pub async fn remote_ssh_forget(remote: Managed<'_, Remote>, machine: String) -> Result<()> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.ssh_forget(&machine)).await
 }
 
 #[tauri::command]

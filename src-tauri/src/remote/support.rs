@@ -194,7 +194,7 @@ impl Reach for Direct {
             .clone()
             .ok_or_else(|| Failure::Retry("No host.".into()))?;
         Ok(Endpoint {
-            local: port,
+            local: super::link::Local::Port(port),
             remote: port,
             token,
             forward: None,

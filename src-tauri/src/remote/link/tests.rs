@@ -202,7 +202,7 @@ struct To(u16);
 impl Reach for To {
     fn reach(&self, _: &str, _: Option<Endpoint>) -> Result<Endpoint, Failure> {
         Ok(Endpoint {
-            local: self.0,
+            local: Local::Port(self.0),
             remote: self.0,
             token: "t".into(),
             forward: None,

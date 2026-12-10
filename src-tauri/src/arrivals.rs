@@ -108,7 +108,7 @@ pub struct Notice {
 }
 
 fn machine_words(machine: &str) -> &str {
-    if crate::remote::rex::label_ok(machine) {
+    if crate::remote::machine_ok(machine) {
         machine
     } else {
         "another machine"

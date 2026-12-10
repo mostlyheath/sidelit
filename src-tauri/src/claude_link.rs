@@ -158,7 +158,7 @@ pub fn folder() -> Option<PathBuf> {
 
 /// The person's own temporary folder, which macOS makes private to them.
 #[cfg(target_os = "macos")]
-fn darwin_temp() -> Option<PathBuf> {
+pub(crate) fn darwin_temp() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     let mut buf = vec![0u8; 1024];
     let n = unsafe {

@@ -74,6 +74,10 @@ const REMEMBERED_LIMIT: u64 = 4096;
 fn remembered_file(home: &Path) -> PathBuf {
     base(home).join("integrations/pi-agent-folder")
 }
+/// The machines the person added over SSH (`remote/ssh.rs`), beside the other things setup remembers.
+pub(crate) fn ssh_file(home: &Path) -> PathBuf {
+    base(home).join("integrations/ssh-machines")
+}
 fn rex_file(home: &Path) -> PathBuf {
     base(home).join("integrations/rex-folder")
 }
@@ -198,6 +202,10 @@ fn claude_skill(home: &Path) -> Option<PathBuf> {
     fs::metadata(home.join(".claude"))
         .is_ok_and(|m| m.is_dir())
         .then(|| home.join(".claude/skills/sidelit"))
+}
+/// The same check for another private folder of the app's own (the SSH machines file).
+pub(crate) fn private_folder(path: &Path) -> Result<()> {
+    private_directory(path)
 }
 fn private_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
