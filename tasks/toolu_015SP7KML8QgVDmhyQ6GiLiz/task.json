@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015SP7KML8QgVDmhyQ6GiLiz",
+  "agent_id": "a5f6bea44c7b5d168",
+  "subagent_type": "general-purpose",
+  "task_description": "Review SID-105 detached host",
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 106144,
+    "cache_read_tokens": 1868547,
+    "output_tokens": 20556,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-10T00:11:10.648700283Z",
+  "completed_at": "2026-12-10T00:14:41.437200368Z"
+}

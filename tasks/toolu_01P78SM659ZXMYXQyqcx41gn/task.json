@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01P78SM659ZXMYXQyqcx41gn",
+  "agent_id": "a767dff4a17455335",
+  "subagent_type": "general-purpose",
+  "task_description": "SID-105 host without a tab",
+  "token_usage": {
+    "input_tokens": 233,
+    "cache_creation_tokens": 544839,
+    "cache_read_tokens": 24207042,
+    "output_tokens": 86685,
+    "api_call_count": 114
+  },
+  "started_at": "2026-12-09T23:45:57.928394775Z",
+  "completed_at": "2026-12-10T00:05:05.17777512Z"
+}
