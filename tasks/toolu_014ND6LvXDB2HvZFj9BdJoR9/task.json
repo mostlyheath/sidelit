@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014ND6LvXDB2HvZFj9BdJoR9",
+  "agent_id": "aa5589271505df461",
+  "subagent_type": "general-purpose",
+  "task_description": "Tidy: flaky tests and small fixes",
+  "token_usage": {
+    "input_tokens": 363,
+    "cache_creation_tokens": 496036,
+    "cache_read_tokens": 38919937,
+    "output_tokens": 120421,
+    "api_call_count": 182
+  },
+  "started_at": "2026-12-10T08:34:58.390011268Z",
+  "completed_at": "2026-12-10T09:56:52.926251289Z"
+}
