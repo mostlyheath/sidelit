@@ -37,6 +37,7 @@ const OTHER_MACHINE: &str =
 const HOOK_OLDER: &str = "The Sidelit hook in this Claude Code session is older than the Sidelit host on that machine can use, so nothing was sent. Run sidelit-host setup --claude-requests there, then start a new Claude Code session there.";
 const HOOK_NEWER: &str = "The Sidelit hook in this Claude Code session is newer than the Sidelit host on that machine can use, so nothing was sent. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
 const FOLDER: &str = "Sidelit's folder for requests to Claude Code on that machine is not a private folder of yours, so nothing was sent: no Claude Code session there can take a request until you remove it there and start Claude Code again.";
+const FOLDER_OTHERS: &str = "Sidelit's folder for requests to Claude Code on that machine belongs to another user there, so nothing was sent: no Claude Code session there can take a request until its owner or an administrator removes it and you start Claude Code again there.";
 const NO_FOLDER: &str = "The Sidelit host on that machine could not find a private temporary folder for Claude Code requests, so nothing was sent.";
 const NOT_AS_WRITTEN: &str =
     "The Sidelit host on that machine refused the request as it was written, so nothing was sent.";
@@ -68,6 +69,7 @@ fn unsent(code: &str) -> Option<&'static str> {
         "claude_hook_older" => HOOK_OLDER,
         "claude_hook_newer" => HOOK_NEWER,
         "claude_folder" => FOLDER,
+        "claude_folder_others" => FOLDER_OTHERS,
         "claude_no_folder" => NO_FOLDER,
         "claude_prompt" => NOT_AS_WRITTEN,
         "unknown_op" => HOST_TOO_OLD,
@@ -239,7 +241,12 @@ impl Inner {
         if let Some(why) = reply
             .get("notice")
             .and_then(Value::as_str)
-            .filter(|code| matches!(*code, "claude_folder" | "claude_no_folder"))
+            .filter(|code| {
+                matches!(
+                    *code,
+                    "claude_folder" | "claude_folder_others" | "claude_no_folder"
+                )
+            })
             .and_then(unsent)
         {
             targets.push(AgentTarget {

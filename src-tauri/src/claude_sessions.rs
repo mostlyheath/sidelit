@@ -58,6 +58,7 @@ pub const UNSTARTED: &str = "Claude Code's hook took this request, and no turn s
 pub const UNSAFE_FILES: &str = "That session's Sidelit files are not private ones of yours that Sidelit can read, so they are left alone and nothing was sent.";
 pub const MARKERS: &str = "The request holds text Claude Code reads as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Select another passage, leave out unsaved changes that hold it, or send it to Pi.";
 pub const FOLDER_WHY: &str = "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
+pub const FOLDER_OTHERS_WHY: &str = "Sidelit's folder for requests to Claude Code belongs to another user, so nothing was sent: no Claude Code session can take a request until its owner or an administrator removes it and you start Claude Code again.";
 pub const FOLDER_MISSING_WHY: &str = "Sidelit could not find a private temporary folder for Claude Code requests, so nothing was sent.";
 pub const ON_ANOTHER_MACHINE: &str = "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
 /// Notes go to a session only when its folder holds every document they are about.
@@ -327,10 +328,10 @@ impl Claude {
         // is there, but only to someone who turned requests on: anyone else hears nothing of them. It is no
         // destination: not connected, so it neither stands for one nor hides why Pi could not be asked.
         let Some(dir) = dir.filter(|d| !link::unusable(Some(d))) else {
-            let why = if dir.is_some() {
-                FOLDER_WHY
-            } else {
-                FOLDER_MISSING_WHY
+            let why = match dir {
+                Some(dir) if link::others(dir) => FOLDER_OTHERS_WHY,
+                Some(_) => FOLDER_WHY,
+                None => FOLDER_MISSING_WHY,
             };
             keep(Vec::new());
             return self.notice(requests_on, why);

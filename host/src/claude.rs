@@ -22,7 +22,7 @@ pub const CAPABILITY: &str = "claudeRequests";
 
 /// What the host says in place of each of the shared module's sentences (docs/host-protocol.md, "Requests to
 /// Claude Code"): a code, which the app on the Mac says in its own words. Whole sentences are compared, never read.
-const CODES: [(&str, &str); 26] = [
+const CODES: [(&str, &str); 27] = [
     ("claude_working", sessions::WORKING),
     ("claude_not_waiting", sessions::NOT_WAITING),
     ("claude_last_failed", sessions::LAST_FAILED),
@@ -44,6 +44,7 @@ const CODES: [(&str, &str); 26] = [
     ("claude_unsafe_files", sessions::UNSAFE_FILES),
     ("claude_markers", sessions::MARKERS),
     ("claude_folder", sessions::FOLDER_WHY),
+    ("claude_folder_others", sessions::FOLDER_OTHERS_WHY),
     ("claude_no_folder", sessions::FOLDER_MISSING_WHY),
     ("claude_busy", sessions::BUSY),
     ("claude_not_from_here", sessions::NO_SUCH_ANSWER),
@@ -194,7 +195,11 @@ impl Sessions {
         }
         let dir = self.dir.as_deref().ok_or("claude_no_folder")?;
         if link::unusable(Some(dir)) {
-            return Err("claude_folder");
+            return Err(if link::others(dir) {
+                "claude_folder_others"
+            } else {
+                "claude_folder"
+            });
         }
         let _turn = self.turn.lock().unwrap();
         // Listed again for this document, so the id names a session whose folder holds it now.
