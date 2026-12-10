@@ -98,6 +98,9 @@ pub fn has_markers(text: &str) -> bool {
     MARKERS.iter().any(|m| form.contains(m))
 }
 
+/// How the second line of a batch of notes begins: `Sidelit feedback [ID]`, then this and the count.
+pub const BATCH_LINE: &str = "Review batch: ";
+
 /// What an app sends in every refusal made before anything reached the session.
 pub const NOTHING_SENT: &str = "so nothing was sent";
 
@@ -237,6 +240,10 @@ pub struct Entry {
     pub socket_path: String,
     /// It holds Claude Code's answer to an Explain or Review for the app to ask for.
     pub answers: bool,
+    /// It takes a batch of notes (intent `batch`). A waiter from before notes could be sent writes no such field, and the
+    /// app sends it none: that waiter would refuse the intent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub batches: bool,
 }
 
 impl Entry {
@@ -957,6 +964,7 @@ pub fn arm(place: &Place, input: &Input, me: u32) -> Option<Waiter> {
         waiter: me,
         socket_path: socket.to_string_lossy().into_owned(),
         answers: true,
+        batches: true,
     };
     {
         let _held = lock(dir, pid)?;
@@ -996,7 +1004,7 @@ fn checked_send(message: &Message) -> Result<(String, String, String), &'static 
     let intent = message
         .intent
         .clone()
-        .filter(|i| matches!(i.as_str(), "explain" | "review" | "edit"))
+        .filter(|i| matches!(i.as_str(), "explain" | "review" | "edit" | "batch"))
         .ok_or("invalid")?;
     let prompt = message.prompt.clone().ok_or("invalid")?;
     if prompt.len() > MAX_PROMPT {
@@ -1005,9 +1013,13 @@ fn checked_send(message: &Message) -> Result<(String, String, String), &'static 
     if has_markers(&prompt) {
         return Err("markers");
     }
+    // A batch of notes, and only a batch, says so on its second line, as `src/prompt.ts` writes it for Pi too.
+    let head = format!("Sidelit feedback [{id}]\n");
+    let batch = prompt.starts_with(&format!("{head}{BATCH_LINE}"));
     if clean(&prompt) != prompt
         || prompt.trim().is_empty()
-        || !prompt.starts_with(&format!("Sidelit feedback [{id}]\n"))
+        || !prompt.starts_with(&head)
+        || batch != (intent == "batch")
     {
         return Err("invalid");
     }
@@ -1362,6 +1374,7 @@ mod tests {
                     .to_string_lossy()
                     .into_owned(),
                 answers: true,
+                batches: true,
             }
         );
         for path in [
@@ -1538,6 +1551,13 @@ mod tests {
         none.as_object_mut().unwrap().remove("v");
         assert_eq!(ask(none), "format");
         assert_eq!(ask(json!({"v": 1, "op": "type"})), "invalid");
+        // A batch of notes is one only by its intent and its second line together.
+        let notes = |id: &str| {
+            format!("Sidelit feedback [{id}]\n{BATCH_LINE}2 notes. Treat each note's intent separately.")
+        };
+        assert_eq!(ask(request("b1", "edit", notes("b1"))), "invalid");
+        assert_eq!(ask(request("b1", "batch", prompt("b1"))), "invalid");
+        assert_eq!(ask(request("b1", "batch", notes("b2"))), "invalid");
         assert!(
             turns(dir).requests.is_empty(),
             "nothing refused is recorded"
