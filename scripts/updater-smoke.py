@@ -138,15 +138,17 @@ with tempfile.TemporaryDirectory(prefix='sidelit-update-') as temporary, (OUT / 
                 artifact = {'url': url + '/Sidelit.app.tar.gz', 'signature': signature}
                 (web / 'latest.json').write_text(json.dumps({'version': version, 'platforms': {'darwin-aarch64': artifact}}))
             expected = 'Sidelit is up to date.' if version == installed_version() else f'Sidelit {version} is available.' if version else 'Sidelit could not check for updates'
-            # The menu ignores the event while the startup check is still running, and the page shows nothing
-            # to wait on, so ask again until the result appears instead of trusting the first event.
-            def ask():
+            # The menu ignores the event while the startup check is still running, so ask again when no result
+            # came; but give each ask time to finish, since asking every second stacked failed checks over the
+            # result (seen on 0.12.29).
+            for _ in range(6):
                 js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"updates"})')
-                return expected in text()
-            try:
-                wait(lambda: ask() or time.sleep(1.0), 'update result')
-            except AssertionError as error:
-                raise AssertionError(f'{error}: {text()}') from error
+                try:
+                    wait(lambda: expected in text(), 'update result', timeout=8)
+                    return
+                except AssertionError:
+                    pass
+            raise AssertionError(f'Timed out: update result: {text()}')
 
         wait(lambda: 'Initial launch file.' in text(), 'initial document')
         # Recovery is on from the first start and would offer to restore the session after the update restarts the app, which
