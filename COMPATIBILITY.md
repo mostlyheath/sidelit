@@ -563,8 +563,9 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Command | What it does |
 | --- | --- |
 | `serve [--root DIR] (--listen 127.0.0.1:0 \| --stdio)` | Serves documents under `DIR` (`HOME` if not given). The app starts it through Rex. A host that starts while another runs takes over the command's socket. |
-| `serve --detach [--root DIR] --listen 127.0.0.1:0` | The same, in the background: the command checks everything it can, opens both sockets, and exits 0, printing nothing, once the host has left the terminal: it goes on in a process that leads a session of its own, with no terminal, standard input, output, and error on `/dev/null`, and `/` as its folder. It keeps running after the app disconnects or quits, until it is stopped (`pkill -x sidelit-host`). While a host on the socket answers `listening` with a port and token it starts nothing and exits 1; anything else there it takes over, as `serve` does. Not with `--stdio`. The app after 0.12.18 starts it this way, and falls back to `serve` in a tab for a host from before `--detach`. |
+| `serve --detach [--root DIR] --listen 127.0.0.1:0` | The same, in the background: the command checks everything it can, opens both sockets, and exits 0, printing nothing, once the host has left the terminal: it goes on in a process that leads a session of its own, with no terminal, standard input, output, and error on `/dev/null`, and `/` as its folder. It keeps running after the app disconnects or quits, until it is stopped (`sidelit-host stop`). While a host on the socket answers `listening` with a port and token it starts nothing and exits 1; anything else there it takes over, as `serve` does. Not with `--stdio`. The app after 0.12.18 starts it this way, and falls back to `serve` in a tab for a host from before `--detach`. |
 | `listening` | Prints the port and token of the host this machine's `sidelit` reaches. The app asks this when it connects. |
+| `stop` | Stops that host: the one process listening on this machine's private socket, found from the socket's peer (`SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS) after the same folder and privacy checks as every command, and only when it is this user's. It sends that process SIGTERM, never a signal by name, and waits up to 10 seconds for the socket to stop answering for it. A plan hook, a host on another socket, or anything else named `sidelit-host` is left alone. Works on a host of any version. Under the name `sidelit`, `stop` is a file name. |
 | `setup [--dry-run] [--json]` | Installs the agent skill for Codex and Pi, and for Claude Code when `~/.claude` exists, and the Pi extension in Pi's agent folder when there is one, keeping a custom one of either. Nothing else. |
 | `setup --claude-hook [--remove] [--dry-run] [--json]` | Adds, or with `--remove` takes out, Claude Code's plan hook, as [`sidelit setup --claude-hook`](#sidelit-setup) does, running this `sidelit-host`. Nothing else. |
 | `hook claude-code` | [Claude Code's plan hook](#sidelit-hook-claude-code). |
@@ -576,6 +577,13 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | 0 | Standard input ended (with `--stdio`); with `--detach`, the host started in the background. |
 | 1 | It could not listen on the address, or the system's random generator is not available; with `--detach`, also another host in the background holds the start lock for 2 seconds, or a host on this machine's socket already answers `listening` (nothing was started), or the host could not start in the background or ended before it had opened the socket. |
 | 2 | An invalid request: a bad option, an address that is not loopback, a root that cannot be used, or `--detach` with `--stdio`. A host from before `--detach` also exits 2 for it, which is how the app knows to start it in a tab as before. |
+
+<!-- exit: sidelit-host stop -->
+| Code | When |
+| --- | --- |
+| 0 | It stopped the host; one line on standard output names its process id. |
+| 1 | No host is running on this machine, its socket folder is not private, the system did not say which process it is, or it did not stop within 10 seconds; one line on standard error. |
+| 2 | An option was given; it takes none. |
 
 <!-- exit: sidelit-host listening -->
 | Code | When |
@@ -670,7 +678,7 @@ With `--claude-hook`, one `claudeHook` result, as for [`sidelit setup --claude-h
 | 1 | Not: no host, no app, or the host could not be asked. |
 | 2 | An error; with `--json`, the [error shape](#errors). |
 
-`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. For a running host, `pid` is its process id and `detached` is true when it was started with `serve --detach` and runs in the background, false when it runs in the terminal or Rex tab that started it; both are null for a host from before `--detach` (0.12.18 and older), which does not say. Added without a new `schemaVersion`: an older reader passes over them. The text says the same, and that `pkill -x sidelit-host` stops it. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions); doctor's code does not depend on it.
+`host` is `{"running": false}` with no host, and `{"running": null, "problem": "…"}` when it could not be asked. For a running host, `pid` is its process id and `detached` is true when it was started with `serve --detach` and runs in the background, false when it runs in the terminal or Rex tab that started it; both are null for a host from before `--detach` (0.12.18 and older), which does not say. Added without a new `schemaVersion`: an older reader passes over them. The text says the same, and that `sidelit-host stop` stops it. Each link's `status` is `missing`, `this`, `other`, `broken`, or `foreign`; `found` says what a foreign one is, and `target` and `version` where it is a link. `waiting.count` is null, with a `problem`, when the list cannot be read. `claudeHook` is Claude Code's plan hook, as in [`sidelit doctor`](#sidelit-doctor-and-sidelit-sessions); doctor's code does not depend on it.
 
 <!-- json: sidelit-host doctor -->
 ```json

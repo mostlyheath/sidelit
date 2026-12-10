@@ -151,6 +151,76 @@ pub fn start_lock(wait: Duration) -> Started {
     }
 }
 
+/// The process that listens on a Unix socket this process connected to, from the system's record of the peer.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn peer_pid(stream: &UnixStream) -> io::Result<i32> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.pid)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn peer_pid(stream: &UnixStream) -> io::Result<i32> {
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&mut pid as *mut libc::pid_t).cast(),
+            &mut len,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(pid)
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+)))]
+pub fn peer_pid(_: &UnixStream) -> io::Result<i32> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// The process id of the host that holds the private socket, as the system knows the socket's peer: the same
+/// folder and privacy checks as every command, and a peer of this user's only. Sends the host nothing.
+pub fn host_pid() -> Result<i32, Outcome> {
+    let path = socket();
+    let Some(dir) = path.parent() else {
+        return Err(Outcome::NoHost);
+    };
+    match private(dir) {
+        Ok(()) => {}
+        Err("missing") => return Err(Outcome::NoHost),
+        Err(_) => return Err(Outcome::NotPrivate),
+    }
+    let Ok(stream) = UnixStream::connect(&path) else {
+        return Err(Outcome::NoHost);
+    };
+    if !peer_uid(&stream).is_ok_and(|peer| peer == uid()) {
+        return Err(Outcome::NotPrivate);
+    }
+    peer_pid(&stream).map_err(|_| Outcome::NoAnswer)
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };

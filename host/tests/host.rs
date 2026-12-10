@@ -1395,6 +1395,87 @@ fn two_detached_starts_at_once_leave_one_host() {
     }
 }
 
+fn stop_at(place: &Place) -> Output {
+    Command::new(BIN)
+        .arg("stop")
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .env("XDG_STATE_HOME", state_of(&place.runtime))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn stop_ends_only_the_host_on_its_own_socket() {
+    let (place, other) = (place(), place());
+    let _stop = (Stopper::of(&place), Stopper::of(&other));
+    // Nothing to stop.
+    let none = stop_at(&place);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(none.stdout.is_empty());
+    assert!(
+        stderr(&none).contains("no Sidelit host is running"),
+        "{}",
+        stderr(&none)
+    );
+
+    // Another process of the same name, a plan hook waiting for its input, and a host on another socket.
+    let mut hook = Command::new(BIN)
+        .args(["hook", "claude-code"])
+        .env("HOME", place.root.parent().unwrap())
+        .env("XDG_RUNTIME_DIR", &place.runtime)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut elsewhere = start_and(&other);
+
+    // A host in the background.
+    let (code, _, _) = detach(&place, &["--listen", "127.0.0.1:0"]);
+    assert_eq!(code, Some(0));
+    let pid = status_at(&place.runtime).unwrap()["pid"].as_i64().unwrap();
+    let out = stop_at(&place);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("Stopped the Sidelit host, process {pid}.\n")
+    );
+    assert!(status_at(&place.runtime).is_none());
+    assert_eq!(listening(&place).status.code(), Some(1));
+
+    // A plain one, in a terminal.
+    let mut plain = start_and(&place);
+    let out = stop_at(&place);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(
+        plain.child.wait().unwrap().code().is_none(),
+        "ended by a signal"
+    );
+    assert_eq!(stop_at(&place).status.code(), Some(1));
+
+    // Left alone.
+    assert!(
+        hook.try_wait().unwrap().is_none(),
+        "the plan hook still runs"
+    );
+    assert!(elsewhere.child.try_wait().unwrap().is_none());
+    assert_eq!(listening(&other).status.code(), Some(0));
+    let _ = hook.kill();
+    let _ = hook.wait();
+    let _ = elsewhere.child.kill();
+
+    // Under the command's name it is a file name, never a stop.
+    let mut again = start_and(&place);
+    let out = run(&place, &["stop"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(again.child.try_wait().unwrap().is_none());
+    assert_eq!(stop_at(&place).status.code(), Some(0));
+    let _ = again.child.wait();
+    // Usage.
+    let out = Command::new(BIN).args(["stop", "--all"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
 #[test]
 fn a_host_on_standard_input_is_not_listening() {
     let place = place();
@@ -1932,6 +2013,8 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
     keep("opener", run(&place, &["--", "a.md"]), 1, false);
     keep("opener", run(&place, &["--bogus", "--", "a.md"]), 2, false);
     keep("serve", host_cmd(&["serve"], h), 2, false);
+    keep("stop", host_cmd(&["stop"], h), 1, false);
+    keep("stop", host_cmd(&["stop", "--all"], h), 2, false);
     {
         let host = start_and(&place);
         keep("listening", host_cmd(&["listening"], h), 0, true);
@@ -1939,6 +2022,7 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
         keep("doctor", host_cmd(&["doctor", "--json"], h), 1, true);
         let (_app, _) = Conn::hello(&host);
         keep("doctor", host_cmd(&["doctor", "--json"], h), 0, true);
+        keep("stop", host_cmd(&["stop"], h), 0, false);
     }
     // Links as an install makes them, and as a person may have them; a socket folder others can open.
     let version = home.join(".local/share/sidelit/host/0.12.2");
@@ -2003,6 +2087,7 @@ fn the_commands_print_and_return_what_compatibility_md_says() {
         ("doctor", "sidelit-host doctor"),
         ("listening", "sidelit-host listening"),
         ("serve", "sidelit-host serve"),
+        ("stop", "sidelit-host stop"),
         ("opener", "sidelit on another machine"),
     ] {
         assert_eq!(
