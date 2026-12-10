@@ -532,6 +532,8 @@ fn main() {
             log::diagnostics,
             clipboard::copy_text,
             remote::remote_machines,
+            remote::remote_ssh_add,
+            remote::remote_ssh_forget,
             remote::remote_status,
             remote::remote_connect,
             remote::remote_disconnect,

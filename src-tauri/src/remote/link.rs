@@ -10,8 +10,9 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashMap,
-    io::{BufReader, Write},
+    io::{BufReader, Read, Write},
     net::{Shutdown, SocketAddr, TcpStream},
+    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -71,10 +72,86 @@ pub struct Status {
     pub state: State,
 }
 
+/// Where this Mac's end of the forward is: a port on its loopback (Rex's forward) or a Unix socket in a private folder
+/// of the app's own (the SSH forward).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Local {
+    Port(u16),
+    Socket(PathBuf),
+}
+
+/// The connection to the host, whichever end it was made to.
+pub enum Stream {
+    Tcp(TcpStream),
+    Unix(UnixStream),
+}
+
+impl Stream {
+    fn open(local: &Local) -> std::io::Result<Stream> {
+        match local {
+            Local::Port(port) => {
+                let address = SocketAddr::from(([127, 0, 0, 1], *port));
+                let stream = TcpStream::connect_timeout(&address, HELLO_WAIT)?;
+                let _ = stream.set_nodelay(true);
+                Ok(Stream::Tcp(stream))
+            }
+            Local::Socket(path) => UnixStream::connect(path).map(Stream::Unix),
+        }
+    }
+    fn try_clone(&self) -> std::io::Result<Stream> {
+        match self {
+            Stream::Tcp(s) => s.try_clone().map(Stream::Tcp),
+            Stream::Unix(s) => s.try_clone().map(Stream::Unix),
+        }
+    }
+    fn shutdown(&self) -> std::io::Result<()> {
+        match self {
+            Stream::Tcp(s) => s.shutdown(Shutdown::Both),
+            Stream::Unix(s) => s.shutdown(Shutdown::Both),
+        }
+    }
+    fn set_read_timeout(&self, wait: Option<Duration>) -> std::io::Result<()> {
+        match self {
+            Stream::Tcp(s) => s.set_read_timeout(wait),
+            Stream::Unix(s) => s.set_read_timeout(wait),
+        }
+    }
+    fn set_write_timeout(&self, wait: Option<Duration>) -> std::io::Result<()> {
+        match self {
+            Stream::Tcp(s) => s.set_write_timeout(wait),
+            Stream::Unix(s) => s.set_write_timeout(wait),
+        }
+    }
+}
+
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Stream::Tcp(s) => s.read(buf),
+            Stream::Unix(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Stream::Tcp(s) => s.write(buf),
+            Stream::Unix(s) => s.write(buf),
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Stream::Tcp(s) => s.flush(),
+            Stream::Unix(s) => s.flush(),
+        }
+    }
+}
+
 /// Where the host listens, as this Mac reaches it.
 pub struct Endpoint {
-    /// The port on this Mac's loopback, Rex's end of the forward.
-    pub local: u16,
+    /// This Mac's end of the forward.
+    pub local: Local,
     /// The host's own port on its machine.
     pub remote: u16,
     pub token: String,
@@ -205,8 +282,8 @@ pub trait Events: Send + Sync {
 }
 
 struct Conn {
-    stream: TcpStream,
-    writer: Mutex<TcpStream>,
+    stream: Stream,
+    writer: Mutex<Stream>,
     pending: Mutex<Option<HashMap<u64, mpsc::Sender<Value>>>>,
     next: AtomicU64,
 }
@@ -223,7 +300,7 @@ impl Conn {
     }
 
     fn close(&self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        let _ = self.stream.shutdown();
         // Dropping the senders wakes every caller still waiting.
         self.pending.lock().unwrap().take();
     }
@@ -697,10 +774,8 @@ impl Link {
         generation: u64,
         endpoint: &Endpoint,
     ) -> Result<(Arc<Conn>, bool), Failure> {
-        let address = SocketAddr::from(([127, 0, 0, 1], endpoint.local));
-        let stream = TcpStream::connect_timeout(&address, HELLO_WAIT)
+        let stream = Stream::open(&endpoint.local)
             .map_err(|_| Failure::Retry("This Mac could not reach the Sidelit host.".into()))?;
-        let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(HELLO_WAIT));
         let _ = stream.set_write_timeout(Some(WRITE_WAIT));
         let retry = |reason: &str| Failure::Retry(reason.into());
@@ -810,12 +885,7 @@ impl Link {
 
     /// Reads replies and events until the connection ends, on a thread of its own. `text_files`: this connection's
     /// host said it serves code and other text files, so an `openRequest` from it may name one.
-    fn reader(
-        self: &Arc<Self>,
-        conn: Arc<Conn>,
-        mut reader: BufReader<TcpStream>,
-        text_files: bool,
-    ) {
+    fn reader(self: &Arc<Self>, conn: Arc<Conn>, mut reader: BufReader<Stream>, text_files: bool) {
         let events = Arc::clone(&self.events);
         let machine = self.machine.clone();
         // The reader may outlive the link's supervisor, so it holds the link weakly.
