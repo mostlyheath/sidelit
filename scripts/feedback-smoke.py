@@ -122,7 +122,7 @@ with isolated_app(BINARY):
         launch(other)
         wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Another document')
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this unsent request.'
-        assert js('return document.querySelector(".feedback-document").textContent') == 'reading.md'
+        assert js('return document.querySelector(".feedback-context strong").textContent') == 'reading.md'  # a whole-document request names its file in the heading
         launch(document)
         wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Reading and asking')
         document.write_text(original + '\nAn external update.\n')
