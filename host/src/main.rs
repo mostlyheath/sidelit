@@ -51,6 +51,8 @@ const NOT_OPENED: i32 = 1;
 const MAX_CONNECTIONS: usize = 8;
 const HELLO_WAIT: Duration = Duration::from_secs(10);
 const WRITE_WAIT: Duration = Duration::from_secs(30);
+// How long a start in the background waits for another that holds the start lock.
+const START_WAIT: Duration = Duration::from_secs(2);
 
 const COMMAND_HELP: &str =
     "Sidelit: opens a Markdown file on this machine in a connected Sidelit app, read only.
@@ -443,6 +445,22 @@ fn serve(args: &[String]) -> i32 {
     // A host in the background that took the socket over from one the app can reach would leave that one running
     // unseen. Any other holder (a host on standard input and output, one that does not answer) the app cannot use,
     // so the socket is taken over as plain `serve` takes it.
+    // Held until this process ends: in the background, by the host for its life.
+    let _start_lock = if detach {
+        match local::start_lock(START_WAIT) {
+            local::Started::Locked(file) => Some(file),
+            local::Started::Busy => {
+                eprintln!("sidelit-host: a Sidelit host is already starting or running on this machine; nothing was started");
+                return NOT_OPENED;
+            }
+            local::Started::Failed(reason) => {
+                eprintln!("sidelit-host: {reason}; nothing was started");
+                return NOT_OPENED;
+            }
+        }
+    } else {
+        None
+    };
     if detach && listening_host() {
         eprintln!(
             "sidelit-host: a Sidelit host is already running on this machine; nothing was started"

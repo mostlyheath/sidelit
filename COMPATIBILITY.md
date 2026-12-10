@@ -574,7 +574,7 @@ The sentences, which agents may match: the person dismissed the review in Sideli
 | Code | When |
 | --- | --- |
 | 0 | Standard input ended (with `--stdio`); with `--detach`, the host started in the background. |
-| 1 | It could not listen on the address, or the system's random generator is not available; with `--detach`, also a host on this machine's socket already answers `listening` (nothing was started), or the host could not start in the background or ended before it had opened the socket. |
+| 1 | It could not listen on the address, or the system's random generator is not available; with `--detach`, also another host in the background holds the start lock for 2 seconds, or a host on this machine's socket already answers `listening` (nothing was started), or the host could not start in the background or ended before it had opened the socket. |
 | 2 | An invalid request: a bad option, an address that is not loopback, a root that cannot be used, or `--detach` with `--stdio`. A host from before `--detach` also exits 2 for it, which is how the app knows to start it in a tab as before. |
 
 <!-- exit: sidelit-host listening -->
