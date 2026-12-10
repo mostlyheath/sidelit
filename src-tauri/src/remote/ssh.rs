@@ -99,7 +99,7 @@ fn cause(stderr: &[u8]) -> Cause {
         "authentication failed",
     ]) {
         Cause::Login
-    } else if has(&["administratively prohibited", "open failed"]) {
+    } else if has(&["administratively prohibited"]) {
         Cause::Forwarding
     } else {
         Cause::Unreachable
@@ -297,6 +297,8 @@ impl Ssh {
     /// `-N`, `-T`, a failure when it cannot forward, and no other forwarding.
     fn forward_args(dest: &str, port: u16) -> Vec<String> {
         let mut args = Ssh::common();
+        // `-W` implies it, but a `ClearAllForwardings no` in the person's file would undo that.
+        args.extend(["-o", "ClearAllForwardings=yes"].map(String::from));
         args.extend(["-W".to_string(), format!("127.0.0.1:{port}")]);
         args.extend(["--".to_string(), dest.to_string()]);
         args
