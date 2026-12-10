@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The whole app, mounted against a mocked backend. The editors and the composer are stubs that count how
 // often they mount, so a refactor that gives one a new identity (or a new key) shows up as a second mount.
@@ -61,6 +61,10 @@ const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), clear: () => store.clear() });
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; localStorage.clear(); });
+// The first import of the app reads and transforms every module it is made of, which on a busy machine took the
+// first test past its time while the same test for the other editor took a tenth of it. It is done here, once, so
+// each test is timed for what it mounts and does; `boot` resets the modules, and they load again from what was read.
+beforeAll(async () => { await import('../src/App'); }, 120_000);
 
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => { await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise((resolve) => setTimeout(resolve, 0))); });

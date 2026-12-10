@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The whole app on a mocked backend with one document from another machine, as an agent there hands it over. The
 // editors are stubs that count their mounts, as in app-mount.test.tsx.
@@ -57,6 +57,9 @@ const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), clear: () => store.clear() });
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; localStorage.clear(); });
+// The first import of the app reads and transforms every module it is made of: done here, once, not in the first
+// test's time (tests/app-mount.test.tsx).
+beforeAll(async () => { await import('../src/App'); }, 120_000);
 
 const settle = async () => {
   for (let i = 0; i < 8; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
