@@ -34,8 +34,16 @@ pub const UNSAFE: &str =
 pub const UNSURE: &str = "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code.";
 pub const SESSION_ENDED: &str =
     "That Claude Code session has ended, so this request can no longer be followed.";
-pub const NO_RECORD: &str =
-    "Claude Code's Sidelit hook has no record of this request, so it did not reach the session.";
+/// Said only when it is proven: the waiter the request went to is the one that answers now, so it took nothing (a
+/// waiter that takes a request hands it over and ends), and it handles one connection at a time, in order, so the
+/// request cannot still be waiting behind the question (`claude_link::Waiter::serve`).
+pub const NOT_TAKEN: &str =
+    "Claude Code's Sidelit hook did not take this request, so nothing was sent.";
+/// Said of a request that may have been taken when nothing proves it was not: never that it did not reach the session.
+pub const CANNOT_TELL: &str = "Sidelit cannot tell whether Claude Code's hook took this request. It is not sent again: look in Claude Code.";
+/// Rust keeps no record of a request it sent before the app last started.
+pub const NOT_FROM_HERE: &str =
+    "No request with that ID went to that Claude Code session from here.";
 /// A request the hook took, whose record it has since let go: it is never said not to have reached the session.
 pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request but no longer keeps its record (it keeps the last 20, for 48 hours), so it can no longer be followed. Look in Claude Code.";
 /// A request the hook took, with which no turn started: true too when a signal ended the hook between taking it and
@@ -54,6 +62,54 @@ pub const NOTES_TOO_LONG: &str = "These notes together are longer than Sidelit s
 pub const NOTES_MARKERS: &str = "A note holds text Claude Code reads as its own markers (<system-reminder> or <task-notification>), so nothing was sent. Leave that note out, or send the notes to Pi.";
 /// Said where a session would be when a note's document is not one Sidelit was given, so no folder can be compared.
 pub const NOTES_NOT_OPEN: &str = "Open the documents these notes are about, or their folder, to send them to Claude Code, so nothing was sent.";
+
+/// Why a request or batch was not sent, or cannot be followed, with what Rust knows of whether it could have reached
+/// the session, as a value of its own: decided where the socket is written (before the write nothing was handed over;
+/// after it, nothing only when the waiter said it refused, or is proven to have taken nothing). The window and
+/// `review::withdraw` go by `nothing_sent`, never by the words, which are the person's.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Refusal {
+    pub why: String,
+    pub nothing_sent: bool,
+    /// Rust keeps no record of it: sent before Sidelit last started.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub forgotten: bool,
+}
+
+impl Refusal {
+    pub fn unsent(why: impl Into<String>) -> Refusal {
+        Refusal {
+            why: why.into(),
+            nothing_sent: true,
+            forgotten: false,
+        }
+    }
+    pub fn maybe(why: impl Into<String>) -> Refusal {
+        Refusal {
+            why: why.into(),
+            nothing_sent: false,
+            forgotten: false,
+        }
+    }
+}
+
+/// Only for refusals made before anything is written to a waiter's socket.
+impl From<&str> for Refusal {
+    fn from(why: &str) -> Refusal {
+        Refusal::unsent(why)
+    }
+}
+impl From<String> for Refusal {
+    fn from(why: String) -> Refusal {
+        Refusal::unsent(why)
+    }
+}
+impl PartialEq<&str> for Refusal {
+    fn eq(&self, other: &&str) -> bool {
+        self.why == *other
+    }
+}
 
 /// What the window and doctor say when a session's hook writes a format this app cannot read.
 pub fn format_words(problem: &str) -> &'static str {
@@ -85,6 +141,9 @@ struct Sent {
     kept_at: Option<String>,
     /// The waiter said it took the request, so a missing record later means only that it was let go.
     taken: bool,
+    /// The waiter it was written to, and its socket: only that waiter can prove it took nothing.
+    waiter: u32,
+    socket: String,
 }
 
 #[derive(Default)]
@@ -327,6 +386,14 @@ impl Claude {
         Ok(Held { claude: self, keys })
     }
 
+    /// Whether, since the app started, nothing with this ID was written to a waiter's socket and nothing is being
+    /// sent under it now. A send is kept in `sent` from before its write, and taken out again only when the waiter
+    /// refused it or could not be reached.
+    pub fn never_written(&self, id: &str) -> bool {
+        let state = self.0.lock().unwrap();
+        !state.sent.iter().any(|s| s.id == id) && !state.busy.contains(&format!("request {id}"))
+    }
+
     fn forget(&self, id: &str) {
         self.0.lock().unwrap().sent.retain(|s| s.id != id);
     }
@@ -351,6 +418,7 @@ impl Claude {
             &intent,
             prompt,
         )
+        .map_err(|r| r.why)
     }
 
     /// Sends a batch of notes, as one request with the intent `batch`, to the session the window chose from the last
@@ -363,7 +431,7 @@ impl Claude {
         target: &str,
         batch: &agents::FeedbackBatch,
         prompt: &str,
-    ) -> Result<DeliveryAck, String> {
+    ) -> Result<DeliveryAck, Refusal> {
         self.deliver(dir, holds, target, &batch.id, "batch", prompt)
     }
 
@@ -375,9 +443,10 @@ impl Claude {
         id: &str,
         intent: &str,
         prompt: &str,
-    ) -> Result<DeliveryAck, String> {
+    ) -> Result<DeliveryAck, Refusal> {
+        // Every refusal up to the socket write is made before anything is handed over (`From` says nothing sent).
         if !agents::safe_id(id) {
-            return Err(format!("Invalid message ID, {NOTHING_SENT}."));
+            return Err(format!("Invalid message ID, {NOTHING_SENT}.").into());
         }
         let notes = intent == "batch";
         let (too_long, markers) = if notes {
@@ -397,7 +466,8 @@ impl Claude {
         .ok_or(NOT_LISTED)?;
         let _held = self.hold(target, id)?;
         if self.0.lock().unwrap().sent.iter().any(|s| s.id == id) {
-            return Err(ALREADY.into());
+            // An earlier send of it may have reached the session.
+            return Err(Refusal::maybe(ALREADY));
         }
         let entry = link::read_entry(dir, listed.pid)
             .filter(|e| e.session_id == listed.session && link::alive(e.pid))
@@ -432,6 +502,8 @@ impl Claude {
                 answer: None,
                 kept_at: None,
                 taken: false,
+                waiter: entry.waiter,
+                socket: entry.socket_path.clone(),
             });
             while state.sent.len() > MAX_SENT {
                 state.sent.pop_front();
@@ -441,18 +513,20 @@ impl Claude {
             json!({"v": link::FORMAT, "op": "send", "id": id, "intent": intent, "prompt": text});
         let reply = match link::exchange(dir, &entry, &message, link::MAX_REPLY) {
             Ok(reply) => reply,
-            Err(link::Failed::Unsure) => return Err(UNSURE.into()),
+            // Written, or partly: the waiter may have taken it.
+            Err(link::Failed::Unsure) => return Err(Refusal::maybe(UNSURE)),
+            // Refused before the write: the socket could not be reached, or is not this user's.
             Err(link::Failed::Unsafe) => {
                 self.forget(id);
-                return Err(UNSAFE.into());
+                return Err(Refusal::unsent(UNSAFE));
             }
             Err(link::Failed::Unreachable) => {
                 self.forget(id);
-                return Err(NOT_WAITING.into());
+                return Err(Refusal::unsent(NOT_WAITING));
             }
         };
         if reply.get("id").and_then(Value::as_str) != Some(id) {
-            return Err(UNSURE.into());
+            return Err(Refusal::maybe(UNSURE));
         }
         let refused = match reply.get("status").and_then(Value::as_str) {
             Some("taken") => {
@@ -472,10 +546,12 @@ impl Claude {
             Some("format") => format_words("older"),
             _ => REFUSED,
         };
-        if refused != ALREADY {
-            self.forget(id);
+        // The waiter answered that it refused: it took nothing, except a request it took before.
+        if refused == ALREADY {
+            return Err(Refusal::maybe(ALREADY));
         }
-        Err(refused.into())
+        self.forget(id);
+        Err(Refusal::unsent(refused))
     }
 
     /// Takes from the session's waiter the answer it holds to an Explain or Review sent from here, if any, and keeps it.
@@ -528,18 +604,43 @@ impl Claude {
             .cloned()
     }
 
-    fn asked(dir: &Path, sent: &Sent) -> Result<link::Asked, String> {
-        let turns = link::read_turns(dir, sent.pid).map_err(|why| match why {
-            link::Unread::Newer => format_words("newer").to_string(),
-            link::Unread::Unsafe => UNSAFE_FILES.to_string(),
+    fn asked(dir: &Path, sent: &Sent) -> Result<link::Asked, Refusal> {
+        let turns = link::read_turns(dir, sent.pid).map_err(|why| {
+            Refusal::maybe(match why {
+                link::Unread::Newer => format_words("newer"),
+                link::Unread::Unsafe => UNSAFE_FILES,
+            })
         })?;
         let asked = turns.and_then(|t| t.requests.into_iter().find(|a| a.id == sent.id));
         match asked {
             Some(asked) => Ok(asked),
-            None if !link::alive(sent.pid) => Err(SESSION_ENDED.into()),
-            None if sent.taken => Err(NO_LONGER_KEPT.into()),
-            None => Err(NO_RECORD.into()),
+            None if !link::alive(sent.pid) => Err(Refusal::maybe(SESSION_ENDED)),
+            None if sent.taken => Err(Refusal::maybe(NO_LONGER_KEPT)),
+            None if Self::took_nothing(dir, sent) => Err(Refusal::unsent(NOT_TAKEN)),
+            None => Err(Refusal::maybe(CANNOT_TELL)),
         }
+    }
+
+    /// Whether the waiter a request was written to is proven to have taken nothing: the entry still names that waiter
+    /// and its socket, that waiter answers a question now, and the turns file, read after its answer, has no record of
+    /// the request. A waiter that takes a request records it before replying, hands it over, and ends, so one that
+    /// still answers took nothing; and it handles one connection at a time, accepted in the order they connected
+    /// (`claude_link::Waiter::serve`; a Unix socket's queue of connections is first in, first out on Linux and macOS),
+    /// so the request written before cannot still be waiting behind the question. Anything else proves nothing.
+    fn took_nothing(dir: &Path, sent: &Sent) -> bool {
+        let Some(entry) = link::read_entry(dir, sent.pid) else {
+            return false;
+        };
+        if entry.waiter != sent.waiter || entry.socket_path != sent.socket {
+            return false;
+        }
+        let ping = json!({"v": link::FORMAT, "op": "ping"});
+        let ready = link::exchange(dir, &entry, &ping, link::MAX_REPLY)
+            .is_ok_and(|reply| reply.get("status").and_then(Value::as_str) == Some("ready"));
+        ready
+            && link::read_entry(dir, sent.pid).is_some_and(|e| e.waiter == sent.waiter)
+            && matches!(link::read_turns(dir, sent.pid),
+                Ok(turns) if !turns.as_ref().is_some_and(|t| t.requests.iter().any(|a| a.id == sent.id)))
     }
 
     /// What the hooks have seen since the request was sent: `taken` (handed to Claude Code), `started` (a turn
@@ -547,9 +648,16 @@ impl Claude {
     /// the request succeeded. A settled request can still change (another `Stop` hook blocked its turn's end, or its
     /// `Stop` is recorded late) until it is `final`: a later turn of the session ended, or the session did.
     pub fn status(&self, dir: &Path, target: &str, id: &str) -> Result<Receipt, String> {
-        let sent = self
-            .sent(target, id)
-            .ok_or("No request with that ID went to that Claude Code session from here.")?;
+        self.receipt(dir, target, id).map_err(|r| r.why)
+    }
+
+    /// `status`, with whether the request is proven not to have been taken, or is one Rust keeps no record of.
+    pub fn receipt(&self, dir: &Path, target: &str, id: &str) -> Result<Receipt, Refusal> {
+        let sent = self.sent(target, id).ok_or(Refusal {
+            why: NOT_FROM_HERE.into(),
+            nothing_sent: false,
+            forgotten: true,
+        })?;
         let asked = Self::asked(dir, &sent)?;
         let alive = link::alive(sent.pid);
         let done = asked.done || !alive;
@@ -558,12 +666,12 @@ impl Claude {
             "started" | "joined" => "started",
             // Handed over for certain, so it is never said not to have been sent; a turn may still take it in until
             // a later one ends.
-            "unstarted" if done => return Err(UNSTARTED.into()),
+            "unstarted" if done => return Err(Refusal::maybe(UNSTARTED)),
             "unstarted" => "taken",
             _ => "settled",
         };
         if status != "settled" && !alive {
-            return Err(SESSION_ENDED.into());
+            return Err(Refusal::maybe(SESSION_ENDED));
         }
         Ok(Receipt {
             id: id.to_string(),
@@ -586,7 +694,7 @@ impl Claude {
         // An answer taken is the answer only while the request's record has not moved since, or once it is final.
         let asked = match Self::asked(dir, &sent) {
             Ok(asked) => asked,
-            Err(why) => return sent.answer.clone().ok_or(why),
+            Err(why) => return sent.answer.clone().ok_or(why.why),
         };
         let at = revision(&asked);
         if let Some(answer) = sent.answer.clone() {
@@ -821,7 +929,7 @@ pub async fn claude_send_notes(
     message: agents::FeedbackBatch,
     prompt: String,
     first: Option<bool>,
-) -> Result<DeliveryAck, String> {
+) -> Result<DeliveryAck, Refusal> {
     let sent = async {
         let (paths, page) = batch_places(&message);
         let holds = notes_hold(&service, &paths, page).map_err(unsent)?;
@@ -841,15 +949,77 @@ pub async fn claude_send_notes(
             claude.send_notes(&dir, &holds, &target_id, &batch, &prompt)
         })
         .await
-        .map_err(|e| e.to_string())?
+        // The send's thread did not finish: it may have written to the socket.
+        .map_err(|e| Refusal::maybe(e.to_string()))?
     }
     .await;
-    if let Err(why) = &sent {
-        if first == Some(true) && why.contains(NOTHING_SENT) {
-            crate::review::withdraw(&app, &review, &message.id)?;
-        }
-    }
+    withdrawn(&sent, first == Some(true), || {
+        crate::review::withdraw(&app, &review, &message.id)
+    });
     sent
+}
+
+/// Takes back the delivery record the window saved for this send, when the send is proven to have handed nothing
+/// over. The window takes it back too, and says so if it cannot, so a failure here is not the person's error.
+fn withdrawn<T>(
+    sent: &Result<T, Refusal>,
+    first: bool,
+    withdraw: impl FnOnce() -> Result<(), String>,
+) -> bool {
+    match sent {
+        Err(refusal) if first && refusal.nothing_sent => withdraw().is_ok(),
+        _ => false,
+    }
+}
+
+/// Said when the window asks to take back a batch's delivery record and Rust cannot show the batch was never sent.
+pub const NOT_PROVEN_UNSENT: &str =
+    "Sidelit cannot show that these notes were never sent, so their delivery record stays.";
+
+/// Takes back the delivery record of a batch the window saved for a send it then never asked for: saving stopped half
+/// way, or a document changed before the send. Rust decides, not the window: the record must be one first saved since
+/// the app started, and nothing with its ID may have been written to a session, or be on its way, since then.
+#[tauri::command]
+pub async fn claude_notes_unsent(
+    app: tauri::AppHandle,
+    claude: tauri::State<'_, Claude>,
+    review: tauri::State<'_, crate::review::Review>,
+    id: String,
+) -> Result<(), String> {
+    if claude.never_written(&id) && crate::review::withdraw_unsent(&app, &review, &id)? {
+        Ok(())
+    } else {
+        Err(NOT_PROVEN_UNSENT.into())
+    }
+}
+
+/// `claude_status` for a batch of notes: with whether the batch is proven not to have been taken (so the window takes
+/// its attempt back), or is one Rust keeps no record of (sent before Sidelit last started).
+#[tauri::command]
+pub async fn claude_notes_status(
+    app: tauri::AppHandle,
+    claude: tauri::State<'_, Claude>,
+    review: tauri::State<'_, crate::review::Review>,
+    target_id: String,
+    id: String,
+) -> Result<Receipt, Refusal> {
+    let claude = claude.inner().clone();
+    let (asking, asked) = (claude.clone(), id.clone());
+    let receipt = tauri::async_runtime::spawn_blocking(move || {
+        // A folder that cannot be found now says nothing of what was sent before.
+        let dir = link::folder().ok_or_else(|| Refusal::maybe(FOLDER_MISSING_WHY))?;
+        asking.receipt(&dir, &target_id, &asked)
+    })
+    .await
+    .map_err(|e| Refusal::maybe(e.to_string()))?;
+    if matches!(&receipt, Err(refusal) if refusal.nothing_sent) {
+        // Proven not taken: no longer one that may have been sent, and its saved record goes.
+        claude.forget(&id);
+    }
+    withdrawn(&receipt, true, || {
+        crate::review::withdraw(&app, &review, &id)
+    });
+    receipt
 }
 
 #[tauri::command]
