@@ -25,7 +25,8 @@ const fresh = (text: string) => { let turn = 0; return () => text + '\n'.repeat(
 const scaling = (run: (text: () => string) => unknown, a = small, b = large) => {
   const one = fresh(a), other = fresh(b);
   let least = Infinity, most = Infinity;
-  for (let turn = 0; turn < 3; turn++) {
+  // Seven turns: with three, a busy runner put a linear outline past the bound on every try.
+  for (let turn = 0; turn < 7; turn++) {
     least = Math.min(least, fastest(() => run(one), 1));
     most = Math.min(most, fastest(() => run(other), 1));
   }
