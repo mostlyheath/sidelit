@@ -257,7 +257,39 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.21: code and text files from another machine.**
+          **New in 0.12.22: ask Claude Code on another machine from the page.**
+
+          Everything Claude Code does with Sidelit on one Mac is as before. This release is for people who also read documents from another machine through the Sidelit host there.
+
+          - **A request about a document from another machine can go to Claude Code running on that machine.** Select a passage in a report from that machine, choose **Explain**, **Review**, or **Change**, and the picker lists each Claude Code session there whose folder holds the document, as **Claude Code on MACHINE · Claude Code hook**, beside Pi's sessions there. Claude Code starts a turn with it by itself, in any terminal there. Nothing is typed, and no Rex pane is needed.
+          - **Its answer shows in Sidelit.** When the turn an Explain or Review started ends, **Claude Code's answer** shows under the request, as plain text that Sidelit has not checked. A Change has none; **What changed** lists the documents that differ.
+          - **You turn it on there, once, yourself:** on that machine run `sidelit-host setup --claude-requests`. It adds five entries to Claude Code's `settings.json` there and keeps everything else. `sidelit-host setup --claude-requests --remove` takes them out, and `sidelit-host doctor` says whether they are on. Sidelit on your Mac never changes settings on another machine, and plain `sidelit-host setup` and the install line never add them.
+          - **Then start a new Claude Code session there.** A session that was already running reads the change only when it starts again.
+          - **The host there must be this version.** Run the install line there again, then `sidelit-host stop` there; Sidelit starts the new host when it reconnects.
+          - **The same words and the same rules as on a Mac.** **Claude Code's hook took it**, **Claude Code started a turn with it**, **Turn ended, not checked**. A request is sent at most once; if Sidelit cannot tell whether it was taken, it says **May have reached Claude Code** and never sends it again. A request over 48 KiB, or one whose text holds Claude Code's own markers, is refused, never cut. A session nobody is at (`claude -p`, an SDK) is never listed.
+          - **The host checks everything again.** It checks the document as it checks a read of it, lists only running sessions of your own user whose folder holds it, sends only to a session it listed, and writes nothing about a request to disk or to its standard error.
+          - **If you never turn it on, nothing changes.** Nothing is listed and nothing more is said. Only where the composer already says that no agent on that machine can take the request does it now name the command above, or, for a host too old to know it, how to update the host.
+          - **If the machine cannot be asked for a while,** Sidelit keeps what it shows, says it cannot ask that machine now, and asks again when it is back. It never says the request was not taken.
+          - **Notes are not part of this.** Notes are for documents on this Mac.
+
+          **Also fixed, for Claude Code on this Mac too:**
+
+          - **A newer answer could be missed.** When a turn ended a second time (another hook kept it going) while Sidelit was still fetching the first answer, the first could stay shown. Sidelit now asks once more.
+          - **A session left idle for days could stop being listed.** macOS tidies files in a temporary folder that nothing has touched for three days, and Linux after ten, and the hook's files are there. A waiting hook now refreshes its own files about every twelve hours.
+          - **Turning requests off takes out only this copy's entries.** `setup --claude-requests --remove` and **Turn Off** now leave the entries of another copy of Sidelit that is still installed (the host beside the app, say), and say whose they are. Before, they took out any copy's.
+
+          **How this was checked.** On Linux, a real Claude Code (2.1.341, Haiku), logged in as usual and given the entries `sidelit-host setup --claude-requests` wrote only through `--settings`, in a scratch project; the real host from this build in private folders; a stand-in for the app speaking the host's protocol. Claude Code armed the host's hook when it started. An Explain was taken, Claude Code started a turn by itself, and its two-sentence answer came back through the host, the same words as in its terminal, with nothing edited. A second request sent while that turn was open was refused, and the first sent again was refused as already taken; neither reached Claude Code. A Change was taken and Claude Code changed the one word asked for. No prompt or answer text was on disk, and the host's standard error was empty. The run was made again on the final code, after the review's fixes, with the same results; there the Explain was also seen to become final once the Change's turn ended. An independent review traced the host as a sender, the hook, setup, and the app's side, found nothing that sends what the person did not send, sends twice, or reads outside the host's checks, and found seven smaller things, fixed here.
+
+          **Known in 0.12.22:**
+
+          - **Not run on a Mac,** and not through a real Rex link: a stand-in spoke for the app in the run above.
+          - **The fixes after the review were not reviewed again.** They are covered by tests.
+          - **A host keeps what it sent in memory only.** After `sidelit-host stop`, or an update of the host there, a request sent before can no longer be followed, and Sidelit says so. The answer is still in Claude Code's terminal.
+          - **Sidelit keeps asking about a request until a later turn there ends,** about every six seconds, since until then its answer can still change. Each look is one small message on the connection it already has.
+          - **On a Linux machine, the hook's folder is `/tmp/sidelit-claude-UID`.** If another user of that machine made a folder by that name first, no session of yours there can take a request, and `sidelit-host doctor` says to ask its owner or an administrator to remove it.
+          - **Code and text files from another machine take no request,** as on your Mac.
+
+          **Included from 0.12.21: code and text files from another machine.**
 
           - **A code or text file on another machine opens on your Mac,** read only, in **Source**, highlighted, as one on your Mac already does. Until now only Markdown opened from another machine.
           - **An agent there can hand one over:** `sidelit --find 'fn serve' -- src/server.rs` on that machine. If Sidelit is not connected, it waits on that machine's list like any document.
@@ -273,7 +305,7 @@ jobs:
 
           **How this was checked.** On Linux: the real host and the real `sidelit` command against a stand-in app, for a code file handed over, served, watched, and refreshed, and for an older app; the app's rule against a scripted host, for a link inside the folder, below it, in an allowed folder, outside, to a hidden file (yes and no), through percent-encoded and backslash paths, and to a place the host resolves elsewhere; and the window in a browser against a mocked backend. An independent review traced the boundary and found no way for the window or a document to read a file outside the rule. It found six other things, all fixed here: the wrong remedy for an older host; that a hidden file opened without a question; gaps in the host's list; an image that could be asked for with a code file as its document; a code file's path sent to a host that came back older; and one file name the window and the app judged differently.
 
-          **Known in 0.12.21:**
+          **Known from 0.12.21:**
 
           - **Not run on a Mac,** and not against a real second machine through Rex. The question macOS asks for a hidden file is shown only by the packaged app and has not been seen.
           - **The fixes after the review were not reviewed again.** They are covered by tests.
