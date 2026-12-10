@@ -270,6 +270,7 @@ On your Mac:
 | The Pi extension and skill | `~/Library/Application Support/Sidelit/integrations`, linked from `~/.pi/agent/extensions/sidelit` (or the agent folder you chose), `~/.agents/skills/sidelit`, and `~/.claude/skills/sidelit` |
 | The Pi agent folder you chose | `~/Library/Application Support/Sidelit/integrations/pi-agent-folder`, readable only by you, holding that one path |
 | Where Rex keeps its `rex` command | `~/Library/Application Support/Sidelit/integrations/rex-folder`, readable only by you, holding that one path. Written when `sidelit` opens something or prints its version in a Rex terminal, never by `doctor` or a dry run, and only when Sidelit would not find that `rex` in the usual places |
+| The machines you added over SSH | `~/Library/Application Support/Sidelit/integrations/ssh-machines`, readable only by you, holding at most 16 names as you typed them. Written only after you confirm one in Sidelit's own dialog; never by `doctor` or a dry run |
 | Review notes and saved baselines | `~/Library/Application Support/app.sidelit.desktop/review/`, private |
 | Recovery data, unless you turn it off | `~/Library/Application Support/app.sidelit.desktop/recovery/`, private, not encrypted |
 | The error log | `~/Library/Application Support/app.sidelit.desktop/logs/sidelit.log`, errors only, never document text, names, or paths |
