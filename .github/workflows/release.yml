@@ -257,7 +257,23 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.22: ask Claude Code on another machine from the page.**
+          **New in 0.12.23: a Claude Code session on another machine is never hidden behind Pi.**
+
+          A small release of fixes. Nothing changes for one Mac.
+
+          - **Request stayed off when Pi on the other machine could not be asked.** If the host there could not list Pi's sessions for a document, **Request** was off for it, even when the host listed a Claude Code session that could take the request. Now the session is offered and takes the request, and why Pi could not be asked stays where it was, in the footer.
+          - **`sidelit-host doctor` names the right command for a plan hook whose Sidelit is gone.** It said setup would mend it, but plain `sidelit-host setup` never changes Claude Code's settings. It now says `sidelit-host setup --claude-hook` points the entry at this copy.
+          - **Asking for Pi's answer from another machine no longer runs `rex` each time.** While the connection to that machine is live, the ask is one message on it.
+          - **Tests that failed now and then on a busy machine are fixed at their cause.** None was a fault in the app.
+
+          **How this was checked.** The checks on Linux, each run again after the last change: 1,125 unit tests, 401 browser tests, and both Rust crates' tests and lint (the host's lint for macOS too). The picker fix has a browser test that fails against the old code.
+
+          **Known in 0.12.23:**
+
+          - **Not run on a Mac.** What 0.12.22 lists as known still holds.
+          - **No second review.** One agent wrote these changes; they were read and every check run again before release, but not reviewed independently.
+
+          **Included from 0.12.22: ask Claude Code on another machine from the page.**
 
           Everything Claude Code does with Sidelit on one Mac is as before. This release is for people who also read documents from another machine through the Sidelit host there.
 
@@ -280,7 +296,7 @@ jobs:
 
           **How this was checked.** On Linux, a real Claude Code (2.1.341, Haiku), logged in as usual and given the entries `sidelit-host setup --claude-requests` wrote only through `--settings`, in a scratch project; the real host from this build in private folders; a stand-in for the app speaking the host's protocol. Claude Code armed the host's hook when it started. An Explain was taken, Claude Code started a turn by itself, and its two-sentence answer came back through the host, the same words as in its terminal, with nothing edited. A second request sent while that turn was open was refused, and the first sent again was refused as already taken; neither reached Claude Code. A Change was taken and Claude Code changed the one word asked for. No prompt or answer text was on disk, and the host's standard error was empty. The run was made again on the final code, after the review's fixes, with the same results; there the Explain was also seen to become final once the Change's turn ended. An independent review traced the host as a sender, the hook, setup, and the app's side, found nothing that sends what the person did not send, sends twice, or reads outside the host's checks, and found seven smaller things, fixed here.
 
-          **Known in 0.12.22:**
+          **Known from 0.12.22:**
 
           - **Not run on a Mac,** and not through a real Rex link: a stand-in spoke for the app in the run above.
           - **The fixes after the review were not reviewed again.** They are covered by tests.

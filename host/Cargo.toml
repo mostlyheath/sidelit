@@ -1,6 +1,6 @@
 [package]
 name = "sidelit-host"
-version = "0.12.22"
+version = "0.12.23"
 edition = "2021"
 publish = false
 description = "The Sidelit host: serves the documents on its machine to a Sidelit app, and is that machine's sidelit command"
