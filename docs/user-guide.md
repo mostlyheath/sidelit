@@ -52,6 +52,7 @@ More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 - The **Save** button shows when there is something to save, or when the file changed on disk. Cmd/Ctrl+S on a clean document does nothing to the file.
 - Sidelit re-reads the file before every save and never overwrites a change it has not shown you.
 - A sand dot on a tab marks an unsaved change.
+- Undo and Redo go on working after you switch to another tab and come back, in Edit and in Source, each with its own steps. They are dropped when the file changes under you, when you edit in the other view, and when you close the tab, so Undo never brings back text you were not looking at.
 
 More: [Document safety, recovery, and boundaries](safety.md).
 
