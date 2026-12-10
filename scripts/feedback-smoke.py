@@ -135,9 +135,9 @@ with isolated_app(BINARY):
         assert js('return document.documentElement.scrollWidth <= innerWidth')
         (OUT / 'narrow-feedback.png').write_bytes(base64.b64decode(req(f'/session/{session}/screenshot')))
         def delivery_visible():
-            return js('const panel=document.querySelector(".feedback-panel").getBoundingClientRect();const footer=document.querySelector(".feedback-delivery").getBoundingClientRect();return footer.top>=panel.top && footer.bottom<=panel.bottom+1 && footer.bottom<innerHeight && footer.right<=innerWidth')
+            return js('const panel=document.querySelector(".feedback-panel").getBoundingClientRect();const footer=document.querySelector(".feedback-panel .feedback-delivery").getBoundingClientRect();return footer.top>=panel.top && footer.bottom<=panel.bottom+1 && footer.bottom<innerHeight && footer.right<=innerWidth')
         def delivery_metrics():
-            return js('const r=e=>{const b=document.querySelector(e).getBoundingClientRect();return [b.top,b.right,b.bottom,b.left].map(Math.round)};return {text:document.querySelector(".feedback-panel").innerText.slice(0,600),display:getComputedStyle(document.querySelector(".feedback-delivery")).display,panel:r(".feedback-panel"),footer:r(".feedback-delivery"),innerHeight,innerWidth}')
+            return js('const r=e=>{const b=document.querySelector(e).getBoundingClientRect();return [b.top,b.right,b.bottom,b.left].map(Math.round)};return {text:document.querySelector(".feedback-panel").innerText.slice(0,600),display:getComputedStyle(document.querySelector(".feedback-panel .feedback-delivery")).display,panel:r(".feedback-panel"),footer:r(".feedback-panel .feedback-delivery"),innerHeight,innerWidth}')
         assert delivery_visible(), ('Narrow composer must keep delivery controls visible', delivery_metrics())
         req(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
         time.sleep(.2)
