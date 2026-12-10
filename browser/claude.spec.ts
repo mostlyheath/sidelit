@@ -196,6 +196,8 @@ test.describe("on this Mac", () => {
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(composer(page)).toContainText("Its Sidelit hook is not waiting now.");
     await expect(toolbar(page).getByRole("button", { name: /Request\. (Delivery|May have)/ })).toHaveCount(0);
+    // The next look at the request, at most a second and a half away, would say a turn started with it.
+    await mock.hold("claude_status");
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(state(page, "Claude Code’s hook took it")).toBeVisible();
     expect((await mock.calls("claude_send")).length).toBe(2);

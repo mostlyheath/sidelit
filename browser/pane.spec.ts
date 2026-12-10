@@ -106,6 +106,8 @@ test.describe("on this Mac", () => {
     const again = composer(page).getByRole("button", { name: "Type it again" });
     await expect(again).toBeDisabled();
     await composer(page).getByRole("checkbox", { name: "I looked at the pane; it is not there" }).check();
+    // The next look at the pane, at most a second and a half away, would say a turn started.
+    await mock.hold("pane_status");
     await again.click();
     await expect(composer(page).getByText("Typed into the pane")).toBeVisible();
     const [first, second] = await mock.calls("pane_send");
@@ -129,6 +131,8 @@ test.describe("on this Mac", () => {
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(composer(page)).toContainText("Something is typed in its input already, so nothing was typed.");
     await expect(toolbar(page).getByRole("button", { name: /Request\. (Delivery|May be)/ })).toHaveCount(0);
+    // As above: held so the look that follows does not move the state on first.
+    await mock.hold("pane_status");
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(state(page, "Typed into the pane")).toBeVisible();
     expect((await mock.calls("pane_send")).map((c) => c.args.again)).toEqual([false, false]);
