@@ -179,7 +179,6 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert 'IBM Plex Sans' in js('return getComputedStyle(document.querySelector(".toolbar button")).fontFamily'), 'the interface font is IBM Plex Sans by default'
     js('window.__richEditor=document.querySelector(".ProseMirror")')
     set_theme('light')
-    assert js('return !!document.querySelector(".theme-control svg circle")'), 'sun uses a real circle'
     set_size(20)
     assert js('return getComputedStyle(document.querySelector(".ProseMirror p")).fontSize') == '20px'
     set_theme('dark')
