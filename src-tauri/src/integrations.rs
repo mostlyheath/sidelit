@@ -772,8 +772,30 @@ fn running_apps(home: &Path) -> Vec<Value> {
         let (pid, exe) = line.trim().split_once(char::is_whitespace)?;
         let pid: u32 = pid.parse().ok()?; let exe = exe.trim();
         if pid == std::process::id() || Path::new(exe).file_name()?.to_str()? != "sidelit" { return None; }
+        let recorded = records.iter().any(|v| v["pid"] == pid && v["executable"] == exe);
+        if !recorded && is_command(pid) { return None; }
         Some(records.iter().find(|v| v["pid"] == pid && v["executable"] == exe).cloned().unwrap_or_else(|| json!({"pid":pid,"executable":exe,"buildId":null,"status":"unreported; quit and reopen to use this build"})))
     }).collect()
+}
+
+/// Whether a process named `sidelit` that left no record is the command at work, not the app: a hook waiting beside a
+/// Claude Code session for as long as it runs, a review waiting for its verdict, or setup, doctor, or sessions.
+fn is_command(pid: u32) -> bool {
+    let Ok(output) = Command::new("ps")
+        .args(["-o", "args=", "-p", &pid.to_string()])
+        .output()
+    else {
+        return false;
+    };
+    command_line(&String::from_utf8_lossy(&output.stdout))
+}
+/// The word after the program is one of the command's own. A path with a space in it still ends in `sidelit`.
+fn command_line(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    words.any(|word| Path::new(word).file_name().and_then(|n| n.to_str()) == Some("sidelit"))
+        && words
+            .next()
+            .is_some_and(|word| matches!(word, "hook" | "review" | "setup" | "doctor" | "sessions"))
 }
 
 pub fn dispatch(args: &[String], cwd: &Path) -> Option<i32> {
@@ -1086,6 +1108,27 @@ fn run_with(args: &[String], cwd: &Path, home: &Path, exe: &Path) -> Result<(Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hook_or_review_at_work_is_not_a_running_app() {
+        for line in [
+            "/Applications/Sidelit.app/Contents/MacOS/sidelit hook claude-code",
+            "/Users/me/My Apps/Sidelit.app/Contents/MacOS/sidelit hook claude-code\n",
+            "sidelit review --from Claude -- plan.md",
+            "/home/me/.local/bin/sidelit doctor --json",
+        ] {
+            assert!(command_line(line), "{line}");
+        }
+        for line in [
+            "/Applications/Sidelit.app/Contents/MacOS/sidelit",
+            "/Applications/Sidelit.app/Contents/MacOS/sidelit -- hook",
+            "/Applications/Sidelit.app/Contents/MacOS/sidelit /Users/me/hook.md",
+            "/usr/bin/other hook claude-code",
+            "",
+        ] {
+            assert!(!command_line(line), "{line}");
+        }
+    }
     #[test]
     fn setup_is_idempotent_dry_and_preserves_custom_content() {
         let home = tempfile::tempdir().unwrap();
