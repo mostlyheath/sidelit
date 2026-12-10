@@ -286,7 +286,23 @@ fn zombie(pid: i32) -> bool {
 
 #[cfg(target_os = "macos")]
 fn zombie(pid: i32) -> bool {
-    bsd_info(pid).is_some_and(|info| info.pbi_status == libc::SZOMB)
+    // macOS gives no information about a process that has ended and is not yet reaped: the question fails with "no
+    // such process" although a signal can still be addressed to it. `gone` asks only after that signal succeeded.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    if got == size {
+        return info.pbi_status == libc::SZOMB;
+    }
+    io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
