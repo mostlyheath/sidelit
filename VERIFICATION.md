@@ -11,6 +11,8 @@ Run on slarti (macOS 27.2.1, arm64) against a `desktop-test` bundle built from v
 
 The same three ran again that day against a bundle built from 0.12.29 (`Sidelit 0.12.29`, which has Settings): `desktop-smoke.py` and `feedback-smoke.py` passed; `review-smoke.py` stopped once near its end, when the WebDriver server answered one read with a 500 just after the app restarted, and passed when run again. That read now waits and asks again.
 
+`updater-smoke.py` ran on 2026-12-11 against 0.12.30, with a disposable key and a local feed, and passed: a missing feed, Cancel keeping the draft, a signed version mismatch and a corrupt archive refused, a failed install keeping the discarded draft, Save before install, the real bundle replaced, launch through a symlinked command, restart after that command's path was deleted, and no update to the same version; `focusStolen` 0. Its first run, on 0.12.29, timed out because it asked for an update every second and the overlapping checks stacked failures over the result; each ask now has time to finish.
+
 Not run: `companion-smoke.py` (no Pi on slarti) and `updater-smoke.py` (it sets `TAURI_SIGNING_PRIVATE_KEY`, a disposable key of its own, to build two signed apps, which this run was not to do). `updater-smoke.py` was edited by reading only, to turn recovery off before the update restarts the app, which expects no tabs. Not checked: native dialogs, the Dock and menu bar (a `desktop-test` bundle never activates), and anything with the app visible.
 
 ## Claude Code on another machine, through the Sidelit host (SID-107)
