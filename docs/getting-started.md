@@ -95,13 +95,13 @@ This part needs [Pi](https://pi.dev), or Claude Code with requests turned on. Si
 2. In Sidelit, select a passage in a document from that project.
 3. Choose one of the three requests that appear:
 
-| Request | Asks Pi to |
+| Request | Asks the agent to |
 | --- | --- |
 | **Explain** | Answer a question about the passage |
 | **Review** | Report problems and suggestions |
 | **Change** | Edit the file, following your instruction |
 
-4. Choose the Pi session, write your instruction, and press **Send to Pi** (⌘Return).
+4. Choose where the request goes (one session that can take it is already chosen), write your instruction, and press **Send to Pi** (⌘Return). The button names what you chose.
 
 For Explain and Review, Pi's answer shows under the request in Sidelit when its turn ends, and in Pi as always. For Change, Pi edits the file, and Sidelit marks what changed, as in part 2. The request shows where it stands: queued, received, Pi is working on it, and then **Turn ended, not checked**. Sidelit tells you that Pi finished. It does not judge whether Pi did what you asked; you do, by reading the marked changes.
 
