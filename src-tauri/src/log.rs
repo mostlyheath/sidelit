@@ -377,7 +377,7 @@ pub async fn log_error(log: State<'_, Log>, report: Report) -> Result<()> {
 }
 
 /// One entry as a line of plain text, with at most five frames under it.
-fn entry_text(entry: &Value) -> String {
+pub(crate) fn entry_text(entry: &Value) -> String {
     let field = |name: &str| entry[name].as_str().unwrap_or("");
     // Its fields may not mean here what they say, so only its time is given.
     if let Some(version) = files::newer_format(entry, "v", FORMAT) {

@@ -8,6 +8,8 @@ mod claude_sessions;
 mod cli;
 mod clipboard;
 #[cfg(test)]
+mod compat;
+#[cfg(test)]
 mod documented;
 mod files;
 mod frame;

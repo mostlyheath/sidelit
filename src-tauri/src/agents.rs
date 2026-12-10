@@ -481,7 +481,11 @@ fn usable(target_id: &str) -> Result<(), String> {
 /// Sends a request or a review batch, or with no message asks for the receipt of request `id`. Which one is the
 /// command's choice, never the message's: a message that names an operation is refused, so no request's text can go
 /// out as a receipt query that skips its checks.
-fn delivery(target_id: String, message: Option<Value>, id: &str) -> Result<DeliveryAck, String> {
+pub(crate) fn delivery(
+    target_id: String,
+    message: Option<Value>,
+    id: &str,
+) -> Result<DeliveryAck, String> {
     let registration = registrations()
         .into_iter()
         .find(|registration| registration.id == target_id)
@@ -876,7 +880,7 @@ pub(crate) mod tests {
     /// as the extension would, keeping what it was sent.
     #[cfg(unix)]
     pub(crate) struct StandIn {
-        id: String,
+        pub(crate) id: String,
         socket: PathBuf,
         record: PathBuf,
         lines: Option<std::thread::JoinHandle<Vec<String>>>,
@@ -933,7 +937,7 @@ pub(crate) mod tests {
                 lines: Some(lines),
             }
         }
-        fn lines(mut self) -> Vec<String> {
+        pub(crate) fn lines(mut self) -> Vec<String> {
             self.lines.take().unwrap().join().unwrap()
         }
     }

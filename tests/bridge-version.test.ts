@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import current from '../extensions/preview-bridge/sidelit.js?raw';
@@ -60,5 +61,20 @@ describe('the preview bridge format', () => {
     expect(bridgeProblem({ v: 0 })).toBe('older');
     expect(BRIDGE_WORDS.newer).toContain('Update Sidelit');
     expect(BRIDGE_WORDS.older).toContain('sidelit.js');
+  });
+
+  // The previous release's bridge and its reader of the bridge's messages, which `scripts/compat.py` points these at
+  // (SID-25). The window's side of each is read as that release read it, from its own `src/bridge.ts`.
+  const { SIDELIT_COMPAT_PREV_BRIDGE: prevBridge, SIDELIT_COMPAT_PREV_BRIDGE_TS: prevReader } = process.env;
+  it.runIf(prevBridge && prevReader)('reads what the previous release\'s bridge says, and that bridge passes over what this app sends', async () => {
+    const said = await answer(readFileSync(prevBridge!, 'utf8'));
+    expect(said).toContainEqual(expect.objectContaining({ source: 'sidelit-preview', token: 'token', type: 'ready' }));
+    expect(said.map(bridgeProblem)).toEqual(said.map(() => undefined));
+  });
+  it.runIf(prevBridge && prevReader)('has the previous release read what this bridge says', async () => {
+    const { bridgeProblem: before } = await import(/* @vite-ignore */ prevReader!);
+    const said = await answer(current);
+    expect(said).toContainEqual(expect.objectContaining({ type: 'ready' }));
+    expect(said.map(before)).toEqual(said.map(() => undefined));
   });
 });

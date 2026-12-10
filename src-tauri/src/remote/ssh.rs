@@ -143,7 +143,7 @@ impl Store {
     }
 
     /// What the file holds: the machines, or why it cannot be used. A newer Sidelit's file is left alone.
-    fn read(&self) -> Result<Vec<String>, &'static str> {
+    pub(crate) fn read(&self) -> Result<Vec<String>, &'static str> {
         use crate::pi_link::private_owned;
         let folder = self.file.parent().ok_or(UNUSABLE)?;
         if fs::symlink_metadata(&self.file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
@@ -227,7 +227,7 @@ impl Store {
 }
 
 const UNUSABLE: &str = "Sidelit's list of machines added over SSH is not a private file of yours, so it is not used. Remove it, then add the machine again.";
-const NEWER: &str =
+pub(crate) const NEWER: &str =
     "A newer Sidelit saved the machines added over SSH. This one leaves them as they are.";
 
 pub struct Ssh {

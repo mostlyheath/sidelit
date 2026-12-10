@@ -267,7 +267,7 @@ fn folder(path: &Path) -> Result<()> {
 }
 
 /// The saved history, or the version of a newer file, which is left as it is.
-fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
+pub(crate) fn read(path: &Path) -> Result<std::result::Result<Record, u64>> {
     folder(path)?;
     if !path.try_exists().map_err(|e| e.to_string())? {
         return Ok(Ok(Record::default()));
@@ -370,7 +370,7 @@ fn remove(path: &Path) -> Result<()> {
 }
 
 /// Keeps `entries`, bounded, in place of what was saved. A newer Sidelit's file is neither replaced nor deleted.
-fn save(path: &Path, entries: Vec<Entry>) -> Result<()> {
+pub(crate) fn save(path: &Path, entries: Vec<Entry>) -> Result<()> {
     // A file that cannot be read stays as it is until the person clears it: it may be a newer Sidelit's.
     let old = read(path)?.map_err(|_| LEFT_ALONE.to_string())?;
     // The fields of the file this version does not know stay with it.

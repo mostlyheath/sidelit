@@ -210,8 +210,15 @@ cargo fmt --manifest-path host/Cargo.toml --check
 cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings
 cargo test --manifest-path host/Cargo.toml --locked
 python3 scripts/test-install-host.py
+python3 scripts/compat.py
 pnpm tauri build
 ```
+
+### Compatibility with the previous release
+
+`python3 scripts/compat.py [--prev TAG] [--prev-path DIR]` checks this version against the previous release, both ways: saved files, the Pi extension, the preview bridge, and the Sidelit host. It checks out the newest `v*` tag reachable from HEAD (the one before it, when HEAD is that tag) into `.compat/prev`, builds it, and removes the checkout at the end. `--prev TAG` names another release. `--prev-path DIR` uses a checkout you made, such as a second worktree of your branch, and leaves it; that is how to debug the script. The builds go to `.compat/target`, which stays. The job `compat` in CI runs it on every pull request and lists in its summary each part that was skipped.
+
+The saved files are written and read by `src-tauri/src/compat.rs` and `host/src/compat.rs`, which are tests that do nothing unless `SIDELIT_COMPAT_WRITE`, `SIDELIT_COMPAT_READ`, and `SIDELIT_COMPAT_REPORT` are set. A new saved format gets a writer, a reader, and an entry in the reader's list there. Run by hand: `SIDELIT_COMPAT_WRITE=DIR cargo test --manifest-path src-tauri/Cargo.toml compat::`, then the same with `SIDELIT_COMPAT_READ=DIR SIDELIT_COMPAT_REPORT=FILE`. For the host, `XDG_STATE_HOME` must be `DIR/state`.
 
 ### Browser suite
 
