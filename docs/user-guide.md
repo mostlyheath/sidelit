@@ -59,13 +59,15 @@ More: [Document safety, recovery, and boundaries](safety.md).
 
 Select text, or press Cmd/Ctrl+Shift+I and click an element on an HTML, MDX, or server page. Choose one:
 
-| Request | Asks Pi to | Example |
+| Request | Asks the agent to | Example |
 | --- | --- | --- |
 | Explain | Answer a question about the selection | "Why does this step need a queue?" |
 | Review | Report findings and suggestions | "What failure cases does this plan miss?" |
 | Change | Make a specific change to the file | "Add the missing retry path." |
 
-Choose the Pi session, then press **Send to Pi** (Cmd/Ctrl+Enter). Change needs an instruction. Explain and Review do not.
+Choose where the request goes in the picker, labelled **To**; with one session that can take it, that one is already chosen. Then press **Send to Pi** (Cmd/Ctrl+Enter). The button names what you chose, and reads **Send** until you choose. Change needs an instruction. Explain and Review do not.
+
+When no agent session running in a folder that holds the document can take the request, the panel says so and offers **Set Up Agents…**, which shows what can be connected.
 
 With **Claude Code requests** turned on in **Tools → Set Up Agents…** (or `sidelit setup --claude-requests`), the picker also lists each Claude Code session on this Mac, in any terminal, whose folder holds the document, as **Claude Code · Claude Code hook**. Nothing is typed: Sidelit's hook in that session hands the request to Claude Code between turns, and while a turn runs Sidelit sends nothing and says so. The request then says **Claude Code's hook took it**, **Claude Code started a turn with it**, and **Turn ended, not checked**, and an Explain's or Review's answer shows under it as **Claude Code's answer**. [Claude Code in any terminal](requests.md#claude-code-in-any-terminal) has the rules, and says how the same works for a document from another machine.
 
@@ -77,7 +79,7 @@ The picker also lists Claude Code or Codex running in a Rex pane whose folder ho
 - If a session is gone, **Refresh** looks for it again, and **Retry delivery** sends the same request once the session is back. **Show in Rex** focuses its terminal when there is one.
 - When Pi's turn for an Explain or Review ends, **Pi's answer** shows under the request: Pi's own words, as plain text you can select and copy, beside the passage it is about. Sidelit has not checked them. It is one reply, read only, with nothing to answer back; ask more with a new request. It stays until Sidelit closes. A Change's result is the files it changed; Notes batches, older Pi extensions, and agents in a Rex pane keep their answers where they ran. Claude Code reached through its hook gives its answer the same way, named as Claude Code's.
 - Quit, closing the window, and Install & Restart ask about unsent requests and unsaved note edits: **Save to Notes**, **Discard**, or **Cancel**.
-- Explain and Review tell Pi not to edit files. That is an instruction, not a permission boundary. Save your work before a Change: Pi reads the file on disk, not your draft. With **Include my unsaved changes** on, a request also carries a diff of your draft, if it is under 12 KiB.
+- Explain and Review tell the agent not to edit files. That is an instruction, not a permission boundary. Save your work before a Change: the agent reads the file on disk, not your draft. With **Include my unsaved changes** on, a request also carries a diff of your draft, if it is under 12 KiB.
 
 ```mermaid
 sequenceDiagram
@@ -98,7 +100,7 @@ sequenceDiagram
     You->>Sidelit: Review the result and continue
 ```
 
-The sidebar's **Requests** tab lists the requests you sent in this session.
+The sidebar's **Requests** tab lists the requests you sent in this session. An answer shows under its request there too: Pi's, and Claude Code's through its hook. An answer in a Rex pane stays in the pane.
 
 More: [Requests, Notes, and Pi in detail](requests.md).
 
@@ -118,7 +120,7 @@ More: [Review, find, and math](reviewing.md).
 
 ## Notes
 
-**Save as note** saves a request on this computer without sending it. Open **Notes** to edit, reveal, or remove notes. Tick notes from one project and press **Send 3 to Pi**, where 3 is the number ticked. The notes go to Pi as one message. With Claude Code requests on, the picker also lists Claude Code sessions whose folder holds every ticked note's document, and **Send 3 to Claude Code** gives them to Claude Code through its hook, as the same message; anything it says is in its terminal, and Notes lists what changed when its turn ends. **Check receipt** asks without sending. **Retry batch** sends the same message to Pi again; a batch to Claude Code is never sent again, and **Remove attempted notes** clears one Sidelit cannot confirm.
+**Save as note** saves a request on this computer without sending it. Open **Notes** to edit, reveal, or remove notes. Tick notes from one project, choose where they go, and press **Send 3 to Pi**, where 3 is the number ticked. The button names what you chose, and reads **Send 3** until you choose. The notes go to Pi as one message. With Claude Code requests on, the picker also lists Claude Code sessions whose folder holds every ticked note's document, and **Send 3 to Claude Code** gives them to Claude Code through its hook, as the same message; anything it says is in its terminal, and Notes lists what changed when its turn ends. **Check receipt** asks without sending. **Retry batch** sends the same message to Pi again; a batch to Claude Code is never sent again, and **Remove attempted notes** clears one Sidelit cannot confirm.
 
 **More → Copy** puts the selected notes on the clipboard as one prompt. **More → Export** saves them as a new Markdown file.
 

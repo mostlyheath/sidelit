@@ -291,7 +291,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 - It listens on no network address. The host listens on localhost only, and the only way to it from your Mac is Rex.
 - It does not run a document's HTML or MDX in the app's own window. A preview runs in an isolated frame with no access to the app or its file commands, and its scripts stay off unless you trust that document.
-- It sends document text to one place only: the Pi session you chose, when you press Send. Update checks contact GitHub and carry no document text or paths.
+- It sends document text to one place only: the agent session you chose, when you press Send. Update checks contact GitHub and carry no document text or paths.
 - It does not overwrite a file that changed under you, and it does not reload over unsaved edits.
 - The host does not write, move, or delete documents.
 
