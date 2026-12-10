@@ -138,6 +138,7 @@ export default function App() {
   const [quick, setQuick] = useState<false | "names" | "contents">(false);
   const [tool, setTool] = useState<"compare" | "links" | "shortcuts">();
   const [sessionDialog, setSessionDialog] = useState(false);
+  const [settingsDialog, setSettingsDialog] = useState(false);
   const [setupDialog, setSetupDialog] = useState<"command-line" | "agents">();
   // What Set Up Agents last read, for the footer's notice when something is from an older Sidelit.
   const [agentSetup, setAgentSetup] = useState<AgentSetup>();
@@ -1174,7 +1175,7 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || serverDialog || remoteDialog || setupDialog || diagram), panel: feedbackOpen || reviewOpen, busy: locked || !initialized };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine,
   });
@@ -1213,6 +1214,7 @@ export default function App() {
     if (action === "quick") setQuick("names");
     if (action === "search") setQuick("contents");
     if (action === "session") setSessionDialog(true);
+    if (action === "settings") setSettingsDialog(true);
     if (action === "updates") void checkUpdates(true);
     if (action === "command-line" || action === "agents") setSetupDialog(action);
     if (action === "close" && doc) void close(doc);
@@ -1976,6 +1978,13 @@ export default function App() {
         restore={restore}
         changeRecovery={changeRecovery}
         onSessionClose={() => setSessionDialog(false)}
+        settings={settingsDialog ? {
+          theme, onTheme: setTheme, font: uiFont, onFont: setUiFont, size, onSize: changeSize,
+          fullWidth, onFullWidth: setFullWidth, shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
+          notify, onNotify: setNotify, recovery,
+          onRecovery: () => { setSettingsDialog(false); setSessionDialog(true); },
+          close: () => setSettingsDialog(false),
+        } : undefined}
         setupDialog={setupDialog}
         onSetupClose={() => setSetupDialog(undefined)}
         onAgentSetup={setAgentSetup}

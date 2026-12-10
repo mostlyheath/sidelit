@@ -57,6 +57,7 @@ pub const MENUS: &[Top] = &[
         title: "Sidelit",
         entries: &[
             Entry::About,
+            item("settings", "Settings…", Some("CmdOrCtrl+,")),
             item("updates", "Check for Updates…", None),
             item("command-line", "Install Command Line Tool…", None),
             check("notify", "Notify When a Document Arrives", None),
@@ -377,7 +378,7 @@ mod tests {
     #[test]
     fn accelerators_use_words_the_menu_library_knows_and_no_two_items_share_one() {
         let mods = ["CmdOrCtrl", "Cmd", "Ctrl", "Alt", "Shift"];
-        let named = ["F8", "F9", "\\", "=", "-"];
+        let named = ["F8", "F9", "\\", "=", "-", ","];
         let mut seen = HashSet::new();
         for spec in specs() {
             let Some(accel) = spec.accel else { continue };

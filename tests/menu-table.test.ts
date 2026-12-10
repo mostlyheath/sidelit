@@ -120,6 +120,22 @@ describe('keys', () => {
 });
 
 const facts = (more: Partial<Facts> = {}): Facts => ({ doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: false, walk: false, changesShown: false, size: 16, checkingUpdate: false, target: true, ...more });
+describe('Settings', () => {
+  it('is in the Sidelit menu with Command-comma, and the key is its own', () => {
+    expect(BY_ID.get('settings')).toMatchObject({ label: 'Settings…', menu: 'Sidelit' });
+    expect(words(BY_ID.get('settings')!.keys[0])).toBe('Cmd/Ctrl+,');
+    expect(commandFor({ key: ',', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false })?.id).toBe('settings');
+  });
+  it('keeps the preferences it lists live behind it, and everything else waiting', () => {
+    const open = { dialog: true, panel: false, busy: false, settings: true };
+    for (const id of ['theme-light', 'theme-system', 'font-system', 'size-up', 'size-reset', 'full-width', 'notify', ...SWITCHES.map(s => switchId(s.name))]) expect(surfaceBlocks(id, open), id).toBe(false);
+    for (const id of ['session', 'save', 'new', 'settings', 'agents', 'sidebar']) expect(surfaceBlocks(id, open), id).toBe(true);
+    // Another dialog keeps them waiting, and so does a busy window.
+    expect(surfaceBlocks('theme-light', { ...open, settings: false })).toBe(true);
+    expect(surfaceBlocks('theme-light', { ...open, busy: true })).toBe(true);
+  });
+});
+
 describe('which menu items apply', () => {
   it('turns off what needs a document when there is none, with the toolbar\'s own words', () => {
     const none = facts({ doc: false, target: false, findable: false });

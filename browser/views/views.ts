@@ -548,6 +548,10 @@ export const VIEWS: View[] = [
     go: async (page, mock) => { await menu(mock, "session"); await expect(page.getByRole("dialog", { name: "Session & Recovery" })).toBeVisible(); },
   },
   {
+    name: "Settings",
+    go: async (page, mock) => { await menu(mock, "settings"); await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible(); },
+  },
+  {
     name: "a diagram opened larger",
     config: { files: { ...BASE.files, [DIAGRAM]: DIAGRAM_TEXT }, open: [DIAGRAM] },
     go: async (page) => {

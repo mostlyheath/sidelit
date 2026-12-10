@@ -333,6 +333,17 @@ If the connection drops, the page stays as it is and the footer says once that S
 
 If the document is deleted there, or the machine's host is replaced, by another machine under the same Rex name or by a host serving another folder, its open documents say they are no longer available and show what was last read; **Open Again** asks you, as at first, before reading it from the new host.
 
+## Settings
+
+**Sidelit → Settings…** (⌘,) puts the choices a person makes about how Sidelit looks and behaves in one place. Each change applies at once and is kept on this device.
+
+- **Appearance**: the theme (System, or one of the themes in **View → Theme**), the interface font, the text size, and the reading width.
+- **Show**: the six switches of **View → Show**.
+- **Arrivals**: **Notify When a Document Arrives**.
+- **Recovery**: whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
+
+Settings and the menus are the same choices. Change one and the other follows. A change never touches an open document or an editor.
+
 ## Set up
 
 1. Download the DMG from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest), and drag Sidelit into Applications. Releases after 0.10.1 are notarized. See [Install](install.md) if macOS blocks the first launch of an earlier one.

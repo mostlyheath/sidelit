@@ -42,6 +42,7 @@ const c = (id: string, label: string, menu: string, keys: Key[] = [], more: Part
 const secondary = (key: string): Key => ({ key, cmd: true, ctrl: true });
 
 export const COMMANDS: Command[] = [
+  c("settings", "Settings…", "Sidelit", [cmd(",")]),
   c("updates", "Check for Updates…", "Sidelit"),
   c("command-line", "Install Command Line Tool…", "Sidelit"),
   // A preference, not a dialog: it works while a request or Notes panel is open.

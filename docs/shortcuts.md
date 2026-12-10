@@ -8,6 +8,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 
 | Action | Menu | Key |
 | --- | --- | --- |
+| Settings… | Sidelit | Cmd/Ctrl+, |
 | Check for Updates… | Sidelit | None |
 | Install Command Line Tool… | Sidelit | None |
 | Notify When a Document Arrives | Sidelit | None |
