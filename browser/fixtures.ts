@@ -91,6 +91,13 @@ export class Mock {
   replaceRemote(machine: string) {
     return this.page.evaluate((machine) => window.__mock.replaceRemote(machine), machine);
   }
+  /** Whether the host that answers for a machine serves code and text files: an older one does not. */
+  setTextFiles(machine: string, serves: boolean) {
+    return this.page.evaluate(({ machine, serves }) => {
+      const remote = window.__mock.remote;
+      remote.noText = remote.noText.filter((m) => m !== machine).concat(serves ? [] : [machine]);
+    }, { machine, serves });
+  }
   /** Calls to a command that is not a remote one with a remote identity anywhere in their arguments. None may exist.
    * The pane commands take either, and panes.rs keeps them apart by the identity. */
   async localCallsWithRemote(): Promise<Call[]> {

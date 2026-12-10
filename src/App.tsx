@@ -15,7 +15,7 @@ import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
-import { HOST_TOO_OLD, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { HOST_TOO_OLD, TEXT_TOO_OLD, hostTooOld, isRemote, linkRefusal, machineOf, noPiOn, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
@@ -219,9 +219,9 @@ export default function App() {
     const map = new Map<string, DocumentKind>();
     for (const d of docs) { const kind = documentKind(d); if (kind) map.set(d.path, kind); }
     // A document its machine no longer serves is shown as unavailable, not as a page that still follows it.
-    for (const id of remote.lost) if (map.has(id) || docs.some(d => d.path === id)) map.set(id, "unavailable");
+    for (const id of [...remote.lost, ...remote.older]) if (map.has(id) || docs.some(d => d.path === id)) map.set(id, "unavailable");
     return map;
-  }, [docs, remote.lost]);
+  }, [docs, remote.lost, remote.older]);
   const settledRequests = requestHistory.filter(item => item.ack?.status === 'settled').map(item => item.context.id).join(',');
   // Pi's finish counts as read once the composer is open on that request.
   useEffect(() => { if (feedbackOpen && feedbackAttempt) requests.markSeen(feedbackAttempt.context.id); }, [feedbackOpen, feedbackAttempt, requests]);
@@ -577,9 +577,11 @@ export default function App() {
   // Reads a remote document again. One its machine no longer serves (gone, or not granted by a replaced host) is shown
   // as unavailable; while the machine is away, its state says so instead.
   // Its images are read again too; nothing watches them there.
+  // A code or text file whose machine came back as an older host keeps its text and says so, and is read again when a
+  // host that serves such files answers: Rust asks the older one nothing about it.
   const catchUp = useCallback((path: string) => documents.refresh(path).then(
-    () => { setRemoteRefresh((all) => ({ ...all, [path]: (all[path] ?? 0) + 1 })); return true; },
-    (e) => { if (!offline(e)) machines.lose(path); return false; },
+    () => { machines.served(path); setRemoteRefresh((all) => ({ ...all, [path]: (all[path] ?? 0) + 1 })); return true; },
+    (e) => { if (rawText(e) === TEXT_TOO_OLD) machines.unserved(path); else if (!offline(e)) machines.lose(path); return false; },
   ), [machines]);
   const applyStatus = useCallback((status: RemoteStatus) => {
     const before = machines.status(status);
@@ -666,6 +668,8 @@ export default function App() {
     else if (link.kind === "web") void api.webLink(link.url).catch(report);
     else if (link.kind === "refused") say(link.why);
     else if (link.kind === "file") void api.remoteLinked(from, link.reference).then(async (id) => {
+      // Rust asked the person about a hidden file, and they said no.
+      if (!id) return;
       await open(id);
       if (link.anchor) pointToAnchor(id, link.anchor);
     }).catch((e) => { const refused = linkRefusal(rawText(e)); report(refused ? new Problem(refused) : e, `open that file on ${machineOf(from) ?? "that machine"}`); });
@@ -1496,7 +1500,7 @@ export default function App() {
   const remoteFooter: RemoteFooter | undefined = doc && docMachine ? {
     machine: docMachine, path: remotePath(doc.path),
     connected: docStatus?.state === "connected", connecting: docStatus?.state === "connecting",
-    words: stateWords(docStatus, docMachine), lost: remote.lost.includes(doc.path),
+    words: stateWords(docStatus, docMachine), lost: remote.lost.includes(doc.path), older: remote.older.includes(doc.path),
     agents: remoteAgent?.install ? remoteAgent.why : undefined,
     onReconnect: () => reconnect(docMachine),
     onReopen: () => void openChosen(doc.path).catch(report),

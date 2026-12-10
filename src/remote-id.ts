@@ -38,9 +38,12 @@ export const notOn = (machine: string) => `Not for a document on ${machine}`;
 
 /** Why a request about a document on another machine cannot go yet: no Pi session there holds it. */
 export const noPiOn = (machine: string) => `No Pi session on ${machine} has this document's folder as its project. Start Pi there in a folder that holds it, with the Sidelit extension (sidelit-host setup installs it), then try again.`;
+/** What follows the install line wherever a host that is running is too old: it keeps its version until it is stopped,
+ * and Sidelit starts a host only when none answers (`remote/rex.rs`). */
+export const THEN_STOP = "then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
 /** Rust's words when the host there cannot pass a request to Pi: it is from before 0.12.8. The install line updates it. */
-export const HOST_TOO_OLD = /is older than this needs\. Run the install line there again\./;
-export const hostTooOld = (machine: string) => `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
+export const HOST_TOO_OLD = /is older than this needs\. Run the install line there again, /;
+export const hostTooOld = (machine: string) => `The Sidelit host on ${machine} is older than this needs. Run the install line there again, ${THEN_STOP}`;
 
 /** A clean absolute path: no empty, `.`, or `..` part, as Rust's `remote::clean` asks. */
 export function cleanPath(path: string): string | undefined {
@@ -55,6 +58,7 @@ export function cleanPath(path: string): string | undefined {
   return "/" + out.join("/");
 }
 
+// Without the `u` flag, `i` matches no letter outside ASCII to one inside it, so this is Rust's `files::markdown`.
 export const isMarkdownName = (path: string) => /\.(md|markdown)$/i.test(path);
 
 /** Why a page there is not opened: it would be drawn, and only Markdown from another machine is. */
@@ -63,12 +67,13 @@ export const pagesNotFrom = (machine: string) => `HTML and MDX pages do not open
 export const linksFrom = (machine: string) => `Only links to files on ${machine} and web links open from a document there.`;
 /** Rust's words when a linked code or text file is outside the folders it may read there (`remote/mod.rs`). */
 export const LINK_OUTSIDE = "That file is outside this document's folder and the folders Sidelit may read on that machine.";
-/** Rust's words when the host there is from before code and text files. The install line updates it. */
-export const LINK_TOO_OLD = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+/** Rust's words when the host there is from before code and text files: of a link to one, and of one already open
+ * when its machine comes back as an older host. */
+export const TEXT_TOO_OLD = `The Sidelit host on that machine is too old to open code and text files. Run the install line there again, ${THEN_STOP}`;
 
 /** Rust's answer about a linked file when it is one of those two sentences, which the window says as it is, and
  * nothing for any other failure, which is explained as any failure is. */
-export const linkRefusal = (text: string): string | undefined => text === LINK_OUTSIDE || text === LINK_TOO_OLD ? text : undefined;
+export const linkRefusal = (text: string): string | undefined => text === LINK_OUTSIDE || text === TEXT_TOO_OLD ? text : undefined;
 
 export type RemoteLink =
   | { kind: "anchor"; anchor: string }
@@ -151,7 +156,7 @@ export function stateWords(status: RemoteStatus | undefined, machine: string): S
     case "notInstalled":
       return { short: "Host not installed", text: `The Sidelit host is not installed on ${machine}.`, next: `Run this on ${machine} as your own user, then try again.`, install: true };
     case "tooOld":
-      return { short: "Host too old", text: `The Sidelit host on ${machine} is too old for this Sidelit${status.version ? ` (it is ${status.version})` : ""}.`, next: `Run this on ${machine} to update it, then try again.`, install: true };
+      return { short: "Host too old", text: `The Sidelit host on ${machine} is too old for this Sidelit${status.version ? ` (it is ${status.version})` : ""}.`, next: `Run this on ${machine} to update it. If a host is still running there, end it with sidelit-host stop. Then try again.`, install: true };
     case "tooNew":
       return { short: "Host newer than Sidelit", text: `The Sidelit host on ${machine} is newer than this Sidelit${status.version ? ` (it is ${status.version})` : ""}.`, next: "Update Sidelit with Sidelit → Check for Updates…, then try again." };
     case "notConnected":

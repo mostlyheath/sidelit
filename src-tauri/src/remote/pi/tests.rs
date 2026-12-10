@@ -220,8 +220,7 @@ fn an_older_host_is_named_and_sent_nothing() {
     let doc = Path::new("/home/me/a.md");
     insert(&mut remote.0.grants.lock().unwrap().open, "arthur", doc).unwrap();
     let id = identity("arthur", doc);
-    let words =
-        "The Sidelit host on arthur is older than this needs. Run the install line there again.";
+    let words = "The Sidelit host on arthur is older than this needs. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
     assert_eq!(remote.0.pi_targets(&id).unwrap_err(), words);
     assert_eq!(
         remote

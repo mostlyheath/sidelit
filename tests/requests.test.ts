@@ -184,8 +184,8 @@ describe('a request about a document on another machine', () => {
 
   it("says to update the host on that machine, not Sidelit here, when the extension there is newer than the host", async () => {
     const { io, store } = remoteFixture();
-    io.remoteSend.mockRejectedValueOnce('The Pi extension in this session is newer than the Sidelit host on arthur can use, so nothing was sent. Run the install line on arthur again.');
-    await expect(store.send(remote(), there, remote())).rejects.toMatchObject({ next: 'Run the install line on arthur again.' });
+    io.remoteSend.mockRejectedValueOnce('The Pi extension in this session is newer than the Sidelit host on arthur can use, so nothing was sent. Run the install line on arthur again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.');
+    await expect(store.send(remote(), there, remote())).rejects.toMatchObject({ next: 'Run the install line on arthur again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.' });
     expect(store.snapshot()).toEqual([]);
     expect(protocolWords('newer', 'arthur').next).not.toMatch(/Check for Updates/);
   });

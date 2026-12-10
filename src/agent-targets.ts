@@ -1,6 +1,7 @@
 import type { AgentTarget } from './api';
 import { windowStore } from './storage';
 import { rawText } from './messages';
+import { THEN_STOP } from './remote-id';
 
 const segments = (path: string) => path.split('/').filter(Boolean);
 /** The same project, as the Rust side decides it: equal, or one inside the other. */
@@ -90,7 +91,7 @@ export function protocolWords(problem: 'older' | 'newer', machine?: string) {
   // On another machine, setup is that machine's own command; Set Up Agents here would change this Mac.
   if (problem === 'older' && machine) return { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: `Update it with sidelit-host setup on ${machine}, then run /reload in Pi.`, setUp: false };
   // A newer extension there is one the host on that machine cannot speak to: the host is what needs updating.
-  if (problem === 'newer' && machine) return { text: `The Pi extension in this session is newer than the Sidelit host on ${machine} can use, so nothing was sent`, next: `Run the install line on ${machine} again.`, setUp: false };
+  if (problem === 'newer' && machine) return { text: `The Pi extension in this session is newer than the Sidelit host on ${machine} can use, so nothing was sent`, next: `Run the install line on ${machine} again, ${THEN_STOP}`, setUp: false };
   return problem === 'older'
     ? { text: 'The Pi extension in this session is older than this Sidelit can use, so nothing was sent', next: 'Update it with Tools → Set Up Agents… (or sidelit setup), then run /reload in Pi.', setUp: true }
     : { text: 'The Pi extension in this session is newer than this Sidelit can use, so nothing was sent', next: 'Update Sidelit with Sidelit → Check for Updates….', setUp: false };

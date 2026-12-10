@@ -56,11 +56,12 @@ export interface MockConfig {
     images?: Record<string, string | { url: string; size: [number, number] | null }>;
     /** Machines whose host is from before images: `remote_image` fails as an unknown request does. */
     noImages?: string[];
-    /** Machines whose host is from before code and text files: `remote_linked` says so and asks it nothing. */
+    /** Machines whose host is from before code and text files: Rust says so of a link to one, and of one that is open,
+     * and asks the host nothing about it. `remote.noText` holds them while the page runs. */
     noText?: string[];
     /** Each host's root folder. Defaults to /home/me. */
     root?: string;
-    /** Whether the person declines the native dialog `remote_choose` shows. */
+    /** Whether the person declines the native dialog `remote_choose` shows, and `remote_linked` shows for a hidden file. */
     decline?: boolean;
     /** Where `remote_connect` leaves each machine instead of connected, such as `notInstalled`. */
     states?: Record<string, RemoteStatus>;
@@ -139,7 +140,7 @@ export interface MockState {
   emit(event: string, payload?: unknown): void;
   queue(requests: OpenRequest[]): void;
   /** The machines' fake disks, their states, and what Rust has granted, as remote.rs keeps them. */
-  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[]; outcome: Record<string, RemoteStatus>; waiting: Record<string, MockWaiting[]> };
+  remote: { disk: Record<string, string>; states: Record<string, RemoteStatus>; grants: string[]; open: string[]; watched: string[]; noText: string[]; outcome: Record<string, RemoteStatus>; waiting: Record<string, MockWaiting[]> };
   /** The host's list of documents waiting changes, as when an agent there hands another over or another Mac takes one. */
   setWaiting(machine: string, entries: MockWaiting[]): void;
   /** Changes a file on a machine's fake disk, as an editor there would, and reports it if it is watched. */
@@ -212,7 +213,7 @@ export function installMock(cfg: MockConfig) {
   const machines = remoteCfg.machines ?? ["arthur"];
   const remote: MockState["remote"] = {
     disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
-    states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states },
+    states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states }, noText: [...(remoteCfg.noText ?? [])],
     waiting: Object.fromEntries(Object.entries(remoteCfg.waiting ?? {}).filter(([machine]) => !(remoteCfg.older ?? []).includes(machine))),
   };
   // As remote/mod.rs tells the window: entries without their stops, and none while the machine is away.
@@ -230,9 +231,14 @@ export function installMock(cfg: MockConfig) {
   const granted = (id: string) => remote.grants.some((g) => id === g || id.startsWith(g + "/"));
   // As remote/mod.rs's `readable`: Markdown by its own grant or its folder's; a code or other text file only by its
   // own (an agent's request, the list, or a link from an open document); a page never.
-  const kindOf = (id: string) => { const name = id.slice(id.lastIndexOf("/") + 1), dot = name.lastIndexOf("."), ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ""; return ext === "md" || ext === "markdown" ? "markdown" : ext === "html" || ext === "htm" || ext === "mdx" ? "page" : "text"; };
+  // ASCII letters only, as Rust's `eq_ignore_ascii_case`.
+  const kindOf = (id: string) => { const name = id.slice(id.lastIndexOf("/") + 1), dot = name.lastIndexOf("."), ext = dot > 0 ? name.slice(dot + 1).replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)) : ""; return ext === "md" || ext === "markdown" ? "markdown" : ext === "html" || ext === "htm" || ext === "mdx" ? "page" : "text"; };
   const readable = (id: string) => kindOf(id) === "markdown" ? granted(id) : kindOf(id) === "text" && remote.grants.includes(id);
   const NOT_SUPPORTED = "Sidelit cannot open that kind of file from another machine.";
+  const TEXT_TOO_OLD = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
+  const AFTER_INSTALL = "then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
+  // As link.rs's `asked`: a host that did not list `textFiles` is asked about Markdown only.
+  const servedThere = (id: string, machine: string) => { if (kindOf(id) !== "markdown" && remote.noText.includes(machine)) throw TEXT_TOO_OLD; };
   const remoteStatus = (machine: string): RemoteStatus => remote.states[machine] ?? { machine, state: "notConnected", reason: "Not connected." };
   // Rust learns the list before it says the machine is connected, and drops it when it is not.
   const setRemote = (status: RemoteStatus) => {
@@ -463,22 +469,25 @@ export function installMock(cfg: MockConfig) {
       machineOf(id);
       if (kindOf(id) === "page") throw NOT_SUPPORTED;
       if (!readable(id)) throw "Sidelit has not been allowed to read that on that machine.";
+      servedThere(id, machineOf(id));
       if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
       if (!remote.open.includes(id)) remote.open.push(id);
       return { path: id, parent: parent(id), snapshot: { text: remote.disk[id], hash: hash(remote.disk[id]) } };
     },
     remote_read: ({ id, ifHash }: { id: string; ifHash: string | null }): Snapshot | null => {
-      machineOf(id);
+      const machine = machineOf(id);
       if (!remote.open.includes(id)) throw "That document is not open.";
+      servedThere(id, machine);
       if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
       const current = { text: remote.disk[id], hash: hash(remote.disk[id]) };
       return current.hash === ifHash ? null : current;
     },
-    // As remote/mod.rs: the document must be open; the reference resolves against it as a file URL; the image must be in
-    // the document's folder or below it, or in a granted folder; and it must be on that machine's fake disk.
+    // As remote/mod.rs: the document must be open and Markdown; the reference resolves against it as a file URL; the
+    // image must be in the document's folder or below it, or in a granted folder; and it must be on that machine's fake disk.
     remote_image: ({ document, reference }: { document: string; reference: string }) => {
       const machine = machineOf(document);
       if (!remote.open.includes(document)) throw "That document is not open.";
+      if (kindOf(document) !== "markdown") throw "Only a Markdown document's images are read from that machine.";
       const target = new URL(reference, `file://${document.slice(`remote://${machine}`.length)}`);
       if (target.protocol !== "file:" || target.host) throw "Only images on that machine are allowed";
       const id = `remote://${machine}${decodeURIComponent(target.pathname)}`;
@@ -490,7 +499,8 @@ export function installMock(cfg: MockConfig) {
     },
     // As remote/mod.rs's `linked`: the linking document is open and Markdown; the link resolves against it as a file
     // URL, without its line; only a code or other text file; in the document's folder or below it, or in a granted
-    // folder, before the host is asked; only a host that serves such files; then it is granted by itself.
+    // folder, before the host is asked; only a host that serves such files; then it is granted by itself. A hidden
+    // part below every folder that admits it (the document's, or a granted one) is the person's to allow first.
     remote_linked: ({ document, reference }: { document: string; reference: string }) => {
       const machine = machineOf(document);
       if (!remote.open.includes(document)) throw "That document is not open.";
@@ -500,8 +510,11 @@ export function installMock(cfg: MockConfig) {
       const id = `remote://${machine}${decodeURIComponent(target.pathname)}`;
       if (kindOf(id) !== "text") throw "Only a link to a code or text file opens this way.";
       if (!id.startsWith(parent(document) + "/") && !granted(id)) throw "That file is outside this document's folder and the folders Sidelit may read on that machine.";
-      if ((remoteCfg.noText ?? []).includes(machine)) throw "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+      if (remote.noText.includes(machine)) throw TEXT_TOO_OLD;
       if (!(id in remote.disk)) throw "That file or folder does not exist on that machine.";
+      const admits = [parent(document), ...remote.grants].filter((folder) => id.startsWith(folder + "/"));
+      const hidden = admits.every((folder) => id.slice(folder.length + 1).split("/").some((part) => part.startsWith(".")));
+      if (hidden && remoteCfg.decline) return null;
       if (!remote.grants.includes(id)) remote.grants.push(id);
       return id;
     },
@@ -520,8 +533,9 @@ export function installMock(cfg: MockConfig) {
       return { path: id, entries: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)), truncated: false };
     },
     remote_watch: ({ id, ifHash }: { id: string; ifHash: string | null }) => {
-      machineOf(id);
+      const machine = machineOf(id);
       if (!remote.open.includes(id)) throw "That document is not open.";
+      servedThere(id, machine);
       if (!remote.watched.includes(id)) remote.watched.push(id);
       // As the host does: a watch armed with a hash that is no longer the file's reports the change at once.
       if (ifHash && id in remote.disk && hash(remote.disk[id]) !== ifHash) setTimeout(() => state.emit("remote-changed", { id }), 0);
@@ -554,14 +568,14 @@ export function installMock(cfg: MockConfig) {
       const machine = machineOf(id);
       if (!remote.open.includes(id)) throw "That document is not open.";
       if (kindOf(id) !== "markdown") throw "Only Markdown on another machine can be sent to Pi there.";
-      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
+      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again, ${AFTER_INSTALL}`;
       return (remoteCfg.pi?.[machine] ?? []).filter((t) => id.startsWith(t.projectRoot + "/")).map((t) => ({ ...t, machine }));
     },
     remote_send: ({ machine, session, message }: { machine: string; session: string; message: { id: string; intent?: string; projectRoot?: string; document: { path?: string; unsavedChanges?: string } } }): DeliveryAck => {
       const path = message.document.path ?? "";
       if (machineOf(path) !== machine || !remote.open.includes(path)) throw "That request is about a document on another machine.";
       if (message.projectRoot || message.document.unsavedChanges !== undefined) throw "A request to Pi on another machine is one request about one document.";
-      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again.`;
+      if ((remoteCfg.noPi ?? []).includes(machine)) throw `The Sidelit host on ${machine} is older than this needs. Run the install line there again, ${AFTER_INSTALL}`;
       if (!(remoteCfg.pi?.[machine] ?? []).some((t) => t.id === session && path.startsWith(t.projectRoot + "/"))) throw `That Pi session is no longer running on ${machine}, or its project no longer holds this document.`;
       if (message.intent === "explain" || message.intent === "review") asked.add(machine + "|" + session + "|" + message.id);
       return { id: message.id, status: "received", delivery: "submitted" };

@@ -41,7 +41,8 @@ pub const ONLY_MARKDOWN: &str = "Only Markdown on another machine can be sent to
 
 pub fn too_old(machine: &str) -> String {
     format!(
-        "The Sidelit host on {machine} is older than this needs. Run the install line there again."
+        "The Sidelit host on {machine} is older than this needs. Run the install line there again, {}",
+        super::THEN_STOP
     )
 }
 
@@ -51,7 +52,7 @@ fn refused(machine: &str, code: Option<&str>) -> String {
     match code {
         Some("no_session") => format!("That Pi session is no longer running on {machine}, or its project no longer holds this document."),
         Some("extension_older") => format!("The Pi extension in this session is older than this Sidelit can use, so nothing was sent. Update it with sidelit-host setup on {machine}, then run /reload in Pi."),
-        Some("extension_newer") => format!("The Pi extension in this session is newer than the Sidelit host on {machine} can use, so nothing was sent. Run the install line on {machine} again."),
+        Some("extension_newer") => format!("The Pi extension in this session is newer than the Sidelit host on {machine} can use, so nothing was sent. Run the install line on {machine} again, {}", super::THEN_STOP),
         Some("pi_unreachable") => format!("Could not reach that Pi session on {machine}."),
         Some("pi_no_answer") => format!("Pi on {machine} did not acknowledge the request, so it may have reached Pi."),
         Some("unknown_op") => too_old(machine),

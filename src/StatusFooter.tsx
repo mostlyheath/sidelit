@@ -2,7 +2,7 @@ import { Mark, Waiting, type DocumentKind } from "./marks";
 import type { Document } from "./documents";
 import type { AvailableUpdate } from "./api";
 import type { statusBar } from "./frame";
-import { INSTALL_COMMAND, type StateWords } from "./remote-id";
+import { INSTALL_COMMAND, TEXT_TOO_OLD, type StateWords } from "./remote-id";
 import { api } from "./api";
 import { useState } from "react";
 
@@ -16,6 +16,8 @@ export interface RemoteFooter {
   words: StateWords;
   // Its host was replaced, so Rust no longer reads it.
   lost: boolean;
+  // Its machine came back as a host too old to serve a code or text file.
+  older: boolean;
   onReconnect: () => void;
   onReopen: () => void;
   // Why a request cannot go to Pi there, when the install line on that machine fixes it.
@@ -28,6 +30,11 @@ function RemoteNote({ remote }: { remote: RemoteFooter }) {
   if (remote.lost) return <span className="status-notice" role="status">
     <span className="status-text" title={`The Sidelit host on ${remote.machine} changed, so this document is no longer read from it. ${last}`}>No longer available from {remote.machine}. {last}</span>
     <button onClick={remote.onReopen}>Open Again</button>
+  </span>;
+  // Rust's own sentence has the remedy; the line to run is beside it.
+  if (remote.connected && remote.older) return <span className="status-notice" role="status">
+    <span className="status-text" title={`${TEXT_TOO_OLD} ${INSTALL_COMMAND}`}>The Sidelit host on {remote.machine} is too old to read this file. {last}</span>
+    <CopyInstall />
   </span>;
   if (remote.connected && remote.agents) return <span className="status-notice" role="status">
     <span className="status-text" title={`${remote.agents} ${INSTALL_COMMAND}`}>On {remote.machine} · read only. {remote.agents}</span>

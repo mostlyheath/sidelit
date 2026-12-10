@@ -226,7 +226,7 @@ describe("what is off for a document on another machine", () => {
 
   it("turns requests on only when Pi on that machine can take one, and says why not", () => {
     for (const id of ["inspect", "request"]) expect(why(id, facts()), id).toBe(noPi);
-    expect(why("request", facts({ remoteRequest: hostTooOld("arthur") }))).toBe("The Sidelit host on arthur is older than this needs. Run the install line there again.");
+    expect(why("request", facts({ remoteRequest: hostTooOld("arthur") }))).toBe("The Sidelit host on arthur is older than this needs. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.");
     for (const id of ["inspect", "request"]) expect(why(id, facts({ remoteRequest: undefined })), id).toBeUndefined();
     // Writing stays off.
     expect(why("save", facts({ remoteRequest: undefined }))).toBe("On arthur: read only");

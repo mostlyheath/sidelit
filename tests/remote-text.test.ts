@@ -5,17 +5,21 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 const invoked = vi.hoisted(() => [] as { cmd: string; args: unknown }[]);
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string, args: unknown) => { invoked.push({ cmd, args }); return "remote://arthur/home/me/src/server.rs"; }) }));
+const answer = vi.hoisted(() => ({ value: "remote://arthur/home/me/src/server.rs" as string | null }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async (cmd: string, args: unknown) => { invoked.push({ cmd, args }); return answer.value; }) }));
 
 import { api, type Snapshot } from "../src/api";
 import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { Baselines } from "../src/baselines";
 import { Documents, dirty, readOnly } from "../src/documents";
-import { NOT_TEXT, formatForPath } from "../src/formats";
+import { NOT_TEXT, asciiLower, formatForPath } from "../src/formats";
 import { toolbarItems } from "../src/frame";
 import { placeForAnchor } from "../src/headings";
 import { sessionSnapshot } from "../src/recovery";
-import { LINK_OUTSIDE, LINK_TOO_OLD, linkRefusal, linksFrom, pagesNotFrom, remoteLink } from "../src/remote-id";
+import { HOST_TOO_OLD, LINK_OUTSIDE, TEXT_TOO_OLD, THEN_STOP, hostTooOld, isMarkdownName, linkRefusal, linksFrom, pagesNotFrom, remoteLink, stateWords } from "../src/remote-id";
+import { Machines } from "../src/remote";
+import { answerStatus } from "../src/request-view";
+import { protocolWords } from "../src/agent-targets";
 import { NATIVE } from "../src/shortcuts";
 import { allShown } from "../src/shown";
 
@@ -41,6 +45,24 @@ describe("a code or text file on another machine", () => {
     expect(formatForPath("remote://arthur/home/me/page.mdx")).toBe("mdx");
     // The machine's label is not the name: a machine called `notes.md` makes nothing Markdown.
     expect(formatForPath("remote://notes.md/home/me/main.rs")).toBe("text");
+  });
+
+  it("is judged by ASCII letters only, as Rust judges it, so the window and Rust never disagree on a name", () => {
+    // `toLowerCase` turns the Kelvin sign into `k` and `İ` into `i` and a combining dot; Rust's
+    // `eq_ignore_ascii_case` does neither, so to Rust these are code and text files, granted only by themselves.
+    expect("\u212A".toLowerCase()).toBe("k");
+    for (const name of ["notes.mar\u212Adown", "notes.MAR\u212ADOWN", "page.m\u212A", "notes.m\u0130d", "page.htm\u0130", "page.\u0130html", "notes.md\u0130", "notes.m\u0131d", "notes.\u017Fmd"]) {
+      const id = `remote://arthur/home/me/${name}`;
+      expect(formatForPath(id), name).toBe("text");
+      expect(isMarkdownName(id), name).toBe(false);
+      expect(remoteLink(REPORT, name), name).toEqual({ kind: "file", reference: name, anchor: undefined });
+    }
+    // ASCII capitals are the same name, wherever a letter outside ASCII is in the rest of it.
+    for (const [name, kind] of [["NOTES.MD", "markdown"], ["Notes.MarkDown", "markdown"], ["\u0130stanbul.Md", "markdown"], ["\u212A.MARKDOWN", "markdown"], ["PAGE.HTML", "html"], ["page.Htm", "html"], ["APP.MDX", "mdx"]] as const) {
+      expect(formatForPath(`remote://arthur/home/me/${name}`), name).toBe(kind);
+      expect(isMarkdownName(name), name).toBe(kind === "markdown");
+    }
+    expect(asciiLower("AZ az 09 \u212A \u0130 \u00C9")).toBe("az az 09 \u212A \u0130 \u00C9");
   });
 
   it("opens in Source, read only, whatever mode is asked for", () => {
@@ -160,15 +182,59 @@ describe("a link in a document on another machine", () => {
     expect(invoked).toEqual([]);
     expect(await api.remoteLinked(REPORT, "src/server.rs#L42")).toBe(SERVER);
     expect(invoked).toEqual([{ cmd: "remote_linked", args: { document: REPORT, reference: "src/server.rs#L42" } }]);
+    // Rust asked the person about a hidden file and they said no: nothing to open, and no error.
+    answer.value = null;
+    try { expect(await api.remoteLinked(REPORT, ".config/tool.toml")).toBeNull(); } finally { answer.value = SERVER; }
   });
 
   it("is answered in Rust's own two sentences, which the window's copies match", () => {
     const rust = readFileSync(new URL("../src-tauri/src/remote/mod.rs", import.meta.url), "utf8").replace(/"\s*\\\n\s*/g, "\"");
-    for (const words of [LINK_OUTSIDE, LINK_TOO_OLD]) expect(rust, words).toContain(`"${words}"`);
+    for (const words of [LINK_OUTSIDE, TEXT_TOO_OLD, THEN_STOP]) expect(rust, words).toContain(`"${words}"`);
     expect(LINK_OUTSIDE).toBe("That file is outside this document's folder and the folders Sidelit may read on that machine.");
-    expect(LINK_TOO_OLD).toBe("The Sidelit host on that machine is too old to open code and text files. Run the install line there again.");
+    expect(TEXT_TOO_OLD).toBe("The Sidelit host on that machine is too old to open code and text files. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.");
     // Only those two are said as they are; any other failure is explained as failures are, its text under Details.
-    for (const words of [LINK_OUTSIDE, LINK_TOO_OLD]) expect(linkRefusal(words)).toBe(words);
+    for (const words of [LINK_OUTSIDE, TEXT_TOO_OLD]) expect(linkRefusal(words)).toBe(words);
     for (const other of ["That file or folder does not exist on that machine.", "That file is not UTF-8 text.", LINK_OUTSIDE + " And more.", ""]) expect(linkRefusal(other), other).toBeUndefined();
+  });
+});
+
+describe("a host that is too old and still running", () => {
+  // Running the install line again replaces the program, not the process: the old host keeps the socket, and the app
+  // starts a host only when none answers. Every place that says to run the install line says the second step too.
+  it("is updated by the install line and then sidelit-host stop, wherever Sidelit says so", () => {
+    expect(THEN_STOP).toBe("then sidelit-host stop there; Sidelit starts the new host when it reconnects.");
+    const said = [
+      TEXT_TOO_OLD,
+      hostTooOld("arthur"),
+      answerStatus({ context: { id: "r1", intent: "explain" }, target: { id: "s", label: "Pi", machine: "arthur" }, ack: { id: "r1", status: "settled", delivery: "consumed" }, answer: { state: "hostOlder" } } as never)!.text,
+      protocolWords("newer", "arthur").next!,
+    ];
+    for (const words of said) {
+      expect(words, words).toMatch(/Run the install line (there|on arthur) again, then sidelit-host stop there; Sidelit starts the new host when it reconnects\.$/);
+      expect(words, words).not.toMatch(/again\.$/);
+    }
+    // The window still knows Rust's sentence about Pi by its start, and Rust's own ends the same way.
+    expect(HOST_TOO_OLD.test(hostTooOld("arthur"))).toBe(true);
+    const pi = readFileSync(new URL("../src-tauri/src/remote/pi.rs", import.meta.url), "utf8");
+    expect(pi).toContain("is older than this needs. Run the install line there again, {}");
+    expect(pi).toContain("Run the install line on {machine} again, {}");
+    // A host too old to connect to at all: the dialog says both steps beside the install line.
+    expect(stateWords({ machine: "arthur", state: "tooOld", version: "0.10.0" }, "arthur").next).toBe("Run this on arthur to update it. If a host is still running there, end it with sidelit-host stop. Then try again.");
+  });
+
+  it("keeps an open code file's last text and says why, until a host that serves it answers", () => {
+    const memory = new Map<string, string>();
+    const machines = new Machines({ getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) } as never);
+    expect(machines.snapshot().older).toEqual([]);
+    machines.unserved(SERVER);
+    machines.unserved(SERVER);
+    expect(machines.snapshot().older).toEqual([SERVER]);
+    expect(machines.snapshot().lost).toEqual([]);
+    machines.served(SERVER);
+    expect(machines.snapshot().older).toEqual([]);
+    // Closing its tab, or opening it again, forgets it too.
+    machines.unserved(SERVER);
+    machines.found(SERVER);
+    expect(machines.snapshot().older).toEqual([]);
   });
 });
