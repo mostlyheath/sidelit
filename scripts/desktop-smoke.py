@@ -850,7 +850,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     wait(lambda: b'User guide rendering regression check.' in guide.read_bytes(), 'user guide rich save')
     blocks = r'^```[^\n]*\n(.*?)^```[ \t]*(?:\n|$)'
     assert re.findall(blocks, guide.read_text(), re.M | re.S) == re.findall(blocks, guide_before.decode(), re.M | re.S), 'rich edits must preserve literal shell code'
-    assert b'$HOME' in guide.read_bytes() and b'$PWD' in guide.read_bytes()
+    assert b'`$XDG_CACHE_HOME/sidelit/plans`' in guide.read_bytes(), 'a dollar sign in inline code must survive a rich edit'
 
     literal = folder / 'literal-code.md'
     literal.write_text('# Literal code\n\nUse `$HOME` and `\\\\(x\\\\)` literally.\n\n```html\n<script>window.__literalExecuted=true</script>\n```\n')
