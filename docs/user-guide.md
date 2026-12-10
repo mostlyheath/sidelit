@@ -193,7 +193,7 @@ You do not start the host. When Sidelit connects and finds none running, it star
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted: run `sidelit-host stop`, and Sidelit starts the new one when it reconnects. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.24
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 0.12.25
 ```
 
 To remove the host, delete its folder and the two links:

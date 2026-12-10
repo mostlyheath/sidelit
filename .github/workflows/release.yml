@@ -257,7 +257,28 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.24: the window names the agent you chose, not always Pi.**
+          **New in 0.12.25: an agent's answer is drawn as it was written.**
+
+          Pi and Claude Code write their answers in Markdown. Until now the answer under a request showed as plain text, so a list showed its dashes, code its backticks, and a table its bars. This release draws them.
+
+          - **What is drawn:** headings, paragraphs, bold and italic, inline code, code blocks, lists, quotes, and tables. A paragraph's own line breaks are kept.
+          - **What is not:** the answer is the agent's text, and Sidelit does not trust it. A link shows as its words followed by where it points, in brackets, and cannot be clicked. An image, any HTML, and anything else outside that list show as written. Nothing in an answer runs or loads.
+          - **Copy copies the answer as the agent wrote it,** Markdown and all.
+          - **Under its request, the answer shows in full.** It used to sit in a box of its own with a second scrollbar; now the request scrolls as one. In the Requests tab the box stays, since several answers share that list.
+          - This holds wherever an answer shows: Pi's and Claude Code's, from this Mac or another machine.
+
+          **First run on a real setup.** On 10 December the owner sent a request from Sidelit on a Mac to Claude Code on another machine, through its hook, and read the answer under it. It worked. That was the first run of 0.12.22's route in the real app.
+
+          **How this was checked.** On Linux: 1,144 unit tests, 402 browser tests, and the 156 view checks. Seven of the unit tests are new: they draw answers that hold scripts, images, frames, HTML with handlers, and `javascript:` links, and fail if anything but the listed elements appears or any attribute comes from the answer's text. Pictures of an answer with code, a list, a table, and a link were looked at, at two window widths and in a short window.
+
+          **Known in 0.12.25:**
+
+          - **Not run on a Mac,** and no second review: one agent wrote the change and ran every check.
+          - **Code in an answer is not highlighted,** and a table's column alignment is not followed.
+          - **A link in an answer cannot be opened from Sidelit.** Its address is shown; copy it.
+          - **A reference-style link or a footnote in an answer shows as written.**
+
+          **Included from 0.12.24: the window names the agent you chose, not always Pi.**
 
           Requests go to Pi, to Claude Code through its hooks, and to Claude Code or Codex in a Rex pane, but many of the window's words still said Pi. Someone who uses only Claude Code read Pi's name on the picker, on **Refresh**, beside their unsaved changes, and in the line that says nothing can take a request, which sent them to Pi's setup. This release changes the words. Nothing about what is sent, or where, changes.
 
@@ -278,7 +299,7 @@ jobs:
 
           **How this was checked.** On Linux: 1,137 unit tests, 402 browser tests, and the 156 view checks, run again after the last change, and a picture of the composer with a Pi session and with none. A new browser test sends a request with only a Claude Code session listed and fails if the composer shows the word Pi at any point.
 
-          **Known in 0.12.24:**
+          **Known from 0.12.24:**
 
           - **Not run on a Mac,** and no second review: one agent wrote the change, and it was read and every check run again before release.
           - **Send to Pi is a wider button than before,** since the button keeps the width of its longest words.
