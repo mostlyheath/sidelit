@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from desktop_app import _pids, isolated_app
+from desktop_app import _pids, fresh_profile, isolated_app
 
 
 class DesktopAppTest(unittest.TestCase):
@@ -17,9 +17,33 @@ class DesktopAppTest(unittest.TestCase):
         self.contents.mkdir(parents=True)
         self.binary = self.contents / 'MacOS/sidelit'
         self.bundle('app.sidelit.feature-check')
+        # The real data folder is never touched by these tests.
+        patcher = patch('desktop_app.fresh_profile')
+        self.fresh = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def bundle(self, identifier):
         (self.contents / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier': identifier}))
+
+    def test_fresh_profile_clears_only_recovery_and_history_of_a_test_bundle(self):
+        home = Path(self.contents.parent.parent) / 'home'
+        data = home / 'Library/Application Support/app.sidelit.feature-check'
+        for name in ('recovery', 'history', 'review'):
+            (data / name).mkdir(parents=True)
+            (data / name / 'file.json').write_text('{}')
+        fresh_profile('app.sidelit.feature-check', home)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ['review'])
+        with self.assertRaises(AssertionError):
+            fresh_profile('app.sidelit.desktop', home)
+        with self.assertRaises(AssertionError):
+            fresh_profile('com.example.other', home)
+
+    def test_entering_the_app_starts_from_a_fresh_profile(self):
+        with patch('desktop_app._pids', return_value=[]), patch('desktop_app.socket.socket') as socket:
+            socket.return_value.__enter__.return_value.connect_ex.return_value = 1
+            with isolated_app(self.binary):
+                pass
+        self.fresh.assert_called_once_with('app.sidelit.feature-check')
 
     def test_pid_match_is_exact_and_allows_spaces(self):
         rows = f'10 {self.binary}\n11 /Applications/Sidelit.app/Contents/MacOS/sidelit\n12 {self.binary}-other\n'

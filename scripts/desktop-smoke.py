@@ -1016,8 +1016,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
 
     menu_action('session')
     wait(lambda: js('return !!document.querySelector(".session-dialog")'), 'recovery settings')
-    click('Turn on recovery')
-    wait(lambda: 'Turn off and delete saved session' in body(), 'recovery enabled')
+    # Recovery is on from the first start; the dialog offers only to turn it off.
+    wait(lambda: 'Turn off and delete saved session' in body() and 'Turn on recovery' not in body(), 'recovery on by default')
     screenshot('recovery-settings.png')
     click('Close')
     rich_edit('Checkpointed draft.')
