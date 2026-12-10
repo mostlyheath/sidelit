@@ -349,10 +349,22 @@ fn a_program_that_cannot_run_is_retried() {
 fn the_forward_is_one_w_child_whose_input_and_output_are_the_connection() {
     let stand = StandInSsh::new();
     let ssh = stand.ssh();
-    let (mut forward, stream) = ssh.forward("me@box", 4242).ok().expect("forwarded");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (mut forward, stream) = ssh.forward("me@box", port).ok().expect("forwarded");
     assert!(forward.alive());
     let mut expected: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
-    expected.extend(["-W", "127.0.0.1:4242", "--", "me@box"].map(String::from));
+    expected.extend(
+        [
+            "-o",
+            "ClearAllForwardings=yes",
+            "-W",
+            &format!("127.0.0.1:{port}"),
+            "--",
+            "me@box",
+        ]
+        .map(String::from),
+    );
     assert!(stand.waits_for("calls"));
     assert_eq!(stand.calls(), vec![expected.clone()]);
     for gone in ["-L", "-N", "-T", "ExitOnForwardFailure=yes"] {
@@ -375,7 +387,9 @@ fn the_forward_is_one_w_child_whose_input_and_output_are_the_connection() {
 fn dropping_the_forward_ends_the_child_at_once() {
     let stand = StandInSsh::new();
     let ssh = stand.ssh();
-    let (forward, stream) = ssh.forward("me@box", 4242).ok().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (forward, stream) = ssh.forward("me@box", port).ok().unwrap();
     assert!(stand.waits_for("calls"));
     drop(forward);
     // The child's end of the pair closes with it, so ours reads end of file.
@@ -400,6 +414,11 @@ fn a_forward_that_fails_says_why_in_fixed_words() {
         ),
         (
             "ssh: connect to host 10.9.8.7 port 22: Connection refused",
+            false,
+            "could not reach",
+        ),
+        (
+            "channel 0: open failed: connect failed: Connection refused",
             false,
             "could not reach",
         ),
@@ -663,7 +682,7 @@ fn forgetting_ends_the_link_and_what_was_granted() {
         remote.0.ssh_forget("arthur").unwrap_err(),
         "That machine was not added over SSH."
     );
-    remote.0.ssh_forget("me@box").unwrap();
+    remote.0.ssh_forget("ME@Box").unwrap();
     assert!(store.list().is_empty());
     assert!(remote.0.statuses().is_empty());
     assert!(remote.0.connect("me@box").is_err());
@@ -749,7 +768,7 @@ fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
     }
     let forward = calls.last().unwrap();
     let mut expected: Vec<String> = COMMON.iter().map(|s| s.to_string()).collect();
-    expected.push("-W".into());
+    expected.extend(["-o", "ClearAllForwardings=yes", "-W"].map(String::from));
     assert_eq!(&forward[..expected.len()], &expected[..]);
     assert!(forward[expected.len()].starts_with("127.0.0.1:"));
     assert_eq!(&forward[expected.len() + 1..], ["--", "me@box"]);

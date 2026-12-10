@@ -666,14 +666,20 @@ impl Inner {
             .store
             .as_ref()
             .ok_or("This build of Sidelit does not add machines over SSH.")?;
-        if !store.list().iter().any(|m| m == machine) {
+        // As it was added, whatever case the window has it in.
+        let Some(machine) = store
+            .list()
+            .into_iter()
+            .find(|m| m.eq_ignore_ascii_case(machine))
+        else {
             return Err("That machine was not added over SSH.".into());
-        }
+        };
+        let machine = machine.as_str();
         store.forget(machine)?;
         // A label Rex lists too is Rex's link, which stays.
         if self
             .known()
-            .is_ok_and(|(rex, _, _)| rex.iter().any(|r| r == machine))
+            .is_ok_and(|(rex, _, _)| rex.iter().any(|r| r.eq_ignore_ascii_case(machine)))
         {
             return Ok(());
         }

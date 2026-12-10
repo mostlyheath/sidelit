@@ -31,6 +31,8 @@ const MAX_HELLO: usize = 64 * 1024;
 const MAX_PENDING: usize = 64;
 pub const MAX_WATCHES: usize = 256;
 const HELLO_WAIT: Duration = Duration::from_secs(10);
+// Over `ssh -W` the wait also holds ssh's own connecting and login, which `ConnectTimeout` bounds only in part.
+const PIPE_HELLO_WAIT: Duration = Duration::from_secs(45);
 const CALL_WAIT: Duration = Duration::from_secs(30);
 const WRITE_WAIT: Duration = Duration::from_secs(30);
 const PING_EVERY: Duration = Duration::from_secs(15);
@@ -776,10 +778,13 @@ impl Link {
                         endpoint = Some(found);
                         Failure::Retry(LOST.into())
                     }
-                    Err(failure) => self
+                    // Only a connection that failed on the way says why through its forward; what the host
+                    // itself said (too old, too new) stands.
+                    Err(Failure::Retry(reason)) => self
                         .reach
                         .explain(&self.machine, &mut found)
-                        .unwrap_or(failure),
+                        .unwrap_or(Failure::Retry(reason)),
+                    Err(failure) => failure,
                 },
             };
             match failure {
@@ -810,7 +815,11 @@ impl Link {
     ) -> Result<(Arc<Conn>, bool), Failure> {
         let stream = Stream::open(&endpoint.local)
             .map_err(|_| Failure::Retry("This Mac could not reach the Sidelit host.".into()))?;
-        let _ = stream.set_read_timeout(Some(HELLO_WAIT));
+        let hello_wait = match endpoint.local {
+            Local::Pipe(_) => PIPE_HELLO_WAIT,
+            Local::Port(_) => HELLO_WAIT,
+        };
+        let _ = stream.set_read_timeout(Some(hello_wait));
         let _ = stream.set_write_timeout(Some(WRITE_WAIT));
         let retry = |reason: &str| Failure::Retry(reason.into());
         let writer = stream.try_clone().map_err(|_| retry(LOST))?;
@@ -830,7 +839,7 @@ impl Link {
             return Err(retry(LOST));
         }
         let mut reader = BufReader::new(reader);
-        let deadline = Instant::now() + HELLO_WAIT;
+        let deadline = Instant::now() + hello_wait;
         let reply = loop {
             if Instant::now() > deadline || !self.current(generation) {
                 conn.close();
