@@ -148,6 +148,13 @@ export interface DrawnCopy {
 interface Kept extends Left { text: string; loadedText: string }
 const kept = new Map<string, Kept>();
 const KEPT_LIMIT = 12;
+// Documents closed whose editor may still be unmounting: it leaves nothing, even if the file is opened again before
+// disposeRich runs. The next editor for the path clears the mark as it starts.
+const closed = new Set<string>();
+export function closeRich(path: string) {
+  kept.delete(path);
+  closed.add(path);
+}
 export function disposeRich(path: string) {
   kept.delete(path);
   positions.delete(path);
@@ -283,6 +290,7 @@ export default function Rich({
   }, []);
   useEffect(() => {
     let stopped = false;
+    closed.delete(path);
     let drawn: { doc: unknown; version: number; editing: boolean; set: DecorationSet } | undefined;
     const stepped = { find: "", change: "" };
     const previous = new Map<string, import("@milkdown/kit/prose/model").Node | null>();
@@ -648,7 +656,7 @@ export default function Rich({
         crepe.editor.action((ctx) => {
           const { state } = ctx.get(editorViewCtx);
           kept.delete(path);
-          if (baseline && hasHistory(state)) {
+          if (baseline && !closed.has(path) && hasHistory(state)) {
             const loaded = baseline.get();
             kept.set(path, { text: applied.current, doc: state.doc.toJSON(), history: historyOf(state), loaded: loaded.doc.toJSON(), loadedText: loaded.text });
             if (kept.size > KEPT_LIMIT) kept.delete(kept.keys().next().value!);

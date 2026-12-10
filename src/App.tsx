@@ -78,7 +78,7 @@ import { MACHINE_ENTRY, SHOW_EVERYTHING, SHOW_LESS, buildEntries, machineEntries
 import { requestHere, sentLine } from "./request-view";
 import { allShown, readShown, switchOf, writeShown } from "./shown";
 import { saveWhy, statusBar, toolbarItems } from "./frame";
-import Rich, { disposeRich } from "./Rich";
+import Rich, { closeRich, disposeRich } from "./Rich";
 import type { EditorHistory } from "./history";
 import { feedbackSelection, hasContent, type FeedbackMessage, type SelectionContext, type FeedbackIntent, type SelectionRect } from "./inspection";
 import SelectionActions from './SelectionActions';
@@ -1080,6 +1080,7 @@ export default function App() {
       for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
+      closeRich(d.path);
       forgetPreviewPosition(d.path);
       requestAnimationFrame(() => { if (!documents.get(d.path)) disposeRich(d.path); });
       setActive((current) => current === d.path ? documents.docs.at(-1)?.path ?? "" : current);
