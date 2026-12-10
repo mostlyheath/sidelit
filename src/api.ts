@@ -259,6 +259,10 @@ export interface RemoteMachines {
   /** False when the rex command was not found on this Mac. */
   rex: boolean;
   machines: RemoteStatus[];
+  /** The machines in the list that are reached over SSH: the person added them, and Rust remembers them. */
+  ssh: string[];
+  /** Machines the person added over SSH that Rex lists too: Rex reaches those. */
+  shadowed: string[];
 }
 /** A document an agent on another machine handed over while no Sidelit took it. Never its text. */
 export interface WaitingEntry {
@@ -436,6 +440,11 @@ export const api = {
   setClaudeHook: (on: boolean) => invoke<AgentSetup>("set_claude_hook", { on }),
   setClaudeRequests: (on: boolean) => invoke<AgentSetup>("set_claude_requests", { on }),
   remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
+  /** Asks the person in a native dialog naming the destination and what Sidelit will run; the destination Rust
+   *  remembered, or null if they declined. Rust checks it, and refuses one Rex reaches. */
+  remoteSshAdd: (destination: string) => invoke<string | null>("remote_ssh_add", { destination }),
+  /** Forgets a machine added over SSH and ends its link. */
+  remoteSshForget: (machine: string) => invoke<void>("remote_ssh_forget", { machine }),
   remoteStatus: () => invoke<RemoteStatus[]>("remote_status"),
   remoteConnect: (machine: string) => invoke<RemoteStatus>("remote_connect", { machine }),
   remoteDisconnect: (machine: string) => invoke<void>("remote_disconnect", { machine }),

@@ -11,6 +11,21 @@ const memory = () => {
   return { store, storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } };
 };
 
+describe("a machine reached over SSH", () => {
+  it("is marked in its row, as the one Rust said, and is no different otherwise", () => {
+    const view = { states: {}, remembered: ["arthur", "me@box"], waiting: {}, ssh: ["me@box"] };
+    const rows = machineRows(view, [], "", {});
+    expect(rows.map((r) => [r.name, r.via])).toEqual([["This Mac", undefined], ["arthur", undefined], ["me@box", "ssh"]]);
+    expect(machineRows({ ...view, ssh: undefined }, [], "", {}).map((r) => r.via)).toEqual([undefined, undefined, undefined]);
+    const store = new Machines(memory().storage);
+    store.routes(["me@box"]);
+    expect(store.snapshot().ssh).toEqual(["me@box"]);
+    const seen = store.snapshot();
+    store.routes(["me@box"]);
+    expect(store.snapshot()).toBe(seen);
+  });
+});
+
 describe("the machine switcher", () => {
   it("is not drawn for someone with one Mac and no other machine", () => {
     expect(switcherShown(empty)).toBe(false);

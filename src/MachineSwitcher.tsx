@@ -115,7 +115,7 @@ export default function MachineSwitcher({ rows, chosen, shows, newer, open, setO
           const here = row.machine === chosen;
           return <li key={id} className={row.reach === "off" ? "machine-item unreachable" : "machine-item"}>
             <button className="machine-row" aria-current={here ? "true" : undefined}
-              title={row.machine ? `${row.machine}, reached through Rex. ${row.line}.` : "This Mac"}
+              title={row.machine ? `${row.machine}, reached ${row.via === "ssh" ? "over SSH" : "through Rex"}. ${row.line}.` : "This Mac"}
               onClick={() => { onChoose(row.machine); close(true); }}>
               <ReachMark reach={row.reach} />
               <MachineGlyph tint={row.tint} />

@@ -9,6 +9,8 @@ import { MAX_REMEMBERED, REMEMBERED_KEY, byLabel, labelOk, own, readRemembered, 
 export interface RemoteView {
   states: Record<string, RemoteStatus>;
   remembered: string[];
+  /** The machines Rust last said are reached over SSH (the person added them there), for the switcher's marks. */
+  ssh: string[];
   /** Documents whose host was replaced under the same label. Rust dropped them; the page is what was last read. */
   lost: string[];
   /** Code and text files whose machine came back as a host too old to serve them. Rust asks that host nothing about
@@ -53,7 +55,7 @@ export class Machines {
     // rest here, so no later write puts them back. A newer key stays whole; so does every tint when the remembered
     // list is not one this Sidelit can read, since it cannot tell then who is remembered.
     if (!looks.newer && listOfLabels(raw)) for (const machine of Object.keys(looks.tints)) if (!remembered.includes(machine)) delete looks.tints[machine];
-    this.view = bare({ states: {}, remembered, lost: [], older: [], waiting: {}, away: {}, looks, folders: {} });
+    this.view = bare({ states: {}, remembered, ssh: [], lost: [], older: [], waiting: {}, away: {}, looks, folders: {} });
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -98,6 +100,10 @@ export class Machines {
       if (only === undefined || machine === only) for (const e of list) this.announced.add(waitingKey(machine, e.id));
     }
     if (this.announced.size !== before) this.set({});
+  }
+  /** Which machines Rust reaches over SSH, as it listed them last. */
+  routes(ssh: string[]) {
+    if (ssh.length !== this.view.ssh.length || ssh.some((m, i) => m !== this.view.ssh[i])) this.set({ ssh });
   }
   /** Returns the state the machine was in before. */
   status(status: RemoteStatus): RemoteStatus | undefined {

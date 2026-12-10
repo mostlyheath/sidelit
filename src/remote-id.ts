@@ -1,15 +1,17 @@
-// Documents on another machine, as the window names them: `remote://MACHINE/ABSOLUTE/PATH`, the machine's Rex
-// label and the path the Sidelit host there returned. Pure, so it can be imported anywhere, including where a test
-// replaces `api`. The stores key a remote document by this string; nothing here treats it as a path on this Mac.
+// Documents on another machine, as the window names them: `remote://MACHINE/ABSOLUTE/PATH`, the machine's Rex label
+// (or the destination the person added over SSH) and the path the Sidelit host there returned. Pure, so it can be
+// imported anywhere, including where a test replaces `api`. The stores key a remote document by this string; nothing here treats it as a path on this Mac.
 import type { RemoteStatus, WaitingEntry } from "./api";
 import { formatForPath } from "./formats";
 
 export const REMOTE_PREFIX = "remote://";
-const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const IDENTITY = /^remote:\/\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})(\/[\s\S]*)$/;
+// A Rex label, or a destination added over SSH: an optional `USER@`, then a name, in 64 characters at most (Rust's
+// `machine_ok`).
+const LABEL = /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const IDENTITY = /^remote:\/\/((?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*)(\/[\s\S]*)$/;
 
 export const isRemote = (path: string | null | undefined): path is string => !!path && path.startsWith(REMOTE_PREFIX);
-export const labelOk = (label: string) => LABEL.test(label);
+export const labelOk = (label: string) => label.length <= 64 && LABEL.test(label);
 
 // A label can be `constructor` or `toString`. Records keyed by label are read with `own` and kept by the store with
 // no prototype (`byLabel`), so a label reads only what was put there under it.
@@ -18,7 +20,8 @@ export const byLabel = <T>(record: Readonly<Record<string, T>> = {}): Record<str
 
 /** The machine's label, or nothing for a path on this Mac (or an identity that is not well formed). */
 export function machineOf(id: string | null | undefined): string | undefined {
-  return isRemote(id) ? IDENTITY.exec(id)?.[1] : undefined;
+  const machine = isRemote(id) ? IDENTITY.exec(id)?.[1] : undefined;
+  return machine && labelOk(machine) ? machine : undefined;
 }
 
 /** The path on the other machine, without the label. */

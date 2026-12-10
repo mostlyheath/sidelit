@@ -428,18 +428,18 @@ test.describe("the dialog", () => {
 });
 
 test.describe("the dialog's states", () => {
-  const states: [string, MockConfig["remote"], RegExp, RegExp][] = [
-    ["Rex not found", { ...REMOTE, rex: false }, /Sidelit could not find Rex on this Mac/, /run sidelit --version in a Rex terminal, then try again/],
-    ["no machines", { ...REMOTE, machines: [] }, /Rex lists no machines/, /Add the machine to Rex on this Mac/],
-  ];
-  for (const [name, remote, said, next] of states) {
+  // With no Rex and no machine added, the plain next step is the host's install line and adding a machine as it is
+  // given to ssh. Someone with Rex and no machines is told the same.
+  const nothing: [string, MockConfig["remote"]][] = [["Rex not found", { ...REMOTE, rex: false }], ["no machines", { ...REMOTE, machines: [] }]];
+  for (const [name, remote] of nothing) {
     test.describe(name, () => {
       test.use({ config: { ...CONFIG, remote } });
       test("says so, with what to do next", async ({ page, mock }) => {
         await menu(mock, "remote");
-        await expect(dialog(page).getByText(said)).toBeVisible();
-        await expect(dialog(page).getByText(next)).toBeVisible();
-        await expect(dialog(page).getByRole("button", { name: "Try Again" })).toBeVisible();
+        await expect(dialog(page).getByText("No machine is added yet.")).toBeVisible();
+        await expect(dialog(page).getByText(/install the Sidelit host there with this line, then add the server below as you give it to/)).toBeVisible();
+        await expect(dialog(page).locator(".remote-install code")).toHaveText(/install-host\.sh \| sh$/);
+        await expect(dialog(page).getByRole("button", { name: "Add a Machine over SSH…" })).toBeVisible();
       });
     });
   }
