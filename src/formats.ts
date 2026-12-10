@@ -4,10 +4,14 @@ export const READ_ONLY_TEXT = "This file is read only";
 /** Why Save As, Check Links, Inspect, and requests are off for such a file. */
 export const NOT_TEXT = "Not for a code or text file";
 
+/** Lower case for ASCII letters only, as Rust's `eq_ignore_ascii_case` compares. `toLowerCase` also turns the Kelvin
+ * sign into `k`, so the window would call a name Markdown that Rust calls text. */
+export const asciiLower = (text: string) => text.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
+
 export function formatForPath(path: string): DocumentFormat {
   // As Rust's `Path::extension`: a name that only starts with a dot, such as `.html`, has none.
   const name = path.slice(path.lastIndexOf("/") + 1), dot = name.lastIndexOf(".");
-  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  const extension = dot > 0 ? asciiLower(name.slice(dot + 1)) : "";
   if (extension === "md" || extension === "markdown") return "markdown";
   if (extension === "html" || extension === "htm") return "html";
   if (extension === "mdx") return "mdx";

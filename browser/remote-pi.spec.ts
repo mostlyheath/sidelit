@@ -19,7 +19,7 @@ const composer = (page: Page) => page.getByRole("region", { name: "Sidelit reque
 const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
 const footer = (page: Page) => page.getByRole("region", { name: "Status" });
 const NO_PI = "No Pi session on arthur has this document's folder as its project.";
-const TOO_OLD = "The Sidelit host on arthur is older than this needs. Run the install line there again.";
+const TOO_OLD = "The Sidelit host on arthur is older than this needs. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
 
 async function handedOver(page: Page, mock: Mock) {
   await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);

@@ -9,11 +9,15 @@ const REPORT = "remote://arthur/home/me/report.md";
 const SERVER = "remote://arthur/home/me/src/server.rs";
 const SETTINGS = "remote://arthur/home/me/settings.yaml";
 const DEPLOY = "remote://arthur/home/other/deploy.sh";
+const HIDDEN = "remote://arthur/home/me/.config/tool.toml";
+const TOO_OLD = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
 const REPORT_TEXT = `# Overnight report
 
 The fault is in [the handler](src/server.rs#L42), set up by [the settings](settings.yaml).
 
 It is started by [the deploy script](../other/deploy.sh), and drawn on [the status page](status.html).
+
+Its key is named in [the tool settings](.config/tool.toml).
 `;
 // Forty-four lines, with the handler on line 42.
 const SERVER_TEXT = "// # The server, not a heading\nuse std::net::TcpListener;\n\n"
@@ -22,7 +26,7 @@ const SERVER_TEXT = "// # The server, not a heading\nuse std::net::TcpListener;\
 const PI = { id: "there-1", label: "Pi on arthur", projectRoot: "remote://arthur/home/me", busy: false, connected: true };
 const REMOTE: MockConfig["remote"] = {
   machines: ["arthur", "zaphod"],
-  files: { [REPORT]: REPORT_TEXT, [SERVER]: SERVER_TEXT, [SETTINGS]: "port: 8080\nworkers: 4\n", [DEPLOY]: "#!/bin/sh\nexec server\n" },
+  files: { [REPORT]: REPORT_TEXT, [SERVER]: SERVER_TEXT, [SETTINGS]: "port: 8080\nworkers: 4\n", [DEPLOY]: "#!/bin/sh\nexec server\n", [HIDDEN]: "key = \"in the keychain\"\n" },
   // A Pi session there, which could take a request about the report.
   pi: { arthur: [PI] },
 };
@@ -52,7 +56,7 @@ test.afterEach(async ({ mock }) => {
   expect(await mock.localCallsWithRemote()).toEqual([]);
   expect(await mock.documentWrites()).toEqual([]);
   const about = (await mock.calls()).filter((call) => ["remote_agent_targets", "pane_targets", "remote_send", "pane_send", "remote_request_baseline"].includes(call.cmd))
-    .filter((call) => /\.(rs|yaml|sh)"/.test(JSON.stringify(call.args)));
+    .filter((call) => /\.(rs|yaml|sh|toml)"/.test(JSON.stringify(call.args)));
   expect(about).toEqual([]);
 });
 
@@ -156,13 +160,65 @@ test.describe("a host from before code and text files", () => {
   test("is asked for nothing new, and the link says how to update it", async ({ page, mock }) => {
     await reportOpen(page, mock);
     await editor(page).getByRole("link", { name: "the handler" }).click();
-    await expect(page.getByText("The Sidelit host on that machine is too old to open code and text files. Run the install line there again.")).toBeVisible();
+    await expect(page.getByText(TOO_OLD)).toBeVisible();
     await expect(tabs(page).getByRole("button", { name: /server\.rs/ })).toHaveCount(0);
     expect((await mock.calls("remote_open")).map((call) => call.args.id)).toEqual([REPORT]);
     // Markdown there is as before.
     await expect(editor(page)).toContainText("The fault is in");
     await expect(modeButton(page, "Read")).toHaveAttribute("aria-pressed", "true");
   });
+});
+
+test("a link to a hidden file opens once the person allows it in Rust's own dialog", async ({ page, mock }) => {
+  await reportOpen(page, mock);
+  await editor(page).getByRole("link", { name: "the tool settings" }).click();
+  await expect(thereTab(page, "tool.toml")).toHaveAttribute("aria-current", "page");
+  await expect(lines(page)).toContainText("in the keychain", LAZY);
+  // The window asked as for any link: the question is Rust's, and the window has no part in it.
+  expect((await mock.calls("remote_linked")).map((call) => call.args)).toEqual([{ document: REPORT, reference: ".config/tool.toml" }]);
+  expect(await mock.calls("remote_choose")).toEqual([]);
+});
+
+test.describe("the person says no to a hidden file", () => {
+  test.use({ config: { ...CONFIG, remote: { ...REMOTE, decline: true } } });
+
+  test("and nothing opens, and nothing more is said", async ({ page, mock }) => {
+    await reportOpen(page, mock);
+    await editor(page).getByRole("link", { name: "the tool settings" }).click();
+    await expect.poll(async () => (await mock.calls("remote_linked")).length).toBe(1);
+    // A link to a file that is not hidden still opens, so by then the answer about the hidden one has been dealt with.
+    await editor(page).getByRole("link", { name: "the settings", exact: true }).click();
+    await expect(thereTab(page, "settings.yaml")).toHaveAttribute("aria-current", "page");
+    await expect(tabs(page).getByRole("button", { name: /tool\.toml/ })).toHaveCount(0);
+    await expect(page.getByText(/could not open that file|Something went wrong|outside this document/)).toHaveCount(0);
+    expect((await mock.calls("remote_open")).map((call) => call.args.id)).toEqual([REPORT, SETTINGS]);
+    expect(await page.evaluate(() => window.__mock.remote.grants)).toEqual([REPORT, SETTINGS]);
+  });
+});
+
+test("a code file open when its machine comes back as an older host keeps its text, says why, and follows again after the update", async ({ page, mock }) => {
+  await mock.fromHost("arthur", [{ path: SETTINGS, directory: false, source: false, stops: [], append: false }]);
+  await expect(lines(page)).toContainText("workers: 4", LAZY);
+  await expect(footer(page)).toContainText("On arthur · read only");
+  // The host there is replaced by an older one of the same machine and folder: Rust asks it nothing about this file.
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host was lost." });
+  await mock.setTextFiles("arthur", false);
+  await mock.changeRemote(SETTINGS, "port: 8080\nworkers: 16\n");
+  await mock.setRemote({ machine: "arthur", state: "connected", version: "0.12.20" });
+  await expect(footer(page)).toContainText("The Sidelit host on arthur is too old to read this file. Showing what Sidelit last read.");
+  await expect(footer(page).getByRole("button", { name: "Copy Install Line" })).toBeVisible();
+  await expect(footer(page).locator(".status-text")).toHaveAttribute("title", new RegExp(`^${TOO_OLD.replace(/[.;]/g, "\\$&")} curl `));
+  await expect(lines(page)).toContainText("workers: 4");
+  await expect(footer(page).getByRole("button", { name: "Open Again" })).toHaveCount(0);
+  // Updated and stopped there, the new host answers, and the tab follows the file again by itself.
+  await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "The connection to the Sidelit host was lost." });
+  await mock.setTextFiles("arthur", true);
+  await mock.setRemote({ machine: "arthur", state: "connected", version: "0.12.21" });
+  await expect(lines(page)).toContainText("workers: 16");
+  await expect(footer(page)).not.toContainText("too old");
+  await expect(footer(page)).toContainText("On arthur · read only");
+  await mock.changeRemote(SETTINGS, "port: 8080\nworkers: 32\n");
+  await expect(lines(page)).toContainText("workers: 32");
 });
 
 test.describe("a code file waiting on arthur", () => {

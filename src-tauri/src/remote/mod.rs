@@ -494,12 +494,36 @@ fn path_field(reply: &Map<String, Value>, name: &str) -> Result<PathBuf> {
 
 const NOT_GRANTED: &str = "Sidelit has not been allowed to read that on that machine.";
 const OUTSIDE: &str = "That image is outside the folders Sidelit may read on that machine.";
+const IMAGE_FROM: &str = "Only a Markdown document's images are read from that machine.";
 /// Why a link from a document on another machine to a code or text file there does not open. The window shows
 /// these as they are; `tests/remote-text.test.ts` holds its copies to them.
 pub const LINK_OUTSIDE: &str =
     "That file is outside this document's folder and the folders Sidelit may read on that machine.";
-pub const LINK_TOO_OLD: &str = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again.";
+/// What is said of a code or text file when the connected host did not list `textFiles`: of a link to one, and of
+/// one already open when its machine comes back as an older host. That host is asked nothing about the file. A
+/// host that is running keeps its version when the install line is run again, so the remedy names both steps; the
+/// app starts a host only when none answers (`ThroughRex::reach`), which is so once that one is stopped.
+pub const TEXT_TOO_OLD: &str = "The Sidelit host on that machine is too old to open code and text files. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
+/// What follows the install line wherever a running host is too old, in `TEXT_TOO_OLD`'s words.
+pub const THEN_STOP: &str =
+    "then sidelit-host stop there; Sidelit starts the new host when it reconnects.";
 const LINK_KIND: &str = "Only a link to a code or text file opens this way.";
+const CHANGED_WHILE_ASKING: &str = "That machine changed while Sidelit was asking.";
+
+/// Whether a path has a hidden part (a name that begins with `.`) below every folder that admits it: the linking
+/// document's folder, and each folder the person allowed on that machine. A folder they opened or allowed is
+/// theirs to have chosen, hidden or not; what lies hidden below it was not chosen.
+fn hidden_below(grants: &Grants, machine: &str, folder: &Path, path: &Path) -> bool {
+    let allowed = grants.folders.get(machine);
+    std::iter::once(folder)
+        .chain(allowed.into_iter().flatten().map(PathBuf::as_path))
+        .filter_map(|base| path.strip_prefix(base).ok())
+        .all(|below| {
+            below
+                .components()
+                .any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+        })
+}
 
 /// The raster type an image's own bytes name, by their first bytes.
 fn raster(bytes: &[u8]) -> Option<&'static str> {
@@ -635,7 +659,7 @@ impl Inner {
     pub fn grant(&self, resolved: &Resolved) -> Result<String> {
         let link = self.link(&resolved.machine)?;
         if link.host() != resolved.host {
-            return Err("That machine changed while Sidelit was asking.".into());
+            return Err(CHANGED_WHILE_ASKING.into());
         }
         self.grant_path(&resolved.machine, &resolved.path, resolved.folder)
     }
@@ -665,11 +689,18 @@ impl Inner {
             return Err(NOT_GRANTED.into());
         }
         self.listed(&machine)?;
-        let reply = self
-            .link(&machine)?
-            .call("open", object(json!({"path": path.to_string_lossy()})))?;
+        // One connection for the exchange: the host that is asked is the one whose `hello` was read. A code or
+        // text file is not named to a host that did not say it serves them.
+        let host = self.link(&machine)?.pinned().ok_or(link::NOT_CONNECTED)?;
+        if !link::asked(&path, host.text_files) {
+            return Err(TEXT_TOO_OLD.into());
+        }
+        let reply = host.call("open", object(json!({"path": path.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         kind(&canonical)?;
+        if !link::asked(&canonical, host.text_files) {
+            return Err(link::refusal(Some("not_supported")));
+        }
         let snapshot = verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
         let mut grants = self.grants.lock().unwrap();
         // A link may lead somewhere the person was not asked about, or to a file of another kind.
@@ -702,7 +733,12 @@ impl Inner {
             fields.insert("ifHash".into(), json!(hash));
         }
         let link = self.link(&machine)?;
-        let reply = link.call("read", fields)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
+        // The tab keeps what it last read; the window says why (`remote_read`'s caller).
+        if !link::asked(&path, host.text_files) {
+            return Err(TEXT_TOO_OLD.into());
+        }
+        let reply = host.call("read", fields)?;
         if reply.get("unchanged") == Some(&json!(true)) {
             return Ok(None);
         }
@@ -718,6 +754,10 @@ impl Inner {
     pub fn image(&self, document: &str, reference: &str) -> Result<Image> {
         use base64::Engine as _;
         let (machine, doc) = self.opened(document)?;
+        // A code or text file is only ever text: it names no image, and lends its folder to nothing.
+        if !crate::files::markdown(&doc) {
+            return Err(IMAGE_FROM.into());
+        }
         let base = url::Url::from_file_path(&doc).map_err(|_| "Invalid document path")?;
         let target = base.join(reference).map_err(|e| e.to_string())?;
         if target.scheme() != "file" {
@@ -772,7 +812,18 @@ impl Inner {
     /// it is the image's: the linking document is open, and the file lies in that document's folder or below it, or
     /// in a folder the person allowed on that machine, both where the link points and where the host says it leads.
     /// Only a host that lists `textFiles` is asked, and its answer is held to the app's own bound and hash.
-    pub fn linked(&self, document: &str, reference: &str) -> Result<String> {
+    ///
+    /// A hidden file, or one in a hidden folder, is the person's to allow: when a part of the path below the folder
+    /// that admits it begins with `.`, where the link points or where the host says it leads, `ask` puts the
+    /// machine and the path to them, and `None` is their no. The parts of the document's own folder, or of a folder
+    /// they allowed, do not count: they chose those. After a yes everything is checked again, and nothing is
+    /// granted when the document was closed, the folder is no longer allowed, or the label reached another host.
+    pub fn linked(
+        &self,
+        document: &str,
+        reference: &str,
+        ask: &dyn Fn(&str, &Path) -> bool,
+    ) -> Result<Option<String>> {
         let (machine, doc) = self.opened(document)?;
         if !crate::files::markdown(&doc) {
             return Err("Only a link in a Markdown document is followed.".into());
@@ -797,21 +848,44 @@ impl Inner {
             return Err(LINK_OUTSIDE.into());
         }
         // One connection for the whole exchange, so what is granted is what this host resolved.
-        let host = self.link(&machine)?.pinned().ok_or(link::NOT_CONNECTED)?;
+        let link = self.link(&machine)?;
+        let host = link.pinned().ok_or(link::NOT_CONNECTED)?;
         if !host.text_files {
-            return Err(LINK_TOO_OLD.into());
+            return Err(TEXT_TOO_OLD.into());
         }
         let reply = host.call("open", object(json!({"path": target.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         verified(reply.get("snapshot").unwrap_or(&Value::Null))?;
-        // A link on that machine may lead out of both, or to a file of another kind. Checked and granted under one
-        // lock: a host that took the label meanwhile has cleared what was open, and nothing is granted on it.
+        {
+            // A link on that machine may lead out of both, or to a file of another kind. Checked and granted under
+            // one lock: a host that took the label meanwhile has cleared what was open, and nothing is granted on it.
+            let mut grants = self.grants.lock().unwrap();
+            if !crate::files::plain_text(&canonical) || !allowed(&grants, &canonical) {
+                return Err(LINK_OUTSIDE.into());
+            }
+            let hidden = hidden_below(&grants, &machine, folder, &target)
+                || hidden_below(&grants, &machine, folder, &canonical);
+            if !hidden {
+                insert(&mut grants.documents, &machine, &canonical)?;
+                return Ok(Some(identity(&machine, &canonical)));
+            }
+        }
+        // Asked with nothing held, and about where the host said the link leads, as `remote_choose` asks.
+        if !ask(&machine, &canonical) {
+            return Ok(None);
+        }
+        // What was true before the question may not be now. The host first: one that took the label has cleared
+        // what was open, so the rule fails on it too.
+        let same = link.host().as_deref() == Some(host.host.as_str());
         let mut grants = self.grants.lock().unwrap();
-        if !crate::files::plain_text(&canonical) || !allowed(&grants, &canonical) {
+        if !same {
+            return Err(CHANGED_WHILE_ASKING.into());
+        }
+        if !allowed(&grants, &canonical) {
             return Err(LINK_OUTSIDE.into());
         }
         insert(&mut grants.documents, &machine, &canonical)?;
-        Ok(identity(&machine, &canonical))
+        Ok(Some(identity(&machine, &canonical)))
     }
 
     pub fn list(&self, id: &str) -> Result<Listing> {
@@ -1163,16 +1237,20 @@ pub async fn remote_choose(
     } else {
         format!("Open {shown} from {machine}?\n\nSidelit reads it from the Sidelit host on that machine and cannot change it.")
     };
-    let confirmed = app
-        .dialog()
-        .message(question)
-        .title("Open from another machine")
-        .buttons(MessageDialogButtons::OkCancel)
-        .blocking_show();
-    if !confirmed {
+    if !confirm(&app, question) {
         return Ok(None);
     }
     remote.0.grant(&resolved).map(Some)
+}
+
+/// The one native question about reading something on another machine, for `remote_choose` and a link to a hidden
+/// file. Cancel is the person's no, and nothing more is said.
+fn confirm(app: &AppHandle, question: String) -> bool {
+    app.dialog()
+        .message(question)
+        .title("Open from another machine")
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
 }
 
 #[tauri::command]
@@ -1203,15 +1281,23 @@ pub async fn remote_image(
 }
 
 /// Grants the code or text file a link in an open remote document leads to, under the image's folder rule, and
-/// returns its identity for `remote_open`.
+/// returns its identity for `remote_open`. A hidden file, or one in a hidden folder below the folder that admits
+/// it, is put to the person first, in `remote_choose`'s dialog; `None` is their no.
 #[tauri::command]
 pub async fn remote_linked(
+    app: AppHandle,
     remote: Managed<'_, Remote>,
     document: String,
     reference: String,
-) -> Result<String> {
+) -> Result<Option<String>> {
     let inner = Arc::clone(&remote.0);
-    blocking(move || inner.linked(&document, &reference)).await
+    blocking(move || {
+        inner.linked(&document, &reference, &|machine, path| {
+            let shown = path.to_string_lossy();
+            confirm(&app, format!("Open {shown} from {machine}?\n\nA link in the document you are reading leads to this file, which is hidden or in a hidden folder. Sidelit reads it from the Sidelit host on that machine and cannot change it."))
+        })
+    })
+    .await
 }
 
 #[tauri::command]

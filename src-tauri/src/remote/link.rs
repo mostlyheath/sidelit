@@ -335,6 +335,13 @@ fn handed(path: &Path, text_files: bool) -> bool {
     crate::files::markdown(path) || (text_files && crate::files::plain_text(path))
 }
 
+/// Whether a host is asked about a path at all: Markdown always, any other file only when the host said in its
+/// `hello` that it serves code and other text files. Nothing about such a file, not even its path, is sent to a
+/// host that did not.
+pub fn asked(path: &Path, text_files: bool) -> bool {
+    crate::files::markdown(path) || text_files
+}
+
 /// The host's answer to `waiting`, held to the protocol's bounds, or `None` when there is nothing to
 /// tell: the ask failed, timed out, or was answered with nothing readable, on a link that may well be
 /// up, so the list told last stands. An older host's `unknown_op` is a host that keeps no list.
@@ -519,18 +526,24 @@ impl Link {
     }
 
     pub fn watch(&self, path: &Path, hash: Option<String>) -> Result<(), String> {
-        {
+        // The connection and what its host said it serves, together: the one that is asked is the one judged.
+        let conn = {
             let shared = self.shared.lock().unwrap();
             if shared.watches.len() >= MAX_WATCHES && !shared.watches.contains_key(path) {
                 return Err("Sidelit watches too many files on that machine.".into());
             }
-        }
+            let conn = shared.conn.clone().ok_or(NOT_CONNECTED)?;
+            if !asked(path, shared.text_files) {
+                return Err(super::TEXT_TOO_OLD.into());
+            }
+            conn
+        };
         let mut fields = Map::new();
         fields.insert("path".into(), json!(path.to_string_lossy()));
         if let Some(hash) = &hash {
             fields.insert("ifHash".into(), json!(hash));
         }
-        self.call("watch", fields)?;
+        conn.call("watch", fields, CALL_WAIT)?;
         let mut shared = self.shared.lock().unwrap();
         if shared.watches.len() < MAX_WATCHES || shared.watches.contains_key(path) {
             shared.watches.insert(path.to_path_buf(), hash);
@@ -632,9 +645,9 @@ impl Link {
             let failure = match reached {
                 Err(failure) => failure,
                 Ok(mut found) => match self.connect(generation, &found) {
-                    Ok(conn) => {
+                    Ok((conn, text_files)) => {
                         attempt = 0;
-                        self.serve(generation, conn, &mut found);
+                        self.serve(generation, conn, text_files, &mut found);
                         endpoint = Some(found);
                         Failure::Retry(LOST.into())
                     }
@@ -666,7 +679,7 @@ impl Link {
         self: &Arc<Self>,
         generation: u64,
         endpoint: &Endpoint,
-    ) -> Result<Arc<Conn>, Failure> {
+    ) -> Result<(Arc<Conn>, bool), Failure> {
         let address = SocketAddr::from(([127, 0, 0, 1], endpoint.local));
         let stream = TcpStream::connect_timeout(&address, HELLO_WAIT)
             .map_err(|_| Failure::Retry("This Mac could not reach the Sidelit host.".into()))?;
@@ -767,7 +780,7 @@ impl Link {
         // The list before the state: a window that hears `connected` and asks finds it here.
         self.refresh_waiting();
         self.set(generation, State::Connected { version });
-        Ok(conn)
+        Ok((conn, text_files))
     }
 
     /// Reads replies and events until the connection ends, on a thread of its own. `text_files`: this connection's
@@ -874,8 +887,16 @@ impl Link {
         });
     }
 
-    /// While connected: re-arms watches, then pings until the connection or the forward ends.
-    fn serve(self: &Arc<Self>, generation: u64, conn: Arc<Conn>, endpoint: &mut Endpoint) {
+    /// While connected: re-arms watches, then pings until the connection or the forward ends. `text_files`: this
+    /// connection's host said it serves code and other text files. The watch of one stays for a host that does, and
+    /// a host that does not is not asked for it.
+    fn serve(
+        self: &Arc<Self>,
+        generation: u64,
+        conn: Arc<Conn>,
+        text_files: bool,
+        endpoint: &mut Endpoint,
+    ) {
         let watches: Vec<(PathBuf, Option<String>)> = self
             .shared
             .lock()
@@ -889,7 +910,7 @@ impl Link {
             if let Some(hash) = hash {
                 fields.insert("ifHash".into(), json!(hash));
             }
-            if conn.call("watch", fields, CALL_WAIT).is_err() {
+            if !asked(&path, text_files) || conn.call("watch", fields, CALL_WAIT).is_err() {
                 // Told as a change, so the window reads it again and learns what is wrong.
                 self.events.changed(&self.machine, &path);
             }

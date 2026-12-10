@@ -3,6 +3,7 @@
 import type { AgentTarget } from './api';
 import type { FeedbackMessage } from './inspection';
 import { agentName, requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
+import { THEN_STOP } from './remote-id';
 
 /** The one phrase for a turn Pi ended. Nothing in it reads as success (invariant 16). */
 export const TURN_ENDED = 'Turn ended, not checked';
@@ -106,7 +107,7 @@ export function answerStatus(request: AnswerFacts): { text: string; again: boole
     // Said without a reason: the hook may have ended, or a hand-over between its waiters may have failed.
     case 'gone': return { text: 'Claude Code’s hook no longer holds this answer; it is in the terminal.', again: false };
     case 'older': return { text: ANSWERS_IN_PI, again: false };
-    case 'hostOlder': return { text: `The Sidelit host on ${request.target.machine ?? 'that machine'} is older than this needs to bring Pi’s answer here, so answers appear in Pi there. Run the install line there again.`, again: false };
+    case 'hostOlder': return { text: `The Sidelit host on ${request.target.machine ?? 'that machine'} is older than this needs to bring Pi’s answer here, so answers appear in Pi there. Run the install line there again, ${THEN_STOP}`, again: false };
   }
 }
 

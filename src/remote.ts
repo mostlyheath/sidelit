@@ -11,6 +11,9 @@ export interface RemoteView {
   remembered: string[];
   /** Documents whose host was replaced under the same label. Rust dropped them; the page is what was last read. */
   lost: string[];
+  /** Code and text files whose machine came back as a host too old to serve them. Rust asks that host nothing about
+   *  them; the page is what was last read, until a host that serves them answers. */
+  older: string[];
   /** Each connected machine's documents waiting, newest first, as its host last listed them. */
   waiting: Record<string, WaitingEntry[]>;
   /** The last list of a machine that stopped answering, in this run only: drawn greyed, never taken, and replaced by
@@ -50,7 +53,7 @@ export class Machines {
     // rest here, so no later write puts them back. A newer key stays whole; so does every tint when the remembered
     // list is not one this Sidelit can read, since it cannot tell then who is remembered.
     if (!looks.newer && listOfLabels(raw)) for (const machine of Object.keys(looks.tints)) if (!remembered.includes(machine)) delete looks.tints[machine];
-    this.view = bare({ states: {}, remembered, lost: [], waiting: {}, away: {}, looks, folders: {} });
+    this.view = bare({ states: {}, remembered, lost: [], older: [], waiting: {}, away: {}, looks, folders: {} });
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -153,6 +156,15 @@ export class Machines {
   }
   found(id: string) {
     if (this.view.lost.includes(id)) this.set({ lost: this.view.lost.filter((l) => l !== id) });
+    this.served(id);
+  }
+  /** The host there is too old to serve this file. */
+  unserved(id: string) {
+    if (!this.view.older.includes(id)) this.set({ older: [...this.view.older, id] });
+  }
+  /** It was read again. */
+  served(id: string) {
+    if (this.view.older.includes(id)) this.set({ older: this.view.older.filter((o) => o !== id) });
   }
 }
 
