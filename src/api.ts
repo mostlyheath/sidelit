@@ -388,9 +388,10 @@ export const api = {
     onThisMac([...paths, projectRoot], () => invoke<AgentTarget[]>("claude_note_targets", { paths, projectRoot: projectRoot ?? null })),
   /** Sends a batch of notes to a session Rust listed for notes, as the prompt Pi receives for them; Rust checks the
    * prompt against the batch. `first`: the attempt was saved just now, so Rust takes it back when nothing was sent. */
-  claudeSendNotes: (targetId: string, message: FeedbackBatch, first = false) =>
-    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message), first }))
-      // Refused here, before Rust was asked, nothing was sent; Rust says which of its own refusals sent nothing.
+  claudeSendNotes: (targetId: string, message: FeedbackBatch) =>
+    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message) }))
+      // Refused here, before Rust was asked, nothing was sent; Rust says which of its own refusals sent nothing, and
+      // says so only once it has removed the delivery record saved for this send.
       .catch((raw) => { throw raw instanceof Problem ? new Refused(raw.message, true) : asRefused(raw); }),
   /** A batch's receipt, refused with whether the hook is proven to have taken nothing or Rust no longer knows it. */
   claudeNotesStatus: (targetId: string, id: string) =>

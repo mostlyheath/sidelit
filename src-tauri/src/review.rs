@@ -19,10 +19,24 @@ const MAX_BYTES: u64 = 512 * 1024;
 /// says the turn ended. Every other record is still written as 1, which every 0.12 reads.
 pub const FORMAT: u64 = 2;
 const LEFT_ALONE: &str = "Notes saved by a newer Sidelit were left alone: this version cannot read them, and saves no notes beside them.";
-/// Held for every read and write of the notes file. It keeps the ids of the delivery records first saved since the
-/// app started: only such a record can be shown never to have been sent (`withdraw_unsent`).
+/// Held for every read and write of the notes file. It keeps the one delivery record for Claude Code that was first
+/// saved since the app started, and how far its one send has got: only such a record can be shown not to have been
+/// sent, and only one send can claim it.
 #[derive(Default)]
-pub struct Review(pub Mutex<HashSet<String>>);
+pub struct Review(pub Mutex<Option<Tracked>>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracked {
+    id: String,
+    stage: Stage,
+}
+/// `Saved`: on disk, never handed to a send. `Sending`: the one send that claimed it is working. `Finished`: that
+/// send is over, whatever came of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Saved,
+    Sending,
+    Finished,
+}
 
 // Fields this version does not know are kept and written back.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -197,56 +211,109 @@ fn save(path: &Path, record: &Record) -> Result<()> {
 /// extension speaks no protocol this app can use. Only an attempt with that ID and no receipt; its notes stay.
 pub fn withdraw(app: &AppHandle, review: &Review, id: &str) -> Result<()> {
     let _guard = review.0.lock().unwrap();
-    take_back(&path(app)?, id)
+    take_back(&path(app)?, id).map(|_| ())
 }
-fn take_back(path: &Path, id: &str) -> Result<()> {
+/// Whether the file now holds no attempt to send batch `id`: there was none, or it had no receipt and was removed.
+fn take_back(path: &Path, id: &str) -> Result<bool> {
     let mut record = load(path)?;
-    if record
-        .attempt
-        .as_ref()
-        .is_some_and(|attempt| attempt.message.id == id && attempt.ack.is_none())
-    {
-        record.attempt = None;
-        write(path, &record)?;
-    }
-    Ok(())
-}
-/// Saves the notes, and remembers a delivery record that was not there before as first saved in this run.
-fn store(fresh: &mut HashSet<String>, path: &Path, record: &Record) -> Result<()> {
-    let had = load(path)
-        .ok()
-        .and_then(|old| old.attempt)
-        .map(|attempt| attempt.message.id);
-    save(path, record)?;
-    if let Some(attempt) = &record.attempt {
-        if had.as_deref() != Some(attempt.message.id.as_str()) {
-            // Bounded: forgetting one only leaves its record in place.
-            if fresh.len() >= 64 {
-                fresh.clear();
+    match &record.attempt {
+        Some(attempt) if attempt.message.id == id => {
+            if attempt.ack.is_some() {
+                return Ok(false);
             }
-            fresh.insert(attempt.message.id.clone());
+            record.attempt = None;
+            write(path, &record)?;
+            Ok(true)
         }
+        _ => Ok(true),
     }
-    Ok(())
 }
-/// Takes back the delivery record of batch `id` that the window saved and then never asked Rust to send. The caller
-/// must know that nothing with that ID was written to a session since the app started (`Claude::never_written`); this
-/// adds that the record was first saved since then, so no earlier run can have sent it. False, and nothing changed,
-/// when that cannot be shown.
-pub fn withdraw_unsent(app: &AppHandle, review: &Review, id: &str) -> Result<bool> {
-    let fresh = review.0.lock().unwrap();
-    take_back_fresh(&fresh, &path(app)?, id)
+/// Whether the file holds the attempt to send batch `id` to Claude Code, with no receipt.
+fn unsent_for_claude(path: &Path, id: &str) -> bool {
+    load(path).ok().and_then(|r| r.attempt).is_some_and(|a| {
+        a.message.id == id && a.route.as_deref() == Some("claude") && a.ack.is_none()
+    })
 }
-fn take_back_fresh(fresh: &HashSet<String>, path: &Path, id: &str) -> Result<bool> {
-    // Only a batch for Claude Code: what went to Pi is not known to the caller's check.
-    let for_claude = load(path)?.attempt.is_some_and(|attempt| {
-        attempt.message.id == id && attempt.route.as_deref() == Some("claude")
-    });
-    if !fresh.contains(id) || !for_claude {
+/// Saves the notes. A delivery record for Claude Code is tracked from here only when a read just showed the file held
+/// no delivery record, so whatever the file holds under that ID afterwards came from this run and was handed to no
+/// send, even when the write then fails half way. The same record saved again keeps its stage; any other ends it.
+fn store(tracked: &mut Option<Tracked>, path: &Path, record: &Record) -> Result<()> {
+    let absent = matches!(load(path), Ok(old) if old.attempt.is_none());
+    match &record.attempt {
+        Some(attempt) if absent => {
+            let for_claude = attempt.route.as_deref() == Some("claude") && attempt.ack.is_none();
+            *tracked = for_claude.then(|| Tracked {
+                id: attempt.message.id.clone(),
+                stage: Stage::Saved,
+            });
+        }
+        Some(attempt) if tracked.as_ref().is_some_and(|t| t.id == attempt.message.id) => {}
+        _ => *tracked = None,
+    }
+    save(path, record)
+}
+/// Claims the saved record of batch `id` for one send. At most one send ever gets it: it must be this run's, not yet
+/// handed to a send, and on disk as an attempt for Claude Code with no receipt.
+fn claimed(tracked: &mut Option<Tracked>, path: &Path, id: &str) -> bool {
+    match tracked {
+        Some(t) if t.id == id && t.stage == Stage::Saved && unsent_for_claude(path, id) => {
+            t.stage = Stage::Sending;
+            true
+        }
+        _ => false,
+    }
+}
+/// Takes the tracked record of batch `id` back, when it is at stage `from`: the caller has shown that nothing was
+/// handed over (never claimed; refused by the send that claimed it; or, once that send is over, proven not taken).
+/// True only when the file then holds no such attempt. On a failed write the record stays, as one never handed over.
+fn released(tracked: &mut Option<Tracked>, path: &Path, id: &str, from: Stage) -> Result<bool> {
+    if !tracked
+        .as_ref()
+        .is_some_and(|t| t.id == id && t.stage == from)
+    {
         return Ok(false);
     }
-    take_back(path, id)?;
-    Ok(true)
+    match take_back(path, id) {
+        Ok(gone) => {
+            if gone {
+                *tracked = None;
+            }
+            Ok(gone)
+        }
+        Err(why) => {
+            if from == Stage::Sending {
+                *tracked = Some(Tracked {
+                    id: id.into(),
+                    stage: Stage::Saved,
+                });
+            }
+            Err(why)
+        }
+    }
+}
+pub fn claim(app: &AppHandle, review: &Review, id: &str) -> bool {
+    let mut tracked = review.0.lock().unwrap();
+    path(app).is_ok_and(|path| claimed(&mut tracked, &path, id))
+}
+pub fn release(app: &AppHandle, review: &Review, id: &str, from: Stage) -> Result<bool> {
+    let mut tracked = review.0.lock().unwrap();
+    released(&mut tracked, &path(app)?, id, from)
+}
+/// The send that claimed batch `id` is over.
+pub fn finish(review: &Review, id: &str) {
+    if let Some(t) = review.0.lock().unwrap().as_mut() {
+        if t.id == id && t.stage == Stage::Sending {
+            t.stage = Stage::Finished;
+        }
+    }
+}
+pub fn finished(review: &Review, id: &str) -> bool {
+    review
+        .0
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|t| t.id == id && t.stage == Stage::Finished)
 }
 fn write(path: &Path, record: &Record) -> Result<()> {
     let mut written = record.clone();
@@ -308,8 +375,8 @@ pub async fn load_review(app: AppHandle, review: State<'_, Review>) -> Result<Lo
 }
 #[tauri::command]
 pub async fn store_review(app: AppHandle, review: State<'_, Review>, record: Record) -> Result<()> {
-    let mut fresh = review.0.lock().unwrap();
-    store(&mut fresh, &path(&app)?, &record)
+    let mut tracked = review.0.lock().unwrap();
+    store(&mut tracked, &path(&app)?, &record)
 }
 
 #[cfg(test)]
@@ -423,7 +490,7 @@ mod tests {
         save(&path, &Record::default()).unwrap();
     }
     #[test]
-    fn a_record_never_sent_is_taken_back_only_when_it_was_first_saved_in_this_run() {
+    fn a_record_for_claude_code_is_claimed_by_one_send_and_taken_back_only_at_its_stage() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("review/notes.json");
         let mut r = record();
@@ -442,36 +509,67 @@ mod tests {
             ack: None,
             extra: Default::default(),
         });
-        // Saved by an earlier run: nothing here can show it was never sent, so it stays.
+        // Saved by an earlier run: nothing here can show it was never sent. It is not tracked, so no send claims it
+        // and nothing takes it back, and saving it again does not make it this run's.
         save(&path, &r).unwrap();
-        let mut fresh = HashSet::new();
-        assert!(!take_back_fresh(&fresh, &path, "batch-1").unwrap());
-        // Saving the same record again does not make it this run's.
-        store(&mut fresh, &path, &r).unwrap();
-        assert!(fresh.is_empty());
-        assert!(!take_back_fresh(&fresh, &path, "batch-1").unwrap());
+        let mut tracked = None;
+        store(&mut tracked, &path, &r).unwrap();
+        assert_eq!(tracked, None);
+        assert!(!claimed(&mut tracked, &path, "batch-1"));
+        for from in [Stage::Saved, Stage::Sending, Stage::Finished] {
+            assert!(!released(&mut tracked, &path, "batch-1", from).unwrap());
+        }
         assert!(load(&path).unwrap().attempt.is_some());
-        // First saved in this run: taken back, its notes kept, and only under its own ID.
-        save(&path, &Record::default()).unwrap();
-        save(&path, &record()).unwrap();
-        store(&mut fresh, &path, &r).unwrap();
-        assert!(fresh.contains("batch-1"));
-        assert!(!take_back_fresh(&fresh, &path, "batch-2").unwrap());
-        assert!(load(&path).unwrap().attempt.is_some());
-        assert!(take_back_fresh(&fresh, &path, "batch-1").unwrap());
+        // First saved in this run, with the file read first and holding no record: tracked, and taken back while no
+        // send has claimed it, under its own ID only, its notes kept.
+        let fresh = |tracked: &mut Option<Tracked>, r: &Record| {
+            save(&path, &Record::default()).unwrap();
+            save(&path, &record()).unwrap();
+            store(tracked, &path, r).unwrap();
+        };
+        fresh(&mut tracked, &r);
+        assert!(!released(&mut tracked, &path, "batch-2", Stage::Saved).unwrap());
+        assert!(!released(&mut tracked, &path, "batch-1", Stage::Finished).unwrap());
+        assert!(released(&mut tracked, &path, "batch-1", Stage::Saved).unwrap());
+        assert_eq!(tracked, None);
         let back = load(&path).unwrap();
         assert!(back.attempt.is_none());
         assert_eq!(back.notes.len(), 1);
-        // A batch for Pi is never taken back this way, first saved in this run or not.
-        r.attempt.as_mut().unwrap().route = None;
-        r.attempt.as_mut().unwrap().message.id = "batch-3".into();
-        store(&mut fresh, &path, &r).unwrap();
-        assert!(fresh.contains("batch-3"));
-        assert!(!take_back_fresh(&fresh, &path, "batch-3").unwrap());
+        // One send claims it, and no other: a second claim, and a take-back as never handed over, are refused.
+        fresh(&mut tracked, &r);
+        assert!(claimed(&mut tracked, &path, "batch-1"));
+        assert!(!claimed(&mut tracked, &path, "batch-1"));
+        assert!(!released(&mut tracked, &path, "batch-1", Stage::Saved).unwrap());
         assert!(load(&path).unwrap().attempt.is_some());
+        // Saving the same record again, or other notes beside it, keeps its stage.
+        store(&mut tracked, &path, &r).unwrap();
+        assert!(!claimed(&mut tracked, &path, "batch-1"));
+        // The send that claimed it was refused: taken back.
+        assert!(released(&mut tracked, &path, "batch-1", Stage::Sending).unwrap());
+        assert!(load(&path).unwrap().attempt.is_none());
+        // A record with a receipt is never taken back, at any stage.
+        fresh(&mut tracked, &r);
+        assert!(claimed(&mut tracked, &path, "batch-1"));
+        tracked.as_mut().unwrap().stage = Stage::Finished;
+        let mut taken = r.clone();
+        taken.attempt.as_mut().unwrap().ack = Some(DeliveryAck {
+            id: "batch-1".into(),
+            status: "taken".into(),
+            delivery: "hook".into(),
+        });
+        store(&mut tracked, &path, &taken).unwrap();
+        assert!(!released(&mut tracked, &path, "batch-1", Stage::Finished).unwrap());
+        assert!(load(&path).unwrap().attempt.unwrap().ack.is_some());
+        // A batch for Pi is never tracked, and a record saved over another is not this run's.
+        save(&path, &Record::default()).unwrap();
+        save(&path, &record()).unwrap();
+        let mut pi = r.clone();
+        pi.attempt.as_mut().unwrap().route = None;
+        store(&mut tracked, &path, &pi).unwrap();
+        assert_eq!(tracked, None);
+        assert!(!claimed(&mut tracked, &path, "batch-1"));
         save(&path, &Record::default()).unwrap();
     }
-
     #[test]
     fn a_batch_to_claude_code_keeps_its_route_and_receipts_and_is_written_as_version_2() {
         let dir = tempfile::tempdir().unwrap();

@@ -43,8 +43,9 @@ const nothingSent = (error: unknown) => error instanceof Refused && error.nothin
 const NO_CLAUDE = () => Promise.reject(new Refused('This Sidelit cannot reach Claude Code.', true));
 // The batch this send made was never handed to Rust, yet its saved delivery record could not be taken back.
 export const STILL_RECORDED = 'Nothing was sent, but Sidelit could not take back the delivery record it had saved, so these notes stay marked as attempted.';
-// Why a batch to Claude Code can be neither followed nor checked: Rust keeps what it sent in memory only.
-export const RESTARTED = 'Sidelit was restarted since it was sent.';
+// Why a batch to Claude Code can be neither followed nor checked: Rust keeps what it sent in memory only, so not
+// across a restart, and only its last 100 sends.
+export const FORGOTTEN = 'Sidelit no longer has its record of sending it, which it keeps only while it runs.';
 /** Who a batch went to, by name. */
 export const notesAgent = (route: 'claude' | undefined) => route === 'claude' ? 'Claude Code' : 'Pi';
 export const emptyReview = (): ReviewRecord => ({ version: 1, notes: [] });
@@ -146,16 +147,14 @@ export class ReviewNotes {
       if (!created && attempt.route === 'claude') throw new Problem(MAY_HAVE_REACHED_CLAUDE);
       const claude = attempt.route === 'claude';
       // Keep failed writes frozen too; retries must persist the same attempt before sending.
-      let saved = false;
       try {
         await this.commit(this.state.record);
-        saved = true;
         if (!approve()) throw new Problem('The document changed. Review the captured version before retrying.');
       }
       catch (error) {
         // Pi's batch stays frozen and can be retried. One for Claude Code could never be sent again, and this one was
         // never handed to Rust, so it is no attempt: Rust takes its saved record back, if it can show that.
-        if (created && claude) await this.neverAsked(attempt.message.id, saved);
+        if (created && claude) await this.neverAsked(attempt.message.id);
         throw error;
       }
       let ack;
@@ -166,7 +165,8 @@ export class ReviewNotes {
       }
       catch (error) {
         // Nothing reached a session whose extension this app cannot use, or Claude Code's hook, so a batch first sent
-        // now is not an attempt. Rust took the saved attempt back before refusing; the window does the same.
+        // now is not an attempt. Rust took the saved attempt back before refusing (for Claude Code it says nothing
+        // was sent only once the record is gone); the window does the same.
         if (created && (claude ? nothingSent(error) : refusedForProtocol(error))) {
           this.dropAttempt();
           throw new Problem(rawText(error));
@@ -183,15 +183,23 @@ export class ReviewNotes {
     const { attempt: _attempt, ...record } = this.state.record;
     this.update({ record });
   }
-  /** A batch for Claude Code that this send made and never handed to Rust. With nothing saved there is nothing to take
-   * back; a saved record only Rust takes back, and when it cannot the notes stay attempted, and Notes says so. */
-  private async neverAsked(id: string, saved: boolean) {
-    try { await (this.io.claudeNotesUnsent ?? (() => Promise.reject(new Problem(STILL_RECORDED))))(id); }
-    catch { if (saved) throw new Problem(STILL_RECORDED); }
+  /** A batch for Claude Code that this send made and never handed to Rust. Only Rust takes a saved record back. When
+   * it cannot, what the file holds decides: a save that failed may still have written the record, and then the notes
+   * stay attempted and Notes says so; with no record there, there is nothing to take back. */
+  private async neverAsked(id: string) {
+    try {
+      if (!this.io.claudeNotesUnsent) throw new Problem(STILL_RECORDED);
+      await this.io.claudeNotesUnsent(id);
+    }
+    catch {
+      let held = true;
+      try { held = (await this.io.loadReview()).attempt?.message.id === id; } catch { /* not known: it stays */ }
+      if (held) throw new Problem(STILL_RECORDED);
+    }
     this.dropAttempt();
   }
-  /** Why a Claude Code batch taken by its hook can no longer be followed (its session ended, or Sidelit restarted and
-   * keeps no record of it). Memory only: the receipt shown stays as it was. */
+  /** Why a Claude Code batch taken by its hook can no longer be followed (its session ended, or Sidelit no longer
+   * keeps its record of it, as after a restart). Memory only: the receipt shown stays as it was. */
   lost(): string | undefined { return this.lostWhy?.id === this.state.record.attempt?.message.id ? this.lostWhy?.why : undefined; }
   private lostWhy?: { id: string; why: string };
   /** Whether the receipt still moves: Pi's until its turn ended, Claude Code's until Rust says it is final. */
@@ -215,15 +223,17 @@ export class ReviewNotes {
       catch (error) {
         if (!claude) throw error;
         const refused = error instanceof Refused ? error : undefined;
-        // Proven: the hook the batch went to took nothing. Rust took the saved record back; the notes are unsent again.
+        // Proven: the hook the batch went to took nothing. Rust says so only once it has removed the saved record;
+        // the notes are unsent again.
         if (refused?.nothingSent && !attempt.ack) {
           this.dropAttempt();
           throw new Problem(`${refused.message} The notes can be sent again.`);
         }
-        // Rust keeps no record of a batch from before the app last started: it can be neither followed nor checked.
+        // Rust no longer keeps its record of the batch (it keeps none across a restart): it can be neither followed
+        // nor checked.
         // Taken by the hook for certain, or not known: said once, and never as not having reached the session.
         if (refused?.forgotten || attempt.ack) {
-          this.lostWhy = { id: attempt.message.id, why: refused?.forgotten ? RESTARTED : rawText(error) };
+          this.lostWhy = { id: attempt.message.id, why: refused?.forgotten ? FORGOTTEN : rawText(error) };
           this.update({});
           return;
         }

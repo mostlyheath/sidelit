@@ -947,9 +947,6 @@ fn a_batch_of_notes_goes_once_through_the_real_waiter_with_exactly_its_prompt_an
         .unwrap_err();
     assert_eq!(again, ALREADY);
     assert!(!again.nothing_sent);
-    // Written to a socket since the app started: never one the window can take back as unsent.
-    assert!(!claude.never_written(&notes.id));
-    assert!(claude.never_written("never-asked"));
     // The turns file says what it was, by intent only.
     let asked = turns_of(&world)
         .requests
@@ -1249,9 +1246,9 @@ fn with_requests_off_notes_lists_only_a_session_that_is_running() {
     assert!(listed[0].connected && listed[0].why.is_none());
 }
 
-/// A batch whose send ended unsure is taken back only when it is proven the waiter took nothing: the same waiter, on
-/// the same socket, answers now, and the turns file has no record of it. Every other case says it cannot tell, and
-/// never that it did not reach the session.
+/// A batch whose send ended unsure is said not taken only when it is proven: this app is done with the write, the
+/// waiter it went to answers now on the same socket, and the turns file has no record of it and cannot have let one
+/// go. Every other case says it cannot tell, and never that it did not reach the session.
 #[test]
 fn an_unsure_batch_is_said_not_taken_only_when_the_waiter_it_went_to_proves_it() {
     let mut world = World::new();
@@ -1268,8 +1265,8 @@ fn an_unsure_batch_is_said_not_taken_only_when_the_waiter_it_went_to_proves_it()
         .id
         .clone();
     let entry = link::read_entry(&world.dir, world.pids.get(0)).unwrap();
-    // What `deliver` keeps when the write ended unsure: the waiter and socket it wrote to, not taken.
-    let unsure = |id: &str, waiter: u32, socket: &str| {
+    // What `deliver` keeps when the write ended unsure: the waiter and socket it wrote to, when, not taken.
+    let unsure = |id: &str, waiter: u32, age: u64, finished: bool| {
         claude.0.lock().unwrap().sent.push_back(Sent {
             target: target.clone(),
             id: id.into(),
@@ -1279,25 +1276,63 @@ fn an_unsure_batch_is_said_not_taken_only_when_the_waiter_it_went_to_proves_it()
             kept_at: None,
             taken: false,
             waiter,
-            socket: socket.into(),
+            socket: entry.socket_path.clone(),
+            at: now() - age,
+            finished,
         });
     };
-    unsure("b1", entry.waiter, &entry.socket_path);
+    let cannot_tell = |id: &str| {
+        let refusal = claude.receipt(&world.dir, &target, id).unwrap_err();
+        assert_eq!(refusal, CANNOT_TELL, "{id}");
+        assert!(!refusal.nothing_sent && !refusal.forgotten, "{id}");
+    };
+    unsure("b1", entry.waiter, 5, true);
     let served = serving(waiter);
     let proven = claude.receipt(&world.dir, &target, "b1").unwrap_err();
     assert_eq!(proven, NOT_TAKEN);
     assert!(proven.nothing_sent && !proven.forgotten);
     // Another waiter than the one it went to proves nothing.
-    unsure("b2", entry.waiter + 1, &entry.socket_path);
-    let other = claude.receipt(&world.dir, &target, "b2").unwrap_err();
-    assert_eq!(other, CANNOT_TELL);
-    assert!(!other.nothing_sent);
+    unsure("b2", entry.waiter + 1, 5, true);
+    cannot_tell("b2");
     assert!(!CANNOT_TELL.contains("did not reach"));
     // The composer's words are the same.
     assert_eq!(
         claude.status(&world.dir, &target, "b2").unwrap_err(),
         CANNOT_TELL
     );
+    // A write this app may not be done with proves nothing: the question could overtake it.
+    unsure("b3", entry.waiter, 5, false);
+    cannot_tell("b3");
+    // Nor does one from long ago, whose record the hook may have let go.
+    unsure("b4", entry.waiter, PROOF_WITHIN, true);
+    cannot_tell("b4");
+    // Nor a turns file so full that the oldest record may have been dropped.
+    let turns_file = world.dir.join(format!("{}.turns.json", world.pids.get(0)));
+    let full: Vec<Value> = (0..link::MAX_REQUESTS)
+        .map(|i| json!({"id": format!("r{i}"), "intent": "edit", "state": "ended", "at": now()}))
+        .collect();
+    std::fs::write(
+        &turns_file,
+        json!({"v": link::FORMAT, "requests": full}).to_string(),
+    )
+    .unwrap();
+    std::fs::set_permissions(&turns_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    cannot_tell("b1");
+    std::fs::write(
+        &turns_file,
+        json!({"v": link::FORMAT, "requests": full[1..]}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        claude.receipt(&world.dir, &target, "b1").unwrap_err(),
+        NOT_TAKEN
+    );
+    // A turns file that cannot be read: said as that, with nothing about whether the batch was sent.
+    std::fs::set_permissions(&turns_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let unread = claude.receipt(&world.dir, &target, "b1").unwrap_err();
+    assert_eq!(unread, CANNOT_READ);
+    assert!(!unread.nothing_sent && !CANNOT_READ.contains("nothing was sent"));
+    std::fs::set_permissions(&turns_file, std::fs::Permissions::from_mode(0o600)).unwrap();
     // One Rust has no record of, as after a restart: forgotten, never said not to have been sent.
     let forgotten = claude.receipt(&world.dir, &target, "b9").unwrap_err();
     assert!(forgotten.forgotten && !forgotten.nothing_sent);
@@ -1307,6 +1342,86 @@ fn an_unsure_batch_is_said_not_taken_only_when_the_waiter_it_went_to_proves_it()
     let ended = claude.receipt(&world.dir, &target, "b1").unwrap_err();
     assert_eq!(ended, SESSION_ENDED);
     assert!(!ended.nothing_sent);
+}
+
+/// What a waiter says after the write decides whether anything could have been taken: only a refusal this app knows
+/// is one. A reply it does not know may be a taking, and a request the waiter says it took before was taken, so
+/// neither is ever said not to have been sent, whatever the turns file holds later.
+#[test]
+fn only_a_refusal_this_app_knows_says_nothing_was_sent() {
+    use std::io::{BufRead, BufReader, Write};
+    let world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    drop(
+        arm(
+            &place,
+            &event("SessionStart", "s-1", json!({"source": "startup"})),
+            world.pids.get(1),
+        )
+        .unwrap(),
+    );
+    let socket = world
+        .dir
+        .join(format!("{}-{}.sock", world.pids.get(0), world.pids.get(1)));
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let replies = [
+        json!({"v": 1, "id": "b1", "status": "later"}),
+        json!({"v": 1, "id": "b2", "status": "duplicate"}),
+        json!({"v": 1, "id": "b3", "status": "invalid"}),
+        json!({"v": 1, "id": "b4"}),
+    ];
+    let stand_in = std::thread::spawn(move || {
+        for (reply, stream) in replies.into_iter().zip(listener.incoming()) {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            stream.write_all(format!("{reply}\n").as_bytes()).unwrap();
+        }
+        // Then it answers questions, as a waiter that took nothing would.
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut line = String::new();
+            BufReader::new(&stream).read_line(&mut line).unwrap();
+            let ready = json!({"v": 1, "status": "ready"});
+            stream.write_all(format!("{ready}\n").as_bytes()).unwrap();
+        }
+    });
+    let holds = [world.document.clone()];
+    let target = claude.list_for_notes(Some(&world.dir), || true, &holds)[0]
+        .id
+        .clone();
+    let send = |id: &str| {
+        let (notes, prompt) = three(&world, id);
+        claude
+            .send_notes(&world.dir, &holds, &target, &notes, &prompt)
+            .unwrap_err()
+    };
+    let later = send("b1");
+    assert_eq!(later, UNSURE);
+    assert!(!later.nothing_sent);
+    let duplicate = send("b2");
+    assert_eq!(duplicate, ALREADY);
+    assert!(!duplicate.nothing_sent);
+    let invalid = send("b3");
+    assert_eq!(invalid, REFUSED);
+    assert!(invalid.nothing_sent);
+    let bare = send("b4");
+    assert_eq!(bare, UNSURE);
+    assert!(!bare.nothing_sent);
+    // The one the waiter said it took before is never proven untaken, though the waiter answers and the turns file
+    // has no record of it; the unknown reply is, by that proof alone.
+    assert_eq!(
+        claude.receipt(&world.dir, &target, "b2").unwrap_err(),
+        NO_LONGER_KEPT
+    );
+    assert_eq!(
+        claude.receipt(&world.dir, &target, "b1").unwrap_err(),
+        NOT_TAKEN
+    );
+    drop(claude.receipt(&world.dir, &target, "b4"));
+    stand_in.join().unwrap();
 }
 
 /// The refusal travels to the window as a value: `nothingSent`, and `forgotten` only when set.
@@ -1320,27 +1435,4 @@ fn a_refusal_says_whether_anything_was_sent_as_a_value_of_its_own() {
         serde_json::to_value(Refusal::maybe(UNSURE)).unwrap(),
         json!({"why": UNSURE, "nothingSent": false})
     );
-    // Only a refusal proven to have handed nothing over, of a send this window saved just now, takes it back.
-    let mut asked = 0;
-    let mut withdraw = || {
-        asked += 1;
-        Ok(())
-    };
-    assert!(withdrawn::<()>(
-        &Err(Refusal::unsent(WORKING)),
-        true,
-        &mut withdraw
-    ));
-    assert!(!withdrawn::<()>(
-        &Err(Refusal::unsent(WORKING)),
-        false,
-        &mut withdraw
-    ));
-    assert!(!withdrawn::<()>(
-        &Err(Refusal::maybe(UNSURE)),
-        true,
-        &mut withdraw
-    ));
-    assert!(!withdrawn::<()>(&Ok(()), true, &mut withdraw));
-    assert_eq!(asked, 1);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { batchMessage, emptyReview, RESTARTED, ReviewNotes, STILL_RECORDED, type ReviewRecord } from '../src/review';
+import { batchMessage, emptyReview, FORGOTTEN, ReviewNotes, STILL_RECORDED, type ReviewRecord } from '../src/review';
 import { Refused } from '../src/messages';
 import { claudeNotesLine } from '../src/request-view';
 import type { FeedbackMessage } from '../src/inspection';
@@ -219,6 +219,15 @@ describe('notes sent to Claude Code through its hook', () => {
     expect(kept.store.locked('note-1')).toBe(true);
     expect(kept.disk().attempt).toBeDefined();
 
+    // A save that failed after the record reached the file: Rust cannot take it back, the file still holds it, so it stays.
+    const half = claude(); const fifth = await ready(half);
+    half.io.storeReview.mockImplementationOnce(async (record: ReviewRecord) => { await half.io.storeReview(record); throw Error('Input/output error (os error 5)'); });
+    half.io.claudeNotesUnsent.mockRejectedValueOnce('Sidelit cannot show that these notes were never sent, so their delivery record stays.');
+    await expect(half.store.send('claude-1', fifth, () => true, 'claude')).rejects.toThrow(STILL_RECORDED);
+    expect(half.io.claudeSendNotes).not.toHaveBeenCalled();
+    expect(half.store.locked('note-1')).toBe(true);
+    expect(half.disk().attempt).toBeDefined();
+
     // Pi's batch is as before: it stays a frozen attempt that Retry sends.
     const pi = claude(); const fourth = await ready(pi);
     asked = 0;
@@ -281,30 +290,30 @@ describe('notes sent to Claude Code through its hook', () => {
     expect(world.disk().attempt?.ack?.status).toBe('taken');
   });
 
-  it('says, after a restart, that Sidelit was restarted, never that the batch did not go', async () => {
-    const FORGOTTEN = new Refused('No request with that ID went to that Claude Code session from here.', false, true);
+  it('says, after a restart, that Sidelit no longer has its record of the batch, never that the batch did not go', async () => {
+    const NO_RECORD = new Refused('No request with that ID went to that Claude Code session from here.', false, true);
     // The hook took it before the restart.
     const taken = claude(); const message = await ready(taken);
     await taken.store.send('claude-1', message, () => true, 'claude');
     const after = new ReviewNotes(taken.io); await after.load();
-    taken.io.claudeNotesStatus.mockRejectedValueOnce(FORGOTTEN);
+    taken.io.claudeNotesStatus.mockRejectedValueOnce(NO_RECORD);
     await after.checkStatus();
     expect(after.snapshot().error).toBe('');
-    expect(after.lost()).toBe(RESTARTED);
+    expect(after.lost()).toBe(FORGOTTEN);
     expect(after.following()).toBe(false);
     const line = claudeNotesLine(after.snapshot().record.attempt?.ack, after.lost());
-    expect(line).toBe('Claude Code’s hook took the batch. Sidelit can no longer follow it: Sidelit was restarted since it was sent. Anything it said is in its terminal.');
+    expect(line).toBe('Claude Code’s hook took the batch. Sidelit can no longer follow it: Sidelit no longer has its record of sending it, which it keeps only while it runs. Anything it said is in its terminal.');
     // It was uncertain before the restart: it cannot be checked, and stays an attempt.
     const unsure = claude(); const second = await ready(unsure);
     unsure.io.claudeSendNotes.mockRejectedValueOnce(UNSURE);
     await expect(unsure.store.send('claude-1', second, () => true, 'claude')).rejects.toThrow();
     const later = new ReviewNotes(unsure.io); await later.load();
-    unsure.io.claudeNotesStatus.mockRejectedValueOnce(FORGOTTEN);
+    unsure.io.claudeNotesStatus.mockRejectedValueOnce(NO_RECORD);
     await later.checkStatus();
     expect(later.snapshot().error).toBe('');
     expect(later.locked('note-1')).toBe(true);
     const unchecked = claudeNotesLine(undefined, later.lost());
-    expect(unchecked).toBe('May have reached Claude Code. Sidelit can no longer check it: Sidelit was restarted since it was sent. The batch is not sent again; look in Claude Code’s terminal.');
+    expect(unchecked).toBe('May have reached Claude Code. Sidelit can no longer check it: Sidelit no longer has its record of sending it, which it keeps only while it runs. The batch is not sent again; look in Claude Code’s terminal.');
     for (const said of [line, unchecked]) expect(said).not.toMatch(/No request with that ID|did not reach|did not go/);
   });
 

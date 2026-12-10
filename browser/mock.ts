@@ -619,7 +619,7 @@ export function installMock(cfg: MockConfig) {
       claudeNoteList = list.map((t) => t.id);
       return list;
     },
-    claude_send_notes: ({ targetId, message, prompt }: { targetId: string; message: { id: string; notes: { document: { path?: string } }[] }; prompt: string; first: boolean }): DeliveryAck => {
+    claude_send_notes: ({ targetId, message, prompt }: { targetId: string; message: { id: string; notes: { document: { path?: string } }[] }; prompt: string }): DeliveryAck => {
       if (!claudeNoteList.includes(targetId)) throw unsent("That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.");
       if (claudeSent.has(targetId + "|" + message.id)) throw { why: "This request already went to Claude Code, so it was not sent again.", nothingSent: false };
       const target = (cfg.claude ?? []).find((t) => t.id === targetId);

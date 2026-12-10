@@ -33,8 +33,8 @@ describe('copied prompts', () => {
     expect(promptFor(batch)).toBe(fixture('prompt.txt'));
     expect(piPrompt(batch as never)).toBe(fixture('prompt.txt'));
     const { api } = await import('../src/api');
-    await api.claudeSendNotes('claude-x', batch, true);
+    await api.claudeSendNotes('claude-x', batch);
     const [call] = invoked.filter(c => c.cmd === 'claude_send_notes');
-    expect(call.args).toEqual({ targetId: 'claude-x', message: batch, prompt: fixture('prompt.txt'), first: true });
+    expect(call.args).toEqual({ targetId: 'claude-x', message: batch, prompt: fixture('prompt.txt') });
   });
 });

@@ -34,16 +34,22 @@ pub const UNSAFE: &str =
 pub const UNSURE: &str = "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code.";
 pub const SESSION_ENDED: &str =
     "That Claude Code session has ended, so this request can no longer be followed.";
-/// Said only when it is proven: the waiter the request went to is the one that answers now, so it took nothing (a
-/// waiter that takes a request hands it over and ends), and it handles one connection at a time, in order, so the
-/// request cannot still be waiting behind the question (`claude_link::Waiter::serve`).
+/// Said only when it is proven (`Claude::took_nothing`).
 pub const NOT_TAKEN: &str =
     "Claude Code's Sidelit hook did not take this request, so nothing was sent.";
 /// Said of a request that may have been taken when nothing proves it was not: never that it did not reach the session.
 pub const CANNOT_TELL: &str = "Sidelit cannot tell whether Claude Code's hook took this request. It is not sent again: look in Claude Code.";
-/// Rust keeps no record of a request it sent before the app last started.
+/// Rust keeps no record of a request it sent before the app last started, nor of more than its last 100.
 pub const NOT_FROM_HERE: &str =
     "No request with that ID went to that Claude Code session from here.";
+/// Said when the session's files cannot be read while following a request: nothing about whether it was sent.
+pub const CANNOT_READ: &str = "Sidelit cannot read that Claude Code session's Sidelit files now, so this request can no longer be followed.";
+/// Said when a send finds no delivery record of this run's that no send has used: it sends nothing, and takes
+/// nothing back.
+pub const NOT_CLAIMED: &str =
+    "These notes may already have gone to Claude Code, so they are not sent again.";
+/// Added when nothing was sent and the saved delivery record could not be removed.
+pub const STILL_RECORDED: &str = "Sidelit could not remove the delivery record it had saved, so these notes stay marked as attempted.";
 /// A request the hook took, whose record it has since let go: it is never said not to have reached the session.
 pub const NO_LONGER_KEPT: &str = "Claude Code's Sidelit hook took this request but no longer keeps its record (it keeps the last 20, for 48 hours), so it can no longer be followed. Look in Claude Code.";
 /// A request the hook took, with which no turn started: true too when a signal ended the hook between taking it and
@@ -144,7 +150,20 @@ struct Sent {
     /// The waiter it was written to, and its socket: only that waiter can prove it took nothing.
     waiter: u32,
     socket: String,
+    /// When it was written (seconds, as the turns file counts them), and whether this app is done with that write.
+    at: u64,
+    finished: bool,
 }
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+/// A proof that a waiter took nothing is made only this soon after the write: far inside the 48 hours a waiter keeps
+/// a request's record.
+const PROOF_WITHIN: u64 = 3600;
 
 #[derive(Default)]
 struct State {
@@ -386,12 +405,10 @@ impl Claude {
         Ok(Held { claude: self, keys })
     }
 
-    /// Whether, since the app started, nothing with this ID was written to a waiter's socket and nothing is being
-    /// sent under it now. A send is kept in `sent` from before its write, and taken out again only when the waiter
-    /// refused it or could not be reached.
-    pub fn never_written(&self, id: &str) -> bool {
-        let state = self.0.lock().unwrap();
-        !state.sent.iter().any(|s| s.id == id) && !state.busy.contains(&format!("request {id}"))
+    fn mark(&self, id: &str, change: impl FnOnce(&mut Sent)) {
+        if let Some(sent) = self.0.lock().unwrap().sent.iter_mut().find(|s| s.id == id) {
+            change(sent);
+        }
     }
 
     fn forget(&self, id: &str) {
@@ -504,6 +521,8 @@ impl Claude {
                 taken: false,
                 waiter: entry.waiter,
                 socket: entry.socket_path.clone(),
+                at: now(),
+                finished: false,
             });
             while state.sent.len() > MAX_SENT {
                 state.sent.pop_front();
@@ -511,7 +530,10 @@ impl Claude {
         }
         let message =
             json!({"v": link::FORMAT, "op": "send", "id": id, "intent": intent, "prompt": text});
-        let reply = match link::exchange(dir, &entry, &message, link::MAX_REPLY) {
+        let reply = link::exchange(dir, &entry, &message, link::MAX_REPLY);
+        // This app is done writing it, whatever came back: only from here can a later question prove anything.
+        self.mark(id, |sent| sent.finished = true);
+        let reply = match reply {
             Ok(reply) => reply,
             // Written, or partly: the waiter may have taken it.
             Err(link::Failed::Unsure) => return Err(Refusal::maybe(UNSURE)),
@@ -530,9 +552,7 @@ impl Claude {
         }
         let refused = match reply.get("status").and_then(Value::as_str) {
             Some("taken") => {
-                if let Some(sent) = self.0.lock().unwrap().sent.iter_mut().find(|s| s.id == id) {
-                    sent.taken = true;
-                }
+                self.mark(id, |sent| sent.taken = true);
                 return Ok(DeliveryAck {
                     id: id.to_string(),
                     status: "taken".into(),
@@ -544,10 +564,14 @@ impl Claude {
             Some("tooLong") => too_long,
             Some("markers") => markers,
             Some("format") => format_words("older"),
-            _ => REFUSED,
+            Some("invalid" | "unrecorded") => REFUSED,
+            // A reply this app does not know is no refusal: the waiter may have taken it.
+            _ => return Err(Refusal::maybe(UNSURE)),
         };
-        // The waiter answered that it refused: it took nothing, except a request it took before.
+        // The waiter answered that it refused: it took nothing, except a request it says it took before, whose
+        // record it may let go later.
         if refused == ALREADY {
+            self.mark(id, |sent| sent.taken = true);
             return Err(Refusal::maybe(ALREADY));
         }
         self.forget(id);
@@ -605,12 +629,8 @@ impl Claude {
     }
 
     fn asked(dir: &Path, sent: &Sent) -> Result<link::Asked, Refusal> {
-        let turns = link::read_turns(dir, sent.pid).map_err(|why| {
-            Refusal::maybe(match why {
-                link::Unread::Newer => format_words("newer"),
-                link::Unread::Unsafe => UNSAFE_FILES,
-            })
-        })?;
+        // Why it cannot be read says nothing of whether the request was sent, so no send's sentence is used.
+        let turns = link::read_turns(dir, sent.pid).map_err(|_| Refusal::maybe(CANNOT_READ))?;
         let asked = turns.and_then(|t| t.requests.into_iter().find(|a| a.id == sent.id));
         match asked {
             Some(asked) => Ok(asked),
@@ -621,13 +641,24 @@ impl Claude {
         }
     }
 
-    /// Whether the waiter a request was written to is proven to have taken nothing: the entry still names that waiter
-    /// and its socket, that waiter answers a question now, and the turns file, read after its answer, has no record of
-    /// the request. A waiter that takes a request records it before replying, hands it over, and ends, so one that
-    /// still answers took nothing; and it handles one connection at a time, accepted in the order they connected
-    /// (`claude_link::Waiter::serve`; a Unix socket's queue of connections is first in, first out on Linux and macOS),
-    /// so the request written before cannot still be waiting behind the question. Anything else proves nothing.
+    /// Whether the waiter a request was written to is proven to have taken nothing. All of:
+    /// - this app is done with the write (`finished`), so nothing of it can still be on its way to the socket;
+    /// - the entry still names that waiter and socket, and it answers a question now. A waiter handles one connection
+    ///   at a time, accepted in the order they connected (`claude_link::Waiter::serve`; a Unix socket's queue is first
+    ///   in, first out on Linux and macOS), so the request cannot still be waiting behind the question, whoever
+    ///   holds that process id and socket by now;
+    /// - the turns file, read after that answer, has no record of the request, and cannot have let one go: a waiter
+    ///   records a request before it replies or hands it over, keeps a record 48 hours, and drops the oldest only past
+    ///   `MAX_REQUESTS`, so within the hour, with fewer than that many records, a taken request is still there.
+    ///
+    /// Anything else proves nothing.
     fn took_nothing(dir: &Path, sent: &Sent) -> bool {
+        let recent = now()
+            .checked_sub(sent.at)
+            .is_some_and(|age| age < PROOF_WITHIN);
+        if !sent.finished || !recent {
+            return false;
+        }
         let Some(entry) = link::read_entry(dir, sent.pid) else {
             return false;
         };
@@ -639,8 +670,9 @@ impl Claude {
             .is_ok_and(|reply| reply.get("status").and_then(Value::as_str) == Some("ready"));
         ready
             && link::read_entry(dir, sent.pid).is_some_and(|e| e.waiter == sent.waiter)
-            && matches!(link::read_turns(dir, sent.pid),
-                Ok(turns) if !turns.as_ref().is_some_and(|t| t.requests.iter().any(|a| a.id == sent.id)))
+            && matches!(link::read_turns(dir, sent.pid), Ok(turns) if turns.as_ref().is_none_or(|t| {
+                t.requests.len() < link::MAX_REQUESTS && !t.requests.iter().any(|a| a.id == sent.id)
+            }))
     }
 
     /// What the hooks have seen since the request was sent: `taken` (handed to Claude Code), `started` (a turn
@@ -918,7 +950,6 @@ pub async fn claude_note_targets(
 /// just before asking (`first`): when nothing can have reached the session, that attempt is taken back so the notes can
 /// be sent again; one an earlier try saved stays, since that try may have reached Claude Code.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn claude_send_notes(
     app: tauri::AppHandle,
     claude: tauri::State<'_, Claude>,
@@ -928,8 +959,13 @@ pub async fn claude_send_notes(
     target_id: String,
     message: agents::FeedbackBatch,
     prompt: String,
-    first: Option<bool>,
 ) -> Result<DeliveryAck, Refusal> {
+    use crate::review::Stage;
+    // One send per saved record, decided here and not by the window: the record must be this run's, on disk, and
+    // claimed by no send before. A send that cannot claim it sends nothing and takes nothing back.
+    if !crate::review::claim(&app, &review, &message.id) {
+        return Err(Refusal::maybe(NOT_CLAIMED));
+    }
     let sent = async {
         let (paths, page) = batch_places(&message);
         let holds = notes_hold(&service, &paths, page).map_err(unsent)?;
@@ -953,22 +989,19 @@ pub async fn claude_send_notes(
         .map_err(|e| Refusal::maybe(e.to_string()))?
     }
     .await;
-    withdrawn(&sent, first == Some(true), || {
-        crate::review::withdraw(&app, &review, &message.id)
-    });
-    sent
-}
-
-/// Takes back the delivery record the window saved for this send, when the send is proven to have handed nothing
-/// over. The window takes it back too, and says so if it cannot, so a failure here is not the person's error.
-fn withdrawn<T>(
-    sent: &Result<T, Refusal>,
-    first: bool,
-    withdraw: impl FnOnce() -> Result<(), String>,
-) -> bool {
     match sent {
-        Err(refusal) if first && refusal.nothing_sent => withdraw().is_ok(),
-        _ => false,
+        // Nothing was handed over, by the send that claimed the record: the record goes, and only then is the
+        // refusal one the window may take as leaving the notes unsent.
+        Err(refusal) if refusal.nothing_sent => {
+            match crate::review::release(&app, &review, &message.id, Stage::Sending) {
+                Ok(true) => Err(refusal),
+                _ => Err(Refusal::maybe(format!("{} {STILL_RECORDED}", refusal.why))),
+            }
+        }
+        other => {
+            crate::review::finish(&review, &message.id);
+            other
+        }
     }
 }
 
@@ -977,24 +1010,23 @@ pub const NOT_PROVEN_UNSENT: &str =
     "Sidelit cannot show that these notes were never sent, so their delivery record stays.";
 
 /// Takes back the delivery record of a batch the window saved for a send it then never asked for: saving stopped half
-/// way, or a document changed before the send. Rust decides, not the window: the record must be one first saved since
-/// the app started, and nothing with its ID may have been written to a session, or be on its way, since then.
+/// way, or a document changed before the send. Rust decides, not the window: the record must be this run's and
+/// claimed by no send (`review::claim`), which a send does before anything else.
 #[tauri::command]
 pub async fn claude_notes_unsent(
     app: tauri::AppHandle,
-    claude: tauri::State<'_, Claude>,
     review: tauri::State<'_, crate::review::Review>,
     id: String,
 ) -> Result<(), String> {
-    if claude.never_written(&id) && crate::review::withdraw_unsent(&app, &review, &id)? {
-        Ok(())
-    } else {
-        Err(NOT_PROVEN_UNSENT.into())
+    match crate::review::release(&app, &review, &id, crate::review::Stage::Saved) {
+        Ok(true) => Ok(()),
+        _ => Err(NOT_PROVEN_UNSENT.into()),
     }
 }
 
-/// `claude_status` for a batch of notes: with whether the batch is proven not to have been taken (so the window takes
-/// its attempt back), or is one Rust keeps no record of (sent before Sidelit last started).
+/// `claude_status` for a batch of notes, with whether Rust keeps no record of the batch (`forgotten`). A batch proven
+/// not to have been taken (`took_nothing`) has its saved record removed, and only then is it said: the send that
+/// claimed the record must have been over before the question was asked, and the record must still be that one.
 #[tauri::command]
 pub async fn claude_notes_status(
     app: tauri::AppHandle,
@@ -1004,22 +1036,31 @@ pub async fn claude_notes_status(
     id: String,
 ) -> Result<Receipt, Refusal> {
     let claude = claude.inner().clone();
+    let over = crate::review::finished(&review, &id);
     let (asking, asked) = (claude.clone(), id.clone());
     let receipt = tauri::async_runtime::spawn_blocking(move || {
         // A folder that cannot be found now says nothing of what was sent before.
-        let dir = link::folder().ok_or_else(|| Refusal::maybe(FOLDER_MISSING_WHY))?;
+        let dir = link::folder().ok_or_else(|| Refusal::maybe(CANNOT_READ))?;
         asking.receipt(&dir, &target_id, &asked)
     })
     .await
     .map_err(|e| Refusal::maybe(e.to_string()))?;
-    if matches!(&receipt, Err(refusal) if refusal.nothing_sent) {
-        // Proven not taken: no longer one that may have been sent, and its saved record goes.
-        claude.forget(&id);
+    match receipt {
+        Err(refusal) if refusal.nothing_sent => {
+            let gone = over
+                && matches!(
+                    crate::review::release(&app, &review, &id, crate::review::Stage::Finished),
+                    Ok(true)
+                );
+            if gone {
+                claude.forget(&id);
+                Err(refusal)
+            } else {
+                Err(Refusal::maybe(CANNOT_TELL))
+            }
+        }
+        other => other,
     }
-    withdrawn(&receipt, true, || {
-        crate::review::withdraw(&app, &review, &id)
-    });
-    receipt
 }
 
 #[tauri::command]
