@@ -15,6 +15,7 @@ import { showCopied } from "./copied";
 import { EXPAND_CLASS, renderDiagramPreview, renderMermaidBlock } from "./mermaid-block";
 import { frontmatter, replaceBody } from "./fidelity";
 import type { EditorHistory } from "./history";
+import { hasHistory, historyOf, resume, type Left } from "./kept-history";
 import { elementContext, textContext, type SelectionContext } from "./inspection";
 import { findText, locateSelection, markSelection, markTarget } from './selection-dom';
 import { blocksFit, type ChangeSet } from "./changes";
@@ -140,7 +141,15 @@ export interface DrawnCopy {
   drawn(view: EditorView): void;
   reading(read: Promise<unknown>): void;
 }
+// What a closed editor keeps so Undo survives a tab switch (SID-50), in memory only, by document: the text it showed when
+// it was left, with the page that text was written from, its history, and the page it was loaded as with the bytes that
+// came from it. Used only if the draft is that same text; dropped when the tab closes. At most KEPT_LIMIT documents keep
+// one; the one kept longest ago goes first.
+interface Kept extends Left { text: string; loadedText: string }
+const kept = new Map<string, Kept>();
+const KEPT_LIMIT = 12;
 export function disposeRich(path: string) {
+  kept.delete(path);
   positions.delete(path);
   disclosed.delete(path);
 }
@@ -278,6 +287,8 @@ export default function Rich({
     const stepped = { find: "", change: "" };
     const previous = new Map<string, import("@milkdown/kit/prose/model").Node | null>();
     let blocks: BlockWriter | undefined;
+    // The page the document loaded as, and the bytes it came from, as the plugin's view holds them.
+    let baseline: { get(): { doc: ProseNode; text: string }; set(doc: ProseNode, text: string): void } | undefined;
     // The draft last written block by block, and the text it replaced the body of.
     let unchecked: { draft: string; original: string } | undefined;
     // Before Save, or when the editor goes, a draft written block by block is checked against a full write once.
@@ -360,6 +371,7 @@ export default function Rich({
               // Returning to the loaded document must restore its original Markdown bytes.
               let baselineDoc = initial.state.doc;
               let baselineText = changing.current ? current.current : text;
+              baseline = { get: () => ({ doc: baselineDoc, text: baselineText }), set: (doc, bytes) => { baselineDoc = doc; baselineText = bytes; } };
               return {
                 update(view, previous) {
                   if (stopped) return;
@@ -590,6 +602,16 @@ export default function Rich({
         crepe.setReadonly(!canEdit.current);
         setReady(true);
         if (copy) { crepe.editor.action((ctx) => copy.drawn(ctx.get(editorViewCtx))); return; }
+        // The page and history of the editor this one replaces, when the draft is the text that one showed.
+        const returning = kept.get(path);
+        kept.delete(path);
+        if (returning && returning.text === current.current && current.current === applied.current) {
+          // Changes no text, so it is no edit to the plugin that writes the draft.
+          changing.current = true;
+          const loaded = crepe.editor.action((ctx) => resume(ctx, returning));
+          if (loaded) baseline?.set(loaded, returning.loadedText);
+          changing.current = false;
+        }
         if (current.current !== applied.current) {
           changing.current = true;
           crepe.editor.action(
@@ -623,6 +645,15 @@ export default function Rich({
       stopped = true;
       if (instance.current && copy) { void crepe.destroy(); instance.current = null; }
       if (instance.current) {
+        crepe.editor.action((ctx) => {
+          const { state } = ctx.get(editorViewCtx);
+          kept.delete(path);
+          if (baseline && hasHistory(state)) {
+            const loaded = baseline.get();
+            kept.set(path, { text: applied.current, doc: state.doc.toJSON(), history: historyOf(state), loaded: loaded.doc.toJSON(), loadedText: loaded.text });
+            if (kept.size > KEPT_LIMIT) kept.delete(kept.keys().next().value!);
+          }
+        });
         crepe.editor.action((ctx) =>
           positions.set(path, {
             selection: ctx.get(editorViewCtx).state.selection.anchor,

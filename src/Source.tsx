@@ -82,8 +82,17 @@ function applyTheme(theme: ResolvedTheme) {
   });
   monaco.editor.setTheme("sidelit-one");
 }
+// The model whose text disposeSource is clearing; the editor showing it must not take that for an edit.
+let discarding: monaco.editor.ITextModel | undefined;
 export function disposeSource(path: string) {
-  models.get(path)?.dispose();
+  const model = models.get(path);
+  if (model && !model.isDisposed()) {
+    // Monaco keeps a disposed model's undo steps and gives them back to the next model with the same address, so a
+    // document opened again would undo into what was typed before it closed (SID-50). Setting the text drops them.
+    discarding = model;
+    try { model.setValue(""); } finally { discarding = undefined; }
+    model.dispose();
+  }
   models.delete(path);
   originals.get(path)?.dispose();
   originals.delete(path);
@@ -215,7 +224,7 @@ export default function Source({
       },
     });
     const listener = model.onDidChangeContent(() => {
-      if (!changing.current) callback.current(model!.getValue());
+      if (!changing.current && model !== discarding) callback.current(model!.getValue());
     });
     return () => {
       if (
