@@ -5,12 +5,21 @@ name: Sidelit host build
 # release path runs before a release does. It needs no secrets and writes nothing but its artifacts.
 on:
   workflow_call:
+    inputs:
+      nightly_commit:
+        type: string
+        description: Main commit selected for the nightly app and host
+      nightly_version:
+        type: string
+        description: Build the nightly host after checking the stable installer
 
 permissions:
   contents: read
 
 jobs:
   build:
+    env:
+      NIGHTLY_VERSION: ${{ inputs.nightly_version }}
     strategy:
       fail-fast: true
       matrix:
@@ -31,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.nightly_commit }}
           persist-credentials: false
 
       # No Rust cache: a release build starts clean.
@@ -52,6 +62,41 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked --manifest-path host/Cargo.toml --target "$TARGET"
 
+      - name: Check the install script
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [ "$ARCH" = x86_64 ]; then
+            shellcheck --shell=sh scripts/install-host.sh
+          fi
+          python3 scripts/test-install-host.py --binary "host/target/$TARGET/release/sidelit-host"
+
+      # The install script accepts numeric stable versions. Test it above with the real
+      # host, then rebuild just the versioned crate for the nightly archives.
+      - name: Build the nightly host
+        if: inputs.nightly_version != ''
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import json, os
+          package_path = Path("package.json")
+          package = json.loads(package_path.read_text())
+          old = package["version"]
+          version = os.environ["NIGHTLY_VERSION"]
+          package["version"] = version
+          package_path.write_text(json.dumps(package, indent=2) + "\n")
+          for file in ("Cargo.toml", "Cargo.lock"):
+              path = Path("host") / file
+              entry = f'name = "sidelit-host"\nversion = "{old}"'
+              text = path.read_text()
+              assert text.count(entry) == 1, path
+              path.write_text(text.replace(entry, f'name = "sidelit-host"\nversion = "{version}"'))
+          PYTHON
+          cargo build --release --locked --manifest-path host/Cargo.toml --target "$TARGET"
+
       - name: Check the binary under both names
         env:
           TARGET: ${{ matrix.target }}
@@ -70,16 +115,6 @@ jobs:
           test "$("$RUNNER_TEMP/names/sidelit" --version)" = "Sidelit $version host"
           "$RUNNER_TEMP/names/sidelit" --help | grep -q '^Usage: sidelit '
           "$bin" --help | grep -q '^Usage: sidelit-host serve'
-
-      - name: Check the install script
-        env:
-          TARGET: ${{ matrix.target }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          if [ "$ARCH" = x86_64 ]; then
-            shellcheck --shell=sh scripts/install-host.sh
-          fi
-          python3 scripts/test-install-host.py --binary "host/target/$TARGET/release/sidelit-host"
 
       - name: Pack
         env:
