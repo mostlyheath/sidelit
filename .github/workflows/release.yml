@@ -31,7 +31,26 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.30: Undo survives a tab switch.**
+          **New in 0.12.31: choose Stable or Nightly updates.**
+
+          Sidelit now has two release channels. Stable is what you have had all along. Nightly is a build of the latest work, made each day that something changed.
+
+          - Choose in **Settings → Updates** (⌘,). **Stable** is the default, and nothing changes for you unless you switch.
+          - **Nightly** gets a new build the day after a change lands, before it is in a release. It may have problems. It is how the 1.0 release candidate will be tried.
+          - Updates never go down a version. A nightly is numbered just past the stable release it follows (this one's first nightly is 0.12.32-nightly.YYYYMMDD), so if you switch back to Stable you keep the nightly until the next stable release is newer, and **Check for Updates…** says so rather than "up to date".
+          - Changing the channel does not check for updates by itself, and every update still asks first, with the same questions about unsaved drafts as before.
+          - The choice is kept for the next launch in a small private file in Sidelit's own data folder. An older Sidelit ignores it and stays on Stable.
+          - The feed each channel reads is fixed in the app: the window passes only "stable" or "nightly", never an address. Nightlies are signed and notarized exactly as releases are, by the same steps.
+          - **Nightly is a pre-release on GitHub,** under the tag `nightly`. The "latest release" page and the install line for the Sidelit host are unchanged, and still give the stable release.
+
+          **How this was checked.** On Linux, the app's tests of the saved choice and the feed it picks, and the dialog in the browser suite. The first nightly, 0.12.31-nightly.20261211, was built, signed, notarized, and published through the new workflow, and both feeds were read back: Nightly's names that build, and Stable's still names 0.12.30. An independent review of the workflows found three problems, fixed before release: a nightly could have cancelled a stable release waiting for the Mac, a nightly that failed half way could have left its feed empty until the next change, and a version suffix that was not needed.
+
+          **Known in 0.12.31:**
+
+          - Updating from one channel to the other has not been run by hand in the packaged app. The updater's own smoke test, which installs a signed update and restarts, passed on 0.12.30 with one feed.
+          - On Nightly, a build is made only on days `main` changed. There is no nightly for a day with no change.
+
+          **Included from 0.12.30: Undo survives a tab switch.**
 
           Until now, switching to another tab threw away the history of the one you left: you came back, pressed ⌘Z, and nothing happened. Now it is kept.
 
@@ -43,7 +62,7 @@ jobs:
 
           **Run on a Mac.** The packaged app's own smoke tests had not been run since the interface was rebuilt. They now run on a Mac again, against the packaged app in the system's own web view: opening, editing, saving, conflicts, and recovery after the app is killed; request drafts and receipts; notes, batches, and the questions Quit and an update ask before a draft is lost. All three passed on 0.12.28 and on 0.12.29, with nothing found wrong in the app. On 0.12.29 one of them stopped once on an error from the test driver just after a restart, and passed when run again. The tests themselves needed repairs, which are in the source.
 
-          **Known in 0.12.30:**
+          **Known from 0.12.30:**
 
           - If a file is replaced on disk and then put back byte for byte while its tab is in the background, Undo is still there when you return. Every step it holds is one you made in that editor.
           - At most 12 documents keep an Edit history at once; with more tabs open than that, the one left longest ago loses its history first.
