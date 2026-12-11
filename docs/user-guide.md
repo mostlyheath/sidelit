@@ -338,11 +338,12 @@ If the document is deleted there, or the machine's host is replaced, by another 
 
 **Sidelit → Settings…** (⌘,) puts the choices a person makes about how Sidelit looks and behaves in one place. Each change applies at once and is kept on this device.
 
-- **Appearance**: the theme (System, or one of the themes in **View → Theme**), the interface font, the text size, and the reading width.
-- **Show**: the six switches of **View → Show**.
-- **Arrivals**: **Notify When a Document Arrives**.
-- **Updates**: Stable or Nightly. Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems. Changing this does not check for updates by itself.
-- **Recovery**: whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
+The window has four sections along the top, each an icon above a word. Choose one and its panel shows below; which one is open is remembered while Sidelit runs.
+
+- **General**: **Notify When a Document Arrives**, and whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
+- **Appearance**: the theme (System, or one of the themes in **View → Theme**), the text size, the reading width, **Blinking caret** (off, the caret in the rich editor and in Source stays solid), and the six switches of **View → Show**.
+- **Fonts**: the interface font. Choices for the reading and code fonts will come here.
+- **Updates**: Stable or Nightly, and **Check for Updates…**, which runs the same action as **Sidelit → Check for Updates…**. Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems. Changing the channel does not check for updates by itself.
 
 Settings and the menus are the same choices. Change one and the other follows. A change never touches an open document or an editor.
 

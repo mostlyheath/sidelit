@@ -38,6 +38,8 @@ import {
   savedFontSize,
   savedFullWidth,
   savedNotify,
+  savedCaretBlink,
+  CARET_KEY,
   NOTIFY_KEY,
   readingWidthName,
   READING_WIDTH_KEY,
@@ -321,6 +323,8 @@ export default function App() {
   );
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
   const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
+  // Whether the editors' caret blinks (Settings → Appearance, SID-109); off, both draw it solid.
+  const [caretBlink, setCaretBlink] = useState(() => savedCaretBlink(windowStore.getItem(CARET_KEY)));
   // The Show switches change only what is drawn; `shown` is read where each one applies.
   const [shown, setShown] = useState(readShown);
   // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
@@ -1004,11 +1008,13 @@ export default function App() {
     // Only a variable changes: no editor is remounted and no text is written.
     document.documentElement.dataset.interfaceFont = uiFont;
     document.documentElement.dataset.readingWidth = readingWidthName(fullWidth);
+    // Only a variable changes: no editor is remounted and no text is written.
+    document.documentElement.dataset.caretBlink = caretBlink ? "blink" : "solid";
     document.documentElement.style.setProperty(
       "--document-font-size",
       `${size}px`,
     );
-  }, [resolved, size, uiFont, fullWidth]);
+  }, [resolved, size, uiFont, fullWidth, caretBlink]);
   // The title bar shows the window's own background. Only that native color changes.
   useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
   useEffect(() => {
@@ -1028,6 +1034,9 @@ export default function App() {
   useEffect(() => {
     windowStore.setItem("interfaceFont", uiFont);
   }, [uiFont]);
+  useEffect(() => {
+    windowStore.setItem(CARET_KEY, String(caretBlink));
+  }, [caretBlink]);
   useEffect(() => { writeShown(shown); }, [shown]);
   // What the error screen needs if App fails: the request or note edit not yet saved, and where the window was.
   useEffect(() => {
@@ -1726,6 +1735,7 @@ export default function App() {
                       original={comparison.disk.text}
                       theme={resolved}
                       fontSize={size}
+                      caret={caretBlink}
                       readOnly={comparison.kind === "review"}
                       history={history}
                       onChange={(text) => typeInto(doc.path, text)}
@@ -1759,6 +1769,7 @@ export default function App() {
                     text={doc.text}
                     theme={resolved}
                     fontSize={size}
+                    caret={caretBlink}
                     readOnly={readOnly(doc)}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
@@ -1780,6 +1791,7 @@ export default function App() {
                       text={doc.text}
                       theme={resolved}
                       fontSize={size}
+                      caret={caretBlink}
                       history={history}
                       onChange={(text) => typeInto(doc.path, text)}
                       onTextSelection={captureSelection}
@@ -2005,9 +2017,12 @@ export default function App() {
         onSessionClose={() => setSessionDialog(false)}
         settings={settingsDialog ? {
           theme, onTheme: setTheme, font: uiFont, onFont: setUiFont, size, onSize: changeSize,
-          fullWidth, onFullWidth: setFullWidth, shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
+          fullWidth, onFullWidth: setFullWidth, caret: caretBlink, onCaret: setCaretBlink,
+          shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,
           channel: channelChoice?.channel ?? "stable", channelNewer: channelChoice?.newer ?? null, onChannel: chooseChannel,
+          // The same action as Sidelit → Check for Updates…, which stays live behind this dialog.
+          onUpdates: () => actionRef.current("updates"),
           onRecovery: () => { setSettingsDialog(false); setSessionDialog(true); },
           close: () => setSettingsDialog(false),
         } : undefined}

@@ -47,6 +47,8 @@ const PROBE: ProbeOptions = {
   roving: ROVING,
   otherwise: REACHED_OTHERWISE.map((entry) => entry.selector),
   runningMark: "mark-running",
+  // The rich editor's drawn caret (Crepe's virtual cursor). Its blink is a text caret, not motion (SID-85).
+  caret: ".prosemirror-virtual-cursor",
 };
 
 /** Puts the probe in the page, once the bundled fonts have loaded. Call again after a navigation. */
@@ -189,7 +191,10 @@ export async function checkKeyboard(page: Page): Promise<Finding[]> {
 
 /** Check 9. With no content, the view says one sentence, and offers at most one primary button. */
 export async function checkEmpty(page: Page, region: string, frame = ""): Promise<Finding[]> {
-  const { blocks, primaries } = await page.evaluate(({ region, frame }) => window.__probe.empty(region, frame), { region, frame });
+  // What the view's own frame holds aside (a title, a switcher) is not the view's to count, and neither is the
+  // welcome page's terminal hint, which stays (SID-85): `sidelit path/to/notes.md` beside its sentence.
+  const EMPTY_FRAME = [frame, ".cli-hint"].filter(Boolean).join(", ");
+  const { blocks, primaries } = await page.evaluate(({ region, frame }) => window.__probe.empty(region, frame), { region, frame: EMPTY_FRAME });
   const findings: Finding[] = [];
   const sentences = blocks.join(" ").split(/(?<=[.!?])\s+/).filter(Boolean);
   const oneSentence = blocks.length === 1 && sentences.length === 1 && /[.!?]$/.test(sentences[0]);

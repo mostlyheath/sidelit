@@ -127,16 +127,29 @@ describe.each([
     await opened();
     await run('settings');
     expect(document.querySelector('dialog.settings-dialog'), 'Settings is open').not.toBeNull();
+    // Settings is a window of four sections (SID-109); choosing one is focusing its tab.
+    const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent === name)!;
+    const choose = async (name: string) => { await act(async () => { tab(name).focus(); }); await settle(); };
+    await choose('Appearance');
     const before = document.documentElement.style.getPropertyValue('--document-font-size');
     const theme = document.documentElement.dataset.theme;
     await click('button[aria-label="Increase text size"]');
     expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
+    await choose('Fonts');
     await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'System')!.click(); }); await settle();
     expect(document.documentElement.dataset.interfaceFont).toBe('system');
+    await choose('Appearance');
     await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'Full width')!.click(); }); await settle();
     expect(document.documentElement.dataset.readingWidth).toBe('full');
-    await click('.settings-check input');
+    await act(async () => { document.querySelectorAll<HTMLElement>('.settings-check').forEach((label) => { if (label.textContent === 'Status Bar') label.querySelector<HTMLInputElement>('input')!.click(); }); }); await settle();
     expect(JSON.parse(store.get('shown')!)['status-bar']).toBe(true);
+    // The Blinking caret switch (SID-109): only the root's attribute changes; no editor is remounted.
+    await act(async () => { document.querySelectorAll<HTMLElement>('.settings-check').forEach((label) => { if (label.textContent === 'Blinking caret') label.querySelector<HTMLInputElement>('input')!.click(); }); }); await settle();
+    expect(document.documentElement.dataset.caretBlink).toBe('solid');
+    expect(store.get('caretBlink')).toBe('false');
+    await act(async () => { document.querySelectorAll<HTMLElement>('.settings-check').forEach((label) => { if (label.textContent === 'Blinking caret') label.querySelector<HTMLInputElement>('input')!.click(); }); }); await settle();
+    expect(document.documentElement.dataset.caretBlink).toBe('blink');
+    expect(store.get('caretBlink')).toBe('true');
     // The menu changes the same value while the dialog is open.
     await run('theme-light');
     expect(document.documentElement.dataset.theme).not.toBe(theme);

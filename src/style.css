@@ -1070,6 +1070,11 @@ button.tree-row.selected {
 .milkdown .ProseMirror.ProseMirror-focused {
   --prosemirror-virtual-cursor-color: var(--cursor);
 }
+/* Settings → Appearance → Blinking caret, off (SID-109): the drawn caret stays solid. The switch reaches the
+   rich editor only through this attribute on the root; nothing is remounted. */
+[data-caret-blink="solid"] .milkdown .ProseMirror.ProseMirror-focused .prosemirror-virtual-cursor-animation {
+  animation: none;
+}
 .milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) {
   padding: 0;
 }
@@ -1936,9 +1941,18 @@ button[data-copied]:not(.copy-button) {
 .conflict-text .mark-line { font-weight: 600; color: var(--strong); white-space: nowrap; }
 .conflict-text p { flex: 1 1 260px; margin: 0; overflow-wrap: anywhere; }
 /* Settings: the groups scroll inside the dialog, so Close stays in view at the smallest window. */
-.settings-dialog[open] { display: flex; flex-direction: column; width: 520px; max-height: calc(100vh - var(--space-6)); overflow: hidden; }
-.settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
-.settings-group { padding: var(--space-3) 0; border-top: 1px solid var(--rule); }
+/* Settings (SID-29, SID-109): a window of four sections, each an icon above a word along the top, one chosen, and
+   the section's panel below it. All four panels stay in the layout — the ones not open unseen — so the window
+   keeps one size, the tallest section's, and does not jump when the person moves between sections. */
+.settings-dialog[open] { display: flex; flex-direction: column; width: 520px; max-height: calc(100vh - var(--space-6)); overflow: hidden; padding: 16px 24px; }
+.settings-tabs { display: flex; gap: var(--space-1); margin: 0 0 var(--space-2); }
+.settings-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 1 1 0; min-height: 48px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); font-size: var(--text-small); color: var(--muted); }
+.settings-tab[aria-selected="true"] { background: var(--row-selected); color: var(--strong); }
+.settings-body { display: grid; flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
+.settings-panel { grid-area: 1 / 1; }
+.settings-panel:not(.open) { visibility: hidden; }
+.settings-show { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-1) var(--space-4); }
+.settings-group { padding: var(--space-3) 0 0; border-top: 1px solid var(--rule); }
 .settings-group:first-child { border-top: 0; padding-top: 0; }
 .settings-group h3 { margin: 0 0 var(--space-2); color: var(--hint); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); padding: var(--space-1) 0; font-size: var(--text-row); }
@@ -1952,6 +1966,7 @@ button[data-copied]:not(.copy-button) {
 .settings-stepper button { width: var(--control-height); padding: 0; }
 .settings-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); font-size: var(--text-row); cursor: pointer; }
 .settings-note { margin: 0; padding: var(--space-1) 0; color: var(--hint); font-size: var(--text-small); }
+.settings-actions { display: flex; padding: var(--space-1) 0; }
 @media (max-width: 560px) { .settings-row { flex-wrap: wrap; gap: var(--space-2); } .settings-row select { max-width: 100%; } }
 .session-details { margin: 0 0 var(--space-2); }
 .session-details summary { cursor: pointer; color: var(--muted); }

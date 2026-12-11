@@ -31,6 +31,13 @@ export const readingWidthName = (full: boolean) => (full ? "full" : "capped");
 export function savedFullWidth(value: string | null): boolean {
   return value === "true";
 }
+// The text caret blinks while it waits for the next key. Off, the rich editor's drawn caret and Source's caret
+// stay solid. Kept per device, like the theme (SID-109).
+export const CARET_KEY = "caretBlink";
+/** Only the saved word "false" turns the blink off; anything else, or nothing, keeps it. */
+export function savedCaretBlink(value: string | null): boolean {
+  return value !== "false";
+}
 // A system notification when an agent hands over a document while the window is not focused. On unless turned off;
 // Rust posts it and decides when, and the window only tells it this switch (`setNotify`).
 export const NOTIFY_KEY = "notifyArrivals";

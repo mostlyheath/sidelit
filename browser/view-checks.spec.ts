@@ -88,6 +88,19 @@ test("empty: a second sentence and a second primary button are named", async ({ 
   ]);
 });
 
+test("empty: the welcome page's terminal hint is exempt, and another block is named", async ({ page, mock }) => {
+  // The hint (`sidelit path/to/notes.md`) stays on the welcome page (SID-85), so the check exempts it by name
+  // in itself, not in known.ts; anything else the view says is still named.
+  await mock.emit("menu-action", "close");
+  await expect(page.getByRole("heading", { name: "Open a Markdown, HTML, or MDX document." })).toBeVisible();
+  await prepare(page);
+  const view = VIEWS.find((v) => v.name === "welcome")!;
+  expect(await checkEmpty(page, view.empty!.region, view.empty!.frame)).toEqual([]);
+  await add(page, "main.main", '<p>And another sentence.</p>');
+  const findings = await checkEmpty(page, view.empty!.region, view.empty!.frame);
+  expect(findings).toEqual([expect.objectContaining({ check: "empty", measured: expect.stringMatching(/^2 text blocks/) })]);
+});
+
 test("slow: content that pushes what was drawn is named", async ({ page, mock }) => {
   await mock.hold("search_documents");
   await page.keyboard.press("Control+p");
@@ -115,6 +128,17 @@ test.describe("idle", () => {
       "@keyframes selftest-spin { to { transform: rotate(1turn); } } .selftest-spin { display: inline-block; animation: selftest-spin 1s linear infinite; }");
     const findings = await checkIdle(page);
     expect(findings).toEqual([expect.objectContaining({ check: "idle", element: expect.stringContaining("selftest-spin"), measured: "selftest-spin repeats forever" })]);
+  });
+
+  test("idle: a text caret's blink is not motion, and a spinner beside it is named", async ({ page }) => {
+    // The check exempts a caret's blink by name, in itself (SID-85), not in known.ts.
+    await prepare(page);
+    await add(page, "main.main",
+      '<span class="prosemirror-virtual-cursor selftest-caret-blink">|</span><span class="selftest-spin-2">*</span>',
+      "@keyframes selftest-caret-blink { 50% { opacity: 0; } } .selftest-caret-blink { display: inline-block; animation: selftest-caret-blink 1s infinite; }"
+        + " @keyframes selftest-spin-2 { to { transform: rotate(1turn); } } .selftest-spin-2 { display: inline-block; animation: selftest-spin-2 1s linear infinite; }");
+    const findings = await checkIdle(page);
+    expect(findings).toEqual([expect.objectContaining({ check: "idle", element: expect.stringContaining("selftest-spin-2"), measured: "selftest-spin-2 repeats forever" })]);
   });
 });
 

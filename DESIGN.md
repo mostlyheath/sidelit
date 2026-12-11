@@ -356,6 +356,10 @@ Each difference from the shared page, and the issue that removes it.
 | Stillwater theme values are copied by hand from the shared page | SID-72 |
 | The document's own top and bottom padding and gutters are off the scale | Kept: they belong to the reading text, as its size does |
 
+Two decisions of 2026-12-11 (SID-85) are differences in words, kept here because the shared page says otherwise. The welcome page keeps its terminal hint: the label `Or, from your terminal` and the command `sidelit path/to/notes.md` beside its sentence and its buttons. An empty view says one sentence, but this is the one place the app names how to open a document from a terminal, and the view check exempts it by name (`.cli-hint` in `check 9`), so anything else the view says is still named.
+
+A text caret is not motion: a caret that blinks for as long as its editor holds focus is not decoration. The idle check exempts a caret's blink by name (`probe`'s `caret`), and the welcome rule above is the only other named exemption. A person who wants it still turns it off in **Settings → Appearance → Blinking caret** (SID-109), which draws both editors' carets solid.
+
 The still frost dot (version 3) has nothing to apply to yet. A request is one task, and it has one running mark in each place it shows: the toolbar's Request button, the Requests tab, and the composer. Sidelit shows no agents or calls inside a request. The rule will apply when an agent's progress is shown. The Changed since review dot is also frost (`src/marks.tsx`), but it is a document state, not a part of a task.
 
 ## Built today, to be replaced

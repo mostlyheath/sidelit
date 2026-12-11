@@ -104,6 +104,7 @@ export default function Source({
   onChange,
   theme,
   fontSize,
+  caret = true,
   original,
   readOnly = false,
   history,
@@ -120,6 +121,8 @@ export default function Source({
   onChange: (text: string) => void;
   theme: ResolvedTheme;
   fontSize: number;
+  // Whether the caret blinks (Settings → Appearance, SID-109). Only an option changes, never the model.
+  caret?: boolean;
   original?: string;
   readOnly?: boolean;
   history: Ref<EditorHistory>;
@@ -186,6 +189,7 @@ export default function Source({
       fontFamily: MONOSPACE_FONT,
       fontSize,
       lineHeight: Math.round(fontSize * 1.5),
+      cursorBlinking: caret ? ("blink" as const) : ("solid" as const),
       padding: { top: 24 },
       scrollBeyondLastLine: false,
       theme: "sidelit-one",
@@ -335,6 +339,10 @@ export default function Source({
       lineHeight: Math.round(fontSize * 1.5),
     });
   }, [fontSize]);
+  useEffect(() => {
+    // The Settings switch (SID-109): only an option changes; the editor and its model stay as they are.
+    editor.current?.updateOptions({ cursorBlinking: caret ? "blink" : "solid" });
+  }, [caret]);
   useEffect(() => {
     void document.fonts
       .load(`16px ${MONOSPACE_FONT}`)
