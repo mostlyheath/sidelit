@@ -667,6 +667,34 @@ mod tests {
         assert_eq!(load(&path).unwrap().notes.len(), 2);
     }
 
+    // Written by 0.9.1's and 0.10.0's own `save`, from worktrees at those tags; the writer is the same code in
+    // both. No Claude route and no settled receipt, so writing the record back keeps version 1.
+    #[test]
+    fn notes_0_9_1_and_0_10_0_wrote_are_read_and_written_back_the_same() {
+        for release in ["0.9.1", "0.10.0"] {
+            let fixture = fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../tests/fixtures/compat/{release}/review/notes.json"
+            )))
+            .unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("notes.json");
+            fs::write(&path, &fixture).unwrap();
+            let record = load(&path).unwrap();
+            assert_eq!(record.version, 1);
+            assert_eq!(record.notes.len(), 2);
+            let attempt = record.attempt.as_ref().unwrap();
+            assert_eq!(attempt.message.id, "batch-1");
+            assert!(attempt.route.is_none());
+            save(&path, &record).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), fixture);
+            // A file with no version is read as the first.
+            let mut value: serde_json::Value = serde_json::from_slice(&fixture).unwrap();
+            value.as_object_mut().unwrap().remove("version");
+            fs::write(&path, value.to_string()).unwrap();
+            assert_eq!(load(&path).unwrap().notes.len(), 2);
+        }
+    }
+
     #[test]
     fn unknown_fields_are_kept_when_the_notes_are_written_again() {
         let dir = tempfile::tempdir().unwrap();

@@ -278,6 +278,24 @@ mod tests {
         ));
     }
 
+    // Written by 0.9.1's and 0.10.0's own `store`, from worktrees at those tags; the writer is the same code in
+    // both, and the entry name the same SHA-256 of the document's path.
+    #[test]
+    fn marks_0_9_1_and_0_10_0_saved_are_read() {
+        let doc = Path::new("/Users/sample/project/plan.md");
+        for release in ["0.9.1", "0.10.0"] {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../tests/fixtures/compat/{release}/review/baselines"
+            ));
+            assert_eq!(
+                load(&dir, doc).unwrap(),
+                Some(Saved::Baseline(files::text_snapshot(
+                    "# Sample plan\n\nText the person last reviewed.\n"
+                )))
+            );
+        }
+    }
+
     #[test]
     fn marks_from_a_newer_sidelit_are_not_read_replaced_or_deleted() {
         let dir = tempfile::tempdir().unwrap();
