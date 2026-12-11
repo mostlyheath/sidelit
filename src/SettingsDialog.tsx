@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { RecoveryStatus } from "./api";
+import type { RecoveryStatus, UpdateChannel } from "./api";
 import Dialog from "./Dialog";
 import { tabStep, useRoving } from "./roving";
 import {
@@ -9,13 +9,22 @@ import {
 import { RECOVERY_LEFT_ALONE } from "./recovery";
 import { SWITCHES, type Shown, type SwitchName } from "./shown";
 
+// The Updates group's words (SID-108). The channels' feeds are Rust's; changing one does not check for updates by
+// itself.
+const CHANNEL_WORDS = "Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems.";
+const CHANNEL_NEWER = "The channel was chosen by a newer Sidelit, so this Sidelit left the choice alone and checks Stable.";
+
 // The same preferences as the View menu, Sidelit → Notify When a Document Arrives, and Session & Recovery, in one
 // place. Each control calls the setter its menu item runs (App's state, which is the one writer of the saved value),
 // so a change here and a change there are the same change. Nothing here reaches an editor or a document.
 export default function SettingsDialog({
   theme, onTheme, font, onFont, size, onSize, fullWidth, onFullWidth, shown, onShown, notify, onNotify,
-  recovery, onRecovery, close,
+  channel, channelNewer, onChannel, recovery, onRecovery, close,
 }: {
+  channel: UpdateChannel;
+  // The choice a newer Sidelit saved, which this version left alone; null when the choice is this one's.
+  channelNewer: number | null;
+  onChannel: (channel: UpdateChannel) => void;
   theme: ThemePreference;
   onTheme: (theme: ThemePreference) => void;
   font: InterfaceFont;
@@ -78,6 +87,14 @@ export default function SettingsDialog({
         <label className="settings-check">
           <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
         </label>
+      </Group>
+      <Group id={`${id}-updates`} title="Updates">
+        <div className="settings-row">
+          <span id={`${id}-channel`}>Channel</span>
+          <Segments labelledBy={`${id}-channel`} value={channel} onChange={onChannel}
+            options={[{ value: "stable", label: "Stable" }, { value: "nightly", label: "Nightly" }]} />
+        </div>
+        <p className="settings-note">{channelNewer ? CHANNEL_NEWER : CHANNEL_WORDS}</p>
       </Group>
       <Group id={`${id}-recovery`} title="Recovery">
         <div className="settings-row">

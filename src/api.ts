@@ -163,6 +163,17 @@ export type SaveResult =
 export interface AvailableUpdate {
   version: string;
 }
+/** Stable or Nightly updates (SID-108). The feed each channel checks is fixed in Rust; the window sends only this
+ * word. */
+export type UpdateChannel = "stable" | "nightly";
+/** The person's update channel, as Rust keeps it in its own private file. */
+export interface UpdateChannelChoice {
+  channel: UpdateChannel;
+  /** The version of a choice a newer Sidelit saved, left alone: this one checks Stable until the person removes it. */
+  newer: number | null;
+  /** This running version is a nightly build, so a Stable check that finds nothing newer is not "up to date". */
+  nightly: boolean;
+}
 /** One entry for the error log. Rust adds the time, the level, and that it came from the frontend. */
 export interface ErrorReport {
   part: string;
@@ -312,7 +323,11 @@ const sessionPaths =(session: Session) => [session.workspace, session.active, ..
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
 
 export const api = {
-  checkUpdate: () => invoke<AvailableUpdate | null>("check_update"),
+  checkUpdate: (channel: UpdateChannel) => invoke<AvailableUpdate | null>("check_update", { channel }),
+  /** The person's update channel, as Rust keeps it; no choice saved means Stable. */
+  getUpdateChannel: () => invoke<UpdateChannelChoice>("get_update_channel"),
+  /** Keeps the person's update channel. A choice a newer Sidelit saved is refused and left alone. */
+  setUpdateChannel: (channel: UpdateChannel) => invoke<UpdateChannelChoice>("set_update_channel", { channel }),
   /** Downloads and installs the approved version; it applies when Sidelit next opens. It does not restart. */
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
   /** Restarts into the update installed in this run. */

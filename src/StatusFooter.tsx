@@ -79,6 +79,8 @@ export interface RecoveryFooter {
 }
 
 export const CHECKING_UPDATES = "Checking for updates…";
+// A nightly build is newer than Stable's latest until the next release, so "up to date" would be wrong (SID-108).
+export const NIGHTLY_ON_STABLE = "You have a nightly build. Stable will update you when its next release is newer.";
 
 export default function StatusFooter({
   status, doc, serverUrl, updateNotice, update, checkingUpdate, notes, mark, remote, waiting, setup, recovery, onInstall, onDismissUpdate,

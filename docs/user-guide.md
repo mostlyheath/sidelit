@@ -341,6 +341,7 @@ If the document is deleted there, or the machine's host is replaced, by another 
 - **Appearance**: the theme (System, or one of the themes in **View → Theme**), the interface font, the text size, and the reading width.
 - **Show**: the six switches of **View → Show**.
 - **Arrivals**: **Notify When a Document Arrives**.
+- **Updates**: Stable or Nightly. Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems. Changing this does not check for updates by itself.
 - **Recovery**: whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
 
 Settings and the menus are the same choices. Change one and the other follows. A change never touches an open document or an editor.
@@ -351,3 +352,5 @@ Settings and the menus are the same choices. Change one and the other follows. A
 2. To use `sidelit` in a terminal, choose **Sidelit → Install Command Line Tool…**. See [Install the command on PATH](install.md#install-the-command-on-path).
 3. To connect Pi, choose **Tools → Set Up Agents…**, then **Install**, then run `/reload` and `/sidelit-status` in your Pi session. For a Pi that keeps its files somewhere else, choose **Choose Another Folder…** first; Sidelit remembers the folder. From a terminal, `sidelit setup --pi --skill` does the same. If no session appears, run `sidelit doctor --project .`. See [Pi and Rex setup](requests.md#pi-and-rex-setup). The first time, the welcome page offers both. **Set Up Agents** also turns on Claude Code's plan reviews and requests to Claude Code, each off until you choose it (see [Plans from Claude Code and Pi](#plans-from-claude-code-and-pi-by-themselves) and [Claude Code in any terminal](requests.md#claude-code-in-any-terminal)).
 4. Updates: Sidelit checks on startup and once a day. **Sidelit → Check for Updates…** checks now. Nothing installs without your confirmation. After an update, if the Pi extension or skill is from the older Sidelit, the footer says so with **Update…**.
+
+   Which releases you get is the channel, in **Settings → Updates**: Stable, the tested releases, or Nightly, a build of the latest work each day, which may have problems. A nightly build is newer than Stable's latest until the next release, so when you are on Stable and the check finds nothing newer, it says so rather than "up to date". The channel is Sidelit's own choice, kept for the next launch; nothing about it is sent to a terminal.
