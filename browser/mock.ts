@@ -119,6 +119,13 @@ export interface MockConfig {
    * stores lives in sessionStorage, so it outlasts `page.reload()`, which stands for the app being killed and
    * started again; the native question `restore_session` asks is answered OK. */
   recovery?: "default" | "on" | "off";
+  /** The update channel as updates.rs keeps it (SID-108): the choice, a newer Sidelit's file left alone, and this
+   * running version, so a nightly build is said in words as `nightly` is. `check_update` finds no update. */
+  update?: {
+    channel?: "stable" | "nightly";
+    newer?: number;
+    version?: string;
+  };
 }
 
 /** An entry on a host's list of documents waiting, with the stops only `take` returns. */
@@ -319,6 +326,19 @@ export function installMock(cfg: MockConfig) {
     };
   };
 
+  // As updates.rs: the choice in its own file, and this running version's pre-release saying a nightly build.
+  let updateChannel = cfg.update?.channel ?? "stable";
+  const nightlyBuild = (() => {
+    const version = cfg.update?.version ?? "0.0.0";
+    const pre = version.slice(version.indexOf("-") + 1);
+    return version.includes("-") && pre.startsWith("nightly");
+  })();
+  const channelChoice = (channel = updateChannel) => ({
+    channel: cfg.update?.newer ? "stable" : channel,
+    newer: cfg.update?.newer ?? null,
+    nightly: nightlyBuild,
+  });
+
   const handlers: Record<string, (args: any) => unknown> = {
     command_line_status: () => commandLine,
     install_command_line: ({ replacing }: { replacing: string | null }) => {
@@ -371,7 +391,19 @@ export function installMock(cfg: MockConfig) {
     },
     use_default_agent_folder: () => { agentFolder = { path: "~/.pi/agent", from: "default", missing: null }; return agentSetup(); },
     ready: () => { const out = pending; pending = []; return out; },
-    check_update: () => null,
+    // As updates.rs: the choice is Rust's own saved file (absent means Stable), a newer Sidelit's is left alone, and
+    // the check takes the channel's word only, never a feed.
+    get_update_channel: () => channelChoice(),
+    set_update_channel: ({ channel }: { channel: string }) => {
+      if (cfg.update?.newer) throw "The update channel was chosen by a newer Sidelit, so it was left alone.";
+      if (channel !== "stable" && channel !== "nightly") throw "Choose Stable or Nightly updates.";
+      updateChannel = channel;
+      return channelChoice();
+    },
+    check_update: ({ channel }: { channel: string }) => {
+      if (channel !== "stable" && channel !== "nightly") throw "Choose Stable or Nightly updates.";
+      return null;
+    },
     recovery_status: () => recoveryStatus(),
     recovery_stored: () => !!readRecovery().record,
     // As recovery.rs: off deletes the file and keeps the folder, which says the person chose.

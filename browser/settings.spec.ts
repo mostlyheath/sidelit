@@ -17,7 +17,7 @@ const open = async (page: Page, mock: Mock) => {
 
 test("opens from the menu action and from Command-comma, and Escape closes it and gives focus back", async ({ page, mock }) => {
   await open(page, mock);
-  await expect(settings(page).getByRole("heading", { level: 3 })).toHaveText(["Appearance", "Show", "Arrivals", "Recovery"]);
+  await expect(settings(page).getByRole("heading", { level: 3 })).toHaveText(["Appearance", "Show", "Arrivals", "Updates", "Recovery"]);
   await page.keyboard.press("Escape");
   await expect(settings(page)).toHaveCount(0);
 

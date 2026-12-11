@@ -6,7 +6,9 @@
 //!
 //! Folder layout (a later release may add names; a name a reader does not have is not in its report):
 //! `data/` is the app's data folder, `home/` the person's home folder.
-use crate::{agents, baselines, files, frame, history, integrations, log, recovery, review};
+use crate::{
+    agents, baselines, files, frame, history, integrations, log, recovery, review, updates,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -93,6 +95,13 @@ fn write_all(dir: &Path) {
          "target":{"label":"Pi"},"sent":1765000100000u64,"state":"waiting"}]))
     .unwrap();
     history::save(&data.join("history/requests.json"), entries).unwrap();
+    // The update channel the person chose.
+    updates::keep(
+        &data.join("updates/channel.json"),
+        updates::Channel::Nightly,
+    )
+    .unwrap()
+    .unwrap();
     // The error log: a window error and a panic.
     let mut writer = log::Writer::new(data.join("logs"), Some("/Users/someone".into()));
     writer
@@ -200,6 +209,19 @@ fn check_history(dir: &Path) -> Result<Outcome, String> {
         }
     }
 }
+fn check_channel(dir: &Path) -> Result<Outcome, String> {
+    let path = data(dir).join("updates/channel.json");
+    if !present(&path) {
+        return Ok(Outcome::Absent);
+    }
+    match updates::read(&path)? {
+        Err(_) => Ok(Outcome::Newer),
+        Ok(choice) => {
+            let choice = serde_json::to_value(&choice).map_err(|e| e.to_string())?;
+            expect(choice["channel"] == "nightly", "the Nightly choice")
+        }
+    }
+}
 fn check_log(dir: &Path) -> Result<Outcome, String> {
     let writer = log::Writer::new(data(dir).join("logs"), Some("/Users/someone".into()));
     if !present(&writer.path()) {
@@ -274,11 +296,12 @@ fn check_package(dir: &Path) -> Result<Outcome, String> {
     }
 }
 
-const CHECKS: [Check; 10] = [
+const CHECKS: [Check; 11] = [
     ("review-notes", check_notes),
     ("review-marks", check_baseline),
     ("recovery-checkpoint", check_recovery),
     ("request-history", check_history),
+    ("update-channel", check_channel),
     ("error-log", check_log),
     ("frame-color", check_frame),
     ("pi-agent-folder", check_pi_folder),

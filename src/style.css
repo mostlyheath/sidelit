@@ -1951,6 +1951,7 @@ button[data-copied]:not(.copy-button) {
 .settings-stepper output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
 .settings-stepper button { width: var(--control-height); padding: 0; }
 .settings-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); font-size: var(--text-row); cursor: pointer; }
+.settings-note { margin: 0; padding: var(--space-1) 0; color: var(--hint); font-size: var(--text-small); }
 @media (max-width: 560px) { .settings-row { flex-wrap: wrap; gap: var(--space-2); } .settings-row select { max-width: 100%; } }
 .session-details { margin: 0 0 var(--space-2); }
 .session-details summary { cursor: pointer; color: var(--muted); }

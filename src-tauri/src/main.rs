@@ -530,6 +530,8 @@ fn main() {
             updates::check_update,
             updates::install_update,
             updates::restart_after_update,
+            updates::get_update_channel,
+            updates::set_update_channel,
             log::log_error,
             log::diagnostics,
             clipboard::copy_text,

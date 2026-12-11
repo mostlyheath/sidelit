@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
+import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
@@ -59,7 +59,7 @@ import { saveState } from "./save-state";
 import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
-import StatusFooter, { CHECKING_UPDATES, type SetupFooter } from "./StatusFooter";
+import StatusFooter, { CHECKING_UPDATES, NIGHTLY_ON_STABLE, type SetupFooter } from "./StatusFooter";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
 import { useKeyHandler } from "./key-handler";
@@ -170,6 +170,12 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [updateNotice, setUpdateNotice] = useState("");
+  // The person's update channel, kept by Rust in its own saved choice (SID-108): null until it is read, and Stable
+  // as the fallback, which is what no choice saved means.
+  const [channelChoice, setChannelChoice] = useState<UpdateChannelChoice | null>(null);
+  const channelRef = useRef<UpdateChannelChoice | null>(null);
+  channelRef.current = channelChoice;
+  const channelLoaded = channelChoice !== null;
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingUpdateRef = useRef(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -346,16 +352,33 @@ export default function App() {
   const baselines = useMemo(() => new Baselines(documents, api, report,
     (path) => say(`Marks a newer Sidelit saved for ${path.split("/").pop()} were left alone: this version cannot read them.`)), [report, say]);
   useEffect(() => { baselines.sync(); }, [baselines, docs]);
+  // Rust keeps the channel choice in its own saved file; the window reads it and sends back only its word. A file
+  // this Sidelit cannot read leaves the choice where it was: Stable is checked, and the error is said.
+  useEffect(() => {
+    let valid = true;
+    api.getUpdateChannel()
+      .then((choice) => { if (valid) setChannelChoice(choice); })
+      .catch((e) => { if (valid) { setChannelChoice({ channel: "stable", newer: null, nightly: false }); report(e, "read the update channel"); } });
+    return () => { valid = false; };
+  }, [report]);
+  const chooseChannel = useCallback(async (channel: UpdateChannel) => {
+    try { setChannelChoice(await api.setUpdateChannel(channel)); }
+    catch (e) { report(e, "save the update channel"); }
+  }, [report]);
   const checkUpdates = useCallback(async (manual = false) => {
     if (checkingUpdateRef.current || quitting.current || !initializedRef.current) return;
     checkingUpdateRef.current = true;
     setCheckingUpdate(true);
     if (manual) setUpdateNotice(CHECKING_UPDATES);
     try {
-      const available = await api.checkUpdate();
+      const choice = channelRef.current;
+      const available = await api.checkUpdate(choice?.channel ?? "stable");
       setUpdate(available);
       if (available) setUpdateNotice(`Sidelit ${available.version} is available.`);
-      else setUpdateNotice(manual ? "Sidelit is up to date." : "");
+      else if (manual) {
+        // A nightly build is newer than Stable's latest until the next release, so "up to date" would be wrong.
+        setUpdateNotice(choice && choice.channel === "stable" && choice.nightly ? NIGHTLY_ON_STABLE : "Sidelit is up to date.");
+      } else setUpdateNotice("");
     } catch (e) {
       if (manual) { setUpdateNotice(""); report(e, "check for updates"); }
     } finally {
@@ -364,11 +387,11 @@ export default function App() {
     }
   }, [report]);
   useEffect(() => {
-    if (!initialized) return;
+    if (!initialized || !channelLoaded) return;
     void checkUpdates();
     const timer = setInterval(() => void checkUpdates(), 24 * 60 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [initialized, checkUpdates]);
+  }, [initialized, channelLoaded, checkUpdates]);
   const activeRef = useRef(active);
   activeRef.current = active;
   const doc = docs.find((d) => d.path === active);
@@ -1984,6 +2007,7 @@ export default function App() {
           theme, onTheme: setTheme, font: uiFont, onFont: setUiFont, size, onSize: changeSize,
           fullWidth, onFullWidth: setFullWidth, shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,
+          channel: channelChoice?.channel ?? "stable", channelNewer: channelChoice?.newer ?? null, onChannel: chooseChannel,
           onRecovery: () => { setSettingsDialog(false); setSessionDialog(true); },
           close: () => setSettingsDialog(false),
         } : undefined}

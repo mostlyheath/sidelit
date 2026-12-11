@@ -549,7 +549,12 @@ export const VIEWS: View[] = [
   },
   {
     name: "Settings",
-    go: async (page, mock) => { await menu(mock, "settings"); await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible(); },
+    go: async (page, mock) => {
+      await menu(mock, "settings");
+      await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+      // The Updates group (SID-108) is part of the same dialog, so its switch is measured with the rest.
+      await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Channel" })).toBeVisible();
+    },
   },
   {
     name: "a diagram opened larger",
