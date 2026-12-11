@@ -12,6 +12,7 @@ mod compat;
 #[cfg(test)]
 mod documented;
 mod files;
+mod fonts;
 mod frame;
 mod git;
 mod history;
@@ -526,6 +527,7 @@ fn main() {
             service::restore_session,
             service::quit,
             menu::set_menu_state,
+            fonts::system_fonts,
             frame::set_frame_color,
             updates::check_update,
             updates::install_update,

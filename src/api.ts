@@ -233,6 +233,11 @@ export interface ClaudeHook {
   /** Why this app never turns it on, such as a test build. */
   refused: string | null;
 }
+export interface SystemFonts {
+  version: 1;
+  families: string[];
+  fixed: string[];
+}
 export interface NativeDiagnostics {
   version: string;
   buildId: string;
@@ -437,6 +442,7 @@ export const api = {
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
   setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
+  systemFonts: () => invoke<SystemFonts>("system_fonts"),
   /** Whether Rust may post a notification when a document arrives. A switch only: the window sends no words. */
   setNotify: (on: boolean) => invoke<void>("set_notify", { on }),
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
