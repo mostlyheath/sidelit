@@ -646,6 +646,46 @@ mod tests {
         assert!(Store::default().load(&path).unwrap().enabled);
     }
 
+    // Written by 0.9.1's and 0.10.0's own `enable` and `checkpoint`, from worktrees at those tags; the writer is
+    // the same code in both. No old version wrote an `unsent`, and writing the session back leaves none out.
+    #[test]
+    fn a_checkpoint_0_9_1_and_0_10_0_wrote_is_read_and_restored() {
+        for release in ["0.9.1", "0.10.0"] {
+            let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../tests/fixtures/compat/{release}/recovery/session.json"
+            ));
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&fixture).unwrap()).unwrap();
+            value["savedAt"] = now().into();
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("session.json");
+            fs::write(&path, value.to_string()).unwrap();
+            let mut store = Store::default();
+            let record = store.load(&path).unwrap();
+            assert!(record.enabled);
+            let session = record.session.clone().unwrap();
+            assert_eq!(
+                session.documents[0].path,
+                Path::new("/Users/sample/project/plan.md")
+            );
+            assert_eq!(
+                session.documents[0].text,
+                "# Sample plan\n\nA draft with sample changes.\n"
+            );
+            assert_eq!(
+                session.workspace.as_deref(),
+                Some(Path::new("/Users/sample/project"))
+            );
+            assert_eq!(session.active, Some(session.documents[0].path.clone()));
+            assert!(session.unsent.is_none());
+            store.checkpoint(&path, session).unwrap();
+            let written: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(written["version"], 1);
+            assert!(written["session"].get("unsent").is_none());
+        }
+    }
+
     #[test]
     fn unknown_fields_are_passed_over_and_kept_beside_the_session() {
         let dir = tempfile::tempdir().unwrap();

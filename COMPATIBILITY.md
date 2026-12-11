@@ -831,7 +831,7 @@ When the host's socket folder is open to others, a link is someone else's, and t
 
 ## Formats
 
-Each format Sidelit writes or exchanges has one small integer version. It changes only when an older reader could misread the data; a new field does not change it. A file or message with no version is read as what 0.12 wrote, version 1. Readers pass over fields they do not know. Copies of what 0.12 wrote and sent, made by 0.12's own code, are in `tests/fixtures/compat/0.12`, and tests read them with this version's readers. `tests/fixtures/compat/0.12.4` adds the recovery checkpoint 0.12.4 writes, which can hold an unsent request.
+Each format Sidelit writes or exchanges has one small integer version. It changes only when an older reader could misread the data; a new field does not change it. A file or message with no version is read as what 0.12 wrote, version 1. Readers pass over fields they do not know. Copies of what 0.12 wrote and sent, made by 0.12's own code, are in `tests/fixtures/compat/0.12`, and tests read them with this version's readers. `tests/fixtures/compat/0.12.4` adds the recovery checkpoint 0.12.4 writes, which can hold an unsent request. `tests/fixtures/compat/0.9.1` and `tests/fixtures/compat/0.10.0` hold what those releases wrote with their own code: the notes, a mark, a recovery checkpoint, and the window's preferences (`local-storage.json`, written by hand, for neither release had a Rust writer for them).
 
 | Format | Where | Version | Fields it does not know | From a newer version |
 | --- | --- | --- | --- | --- |

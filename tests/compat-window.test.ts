@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FORMAT_KEY, STORAGE_FORMAT, storageNewer, windowStore } from '../src/storage';
 import { readShown, SHOWN_KEY, writeShown, allShown } from '../src/shown';
+import { interfaceFont, READING_WIDTH_KEY, savedFontSize, savedFullWidth, themePreference } from '../src/appearance';
 import { batchMessage, emptyReview, NOTES_LEFT_ALONE, ReviewNotes } from '../src/review';
 import { diagnosticsText } from '../src/diagnostics';
 import { nextRecoveryNotice, RECOVERY_NOTICE_KEY, writeRecoveryNotice } from '../src/recovery-notice';
 import { Baselines } from '../src/baselines';
 import { Documents } from '../src/documents';
-import { targetBlocked } from '../src/agent-targets';
+import { targetBlocked, rememberedTarget, targetKey } from '../src/agent-targets';
 import { Requests } from '../src/requests';
 import type { AgentTarget } from '../src/api';
 
@@ -36,6 +37,24 @@ describe("the window's storage", () => {
     windowStore.setItem('fontSize', '18');
     expect(memory.getItem(FORMAT_KEY)).toBe(String(STORAGE_FORMAT));
     expect(memory.getItem('fontSize')).toBe('18');
+  });
+
+  it("reads what 0.9.1 and 0.10.0 kept, which name no format, whole", () => {
+    // Each folder's README names the lines of each release that wrote its keys.
+    for (const release of ['0.9.1', '0.10.0']) {
+      const saved: Record<string, string> = JSON.parse(readFileSync(`tests/fixtures/compat/${release}/local-storage.json`, 'utf8'));
+      for (const [key, value] of Object.entries(saved)) memory.setItem(key, value);
+      expect(storageNewer(), release).toBeUndefined();
+      for (const [key, value] of Object.entries(saved)) expect(windowStore.getItem(key), `${release}: ${key}`).toBe(value);
+      expect(themePreference(windowStore.getItem('themePreference'))).toBe('stillwater');
+      expect(savedFontSize(windowStore.getItem('fontSize'))).toBe(17);
+      expect(rememberedTarget(targetKey('/Users/sample/project'))).toBe('pi:1');
+      if (release === '0.10.0') {
+        expect(interfaceFont(windowStore.getItem('interfaceFont'))).toBe('plex');
+        expect(savedFullWidth(windowStore.getItem(READING_WIDTH_KEY))).toBe(true);
+      }
+      memory.clear();
+    }
   });
 
   it("neither reads nor writes a newer Sidelit's preferences", () => {
