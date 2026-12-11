@@ -420,6 +420,7 @@ export function installMock(cfg: MockConfig) {
     restore_session: () => readRecovery().record?.session ?? null,
     set_menu_state: () => null,
     set_frame_color: () => null,
+    system_fonts: () => ({ version: 1, families: ["Georgia", "Menlo", "Printer's Serif"], fixed: ["Menlo"] }),
     set_notify: () => null,
     // As verdicts.rs: one verdict per review, refused when `verdictError` says so.
     verdict_send: ({ verdict }: { id: string; verdict: string; notes: { quote: string; note: string }[] }) => {
