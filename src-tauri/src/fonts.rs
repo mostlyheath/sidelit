@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemFonts {
     version: u8,
@@ -29,9 +29,15 @@ fn family_names(names: impl Iterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
-// Synchronous Tauri commands run on the main thread, as NSFontManager requires.
+// Synchronous Tauri commands run on the main thread, as NSFontManager requires. Asking takes about a quarter of a
+// second on a Mac, so the list is read once a run; a font installed later is listed after a restart.
 #[tauri::command]
 pub fn system_fonts() -> SystemFonts {
+    static LISTED: std::sync::OnceLock<SystemFonts> = std::sync::OnceLock::new();
+    LISTED.get_or_init(list).clone()
+}
+
+fn list() -> SystemFonts {
     #[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
     let (families, fixed) = installed();
     #[cfg(any(not(target_os = "macos"), feature = "desktop-test"))]
