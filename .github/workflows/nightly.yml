@@ -8,8 +8,11 @@ on:
 permissions:
   contents: read
 
+# Not the stable release's group: a third run in a group cancels the one
+# pending, so a nightly could cancel a queued release. The one Mac runner
+# takes one job at a time either way.
 concurrency:
-  group: macos-release
+  group: nightly
   cancel-in-progress: false
 
 jobs:
@@ -31,13 +34,17 @@ jobs:
       - name: Compare main with the last nightly
         id: source
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           commit=$(git rev-parse HEAD)
           base=''
           previous=$(git for-each-ref --format='%(objectname)' refs/tags/nightly)
           if [[ -n "$previous" ]]; then
             base=$(git rev-parse 'refs/tags/nightly^{commit}')
-            if [[ "$GITHUB_EVENT_NAME" == schedule && "$base" == "$commit" ]]; then
+            # A switch that failed half way leaves the tag moved and no release: build again.
+            if [[ "$GITHUB_EVENT_NAME" == schedule && "$base" == "$commit" ]] &&
+              gh release view nightly --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' | grep -qx false; then
               echo 'main already has a nightly.' >> "$GITHUB_STEP_SUMMARY"
               echo 'build=false' >> "$GITHUB_OUTPUT"
               exit 0
@@ -94,7 +101,7 @@ jobs:
               old_core = tuple(map(int, old.groups()[:3]))
               if (target, day) < (old_core, old[4]):
                   raise SystemExit("This run would downgrade the nightly feed")
-              if day == old[4]:
+              if (target, day) == (old_core, old[4]):
                   version += "." + str(int(old[5] or 0) + 1)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"version={version}", file=out)

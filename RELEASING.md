@@ -15,7 +15,7 @@ The tag must match the committed app version. An existing tag must point to the 
 
 ## Nightly builds
 
-Actions checks `main` daily at 08:37 UTC (2:37 a.m. US Central in winter, 3:37 a.m. in summer). An Ubuntu job compares the head of `main` with the commit behind the `nightly` tag and pins the selected commit for both builds. A scheduled run builds when they differ or the tag is absent. For a fresh build of the same commit, use **Actions → Nightly → Run workflow** and select **main**. Both channels share the `macos-release` concurrency group.
+Actions checks `main` daily at 08:37 UTC (2:37 a.m. US Central in winter, 3:37 a.m. in summer). An Ubuntu job compares the head of `main` with the commit behind the `nightly` tag and pins the selected commit for both builds. A scheduled run builds when they differ, when the tag is absent, or when the `nightly` release is missing (a switch that failed half way). For a fresh build of the same commit, use **Actions → Nightly → Run workflow** and select **main**. Each channel has its own concurrency group, since a third run in a shared group would cancel a release waiting in it; the one Mac runner takes one job at a time.
 
 With `0.12.30` in `package.json`, the first nightly on December 11, 2026 UTC is `0.12.31-nightly.20261211`. Further builds that day append `.1`, `.2`, and so on. The annotated `nightly` tag records the version. The app, its signed update, and both Linux hosts carry that full version. Version edits exist only in the runners' checkouts. Stable `0.12.31` sorts above every `0.12.31-nightly.*` and ships through the ordinary stable workflow.
 
