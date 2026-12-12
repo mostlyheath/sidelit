@@ -1015,12 +1015,26 @@ export default function App() {
     let stopped = false;
     const off: (() => void)[] = [];
     let requests = Promise.resolve();
+    let earlyEnds: Map<string, Ended> | undefined;
     const drain = () => {
       if (!initializedRef.current) return;
       requests = requests
         .then(async () => {
-          for (const request of await api.ready()) {
+          // Rust omits reviews already gone. Remember ends in flight with the reply, then
+          // register the whole batch before waiting for any document or watch.
+          earlyEnds = new Map();
+          const batch = await api.ready();
+          if (stopped) return;
+          for (const { review, path, machine } of batch) {
+            if (!review) continue;
+            verdicts.arrive(review, path, machine ?? null);
+            const ended = earlyEnds.get(review.id);
+            if (ended) verdicts.ended(review.id, ended);
+          }
+          earlyEnds = undefined;
+          for (const request of batch) {
             if (stopped) return;
+            if (request.review && !verdicts.get(request.review.id)) continue;
             try {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
@@ -1036,12 +1050,14 @@ export default function App() {
                     if (server.current || request.path !== activeRef.current || request.source || request.stops.length) defer(request);
                   });
                 } catch (e) {
-                  if (request.review) void api.verdictDismiss(request.review.id, "closed").catch(() => {});
+                  if (request.review && !documents.get(request.path)) {
+                    await verdicts.dismiss(request.review.id, "closed");
+                    verdicts.forget(request.review.id);
+                  }
                   throw e;
                 }
                 // Only a document that opened waits to be read; a failed open leaves no Unread row.
                 if (handoff) reading.handoff(request.path);
-                if (request.review) verdicts.arrive(request.review, request.path, request.machine ?? null);
                 if (deferred) continue;
                 if (isWalk(request)) start(request, false);
                 const turn = navigation.current;
@@ -1086,7 +1102,10 @@ export default function App() {
       // A review ended without a verdict from here: the agent stopped waiting, its machine was lost, or it was replaced.
       off.push(await listen<{ id: string; why: Ended }>("review-ended", (event) => {
         const { id, why } = event.payload ?? {};
-        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced" || why === "answered")) verdicts.ended(id, why);
+        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced" || why === "answered")) {
+          earlyEnds?.set(id, why);
+          verdicts.ended(id, why);
+        }
       }));
       if (stopped) off.forEach((fn) => fn());
       else { drainRef.current = drain; drain(); }

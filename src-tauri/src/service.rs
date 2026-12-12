@@ -275,8 +275,16 @@ pub fn bring_forward(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn ready(state: State<Service>) -> Vec<Queued> {
-    state.0.lock().unwrap().requests.drain(..).collect()
+pub fn ready(state: State<Service>, reviews: State<crate::verdicts::Verdicts>) -> Vec<Queued> {
+    // A command can withdraw before the window even starts listening for review-ended.
+    let mut queued = std::mem::take(&mut state.0.lock().unwrap().requests);
+    queued.retain(|q| {
+        q.request
+            .review
+            .as_ref()
+            .is_none_or(|r| reviews.waiting(&r.id))
+    });
+    queued.into()
 }
 
 #[tauri::command]

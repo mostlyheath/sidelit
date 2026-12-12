@@ -230,3 +230,31 @@ test("a replacement during dismissal needs its own close confirmation", async ({
   expect((await mock.calls("verdict_dismiss")).map(call => call.args.id)).toEqual(["r1"]);
   expect(await mock.calls("close_document")).toEqual([]);
 });
+
+test("withdrawal during open leaves no actionable review", async ({ page, mock }) => {
+  await mock.hold("open_document");
+  await review(mock, IDEAS);
+  await mock.waitForCall("open_document", 2);
+  await mock.emit("review-ended", { id: "r1", why: "withdrawn" });
+  await mock.release("open_document");
+  await tabButton(page, "ideas.md").click();
+  await expect(bar(page)).toContainText("Claude Code stopped waiting.");
+  await expect(bar(page).getByText("Approve")).toHaveCount(0);
+});
+
+test("closing during remote watch ends the review before its tab goes", async ({ page, mock }) => {
+  const path = "remote://arthur/home/me/notes.md";
+  await mock.hold("remote_watch");
+  await mock.fromHost("arthur", [{ path, directory: false, source: false, stops: [], append: false, review: { id: "remote" } }]);
+  await mock.waitForCall("remote_watch");
+  await tabButton(page, "notes.md").click();
+  await page.getByRole("button", { name: "Close notes.md" }).click();
+  await page.getByRole("button", { name: "Close Without Verdict" }).dispatchEvent("click");
+  await mock.waitForCall("remote_close");
+  await mock.release("remote_watch");
+  await mock.queue([{ path: IDEAS, directory: false, source: false, stops: [], append: false }]);
+  await expect(tabButton(page, "ideas.md")).toBeVisible();
+  await mock.emit("request-quit");
+  await mock.waitForCall("quit");
+  expect((await mock.calls("verdict_dismiss")).map(call => call.args)).toEqual([{ id: "remote", why: "closed" }]);
+});

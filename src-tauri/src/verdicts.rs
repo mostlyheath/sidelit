@@ -202,6 +202,10 @@ impl Verdicts {
         Ok((id, replaced))
     }
 
+    pub fn waiting(&self, id: &str) -> bool {
+        self.0.lock().unwrap().entries.iter().any(|e| e.id == id)
+    }
+
     pub fn reviewing_remote(&self, document: &str) -> bool {
         self.0
             .lock()
