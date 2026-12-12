@@ -11,6 +11,14 @@ type Shown = Pick<Document, "path" | "disk" | "text" | "pending">;
 
 export const MAX_NOTES = 100;
 export const MAX_NOTE_CHARS = 2000;
+// Fixed refusals from verdicts.rs before any delivery attempt.
+const REFUSED = new Set([
+  CHANGED,
+  "This review is too long to send. Shorten or remove some notes, then send it again.",
+  `A review holds at most ${MAX_NOTES} notes.`,
+  `A note holds at most ${MAX_NOTE_CHARS} characters.`,
+  "Send back with notes needs at least one note.",
+]);
 
 export type Verdict = "approved" | "changes";
 /** Why a review ended without a verdict sent from here: Rust's words, then the person's. */
@@ -165,9 +173,9 @@ export class Verdicts {
       else await this.backend.send(id, verdict, notes);
       this.update(id, (r) => ({ ...r, state: "sent", sent: verdict }));
     } catch (e) {
-      if (e === CHANGED) {
+      if (typeof e === "string" && REFUSED.has(e)) {
         // Refused before delivery. No attempt was made, and no retry runs on its own.
-        this.update(id, r => r.state === "sending" ? { ...r, state: "waiting", error: CHANGED, tried: review.tried } : r);
+        this.update(id, r => r.state === "sending" ? { ...r, state: "waiting", error: e, tried: review.tried } : r);
         return;
       }
       // Rust says so when the agent is no longer waiting; the bar then says it, not a retry.

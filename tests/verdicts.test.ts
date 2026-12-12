@@ -69,6 +69,20 @@ describe("a review an agent waits for", () => {
     expect(s.get("last")!.notes).toEqual([]);
   });
 
+  it("explains an oversized review and carries its unsent notes to the replacement", async () => {
+    const refusal = "This review is too long to send. Shorten or remove some notes, then send it again.";
+    const { store: s } = store(vi.fn().mockRejectedValue(refusal));
+    s.arrive({ id: "old" }, "/a.md", null);
+    for (let i = 0; i < 12; i++) s.editNote("old", s.addNote("old", "")!, "字".repeat(1999));
+    await s.send("old", "changes");
+    const old = s.get("old")!;
+    expect(barWords(old)).toBe(refusal);
+    s.ended("old", "replaced");
+    s.arrive({ id: "new" }, "/a.md", null);
+    expect(s.get("new")!.notes).toHaveLength(12);
+    expect(s.get("new")!.notes).toEqual(old.notes);
+  });
+
   it("gives no verdict on dismiss, close, or quit, and says when the agent went", async () => {
     const { store: s, dismiss } = store();
     s.arrive({ id: "a" }, "/a.md", null);
