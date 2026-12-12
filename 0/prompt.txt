@@ -1,0 +1,67 @@
+# Brief: fix four confirmed bugs in the review loop before 1.0
+
+You work in the git worktree `/home/heath/code/sidelit/.claude/worktrees/loop-fixes` (branch `loop-fixes`, from `main`). Read `AGENTS.md` first, all of it, especially safety invariants 15, 16, 22, 23 and 24. Those rules come before anything here.
+
+Context: Sidelit 1.0.0 releases on Monday morning, 2026-12-14. A code review (`/home/heath/.bb/thread-storage/thr_h3k94tddj5/bugcheck-report.md`) found these bugs by reading the code, with evidence and suggested fixes. Read it. I checked items 1 and 3 in the code myself. **For each bug: first write a test that fails on `main`, then fix it, then show the test passing.** The deadline for a mergeable branch is **Sunday 2026-12-13, 12:00 Central (18:00 UTC)**. Do them in this order, one commit each, so an unfinished one can be dropped.
+
+Another worker is changing `src/App.tsx` at the same time, for reading position and a "new since you read it" list. Keep your edits to `App.tsx` small and local, so a merge is easy.
+
+## 1. An arriving document takes over the window (report item 3)
+
+When an agent hands over a document (`drain()` in `App.tsx`, which calls `open()`), the window switches to it, clears Compare, clears the selection, leaves Edit and Inspect, and switches away from a dev-server page. The owner's rule: Sidelit never takes over the screen, and what an agent triggers arrives quietly.
+
+The fix:
+- A document that arrives while another tab is active opens as a background tab. The active tab, Compare, the selection, Edit, a request being written, and a dev-server page all stay as they were.
+- The new tab is visibly new (a quiet mark on the tab, using the style roles that exist), and the footer says once, in fixed words, that a document arrived, with its name.
+- When no document is active (the welcome page), it opens in front, as today.
+- A walkthrough that arrives also opens in the background. Its first stop is taken when the person switches to that tab. Check how `walk.ts` and `goToStop` behave, and keep "a new walkthrough replaces the old one" (documented in `docs/reviewing.md`).
+- `sidelit review` arriving: keep its bar visible on its own tab, but also in the background when something else is active. The review waits anyway.
+- The person's own Open (File menu, the tree, links, ⌘P) still opens in front. Only arrivals from `drain()` change.
+- Rust's arrival notification (`arrivals.rs`) is unchanged.
+
+Update `docs/user-guide.md` where it describes arrivals.
+
+## 2. "What changed" can be stale or include the person's draft (report item 4)
+
+- **(a) Stale cache.** `request_changes` (`src-tauri/src/requests.rs`) and `pi_changes` (`src-tauri/src/remote/pi.rs`, also used for Claude Code on another machine) return the first cached report for a request id. So when a Claude Code turn ends again under the same prompt (invariant 24: "takes What changed again"), files changed after the first `Stop` are never listed. Let the window ask for a fresh report when the revision moved (`Requests.acknowledge` in `src/requests.ts` already knows `again`), and replace the cached one. Pi and pane requests keep caching at the end of the turn, as documented.
+- **(b) The draft counted as the agent's.** Opening a document from a request's What changed compares the snapshot at send with `doc.text`, which can include the person's unsaved draft. The bar then says "N changes during this request". Compare against the text on disk (`doc.disk.text`) when a request scope is active. When the document has an unsaved draft, say so in fixed words beside the count. Make the wording match `RequestChanges.tsx`, which already says changes may be by the agent or anything else (invariant 16).
+
+## 3. Mark reviewed clears marks the person never saw (report item 1)
+
+With a request scope active and an older unreviewed baseline (`doc.review` older than `scope.before`), **Mark reviewed** (`onDone` in `App.tsx`) clears the whole document baseline and deletes the saved baseline. Invariant 16 says a marked baseline stays until the person marks it reviewed, and AGENTS.md says Mark reviewed acts only on what the bar showed.
+
+Fix: in that case, Mark reviewed ends the request scope and shows all unreviewed changes. A second Mark reviewed on that full list clears the baseline. Add a browser test and a unit test where one fits.
+
+## 4. A verdict is not tied to what the person saw (report item 5)
+
+`sidelit review` can return `# Review: approved` for bytes the person never saw: the file changed on disk while waiting, the tab shows an unsaved draft or an older version, or the person edited without saving.
+
+The fix:
+- Rust records the SHA-256 of the document when the review arrives: on a Mac in `run_review`/`arrive_local` (`verdicts.rs`, `main.rs`), and through a host from what the host read (`remote/link.rs`; look at how the review's document is first read).
+- The window passes the hash of the text it is showing with the verdict.
+- For **Approve** only, Rust refuses unless three things hold:
+  - the hash shown equals the hash at arrival;
+  - the tab has no unsaved draft and no pending newer version (the window refuses first and says why, in fixed words; Rust checks the hash);
+  - for a local document, the file read again through `files::read_canonical` still has that hash.
+
+  For a remote document, check what the link can: at least the hash shown against the hash at arrival. Say in your report what is and is not checked there.
+- A refusal is not a verdict. The review keeps waiting, and the bar says the document changed since it was handed over, and to read it again.
+- **Send back with notes** is not refused for a changed file: the notes quote what the person saw. The text already says the quotes are from the document handed over.
+- Keep invariant 22's rules: at most one verdict, and a failed send is retried only on a click.
+- If this needs a new field in the window-to-Rust command, update `browser/mock.ts`. No saved or exchanged format changes, and the host protocol must not change. If it would have to, stop and say so.
+
+## 5. Small: tell the person that Approve does not send notes (report item 2, intended)
+
+Approving drops the notes by design (the user guide says so). When a review has notes with words, make **Send back with notes** the primary button and Approve the secondary one, and give Approve a `title` saying the notes are not sent with an approval. No confirmation dialog.
+
+## Checks
+
+Run before you report: `pnpm check`, `pnpm test`, `pnpm test:browser`, `pnpm test:views`, `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings` and `cargo test` for `src-tauri`. If you touch `host/`, run its fmt, clippy and test too. All must pass. Commit each fix separately with a clear message. Do not push and do not open a PR.
+
+## Never
+
+Never touch `~/.claude`, `~/.codex`, `~/.pi`, `/tmp/sidelit-claude-*`, ssh, tailscale, Rex, or the real Sidelit host. Don't edit other worktrees.
+
+## Report
+
+Your last message: per fix, the failing test you wrote, what changed, and the result. Then the checks with their results, and anything you left out or are unsure of.
