@@ -48,7 +48,7 @@ jobs:
           - **Approve means this version.** A review can be approved only if the document is still exactly what was handed over. Once you write notes, Send back with notes is the main button.
           - **Clearer session names.** Each Claude Code session in the picker shows its folder and when its last turn started, and a Rex pane running the same Claude Code is listed once.
           - **A new icon.**
-          - **Fixes from a review before 1.0.** Seven reviewers combed the app for two days before release. Among the fixes: Quit during a restore no longer replaces the saved session, an Undo made while saving is kept, Dismiss after a slow send can no longer pass as approval, a request that may already be with an agent cannot be sent again by a shortcut, and a saved font shows from the first moment.
+          - **Fixes from a review before 1.0.** Seven reviewers combed the app the weekend before release. Among the fixes: Quit during a restore no longer replaces the saved session, an Undo made while saving is kept, Dismiss after a slow send can no longer pass as approval, a request that may already be with an agent cannot be sent again by a shortcut, and a saved font shows from the first moment.
 
           **What 1.x promises** ([Compatibility](https://github.com/mostlyheath/sidelit/blob/main/COMPATIBILITY.md) has the detail):
 
