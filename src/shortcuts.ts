@@ -103,10 +103,14 @@ export const COMMANDS: Command[] = [
   // Copies text only; it works while a request or Notes is open.
   c("diagnostics", "Copy Diagnostics", "Help", [], { composing: true }),
 
+  // Selection actions are also in the palette. They have no native menu item.
+  c("show-me", "Show me…", ""),
+  c("use-evidence", "Use as evidence", ""),
+
   // Keys that belong to an editor or a panel and have no menu item.
   c("send", "Send the request", "", [cmd("Enter")], { where: "In a request" }),
   c("target", "Choose where the request goes", "", [cmd("t", { shift: true })], { where: "In a request" }),
-  c("dismiss", "Dismiss inspection or a selection, hide the request, or close Find", "", [plain("Escape")]),
+  c("dismiss", "Cancel Show me, dismiss inspection or a selection, hide the request, or close Find", "", [plain("Escape")]),
   c("tab-close", "Close the focused tab (Backspace too)", "", [plain("Delete")], { where: "On a tab" }),
   c("bold", "Bold", "", [cmd("b")], { where: "In rendered text" }),
   c("italic", "Italic", "", [cmd("i")], { where: "In rendered text" }),

@@ -20,6 +20,7 @@ export function useKeyHandler(s: {
   selection: SelectionContext | null;
   findOpen: boolean;
   findable: boolean;
+  cancelEvidence?: () => void;
   closeNotes: () => void;
   dismissFeedback: () => void;
   closeFind: () => void;
@@ -48,6 +49,7 @@ export function useKeyHandler(s: {
       // An open menu takes its own Escape: it closes and gives focus back, and the panel stays.
       if (e.key === "Escape" && !s.dialogOpen && !(e.target as Element | null)?.closest?.('.menu-popup, .menu-trigger[aria-expanded="true"]')) {
         if (s.reviewOpen) { e.preventDefault(); s.closeNotes(); return; }
+        if (s.cancelEvidence && !s.feedbackOpen) { e.preventDefault(); s.cancelEvidence(); return; }
         if (s.feedbackOpen || s.reviewAttachmentId || s.inspect || s.selection) { e.preventDefault(); s.dismissFeedback(); return; }
         if (s.findOpen && s.findable) { e.preventDefault(); s.closeFind(); return; }
       }

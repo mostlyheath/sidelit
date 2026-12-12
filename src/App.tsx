@@ -86,6 +86,7 @@ import { saveWhy, statusBar, toolbarItems } from "./frame";
 import Rich, { closeRich, disposeRich } from "./Rich";
 import type { EditorHistory } from "./history";
 import { feedbackSelection, hasContent, type FeedbackMessage, type SelectionContext, type FeedbackIntent, type SelectionRect } from "./inspection";
+import { EvidenceBar, useEvidence } from "./EvidenceBar";
 import SelectionActions from './SelectionActions';
 import Preview from "./Preview";
 import FeedbackComposer from "./FeedbackComposer";
@@ -550,13 +551,19 @@ export default function App() {
       intent,
     };
   };
+  const clearSelection = useCallback(() => { setSelection(null); window.getSelection()?.removeAllRanges(); }, []);
+  const evidence = useEvidence(docs, doc, selection, clearSelection, path => {
+    setCompare(null); setActive(path); setServerUrl(""); documents.setMode(path, "rendered", true);
+  });
   const captureSelection = (selected: SelectionContext | null) => {
-    selectionSnapshot.current = selected ? captureFeedback(selected, 'edit') : null;
-    if (selected && feedbackAttempt) setFeedbackOpen(false);
+    evidence.capture(serverUrl || comparison ? null : selected);
+    selectionSnapshot.current = selected && (serverUrl || doc?.format !== "text") ? captureFeedback(selected, 'edit') : null;
+    if (selected && feedbackAttempt && (serverUrl || doc?.format !== "text")) setFeedbackOpen(false);
     setSelection(selected);
   };
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
     // A request about a document on another machine goes to a session there, only once one there can take it.
+    if (!serverUrl && doc?.format === "text") return;
     if (docMachine && !remoteReady) return;
     const next =selected === selection && selectionSnapshot.current
       ? { ...selectionSnapshot.current, intent } : captureFeedback(selected, intent);
@@ -1129,9 +1136,9 @@ export default function App() {
       workspace, active, initialized,
       // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
       // Review notes and the passages they quote are the person's words too.
-      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts(), ...places.flatMap(p => [p.path, p.seen?.hash ?? ""])],
+      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts(), ...places.flatMap(p => [p.path, p.seen?.hash ?? ""]), ...evidence.texts],
     });
-  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList, places]);
+  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList, places, evidence.texts]);
   // One panel at a time in the slot: the composer or Notes coming forward puts the review's notes away.
   useEffect(() => { if (feedbackOpen || reviewOpen) setVerdictNotes(undefined); }, [feedbackOpen, reviewOpen]);
   const save = async (d = doc) => {
@@ -1195,6 +1202,7 @@ export default function App() {
       for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
       for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
       forget(d.path);
+      evidence.close(documents.get(d.path) ?? d);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       closeRich(d.path);
@@ -1328,6 +1336,7 @@ export default function App() {
     if (surfaceBlocks(action, surface)) return;
     // The menu greys these out, but a key or a late event can still arrive.
     if (whyOff(action, facts)) return;
+    if (action === "show-me" || action === "use-evidence") evidence.run();
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
     if (action === "export-html" || action === "print") void exportPage(action);
@@ -1536,9 +1545,14 @@ export default function App() {
   const facts: Facts = {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
+    pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
     remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
+  const pairingAction = evidence.cancel && !serverUrl && (doc?.format === "markdown" || doc?.format === "text")
+    ? "use-evidence" : findable && !editing ? "show-me" : undefined;
+  const askSelection = (!!serverUrl || doc?.format !== "text") && (!docMachine || remoteReady);
   useKeyHandler({
+    cancelEvidence: evidence.cancel,
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
     findOpen: find.open, findable, closeNotes: () => setReviewOpen(false), dismissFeedback, closeFind,
     machineMenu: switcher ? openMachineMenu : undefined,
@@ -1876,7 +1890,7 @@ export default function App() {
                     readOnly={readOnly(doc)}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
-                    onTextSelection={doc.format === "text" ? undefined : captureSelection}
+                    onTextSelection={doc.format === "text" && (!evidence.cancel || docMachine) ? undefined : captureSelection}
                     changes={excludedDraft ? undefined : changeSet}
                     changeNav={changeNav}
                     jump={jump?.path === doc.path ? jump : undefined}
@@ -1940,6 +1954,7 @@ export default function App() {
                   inspect={inspect}
                   onTextSelection={captureSelection}
                   onElementInspect={openFeedback}
+                  evidence={!editing && !inspect ? evidence.drawings : undefined}
                   onDiagram={setDiagram}
                   editable={editing && !docMachine}
                   attachment={attachment}
@@ -2006,6 +2021,7 @@ export default function App() {
             onDismiss={(id) => setMessages(old => dismissAt(old, id, 0).queue)}
             onDismissAll={() => setMessages([])} />
           </div>
+          {evidence.cancel && <Contained name="Show me" className="contained-bar"><EvidenceBar cancel={evidence.cancel} /></Contained>}
           {stack.map(slot => <Fragment key={slot}>
             <Contained name={slot === "conflict" ? "The conflict bar" : slot === "review" ? "The review bar" : slot === "document" ? "The bar" : "The status bar"} className="contained-bar">
               {slot === "conflict" ? conflictBar : slot === "review" ? reviewBar : slot === "document" ? documentBar : footerBar}
@@ -2086,8 +2102,9 @@ export default function App() {
         serverUrl={serverUrl}
         onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
         onServerClose={() => setServerDialog(false)}
-        selectionActions={selection && (!docMachine || remoteReady || (verdict && reviewOpenFor(verdict))) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection}
-          ask={!docMachine || remoteReady} onAction={intent => openFeedback(selection, intent)}
+        selectionActions={selection && (askSelection || (pairingAction && !docMachine) || (verdict && reviewOpenFor(verdict))) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection}
+          evidence={pairingAction ? { id: pairingAction, why: whyOff(pairingAction, facts), run: () => actionRef.current(pairingAction) } : undefined}
+          ask={askSelection} onAction={intent => openFeedback(selection, intent)}
           onNote={verdict && reviewOpenFor(verdict) ? () => {
             // The passage as it is now, captured once: later edits to the file never change it.
             const quote = (selectionSnapshot.current?.selection.text ?? selection.text).trim();

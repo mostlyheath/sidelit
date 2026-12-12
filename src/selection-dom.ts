@@ -20,6 +20,7 @@ export function locateSelection(root: Element, context: SelectionContext): Range
     if (node.parentElement?.closest('[data-sidelit-overlay]')) continue;
     nodes.push(node as Text); text += node.textContent;
   }
+  if (node) return null; // The unsearched tail might hold another match.
   const matches: number[] = [];
   for (let from = 0, at; (at = text.indexOf(quote, from)) >= 0; from = at + 1) {
     if ((!context.prefix || text.slice(Math.max(0, at - context.prefix.length), at) === context.prefix)

@@ -58,6 +58,14 @@ Choose **Reading** in the sidebar for one list, newest first. A document counts 
 
 Use the × beside a document to forget it and its place, or **Clear List…** to forget them all. From the keyboard, move between rows with Up and Down, then press Right to reach Forget. Open tabs stay open. Forgetting a document still waiting on another machine hides it here until you quit. It stays on that machine’s waiting list.
 
+### Show me
+
+In **Read**, select a claim in a Markdown document and choose **Show me…**. In another open tab on this Mac, select the lines that support it and choose **Use as evidence**. Both actions are also in ⌘K. Use a code or text file in Source, or another Markdown document. If Sidelit can’t tell which lines you selected in Markdown, select them in Source. **Cancel** or Escape stops pairing.
+
+Back in the report, click the file name to fold or unfold the excerpt. Sidelit keeps whole lines (up to 64 KiB) and shows the first 12. **Matches** means the lines are still there. **Moved** gives their new place. **Changed** keeps the old lines when Sidelit can’t find exactly one match. Choose **Find it again** to replace them. **Closed** means Sidelit stopped checking when you closed the other tab. If the claim can’t be located, look for the excerpt at the end of the report.
+
+**Remove** forgets a pair. Closing the report forgets all its pairs. They stay in memory only. Show me works without an agent. It doesn’t yet support other machines, citations supplied by agents, Markdown links to line ranges, asking an agent about a discrepancy, or checking arithmetic.
+
 ## Export and print
 
 - **File → Export as HTML…** saves the page as Read draws it in one `.html` file you can send or open in any browser: tables, code, diagrams, math, alerts, footnotes, the HTML Read draws, and local images inside the file. It is always the light theme at page width. It exports the draft as it stands, from Read, Edit, or Source; nothing is saved to the document. The Save dialog chooses where it goes; it will not replace a document that is open.

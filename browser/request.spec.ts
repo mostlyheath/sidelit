@@ -14,7 +14,7 @@ async function selectSecondParagraph(page: Page) {
 
 test("selecting text offers Explain, Review, and Change", async ({ page }) => {
   await selectSecondParagraph(page);
-  await expect(actions(page).getByRole("button")).toHaveText(["Explain", "Review", "Change"]);
+  await expect(actions(page).getByRole("button")).toHaveText(["Explain", "Review", "Change", "Show me…"]);
 });
 
 for (const intent of ["Explain", "Review", "Change"] as const) {

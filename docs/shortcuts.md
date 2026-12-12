@@ -2,9 +2,9 @@
 
 [Guide](user-guide.md) · [Overview](../README.md)
 
-Every action is in a menu. This table is checked against the code by the test suite.
+The test suite checks this table against the code.
 
-Every action is in a native menu, with its key where it has one. The menu bar shows the appearance, both themes, font, and document mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page or a Markdown document over 256 KiB, **Export as HTML** and **Print** for anything but a Markdown page Read can draw, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+Every action is in a native menu, with its key where it has one. **Show me…** and **Use as evidence** appear beside a selection and in the ⌘K palette. The menu bar shows the appearance, both themes, font, and document mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page or a Markdown document over 256 KiB, **Export as HTML** and **Print** for anything but a Markdown page Read can draw, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
 
 | Action | Menu | Key |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Copy Diagnostics | Help | None |
 | Send the request | In a request | Cmd/Ctrl+Enter |
 | Choose where the request goes | In a request | Cmd/Ctrl+Shift+T |
-| Dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |
+| Cancel Show me, dismiss inspection or a selection, hide the request, or close Find | Any editor or panel | Esc |
 | Close the focused tab (Backspace too) | On a tab | Delete |
 | Bold | In rendered text | Cmd/Ctrl+B |
 | Italic | In rendered text | Cmd/Ctrl+I |
