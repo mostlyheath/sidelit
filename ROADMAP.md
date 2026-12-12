@@ -17,13 +17,11 @@ To build (the old-against-new test in CI, SID-25, Settings, SID-29, and Undo acr
 To check on a Mac, with the packaged app:
 
 - Real Claude Code sessions here and on another machine, a real Rex connection and native path confirmation, SSH machines, the arrival notification, the native HTML export write, and printing to paper or PDF. The [0.12.32 smoke runs](VERIFICATION.md) cover the plan and request hooks, Notes, remote reading with a stand-in Rex, request history across a restart, and the pages prepared for Export and Print.
-- Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
 - The title bar's color (SID-63), which needs a person's eyes: slarti refuses a screen capture from Rex.
-- Done on 2026-12-12, on slarti with 0.12.32: all five smoke scripts pass (the updater's on 0.12.30), and the benchmarks are recorded ([performance](docs/performance.md): a key press and opening a 256 KiB document are within budget on a Mac; the work after a pause is not, SID-86). The owner confirmed Rex is found when Sidelit starts from Finder (SID-97), and has not seen the ghost scroll for a while; SID-11 stays open for a reproduction.
+- Done on 2026-12-12, on slarti with 0.12.32: all five smoke scripts pass (the updater's on 0.12.30), and the benchmarks are recorded ([performance](docs/performance.md): a key press and opening a 256 KiB document are within budget on a Mac; the work after a pause is not, SID-86). The owner confirmed Rex is found when Sidelit starts from Finder (SID-97), and has not seen the ghost scroll for a while; SID-11 stays open for a reproduction. The same day, packaged apps built from 0.9.1 and from 0.10.0 left notes, marks, and preferences that 0.12.32 read unchanged ([verification](VERIFICATION.md), SID-57), and the welcome page's terminal hint and the blinking caret were settled in Settings (SID-85).
 
 The owner's:
 
-- The welcome page's terminal hint, and whether a blinking caret counts as motion (SID-85).
 - The release candidate: seven days of daily use. Agreed (SID-56, 2026-12-11): it runs on the Nightly channel, `main` takes fixes only, and lost work or an interface change restarts the seven days.
 
 Moved after 1.0 on the same day, from the steps below: saving, search, and Git on another machine (SID-32, SID-36), so a document there stays read only in 1.0; installing the host from the app (SID-34), since the one-line install works; Codex's own route with a receipt (SID-39), since Codex is reached in a Rex pane; pasting or dropping an image (SID-53); a second window (SID-55); and the Linux desktop package in CI (SID-38).

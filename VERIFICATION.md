@@ -1,5 +1,13 @@
 # Verification
 
+## Updating from 0.9.1 and from 0.10.0, with packaged apps on a Mac (SID-57, 2026-12-12)
+
+Run on slarti (Apple M2 Pro, macOS 27.2.1) with `scripts/upgrade-smoke.py` and three ad-hoc signed `desktop-test` bundles that share one identifier, `app.sidelit.upgrade-check`, so they share one profile: the app's data folder and its WebKit storage. The old two are built from worktrees at `v0.9.1` and `v0.10.0`, and the current one from `main` at 0.12.32. Each run clears that profile once. The old app then sets the theme to Stillwater, the text to 17px, recovery off, and, in 0.10.0, Full Width. It saves an Explain note on a paragraph, and the document changes on disk so a change is marked. Then it quits. The current app opens the same document on the same profile and must show all of it: the preferences in storage and on the page, recovery still off (today's default is on, so a lost choice would show), the one change mark, and the note with its quote and words in Notes. After it quits, `review/notes.json` and the review baseline must read exactly as the old app left them.
+
+Both passed: 0.9.1 → 0.12.32 on the first run, and 0.10.0 → 0.12.32 on the second. The first try at 0.10.0 stopped at its first step, before anything was saved, because one WebDriver request timed out while the window loaded and the script's wait did not ask again after a timeout. It asks again now. The focus guard was on for every launch.
+
+This stands in for an update: the same data read by the next version, in the packaged app. The updater's own replacement of the bundle is `updater-smoke.py`'s check (last run on 0.12.30). Not checked here: restoring a saved draft from an old version's recovery checkpoint, which `tests/fixtures/compat/` covers in CI, and Undo history, which is never kept.
+
 ## Plans, requests, remote reading, history, Export and Print in WKWebView (2026-12-12 UTC)
 
 All five checks below passed on slarti against the v0.12.32 `Sidelit Feature Check.app` bundle built with `desktop-test`. They ran one at a time on port 4445. Each reported `focusStolen` 0 and `visibleWindows` 0. The scripts send the events the native menus send and leave agent setup alone.

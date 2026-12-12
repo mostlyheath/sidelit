@@ -46,7 +46,7 @@ def wait(check, expected):
         try:
             if check():
                 return
-        except (ConnectionError, urllib.error.URLError):
+        except OSError:  # refused, reset, or a request that timed out while the page loads
             pass
         time.sleep(.1)
     raise AssertionError('Timed out waiting for ' + expected)
