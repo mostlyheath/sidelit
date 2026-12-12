@@ -19,13 +19,11 @@ To check on a Mac, with the packaged app:
 - The smoke scripts, and every flow that has only been run on Linux since 0.12.14: requests and answers, reviews and the plan hook, documents on another machine through Rex and over SSH, the request history, the notification, Print and Export. Every release since then was published on Linux checks alone.
 - Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
 - The numbers for a large document (SID-86), the title bar's color (SID-63), Rex found when Sidelit starts from Finder (SID-97), and the ghost scroll (SID-11).
-- A VoiceOver pass over open, read, select, request, review changes, and save (SID-51).
 
 The owner's:
 
-- What 1.x does not promise (SID-59), and the rule for retiring something, which `COMPATIBILITY.md` only proposes.
 - The welcome page's terminal hint, and whether a blinking caret counts as motion (SID-85).
-- The release candidate: seven days of daily use.
+- The release candidate: seven days of daily use. Agreed (SID-56, 2026-12-11): it runs on the Nightly channel, `main` takes fixes only, and lost work or an interface change restarts the seven days.
 
 Moved after 1.0 on the same day, from the steps below: saving, search, and Git on another machine (SID-32, SID-36), so a document there stays read only in 1.0; installing the host from the app (SID-34), since the one-line install works; Codex's own route with a receipt (SID-39), since Codex is reached in a Rex pane; pasting or dropping an image (SID-53); a second window (SID-55); and the Linux desktop package in CI (SID-38).
 
@@ -53,7 +51,7 @@ Moved after 1.0 on the same day, from the steps below: saving, search, and Git o
 6. **Updates.** Every 1.x can reach the latest 1.x from inside the app.
 7. **What it runs on.** The macOS versions and processors named are ones each release is tested on.
 
-Not yet decided: the list of what 1.x does not promise (the look, menu layout, default keys, plain-text command output, the wording sent to an agent).
+Decided (SID-59, 2026-12-11): the whole promise is the seven above; a few plain-text lines and words agents stand on (the request marker, a verdict's first line, the word `host` in `--version`, two endings and one start on standard error); limits that only go up; saved data carried across when a file moves; and the retirement rules, under which nothing without a version is retired before 2.0. The look, menus and keys, saved files' paths, other plain-text output, the wording sent to an agent, the window's words, and what Sidelit does not own may change in any 1.x. `COMPATIBILITY.md` has the list.
 
 ### Rules these steps change
 
@@ -151,12 +149,12 @@ Goal: agent-written documents read as they will appear, and the editor forgives.
 - Done (SID-48): local SVG images in Markdown and drawn HTML, as inert image data: only an `<img>`'s source, under the same grants and size bound as other images.
 - Done (SID-49): footnotes and GitHub alerts drawn; the source stays byte for byte.
 - Done (SID-50, 0.12.30): Undo that survives a tab switch, in Edit and in Source, used only when the text is what that editor last showed and dropped when the tab closes.
-- A VoiceOver pass over open, read, select, request, review changes, and save.
+- Not part of 1.0 (2026-12-11): a VoiceOver pass over open, read, select, request, review changes, and save. Fixed when people report problems (SID-51).
 - A read-only view of any text file, so links from a plan open and "what changed" can list code.
 - After 1.0 (2026-12-10). Paste or drop an image: saved beside the document, with a relative link.
 - Print, PDF, and a standalone HTML copy of the rendered page.
 
-Done when: a README-style sample added to `samples/` draws without source showing, VoiceOver can complete the core loop, and undo survives a tab switch.
+Done when: a README-style sample added to `samples/` draws without source showing, and undo survives a tab switch.
 
 ### 0.16: more than one window
 
