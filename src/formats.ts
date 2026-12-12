@@ -2,6 +2,7 @@ import { isClipboard } from "./clipboard-page";
 // `text`: any other file, such as code or configuration. It opens in Source, read only, and is never written.
 export type DocumentFormat = "markdown" | "html" | "mdx" | "text";
 export const READ_ONLY_TEXT = "This file is read only";
+export const STAGED_PLAN = "This temporary Claude Code plan is read only. Use Save As to keep a copy.";
 /** Why Save As, Check Links, Inspect, and requests are off for such a file. */
 export const NOT_TEXT = "Not for a code or text file";
 

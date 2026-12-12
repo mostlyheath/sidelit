@@ -44,6 +44,7 @@ export interface GitStatus {
   incomplete: boolean;
 }
 export interface Opened {
+  stagedPlan?: boolean;
   path: string;
   parent: string;
   snapshot: Snapshot;

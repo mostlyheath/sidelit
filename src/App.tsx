@@ -691,14 +691,16 @@ export default function App() {
   const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
     setJump({ nonce: ++jumps.current, path, ...target });
   }, []);
-  const { walk, setWalk, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
+  const { walk, setWalk, navigation, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
   const server = useRef(serverUrl);
   server.current = serverUrl;
-  const open = useCallback(async (path: string, source = false, background?: () => void) => {
+  const open = useCallback(async (path: string, source = false, background?: () => void, turn?: number) => {
     const show = (file: Opened) => {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
       documents.open(file, source ? "source" : "rendered");
+      // A late stop still has a tab and a watch, but cannot take the current stop's place.
+      if (turn !== undefined && turn !== navigation.current) return;
       // Already in front: its pointer or walkthrough applies now. Nothing else about the view changes.
       if (quiet && !server.current && activeRef.current === file.path) return;
       if (quiet) { background(); return; }
@@ -724,7 +726,7 @@ export default function App() {
     const file = await api.open(path);
     show(file);
     if (!workspaceRef.current) await root(file.parent);
-  }, [machines, report, applyStatus]);
+  }, [machines, report, applyStatus, navigation]);
   const openClipboard = async () => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
@@ -886,11 +888,13 @@ export default function App() {
   };
   const closeFind = () => { setFind(old => ({ ...old, open: false })); (document.querySelector(".ProseMirror") as HTMLElement | null)?.focus(); };
   const goToStop = useCallback(async (stop: WalkStop) => {
-    await open(stop.path, stop.source);
+    const turn = navigation.current;
+    await open(stop.path, stop.source, undefined, turn);
+    if (turn !== navigation.current) return;
     // An agent often writes a file and points at it at once; look at what it wrote.
     await documents.refresh(stop.path);
-    pointTo(stop.path, { text: stop.find });
-  }, [open, pointTo]);
+    if (turn === navigation.current) pointTo(stop.path, { text: stop.find });
+  }, [open, pointTo, navigation]);
   const stepThroughWalk = (delta: number) => {
     if (!walk) return;
     const next = stepWalk(walk, delta);
@@ -1011,12 +1015,26 @@ export default function App() {
     let stopped = false;
     const off: (() => void)[] = [];
     let requests = Promise.resolve();
+    let earlyEnds: Map<string, Ended> | undefined;
     const drain = () => {
       if (!initializedRef.current) return;
       requests = requests
         .then(async () => {
-          for (const request of await api.ready()) {
+          // Rust omits reviews already gone. Remember ends in flight with the reply, then
+          // register the whole batch before waiting for any document or watch.
+          earlyEnds = new Map();
+          const batch = await api.ready();
+          if (stopped) return;
+          for (const { review, path, machine } of batch) {
+            if (!review) continue;
+            verdicts.arrive(review, path, machine ?? null);
+            const ended = earlyEnds.get(review.id);
+            if (ended) verdicts.ended(review.id, ended);
+          }
+          earlyEnds = undefined;
+          for (const request of batch) {
             if (stopped) return;
+            if (request.review && !verdicts.get(request.review.id)) continue;
             try {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
@@ -1032,16 +1050,19 @@ export default function App() {
                     if (server.current || request.path !== activeRef.current || request.source || request.stops.length) defer(request);
                   });
                 } catch (e) {
-                  if (request.review) void api.verdictDismiss(request.review.id, "closed").catch(() => {});
+                  if (request.review && !documents.get(request.path)) {
+                    await verdicts.dismiss(request.review.id, "closed");
+                    verdicts.forget(request.review.id);
+                  }
                   throw e;
                 }
                 // Only a document that opened waits to be read; a failed open leaves no Unread row.
                 if (handoff) reading.handoff(request.path);
-                if (request.review) verdicts.arrive(request.review, request.path, request.machine ?? null);
                 if (deferred) continue;
                 if (isWalk(request)) start(request, false);
+                const turn = navigation.current;
                 if (request.stops.length || request.anchor) await documents.refresh(request.path);
-                if (request.stops[0]) pointTo(request.path, { text: request.stops[0].find });
+                if (request.stops[0] && turn === navigation.current) pointTo(request.path, { text: request.stops[0].find });
                 if (request.anchor) {
                   const opened = documents.get(request.path);
                   const heading = opened && placeForAnchor(opened.text, opened.format, request.anchor);
@@ -1081,7 +1102,10 @@ export default function App() {
       // A review ended without a verdict from here: the agent stopped waiting, its machine was lost, or it was replaced.
       off.push(await listen<{ id: string; why: Ended }>("review-ended", (event) => {
         const { id, why } = event.payload ?? {};
-        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced" || why === "answered")) verdicts.ended(id, why);
+        if (typeof id === "string" && (why === "withdrawn" || why === "lost" || why === "replaced" || why === "answered")) {
+          earlyEnds?.set(id, why);
+          verdicts.ended(id, why);
+        }
       }));
       if (stopped) off.forEach((fn) => fn());
       else { drainRef.current = drain; drain(); }
@@ -1091,7 +1115,7 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp, reading]);
+  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp, reading, navigation]);
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {
@@ -1223,7 +1247,9 @@ export default function App() {
     modalBusy.current = true;
     setLocked(true);
     try {
-      const waitingHere = verdicts.waiting().filter((r) => r.path === d.path);
+      const review = verdicts.forDocument(d.path);
+      if (review?.state === "sending") throw new Problem("Wait for the verdict to finish sending before closing this tab.");
+      const waitingHere = review && reviewOpenFor(review) ? [review] : [];
       if (!(await approveVerdicts(waitingHere, "Close without a verdict?", "Close Without Verdict"))) return;
       // A request drafted about this document is lost with its tab unless the person keeps it.
       const about = feedbackAbout(() => feedbackRef.current, d.path);
@@ -1235,13 +1261,16 @@ export default function App() {
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
       if (!sameReviews(waitingHere, verdicts.waiting().filter((r) => r.path === d.path))) throw new Problem("A review of this document arrived. Try closing again.");
-      for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
+      if (waitingHere.length) await verdicts.dismiss(waitingHere[0].id, "closed");
+      const current = verdicts.forDocument(d.path);
+      if (current && (current.id !== review?.id || current.state === "sending" || reviewOpenFor(current))) {
+        throw new Problem("The review changed. Try closing again.");
+      }
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
-      if (verdicts.snapshot().some(r => r.path === d.path && (reviewOpenFor(r) || r.state === "sending"))) throw new Problem("A review of this document arrived. Try closing again.");
       // Only an unsent draft goes with its tab; a request already sent keeps its status.
       if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
-      for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
+      if (review) verdicts.forget(review.id);
       forget(d.path);
       evidence.close(documents.get(d.path) ?? d);
       documents.remove(d.path);
@@ -1598,7 +1627,7 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
-    clipboard, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
+    clipboard, stagedPlan: doc?.stagedPlan, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
   const pairingAction = evidence.cancel && !serverUrl && (doc?.format === "markdown" || doc?.format === "text")
     ? "use-evidence" : findable && !editing ? "show-me" : undefined;
@@ -1670,7 +1699,7 @@ export default function App() {
   if (arrival) statusNotes.unshift(`${name(arrival.path)} arrived.`);
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
-  const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
+  const saveButton = doc && !doc.stagedPlan ? saveState(doc, comparison?.kind === "conflict") : undefined;
   // The Save button leaves when its save finishes. Focus it held goes to the active tab, not to the page.
   const savedFromButton = useRef(false);
   const bar = toolbarItems({

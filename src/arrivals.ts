@@ -6,9 +6,14 @@ import { extendWalk, isWalk, type Walk } from "./walk";
 // A pointer belongs to its tab. Only one walkthrough exists, including while its first stop is waiting.
 export function useArrivals(active: string, pointTo: (path: string, target: { text: string }) => void, report: (e: unknown) => void) {
   const pending = useRef<Walk | undefined>(undefined);
-  const [walk, setWalk] = useState<Walk>();
+  const [walk, showWalk] = useState<Walk>();
   const current = useRef(walk);
-  current.current = walk;
+  const navigation = useRef(0);
+  const setWalk = useCallback((next: Walk | undefined) => {
+    navigation.current++;
+    current.current = next;
+    showWalk(next);
+  }, []);
   const [notice, announce] = useState<{ path: string }>();
   useEffect(() => {
     if (!notice) return;
@@ -20,15 +25,14 @@ export function useArrivals(active: string, pointTo: (path: string, target: { te
     if (!request.append || !(pending.current || current.current)) return false;
     const next = extendWalk(pending.current ?? current.current, request).walk;
     if (pending.current) pending.current = next;
-    else { current.current = next; setWalk(next); }
+    else { current.current = next; showWalk(next); }
     return true;
   }, []);
   const start = useCallback((request: OpenRequest, background: boolean) => {
     const next = extendWalk(undefined, request).walk;
     pending.current = background ? next : undefined;
-    current.current = background ? undefined : next;
-    setWalk(current.current);
-  }, []);
+    setWalk(background ? undefined : next);
+  }, [setWalk]);
   const defer = useCallback((request: OpenRequest) => {
     if (isWalk(request)) start(request, true);
     documents.update(request.path, { arrival: { find: isWalk(request) ? undefined : request.stops[0]?.find, source: request.source } });
@@ -43,18 +47,16 @@ export function useArrivals(active: string, pointTo: (path: string, target: { te
     if (!arrival) return;
     const first = pending.current?.stops[0];
     const stop = first?.path === path ? first : undefined;
-    if (stop) {
-      current.current = pending.current;
-      setWalk(current.current);
-    }
+    if (stop) setWalk(pending.current);
+    const turn = navigation.current;
     forget(path);
     documents.update(path, { arrival: undefined });
     if (stop?.source || arrival.source) documents.setMode(path, "source");
     const text = stop?.find ?? arrival.find;
     if (text) void documents.refresh(path).then(() => {
-      if (!stop || current.current?.stops[0] === stop) pointTo(path, { text });
+      if (turn === navigation.current) pointTo(path, { text });
     }).catch(report);
-  }, [forget, pointTo, report]);
+  }, [forget, pointTo, report, setWalk]);
   useEffect(() => { if (active) visit(active); }, [active, visit]);
-  return { walk, setWalk, append, start, defer, visit, forget, notice };
+  return { walk, setWalk, navigation, append, start, defer, visit, forget, notice };
 }

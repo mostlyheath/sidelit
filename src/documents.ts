@@ -1,12 +1,13 @@
 import { CLIPBOARD_ONLY, clipboardId, isClipboard } from "./clipboard-page";
 import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
 import { EDIT_LIMIT, forgetMarkdown, sourceReason } from "./fidelity";
-import { READ_ONLY_TEXT, formatForPath, type DocumentFormat } from "./formats";
+import { READ_ONLY_TEXT, STAGED_PLAN, formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
 import { checkDraft } from "./markdown-blocks";
 import { isRemote, machineOf, readOnlyOn } from "./remote-id";
 export type Mode = "rendered" | "source";
 export interface Document {
+  stagedPlan?: boolean;
   path: string;
   format: DocumentFormat;
   text: string;
@@ -27,7 +28,7 @@ export interface Document {
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
 /** A read-only tab shows only what was read. It has no draft or saved baseline. */
-export const readOnly = (doc: Pick<Document, "path" | "format">) => isClipboard(doc.path) || isRemote(doc.path) || doc.format === "text";
+export const readOnly = (doc: Pick<Document, "path" | "format" | "stagedPlan">) => !!doc.stagedPlan || isClipboard(doc.path) || isRemote(doc.path) || doc.format === "text";
 /** How change marks, the outline, and the unsaved-changes text read a document. Markdown in Source over
  * EDIT_LIMIT is read as lines, so no Markdown parse follows typing there. Read parses: its marks need blocks. */
 export const readAs = (doc: Pick<Document, "format" | "mode" | "text">): DocumentFormat | "lines" =>
@@ -89,6 +90,7 @@ export class Documents {
       ...this.docs,
       {
         path: file.path,
+        stagedPlan: file.stagedPlan,
         format: formatForPath(file.path),
         text: file.snapshot.text,
         disk: file.snapshot,
@@ -208,6 +210,7 @@ export class Documents {
     }
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
+    if (this.get(path)?.stagedPlan) throw new Problem(STAGED_PLAN);
     if (isClipboard(path)) throw new Problem(CLIPBOARD_ONLY);
     if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
     if (this.get(path)?.format === "text") throw new Problem(`${READ_ONLY_TEXT}.`, "Sidelit opens code and other text files for reading only.");

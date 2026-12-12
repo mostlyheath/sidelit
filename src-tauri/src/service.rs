@@ -275,8 +275,16 @@ pub fn bring_forward(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn ready(state: State<Service>) -> Vec<Queued> {
-    state.0.lock().unwrap().requests.drain(..).collect()
+pub fn ready(state: State<Service>, reviews: State<crate::verdicts::Verdicts>) -> Vec<Queued> {
+    // A command can withdraw before the window even starts listening for review-ended.
+    let mut queued = std::mem::take(&mut state.0.lock().unwrap().requests);
+    queued.retain(|q| {
+        q.request
+            .review
+            .as_ref()
+            .is_none_or(|r| reviews.waiting(&r.id))
+    });
+    queued.into()
 }
 
 #[tauri::command]
@@ -309,6 +317,21 @@ pub struct Opened {
     path: PathBuf,
     snapshot: Snapshot,
     parent: PathBuf,
+    staged_plan: bool,
+}
+
+// The hook removes the entire plan-* folder, including any copy saved beside the plan. Only its own
+// staged folders count, in a plans folder of Sidelit's cache, whatever cache folder the hook was given.
+fn in_staged_plan(path: &Path) -> bool {
+    path.ancestors().skip(1).any(|folder| {
+        let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        name.starts_with(crate::hooks::STAGED_PREFIX)
+            && folder.parent().is_some_and(|p| {
+                p.ends_with("Library/Caches/Sidelit/plans") || p.ends_with("sidelit/plans")
+            })
+    })
 }
 
 #[tauri::command]
@@ -336,6 +359,7 @@ fn register_document(state: &Service, path: PathBuf) -> Result<Opened> {
     // A selected document grants browsing its parent, but not arbitrary ancestors.
     inner.roots.insert(parent.clone());
     Ok(Opened {
+        staged_plan: in_staged_plan(&path),
         path,
         snapshot,
         parent,
@@ -400,6 +424,11 @@ pub async fn save_document(
 }
 fn save_granted(state: &Service, path: &Path, expected: &str, text: &str) -> Result<SaveResult> {
     let path = state.document(path)?;
+    if in_staged_plan(&path) {
+        return Err(
+            "This temporary Claude Code plan is read only. Use Save As to keep a copy.".into(),
+        );
+    }
     // Code and other text files open read only; nothing writes them.
     if !files::supported_document(&path) {
         return Err("This file is read only in Sidelit".into());
@@ -508,6 +537,9 @@ fn suggested_name(name: &str) -> Option<String> {
 
 fn create_selected(state: &Service, selected: &Path, text: &str) -> Result<Opened> {
     let target = files::identity(selected)?;
+    if in_staged_plan(&target) {
+        return Err("Choose a folder outside the temporary Claude Code plan folder.".into());
+    }
     if !files::supported_document(&target) {
         return Err("Use a .md, .markdown, .mdx, .html, or .htm extension".into());
     }
@@ -522,6 +554,7 @@ fn create_selected(state: &Service, selected: &Path, text: &str) -> Result<Opene
     inner.roots.insert(parent.clone());
     inner.open.insert(target.clone());
     Ok(Opened {
+        staged_plan: false,
         path: target,
         parent,
         snapshot,
@@ -1492,6 +1525,39 @@ mod tests {
             std::os::unix::fs::symlink(b.path(), a.path().join("escape")).unwrap();
             assert!(service.allowed(&a.path().join("escape/no.md")).is_err());
         }
+    }
+
+    #[test]
+    fn a_staged_plan_cannot_be_saved_in_the_folder_the_hook_deletes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = files::canonical(temp.path()).unwrap();
+        let folder = root.join("Library/Caches/Sidelit/plans/plan-sidelit-abcdef");
+        fs::create_dir_all(&folder).unwrap();
+        assert!(in_staged_plan(
+            &root.join(".cache/sidelit/plans/plan-sidelit-123456/plan.md")
+        ));
+        // A person's own folders are never taken for the hook's.
+        assert!(!in_staged_plan(
+            &root.join("docs/plans/plan-sidelit-june/trip.md")
+        ));
+        assert!(!in_staged_plan(
+            &root.join(".cache/sidelit/plans/plan-abcdef/plan.md")
+        ));
+        assert!(!in_staged_plan(
+            &root.join("work/plan-sidelit-launch/plan.md")
+        ));
+        let path = folder.join("named.md");
+        fs::write(&path, "Plan").unwrap();
+        let service = Service::default();
+        service.0.lock().unwrap().roots.insert(root.clone());
+        let opened = open_granted(&service, &path).unwrap();
+        assert!(save_granted(&service, &path, &opened.snapshot.hash, "changed").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "Plan");
+        assert_eq!(serde_json::to_value(opened).unwrap()["stagedPlan"], true);
+        assert!(create_selected(&service, &folder.join("copy.md"), "Plan").is_err());
+        let copy = create_selected(&service, &root.join("copy.md"), "Plan").unwrap();
+        fs::remove_dir_all(folder).unwrap();
+        assert_eq!(fs::read_to_string(copy.path).unwrap(), "Plan");
     }
 
     #[test]
