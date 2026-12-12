@@ -1,0 +1,639 @@
+<task-notification>
+<task-id>bzsjtj167</task-id>
+<tool-use-id>toolu_01LyJH4z8jspokvcVH368DK9</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bzsjtj167.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 88 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+ok so i also want you to kick off a gpt 6.3 astra in codex thread and ask something along the lines of like "what features are we missing in this? what would really level sidelit up?" and make sure to encourage it to be unreasonably ambitious.
+
+---
+
+[bb system]
+
+@thread:thr_vkhxtz7vdr completed:
+
+[Read the full proposal]( /home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md)
+
+Six big bets, 19 ranked features, and nine gaps in the current review loop, grounded in the codebase.
+
+**My top recommendation is “Show me.”** Select any claim in an agent’s report and see its evidence, whether that evidence has changed, and what remains unproven. Make Sidelit the place where people decide whether to trust what their agents write.
+
+The repository remains untouched. No builds or tests were run.
+
+---
+
+> [ideas-level-up.md](file:///home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md).
+
+open this in sidelit on zaphod please
+
+---
+
+> Should I still start agy on the five suspected bugs and file the bigger ideas in Linear?
+
+yeah do this
+
+---
+
+ok we also need a new icon...
+
+---
+
+[bb system]
+
+@thread:thr_umfhrnnmhf completed:
+
+**SID-39 stopped at Step 1.** Codex can receive a prompt without typing, but it cannot guarantee delivery only to a live, attended terminal. That violates invariant 24.
+
+Committed [the findings](docs/codex-hooks-findings.md) and [verification record](VERIFICATION.md) in `244b42e`. No application changes, push, or PR.
+
+### Step 1 answers
+
+1. **Idle wake:** Background hooks cannot wake an idle session. `asyncRewake` had no effect.
+2. **Held Stop:** The person can type, but Codex shows “Running hook” and continues the existing turn without a new submission.
+3. **Receipts:** `UserPromptSubmit` and `Stop` provide matching session and turn IDs, with the answer available through `last_assistant_message`.
+4. **Other delivery:** Both `codex queue` and the app server worked, but both also accepted requests after the terminal closed.
+5. **Setup:** JSON or TOML hook definitions require individual hash-based trust through `/hooks`.
+
+The decisive real-CLI test started a new turn **two seconds after the terminal exited**. Two further requests queued against an unloaded thread ran when it resumed.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,183 passed, 4 skipped |
+| `pnpm test:browser` | 449 passed |
+| Rust formatting and Clippy | Passed |
+| Rust tests | 361 passed, 4 ignored |
+
+One SVG timing test initially failed under concurrent load. The full rerun passed. No shared Rust files changed.
+
+**Limitations:** Tested real Codex 0.177.3 on Linux with an isolated home and local model stand-in. macOS and its default daemon remain unverified. I also mistakenly read a system skill file under `~/.codex` through a byte counter. No contents were displayed or copied, and no credentials or personal configuration were changed.
+
+The branch is clean and one commit ahead of `origin/main`.
+
+---
+
+dude damn we've really cooked on sidelit i think it's great.
+
+---
+
+yeah the icons are great. let's go with that
+
+---
+
+cool. let's get some stuff form that new list from astra in... the big ideas list for v1
+
+---
+
+let's also remember that you're on a machine that's in UTC. i'm in chicago. it's currently 9:44pm
+
+---
+
+<task-notification>
+<task-id>bsm5ea287</task-id>
+<tool-use-id>toolu_01GKKUtUEBWJM2Aruv9Sxigb</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bsm5ea287.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the icon PR's CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b5zv2pgt4</task-id>
+<tool-use-id>toolu_012iZkjWb7dF5bwN7JtTvAGk</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b5zv2pgt4.output</output-file>
+<status>completed</status>
+<summary>Background command "Rerun the failed browser job and wait" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+hell yeah.
+
+---
+
+i'm still hanging out. erica is out with her friend tonight, so i'm here to get some shit done
+
+---
+
+yeah let's go
+
+---
+
+<task-notification>
+<task-id>b7ur6mvqz</task-id>
+<tool-use-id>toolu_01LjFDQqgmBRsho5SMmwDyMB</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b7ur6mvqz.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the nightly build to publish" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+everything in the PDF looks really good. 
+
+personal mac is on nightly now :D
+
+---
+
+just updated to the first nightly. looks great. new icon is choice.
+
+there's a bug with the theming. we need have a "system/light/dark" selection and ALSO a theme selection, does that make sense?
+
+---
+
+consult gpt-6.3 astra on this one please
+
+---
+
+[bb system]
+
+@thread:thr_rr9crdcjzu completed:
+
+# Sidelit appearance for 1.0
+
+**Adopt the two-picker proposal.** Appearance decides when to switch. The two theme choices decide what to switch between. Keep all five themes and preserve every existing user's current appearance.
+
+## 1. The model and the interface
+
+There is good precedent for this separation. [Xcode](https://developer.apple.com/documentation/xcode/customizing-your-workspace-using-themes) separates System, Light and Dark from theme presets. [Zed](https://zed.dev/docs/themes) has almost exactly the proposed data model. [Bear](https://community.bear.app/t/bear-web-update-0-32-2026-02-27/18860), [VS Code](https://code.visualstudio.com/docs/configure/themes) and [Ghostty](https://ghostty.org/docs/features/theme) support independently chosen light and dark themes. [iA Writer](https://ia.net/writer/support/basics/settings/settings-mac) demonstrates the simpler appearance switch, while [Terminal](https://support.apple.com/guide/terminal/profiles-change-terminal-windows-trml107/mac) bundles appearance into broader profiles.
+
+Sidelit's uneven families make two pickers particularly appropriate. A family selector would immediately need another control to distinguish Stillwater from Stillwater Deep. It would also prevent someone choosing Stillwater Light by day and Fold Dark at night.
+
+I'd make the top of Settings → Appearance look like this:
+
+```text
+Appearance       [ System | Light | Dark ]
+
+Light theme      [ Stillwater Light    ▾ ]
+Dark theme       [ Stillwater Deep     ▾ ]
+```
+
+Reuse the existing segmented control and ordinary selects. Keep both pickers visible and enabled, even when pinned. Changing the inactive choice prepares it for later. Changing appearance preserves both choices. No thumbnails, extra switches or explanatory paragraph.
+
+The existing Appearance panel is already busy. Preserve the no-scroll requirement at 720×480. If necessary, move Text size to Fonts before making the controls smaller.
+
+**View → Appearance** should contain System, Light and Dark, a separator, then Light Theme and Dark Theme submenus. Each group has exactly one check mark. In ⌘K, use explicit labels such as `Appearance: System`, `Light Theme: Fold Light` and `Dark Theme: Stillwater`. The existing `paletteLabel` supports this naming naturally.
+
+A theme command changes its designated choice only. It must never silently turn off System.
+
+## 2. Keep Stillwater as a dark theme
+
+The actual colors settle this.
+
+| Theme | Chrome | Paper | Text |
+|---|---|---|---|
+| Stillwater Deep | `#11131b` | `#171a24` | `#c6ccda` |
+| Stillwater | `#191c26` | `#1f222e` | `#dfe3ed` |
+| Stillwater Light | `#eaedf6` | `#f4f5fb` | `#242a3e` |
+
+Stillwater is a slightly lighter dark theme, with brighter text. Its exported palette and `style.css` agree, and it already declares `color-scheme: dark`. It also serves people who want the original terminal appearance.
+
+Keep its name, identifier and colors. No third appearance category is warranted.
+
+## 3. The saved format
+
+Keep `storageFormat` at **1**. Add one versioned localStorage key, `appearance`, through `windowStore`.
+
+```json
+{
+  "v": 1,
+  "mode": "system",
+  "light": "stillwater-light",
+  "dark": "stillwater-deep",
+  "legacy": "system"
+}
+```
+
+- `mode` accepts `system`, `light`, `dark`.
+- `light` accepts `stillwater-light`, `light`.
+- `dark` accepts `stillwater-deep`, `stillwater`, `dark`.
+- `legacy` records the exact value written to the existing `themePreference` key.
+
+Keep the historical Fold identifiers. For an older Sidelit, write `system` when following the Mac, otherwise the pinned theme's identifier. Older versions will follow the Mac using their original Stillwater pair. That is the best compatible approximation.
+
+**Migration** should happen in memory on read.
+
+| Existing `themePreference` | Mode | Light theme | Dark theme |
+|---|---|---|---|
+| Missing or invalid | Dark | Stillwater Light | Stillwater Deep |
+| `system` | System | Stillwater Light | Stillwater Deep |
+| `stillwater-deep` | Dark | Stillwater Light | Stillwater Deep |
+| `stillwater` | Dark | Stillwater Light | Stillwater |
+| `stillwater-light` | Light | Stillwater Light | Stillwater Deep |
+| `dark` | Dark | Fold Light | Fold Dark |
+| `light` | Light | Fold Light | Fold Dark |
+
+I'd seed the matching Fold counterpart for existing Fold users. Their first switch to System should feel intentional. Keep the documented new-install default of Dark with Stillwater Deep.
+
+Follow `fonts.ts` for downgrade behavior. If a valid old key differs from `legacy`, honor the older app's change, updating the mode and relevant choice while retaining the other choice. A newer record version must leave **both keys untouched**, with session-only changes and an explanation in Settings and Copy Diagnostics. Preserve unknown future theme identifiers instead of normalizing them away.
+
+Replace the current unconditional save effect in `App.tsx` with writes on deliberate choices. An OS appearance change must never write preferences.
+
+## 4. Details worth settling before release
+
+- **Launch frame.** `frame.rs` remembers one color. If macOS switches overnight, System can briefly launch with yesterday's frame. Keep the existing `frame-color` format intact. If eliminating that flash for 1.0, use a separately named, versioned native cache containing the mode and both chrome colors, resolved against macOS at launch.
+- **Dock icon.** Keep it following macOS independently, including when Sidelit is pinned. Keep the welcome artwork consistent with that decision.
+- **Action identifiers.** `theme-light` and `theme-dark` already mean Fold Light and Fold Dark. Use distinct `appearance-*` actions and update the preference allowlist in `availability.ts`.
+- **Verification.** Cover migration, downgrade and return, future values, live system switching, all three menu checks, the small Settings window, and editor continuity. Update `COMPATIBILITY.md` before shipping.
+
+## Builder's recommendation
+
+Ship three independent saved choices, one resolver and one shared setter path for Settings, View and ⌘K. Keep Stillwater in the dark list. Preserve the current default and existing selections. Treat the resolved theme as derived state throughout the app.
+
+The most important invariant is that **changing appearance never loses a theme choice, and changing a theme never loses the appearance choice.**
+
+---
+
+Yeah, go ahead. This sounds good.
+
+---
+
+don't forget that we have pi with openrouter (prefer amazon ergo) and pi with radius (prefer glm-5.3-flash) and pi with deepthought (qwen4-35b-a3b), too 
+
+make sure that the "inference" map is in the top level claude.md
+
+---
+
+qwen4 on deepthought is my personal DGX spark, so inference there is free and infinite. obvs the code quality will be worse, but i think with you & gpt 6.3 astra guiding it it could be really good.
+
+---
+
+yeah we need to check usage for claude/codex/agy before using. openrouter & radius through pi are on my credit card (we pay api pricing which is why i'm preferring the cheap models), and qwen4 on deepthought is unlimited and free.
+
+---
+
+i like this alot.
+
+---
+
+can you open that file again in sidelit on zaphod?
+
+---
+
+it works great
+
+---
+
+how do i know which session is which?
+[Attached image. It is on disk at /home/heath/.bb/thread-storage/thr_h3k94tddj5/Attachments/image-1797050767532-ug2p51.png — use the Read tool to view it.]
+
+---
+
+yeah it's a bit confusing. and... i'm in a bb thread right now and my request ended up in a completely different thread and was thinking it'd get placed here...
+
+---
+
+> Did the request reach sidelit-ask and bring an answer back into Sidelit? If it did, the Claude Code route works and the check passes. When you're finished with it, I'll close the sidelit-ask tab.
+
+yep this all worked. it was really slick, i think there's a gap in where things go. especially when someone is working in something like bb. 
+
+it probably makes perfect sense when using rex + cli's
+
+---
+
+[bb system]
+
+Child thread updates:
+
+- @thread:thr_gt5et5pjkh completed.
+- @thread:thr_6kfpyknx72 completed.
+
+---
+
+[bb system]
+
+@thread:thr_ig69vfhyf2 completed:
+
+# Review: `loop-fixes` (read only)
+
+I read the full diff, the surrounding code (`App.tsx` drain loop, `arrivals.ts`, `verdicts.rs`/`verdicts.ts`, `remote/mod.rs`, `remote/link.rs`, `requests.rs`, `remote/pi.rs`, `documents.ts`, `walk.ts`, `settled.ts`, `service.rs`, `cli.rs`), and ran the touched suites: 124 unit tests, 18 browser tests (arrivals, review, request-changes), and the Rust `verdicts::`/`requests::`/`remote::tests` modules — all pass. Invariants 11, 15, 16, 21, 22, 24 hold in what I traced: the CHANGED refusal happens in Rust before delivery and is never recorded as an attempt; notes still send on a changed file by design; the verdict text is still assembled Rust-side and names no path; the cache bound (128-char revision) and fail-closed refusals are in place.
+
+## Findings
+
+**1. A pointer or walkthrough handed over for the document already on screen never applies, and its arrival mark is stuck until a tab switch — `src/App.tsx` (drain loop, ~line 922) + `src/arrivals.ts` (`visit` effect).**
+The defer callback defers whenever `request.stops.length` is non-zero, even when `request.path === activeRef.current`. But `useArrivals` runs `visit` only in an effect keyed on `active` (`useEffect(() => { if (active) visit(active); }, [active, visit])`), which does not fire when the marked tab is the one already active. Scenario: `src/main.rs` is open and active; the agent runs `sidelit --find 'fn main' -- src/main.rs`, or hands over a new walkthrough for it. Before this branch the view jumped to the passage; now the footer says "main.rs arrived.", the active tab shows a "New arrival" mark for the document the person is reading, nothing moves, and — for a walkthrough — any walk bar currently shown is dismantled (`start(request, true)` clears `current.current`) while the new one sits pending. It applies only after switching tabs, or clicking the already-active tab, which nothing suggests. A review in the same situation was given explicit treatment ("announces itself in its bar"); pointers and walkthroughs were not. **Likely** (mechanics sure; same-document re-handoff is a common agent flow).
+
+**2. Local approval can reach a permanent dead-end that the error's remedy cannot fix — `src-tauri/src/verdicts.rs`, `arrive_local` vs. `send`.**
+The arrival hash is snapshotted in `arrive_local` before the handoff, but the window's first read is a separate `api.open` moments later. If the file changes in between (watcher not yet armed, so no `pending` and no draft), the window shows the current text, the frontend pre-checks pass, and Rust refuses every Approve: `shown_hash != arrival`, and re-reading can never make them equal. The bar says "Read it again", which cannot succeed; only notes work, and the docs' remedy is asking the agent to hand the file over again. Remote reviews avoid exactly this by binding the hash at the first verified open (`remote/mod.rs`: "Keep the first verified open on the app side"), so the person always sees the bound text; local does not. **Likely** it can occur, **sure** that when it does, the message misleads. Fail-closed, so severity is low.
+
+**3. Minor: the refusal sentence persists — `src/verdicts.ts` `barWords`.** Once a waiting review gains an `error` (e.g. "You have unsaved changes"), it replaces "…is waiting for your review." indefinitely; saving the draft does not clear it until the next click. Cosmetic.
+
+I found no bypass of the approval check, no state leaking between tabs, no draft loss (`documents.open` early-returns for an open document), and no cache bug in the revision-keyed What-changed reports (concurrent same-revision writers are guarded; cross-revision staleness self-heals on the next ask). Anchors are only ever set by `open_link`, which is `chosen`, so deferral cannot drop them.
+
+---
+
+[bb system]
+
+@thread:thr_4y9tznqqaf completed:
+
+Review complete. I read the full diff, the new modules (`evidence.ts`, `evidence-draw.ts`, `EvidenceBar.tsx`), the `Rich.tsx`/`inspection.ts`/`selection-dom.ts`/`App.tsx` changes, and ProseMirror's widget-equality and `posFromDOM` internals; I hand-checked the line arithmetic in the tests and ran `pnpm check` plus the evidence/error-screen/menu-table unit tests (all pass).
+
+**Bottom line: no safety-invariant violation found. Nothing the excerpt draws can reach the draft or a Save, and no document text is placed unsafely.** Specifically verified:
+
+- **Invariants 1/2/16:** `drawEvidence` only builds `Decoration.widget`s; it dispatches no transactions. The effect that sets `excerpts.current` runs *after* the apply-text effect (declaration order), so positions are computed against the doc that is current; the `drawn` cache is invalidated because `redraw()` bumps `marks.version`. In Edit mode both the prop and the `decorations()` guard drop the items. `stopEvent`/`ignoreSelection`/`user-select: none` keep the widget out of editor interaction.
+- **Invariant 6:** `evidence-draw.ts` uses `createElement`/`textContent` only; every dynamic string is a path basename, numbers, or fixed words. No `innerHTML`, no attribute carrying document text. The spec asserts the `<img onerror>` line renders as text with zero `img` elements.
+- **Leak/close behavior:** `drawings` filters by `p.report === doc.path`; closing a tab is the only `documents.remove` call site and always calls `evidence.close`, which drops the report's pairs and marks evidence pairs Closed. Remote paths are refused at capture (`isRemote`) and in availability. `sourceEndLine` cannot reach requests (`parseSelection` has a fixed allow-list), and `evidence.texts` feeds the error-log filter as claimed.
+
+**Findings (all minor):**
+
+1. **Excerpt widgets rebuild on unrelated store updates — `src/evidence-draw.ts:64` (likely).** `Decoration.widget` is created without a `spec.key`, and `drawEvidence` makes a fresh `toDOM` closure per run. prosemirror-view 1.42.6's `WidgetType.eq` falls back to `toDOM` identity when no key exists, so every recompute of `drawings` — whose deps include `docs` and `doc`, i.e. any open document's store update (a watch event on the evidence file, exactly the normal Show me scenario) — tears down and recreates all excerpt widget DOM. A press on "Find it again"/"Remove"/the fold toggle in flight can be lost, and `.evidence-lines` horizontal scroll resets. The math widgets in the same `decorations()` function avoid this with a `key:`. A stable key (pair id + folded + state) would fix it.
+
+2. **Claim ending inside drawn code resolves to a detached widget — `src/evidence-draw.ts:38` (unsure).** If the claim quote's last character is inside a CodeMirror-rendered code block (a Read selection can span one, and `locateSelection` walks that text), `posAtDOM` resolves via the code block's node view to its boundary rather than an inline position, so `end.after(end.depth)` can place the widget inside the block or, at depth 0, mark it detached ("The claim's passage changed.") though the claim was found. Rare and fail-safe, but the label would be wrong. A try/catch or a depth sanity check would contain it.
+
+**Tests:** the unit tests' arithmetic checks out (I verified the frontmatter `[7,7]` and CRLF cases by hand), and the browser specs assert what they claim, including `documentWrites()` empty, `read_document` scoped to PLAN after close, and log-filter scrubbing.
+
+---
+
+[bb system]
+
+@thread:thr_cja59ff2yj completed:
+
+No final output was recorded.
+
+---
+
+[bb system]
+
+@thread:thr_7yr8wv8u6n completed:
+
+Both features are implemented and committed on `sid-112-113-reading`. **All requested checks passed.** The working tree is clean, and Git verified a conflict-free merge with current `main` (`8329b17`). Nothing was pushed and no PR was opened.
+
+## What changed
+
+- **SID-112 — `7faebca`** remembers reading positions across tab closures and restarts, independently for Read, Edit, and Source. Explicit jumps take precedence. Remote positions remain in memory.
+- **SID-113 — `7ecce07`** adds the Reading sidebar view with unread handoffs, known changes, and dated earlier reads. Two seconds in the active foreground tab count as read. Individual forgetting and confirmed clearing are supported.
+- **`bb371e4`** applies the existing Monaco loading allowance to the Source view test.
+
+The user guide, compatibility documentation, fixtures, and `AGENTS.md` are updated.
+
+## Saved format
+
+On macOS, the file is `~/Library/Application Support/app.sidelit.desktop/reading/places.json`.
+
+| Property | Implementation |
+|---|---|
+| Format | Version 1, absent version means 1 |
+| Contents | Canonical path, update time, optional unread handoff time, last-read time and SHA-256, per-view anchors |
+| Bounds | 500 documents, 5 MiB, oldest removed first |
+| Permissions | Folder 0700, file 0600 |
+| Writes | Atomic temporary-file replacement, coalesced after 450 ms, flushed at Quit |
+
+Malformed entries are dropped independently. Newer files are preserved and reported. Document text and remote identities never enter the file.
+
+**Anchor choice.** Read and Edit use the top visible block index and a fractional offset into it. Source uses the line index and fractional offset. HTML and MDX previews use a numeric element index. These survive changes in layout without retaining text. An out-of-range anchor returns to the top. Insertions above the anchor can shift the landing point slightly.
+
+## Grants and reads
+
+- Loading saved places reads only the private store. It never probes the listed documents.
+- Open tabs use their existing disk snapshots, including pending external versions.
+- Closed local documents are checked through `reading_changes`, which verifies a live grant in memory before `files::read_canonical`.
+- Earlier documents reopen through `open_reading(index)`. Rust resolves the saved index, asks for native approval when needed, reads the canonical file without following links, and grants its parent as Open File does.
+- CLI and remote handoffs retain their existing Rust grant paths. Remote waiting entries open only through the existing take operation.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,191 passed, 4 skipped |
+| `pnpm test:browser` | 466 passed |
+| `pnpm test:views` | 168 passed |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --all-targets -- -D warnings` | Passed |
+| `cargo test` in `src-tauri` | 369 passed, 4 ignored |
+| Host formatting, Clippy and tests | Passed, 183 tests |
+| Compatibility writer and reader | All 12 formats read without modifying files |
+
+The browser suites required lower concurrency on this heavily loaded machine. The final runs passed with two workers. The timing-only test change was also verified in both standard Source settings.
+
+## Remaining limitations
+
+Native macOS dialogs and packaged-app behavior were not exercised on Linux. The compatibility round-trip used the current writer and reader, without creating a previous-release worktree.
+
+Forgetting a document still waiting on another machine hides it locally for this run and leaves the host’s waiting list intact.
+
+Git emitted a read-only `packed-refs.lock` warning during commits. All three commits were verified on the intended branch, and the final merge check passed.
+
+---
+
+[bb system]
+
+@thread:thr_5gkvfvb4c4 completed:
+
+## Findings
+
+1. **Sure — A folder grant can silently expand to its parent.** [service.rs:87–88](src-tauri/src/service.rs#L87), [service.rs:316–345](src-tauri/src/service.rs#L316). `covers` accepts a path equal to a granted root. Suppose `/work/project` was previously a document, is now a directory the person grants, and is subsequently replaced by a regular UTF-8 file. Reopening its saved entry skips approval and grants `/work`, including sibling projects. The original folder grant did not authorize that parent.
+
+2. **Sure — The approval dialog can display a misleading path.** [reading.rs:72–78](src-tauri/src/reading.rs#L72), [service.rs:357–365](src-tauri/src/service.rs#L357). `char::is_control` accepts Unicode bidirectional overrides and isolates. A saved filename containing a direction override can display its suffix in a different order from the actual filename. The native dialog interpolates that string directly. The person can consequently approve a misleading document name. The existing [`cli.rs:63–64`](src-tauri/src/cli.rs#L63) explicitly excludes these characters from displayed agent names.
+
+3. **Sure — Forget can race with reopening.** [reading.rs:32–39](src-tauri/src/reading.rs#L32), [service.rs:342–345](src-tauri/src/service.rs#L342). Both index lookups release the reading mutex before registration. If a slow snapshot is underway when Forget removes the slot and finishes saving, the outstanding open can still register the document and grant its parent afterward. The existing test covers forgetting during the question, leaving this later interval uncovered. The cloned path prevents substitution of a different document.
+
+4. **Sure — A concurrent replacement can overwrite a newer format.** [reading.rs:217–237](src-tauri/src/reading.rs#L217), [files.rs:358–359](src-tauri/src/files.rs#L358). The version check examines the old file, then replacement unconditionally renames over the destination. If an external restore installs a version-2 file between those operations, the pending version-1 save or Clear overwrites it. The mutex protects only writers in this process.
+
+5. **Sure — Short document names can survive logging and reach Copy Diagnostics.** [App.tsx:1111](src/App.tsx#L1111), [error-log.ts:46–47](src/error-log.ts#L46), [log.rs:137–139](src-tauri/src/log.rs#L137). The new reading-place redaction relies on a filter matching words of at least four characters. Repeat the privacy browser test with `tax.md` and an error containing `failure tax.md`. Both filename components survive, and Rust sees neither a path separator nor quotes to remove. The resulting log entry is included in diagnostics.
+
+6. **Sure — Rust accepts preview anchors beyond the documented format.** [reading.rs:88–91](src-tauri/src/reading.rs#L88). An HTML entry with `read.block` of 100001 passes validation and survives subsequent writes. [COMPATIBILITY.md:839](COMPATIBILITY.md#L839) caps preview descendants at 100000, and the preview bridge rejects that anchor and scrolls to the top.
+
+## Checks with no additional findings
+
+The canonical opening mechanism refuses symlinks component by component. `reading_changes` checks the in-memory grant before accessing document paths. The store enforces ownership, permissions, regular-file and link-count checks, size and entry bounds, and refuses existing newer files, including during Clear.
+
+The compatibility harness exercises the real writer and reader, checks the complete entry, and requires the format to round-trip.
+
+Static review only. I ran no tests or state-changing commands and made no repository changes.
+
+---
+
+<task-notification>
+<task-id>br41un0sq</task-id>
+<tool-use-id>toolu_011U38nCnsibwtye86fDYqKq</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/br41un0sq.output</output-file>
+<status>completed</status>
+<summary>Background command "Run the qwen review through pi directly to see how it ends" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_3tqzae3pm3 completed:
+
+Implemented and committed on `appearance`. The worktree is clean, two commits ahead of `main`. Nothing was pushed and no PR was opened.
+
+### Built
+
+- Independent System, Light, and Dark modes with separate light and dark theme choices.
+- Settings, View menus, and ⌘K share the same setter. Each menu group has one check mark.
+- Text size moved to Fonts. Settings fits at 720×480 in Chromium and WebKitGTK.
+- The native launch frame follows the current macOS appearance. The Dock icon and welcome artwork remain unchanged.
+- Compatibility fixtures, tests, documentation, and desktop smoke scripts updated.
+
+### Saved formats
+
+`storageFormat` remains `1`. The new `appearance` record defaults to:
+
+```json
+{
+  "v": 1,
+  "mode": "dark",
+  "light": "stillwater-light",
+  "dark": "stillwater-deep",
+  "legacy": "stillwater-deep"
+}
+```
+
+`themePreference` mirrors `legacy`. The separate private `frame-appearance.json` cache holds `version`, `mode`, `light`, and `dark`, with both colors stored as `#rrggbb`. The existing `frame-color` format is unchanged.
+
+### Migration
+
+| Previous choice | Mode | Light theme | Dark theme |
+|---|---|---|---|
+| Missing or invalid | Dark | Stillwater Light | Stillwater Deep |
+| System | System | Stillwater Light | Stillwater Deep |
+| Stillwater Deep | Dark | Stillwater Light | Stillwater Deep |
+| Stillwater | Dark | Stillwater Light | Stillwater |
+| Stillwater Light | Light | Stillwater Light | Stillwater Deep |
+| Fold Dark | Dark | Fold Light | Fold Dark |
+| Fold Light | Light | Fold Light | Fold Dark |
+
+Migration happens in memory. An older app’s subsequent change wins without replacing the other theme choice. Unknown theme IDs survive. Newer records leave both keys untouched, with session-only changes explained in Settings and Copy Diagnostics.
+
+### Merge notes
+
+[App.tsx](src/App.tsx) changed by 18 additions and 11 deletions, localized to imports, preference state, resolution, frame synchronization, action dispatch, menu state, and Settings props. Editor mounting and document handling are unchanged.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,198 passed, 5 skipped |
+| `pnpm test:browser` | 451 passed |
+| `pnpm test:views` | 164 passed |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test` | 364 passed, 4 ignored |
+
+Both complete Playwright suites passed on their final runs. Compatibility checks also passed against the `v0.12.32` appearance reader and all 12 native saved formats.
+
+The remaining platform limitation is verification on a physical Mac. I cross-checked the AppKit lookup for Apple Silicon, but could not exercise the packaged macOS launch here.
+
+### Commits
+
+- `7af8835` — Resolve the launch frame against macOS using a private two-color cache
+- `611ceb4` — Separate System, Light and Dark from the two saved theme choices
+
+Git reported a read-only `packed-refs.lock` warning during both commits. Both commits succeeded, and I verified the branch reference, checkpoint trailers, clean worktree, and diff.
+
+---
+
+extend qwen max tokens to whatever is reasonable and will work best
+
+---
+
+[bb system]
+
+@thread:thr_mkfhsc3wd3 completed:
+
+**Report: `appearance` branch review**
+
+I found no sure bug in the invariants you listed. Most of what I checked holds. I read the diff plus the live `App.tsx` around the media listener and effects. I ran no code or tests, so the test findings come from reading them.
+
+**Checked and correct**
+- **Migration table.** `fromLegacy` ([appearance.ts](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/appearance.ts)) matches all 8 rows. That includes the Fold pair seeding only when `old` is `light` or `dark` and no record exists.
+- **No write without a choice.** `saveAppearance` is called only from `chooseAppearance`. The old `useEffect` that wrote `themePreference` on every load is gone. The system-change listener only calls `setSystemDark`.
+- **Newer record.** `v>1` as an integer returns defaults with `newer`, and `saveAppearance` re-reads the store and refuses. Both keys stay untouched.
+- **Older app's change.** `old !== legacy` re-applies the old value over the saved record. It touches only the mode and the matching slot, so the other side is not clobbered.
+- **System mode.** `resolvedTheme` follows `systemDark` only for System. The `matchMedia` listener has no dependency on mode. Pinned Light or Dark ignore it.
+- **Menu checks.** `menuState` always emits exactly one check in each of the three groups. Unknown ids fall back to defaults, so no group is left with none.
+- **No remounts.** The change adds no `key=` or conditional mount tied to appearance. Theme-dependent effects use primitive dependencies.
+- **Rust cache.**
+  - `cached` uses `symlink_metadata` on the folder and the file, and bounds the read to 4096 bytes.
+  - It rejects a version 1 file whose colors fail `parse`.
+  - The `Newer` and `Unreadable` cases are never rewritten.
+  - The write goes through `NamedTempFile` (0600) and a rename.
+  - `Frame::new` validates colors before anything is written.
+
+**Findings, all minor**
+
+1. **A corrupt cache is never repaired.** [frame.rs](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src-tauri/src/frame.rs), `cache()`: `_ => return Ok(())` covers `Unreadable` as well as `Newer`.
+   - *Scenario:* a truncated or bad-color `frame-appearance.json` (for example from a crash) is skipped on every write, so launch System-following is lost for good. The window falls back to `frame-color`.
+   - Only a newer-version file should be left alone. Whether a corrupt one should be replaced is a design call, since your own test asserts it is left alone. *Likely*, low severity.
+
+2. **A stale cache beats a fresher `frame-color` when the record is newer.** [App.tsx](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/App.tsx#L1046) skips `rememberFrame` when `appearance.newer` is set, but `setFrameColor` still runs.
+   - *Scenario:* a newer Sidelit writes record v2, and this build shows default Deep for the session and updates `frame-color`. At the next launch `launch_color` prefers the old cache over that newer `frame-color`.
+   - This is cosmetic only: one launch frame that differs from the last-shown theme. *Likely*, trivial.
+
+3. **A newer record can be overwritten if its version is not an integer greater than 1.** [appearance.ts](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/appearance.ts) tests `Number.isInteger(v) && v > 1`. A `v` of `"2"` or `2.5` goes to `fromLegacy`, and the next choice overwrites the record. This is only reachable if a future version writes a non-integer, so it is unlikely. *Unsure*.
+
+4. **The existing cache file's mode is never checked.** `cached` does not check permissions, and an unchanged file is never rewritten. A cache that was 0644 stays 0644 and is still trusted. The contents are bounded and validated, so the impact is small. *Sure* it is unchecked, low impact.
+
+5. **Diagnostics report saved state, not session state.** `appFacts` reads `readAppearance` from storage. With a newer record, the session's in-memory choices are not reflected, only `appearanceNewer`. This matches the stated "changes stay in the session", so I would not call it a bug. *Unsure*.
+
+**Tests**
+- The `appearance.test.ts` migration test checks all 8 rows and that the store is unchanged. The newer-record and older-app tests are meaningful.
+- `app-mount` "follows the system" does check that no write happens to either key, and that nothing remounts or changes text. It exercises Dark and Light modes only through `resolvedTheme` in the unit test. That is adequate.
+- `compat-window`'s previous-release branch for releases before the two pickers includes `expect(memory.m).toEqual(written)`. That assertion is trivial, because nothing could have changed it between the two lines. The `themePreference` round-trip after it is the real check.
+- The Rust `neither_the_cache_nor_its_folder_can_be_a_link` test covers a linked file and a linked folder.
+
+---
+
+<task-notification>
+<task-id>b1a6h5d9g</task-id>
+<tool-use-id>toolu_01KZZZK7McNxassSapKKrSCf</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b1a6h5d9g.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 90's CI checks" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_gd6tj79mmx completed:
+
+# Review: the window side of the reading branch
+
+I read the full diff and the worktree files behind it (`reading.ts`, `ReadingList.tsx`, `App.tsx`, `Rich.tsx`, `Source.tsx`, `Preview.tsx`, `roving.ts`, `Sidebar.tsx`, plus the Rust side only to check the `index` contract). Overall this is a careful implementation; most of the risk areas check out. I verified in particular:
+
+- **Draft/doc text is never touched by a restore.** `followPage` and `Source` only set scroll; `Rich`'s restore only dispatches a `setSelection` transaction. `mock.documentWrites()` and disk-equality assertions back this (`browser/reading.spec.ts`).
+- **Jumps win.** `followPage`'s effect is declared before the jump/change-nav/reveal effects, and reveal scrolls in a `requestAnimationFrame`, so a `--find`, heading anchor, or reveal lands after the saved-place restore.
+- **No cross-document/view leaks**: anchors are keyed by path + view; `Rich`'s `positions` map keeps selection per path; the compare `Source` gets no `reading` prop, and the export drawing's `Rich` gets none either.
+- **The two-second timer** is guarded by `document.hidden`/`hasFocus`, restarts on focus/blur/visibilitychange, dies with the editor on tab switch, and is restarted by a new handoff. Only the active tab's editor is mounted.
+- **Remote places stay in memory**: `flush` filters `!isRemote`, `update` never schedules writes for them; indices match Rust's positional startup slots (`reading.rs` never re-numbers, only nulls), so `open_reading(index)` resolves the right file.
+- **Writes are coalesced** (450 ms debounce plus an equality check in `move`), ordered through a promise chain, and bounded at 500.
+- The row logic (`readingRows`), waiting-entry folding, away handling, and the unit/browser tests' claims all hold up under scrutiny; the error-log filter includes place paths and hashes.
+
+## Real findings
+
+**1. A forgotten place can be resurrected by an in-flight read mark — `src/reading.ts` (`seen`, ~line 90) and `useReadingTime` (~line 150). Sure about the mechanism, low probability per click.**
+`current()` is `() => started === epoch && visible()`. Nothing in it (and nothing in `forget`) invalidates a `seen` already past its timer. Scenario: the 2-second timer fires; `crypto.subtle.digest` begins hashing the on-screen text (a few ms, tens for a large draft); in that window the person clicks **Forget** on that document's row. `forget` deletes the place and flushes; the hashing then completes, `current()` is still true, and `update` re-creates the place with a fresh `seen`. The row reappears as "Read on" and is written to `places.json` at the next pause — the person's forget silently undoes itself. A generation counter bumped by `forget` (checked in `current()`) would close it. Rating: **likely** (narrow window, but a direct contradiction of "forget one").
+
+**2. A remote `sidelit review` is recorded as an unread handoff — `src/App.tsx` drain (~line 958): `if (request.handed || request.machine) reading.handoff(request.path)`. Unsure.**
+`machine` is set on every remote request in the queue; host openRequests already carry `handed`, so the only `machine`-without-`handed` case is `sidelit review` through a host. That review's document gets a place marked `handed` and shows as **Unread** in Reading, while the same command run locally marks nothing. SID-113's wording ("the command's `handed`, a host's, and the machines' waiting lists") doesn't name reviews. It self-corrects once the doc has been in front for two seconds, so the harm is a briefly wrong row. Rating: **unsure** — possibly intended so a remote review is findable again, but it reads as an accident of `|| request.machine`.
+
+## Not bugs, checked and cleared
+
+- `flush(true)` at Quit/update is awaited before exit and skipped entirely for a newer Sidelit's file (`writable` stays false) — tested.
+- Monaco/`followPage` restore and record use consistent geometry (1-based line vs 0-based block line up; no per-open drift).
+- `Preview` only accepts `position` messages from its own frame with the right token, and bounds `place.block`/`offset` before `move`.
+- `reading_changes` reading the saved file rather than memory can at worst show a stale "Changed" for under a second after a close; the in-memory `handed` check takes precedence in `readingRows`, so a fresh handoff never flashes as "Changed".
+
+Nothing else real found. Invariants 1, 2, 10, and 16 hold on this side.
+
+---
+
+<task-notification>
+<task-id>bpyj31cye</task-id>
+<tool-use-id>toolu_016E3HXCYtWH3pTzQ8jHnbv5</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bpyj31cye.output</output-file>
+<status>completed</status>
+<summary>Background command "Test that qwen can now produce more than 8192 tokens" completed (exit code 0)</summary>
+</task-notification>
