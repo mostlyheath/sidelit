@@ -211,7 +211,7 @@ export function why(id: string, f: Facts): string | undefined {
 
 export interface Choices {
   theme: string;
-  font: string;
+  font: string | undefined; // A named interface family has no menu item.
   sidebar: boolean;
   mode?: "rendered" | "source";
   editing: boolean;
@@ -231,7 +231,8 @@ export interface NativeState {
 
 /** What the native menu shows: which items are off and which carry a check mark. */
 export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surface): NativeState {
-  const checked = [`theme-${now.theme}`, `font-${now.font}`];
+  const checked = [`theme-${now.theme}`];
+  if (now.font) checked.push(`font-${now.font}`);
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
   if (now.fullWidth) checked.push("full-width");

@@ -578,7 +578,13 @@ export const VIEWS: View[] = [
     name: "Settings, Fonts",
     go: async (page, mock) => {
       await settingsSection(page, mock, "Fonts");
-      await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Interface font" })).toBeVisible();
+      const d = page.getByRole("dialog", { name: "Settings" });
+      for (const label of ["Interface font", "Reading font", "Code font"]) {
+        const select = d.getByRole("combobox", { name: label });
+        await expect(select).toBeVisible();
+        await expect(select.locator("option").filter({ hasText: "Menlo" })).toHaveCount(1);
+      }
+      await expect(d.getByText("Exported pages and printing use Sidelit's own fonts.")).toBeVisible();
     },
   },
   {

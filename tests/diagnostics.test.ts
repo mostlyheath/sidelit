@@ -70,6 +70,15 @@ describe('Copy Diagnostics', () => {
     expect(JSON.stringify(facts)).not.toMatch(/one|two|three|draft|disk/);
   });
 
+  it('reports a custom font and a newer choice without copying any family names', () => {
+    const saved = new Map([['uiFont', '{"v":1,"choice":{"family":"Private Name"}}'], ['codeFont', '{"v":2}']]);
+    const facts = appFacts([], { getItem: key => saved.get(key) ?? null }, { dataset: {} } as HTMLElement);
+    const text = diagnosticsText(null, facts);
+    expect(text).toContain('interface font: custom');
+    expect(text).toContain('codeFont (format 2)');
+    expect(text).not.toContain('Private Name');
+  });
+
   it('writes this text for a sample session', () => {
     const text = diagnosticsText({
       version: '0.10.3', buildId: 'b7874f8', desktopTest: false, os: 'macos', osVersion: '15.1', arch: 'aarch64',

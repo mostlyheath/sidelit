@@ -131,6 +131,12 @@ test.describe("a report", () => {
   test("prints the same page without the window around it", async ({ page, mock }) => {
     await expect(editor(page).locator(".katex").first()).toBeVisible();
     await menu(mock, "theme-stillwater-deep");
+    await menu(mock, "settings");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("tab", { name: "Fonts" }).click();
+    await settings.getByLabel("Reading font").selectOption({ label: "Georgia" });
+    await settings.getByLabel("Code font").selectOption({ label: "Menlo" });
+    await settings.getByRole("button", { name: "Close" }).click();
     await menu(mock, "print");
     await mock.waitForCall("print_page", 1);
     const printed = page.locator("#sidelit-print main.sidelit-export");
@@ -138,6 +144,8 @@ test.describe("a report", () => {
     await expect(page.locator("#sidelit-print")).toBeHidden();
     await page.emulateMedia({ media: "print" });
     await expect(printed).toBeVisible();
+    await expect(printed).toHaveCSS("font-family", /^SidelitProse/);
+    await expect(printed.locator("pre code").first()).toHaveCSS("font-family", /^SidelitMono/);
     await expect(page.locator(".app")).toBeHidden();
     // Light whatever the window's theme, and no break inside code, a table row, a diagram, or a picture.
     const light = await printed.evaluate((main) => {

@@ -16,7 +16,7 @@ export const THEME_NAMES: Record<ResolvedTheme, string> = {
   dark: "Fold Dark",
   light: "Fold Light",
 };
-// The font of the chrome. The document keeps its own reading font.
+// The two View menu items and the original interfaceFont preference. Settings also lists installed families (fonts.ts).
 export const INTERFACE_FONTS = ["plex", "system"] as const;
 export type InterfaceFont = (typeof INTERFACE_FONTS)[number];
 export const DEFAULT_INTERFACE_FONT: InterfaceFont = "plex";

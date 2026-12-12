@@ -3,7 +3,7 @@
 // chosen one marked, and one panel below it. Each control changes what its menu item changes, through the same
 // setter, and the menu's check marks follow.
 import type { Page } from "@playwright/test";
-import { BASE, expect, test, type Mock } from "./fixtures";
+import { BASE, editor, expect, modeButton, test, type Mock } from "./fixtures";
 import { SWITCHES, switchId } from "../src/shown";
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
@@ -91,7 +91,7 @@ test("which section is open is remembered while the app runs, and the first time
   await settings(page).getByRole("button", { name: "Close" }).click();
   await open(page, mock);
   await expect(settings(page).getByRole("tab", { name: "Fonts", selected: true })).toBeFocused();
-  await expect(settings(page).getByRole("radiogroup", { name: "Interface font" })).toBeVisible();
+  await expect(settings(page).getByRole("combobox", { name: "Interface font" })).toBeVisible();
   // It is a place in the app, not a preference: a restart opens General again.
   await page.reload();
   await open(page, mock);
@@ -129,14 +129,101 @@ test("theme, text size, and reading width change what their menu items change", 
   await expect.poll(() => checked(mock)).not.toContain("full-width");
 });
 
+const font = (page: Page, name: string) => page.evaluate(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+
+test("named fonts apply independently, update the open Source editor in place, and return after reload", async ({ page, mock }) => {
+  expect(await mock.calls("system_fonts")).toHaveLength(0);
+  await modeButton(page, "Source").click();
+  const lines = page.locator(".monaco-editor .view-lines");
+  await expect(lines).toHaveCSS("font-family", /Inconsolata/);
+  const before = await lines.elementHandle();
+  await section(page, mock, "Fonts");
+  const d = settings(page);
+  const ui = d.getByLabel("Interface font"), reading = d.getByLabel("Reading font"), code = d.getByLabel("Code font");
+  const serif = `Printer's "Serif"`;
+  for (const select of [ui, reading]) {
+    await expect(select.locator("option")).toHaveText(["Sidelit (IBM Plex Sans)", "System (San Francisco)", "Georgia", "Menlo", serif]);
+    await expect(select).toHaveValue("sidelit");
+  }
+  await expect(code.locator("option")).toHaveText(["Sidelit (Inconsolata)", "System (SF Mono)", "Menlo"]);
+  await reading.selectOption({ label: "Georgia" });
+  expect(await font(page, "--font-prose")).toContain('"Georgia"');
+  expect(await font(page, "--font-ui")).toContain("IBM Plex Sans");
+  await ui.selectOption({ label: serif });
+  expect(await font(page, "--font-ui")).toContain(String.raw`"Printer's \"Serif\""`);
+  await expect.poll(() => checked(mock)).not.toContain("font-plex");
+  await code.selectOption("system");
+  expect(await font(page, "--font-mono")).toBe('ui-monospace, "SF Mono", Menlo, monospace');
+  await expect(lines).toHaveCSS("font-family", /^ui-monospace/);
+  await code.selectOption({ label: "Menlo" });
+  expect(await font(page, "--font-mono")).toContain('"Menlo"');
+  await expect(lines).toHaveCSS("font-family", /^"?Menlo/);
+  expect(await before!.evaluate(el => el.isConnected)).toBe(true);
+  expect(await mock.calls("system_fonts")).toHaveLength(1);
+  expect(await mock.documentWrites()).toEqual([]);
+
+  await page.reload();
+  await expect(editor(page).locator("p").first()).toHaveCSS("font-family", /^"?Georgia/);
+  await expect(page.locator("html")).toHaveCSS("font-family", /Printer's/);
+  expect(await font(page, "--font-mono")).toContain('"Menlo"');
+  await section(page, mock, "Fonts");
+  await expect(ui.locator("option:checked")).toHaveText(serif);
+  await expect(reading.locator("option:checked")).toHaveText("Georgia");
+  await expect(code.locator("option:checked")).toHaveText("Menlo");
+  expect(await mock.calls("system_fonts")).toHaveLength(1);
+  await menu(mock, "font-plex");
+  await expect(ui).toHaveValue("sidelit");
+  expect(await stored(page, "interfaceFont")).toBe("plex");
+});
+
+test.describe("a missing family and a newer choice", () => {
+  const missing = JSON.stringify({ v: 1, choice: { family: "Georgia" } });
+  const newer = JSON.stringify({ v: 2, choice: "system" });
+  test.use({ config: { ...BASE, hold: ["system_fonts"], storage: { codeFont: missing, readingFont: newer } } });
+  test("the first paint can finish before the list and Code accepts only fixed-pitch families", async ({ page, mock }) => {
+    await expect(editor(page)).toBeVisible();
+    await mock.waitForCall("system_fonts", 1);
+    await section(page, mock, "Fonts");
+    await mock.release("system_fonts");
+    const d = settings(page);
+    await expect(d.getByText("Georgia is not installed, so Sidelit's font is used.")).toBeVisible();
+    expect(await font(page, "--font-mono")).toContain("Inconsolata");
+    expect(await stored(page, "codeFont")).toBe(missing);
+    await expect(d.getByText(/A newer Sidelit saved/)).toBeVisible();
+    await d.getByLabel("Reading font").selectOption("system");
+    expect(await font(page, "--font-prose")).toContain("-apple-system");
+    expect(await stored(page, "readingFont")).toBe(newer);
+    expect(await mock.calls("system_fonts")).toHaveLength(1);
+  });
+});
+
+test.describe("no installed families", () => {
+  const saved = JSON.stringify({ v: 1, choice: { family: "Book Antiqua" } });
+  test.use({ config: { ...BASE, fonts: { version: 1, families: [], fixed: [] }, storage: { uiFont: saved } } });
+  test("keeps the missing choice and offers only Sidelit and System", async ({ page, mock }) => {
+    await section(page, mock, "Fonts");
+    const d = settings(page);
+    await expect(d.getByText("Book Antiqua is not installed, so Sidelit's font is used.")).toBeVisible();
+    await expect(d.getByLabel("Interface font").locator("option")).toHaveText([/^Sidelit /, /^System /, "Book Antiqua (not installed)"]);
+    for (const name of ["Reading font", "Code font"])
+      await expect(d.getByLabel(name).locator("option")).toHaveText([/^Sidelit /, /^System /]);
+    expect(await font(page, "--font-ui")).toContain("IBM Plex Sans");
+    expect(await stored(page, "uiFont")).toBe(saved);
+    // Choosing Sidelit's own font forgets the missing family.
+    await d.getByLabel("Interface font").selectOption("sidelit");
+    await expect(d.getByText(/Book Antiqua is not installed/)).toHaveCount(0);
+    expect(JSON.parse((await stored(page, "uiFont"))!)).toEqual({ v: 1, choice: "sidelit" });
+  });
+});
+
 test("the interface font is in Fonts, and changes what View → Interface Font changes", async ({ page, mock }) => {
   await section(page, mock, "Fonts");
   const d = settings(page);
-  await d.getByRole("radio", { name: "System" }).click();
-  expect(await root(page, "interfaceFont")).toBe("system");
+  await d.getByLabel("Interface font").selectOption("system");
+  expect(await font(page, "--font-ui")).toContain("-apple-system");
   expect(await stored(page, "interfaceFont")).toBe("system");
   await expect.poll(() => checked(mock)).toContain("font-system");
-  await expect(d.getByRole("radio", { name: "System" })).toHaveAttribute("aria-checked", "true");
+  await expect(d.getByLabel("Interface font")).toHaveValue("system");
 });
 
 test("the six Show switches, in Appearance, and Notify, in General, change what View → Show and the Sidelit menu change", async ({ page, mock }) => {
@@ -227,7 +314,7 @@ test("a value changed by the menu shows in the open dialog", async ({ page, mock
   await expect(d.getByLabel("Theme")).toHaveValue("light");
   await menu(mock, "font-system");
   await d.getByRole("tab", { name: "Fonts" }).click();
-  await expect(d.getByRole("radio", { name: "System" })).toHaveAttribute("aria-checked", "true");
+  await expect(d.getByLabel("Interface font")).toHaveValue("system");
   await menu(mock, "size-up");
   await d.getByRole("tab", { name: "Appearance" }).click();
   await expect(d.getByLabel("Text size in pixels")).toHaveText("17px");
@@ -266,9 +353,11 @@ test("no section scrolls, at the widths a tiled window takes on a 32-inch displa
   for (const width of [752, 1003, 1504]) {
     await page.setViewportSize({ width, height: 480 });
     await open(page, mock);
+    const height = await settings(page).evaluate(el => el.clientHeight);
     for (const name of ["General", "Appearance", "Fonts", "Updates"]) {
       await settings(page).getByRole("tab", { name }).click();
       // The window keeps one size, the tallest section's, and the body holds it without scrolling.
+      expect(await settings(page).evaluate(el => el.clientHeight)).toBe(height);
       await expect.poll(async () => settings(page).locator(".settings-body")
         .evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     }

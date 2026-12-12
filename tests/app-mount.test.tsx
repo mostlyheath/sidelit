@@ -44,6 +44,7 @@ vi.mock('../src/api', () => {
     loadReview: { version: 1, notes: [] },
     agentTargets: [],
     checkUpdate: null,
+    systemFonts: { version: 1, families: ["Georgia", "Menlo"], fixed: ["Menlo"] },
     loadBaseline: null,
   };
   // Replies a test can change, such as what a read of the file finds.
@@ -136,8 +137,16 @@ describe.each([
     await click('button[aria-label="Increase text size"]');
     expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
     await choose('Fonts');
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'System')!.click(); }); await settle();
-    expect(document.documentElement.dataset.interfaceFont).toBe('system');
+    const selects = document.querySelectorAll<HTMLSelectElement>('.settings-panel.open select');
+    expect(selects).toHaveLength(3);
+    for (const select of selects) await act(async () => {
+      select.value = 'system';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+    expect(document.documentElement.style.getPropertyValue('--font-ui')).toBe('var(--font-system)');
+    expect(document.documentElement.style.getPropertyValue('--font-prose')).toBe('var(--font-system)');
+    if (source) expect(stubs.__props.source.fontFamily).toContain('ui-monospace');
     await choose('Appearance');
     await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find((b) => b.textContent === 'Full width')!.click(); }); await settle();
     expect(document.documentElement.dataset.readingWidth).toBe('full');
@@ -154,6 +163,43 @@ describe.each([
     await run('theme-light');
     expect(document.documentElement.dataset.theme).not.toBe(theme);
     expect((document.querySelector('.settings-dialog select') as HTMLSelectElement).value).toBe('light');
+    expect(mounted()).toBe(1);
+    expect(gone()).toBe(0);
+  });
+
+  it('checks saved families once and applies a replacement without changing the editor', async () => {
+    const missing = JSON.stringify({ v: 1, choice: { family: 'Gone' } });
+    store.set('uiFont', missing);
+    store.set('readingFont', JSON.stringify({ v: 1, choice: { family: 'Georgia' } }));
+    store.set('codeFont', JSON.stringify({ v: 1, choice: { family: 'Menlo' } }));
+    const { api } = await import('../src/api');
+    vi.mocked(api.systemFonts).mockClear();
+    await opened();
+    // Asked for after startup's own requests, not during them.
+    await vi.waitFor(() => expect(api.systemFonts).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await settle();
+    const style = document.documentElement.style;
+    expect(style.getPropertyValue('--font-ui')).toBe('var(--font-plex)');
+    expect(style.getPropertyValue('--font-prose')).toContain('"Georgia"');
+    expect(style.getPropertyValue('--font-mono')).toContain('"Menlo"');
+    if (source) expect(stubs.__props.source.fontFamily).toBe(style.getPropertyValue('--font-mono'));
+    await run('settings');
+    await act(async () => { document.querySelector<HTMLElement>('[id$="-tab-fonts"]')!.focus(); });
+    await settle();
+    const panel = document.querySelector('.settings-panel.open')!;
+    expect(panel.textContent).toContain("Gone is not installed, so Sidelit's font is used.");
+    expect(store.get('uiFont')).toBe(missing);
+    const [ui, reading, code] = panel.querySelectorAll('select');
+    expect([ui.value, reading.value, code.value]).toEqual(['family:Gone', 'family:Georgia', 'family:Menlo']);
+    expect([...code.options].map(option => option.text)).toEqual(['Sidelit (Inconsolata)', 'System (SF Mono)', 'Menlo']);
+    await act(async () => {
+      ui.value = 'family:Georgia';
+      ui.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(panel.textContent).not.toContain('Gone');
+    expect(style.getPropertyValue('--font-ui')).toContain('"Georgia"');
+    expect(JSON.parse(store.get('uiFont')!)).toEqual({ v: 1, choice: { family: 'Georgia' } });
+    expect(api.systemFonts).toHaveBeenCalledTimes(1);
     expect(mounted()).toBe(1);
     expect(gone()).toBe(0);
   });

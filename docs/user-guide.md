@@ -342,10 +342,10 @@ The window has four sections along the top, each an icon above a word. Choose on
 
 - **General**: **Notify When a Document Arrives**, and whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
 - **Appearance**: the theme (System, or one of the themes in **View → Theme**), the text size, the reading width, **Blinking caret** (off, the caret in the rich editor and in Source stays solid), and the six switches of **View → Show**.
-- **Fonts**: the interface font. Choices for the reading and code fonts will come here.
+- **Fonts** lets you choose a font for each part of the window. **Interface font** covers controls and labels. **Reading font** covers Markdown in Read and Edit and the answers from Pi and Claude Code. **Code font** covers Source, code blocks, and inline code. Choose Sidelit's fonts (IBM Plex Sans and Inconsolata), the system fonts (San Francisco and SF Mono), or a font installed on your Mac. Code lists only fixed-pitch fonts. If a font is missing, Sidelit uses its own and remembers your choice. Restart Sidelit after installing a font. Exported pages and printing use Sidelit's own fonts.
 - **Updates**: Stable or Nightly, and **Check for Updates…**, which runs the same action as **Sidelit → Check for Updates…**. Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems. Changing the channel does not check for updates by itself.
 
-Settings and the menus are the same choices. Change one and the other follows. A change never touches an open document or an editor.
+When a setting also appears in a menu, changing it in either place updates both. Your documents and undo history stay as they are.
 
 ## Set up
 
