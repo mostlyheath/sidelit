@@ -26,17 +26,21 @@ Sidelit does not take over your screen. If you are working in another app, the d
 
 ### You answer on the page
 
-Select a passage and choose **Explain**, **Review**, or **Change**. The request goes to your agent with the passage attached. Pi's answer comes back beside the passage it is about.
+Select a passage and choose **Explain**, **Review**, or **Change**. The request goes to your agent with the passage attached. The answer from Pi or Claude Code comes back beside the passage it is about.
 
 ![A sentence selected in a report, and Pi's answer to an Explain request in a column beside it.](docs/images/answer.png)
 
 An answer is one reply to one request. Sidelit is a reader, not a chat: the conversation stays in your terminal.
+
+**Show me** puts a claim next to its evidence. Select a sentence in a report, then the lines it rests on in another open file, and Sidelit draws those lines under the sentence. If the lines move or change while both are open, it says so.
 
 ### You see what changed
 
 When an agent rewrites a document you have open, the changed passages are marked and stay marked until you say you have seen them. Sidelit compares what a passage means, so reflowed lines and rewritten syntax are not marked. You can step through the changes, and revert one without touching the others.
 
 ![A report after an agent revised it: two changed paragraphs marked in the margin, and a bar that counts them.](docs/images/changes.png)
+
+Sidelit remembers where you were in each document and opens it there again. The **Reading** list in the sidebar shows what agents handed you that you have not read yet, and which documents changed since you last read them.
 
 ### It reads from any machine
 
@@ -46,7 +50,7 @@ Your agents may run on a server while you read on your Mac. Install the Sidelit 
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 ```
 
-The connection runs through [Rex](https://www.superlogical.com/rex). Sidelit opens no network port of its own.
+The connection runs through [Rex](https://www.superlogical.com/rex), or over plain SSH to a machine you add. Sidelit opens no network port of its own.
 
 ### The page is drawn properly
 
@@ -55,7 +59,7 @@ The connection runs through [Rex](https://www.superlogical.com/rex). Sidelit ope
 - **HTML and MDX as themselves,** in a sandbox with no network and no access to the app.
 - **Code and text files,** read only and highlighted, so a report can link to `src/server.rs#L42`.
 - **Export as HTML** and **Print**, for a page that runs nothing and loads nothing.
-- Light and dark themes, and a reading width that holds on a wide display.
+- System, Light, or Dark, with a light theme and a dark theme you choose, and a reading width that holds on a wide display.
 
 ### Your edits stay yours
 
@@ -71,7 +75,7 @@ Sidelit edits as well as reads: **Read**, **Edit** on the drawn page, or **Sourc
 | Agent | Opens documents for you | Takes your requests |
 | --- | --- | --- |
 | [Pi](https://pi.dev) | Yes | Yes, with receipts, and its answer shown beside the passage |
-| Claude Code | Yes | Yes, in a [Rex](https://www.superlogical.com/rex) pane |
+| Claude Code | Yes | Yes, through its hooks, with its answer shown beside the passage, on your Mac or another machine; or in a [Rex](https://www.superlogical.com/rex) pane. Its plans can wait for your verdict |
 | Codex | Yes | Yes, in a Rex pane |
 | Anything that can run a command | Yes | Not yet |
 
@@ -87,7 +91,7 @@ That is enough to read and edit. Each further step is optional, and is done from
 | To | Do this |
 | --- | --- |
 | Open documents from a terminal | **Sidelit → Install Command Line Tool…** |
-| Teach your agents the command, and send requests to Pi | **Tools → Set Up Agents…** |
+| Teach your agents the command, and send requests to Pi or Claude Code | **Tools → Set Up Agents…** |
 | Read documents on another machine | Run the host install line there, then **File → Open on Another Machine…** |
 
 [Getting started](docs/getting-started.md) takes you from the download to an agent handing you a report, in four short parts. [Install, and how it works](docs/install-and-how-it-works.md) has every step with a way to check it, what each piece keeps, and what it never does.
@@ -103,7 +107,7 @@ That is enough to read and edit. Each further step is optional, and is done from
 
 ## Status
 
-Sidelit is at 0.12 and heading for 1.0. It runs on Apple Silicon Macs; the host for other machines runs on Linux. The [roadmap](ROADMAP.md) says what comes next, and [Compatibility](COMPATIBILITY.md) says what keeps working across versions. It is a native Tauri app written in Rust, with no Electron and no Node runtime.
+Sidelit is at 1.0. It runs on Apple Silicon Macs; the host for other machines runs on Linux. [Compatibility](COMPATIBILITY.md) says what every 1.x release keeps working, and the [roadmap](ROADMAP.md) says what comes after 1.0. It is a native Tauri app written in Rust, with no Electron and no Node runtime.
 
 ## Read more
 
