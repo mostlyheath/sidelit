@@ -26,6 +26,7 @@ export class Reading {
   private listeners = new Set<() => void>();
   private list: Place[] = [];
   private watching?: { path: string; reset: (stop: boolean) => void };
+  private forgotten = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
   private writing = Promise.resolve();
   private writable = false;
@@ -67,6 +68,7 @@ export class Reading {
   }
 
   handoff(path: string) {
+    this.forgotten.delete(path);
     this.update(path, { handed: Date.now() });
     if (this.watching?.path === path) this.watching.reset(false);
   }
@@ -75,6 +77,8 @@ export class Reading {
     if (isClipboard(path)) return this.writing;
     if (this.watching && (!path || path === this.watching.path)) this.watching.reset(true);
     const local = path ? !isRemote(path) : [...this.places.keys()].some(name => !isRemote(name));
+    // An open tab keeps moving; what was forgotten stays forgotten until the person reads it again.
+    for (const name of path ? [path] : this.places.keys()) this.forgotten.add(name);
     if (path) { this.places.delete(path); this.indices.delete(path); }
     else { this.places.clear(); this.indices.clear(); }
     this.publish();
@@ -85,6 +89,7 @@ export class Reading {
   anchor(path: string, view: View) { return this.places.get(path)?.[view]; }
 
   move(path: string, view: View, anchor: Anchor) {
+    if (this.forgotten.has(path)) return;
     const before = this.anchor(path, view);
     if (before?.block === anchor.block && before.offset === anchor.offset) return;
     this.update(path, { [view]: anchor });
@@ -99,7 +104,9 @@ export class Reading {
     const hash = text === disk.text ? disk.hash : Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
       b => b.toString(16).padStart(2, "0")).join("");
-    if (current()) this.update(path, { seen: { at, hash }, handed: undefined });
+    if (!current()) return;
+    this.forgotten.delete(path);
+    this.update(path, { seen: { at, hash }, handed: undefined });
   }
 
   private update(path: string, change: Partial<Place>) {
