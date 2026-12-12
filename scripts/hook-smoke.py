@@ -26,7 +26,7 @@ def check(child, decision=None, error=''):
         assert out == b'', out
 
 
-with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-plan-') as tmp:
+with isolated_app(BINARY), tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-plan-') as tmp:
     folder = Path(tmp).resolve()
     plan = folder / 'steps.md'
     plan.write_text('# Steps\n\n1. Begin here.\n')
@@ -38,7 +38,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-plan-') a
         event = {'session_id': 'abc123', 'transcript_path': str(folder / 't.jsonl'), 'cwd': str(folder),
                  'permission_mode': 'plan', 'hook_event_name': 'PermissionRequest',
                  'tool_name': 'ExitPlanMode', 'tool_input': tool_input}
-        return hook(event, folder, HOME=str(folder))
+        return hook(event, folder, HOME=str(folder), TMPDIR=str(folder))
 
     def ready(title):
         wait(lambda: app.js('''

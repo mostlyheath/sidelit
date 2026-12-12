@@ -290,9 +290,9 @@ python3 scripts/companion-smoke.py
 
 The scripts use the optional `tauri-plugin-wdio-webdriver`'s W3C endpoints directly. They need no browser or Node runtime. Captures and saved results go to ignored `test-results/`.
 
-The hook smoke test runs the bundle's own `sidelit hook claude-code` with plan events. It checks Approve, Send back with notes, Dismiss, and a plan changed between the click and the hook's final read. The staged plan lives under a temporary home.
+The hook smoke test runs the bundle's own `sidelit hook claude-code` with plan events. It checks Approve, Send back with notes, Dismiss, and a plan changed between the click and the hook's final read. The staged plan, review sockets and handoff receipts live in a private temporary folder.
 
-The Claude smoke test supplies the session events itself. It checks an Explain, its answer, and a Notes batch. Use a test Mac. A release hook uses the Mac's own private `sidelit-claude` folder. The script requires `app.sidelit.feature-check`, checks the process id is unused there, and removes only its session's entry and turns file. Neither hook script requires Claude Code or runs setup.
+The Claude smoke test supplies the session events itself. It checks an Explain, its answer, and a Notes batch. Use a test Mac. A release hook uses the Mac's own private `sidelit-claude` folder. The script requires `app.sidelit.feature-check`, checks the process id is unused there, and removes only its session's entry, turns file, lock and waiter sockets. Neither hook script requires Claude Code or runs setup.
 
 The remote smoke test needs the macOS host built above. It gives the app a stand-in `rex` through `REX_BIN_DIR`. The host runs on loopback with its own temporary home, socket, and XDG folders. Open on Another Machine opens a document waiting there, then a second handoff arrives while connected. The test checks read-only mode, an image, refresh, and disconnect.
 
