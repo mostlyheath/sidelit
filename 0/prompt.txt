@@ -1,0 +1,48 @@
+# Brief: a packaged upgrade smoke script (SID-57, the Mac half)
+
+You work in the git worktree `/home/heath/code/sidelit/.claude/worktrees/sid-57-upgrade` (branch `sid-57-upgrade-smoke`, from `main`). Read `AGENTS.md` first. It is the project's rules.
+
+## Goal
+
+Before 1.0, the roadmap (`ROADMAP.md`, "What is left for 1.0", "To check on a Mac") still lists: "Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57)". PR #78 already proves in CI that the data 0.9.1 and 0.10.0 wrote is read correctly (`tests/fixtures/compat/`, `scripts/compat.py`). What is missing is the same thing done by real packaged apps on a Mac:
+
+1. A `desktop-test` bundle built from the old tag (`v0.9.1`, then `v0.10.0`) runs, and the script drives it over WebDriver to make:
+   - a saved review note on a document;
+   - a saved review baseline (marks: edit a document so changes are marked, and keep the baseline, as that version does);
+   - some preferences that version has (theme, font size, sidebar or whatever it stores, in localStorage and anywhere else).
+2. It quits that app cleanly.
+3. A `desktop-test` bundle of the current code opens the same profile, and the script checks that the note, the marks, and each preference are there, and that no data file was rewritten in a way that loses something. Saved files are versioned; see `COMPATIBILITY.md`.
+
+Write `scripts/upgrade-smoke.py`. Use the current scripts' style and helpers where they fit (`scripts/desktop_app.py`, `scripts/smoke_driver.py`, `scripts/focus_guard.py`, `scripts/feedback-smoke.py`). It takes the old bundle and the new bundle as paths, for example `SIDELIT_OLD_BINARY` and `SIDELIT_TEST_BINARY`. Read how the old version's own smoke scripts drove it. They are in its tree: `git show v0.9.1:scripts/feedback-smoke.py`, and the same for `desktop_app.py` and `desktop-smoke.py`. The old UI's selectors differ from today's. There are checkouts at `/home/heath/code/sidelit/.claude/worktrees/old-0.9.1` and `old-0.10.0`. Read them, never edit them.
+
+Things to settle by reading the code, not guessing:
+- The bundle identifier of a `desktop-test` build in each version. The two builds must share one profile: the app-data folder under `~/Library/Application Support/<identifier>` and the WebKit storage. If the identifiers differ between versions, the script copies the old profile to the new identifier, and the docs must say that this stands in for the real update. Say which it is in your report.
+- Where each kind of data lives in each version (notes in `review.rs`, baselines in `baselines.rs`, preferences in `src/storage.ts` or the old equivalent, recovery), so the check reads what the new app shows, not only the files.
+- `fresh_profile` in `desktop_app.py` clears a profile. The new app's launch must not clear the one the old app wrote.
+
+Also:
+- Add a line to `docs/development.md` where the other smoke scripts are listed, saying how to build the two bundles. The old one is built from a worktree at the tag with the `desktop-test` feature, the way `docs/development.md` and the old tree describe.
+- Don't touch `VERIFICATION.md` or `ROADMAP.md`. I will record the run.
+
+## You cannot run it
+
+The script needs a Mac. You are on arthur (Linux). I will build both bundles and run it on the test Mac. Make it as checkable as you can without a Mac:
+- `python3 -m py_compile scripts/upgrade-smoke.py`;
+- dry reading of every selector against the old and new source;
+- clear failure messages that say which version, which step, and what was expected.
+
+Keep the script plain and short. Don't build a framework. Commit on the branch with a clear message. Don't push and don't open a PR.
+
+## Never
+
+Never touch `~/.claude`, `~/.codex`, `~/.pi`, `/tmp/sidelit-claude-*`, ssh, tailscale, Rex, or the real Sidelit host on this machine. Never edit the old checkouts.
+
+## Report
+
+Your last message: what the script does step by step, the identifier finding, where each kind of data lives per version, anything you could not settle, and the exact commands to build the two bundles on a Mac.
+
+---
+
+[bb message from thread:thr_h3k94tddj5]
+
+Found while you work: the identifier comes from build-time config (`pnpm tauri build --features desktop-test --config '{"identifier":"…","productName":"…"}'`, as in old-0.9.1/docs/development.md). I'm building all three bundles with the same identifier, `app.sidelit.upgrade-check`, and product names "Sidelit Upgrade 0.9.1", "Sidelit Upgrade 0.10.0" and "Sidelit Upgrade Check" (current). So there's no need to copy the profile. Have the script assert that the old and new bundles' CFBundleIdentifier are equal, and clear that profile only once, before the old app runs.
