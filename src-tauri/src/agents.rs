@@ -9,7 +9,7 @@ use std::{
 
 use crate::requests::{self, Requests};
 use crate::service::Service;
-use tauri::{command, State};
+use tauri::{command, Manager, State};
 
 pub use crate::agent_types::{AgentTarget, Answer, DeliveryAck};
 pub use crate::pi_link::PROTOCOL;
@@ -490,12 +490,24 @@ pub(crate) fn delivery(
     message: Option<Value>,
     id: &str,
 ) -> Result<DeliveryAck, String> {
+    checked_delivery(target_id, message, id, |_| Ok(()))
+}
+
+/// Only a registration check before the socket write can withdraw a saved attempt. An error in Pi's
+/// reply can contain the same words after the write.
+pub(crate) fn checked_delivery(
+    target_id: String,
+    message: Option<Value>,
+    id: &str,
+    on_incompatible: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<DeliveryAck, String> {
     let registration = registrations()
         .into_iter()
         .find(|registration| registration.id == target_id)
         .ok_or_else(|| "That Pi session is no longer connected".to_string())?;
     // Checked again here, against the session as it is now, and refused before anything is sent.
     if let Some(problem) = registration.protocol_problem() {
+        on_incompatible(id)?;
         return Err(protocol_words(problem).into());
     }
     let mut message = match message {
@@ -731,17 +743,20 @@ pub async fn send_review(
     app: tauri::AppHandle,
     service: State<'_, Service>,
     requests: State<'_, Requests>,
-    review: State<'_, crate::review::Review>,
     target_id: String,
     message: FeedbackBatch,
     first: Option<bool>,
 ) -> Result<DeliveryAck, String> {
     // The window saved the attempt just before asking. When nothing can reach the session, that attempt is taken
     // back; one an earlier try saved stays, since that try may have reached Pi.
-    if let Err(refused) = usable(&target_id) {
+    let withdraw = move |id: &str| -> Result<(), String> {
         if first == Some(true) {
-            crate::review::withdraw(&app, &review, &message.id)?;
+            crate::review::withdraw(&app, &app.state::<crate::review::Review>(), id)?;
         }
+        Ok(())
+    };
+    if let Err(refused) = usable(&target_id) {
+        withdraw(&message.id)?;
         return Err(refused);
     }
     requests::begin(
@@ -752,10 +767,11 @@ pub async fn send_review(
     )
     .await;
     tauri::async_runtime::spawn_blocking(move || {
-        delivery(
+        checked_delivery(
             target_id,
             Some(serde_json::to_value(&message).map_err(|e| e.to_string())?),
             &message.id,
+            withdraw,
         )
     })
     .await

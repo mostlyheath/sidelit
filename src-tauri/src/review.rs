@@ -444,6 +444,36 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn pi_reloading_an_incompatible_extension_during_capture_leaves_notes_unsent() {
+        use agents::tests::StandIn;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.json");
+        let pi = StandIn::start("reload", serde_json::json!({"protocol": 1}), 0);
+        let batch: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/compat/0.12/wire/app-batch.json"
+        ))
+        .unwrap();
+        let saved: Record = serde_json::from_value(serde_json::json!({
+            "notes": batch["notes"], "attempt": {"message": batch, "target": pi.id}
+        }))
+        .unwrap();
+        save(&path, &saved).unwrap();
+        assert!(agents::registrations()
+            .iter()
+            .any(|r| r.id == pi.id && r.protocol_problem().is_none()));
+        drop(pi);
+        let reloaded = StandIn::start("reload", serde_json::json!({"protocol": 0}), 0);
+        let refused = agents::checked_delivery(reloaded.id.clone(), Some(batch), "batch-1", |id| {
+            take_back(&path, id).map(|_| ())
+        });
+        assert_eq!(refused.unwrap_err(), agents::protocol_words("older"));
+        let restored = load(&path).unwrap();
+        assert!(restored.attempt.is_none());
+        assert_eq!(restored.notes, saved.notes);
+    }
+
     #[test]
     fn frozen_attempt_survives_restart_and_cannot_be_retargeted() {
         let dir = tempfile::tempdir().unwrap();
