@@ -304,8 +304,11 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
                 def log_message(self, *_args): pass
             server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"show-toolbar-dev-server"})')
-            wait(lambda: js('return !![...document.querySelectorAll(".toolbar button")].find(b=>b.textContent.trim()==="Dev Server")'), 'Dev Server button from its switch')
+            has_dev = 'return !![...document.querySelectorAll(".toolbar button")].find(b=>b.textContent.trim()==="Dev Server")'
+            # The switch toggles, and the test app's window storage keeps it from an earlier run.
+            if not js(has_dev):
+                js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"show-toolbar-dev-server"})')
+            wait(lambda: js(has_dev), 'Dev Server button from its switch')
             click('Dev Server')
             value('.server-dialog input', f'http://127.0.0.1:{server.server_port}/dev.html')
             click('Open preview')
