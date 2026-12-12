@@ -449,6 +449,8 @@ fn only_a_refusal_this_sidelit_knows_says_nothing_was_sent_and_a_reply_is_read_s
         assert_eq!(send(id), words::ALREADY);
     }
     assert_eq!(ops(&lines, "claudeSend").len(), 5);
+    // Older hosts can report a negative receipt, but the app still holds the attempt.
+    assert_eq!(unfollowed(Some("claude_not_taken")), words::CANNOT_TELL);
     // What became of it is said in the window's words, and ends the following.
     assert_eq!(
         r.claude_status("arthur", "claude-aaaa", "r3").unwrap_err(),

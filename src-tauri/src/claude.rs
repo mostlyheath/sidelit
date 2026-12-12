@@ -334,7 +334,7 @@ pub async fn claude_status(
 ) -> Result<Receipt, String> {
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude.status(&link::folder().ok_or(FOLDER_MISSING_WHY)?, &target_id, &id)
+        claude.status(&link::folder().ok_or(CANNOT_READ)?, &target_id, &id)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -353,7 +353,7 @@ pub async fn claude_answer(
     }
     let claude = claude.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        claude.answer(&link::folder().ok_or(FOLDER_MISSING_WHY)?, &target_id, &id)
+        claude.answer(&link::folder().ok_or(CANNOT_READ)?, &target_id, &id)
     })
     .await
     .map_err(|e| e.to_string())?
