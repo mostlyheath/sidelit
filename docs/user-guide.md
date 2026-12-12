@@ -20,6 +20,10 @@ Cmd/Ctrl+K opens the palette: one text field over the actions in the menus. In a
 
 More: [Interface in detail](interface.md), [Menus and keys](shortcuts.md).
 
+### When a document arrives
+
+If you have a document or a dev-server page open, a document handed over with `sidelit` opens in the background. A dot marks its tab and the footer briefly names the document. Switch to that tab to see a waiting review or start a walkthrough at its first stop. A new walkthrough replaces the previous one. On the welcome page, the first document opens in front.
+
 ### When Sidelit is not in front
 
 When an agent opens a document with `sidelit`, on this Mac or on another machine, and you are working in another app with Sidelit already open, Sidelit does not come forward or take the keyboard. The document opens in a tab in Sidelit's window, where it is, and macOS shows a notification: **A document is ready in Sidelit.**, or **A document from arthur is ready in Sidelit.** for another machine. Requests that come within a moment of each other make one notification, such as **3 documents are ready in Sidelit.** Clicking it is meant to bring Sidelit forward. The notification names no file and shows no text, since a locked screen shows it to anyone. It means the agent asked for the document to be opened, not that anyone has read it.

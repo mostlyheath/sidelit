@@ -30,6 +30,7 @@ const findingsTab = (page: Page) => tabs(page).getByRole("button", { name: "find
 
 async function handOver(page: Page, mock: Mock) {
   await mock.fromHost("arthur", [{ path: FINDINGS, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "findings.md").click();
   await expect(findingsTab(page)).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("Three things went wrong.");
 }
@@ -436,10 +437,15 @@ test("the Reveal menu closes when the sidebar turns to another machine, and focu
     const at = document.activeElement as HTMLElement | null;
     return !!at && at !== document.body && !at.closest("[hidden]") && at.getClientRects().length > 0;
   });
-  // A document handed over from arthur turns the sidebar to it while the menu is open.
+  // A handoff from arthur leaves the menu alone. Choosing the same document turns the sidebar to it.
   await row.click({ button: "right" });
   await expect(contextMenu(page).getByRole("menuitem", { name: "Reveal in Finder" })).toBeFocused();
-  await handOver(page, mock);
+  const request = { path: FINDINGS, directory: false, source: false, stops: [], append: false };
+  await mock.fromHost("arthur", [request]);
+  await expect(findingsTab(page)).toBeVisible();
+  await expect(control(page)).toContainText("This Mac");
+  await expect(contextMenu(page).getByRole("menuitem", { name: "Reveal in Finder" })).toBeFocused();
+  await mock.fromHost("arthur", [{ ...request, chosen: true }]);
   await expect(control(page)).toContainText("arthur");
   await expect(contextMenu(page)).toHaveCount(0);
   await expect(control(page)).toBeFocused();

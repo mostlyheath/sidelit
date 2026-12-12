@@ -144,6 +144,7 @@ test.describe("for a document on another machine", () => {
 
   async function handedOver(page: Page, mock: Mock) {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await tabButton(page, "notes.md").click();
     await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
   }
 

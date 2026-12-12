@@ -32,6 +32,7 @@ test.afterEach(async ({ mock }) => {
 /** An agent runs `sidelit --find 'fn main' -- src/main.rs`. */
 async function found(page: Page, mock: import("./fixtures").Mock) {
   await mock.queue([{ path: MAIN, directory: false, source: false, stops: [{ find: "fn main" }], append: false }]);
+  await tabButton(page, "main.rs").click();
   await expect(tabButton(page, "main.rs")).toHaveAttribute("aria-current", "page");
   await expect(lines(page)).toContainText("println!", { timeout: 30_000 });
 }

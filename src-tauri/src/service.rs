@@ -254,7 +254,13 @@ pub async fn choose(app: AppHandle, folder: bool) -> Result<()> {
         let path = path.into_path().map_err(|e| e.to_string())?;
         let request =
             cli::parse(&[path.to_string_lossy().into()], Path::new("/"))?.ok_or("No path")?;
-        enqueue(&app, request);
+        enqueue(
+            &app,
+            Request {
+                chosen: true,
+                ..request
+            },
+        );
     }
     Ok(())
 }
@@ -755,7 +761,13 @@ pub async fn open_link(
             {
                 return Ok(());
             }
-            enqueue(&app, request);
+            enqueue(
+                &app,
+                Request {
+                    chosen: true,
+                    ..request
+                },
+            );
             Ok(())
         }
         _ => Err("This link scheme is not allowed".into()),
@@ -1352,6 +1364,7 @@ mod tests {
         let request = |machine: Option<&str>| Request {
             path: PathBuf::from("remote://arthur/home/a.md"),
             directory: false,
+            chosen: false,
             source: false,
             stops: vec![],
             append: false,

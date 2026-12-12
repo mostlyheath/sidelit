@@ -13,6 +13,9 @@ pub struct Stop {
 pub struct Request {
     pub path: PathBuf,
     pub directory: bool,
+    /// Only for a document the person chose in the app or Finder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
     pub source: bool,
     pub stops: Vec<Stop>,
     pub append: bool,
@@ -288,6 +291,7 @@ pub fn parse(args: &[String], cwd: &Path) -> Result<Option<Request>> {
         Ok(Request {
             path,
             directory,
+            chosen: false,
             source,
             stops: stops.clone(),
             append,

@@ -1,4 +1,4 @@
-import { PLAN, PLAN_TEXT, editor, expect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
+import { IDEAS, PLAN, tabButton, PLAN_TEXT, editor, expect, modeButton, tabs, test, toolbar, typeAtEnd } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const FIRST = "The first paragraph says what this plan is for and who reads it.";
@@ -117,4 +117,12 @@ test("closing the comparison after Save Merged raises no uncaught error", async 
     await modeButton(page, "Edit").click();
   }
   expect(errors).toEqual([]);
+});
+
+test("an arrival leaves Compare open", async ({ page, mock }) => {
+  await conflictBar(page).getByRole("button", { name: "Compare" }).click();
+  await expect(comparison(page)).toBeVisible();
+  await mock.queue([{ path: IDEAS, directory: false, source: false, stops: [], append: false }]);
+  await expect(tabButton(page, "ideas.md")).toBeVisible();
+  await expect(comparison(page)).toBeVisible();
 });

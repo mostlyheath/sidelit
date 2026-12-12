@@ -12,6 +12,7 @@ export interface Snapshot {
   hash: string;
 }
 export interface OpenRequest {
+  chosen?: boolean;
   path: string;
   directory: boolean;
   source: boolean;

@@ -492,6 +492,7 @@ pub fn arrive_local(
         crate::cli::Request {
             path: review.path,
             directory: false,
+            chosen: false,
             source: false,
             stops: Vec::new(),
             append: false,

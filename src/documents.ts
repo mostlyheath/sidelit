@@ -22,6 +22,7 @@ export interface Document {
   pending?: { snapshot: Snapshot | null; error: string | null; conflict?: boolean };
   saving: boolean;
   notice: string;
+  arrival?: { find?: string; source: boolean };
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
 /** A document on another machine, and a code or other text file, is read only: its text is only ever what was read. */

@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type SystemFonts, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
+import { api, type Opened, type SystemFonts, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
@@ -29,7 +29,8 @@ import { sizeReason } from "./fidelity";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
-import { extendWalk, isWalk, stepWalk, type Walk, type WalkStop } from "./walk";
+import { useArrivals } from "./arrivals";
+import { isWalk, stepWalk, type WalkStop } from "./walk";
 import { headings, placeForAnchor, type Heading } from "./headings";
 import type { Jump } from "./jump";
 import {
@@ -282,9 +283,6 @@ export default function App() {
   const [findCount, setFindCount] = useState(0);
   const [barSelected, setBarSelected] = useState<BarKind>();
   const barBefore = useRef<BarKind[]>([]);
-  const [walk, setWalk] = useState<Walk>();
-  const walkRef = useRef(walk);
-  walkRef.current = walk;
   const [editing, setEditing] = useState(false);
   // Edit chosen from Source: the mode change below returns to reading unless this is set.
   const editEntry = useRef(new EditEntry());
@@ -464,7 +462,7 @@ export default function App() {
     : doc?.format === "text" ? NOT_TEXT
     : !remoteConnected ? `Not connected to ${docMachine}` : remoteAgent?.why ?? `Looking for a session on ${docMachine}…`;
   // The review of the document on screen, waiting or just ended.
-  const verdict = doc ? verdictList.find((r) => r.path === doc.path) : undefined;
+  const verdict = doc && !serverUrl ? verdictList.find((r) => r.path === doc.path) : undefined;
   const verdictNotesOpen = !!(verdictNotes && verdict && !locked);
   const column =(feedback && feedbackOpen) || (reviewOpen && !locked) || verdictNotesOpen
     ? columnWidth(winWidth, sidebar ? width + 1 : 0, feedback && feedbackOpen ? 420 : 480) : undefined;
@@ -649,40 +647,41 @@ export default function App() {
       void catchUp(d.path).then((read) => { if (read) void api.remoteWatch(d.path, documents.get(d.path)?.disk.hash).catch(() => {}); });
     }
   }, [machines, catchUp]);
-  const open = useCallback(async (path: string, source = false) => {
+  const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
+    setJump({ nonce: ++jumps.current, path, ...target });
+  }, []);
+  const { walk, setWalk, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
+  const server = useRef(serverUrl);
+  server.current = serverUrl;
+  const open = useCallback(async (path: string, source = false, background?: () => void) => {
+    const show = (file: Opened) => {
+      // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
+      const quiet = background && (activeRef.current || server.current);
+      documents.open(file, source ? "source" : "rendered");
+      if (quiet) { background(); return; }
+      if (source) documents.setMode(file.path, "source");
+      activeRef.current = file.path;
+      setActive(file.path);
+      setServerUrl("");
+      setCompare(null);
+    };
     if (isRemote(path)) {
-      // From the Sidelit host on that machine, never the local disk. It becomes a tab like any other, read only,
-      // with no workspace, and is watched there so the page follows it.
-      // Markdown, or a code or other text file, which is shown in Source. A page there is never drawn or opened.
       const format = formatForPath(path);
       if (format !== "markdown" && format !== "text") throw new Problem(pagesNotFrom(machineOf(path) ?? "another machine"));
       const file = await api.remoteOpen(path);
       const known = documents.get(file.path);
-      documents.open(file, source ? "source" : "rendered");
-      if (source) documents.setMode(file.path, "source");
-      // A tab already open (Open Again, or a second request) takes the text just read, marked against what it showed.
+      show(file);
       if (known && known.disk.hash !== file.snapshot.hash) await documents.refresh(file.path);
       machines.found(file.path);
       // A request can arrive from a host before this window has heard its state.
       if (!machines.snapshot().states[machineOf(file.path)!]) void api.remoteStatus().then((all) => all.forEach(applyStatus)).catch(() => {});
-      setActive(file.path);
-      setServerUrl('');
-      setCompare(null);
-      // Armed with the version on screen, so a tab that was open already hears at once if the text moved on.
       await api.remoteWatch(file.path, (known ?? documents.get(file.path))?.disk.hash).catch(report);
       return;
     }
     const file = await api.open(path);
-    documents.open(file, source ? "source" : "rendered");
-    if (source) documents.setMode(file.path, "source");
-    setActive(file.path);
-    setServerUrl('');
-    setCompare(null);
+    show(file);
     if (!workspaceRef.current) await root(file.parent);
   }, [machines, report, applyStatus]);
-  const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
-    setJump({ nonce: ++jumps.current, path, ...target });
-  }, []);
   // The row clicked may be from an outline that typing has since moved. Go to the same heading in the outline as
   // it is now, found by level, text, and which of those it was; if it is gone, go nowhere.
   const pickHeading = (heading: Heading) => {
@@ -911,22 +910,21 @@ export default function App() {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
               else {
-                if (isWalk(request)) {
-                  const next = extendWalk(walkRef.current, request);
-                  walkRef.current = next.walk;
-                  setWalk(next.walk);
-                  if (next.go) await goToStop(next.walk.stops[next.walk.index]);
-                  continue;
+                if (append(request)) continue;
+                let deferred = false;
+                try {
+                  await open(request.path, request.source, request.chosen ? undefined : () => {
+                    deferred = true;
+                    // A review already in front announces itself in its bar. Only mark a tab still to visit.
+                    if (server.current || request.path !== activeRef.current || request.source || request.stops.length) defer(request);
+                  });
+                } catch (e) {
+                  if (request.review) void api.verdictDismiss(request.review.id, "closed").catch(() => {});
+                  throw e;
                 }
-                if (request.review) {
-                  // A review the window cannot show gets no verdict at once, rather than leave the agent waiting.
-                  const review = request.review;
-                  try { await open(request.path, request.source); }
-                  catch (e) { void api.verdictDismiss(review.id, "closed").catch(() => {}); throw e; }
-                  verdicts.arrive(review, request.path, request.machine ?? null);
-                  continue;
-                }
-                await open(request.path, request.source);
+                if (request.review) verdicts.arrive(request.review, request.path, request.machine ?? null);
+                if (deferred) continue;
+                if (isWalk(request)) start(request, false);
                 if (request.stops.length || request.anchor) await documents.refresh(request.path);
                 if (request.stops[0]) pointTo(request.path, { text: request.stops[0].find });
                 if (request.anchor) {
@@ -978,7 +976,7 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, goToStop, applyStatus, catchUp]);
+  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp]);
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {
@@ -1126,6 +1124,7 @@ export default function App() {
       if (!sameReviews(waitingHere, verdicts.waiting().filter((r) => r.path === d.path))) throw new Problem("A review of this document arrived. Try closing again.");
       for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
       for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
+      forget(d.path);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       closeRich(d.path);
@@ -1524,6 +1523,7 @@ export default function App() {
     ...(mode === "rendered" && /^(---|\+\+\+)[ \t]*\r?\n/.test(doc.text) ? ["Frontmatter is kept unchanged. Use Source to edit metadata."] : []),
     ...(reason ? [`${reason} No content has been removed.`] : []),
   ];
+  if (arrival) statusNotes.unshift(`${name(arrival.path)} arrived.`);
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
   const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
@@ -1700,6 +1700,7 @@ export default function App() {
                       if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void close(d); }
                     }}
                     onClick={() => {
+                      visit(d.path);
                       setActive(d.path);
                       setServerUrl('');
                       setCompare(null);
@@ -1709,6 +1710,7 @@ export default function App() {
                     <span>{name(d.path)}</span>
                     {/* Where it lives, in words: the tab of a document on another machine names the machine. */}
                     {isRemote(d.path) && <span className="tab-machine">{remote.looks.tints[machineOf(d.path)!] && <MachineGlyph tint={remote.looks.tints[machineOf(d.path)!]} />}on {machineOf(d.path)}</span>}
+                    {d.arrival && <Mark kind="arrival" />}
                     {documentMarks.has(d.path) && <Mark kind={documentMarks.get(d.path)!} />}
                   </button>
                   <button

@@ -30,6 +30,7 @@ const thereTab = (page: Page, name: string) => tabs(page).getByRole("button", { 
 /** An agent on arthur runs `sidelit --find … --note … -- notes.md`. */
 async function handedOver(page: Page, mock: Mock, stops: { find: string; note?: string }[] = []) {
   await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops, append: false }]);
+  await tabButton(page, "notes.md").click();
   await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("First finding, written overnight.");
 }
@@ -266,6 +267,7 @@ test.describe("raw HTML in a document there", () => {
 
   test("an image it cannot read says where it is, and links open as Markdown links there do", async ({ page, mock }) => {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await tabButton(page, "notes.md").click();
     const drawn = (text: string) => page.locator(".sidelit-html [data-sidelit-href]", { hasText: text });
     await expect(page.locator(".sidelit-html img")).toHaveAttribute("alt", "Image on arthur: chart in HTML");
     expect(await page.locator(".sidelit-html img").getAttribute("src")).toBeNull();
@@ -306,6 +308,7 @@ test.describe("images in a document there", () => {
   const at = (page: Page, alt: string) => editor(page).getByRole("img", { name: alt, exact: true });
   const handedOver = async (page: Page, mock: Mock) => {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await tabButton(page, "notes.md").click();
     await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
     await expect(editor(page)).toContainText("Charts");
   };

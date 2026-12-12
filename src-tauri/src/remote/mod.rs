@@ -340,15 +340,12 @@ impl Remote {
 impl Inner {
     /// Grants the document an `openRequest` or the person's choice from the list names, and queues it for the
     /// window. True once it is queued.
-    fn grant_and_queue(&self, machine: &str, request: OpenRequest, forward: bool) -> bool {
-        self.grant_and_queue_review(machine, request, forward, None)
-    }
-
-    fn grant_and_queue_review(
+    fn grant_and_queue(
         &self,
         machine: &str,
         request: OpenRequest,
         forward: bool,
+        chosen: bool,
         review: Option<cli::Waiting>,
     ) -> bool {
         let Some(sink) = self.sink.get() else {
@@ -367,6 +364,7 @@ impl Inner {
             cli::Request {
                 path: PathBuf::from(identity(machine, &request.path)),
                 directory: false,
+                chosen,
                 source: request.source,
                 stops: request.stops,
                 append: request.append,
@@ -403,7 +401,7 @@ impl Events for Inner {
         // and is announced, when a notification can say so; otherwise queueing brings the window forward.
         let was_focused = self.sink.get().is_some_and(|sink| sink.focused());
         let held = self.sink.get().is_some_and(|sink| sink.holds(was_focused));
-        let queued = self.grant_and_queue(machine, request, !held);
+        let queued = self.grant_and_queue(machine, request, !held, false, None);
         if queued {
             if let Some(sink) = self.sink.get() {
                 sink.arrived(machine, was_focused, held);
@@ -442,7 +440,7 @@ impl Events for Inner {
             id: id.clone(),
             from: request.from,
         };
-        if !self.grant_and_queue_review(machine, open, !held, Some(waiting)) {
+        if !self.grant_and_queue(machine, open, !held, false, Some(waiting)) {
             verdicts.forget(&id);
             return Err("refused");
         }
@@ -1136,7 +1134,7 @@ impl Inner {
         }
         let id = identity(machine, &request.path);
         // The person chose it, so it is not announced.
-        if !self.grant_and_queue(machine, request, true) {
+        if !self.grant_and_queue(machine, request, true, true, None) {
             return Err("Sidelit could not open it. It is no longer on the list.".into());
         }
         Ok(id)

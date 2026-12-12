@@ -490,7 +490,7 @@ export function installMock(cfg: MockConfig) {
       const [file, anchor] = reference.split("#");
       const path = file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
       if (!(path in disk)) throw `No such file: ${path}`;
-      state.queue([{ path, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
+      state.queue([{ path, chosen: true, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
       return null;
     },
     agent_targets: () => cfg.targets ?? [],
@@ -642,7 +642,7 @@ export function installMock(cfg: MockConfig) {
       remote.waiting[machine] = remote.waiting[machine].filter((e) => e !== found);
       state.emit("remote-waiting", listed(machine));
       remote.grants.push(found.path);
-      state.queue([{ path: found.path, directory: false, source: false, stops: found.stops ?? [], append: false, machine }]);
+      state.queue([{ path: found.path, chosen: true, directory: false, source: false, stops: found.stops ?? [], append: false, machine }]);
       return found.path;
     },
     remote_dismiss: ({ machine, entries }: { machine: string; entries: string[] }) => {

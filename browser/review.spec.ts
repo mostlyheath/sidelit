@@ -22,6 +22,7 @@ test.afterEach(async ({ mock }) => {
 test("notes on passages and on the whole document go back with the verdict", async ({ page, mock }) => {
   await review(mock);
   await expect(bar(page)).toContainText("Claude Code is waiting for your review.");
+  await expect(tabButton(page, "plan.md").getByRole("img", { name: "New arrival" })).toHaveCount(0);
   const sendBack = bar(page).getByRole("button", { name: "Send back with notes" });
   await expect(sendBack).toHaveAttribute("aria-disabled", "true");
   await expect(sendBack).toHaveAccessibleDescription("Write a note first");
@@ -91,6 +92,7 @@ test("dismiss gives no verdict, and the agent stopping or the machine going says
 
 test("closing the tab asks once and gives no verdict", async ({ page, mock }) => {
   await review(mock, IDEAS, "r5", "Codex");
+  await tabButton(page, "ideas.md").click();
   await expect(bar(page)).toContainText("Codex is waiting for your review.");
   const tab = tabButton(page, "ideas.md");
   await tab.hover();
@@ -110,6 +112,7 @@ test("closing the tab asks once and gives no verdict", async ({ page, mock }) =>
 test("a review on another machine takes notes the same way, and losing the link gives no verdict", async ({ page, mock }) => {
   const there = "remote://arthur/home/me/notes.md";
   await mock.fromHost("arthur", [{ path: there, directory: false, source: false, stops: [], append: false, review: { id: "h1", from: "Claude Code" } }]);
+  await tabButton(page, "notes.md").click();
   await expect(bar(page)).toContainText("Claude Code on arthur is waiting for your review.");
   await dragSelect(page, editor(page).getByText("Notes on arthur"), 2, 120);
   // No Pi session there: only Note is offered.
