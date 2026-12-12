@@ -1940,40 +1940,54 @@ fn a_code_file_is_not_named_to_a_host_that_comes_back_older() {
 }
 
 #[test]
-fn approval_checks_the_first_open_and_reads_again_on_the_review_connection() {
+fn neither_client_can_approve_a_host_review_without_the_handoff_hash() {
     let place = place();
-    let (_host, _, remote, window) = connected(&place);
+    let (_host, direct, first, window) = connected(&place);
+    let (late, other) = remote(direct, &["arthur"]);
+    late.0.connect("arthur").unwrap();
+    other.connected("arthur");
     std::thread::scope(|scope| {
         let command = scope.spawn(|| place.hand_over(&["review", "--timeout", "10", "--", "a.md"]));
-        let started = Instant::now();
-        let review = loop {
-            if let Some(request) = window.queued.lock().unwrap().pop() {
-                break request.review.unwrap().id;
+        let take = |window: &Window| {
+            let started = Instant::now();
+            loop {
+                if let Some(request) = window.queued.lock().unwrap().pop() {
+                    break request.review.unwrap().id;
+                }
+                assert!(started.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(10));
             }
-            assert!(started.elapsed() < Duration::from_secs(5));
-            std::thread::sleep(Duration::from_millis(10));
         };
+        let review = take(&window);
         let path = place.root.join("a.md");
         let document = id(&path);
-        let first = remote.0.open(&document).unwrap().snapshot;
+        let a = first.0.open(&document).unwrap().snapshot;
         fs::write(&path, "# B\n").unwrap();
+        let replay = take(&other);
+        let b = late.0.open(&document).unwrap().snapshot;
+        assert_ne!(a.hash, b.hash);
         assert!(window
             .reviews
-            .send(&review, "approved", &[], Some(&first.hash))
+            .send(&review, "approved", &[], Some(&a.hash))
             .is_err());
-        let second = remote.0.open(&document).unwrap().snapshot;
-        assert_ne!(first.hash, second.hash);
         assert!(window
             .reviews
-            .send(&review, "approved", &[], Some(&second.hash))
+            .send(&review, "approved", &[], Some(&b.hash))
             .is_err());
-        fs::write(&path, &first.text).unwrap();
-        window
+        assert!(other
             .reviews
-            .send(&review, "approved", &[], Some(&first.hash))
+            .send(&replay, "approved", &[], Some(&b.hash))
+            .is_err());
+        let note = crate::verdicts::Note {
+            quote: None,
+            note: "Check B.".into(),
+        };
+        other
+            .reviews
+            .send(&replay, "changes", &[note], None)
             .unwrap();
         let result = command.join().unwrap();
         assert!(result.status.success());
-        assert!(result.stdout.starts_with(b"# Review: approved"));
+        assert!(result.stdout.starts_with(b"# Review: changes requested"));
     });
 }

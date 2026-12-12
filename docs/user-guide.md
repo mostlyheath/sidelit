@@ -169,7 +169,7 @@ More: [Requests, Notes, and Pi in detail](requests.md).
 An agent can hand you a Markdown plan or report and wait for your verdict, with `sidelit review -- plan.md`, on this Mac or on a machine with the Sidelit host. Any agent that runs commands can do it: Claude Code, Codex, Pi, or a script. The document opens as a handed-over one does, without taking the screen, and a bar below it says who is waiting, such as **Claude Code on arthur is waiting for your review.**
 
 - Select a passage and choose **Note** to write a note on it. **Notes** on the bar lists them, each under the passage it is on; **Note on the whole document** adds one on no passage. Edit or remove them until you send.
-- **Approve** sends your approval without your notes. The saved text you see must match the document handed over. If you have an unsaved draft or a newer version is waiting, read the saved version again. If the file changed, ask the agent to hand the new version over for review.
+- **Approve** sends your approval without your notes. The saved text you see must match the document handed over. For a review from another machine, Sidelit cannot verify the original version, so **Approve** is off. If you have an unsaved draft or a newer version is waiting, read the saved version again. If the file changed, ask the agent to hand the new version over for review.
 - **Send back with notes** sends your notes with the passages you selected, even if the file changed. It becomes the primary button when you write a note.
 - **Dismiss** sends no verdict. The agent asks you in its own terminal.
 - You give one verdict. The bar then says what was sent; **Done** takes it away. If it could not be sent, the bar says so and you choose when to try again.

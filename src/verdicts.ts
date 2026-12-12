@@ -6,6 +6,7 @@ import { explainError, sentence } from "./messages";
 // them, and in memory only. Never in Notes, a checkpoint, a baseline, the error log, or Copy Diagnostics. Rust issued
 // each id, assembles the verdict's text from these notes, and enforces every bound; the bounds here only say so early.
 
+export const UNVERIFIED = "Sidelit cannot verify which version was handed over, so Approve is unavailable.";
 const CHANGED = "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
 type Shown = Pick<Document, "path" | "disk" | "text" | "pending">;
 
@@ -65,7 +66,7 @@ export function waiter(review: Pick<WaitingReview, "from" | "machine">) {
 export function barWords(review: WaitingReview): string {
   const who = waiter(review);
   switch (review.state) {
-    case "waiting": return review.error ?? `${who} is waiting for your review.`;
+    case "waiting": return review.error ?? `${who} is waiting for your review.${review.machine ? ` ${UNVERIFIED}` : ""}`;
     case "sending": return `Sending your verdict to ${who}…`;
     case "failed": return `The verdict was not sent. ${review.error ?? ""}`.trim();
     case "sent": return review.sent === "approved" ? `Approved. ${who} has your verdict.` : `Sent back with ${notesWord(review.notes.length)}. ${who} has your verdict.`;
@@ -155,7 +156,8 @@ export class Verdicts {
     if (!review || !open(review)) return;
     if (verdict === "changes" && sendBackWhy(review)) return;
     if (verdict === "approved") {
-      const reason = !shown || shown.path !== review.path ? CHANGED
+      const reason = review.machine ? UNVERIFIED
+        : !shown || shown.path !== review.path ? CHANGED
         : shown.pending?.error ? "The file could not be read. Read it again before approving."
         : shown.pending ? "A newer version is waiting. Read it again before approving."
         : shown.text !== shown.disk.text ? "You have unsaved changes. Read the saved version again before approving."

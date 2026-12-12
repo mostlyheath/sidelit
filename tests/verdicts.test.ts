@@ -36,13 +36,13 @@ describe("a review an agent waits for", () => {
   it("keeps a failed send until the person tries again, and a newer review replaces the older", async () => {
     const send = vi.fn().mockRejectedValueOnce("The verdict could not be sent. Try again.").mockResolvedValue({ verdict: "approved" });
     const { store: s } = store(send);
-    s.arrive({ id: "r1" }, "/a.md", "arthur");
+    s.arrive({ id: "r1" }, "/a.md", null);
     await s.send("r1", "approved", shown);
     expect(s.get("r1")!.state).toBe("failed");
     expect(send).toHaveBeenCalledTimes(1);
     s.addNote("r1", "kept");
     expect(s.texts()).toEqual(["kept"]);
-    s.arrive({ id: "r2" }, "/a.md", "arthur");
+    s.arrive({ id: "r2" }, "/a.md", null);
     expect(s.get("r1")).toBeUndefined();
     // Its send was tried, so its notes do not move.
     expect(s.get("r2")!.notes).toEqual([]);

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Document } from "./documents";
 import Btn from "./Btn";
-import { barWords, MAX_NOTE_CHARS, MAX_NOTES, notesWord, open, sendBackWhy, waiter, type Verdicts, type WaitingReview } from "./verdicts";
+import { barWords, MAX_NOTE_CHARS, MAX_NOTES, notesWord, open, sendBackWhy, UNVERIFIED, waiter, type Verdicts, type WaitingReview } from "./verdicts";
 
 const DISMISS_HINT = "The agent gets no verdict and asks in its own terminal";
 
@@ -20,7 +20,7 @@ export function VerdictBar({ review, doc, store, notesOpen, onNotes }: {
         <button aria-pressed={notesOpen} onClick={onNotes}>{review.notes.length ? `Notes (${review.notes.length})` : "Notes"}</button>
         <Btn why={busy} title={DISMISS_HINT} onClick={() => void store.dismiss(review.id, "dismissed")}>Dismiss</Btn>
         <Btn className={written ? "primary" : undefined} why={busy ?? sendBackWhy(review)} onClick={() => void store.send(review.id, "changes")}>Send back with notes</Btn>
-        <Btn className={written ? undefined : "primary"} why={busy} title={written ? "Notes are not sent with an approval." : undefined}
+        <Btn className={written ? undefined : "primary"} why={busy ?? (review.machine ? UNVERIFIED : undefined)} title={written ? "Notes are not sent with an approval." : undefined}
           onClick={() => void store.send(review.id, "approved", doc)}>Approve</Btn>
       </> : <button onClick={() => store.forget(review.id)}>Done</button>}
     </div>
