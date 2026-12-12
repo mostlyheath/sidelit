@@ -74,6 +74,8 @@ test.describe("local command", () => {
     await show(page);
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
     await mock.queue([handoff(PLAN), handoff(IDEAS)]);
+    // A handoff arrives behind the tab in front; it counts only once the person brings it forward.
+    await tabButton(page, "ideas.md").click();
     await expect(tabButton(page, "ideas.md")).toHaveAttribute("aria-current", "page");
     await expect(row(page, "plan.md")).toContainText("Unread");
     await expect(row(page, "ideas.md")).toContainText("Unread");
@@ -120,6 +122,9 @@ test.describe("another machine", () => {
     await expect(row(page, "overnight.md")).toContainText("Read on");
     await mock.fromHost("arthur", [{ path: live, directory: false, source: false, append: false, stops: [] }]);
     await expect(row(page, "live.md")).toContainText("Unread · arthur");
+    await page.clock.runFor(2700);
+    await expect(row(page, "live.md")).toContainText("Unread · arthur");
+    await tabButton(page, "live.md").click();
     await expect(editor).toContainText("Live");
     await page.clock.runFor(2700);
     await expect(row(page, "live.md")).toContainText("Read on");
