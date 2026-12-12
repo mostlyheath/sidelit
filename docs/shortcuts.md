@@ -17,6 +17,7 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Open File… | File | Cmd/Ctrl+O |
 | Open Folder… | File | Cmd/Ctrl+Shift+O |
 | Open on Another Machine… | File | None |
+| Read Markdown from Clipboard | File | None |
 | Quick Open… | File | Cmd/Ctrl+P |
 | Save | File | Cmd/Ctrl+S |
 | Save As… | File | Cmd/Ctrl+Shift+S |

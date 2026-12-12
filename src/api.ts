@@ -1,3 +1,4 @@
+import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import { invoke } from "@tauri-apps/api/core";
 import { feedbackSelection, type FeedbackMessage } from "./inspection";
 import type { FeedbackBatch, ReviewRecord } from "./review";
@@ -313,8 +314,12 @@ export interface RemoteListing {
 // Rust refuses a remote identity in every local command; these refuse it before it leaves the window, so no
 // local filesystem, Git, recovery, baseline, or Pi command is ever asked about a document on another machine.
 const HERE = "That is a document on another machine. Sidelit only reads it.";
+// Clipboard identities stay in the window, including in requests and commands that also accept remote paths.
+function withPaths<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
+  return paths.some(isClipboard) ? Promise.reject(new Problem(CLIPBOARD_ONLY)) : run();
+}
 function onThisMac<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
-  return paths.some(isRemote) ? Promise.reject(new Problem(HERE)) : run();
+  return paths.some(isRemote) ? Promise.reject(new Problem(HERE)) : withPaths(paths, run);
 }
 // At most four images are asked of other machines at once; the rest of a page of many images waits its turn. Each
 // read runs a blocking Rust job and a Rex listing, and can carry 16 MiB.
@@ -331,8 +336,9 @@ const THERE = "Not a document on another machine.";
 function onlyThere<T>(paths: (string | null | undefined)[], run: () => Promise<T>): Promise<T> {
   return paths.every(isRemote) ? run() : Promise.reject(new Problem(THERE));
 }
-const sessionPaths =(session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path), session.unsent?.message.document.path];
+const sessionPaths = (session: Session) => [session.workspace, session.active, ...session.documents.map((d) => d.path), session.unsent?.message.document.path, session.unsent?.message.projectRoot];
 const messagePaths = (message: FeedbackMessage) => [message.projectRoot, message.document.path];
+const batchPaths = (message: FeedbackBatch) => [message.projectRoot, ...message.notes.flatMap(messagePaths)];
 
 export const api = {
   checkUpdate: (channel: UpdateChannel) => invoke<AvailableUpdate | null>("check_update", { channel }),
@@ -362,15 +368,15 @@ export const api = {
   list: (path: string) => onThisMac([path], () => invoke<Entry[]>("list_directory", { path })),
   collapse: (path: string) => onThisMac([path], () => invoke<void>("collapse_directory", { path })),
   image: (document: string, reference: string) =>
-    onThisMac([document], () => invoke<LocalImage>("image_data", { document, reference })),
-  link: (document: string, reference: string) =>
-    onThisMac([document], () => invoke<void>("open_link", { document, reference })),
+    onThisMac([document, reference], () => invoke<LocalImage>("image_data", { document, reference })),
+  link: (document: string | null, reference: string) =>
+    onThisMac([document, reference], () => invoke<void>("open_link", { document, reference })),
   /** Opens an http, https, or mailto address in the browser. For a link in a document on another machine. */
   webLink: (url: string) => invoke<void>("open_web_link", { url }),
   /** Shows a granted file or folder on this Mac selected in the Finder. */
   reveal: (path: string) => onThisMac([path], () => invoke<void>("reveal_in_finder", { path })),
   previewAsset: (document: string, reference: string) =>
-    onThisMac([document], () => invoke<PreviewAsset>("preview_asset", { document, reference })),
+    onThisMac([document, reference], () => invoke<PreviewAsset>("preview_asset", { document, reference })),
   publishPreview: (id: string, html: string) => invoke<string>('publish_preview', { id, html }),
   releasePreview: (id: string) => invoke<void>('release_preview', { id }),
   /** The saved baseline, nothing, or `{ newer }` when one from a newer Sidelit was left alone. */
@@ -383,7 +389,7 @@ export const api = {
   gitReferences: (path: string) => onThisMac([path], () => invoke<string[]>("git_references", { path })),
   search: (path: string, query: string) => onThisMac([path], () => invoke<SearchResults>("search_documents", { path, query })),
   searchContents: (path: string, query: string) => onThisMac([path], () => invoke<ContentResults>("search_contents", { path, query })),
-  linkTargets: (document: string, references: string[]) => onThisMac([document], () => invoke<LinkTarget[]>("link_targets", { document, references })),
+  linkTargets: (document: string, references: string[]) => onThisMac([document, ...references], () => invoke<LinkTarget[]>("link_targets", { document, references })),
   agentTargets: (projectRoot?: string) =>
     onThisMac([projectRoot], () => invoke<AgentTarget[]>("agent_targets", { projectRoot: projectRoot ?? null })),
   sendFeedback: (targetId: string, message: FeedbackMessage) =>
@@ -393,28 +399,28 @@ export const api = {
   openReading: (index: number) => invoke<Opened | null>("open_reading", { index }),
   readingChanges: () => invoke<string[]>("reading_changes"),
   loadReading: () => invoke<{ entries: Place[]; newer?: number }>("load_reading"),
-  storeReading: (entries: Place[]) => invoke<void>("store_reading", { entries }),
+  storeReading: (entries: Place[]) => withPaths(entries.map(e => e.path), () => invoke<void>("store_reading", { entries })),
   // The request history kept across a restart (history.rs). A file from a newer Sidelit comes back empty with `newer`.
   loadHistory: () => invoke<{ entries: SavedRequest[]; newer?: number }>('load_history'),
-  storeHistory: (entries: SavedRequest[]) => invoke<void>('store_history', { entries }),
+  storeHistory: (entries: SavedRequest[]) => withPaths(entries.map(e => e.document.path), () => invoke<void>('store_history', { entries })),
   clearHistory: () => invoke<void>('clear_history'),
-  storeReview: (record: ReviewRecord) => onThisMac(record.notes.flatMap(messagePaths), () => invoke<void>('store_review', { record })),
+  storeReview: (record: ReviewRecord) => onThisMac([...record.notes.flatMap(messagePaths), ...(record.attempt ? batchPaths(record.attempt.message) : [])], () => invoke<void>('store_review', { record })),
   // `first`: the attempt was saved just now, not by an earlier try that may have reached Pi.
-  sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>('send_review', { targetId, message, first })),
+  sendReview: (targetId: string, message: FeedbackBatch, first = false) => onThisMac(batchPaths(message), () => invoke<DeliveryAck>('send_review', { targetId, message, first })),
   feedbackStatus: (targetId: string, id: string) => invoke<DeliveryAck>('feedback_status', { targetId, id }),
   /** Pi's answer to an Explain or Review sent from here to a session on this Mac: only ids pass. */
   agentAnswer: (targetId: string, id: string) => invoke<AgentAnswer>('agent_answer', { targetId, id }),
   focusAgent: (targetId: string) => invoke<void>('focus_agent', { targetId }),
   /** The agents in Rex panes whose folder holds the document: this Mac's for a document here, its machine's for one
    * there. A live page is named by its project folder. */
-  paneTargets: (path?: string, projectRoot?: string) => invoke<AgentTarget[]>("pane_targets", { path: path ?? null, projectRoot: projectRoot ?? null }),
+  paneTargets: (path?: string, projectRoot?: string) => withPaths([path, projectRoot], () => invoke<AgentTarget[]>("pane_targets", { path: path ?? null, projectRoot: projectRoot ?? null })),
   /** Types a request into a pane Rust listed, as the prompt Copy as prompt gives, with a document on another machine
    * named by its path there. `again` is the person's word that it may already be in the pane. */
   paneSend: (targetId: string, message: FeedbackMessage, again = false) => {
     const sent = { ...message, selection: feedbackSelection(message.selection) };
     const path = sent.document.path;
     const prompt = promptFor(path && isRemote(path) ? { ...sent, document: { ...sent.document, path: remotePath(path) } } : sent);
-    return invoke<DeliveryAck>("pane_send", { targetId, message: sent, prompt, again });
+    return withPaths(messagePaths(sent), () => invoke<DeliveryAck>("pane_send", { targetId, message: sent, prompt, again }));
   },
   paneStatus: (targetId: string, id: string) => invoke<DeliveryAck>("pane_status", { targetId, id }),
   /** Claude Code sessions on this Mac whose folder holds the document, each with its Sidelit hook (claude.rs). */
@@ -432,7 +438,7 @@ export const api = {
   /** Sends a batch of notes to a session Rust listed for notes, as the prompt Pi receives for them; Rust checks the
    * prompt against the batch. `first`: the attempt was saved just now, so Rust takes it back when nothing was sent. */
   claudeSendNotes: (targetId: string, message: FeedbackBatch) =>
-    onThisMac([message.projectRoot, ...message.notes.flatMap(messagePaths)], () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message) }))
+    onThisMac(batchPaths(message), () => invoke<DeliveryAck>("claude_send_notes", { targetId, message, prompt: promptFor(message) }))
       // Refused here, before Rust was asked, nothing was sent; Rust says which of its own refusals sent nothing, and
       // says so only once it has removed the delivery record saved for this send.
       .catch((raw) => { throw raw instanceof Problem ? new Refused(raw.message, true) : asRefused(raw); }),
@@ -459,13 +465,14 @@ export const api = {
   setNotify: (on: boolean) => invoke<void>("set_notify", { on }),
   logError: (report: ErrorReport) => invoke<void>("log_error", { report }),
   diagnostics: () => invoke<NativeDiagnostics>("diagnostics"),
+  readClipboard: () => invoke<string>("read_clipboard"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   commandLineStatus: () => invoke<CommandLine>("command_line_status"),
   /** Links this app's command. `replacing` is the other Sidelit's link the person was shown; Rust replaces only that. */
-  installCommandLine: (replacing?: string | null) => invoke<CommandLine>("install_command_line", { replacing: replacing ?? null }),
+  installCommandLine: (replacing?: string | null) => withPaths([replacing], () => invoke<CommandLine>("install_command_line", { replacing: replacing ?? null })),
   agentSetupStatus: () => invoke<AgentSetup>("agent_setup_status"),
   /** `folder` is Pi's agent folder as the dialog showed it; Rust installs nothing if it is no longer the folder. */
-  installAgentSetup: (folder: string) => invoke<AgentSetup>("install_agent_setup", { folder }),
+  installAgentSetup: (folder: string) => withPaths([folder], () => invoke<AgentSetup>("install_agent_setup", { folder })),
   /** Asks for Pi's agent folder in a native dialog and remembers it; null if the person declined. */
   chooseAgentFolder: () => invoke<AgentSetup | null>("choose_agent_folder"),
   useDefaultAgentFolder: () => invoke<AgentSetup>("use_default_agent_folder"),
@@ -483,20 +490,21 @@ export const api = {
   remoteDisconnect: (machine: string) => invoke<void>("remote_disconnect", { machine }),
   remoteRoot: (machine: string) => invoke<string>("remote_root", { machine }),
   /** Asks the person in a native dialog; the identity it granted, or null if they declined. */
-  remoteChoose: (id: string, folder: boolean) => invoke<string | null>("remote_choose", { id, folder }),
-  remoteOpen: (id: string) => invoke<Opened>("remote_open", { id }),
+  remoteChoose: (id: string, folder: boolean) => withPaths([id], () => invoke<string | null>("remote_choose", { id, folder })),
+  remoteOpen: (id: string) => withPaths([id], () => invoke<Opened>("remote_open", { id })),
   /** Null when the document's hash is still `ifHash`. */
-  remoteRead: (id: string, ifHash?: string) => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null }),
+  remoteRead: (id: string, ifHash?: string) => withPaths([id], () => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null })),
   /** An image beside an open document on another machine, as `image` answers for one here. */
   remoteImage: (document: string, reference: string) =>
-    isRemote(document) ? inTurn(() => invoke<LocalImage>("remote_image", { document, reference })) :Promise.reject(new Problem("Not a document on another machine.")),
+    isRemote(document) ? withPaths([reference], () => inTurn(() => invoke<LocalImage>("remote_image", { document, reference })))
+      : Promise.reject(new Problem("Not a document on another machine.")),
   /** Grants the code or text file a link in an open document on another machine leads to, and returns its identity.
    * Rust decides by its own rule: the file is in that document's folder or below it, or in a folder granted there. */
-  remoteLinked: (document: string, reference: string) => onlyThere([document], () => invoke<string | null>("remote_linked", { document, reference })),
-  remoteList: (id: string) => invoke<RemoteListing>("remote_list", { id }),
-  remoteWatch: (id: string, ifHash?: string) => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null }),
-  remoteUnwatch: (id: string) => invoke<void>("remote_unwatch", { id }),
-  remoteClose: (id: string) => invoke<void>("remote_close", { id }),
+  remoteLinked: (document: string, reference: string) => onlyThere([document], () => withPaths([reference], () => invoke<string | null>("remote_linked", { document, reference }))),
+  remoteList: (id: string) => withPaths([id], () => invoke<RemoteListing>("remote_list", { id })),
+  remoteWatch: (id: string, ifHash?: string) => withPaths([id], () => invoke<void>("remote_watch", { id, ifHash: ifHash ?? null })),
+  remoteUnwatch: (id: string) => withPaths([id], () => invoke<void>("remote_unwatch", { id })),
+  remoteClose: (id: string) => withPaths([id], () => invoke<void>("remote_close", { id })),
   /** Every connected machine's list of documents waiting. */
   remoteWaiting: () => invoke<MachineWaiting[]>("remote_waiting"),
   /** Takes a document off the list and queues it as the agent's request; the queue opens it. Its identity. */

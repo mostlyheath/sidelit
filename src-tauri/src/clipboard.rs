@@ -56,9 +56,62 @@ pub async fn copy_text(text: String) -> Result<()> {
         .map_err(|e| e.to_string())?
 }
 
+// Match src/fidelity.ts, which counts JavaScript string length (UTF-16 code units).
+#[cfg(any(test, all(target_os = "macos", not(feature = "desktop-test"))))]
+mod plain {
+    use super::Result;
+    pub const READ_LIMIT: usize = 512 * 1024;
+    pub const TOO_LONG: &str = "The clipboard holds more text than Sidelit can read.";
+
+    pub fn decode(bytes: Vec<u8>) -> Result<String> {
+        let text = String::from_utf8(bytes).map_err(|_| "The clipboard text is not UTF-8.")?;
+        if text.encode_utf16().count() > READ_LIMIT {
+            return Err(TOO_LONG.into());
+        }
+        Ok(text)
+    }
+}
+
+#[cfg(all(target_os = "macos", not(feature = "desktop-test")))]
+#[tauri::command]
+pub fn read_clipboard() -> Result<String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+    // The AppKit constant names plain UTF-8 data. Never fall back to rich text or file URLs.
+    let board = NSPasteboard::generalPasteboard();
+    let Some(data) = board.dataForType(unsafe { NSPasteboardTypeString }) else {
+        return Ok(String::new());
+    };
+    // At most three UTF-8 bytes per UTF-16 unit. Bound the copy before decoding.
+    if data.length() > 3 * plain::READ_LIMIT {
+        return Err(plain::TOO_LONG.into());
+    }
+    plain::decode(data.to_vec())
+}
+
+#[cfg(any(not(target_os = "macos"), feature = "desktop-test"))]
+#[tauri::command]
+pub fn read_clipboard() -> Result<String> {
+    Err("Reading the clipboard is only available in the macOS app.".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_text_is_never_cut_or_repaired() {
+        let full = "😀".repeat(plain::READ_LIMIT / 2);
+        assert_eq!(plain::decode(full.clone().into_bytes()).unwrap(), full);
+        assert_eq!(
+            plain::decode((full + "x").into_bytes()).unwrap_err(),
+            plain::TOO_LONG
+        );
+        assert_eq!(
+            plain::decode(vec![0xff]).unwrap_err(),
+            "The clipboard text is not UTF-8."
+        );
+        assert_eq!(plain::decode(vec![]).unwrap(), "");
+    }
 
     #[test]
     fn text_is_capped_at_a_character_boundary() {
@@ -73,5 +126,6 @@ mod tests {
     #[test]
     fn other_systems_say_so() {
         assert!(write("x").is_err());
+        assert!(read_clipboard().is_err());
     }
 }

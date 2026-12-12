@@ -1,3 +1,4 @@
+import { CLIPBOARD_ONLY } from "./clipboard-page";
 // Why an action does not apply right now, from one place: the toolbar buttons, the Actions menu, and the
 // native menu's disabled items all ask here, so they agree. An action that applies has no reason.
 import { MAX_FONT_SIZE, MIN_FONT_SIZE, type Appearance } from "./appearance";
@@ -77,6 +78,7 @@ export interface Facts {
   historyReason?: string;
   // The machine the document on screen lives on, when it is on another machine. Nothing there can be written.
   remote?: string;
+  clipboard?: boolean;
   // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
   remoteRequest?: string;
   // How many requests the history holds, listed in the Requests tab.
@@ -140,8 +142,14 @@ function remoteWhy(id: string, machine: string, request: string | undefined): st
   }
 }
 
+const OFF_FOR_CLIPBOARD = new Set([
+  "save", "save-as", "mode-edit", "export-html", "print", "inspect", "request", "notes",
+  "show-me", "use-evidence", "compare", "links", "refresh",
+]);
+
 export function why(id: string, f: Facts): string | undefined {
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
+  if (f.clipboard && (!f.serverUrl || id === "save" || id === "save-as") && OFF_FOR_CLIPBOARD.has(id)) return CLIPBOARD_ONLY;
   if (f.doc && !f.serverUrl && f.remote) {
     // No request goes about a code or text file there, whatever Pi session could take one.
     const off = f.format === "text" && (id === "request" || id === "inspect") ? NOT_TEXT : remoteWhy(id, f.remote, f.remoteRequest);
@@ -271,6 +279,7 @@ export interface HistoryFacts {
   notes: boolean;
   dialog: boolean;
   remote?: string;
+  clipboard?: boolean;
 }
 
 export type HistoryTarget = { kind: "field" } | { kind: "document" } | { kind: "none"; reason: string };
@@ -312,6 +321,7 @@ export function historyTarget(focused: Element | null | undefined, h: HistoryFac
   if (h.comparison === "review") return { kind: "none", reason: "A comparison is read only" };
   if (h.comparison === "conflict") return { kind: "document" };
   if (h.serverUrl) return { kind: "none", reason: SERVER };
+  if (h.clipboard) return { kind: "none", reason: CLIPBOARD_ONLY };
   if (h.remote) return { kind: "none", reason: readOnlyOn(h.remote) };
   if (h.format === "text") return { kind: "none", reason: READ_ONLY_TEXT };
   if (h.mode === "source" || (h.mode === "rendered" && h.format === "mdx")) return { kind: "document" };

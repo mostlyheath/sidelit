@@ -1,3 +1,4 @@
+import { clipboardLink, isClipboard } from "./clipboard-page";
 import { anchorAt, useReadingTime, type Reading } from "./reading";
 import { SCROLL_BY } from "./uncover";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
@@ -177,8 +178,10 @@ export default function Source({
     code.trigger("sidelit", action, null);
   }, [readOnly]);
   useEffect(() => {
-    // A remote identity is not a file on this Mac; its model gets a scheme of its own.
-    const uri = isRemote(path) ? monaco.Uri.from({ scheme: "sidelit-remote", path: path.slice(REMOTE_PREFIX.length - 1) }) : monaco.Uri.file(path);
+    // Only a file on this Mac gets a file URI.
+    const uri = isClipboard(path) ? monaco.Uri.parse(path)
+      : isRemote(path) ? monaco.Uri.from({ scheme: "sidelit-remote", path: path.slice(REMOTE_PREFIX.length - 1) })
+      : monaco.Uri.file(path);
     const language = languageFor(path);
     let model = models.get(path);
     if (!model) {
@@ -243,7 +246,10 @@ export default function Source({
     window.addEventListener(SCROLL_BY, scrollBy);
     const links = monaco.editor.registerLinkOpener({
       open: (resource) => {
-        if (isRemote(path)) linkTo.current?.(resource.toString());
+        if (isClipboard(path)) {
+          const href = resource.toString();
+          if (clipboardLink(href)) void api.link(null, href).catch(() => {});
+        } else if (isRemote(path)) linkTo.current?.(resource.toString());
         else void api.link(path, resource.toString()).catch(console.error);
         return true;
       },

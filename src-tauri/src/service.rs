@@ -813,9 +813,13 @@ fn preview_read(target: PathBuf, kind: &'static str, mime: &'static str) -> Resu
 pub async fn open_link(
     app: AppHandle,
     state: State<'_, Service>,
-    document: PathBuf,
+    document: Option<PathBuf>,
     reference: String,
 ) -> Result<()> {
+    // A clipboard page has no base folder or grant. Only an absolute web or mail link can open.
+    let Some(document) = document else {
+        return open_web_link(app, reference);
+    };
     let doc = state.document(&document)?;
     let base = url::Url::from_file_path(&doc).map_err(|_| "Invalid document path")?;
     let target = base.join(&reference).map_err(|e| e.to_string())?;

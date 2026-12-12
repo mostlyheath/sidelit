@@ -1,3 +1,4 @@
+import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import type { DeliveryAck } from './api';
 import { feedbackSelection, INTENT_LABEL, type FeedbackMessage } from './inspection';
 import { Problem, Refused, errorPair, rawText } from './messages';
@@ -113,6 +114,7 @@ export class ReviewNotes {
   locked(id: string) { return !!this.state.record.attempt?.message.notes.some(note => note.id === id); }
   save(note: FeedbackMessage) {
     return this.run(async () => {
+      if (isClipboard(note.document.path)) throw new Problem(CLIPBOARD_ONLY);
       if (this.locked(note.id)) throw new Problem('A delivery attempt cannot be edited.');
       const { record } = this.state, exists = record.notes.some(item => item.id === note.id);
       if (!exists && record.notes.length >= MAX_REVIEW_NOTES) throw new Problem('The review list is full (20 notes). Remove notes before adding more.');

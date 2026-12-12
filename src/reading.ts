@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 import { useEffect } from "react";
 import type { Snapshot } from "./api";
 import { isRemote } from "./remote-id";
@@ -38,6 +39,7 @@ export class Reading {
       const loaded = await this.backend.loadReading();
       if (loaded.newer) { this.say(NEWER); return; }
       loaded.entries.forEach((place, index) => {
+        if (isClipboard(place.path)) return;
         this.indices.set(place.path, index);
         this.places.set(place.path, place);
       });
@@ -70,6 +72,7 @@ export class Reading {
   }
 
   forget(path?: string) {
+    if (isClipboard(path)) return this.writing;
     if (this.watching && (!path || path === this.watching.path)) this.watching.reset(true);
     const local = path ? !isRemote(path) : [...this.places.keys()].some(name => !isRemote(name));
     if (path) { this.places.delete(path); this.indices.delete(path); }
@@ -88,6 +91,7 @@ export class Reading {
   }
 
   async seen(path: string, text: string, current: () => boolean) {
+    if (isClipboard(path)) return;
     const disk = this.disk(path);
     if (!disk) return;
     const at = Date.now();
@@ -99,6 +103,7 @@ export class Reading {
   }
 
   private update(path: string, change: Partial<Place>) {
+    if (isClipboard(path)) return;
     const old = this.places.get(path);
     this.places.delete(path);
     this.places.set(path, { ...old, path, updated: Date.now(), ...change });
@@ -138,7 +143,7 @@ export class Reading {
 // Count only time with this version drawn in the active tab and the window in front.
 export function useReadingTime(reading: Reading | undefined, path: string | undefined, text: string) {
   useEffect(() => {
-    if (!reading || !path) return;
+    if (!reading || !path || isClipboard(path)) return;
     let timer: ReturnType<typeof setTimeout>;
     let live = true, stopped = false, epoch = 0;
     const visible = () => live && !stopped && !document.hidden && document.hasFocus();

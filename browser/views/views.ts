@@ -250,6 +250,14 @@ export const VIEWS: View[] = [
     empty: { region: "main.main" },
   },
   {
+    name: "clipboard in Read",
+    config: { root: "", open: [], clipboard: "# Terminal output\n\n| Task | Result |\n| --- | --- |\n| Build | Passed |\n\n```sh\npnpm check\n```\n" },
+    go: async (page, mock) => {
+      await menu(mock, "clipboard");
+      await expect(editor(page).getByRole("table")).toContainText("Passed");
+    },
+  },
+  {
     name: "document in Read",
     // A second document opens while the first is on screen.
     slow: {

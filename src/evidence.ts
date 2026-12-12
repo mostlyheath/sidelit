@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 import { frontmatter, parseMarkdown } from "./fidelity";
 import type { SelectionContext } from "./inspection";
 
@@ -11,6 +12,7 @@ export type Match = { state: "Matches" | "Moved" | "Changed" | "Closed"; line: n
 
 // A selection takes whole lines, including indentation. The newline at the end belongs to the last selected line.
 export function captureLines(path: string, source: string, first: number, last: number): Excerpt | undefined {
+  if (isClipboard(path)) return;
   const lines = source.split(/\r?\n/);
   if (first < 1 || last < first || last > lines.length) return;
   const text = lines.slice(first - 1, last).join("\n");

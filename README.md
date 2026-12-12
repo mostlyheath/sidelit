@@ -51,6 +51,7 @@ The connection runs through [Rex](https://www.superlogical.com/rex). Sidelit ope
 ### The page is drawn properly
 
 - **Markdown as a page:** tables, task lists, footnotes, GitHub alerts, Mermaid diagrams, math, highlighted code, images, and SVG.
+- **Read Markdown from Clipboard** opens copied text in a temporary, read-only tab.
 - **HTML and MDX as themselves,** in a sandbox with no network and no access to the app.
 - **Code and text files,** read only and highlighted, so a report can link to `src/server.rs#L42`.
 - **Export as HTML** and **Print**, for a page that runs nothing and loads nothing.

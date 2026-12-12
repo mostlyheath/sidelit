@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 import { useMemo, useRef, useState } from "react";
 import type { Document } from "./documents";
 import type { SelectionContext } from "./inspection";
@@ -46,7 +47,7 @@ export function useEvidence(docs: Document[], doc: Document | undefined, selecti
   const next = useRef(0), reveal = useRef<number | undefined>(undefined);
   const [from, setFrom] = useState<Pick<Document, "path" | "revision" | "mode">>();
   const capture = (selected: SelectionContext | null) => {
-    setFrom(selected && doc && !isRemote(doc.path)
+    setFrom(selected && doc && !isRemote(doc.path) && !isClipboard(doc.path)
       ? { path: doc.path, revision: doc.revision, mode: doc.mode } : undefined);
   };
   const current = doc && selection?.type === "text" && from?.path === doc.path

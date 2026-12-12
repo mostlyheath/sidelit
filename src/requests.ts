@@ -1,3 +1,4 @@
+import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import type { AgentAnswer, AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
@@ -180,7 +181,7 @@ export class Requests {
       const { entries, newer } = await this.io.loadHistory();
       if (newer) { this.newerFormat = newer; this.tell.say(HISTORY_LEFT_ALONE); this.publish(); return; }
       const sent = new Set(this.state.map(item => item.context.id));
-      const restored = entries.filter(entry => !sent.has(entry.id)).map(fromSaved);
+      const restored = entries.filter(entry => !isClipboard(entry.document.path) && !sent.has(entry.id)).map(fromSaved);
       // Requests sent while it was read come first, and what is past the bound is the oldest.
       const before = this.state.length;
       this.state = [...this.state, ...restored].slice(0, MAX_REQUEST_HISTORY);
@@ -296,6 +297,7 @@ export class Requests {
   }
   /** `again` only from the person's own word that a request which may be in its pane should be typed again. */
   async send(context: FeedbackMessage, target: AgentTarget, message: FeedbackMessage, again = false) {
+    if (isClipboard(context.document.path) || isClipboard(message.document.path)) throw new Problem(CLIPBOARD_ONLY);
     // Refused before anything is recorded or frozen. A retry is checked against the session as it is now.
     if (!target.connected) throw new Problem(target.route === 'pane' ? 'That pane cannot take a request.' : `That ${agentName(target)} session is not connected.`, 'Refresh the list and choose a connected session.');
     if (target.protocolProblem) { const words = protocolWords(target.protocolProblem, target.machine); throw new Problem(words.text + '.', words.next); }

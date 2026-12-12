@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 // What the Requests tab keeps across a restart (SID-45): the saved form of a sent request, and a request read back from
 // it. Pure. Rust bounds the file again on write and on read (`history.rs`); nothing here is trusted for that.
 import type { AgentAnswer, AgentTarget } from './api';
@@ -59,7 +60,7 @@ export function savedState(kind: RequestKind, acked: boolean): SavedState {
 export function toSaved(request: SentRequest, kind: RequestKind): SavedRequest | undefined {
   const { context, target, answer } = request;
   const { selection } = context, intent = context.intent ?? 'edit';
-  if (!(request.sentAt > 0)) return undefined;
+  if (isClipboard(context.document.path) || !(request.sentAt > 0)) return undefined;
   const saved: SavedRequest = {
     ...request.restored?.extra,
     id: context.id,
