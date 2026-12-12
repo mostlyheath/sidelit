@@ -691,14 +691,16 @@ export default function App() {
   const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
     setJump({ nonce: ++jumps.current, path, ...target });
   }, []);
-  const { walk, setWalk, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
+  const { walk, setWalk, navigation, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
   const server = useRef(serverUrl);
   server.current = serverUrl;
-  const open = useCallback(async (path: string, source = false, background?: () => void) => {
+  const open = useCallback(async (path: string, source = false, background?: () => void, turn?: number) => {
     const show = (file: Opened) => {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
       documents.open(file, source ? "source" : "rendered");
+      // A late stop still has a tab and a watch, but cannot take the current stop's place.
+      if (turn !== undefined && turn !== navigation.current) return;
       // Already in front: its pointer or walkthrough applies now. Nothing else about the view changes.
       if (quiet && !server.current && activeRef.current === file.path) return;
       if (quiet) { background(); return; }
@@ -724,7 +726,7 @@ export default function App() {
     const file = await api.open(path);
     show(file);
     if (!workspaceRef.current) await root(file.parent);
-  }, [machines, report, applyStatus]);
+  }, [machines, report, applyStatus, navigation]);
   const openClipboard = async () => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
@@ -886,11 +888,13 @@ export default function App() {
   };
   const closeFind = () => { setFind(old => ({ ...old, open: false })); (document.querySelector(".ProseMirror") as HTMLElement | null)?.focus(); };
   const goToStop = useCallback(async (stop: WalkStop) => {
-    await open(stop.path, stop.source);
+    const turn = navigation.current;
+    await open(stop.path, stop.source, undefined, turn);
+    if (turn !== navigation.current) return;
     // An agent often writes a file and points at it at once; look at what it wrote.
     await documents.refresh(stop.path);
-    pointTo(stop.path, { text: stop.find });
-  }, [open, pointTo]);
+    if (turn === navigation.current) pointTo(stop.path, { text: stop.find });
+  }, [open, pointTo, navigation]);
   const stepThroughWalk = (delta: number) => {
     if (!walk) return;
     const next = stepWalk(walk, delta);
@@ -1040,8 +1044,9 @@ export default function App() {
                 if (request.review) verdicts.arrive(request.review, request.path, request.machine ?? null);
                 if (deferred) continue;
                 if (isWalk(request)) start(request, false);
+                const turn = navigation.current;
                 if (request.stops.length || request.anchor) await documents.refresh(request.path);
-                if (request.stops[0]) pointTo(request.path, { text: request.stops[0].find });
+                if (request.stops[0] && turn === navigation.current) pointTo(request.path, { text: request.stops[0].find });
                 if (request.anchor) {
                   const opened = documents.get(request.path);
                   const heading = opened && placeForAnchor(opened.text, opened.format, request.anchor);
@@ -1091,7 +1096,7 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp, reading]);
+  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp, reading, navigation]);
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {

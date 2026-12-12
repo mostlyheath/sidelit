@@ -111,3 +111,21 @@ test("a dev-server page stays open", async ({ page, mock }) => {
   await expect(tabButton(page, "ideas.md")).toBeVisible();
   await expect(preview).toBeVisible();
 });
+
+test("a late walkthrough stop cannot take the tab or highlight from the next stop", async ({ page, mock }) => {
+  await mock.queue([{ ...arrival, path: PLAN, stops: [{ find: "first", note: "Start" }] }]);
+  await mock.fromHost("arthur", [{ ...arrival, path: "remote://arthur/home/me/notes.md", stops: [{ find: "Notes" }], append: true }]);
+  await mock.queue([{ ...arrival, stops: [{ find: "things" }], append: true }]);
+  await expect(page.locator(".walk-stop")).toContainText("1 of 3");
+  await mock.hold("remote_open");
+  await page.keyboard.press("F9");
+  await mock.waitForCall("remote_open");
+  await page.keyboard.press("F9");
+  await expect(tabButton(page, "ideas.md")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".selection-highlight i")).toBeVisible();
+  await mock.release("remote_open");
+  await mock.waitForCall("remote_watch");
+  await expect(page.locator(".walk-stop")).toContainText("3 of 3");
+  await expect(tabButton(page, "ideas.md")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".selection-highlight i")).toBeVisible();
+});
