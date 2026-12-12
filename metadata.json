@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9NKHSMPW2QX7G8ZMN5WHJ57",
+  "strategy": "manual-commit",
+  "branch": "hunt-look",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "browser/settings.spec.ts",
+    "browser/setup.spec.ts",
+    "src/App.tsx",
+    "src/SettingsDialog.tsx",
+    "src/Welcome.tsx",
+    "src/fonts.ts",
+    "src/remote-id.ts",
+    "src/style.css",
+    "tests/fonts.test.ts",
+    "tests/remote-text.test.ts",
+    "tests/welcome.test.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 22,
+    "cache_creation_tokens": 12446,
+    "cache_read_tokens": 1665022,
+    "output_tokens": 4392,
+    "api_call_count": 10
+  },
+  "redaction": {
+    "replacements": 282,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 223,
+      "key_context": 71,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
