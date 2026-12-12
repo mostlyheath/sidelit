@@ -27,7 +27,7 @@ const RECEIVED_WAIT: Duration = Duration::from_secs(5);
 pub const TOO_LONG: &str =
     "This review is too long to send. Shorten or remove some notes, then send it again.";
 pub const NOT_WAITING: &str = "The agent is no longer waiting for this review.";
-const CHANGED: &str = "The document changed since it was handed over. Read it again.";
+const CHANGED: &str = "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
 const NOT_SENT: &str = "The verdict could not be sent. Try again.";
 /// The app could not take a review; the command says so with its own fixed words.
 pub const NOT_TAKEN: &str = "The review could not be taken.";

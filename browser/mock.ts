@@ -431,7 +431,7 @@ export function installMock(cfg: MockConfig) {
       if (verdict === "approved") {
         const text = review && (review.path.startsWith("remote://") ? remote.disk : disk)[review.path];
         if (!review || text === undefined || review.hash !== shownHash || hash(text) !== shownHash)
-          throw "The document changed since it was handed over. Read it again.";
+          throw "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
       }
       reviews.delete(id);
       return { verdict };

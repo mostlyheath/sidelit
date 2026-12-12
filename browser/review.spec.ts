@@ -155,7 +155,7 @@ test("Approve sends the shown hash and a changed-file refusal keeps waiting", as
   await approve.click();
   const [attempt] = await mock.waitForCall("verdict_send");
   expect(attempt.args.shownHash).toBe(await mock.hash(PLAN_TEXT));
-  await expect(bar(page)).toContainText("The document changed since it was handed over. Read it again.");
+  await expect(bar(page)).toContainText("The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.");
   await expect(approve).toBeEnabled();
   expect(await mock.calls("verdict_send")).toHaveLength(1);
 });

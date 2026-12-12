@@ -6,7 +6,7 @@ import { explainError, sentence } from "./messages";
 // them, and in memory only. Never in Notes, a checkpoint, a baseline, the error log, or Copy Diagnostics. Rust issued
 // each id, assembles the verdict's text from these notes, and enforces every bound; the bounds here only say so early.
 
-const CHANGED = "The document changed since it was handed over. Read it again.";
+const CHANGED = "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
 type Shown = Pick<Document, "path" | "disk" | "text" | "pending">;
 
 export const MAX_NOTES = 100;
