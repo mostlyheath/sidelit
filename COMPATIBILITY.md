@@ -1,6 +1,6 @@
 # Compatibility
 
-What Sidelit keeps working from one version to the next, what it does when two versions meet, and what is not settled yet. This page promises nothing the [roadmap](ROADMAP.md#what-10-promises) does not. Most of the promises begin at 1.0; until then, this page says what is true now.
+What Sidelit keeps working from one version to the next, what it does when two versions meet, and what is not settled yet. This page promises nothing the [roadmap](ROADMAP.md#what-10-promises) does not. The promises hold from 1.0. Under each, “True now” says how it is kept and “Not yet” what it does not cover.
 
 The command's `--json` shapes and exit codes below are held by tests: `integrations::tests::the_command_prints_and_returns_what_compatibility_md_says` and `tests::the_command_exits_with_the_codes_compatibility_md_lists` in `src-tauri`, and `the_commands_print_and_return_what_compatibility_md_says` in `host/tests/host.rs`. They run the real commands and fail when a field is added, removed, or changes kind, or when an exit code is added or goes away, until this page changes with it. Paths in the examples were replaced with readable ones; nothing else was.
 
@@ -8,19 +8,19 @@ The command's `--json` shapes and exit codes below are held by tests: `integrati
 
 1. **Your files.** Sidelit never writes a file you did not save, never overwrites a version it has not shown you, and never drops a draft because of something that happened outside it.
    - True now: Save re-reads the file and compares the hash it last showed you, and refuses a conflict ([safety invariants](AGENTS.md#safety-invariants) 1 to 5). A dirty draft survives every external change.
-   - Not yet: nothing is known to be missing. The promise is a 1.0 promise; until then it is how the app is built, not a commitment across versions.
-2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added. *Begins at 1.0.*
+   - Not yet: nothing is known to be missing.
+2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added. *From 1.0.*
    - True now: every `--json` output carries `schemaVersion: 1`, and the shapes and codes in [The command](#the-command) are held by tests.
-   - Not yet: before 1.0 a flag or shape may still change. The plain-text output is not part of it, except the few lines and words [Also promised](#also-promised) names (see [What 1.x does not promise](#what-1x-does-not-promise)).
-3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update. *Begins at 1.0.*
+   - Not part of it: the plain-text output, except the few lines and words [Also promised](#also-promised) names (see [What 1.x does not promise](#what-1x-does-not-promise)).
+3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update. *From 1.0.*
    - True now: the app and the Pi extension each name the protocols they speak. Before sending, the app checks the session's extension and, when it cannot use it, sends nothing and says which side to update ([The agent link](#the-agent-link)). This app and 0.12's extension work together both ways.
    - Not yet: only Pi has a direct link. Claude Code and Codex in a Rex pane are typed into through Rex, with no link and no protocol (see [The agent link](#the-agent-link)); others get a copied prompt.
-4. **Saved data.** Notes, review marks, recovery data, and preferences written by any 1.x are read by every later 1.x. Data from a newer version is left untouched and reported. *Begins at 1.0.*
+4. **Saved data.** Notes, review marks, recovery data, and preferences written by any 1.x are read by every later 1.x. Data from a newer version is left untouched and reported. *From 1.0.*
    - True now: each saved format has a version ([Formats](#formats)). What 0.12 wrote is read. Notes, marks, recovery data, and the window's preferences from a newer version are not read, not rewritten, and not deleted; the window says so where the data would have shown, and Copy Diagnostics names what was left alone.
    - Not yet: a person can still delete newer recovery data with Session & Recovery's Delete or Turn off, which they choose.
-5. **The bridge script.** A copy of `sidelit.js` in a project keeps working through 1.x, or the app says it is out of date. *Begins at 1.0.*
+5. **The bridge script.** A copy of `sidelit.js` in a project keeps working through 1.x, or the app says it is out of date. *From 1.0.*
    - True now: the bridge's messages carry their format, `v`, both ways. A copy with no `v` (0.12's) works. A copy in a format this app does not read is not used, and the preview says whether to update Sidelit or the copy.
-6. **Updates.** Every 1.x can reach the latest 1.x from inside the app. *Begins at 1.0.*
+6. **Updates.** Every 1.x can reach the latest 1.x from inside the app. *From 1.0.*
    - True now: Sidelit → Check for Updates… reads the signed feed of the chosen channel, kept by the app as the Update channel: Stable (the default) at `https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json`, Nightly at `https://github.com/mostlyheath/sidelit/releases/download/nightly/latest.json`. A nightly is versioned like `1.0.1-nightly.20261212`, which sorts between 1.0.0 and 1.0.1, so updates never go backwards.
    - Not yet: copies installed before the feed moved to `mostlyheath/sidelit` need one release that carries them across (roadmap 0.12).
 7. **What it runs on.** The macOS versions and processors named are ones each release is tested on.

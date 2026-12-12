@@ -1,5 +1,19 @@
 # Verification
 
+## The owner's checks on their own Mac, before 1.0 (2026-12-11 evening Central)
+
+Done by the owner on zaphod, their own Mac, with the released 0.12.32 and then the nightly `0.12.33-nightly.20261212`, built from the same app code. These are the parts the smoke scripts above leave out.
+
+- **The arrival notification.** With Sidelit open behind another app, a document handed over from a Linux machine's host made one notification. The window stayed behind, and the document waited in a tab.
+- **Print to PDF.** A sample report with an alert, a table, inline and block math, a Mermaid diagram, code, a local image, and a web image printed through File → Print… → Save as PDF. Everything was drawn in the PDF.
+- **Export as HTML.** The same report, exported through the native Save dialog and opened in Safari, drew as it does in Sidelit.
+- **Links from a document on another machine, through a real Rex connection.** Four links opened: one in the same folder, one in another folder, a text file in a hidden folder, and a web page. The second and third each asked first in the native confirmation.
+- **A request to Claude Code on another machine, through its hook.** An Explain was sent to Claude Code running in a Rex tab on that machine. The hook took it, the turn ran, and the answer came back beside the passage. The owner could not tell the listed sessions apart, and a request meant for the bb thread they were in went to another session. The first part of the fix, folders and turn times in the picker, is in 1.0 (SID-122).
+- **Switching to Nightly.** Settings → Updates → Nightly → Check for Updates… installed the nightly over 0.12.32.
+- **The Dock icon** in light and dark.
+
+Not checked by hand: a Claude Code session on the Mac itself, SSH machines, and printing to paper.
+
 ## Updating from 0.9.1 and from 0.10.0, with packaged apps on a Mac (SID-57, 2026-12-12)
 
 Run on slarti (Apple M2 Pro, macOS 27.2.1) with `scripts/upgrade-smoke.py` and three ad-hoc signed `desktop-test` bundles that share one identifier, `app.sidelit.upgrade-check`, so they share one profile: the app's data folder and its WebKit storage. The old two are built from worktrees at `v0.9.1` and `v0.10.0`, and the current one from `main` at 0.12.32. Each run clears that profile once. The old app then sets the theme to Stillwater, the text to 17px, recovery off, and, in 0.10.0, Full Width. It saves an Explain note on a paragraph, and the document changes on disk so a change is marked. Then it quits. The current app opens the same document on the same profile and must show all of it: the preferences in storage and on the page, recovery still off (today's default is on, so a lost choice would show), the one change mark, and the note with its quote and words in Notes. After it quits, `review/notes.json` and the review baseline must read exactly as the old app left them.

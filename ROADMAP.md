@@ -2,27 +2,22 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.32 is the current release; 0.12.0 is in use on a Mac. The [packaged smoke runs](VERIFICATION.md) now include 0.12.32 on slarti. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
+Status: 1.0.0 was released on 2026-12-14. This road was agreed on 2026-12-03 and amended on 2026-12-07, 2026-12-08, and 2026-12-10. Since 2026-12-08 a release has taken the next number, and the headings below name steps, not versions.
 
-Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
+Under semantic versioning, 1.0 is a promise about what will not break. When this road was agreed, Sidelit already had most of the features a 1.0 needs. It lacked proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
-### What is left for 1.0
+### How 1.0 was reached
 
-Agreed on 2026-12-10. The steps below were built out of order, and most of what they list is in a release; reach is there, the promises lack one test, and proof on a Mac is the weak part. No new feature starts before 1.0 unless the owner asks for it: an idea is added under [After 1.0](#after-10).
+On 2026-12-12 the owner chose to release 1.0 on Monday 2026-12-14, without the seven-day release candidate (SID-56). They had used 0.12 daily for weeks. The last days added reading places and the Reading list (SID-112, SID-113), Show me (SID-114), System, Light, or Dark appearance (SID-121), Read Markdown from Clipboard (SID-124), quiet arrivals and approvals bound to what was handed over, clearer session names in the picker (the first part of SID-122), and a new icon. Before release:
 
-To build (the old-against-new test in CI, SID-25, Settings, SID-29, and Undo across a tab switch, SID-50, are done):
+- Every packaged smoke script passed on slarti (Apple M2 Pro, macOS 27.2.1) against the code released ([verification](VERIFICATION.md)). They cover opening, editing, saving, conflicts and recovery, requests, Notes, reviews, the Pi companion, Claude Code's plan and request hooks, remote reading with a stand-in Rex, request history across a restart, and the pages prepared for Export and Print. The updater's own smoke test last passed on 0.12.30.
+- Packaged apps built from 0.9.1 and from 0.10.0 left notes, marks, and preferences that the current app read unchanged (SID-57).
+- The benchmarks were recorded on the same Mac ([performance](docs/performance.md)). A key press and opening a 256 KiB document are within budget. The work after a pause in a large document is not (SID-86), and improving it is after 1.0 (SID-111).
+- The owner confirmed the title bar is the toolbar's color in every theme (SID-63), and that Rex is found when Sidelit starts from Finder (SID-97). SID-11, the ghost scroll, stays open for a reproduction.
 
-- The README picture, the guide, and the release notes describe 1.0 (SID-58), last.
+- The owner checked on their own Mac, with 0.12.32 and the nightly built from the same code: the arrival notification, Print to PDF, the native Export as HTML write, links from a document on another machine through a real Rex connection (each hidden or other-folder target asked in a native confirmation first), a request to Claude Code on another machine through its hook with the answer coming back, switching to Nightly and updating, and the Dock icon in light and dark ([verification](VERIFICATION.md)).
 
-To check on a Mac, with the packaged app:
-
-- Real Claude Code sessions here and on another machine, a real Rex connection and native path confirmation, SSH machines, the arrival notification, the native HTML export write, and printing to paper or PDF. The [0.12.32 smoke runs](VERIFICATION.md) cover the plan and request hooks, Notes, remote reading with a stand-in Rex, request history across a restart, and the pages prepared for Export and Print.
-- The title bar's color (SID-63), which needs a person's eyes: slarti refuses a screen capture from Rex.
-- Done on 2026-12-12, on slarti with 0.12.32: all five smoke scripts pass (the updater's on 0.12.30), and the benchmarks are recorded ([performance](docs/performance.md): a key press and opening a 256 KiB document are within budget on a Mac; the work after a pause is not, SID-86). The owner confirmed Rex is found when Sidelit starts from Finder (SID-97), and has not seen the ghost scroll for a while; SID-11 stays open for a reproduction. The same day, packaged apps built from 0.9.1 and from 0.10.0 left notes, marks, and preferences that 0.12.32 read unchanged ([verification](VERIFICATION.md), SID-57), and the welcome page's terminal hint and the blinking caret were settled in Settings (SID-85).
-
-The owner's:
-
-- The release candidate: seven days of daily use. Agreed (SID-56, 2026-12-11): it runs on the Nightly channel, `main` takes fixes only, and lost work or an interface change restarts the seven days.
+Not run on a Mac before 1.0: a Claude Code session on the Mac itself, SSH machines, and printing to paper.
 
 Moved after 1.0 on the same day, from the steps below: saving, search, and Git on another machine (SID-32, SID-36), so a document there stays read only in 1.0; installing the host from the app (SID-34), since the one-line install works; Codex's own route with a receipt (SID-39), since Codex is reached in a Rex pane; pasting or dropping an image (SID-53); a second window (SID-55); and the Linux desktop package in CI (SID-38).
 
@@ -34,7 +29,7 @@ Moved after 1.0 on the same day, from the steps below: saving, search, and Git o
 - **Send reaches Pi, Claude Code, and Codex.** An agent in a Rex pane is reached through Rex first. Each agent's own route (Codex's queue, a Claude Code channel) is second, for a session outside Rex or for a stronger receipt. Pi keeps its own bridge. Typing into a Rex pane happens only into a pane known to be idle, never into one waiting on a permission prompt, never over half-typed text, and is shown as typed, not confirmed. This replaces the rule that delivery never types into a terminal.
 - **Files and agents on another machine are part of 1.0.** Agents often run on a remote host. Amended on 2026-12-10: 1.0 reads a document there and sends requests about it to the agents there; saving there is after 1.0.
 - **Drafts survive a crash by default.** Recovery is on for new installations, said on the first-run page, and can be turned off in Settings. This changes invariant 12.
-- **1.0 is a public release.** The release candidate holds for seven days of daily use with no lost work and no interface change.
+- **1.0 is a public release.** It was to follow a release candidate held for seven days of daily use; on 2026-12-12 the owner chose to release it on 2026-12-14 without one instead (see [How 1.0 was reached](#how-10-was-reached)).
 - **Windows comes after 1.0.**
 - **Sidelit is a host and a client** (2026-12-08). A host process runs on every machine that holds documents, headless ones included, and a client streams from it. The first host is the one on a remote machine, read only (SID-89). The Mac's own host stays inside the app until the protocol covers what the app does locally; when it is split out is not decided. The protocol is kept apart from how it is carried, a Rex forward today, so another kind of client can reach a host later. In these documents "host" is the Sidelit process and "machine" the computer, since Rex calls machines hosts.
 - **An agent can wait for the person's verdict** (2026-12-09). `sidelit review` hands a Markdown file over and blocks until one verdict, which comes back as the command's output; no verdict is never approval. Part of "0.14: any agent"; steps 1 and 2 of SID-101 are built, and so are Claude Code's plan hook (opt-in) and Pi's `sidelit_review` tool, so a plan opens by itself.
@@ -167,9 +162,11 @@ Done when: Quit, update, and recovery ask about and restore every window's draft
 
 ### 1.0.0
 
-- A release candidate with no new features, in daily use for seven days with no lost work and no interface change.
-- Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences.
-- The README picture, the guide, and the release notes describe 1.0.
+Released on 2026-12-14 (see [How 1.0 was reached](#how-10-was-reached)).
+
+- Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences: checked with packaged apps on a Mac.
+- The README, the guide, and the release notes describe 1.0.
+- The seven-day release candidate was not held, by the owner's choice.
 
 ### After 1.0
 
@@ -179,6 +176,8 @@ Done when: Quit, update, and recovery ask about and restore every window's draft
 - Moved here on 2026-12-10: saving, search, Git, notes, and marks for a document on another machine; installing the host from the app; Codex's own route with a receipt; pasting or dropping an image; a second window; the Linux desktop package in CI.
 - An iPhone and iPad app (SID-98). The host's opt-in tailnet listener, built in 0.12.26, is its first step.
 - Requests about a code or text file on another machine, which is read only and takes no request today (invariant 7).
+- The work after a pause in typing in a large document, within budget on a Mac (SID-111).
+- The Nightly channel in use: from 1.0, the latest work goes there first, a day after it lands, before it is in a Stable release.
 
 ## Design rebuild
 
