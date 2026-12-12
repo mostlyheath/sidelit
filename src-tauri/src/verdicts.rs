@@ -22,8 +22,7 @@ pub const MAX_WAITING: usize = 20;
 pub const MAX_NOTES: usize = 100;
 pub const MAX_NOTE_CHARS: usize = 2000;
 pub const MAX_QUOTE_CHARS: usize = 600;
-/// How long a verdict waits for the command to say it has it.
-const RECEIVED_WAIT: Duration = Duration::from_secs(5);
+const WRITE_WAIT: Duration = Duration::from_secs(5);
 pub const TOO_LONG: &str =
     "This review is too long to send. Shorten or remove some notes, then send it again.";
 pub const NOT_WAITING: &str = "The agent is no longer waiting for this review.";
@@ -408,7 +407,7 @@ pub fn connect_local(socket: &Path) -> Result<UnixStream, &'static str> {
     if !crate::pi_link::peer_uid(&stream).is_ok_and(|uid| uid == unsafe { libc::geteuid() }) {
         return Err(refused);
     }
-    let _ = stream.set_write_timeout(Some(RECEIVED_WAIT));
+    let _ = stream.set_write_timeout(Some(WRITE_WAIT));
     Ok(stream)
 }
 
@@ -458,11 +457,9 @@ impl Reply for Local {
         if !self.write(serde_json::json!({"v": 1, "verdict": verdict, "text": text})) {
             return Err(Undelivered::Gone);
         }
-        match received.recv_timeout(RECEIVED_WAIT) {
-            Ok(()) => Ok(()),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Undelivered::Gone),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(Undelivered::Failed),
-        }
+        // The command reads just one line. Once buffered it cannot be retracted or retried.
+        // Its own deadline closes the socket if it gives up before acknowledging that line.
+        received.recv().map_err(|_| Undelivered::Gone)
     }
 
     fn none(&self, why: &'static str) {
@@ -784,6 +781,46 @@ mod tests {
         verdicts.end(&id, true);
         assert!(verdicts.add("/a.md", None, None, None, second).is_ok());
         assert_eq!(*first.none.lock().unwrap(), vec!["replaced"]);
+    }
+
+    #[test]
+    fn a_delayed_receipt_cannot_be_dismissed_or_used_for_another_verdict() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = crate::files::canonical(dir.path()).unwrap().join("plan.md");
+        std::fs::write(&path, "Plan").unwrap();
+        let hash = crate::files::snapshot(&path).unwrap().hash;
+        let (stream, mut command) = UnixStream::pair().unwrap();
+        let (reply, watch) = Local::new(stream).unwrap();
+        watch.start(|| {});
+        let reviews = Verdicts::default();
+        let (id, _) = reviews
+            .add(
+                path.to_str().unwrap(),
+                Some(hash.clone()),
+                None,
+                None,
+                reply,
+            )
+            .unwrap();
+        thread::scope(|scope| {
+            let sending = scope.spawn(|| reviews.send(&id, "approved", &[], Some(&hash)));
+            let mut line = String::new();
+            BufReader::new(&command).read_line(&mut line).unwrap();
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&line).unwrap()["verdict"],
+                "approved"
+            );
+            // Pause past the old receipt timeout before acknowledging the buffered approval.
+            thread::sleep(Duration::from_millis(5200));
+            let dismissed = reviews.dismiss(&id, "dismissed");
+            let opposite = reviews.send(&id, "changes", &[note(None, "Wait.")], None);
+            let receipt = command.write_all(b"{\"v\":1,\"received\":true}\n");
+            drop(command);
+            assert!(dismissed.is_err());
+            assert!(opposite.is_err());
+            receipt.unwrap();
+            sending.join().unwrap().unwrap();
+        });
     }
 
     #[test]
