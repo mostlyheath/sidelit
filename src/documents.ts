@@ -57,6 +57,8 @@ export class Documents {
   docs: Document[] = [];
   private listeners = new Set<() => void>();
   private reads = new Map<string, number>();
+  // While Save or Discard and Reload owns a path, remember whether a watcher asked for another read.
+  private deferredReads = new Map<string, boolean>();
   constructor(private transport: Transport) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -138,9 +140,20 @@ export class Documents {
     this.reads.set(path, n);
     return n;
   }
+  private resumeReads(path: string) {
+    const needed = this.deferredReads.get(path);
+    this.deferredReads.delete(path);
+    if (needed) return this.refresh(path);
+  }
   async refresh(path: string, discard = false) {
     const before = this.get(path);
     if (!before || isClipboard(path)) return;
+    if (this.deferredReads.has(path)) {
+      if (discard) throw new Problem("Wait for the save or reload to finish.");
+      this.deferredReads.set(path, true);
+      return;
+    }
+    if (discard) this.deferredReads.set(path, false);
     const token = this.bump(path);
     try {
       const disk = await this.transport.read(path);
@@ -190,17 +203,20 @@ export class Documents {
           },
         });
       if (discard) throw e;
+    } finally {
+      if (discard) await this.resumeReads(path);
     }
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
     if (isClipboard(path)) throw new Problem(CLIPBOARD_ONLY);
     if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
     if (this.get(path)?.format === "text") throw new Problem(`${READ_ONLY_TEXT}.`, "Sidelit opens code and other text files for reading only.");
-    if (!this.get(path) || this.get(path)!.saving) return false;
+    if (!this.get(path) || this.get(path)!.saving || this.deferredReads.has(path)) return false;
     // The rich editor's check can correct the draft, as an edit, before it is read for writing.
     checkDraft(path);
     const before = this.get(path)!;
     this.bump(path);
+    this.deferredReads.set(path, false);
     this.update(path, { saving: true });
     try {
       const result = await this.transport.save(
@@ -230,11 +246,13 @@ export class Documents {
             ? "Saved"
             : "Earlier revision saved; draft has newer edits",
       });
-      await this.refresh(path);
-      const current = this.get(path);
-      return !!current && !dirty(current) && !current.pending;
+      // Always verify a successful save against its acknowledged baseline, even without a watcher event.
+      this.deferredReads.set(path, true);
     } finally {
+      await this.resumeReads(path);
       if (this.get(path)) this.update(path, { saving: false });
     }
+    const current = this.get(path);
+    return !!current && !dirty(current) && !current.pending;
   }
 }
