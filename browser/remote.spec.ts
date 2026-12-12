@@ -495,7 +495,7 @@ test("Read, the outline, Find, and appearance work on a document there", async (
   await page.keyboard.type("finding");
   await expect(page.locator(".find-count, .document-bar").first()).toContainText(/2/);
   await page.keyboard.press("Escape");
-  await menu(mock, "theme-stillwater-light");
+  await menu(mock, "appearance-light");
   await menu(mock, "size-up");
   await expect(editor(page)).toContainText("First finding, written overnight.");
   await expect(tabButton(page, PLAN.split("/").pop()!)).toBeVisible();

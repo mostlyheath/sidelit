@@ -42,16 +42,16 @@ describe('the palette list', () => {
     expect(ids).toEqual(expect.arrayContaining([SHOW_EVERYTHING, SHOW_LESS]));
   });
   it('names a submenu row with its menu', () => {
-    expect(paletteLabel('Stillwater Deep', 'View → Theme')).toBe('Theme: Stillwater Deep');
+    expect(paletteLabel('Stillwater Deep', 'View → Appearance → Dark Theme')).toBe('Dark Theme: Stillwater Deep');
     expect(paletteLabel('Save', 'File')).toBe('Save');
     const labels = buildEntries(none, allShown(false)).map(e => e.label);
-    expect(labels).toEqual(expect.arrayContaining(['Theme: Fold Dark', 'Text Size: Increase', 'Interface Font: System']));
+    expect(labels).toEqual(expect.arrayContaining(['Appearance: System', 'Light Theme: Fold Light', 'Dark Theme: Stillwater', 'Dark Theme: Fold Dark', 'Text Size: Increase', 'Interface Font: System']));
   });
   it('filters by words in any order in the label or the menu, ignoring case', () => {
     const list = buildEntries(none, allShown(false));
     const out = (q: string) => filterEntries(list, q).map(e => e.label);
-    expect(out('DEEP theme')).toEqual(['Theme: Stillwater Deep']);
-    expect(out('view  theme').length).toBe(6);
+    expect(out('DEEP theme')).toEqual(['Dark Theme: Stillwater Deep']);
+    expect(out('view  theme').length).toBe(5);
     expect(out('files search')).toContain('Search in Files…');
     expect(out('zzzz')).toEqual([]);
     expect(out('   ').length).toBe(list.length);
@@ -84,14 +84,14 @@ describe('the palette dialog', () => {
   });
   it('moves with the arrow keys and clamps at the ends', async () => {
     const { onRun } = await mount();
-    await type('theme');
+    await type('appearance');
     await press('ArrowDown'); await press('ArrowDown');
     expect(rows()[2].getAttribute('aria-selected')).toBe('true');
     expect(input().getAttribute('aria-activedescendant')).toBe(rows()[2].id);
     await press('ArrowUp'); await press('ArrowUp'); await press('ArrowUp');
     expect(rows()[0].getAttribute('aria-selected')).toBe('true');
     await press('Enter');
-    expect(onRun).toHaveBeenCalledWith('theme-system');
+    expect(onRun).toHaveBeenCalledWith('appearance-system');
   });
   it('lists an action that is off, dimmed, with its reason, and does nothing when chosen', async () => {
     const { onRun } = await mount(id => id === 'compare' ? 'Open a document first' : undefined);

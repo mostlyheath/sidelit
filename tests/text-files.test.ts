@@ -1,5 +1,6 @@
 // A code or other text file opens in Source, read only: no draft, no save, no checkpoint, no saved baseline.
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_APPEARANCE } from "../src/appearance";
 import type { Snapshot } from "../src/api";
 import { historyTarget, menuState, why, type Facts } from "../src/availability";
 import { Baselines } from "../src/baselines";
@@ -105,7 +106,7 @@ describe("code and other text files", () => {
     // Source, Find in Source, Compare with Commit, closing, and the changes stay as they are.
     for (const id of ["mode-source", "compare", "close", "refresh"]) expect(why(id, facts), id).toBeUndefined();
     expect(why("find", facts)).toBe("Find is for a rendered Markdown page. Source has its own.");
-    expect(menuState(["save", "mode-read", "mode-edit", "mode-source"], facts, { theme: "system", font: "plex", sidebar: true, mode: "source", editing: false, inspecting: false, fullWidth: false }).disabled)
+    expect(menuState(["save", "mode-read", "mode-edit", "mode-source"], facts, { appearance: DEFAULT_APPEARANCE, font: "plex", sidebar: true, mode: "source", editing: false, inspecting: false, fullWidth: false }).disabled)
       .toEqual(["save", "mode-read", "mode-edit"]);
     // A server preview in front of it is not the file.
     expect(why("request", { ...facts, serverUrl: true })).toBeUndefined();

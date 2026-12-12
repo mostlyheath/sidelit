@@ -46,7 +46,7 @@ import {
   NOTIFY_KEY,
   readingWidthName,
   READING_WIDTH_KEY,
-  themePreference,
+  readAppearance, saveAppearance, availableAppearance, appearanceChange, type Appearance,
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
@@ -308,10 +308,16 @@ export default function App() {
   useEffect(() => { if (sessionDialog) checkStored(); }, [sessionDialog]);
   // Only reads: nothing is installed until the person chooses to.
   useEffect(() => { if (initialized) api.agentSetupStatus().then(setAgentSetup, () => {}); }, [initialized]);
-  // The old theme key stored the resolved OS color, not an explicit preference.
-  const [theme, setTheme] = useState(() =>
-    themePreference(windowStore.getItem("themePreference")),
-  );
+  const [savedAppearance, setAppearance] = useState(readAppearance);
+  const appearance = availableAppearance(savedAppearance);
+  // Two menu events can arrive before React draws the first choice.
+  const latestAppearance = useRef(savedAppearance);
+  const chooseAppearance = (change: Partial<Appearance>) => {
+    const next = { ...latestAppearance.current, ...change };
+    latestAppearance.current = next;
+    saveAppearance(next);
+    setAppearance(next);
+  };
   const [systemDark, setSystemDark] = useState(
     () => matchMedia("(prefers-color-scheme: dark)").matches,
   );
@@ -351,7 +357,7 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   // Where focus was when the palette opened: it comes back there, and Undo and Redo act on it.
   const paletteFrom = useRef<Element | null>(null);
-  const resolved = resolvedTheme(theme, systemDark);
+  const resolved = resolvedTheme(appearance, systemDark);
   const dark = !isLightTheme(resolved);
   const changeSize = (delta: number) =>
     setSize((current) => fontSize(current + delta));
@@ -1099,8 +1105,8 @@ export default function App() {
   // The title bar shows the window's own background. Only that native color changes.
   useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
   useEffect(() => {
-    windowStore.setItem("themePreference", theme);
-  }, [theme]);
+    if (!appearance.newer) void api.rememberFrame(appearance.mode, themeRoles(appearance.light).chrome, themeRoles(appearance.dark).chrome).catch(() => {});
+  }, [appearance.mode, appearance.light, appearance.dark, appearance.newer]);
   useEffect(() => {
     windowStore.setItem("fontSize", String(size));
   }, [size]);
@@ -1359,7 +1365,8 @@ export default function App() {
     if (action === "change-next" || action === "change-prev") { setBarSelected("changes"); stepChange(action === "change-next" ? 1 : -1); }
     if (action === "stop-next" || action === "stop-prev") { setBarSelected("walk"); stepThroughWalk(action === "stop-next" ? 1 : -1); }
     // The same setters as the old Actions menu: nothing here touches an editor or a document.
-    if (action.startsWith("theme-")) setTheme(themePreference(action.slice(6)));
+    const change = appearanceChange(action);
+    if (change) chooseAppearance(change);
     if (action === "font-plex" || action === "font-system") chooseFont("uiFont", action === "font-plex" ? "sidelit" : "system");
     if (action === "size-up") changeSize(1);
     if (action === "size-down") changeSize(-1);
@@ -1553,7 +1560,7 @@ export default function App() {
   const waitingReviews = verdictList.filter(reviewOpenFor);
   const machineList = machineRows(remote, waitingReviews, workspace, remote.looks.tints);
   const machineFilesShown = switcher && (!!shownMachine || remote.looks.shows === "all");
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: legacyFont(fonts.uiFont.choice), sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { appearance, font: legacyFont(fonts.uiFont.choice), sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -2117,7 +2124,7 @@ export default function App() {
         changeRecovery={changeRecovery}
         onSessionClose={() => setSessionDialog(false)}
         settings={settingsDialog ? {
-          theme, onTheme: setTheme, fonts, installed, onFontsOpen: showFonts, onFont: chooseFont, size, onSize: changeSize,
+          appearance, onAppearance: chooseAppearance, fonts, installed, onFontsOpen: showFonts, onFont: chooseFont, size, onSize: changeSize,
           fullWidth, onFullWidth: setFullWidth, caret: caretBlink, onCaret: setCaretBlink,
           shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,

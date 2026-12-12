@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_APPEARANCE } from "../src/appearance";
 
 // A spy for every command: the guard in api.ts must refuse a remote identity before any of them is invoked.
 const invoked = vi.hoisted(() => [] as { cmd: string; args: unknown }[]);
@@ -254,7 +255,7 @@ describe("what is off for a document on another machine", () => {
   });
 
   it("greys the same items in the native menu", () => {
-    const disabled = menuState(NATIVE.map((c) => c.id), facts(), { theme: "stillwater-deep", font: "plex", sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled;
+    const disabled = menuState(NATIVE.map((c) => c.id), facts(), { appearance: DEFAULT_APPEARANCE, font: "plex", sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled;
     for (const id of ["save", "mode-edit", "compare", "links", "inspect", "request"]) expect(disabled, id).toContain(id);
     expect(disabled).not.toContain("save-as");
     expect(disabled).not.toContain("remote");

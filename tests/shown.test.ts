@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_APPEARANCE } from '../src/appearance';
 import { SHOWN_KEY, SWITCHES, allShown, parseShown, readShown, serializeShown, switchId, switchOf, writeShown } from '../src/shown';
 import { menuState, type Facts } from '../src/availability';
 import { BY_ID } from '../src/shortcuts';
@@ -39,8 +40,8 @@ describe('the Show switches', () => {
   it('get a check mark in the native menu while on', () => {
     const facts: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: false, walk: false, changesShown: false, size: 16, checkingUpdate: false, target: true };
     const ids = SWITCHES.map(s => switchId(s.name));
-    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false };
-    expect(menuState(ids, facts, now).checked).toEqual(['theme-stillwater-deep', 'font-plex']);
+    const now = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false };
+    expect(menuState(ids, facts, now).checked).toEqual(['appearance-dark', 'theme-stillwater-light', 'theme-stillwater-deep', 'font-plex']);
     expect(menuState(ids, facts, { ...now, shown: { ...allShown(false), 'status-bar': true } }).checked).toContain('show-status-bar');
   });
 });

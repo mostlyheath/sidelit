@@ -2,7 +2,7 @@
 // accelerators (src-tauri/src/menu.rs), the Help dialog, and docs/shortcuts.md are all read from or checked
 // against it by tests/shortcuts.test.tsx, so they cannot drift.
 import { SWITCHES, switchId } from "./shown";
-import { INTERFACE_FONTS, INTERFACE_FONT_NAMES, THEMES, THEME_NAMES } from "./appearance";
+import { INTERFACE_FONTS, INTERFACE_FONT_NAMES, MODES, LIGHT_THEMES, DARK_THEMES, THEME_NAMES } from "./appearance";
 
 export interface Key {
   key: string;
@@ -73,8 +73,9 @@ export const COMMANDS: Command[] = [
   c("find", "Find in Document…", "View", [cmd("f")], { soft: true }),
   c("find-next", "Find Next", "View", [cmd("g")], { soft: true }),
   c("find-prev", "Find Previous", "View", [cmd("g", { shift: true })], { soft: true }),
-  c("theme-system", "System", "View → Theme"),
-  ...THEMES.map((name) => c(`theme-${name}`, THEME_NAMES[name], "View → Theme")),
+  ...MODES.map(({ value, label }) => c(`appearance-${value}`, label, "View → Appearance")),
+  ...LIGHT_THEMES.map((name) => c(`theme-${name}`, THEME_NAMES[name], "View → Appearance → Light Theme")),
+  ...DARK_THEMES.map((name) => c(`theme-${name}`, THEME_NAMES[name], "View → Appearance → Dark Theme")),
   c("size-up", "Increase", "View → Text Size", [cmd("=", { also: ["+"], anyShift: true })]),
   c("size-down", "Decrease", "View → Text Size", [cmd("-", { also: ["_"], anyShift: true })]),
   c("size-reset", "Reset to 16px", "View → Text Size", [cmd("0")]),

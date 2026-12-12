@@ -107,7 +107,7 @@ describe.each([
     else expect(stubs.__props.rich.editable).toBe(false);
     expect(api.remoteWatch).toHaveBeenCalledWith(ID, 'h:' + TEXT);
 
-    await run('theme-stillwater-light');
+    await run('appearance-light');
     await run('size-up');
     await run('font-system');
     await run('full-width');

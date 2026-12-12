@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FORMAT_KEY, STORAGE_FORMAT, storageNewer, windowStore } from '../src/storage';
 import { readShown, SHOWN_KEY, writeShown, allShown } from '../src/shown';
-import { interfaceFont, READING_WIDTH_KEY, savedFontSize, savedFullWidth, themePreference } from '../src/appearance';
+import { interfaceFont, READING_WIDTH_KEY, savedFontSize, savedFullWidth, readAppearance, saveAppearance } from '../src/appearance';
 import { batchMessage, emptyReview, NOTES_LEFT_ALONE, ReviewNotes } from '../src/review';
 import { diagnosticsText } from '../src/diagnostics';
 import { nextRecoveryNotice, RECOVERY_NOTICE_KEY, writeRecoveryNotice } from '../src/recovery-notice';
@@ -29,10 +29,47 @@ beforeEach(() => { memory = new Memory(); vi.stubGlobal('localStorage', memory);
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("the window's storage", () => {
+  const pair = { mode: 'system', light: 'light', dark: 'stillwater' } as const;
+  it('reads and writes the appearance-1 fixture through the window store', () => {
+    const fixture = JSON.parse(readFileSync('tests/fixtures/compat/appearance-1/local-storage.json', 'utf8'));
+    saveAppearance(pair);
+    expect(Object.fromEntries(memory.m)).toEqual(fixture);
+    memory.clear();
+    for (const [key, value] of Object.entries<string>(fixture)) memory.setItem(key, value);
+    expect(readAppearance()).toEqual(pair);
+  });
+
+  const previous = process.env.SIDELIT_COMPAT_PREV_APPEARANCE;
+  it.runIf(previous)('exchanges appearance choices with the previous release', async () => {
+    const before = await import(/* @vite-ignore */ previous!);
+    for (const mode of ['light', 'dark', 'system'] as const) {
+      memory.clear();
+      const choice = { ...pair, mode };
+      const legacy = mode === 'system' ? mode : pair[mode];
+      saveAppearance(choice);
+      const written = new Map(memory.m);
+      if (before.readAppearance) {
+        expect(before.readAppearance(memory)).toMatchObject(choice);
+        expect(memory.m).toEqual(written);
+        memory.clear();
+        before.saveAppearance(choice, memory);
+        expect(readAppearance()).toMatchObject(choice);
+      } else {
+        // Before the two pickers, App wrote the result of themePreference directly.
+        expect(before.themePreference(windowStore.getItem('themePreference'))).toBe(legacy);
+        expect(memory.m).toEqual(written);
+        memory.clear();
+        windowStore.setItem('themePreference', before.themePreference(legacy));
+        expect(readAppearance()).toMatchObject(mode === 'system' ? { mode } : { mode, [mode]: legacy });
+      }
+    }
+  });
+
   it('reads what 0.12 kept, which names no format, and names its format with the first write', () => {
     for (const [key, value] of Object.entries(saved)) memory.setItem(key, value);
     expect(storageNewer()).toBeUndefined();
     for (const [key, value] of Object.entries(saved)) expect(windowStore.getItem(key), key).toBe(value);
+    expect(readAppearance()).toEqual({ mode: 'light', light: 'light', dark: 'dark' });
     expect(readShown()).toEqual(JSON.parse(saved[SHOWN_KEY]));
     windowStore.setItem('fontSize', '18');
     expect(memory.getItem(FORMAT_KEY)).toBe(String(STORAGE_FORMAT));
@@ -46,7 +83,7 @@ describe("the window's storage", () => {
       for (const [key, value] of Object.entries(saved)) memory.setItem(key, value);
       expect(storageNewer(), release).toBeUndefined();
       for (const [key, value] of Object.entries(saved)) expect(windowStore.getItem(key), `${release}: ${key}`).toBe(value);
-      expect(themePreference(windowStore.getItem('themePreference'))).toBe('stillwater');
+      expect(readAppearance().dark).toBe('stillwater');
       expect(savedFontSize(windowStore.getItem('fontSize'))).toBe(17);
       expect(rememberedTarget(targetKey('/Users/sample/project'))).toBe('pi:1');
       if (release === '0.10.0') {
@@ -64,6 +101,7 @@ describe("the window's storage", () => {
     expect(storageNewer()).toBe(STORAGE_FORMAT + 1);
     expect(windowStore.getItem('themePreference')).toBeNull();
     windowStore.setItem('themePreference', 'dark');
+    saveAppearance(pair);
     writeShown(allShown(true));
     expect(memory.m).toEqual(before);
   });

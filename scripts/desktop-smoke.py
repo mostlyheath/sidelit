@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from desktop_app import isolated_app
+from desktop_app import choose_theme, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,8 +115,11 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         (OUT / name).write_bytes(base64.b64decode(data))
 
     def set_theme(value):
-        menu_action('theme-' + value)
-        expected = js('return matchMedia("(prefers-color-scheme: dark)").matches ? "stillwater-deep" : "stillwater-light"') if value == 'system' else value
+        choose_theme(js, value)
+        expected = value
+        if value == 'system':
+            wait(lambda: js('return localStorage.themePreference') == 'system', 'System selected')
+            expected = js('const pair=JSON.parse(localStorage.appearance);return matchMedia("(prefers-color-scheme: dark)").matches ? pair.dark : pair.light')
         wait(lambda: js('return document.documentElement.dataset.theme') == expected, 'theme ' + value)
 
     wait(lambda: js('const img=document.querySelector(".empty-mark img");return img?.complete && img.naturalWidth > 0'), 'welcome icon')
@@ -398,7 +401,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     time.sleep(.3)
     screenshot('source-stillwater.png')
     set_theme('dark')
-    menu_action('theme-light')
+    set_theme('light')
     request(f'/session/{session}/window/rect', {'width': 900, 'height': 680})
     click('Read')
     wait(lambda: js('return !!document.querySelector(".ProseMirror h1")'), 'narrow rendered editor')

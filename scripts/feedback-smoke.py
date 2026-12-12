@@ -2,7 +2,7 @@
 import base64, json, os, signal, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 
-from desktop_app import _pids, isolated_app
+from desktop_app import choose_theme, _pids, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,7 +212,7 @@ with isolated_app(BINARY) as identifier:
         assert not js('return !!document.querySelector(".messages")'), 'Fresh selections must not use an earlier attachment'
         for theme, width, height in [('dark', 1180, 820), ('light', 720, 480)]:
             req(f'/session/{session}/window/rect', {'width': width, 'height': height})
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-"+arguments[0]})', theme)
+            choose_theme(js, theme)
             time.sleep(.2)
             # At 720 by 480 the window closed the sidebar; open it, so the check runs over the Requests list itself.
             js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')

@@ -1,6 +1,6 @@
 // Why an action does not apply right now, from one place: the toolbar buttons, the Actions menu, and the
 // native menu's disabled items all ask here, so they agree. An action that applies has no reason.
-import { MAX_FONT_SIZE, MIN_FONT_SIZE } from "./appearance";
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, type Appearance } from "./appearance";
 import { sizeReason } from "./fidelity";
 import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
@@ -18,7 +18,7 @@ export interface Surface {
   settings?: boolean;
 }
 
-const PREFERENCE = /^(theme-|font-|size-|show-)|^(full-width|notify|updates)$/;
+const PREFERENCE = /^(appearance-|theme-|font-|size-|show-)|^(full-width|notify|updates)$/;
 
 /** True when an action must wait: the same answer for its key and its native menu item. */
 export function surfaceBlocks(id: string, s: Surface): boolean {
@@ -210,7 +210,7 @@ export function why(id: string, f: Facts): string | undefined {
 }
 
 export interface Choices {
-  theme: string;
+  appearance: Appearance;
   font: string | undefined; // A named interface family has no menu item.
   sidebar: boolean;
   mode?: "rendered" | "source";
@@ -231,7 +231,8 @@ export interface NativeState {
 
 /** What the native menu shows: which items are off and which carry a check mark. */
 export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surface): NativeState {
-  const checked = [`theme-${now.theme}`];
+  const { mode, light, dark } = now.appearance;
+  const checked = [`appearance-${mode}`, `theme-${light}`, `theme-${dark}`];
   if (now.font) checked.push(`font-${now.font}`);
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");

@@ -427,6 +427,7 @@ export function installMock(cfg: MockConfig) {
     },
     restore_session: () => readRecovery().record?.session ?? null,
     set_menu_state: () => null,
+    remember_frame: () => null,
     set_frame_color: () => null,
     system_fonts: () => cfg.fonts ?? { version: 1, families: ["Georgia", "Menlo", `Printer's "Serif"`], fixed: ["Menlo"] },
     set_notify: () => null,

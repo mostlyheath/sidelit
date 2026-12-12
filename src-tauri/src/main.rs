@@ -535,6 +535,7 @@ fn main() {
             menu::set_menu_state,
             fonts::system_fonts,
             frame::set_frame_color,
+            frame::remember_frame,
             updates::check_update,
             updates::install_update,
             updates::restart_after_update,

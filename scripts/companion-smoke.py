@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.request
 
-from desktop_app import isolated_app
+from desktop_app import choose_theme, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -118,7 +118,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             js('window.__previewEvents=[];window.__errors=[];addEventListener("message",e=>__previewEvents.push({data:e.data,origin:e.origin}));addEventListener("error",e=>__errors.push(e.message))')
             wait(lambda: js('return !!document.querySelector(".preview-frame")'), 'HTML frame')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
+            choose_theme(js, 'dark')
             wait(lambda: js('return !!document.querySelector(".sidebar")'), 'the sidebar the window closed comes back')
             js('const b=document.querySelector(".messages");if(b?.textContent.includes("sidelit-companion-"))b.querySelector("button[aria-label^=\\"Dismiss\\"]").click()')
             click('Refresh')
@@ -217,7 +217,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             assert js('return document.querySelector(".request-history .request-file").textContent') == file.name
             capture('requests-history-dark.png')
             request(f'/session/{session}/window/rect', {'width': 720, 'height': 480})
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
+            choose_theme(js, 'light')
             time.sleep(.2)
             # Under 860px the window closes the sidebar by itself; open it again so the Requests list is what is measured.
             js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
@@ -225,7 +225,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             assert js('return document.documentElement.scrollWidth<=innerWidth && (!document.querySelector(".sidebar") || document.querySelector(".sidebar").scrollWidth<=document.querySelector(".sidebar").clientWidth)'), 'history and sidebar tabs must fit'
             capture('requests-history-light-minimum.png')
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
-            js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
+            choose_theme(js, 'dark')
             js('document.querySelector(".feedback-button").click()')
             wait(lambda: js('return !document.querySelector(".feedback-panel").hidden'), 'unsent draft resumes after inspecting history')
             assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this new draft while I inspect history.'
@@ -275,7 +275,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             js('window.__mdxFrame = document.querySelector("iframe")')
 
             def appearance(theme):
-                js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:arguments[0]})', 'theme-' + theme)
+                choose_theme(js, theme)
                 wait(lambda: js('return document.documentElement.dataset.theme') == theme, f'{theme} applied')
                 assert js('return document.querySelector("iframe") === window.__mdxFrame'), 'appearance must not remount MDX'
                 time.sleep(.2)

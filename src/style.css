@@ -1950,11 +1950,11 @@ button[data-copied]:not(.copy-button) {
 .settings-body { display: grid; flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
 .settings-panel { grid-area: 1 / 1; min-width: 0; }
 .settings-panel:not(.open) { visibility: hidden; }
-.settings-show { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-1) var(--space-4); }
-.settings-group { padding: var(--space-3) 0 0; border-top: 1px solid var(--rule); }
-.settings-group:first-child { border-top: 0; padding-top: 0; }
-.settings-group h3 { margin: 0 0 var(--space-2); color: var(--hint); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.settings-show { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: var(--space-4); }
+.settings-group { display: grid; grid-template-columns: 22% 1fr; padding: var(--space-2) 0 0; border-top: 1px solid var(--rule); }
+.settings-group h3 { margin: 0; line-height: var(--control-height); color: var(--hint); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); padding: var(--space-1) 0; font-size: var(--text-row); }
+.settings-row + .settings-row { padding-top: 0; }
 .settings-row > :first-child { min-width: 0; }
 .settings-row select { max-width: 60%; }
 .settings-font select { width: 60%; min-width: 0; }
@@ -1966,6 +1966,8 @@ button[data-copied]:not(.copy-button) {
 .settings-stepper button { width: var(--control-height); padding: 0; }
 .settings-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); font-size: var(--text-row); cursor: pointer; }
 .settings-note { overflow-wrap: anywhere; margin: 0; padding: var(--space-1) 0; color: var(--hint); font-size: var(--text-small); }
+.settings-dialog .dialog-actions { margin-top: var(--space-3); align-items: center; }
+.settings-dialog .dialog-actions .settings-note { margin-right: auto; }
 .settings-actions { display: flex; padding: var(--space-1) 0; }
 @media (max-width: 560px) { .settings-row { flex-wrap: wrap; gap: var(--space-2); } .settings-row select { max-width: 100%; } }
 .session-details { margin: 0 0 var(--space-2); }

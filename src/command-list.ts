@@ -18,7 +18,7 @@ export interface Entry {
 export const SHOW_EVERYTHING = "show-everything";
 export const SHOW_LESS = "show-less";
 
-/** A row that lives in a submenu reads out of context as "Theme: Stillwater Deep". */
+/** A row that lives in a submenu reads out of context as "Dark Theme: Stillwater Deep". */
 export function paletteLabel(label: string, menu: string): string {
   const parts = menu.split(" → ");
   return parts.length > 1 && parts[1] !== "Show" ? `${parts[parts.length - 1]}: ${label}` : label;

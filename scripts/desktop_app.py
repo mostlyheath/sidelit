@@ -10,6 +10,18 @@ import subprocess
 import time
 
 
+def choose_theme(js, theme):
+    """Exercise the View menu actions for a pinned theme or the saved System pair."""
+    def menu(action):
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:arguments[0]})', action)
+
+    if theme == 'system':
+        menu('appearance-system')
+    else:
+        menu('theme-' + theme)
+        menu('appearance-light' if theme in ('light', 'stillwater-light') else 'appearance-dark')
+
+
 def _pids(binary):
     output = subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True)
     return [int(parts[0]) for line in output.splitlines()

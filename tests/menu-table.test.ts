@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { INTERFACE_FONTS, THEMES } from '../src/appearance';
+import { DEFAULT_APPEARANCE, INTERFACE_FONTS, THEMES } from '../src/appearance';
 import { BY_ID, COMMANDS, FRAME_KEYS, HANDLED, NATIVE, accelerator, commandFor, glyphs, matches, words } from '../src/shortcuts';
 import { SWITCHES, switchId } from '../src/shown';
 import { blockedReason, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
@@ -26,7 +26,7 @@ describe('the native menu and the shortcut table are one list', () => {
   });
   it('checks the same items the window can mark', () => {
     const checks = native.filter(n => n.check).map(n => n.id).sort();
-    expect(checks).toEqual(['full-width', 'inspect', 'notify', ...SWITCHES.map(w => switchId(w.name)), 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'theme-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
+    expect(checks).toEqual(['full-width', 'inspect', 'notify', ...SWITCHES.map(w => switchId(w.name)), 'mode-edit', 'mode-read', 'mode-source', 'sidebar', ...THEMES.map(t => `theme-${t}`), 'appearance-dark', 'appearance-light', 'appearance-system', ...INTERFACE_FONTS.map(f => `font-${f}`)].sort());
   });
   it('gives no two actions the same key', () => {
     const seen = new Map<string, string>();
@@ -83,7 +83,7 @@ describe('keys', () => {
     const all: Facts[] = [facts(), facts({ doc: false, target: false, findable: false }), facts({ serverUrl: true }), facts({ format: 'html' }), facts({ size: 28 }), facts({ checkingUpdate: true })];
     const surfaces = [false, true].flatMap(dialog => [false, true].flatMap(panel => [false, true].map(busy => ({ dialog, panel, busy }))));
     for (const f of all) for (const surface of surfaces) {
-      const native = new Set(menuState(ids, f, { theme: 'system', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }, surface).disabled);
+      const native = new Set(menuState(ids, f, { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }, surface).disabled);
       for (const id of ids) {
         // The palette's one extra: `historyReason`, which is left out here, as the native menu cannot know where focus is.
         const palette = !!(why(id, f) || blockedReason(id, surface));
@@ -128,7 +128,7 @@ describe('Settings', () => {
   });
   it('keeps the preferences it lists live behind it, and everything else waiting', () => {
     const open = { dialog: true, panel: false, busy: false, settings: true };
-    for (const id of ['theme-light', 'theme-system', 'font-system', 'size-up', 'size-reset', 'full-width', 'notify', ...SWITCHES.map(s => switchId(s.name))]) expect(surfaceBlocks(id, open), id).toBe(false);
+    for (const id of ['theme-light', 'appearance-system', 'appearance-light', 'appearance-dark', 'font-system', 'size-up', 'size-reset', 'full-width', 'notify', ...SWITCHES.map(s => switchId(s.name))]) expect(surfaceBlocks(id, open), id).toBe(false);
     for (const id of ['session', 'save', 'new', 'settings', 'agents', 'sidebar']) expect(surfaceBlocks(id, open), id).toBe(true);
     // Another dialog keeps them waiting, and so does a busy window.
     expect(surfaceBlocks('theme-light', { ...open, settings: false })).toBe(true);
@@ -165,7 +165,7 @@ describe('which menu items apply', () => {
     expect(why('mode-edit', facts({ length: EDIT_LIMIT + 1, mode: 'rendered', editing: false }))).toBe(TOO_LARGE_TO_EDIT);
     for (const reason of [TOO_LARGE_TO_EDIT, TOO_LARGE_TO_READ]) expect(reason.match(/[.!?](\s|$)/g)).toHaveLength(1);
     // The native menu greys out the same items.
-    expect(menuState(['mode-read', 'mode-edit'], editing, { theme: 'system', font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled).toEqual(['mode-edit']);
+    expect(menuState(['mode-read', 'mode-edit'], editing, { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: false, editing: false, inspecting: false, fullWidth: false }).disabled).toEqual(['mode-edit']);
   });
   it('turns the tools off beside a server preview, and stepping off when there is nothing to step', () => {
     expect(why('links', facts({ serverUrl: true }))).toBe('Close the server preview first');
@@ -180,7 +180,7 @@ describe('which menu items apply', () => {
     expect(BY_ID.get('full-width')).toMatchObject({ label: 'Full Width', menu: 'View', keys: [] });
     expect(why('full-width', facts({ doc: false, target: false }))).toBeUndefined();
     const ids = NATIVE.map(c => c.id);
-    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
+    const now = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
     expect(menuState(ids, facts(), now).checked).not.toContain('full-width');
     expect(menuState(ids, facts(), { ...now, fullWidth: true }).checked).toContain('full-width');
   });
@@ -188,7 +188,7 @@ describe('which menu items apply', () => {
     expect(BY_ID.get('notify')).toMatchObject({ label: 'Notify When a Document Arrives', menu: 'Sidelit', keys: [], composing: true });
     expect(why('notify', facts({ doc: false, target: false }))).toBeUndefined();
     const ids = NATIVE.map(c => c.id);
-    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
+    const now = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
     expect(menuState(ids, facts(), now).checked).not.toContain('notify');
     expect(menuState(ids, facts(), { ...now, notify: false }).checked).not.toContain('notify');
     expect(menuState(ids, facts(), { ...now, notify: true }).checked).toContain('notify');
@@ -201,10 +201,10 @@ describe('which menu items apply', () => {
   });
   it('checks the current theme, font, sidebar, and mode, and follows a change', () => {
     const ids = NATIVE.map(c => c.id);
-    const now = { theme: 'stillwater-deep', font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
-    expect(menuState(ids, facts(), now).checked.sort()).toEqual(['font-plex', 'mode-read', 'sidebar', 'theme-stillwater-deep']);
-    const later = menuState(ids, facts(), { ...now, theme: 'system', font: 'system', sidebar: false, mode: 'source', inspecting: true, fullWidth: true });
-    expect(later.checked.sort()).toEqual(['font-system', 'full-width', 'inspect', 'mode-source', 'theme-system']);
+    const now = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: true, mode: 'rendered' as const, editing: false, inspecting: false, fullWidth: false };
+    expect(menuState(ids, facts(), now).checked.sort()).toEqual(['appearance-dark', 'font-plex', 'mode-read', 'sidebar', 'theme-stillwater-deep', 'theme-stillwater-light']);
+    const later = menuState(ids, facts(), { ...now, appearance: { mode: 'system', light: 'light', dark: 'stillwater' }, font: 'system', sidebar: false, mode: 'source', inspecting: true, fullWidth: true });
+    expect(later.checked.sort()).toEqual(['appearance-system', 'font-system', 'full-width', 'inspect', 'mode-source', 'theme-light', 'theme-stillwater']);
     expect(menuState(ids, facts(), { ...now, editing: true }).checked).toContain('mode-edit');
     // No mark on a mode when there is no document, or a server page is showing.
     expect(menuState(ids, facts({ doc: false }), now).checked.some(id => id.startsWith('mode-'))).toBe(false);
