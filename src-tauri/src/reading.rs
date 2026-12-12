@@ -72,7 +72,10 @@ impl Entry {
     fn valid(&self) -> bool {
         self.path.starts_with('/')
             && self.path.len() <= 4096
-            && !self.path.chars().any(char::is_control)
+            && !self
+                .path
+                .chars()
+                .any(|c| c.is_control() || crate::cli::direction_mark(c))
             && self.path[1..]
                 .split('/')
                 .all(|p| !matches!(p, "" | "." | ".."))
@@ -377,6 +380,43 @@ mod tests {
                 .is_some()
         );
         assert!(open_listed(&state, &reading, 2, |_| panic!("already granted")).is_err());
+    }
+
+    #[test]
+    fn a_granted_folder_now_a_file_is_asked_about_first() {
+        use crate::service::open_listed;
+        let (_t, dir) = root();
+        let sub = dir.join("project");
+        fs::create_dir(&sub).unwrap();
+        let inside = sub.join("a.md");
+        fs::write(&inside, "words").unwrap();
+        let state = Service::default();
+        let reading = Reading(Mutex::new(vec![
+            Some(inside.to_str().unwrap().into()),
+            Some(sub.to_str().unwrap().into()),
+        ]));
+        assert!(open_listed(&state, &reading, 0, |_| true)
+            .unwrap()
+            .is_some());
+        assert!(state.covers(&sub));
+        fs::remove_dir_all(&sub).unwrap();
+        fs::write(&sub, "now a file").unwrap();
+        let mut asked = false;
+        assert!(open_listed(&state, &reading, 1, |p| {
+            asked = p == sub;
+            false
+        })
+        .unwrap()
+        .is_none());
+        assert!(asked);
+        assert!(!state.covers(&dir.join("sibling.md")));
+    }
+
+    #[test]
+    fn a_name_with_a_direction_mark_is_dropped() {
+        let mut e = entry(1);
+        e.path = "/notes/txt.\u{202e}dm.rs".into();
+        assert!(!e.valid());
     }
 
     #[test]

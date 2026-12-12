@@ -51,6 +51,15 @@ impl Service {
         let inner = self.0.lock().unwrap();
         inner.covers(path)
     }
+    // A document granted itself, or strictly inside a granted folder. The folder's own name, now a file, is not.
+    fn covers_document(&self, path: &Path) -> bool {
+        let inner = self.0.lock().unwrap();
+        inner.grants.contains(path)
+            || inner
+                .roots
+                .iter()
+                .any(|root| path != root && path.starts_with(root))
+    }
     pub(crate) fn closed_and_granted(&self, path: &Path) -> bool {
         let inner = self.0.lock().unwrap();
         inner.covers(path) && !inner.open.contains(path)
@@ -342,7 +351,7 @@ pub(crate) fn open_listed(
     approve: impl FnOnce(&Path) -> bool,
 ) -> Result<Option<Opened>> {
     let path = reading.listed(index)?;
-    if !state.covers(&path) && !approve(&path) {
+    if !state.covers_document(&path) && !approve(&path) {
         return Ok(None);
     }
     if reading.listed(index)? != path {
