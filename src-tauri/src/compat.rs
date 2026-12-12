@@ -332,7 +332,7 @@ fn check_package(dir: &Path) -> Result<Outcome, String> {
     }
 }
 
-const CHECKS: [Check; 12] = [
+const CHECKS: [Check; 13] = [
     ("review-notes", check_notes),
     ("review-marks", check_baseline),
     ("recovery-checkpoint", check_recovery),
