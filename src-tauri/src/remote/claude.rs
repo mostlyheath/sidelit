@@ -196,6 +196,8 @@ impl Inner {
             session_id: None,
             block_id: None,
             process: Some("claude".into()),
+            local_pid: None,
+            turn_started_at: None,
             busy: false,
             connected,
             protocol_problem: None,

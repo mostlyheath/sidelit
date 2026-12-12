@@ -104,6 +104,10 @@ export interface AgentTarget {
   sessionId?: string;
   blockId?: string;
   process?: string;
+  /** Only for matching this Mac's Claude Code hook and pane in one listing. */
+  localPid?: number;
+  /** Unix seconds at the start of the last turn the hook recorded. */
+  turnStartedAt?: number;
   busy: boolean;
   connected: boolean;
   /** The session's extension speaks no protocol this app can use: it is older, or newer, than this app. */

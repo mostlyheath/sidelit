@@ -3,6 +3,7 @@
 import type { AgentTarget } from './api';
 import type { FeedbackMessage } from './inspection';
 import { agentName, requestKind, wantsAnswer, type RequestKind, type SentRequest } from './requests';
+import { paneWhy } from './agent-targets';
 import { THEN_STOP } from './remote-id';
 
 /** The one phrase for a turn that ended, whichever agent's. Nothing in it reads as success (invariant 16). */
@@ -17,8 +18,63 @@ export function sessionName(target: AgentTarget, all: AgentTarget[], details: bo
   return target.label + (target.blockId && (details || twin) ? ' · Rex ' + target.blockId.slice(-8) : '');
 }
 
-/** "to Pi · project", as the one line that stands for a lone session; it says when that session is busy. */
-export function sessionLine(target: AgentTarget, all: AgentTarget[], details: boolean): string {
+/** Local time, with the day for earlier turns and requests. */
+export const localTime = (at: number) => {
+  const time = new Date(at);
+  const today = time.toDateString() === new Date().toDateString();
+  return today ? time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : time.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+/** Turn.at is the start, even after Stop. An open turn may have been interrupted without a hook event. */
+function localHook(target: AgentTarget, project?: string) {
+  const root = target.projectRoot;
+  const prefix = project && project.replace(/\/$/, '') + '/';
+  const folder = prefix && root.startsWith(prefix) ? root.slice(prefix.length) : projectName(root);
+  const when = target.turnStartedAt && localTime(target.turnStartedAt * 1000);
+  const name = target.label === 'Claude Code' ? 'Claude Code hook' : target.label + ' · hook';
+  const parts = [name];
+  if (root !== project && folder) parts.push(folder);
+  if (target.busy) parts.push(when ? 'turn open since ' + when : 'turn open');
+  else {
+    if (when) parts.push('last turn started ' + when);
+    if (target.why || target.protocolProblem) parts.push('not ready');
+    else if (!when) parts.push('ready');
+  }
+  return parts.join(' · ');
+}
+
+/** Both pickers use the same words. Compare the finished rows, since different times can read as the same minute. */
+export function sessionOptions(all: AgentTarget[], details: boolean, project?: string, notes = false) {
+  const rows = all.map(target => {
+    const name = sessionName(target, all, details);
+    const on = target.machine ? ' on ' + target.machine : '';
+    const status = target.busy ? ' · working' : target.why ? ' · not ready' : '';
+    let text: string;
+    if (target.route === 'claude' && !target.machine && target.connected) text = localHook(target, project);
+    else if (target.route === 'claude') text = name + on + ' · Claude Code hook' + status;
+    else if (target.route === 'pane') text = name + on + ' · Rex pane' + (target.agent === 'other' ? ' · cannot type here' : status);
+    else text = name + (notes ? ' · ' + target.projectRoot : '') + (!target.connected ? ' · setup needed' : target.busy ? ' · busy' : '');
+    const title = [target.projectRoot, target.why && paneWhy(target.why)].filter(Boolean).join('\n');
+    return { target, text, title };
+  });
+  return rows.map(row => {
+    const twins = rows.filter(other => other.text === row.text && other.target.id !== row.target.id);
+    if (!twins.length) return row;
+    let length = 4;
+    while (twins.some(other => other.target.id.slice(-length) === row.target.id.slice(-length))) length++;
+    return { ...row, text: row.text + ' · ' + row.target.id.slice(-length) };
+  });
+}
+
+/** One line for a lone session. */
+export function sessionLine(target: AgentTarget, all: AgentTarget[], details: boolean, projectRoot?: string): string {
+  if (target.route === 'claude' && !target.machine) return 'to ' + localHook(target, projectRoot);
+  return sessionAddress(target, all, details);
+}
+
+/** After a send the picker’s turn and readiness describe the previous turn. Keep just the destination. */
+export function sessionAddress(target: AgentTarget, all: AgentTarget[], details: boolean): string {
   const name = sessionName(target, all, details);
   const project = target.projectRoot ? projectName(target.projectRoot) : '';
   return 'to ' + name + (target.route === 'claude' && target.machine ? ` on ${target.machine}` : '') + (project && !name.includes(project) ? ' · ' + project : '') + (target.busy ? ' · busy' : '');

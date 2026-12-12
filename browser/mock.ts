@@ -154,6 +154,8 @@ export interface MockState {
   exports: { name: string; html: string }[];
   /** Whether `feedback_status` reports Pi's turn as ended. */
   settled: boolean;
+  /** The local hooks available on the next refresh. A pane can gain a hook while the picker is open. */
+  claude: AgentTarget[];
   /** Once settled, what `claude_status` says of a Claude Code request's record (its revision, and whether it is final)
    * and what `claude_answer` gives, when set, as claude.rs: a turn whose end another `Stop` hook blocked goes on. */
   claudeTurn: { revision: string; final: boolean; answer?: AgentAnswer };
@@ -746,7 +748,7 @@ export function installMock(cfg: MockConfig) {
           : "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again.";
         return claudeRequests.state !== "current" ? [] : [{ id: "claude-folder", label: "Claude Code requests", projectRoot: "", busy: false, connected: false, route: "claude", agent: "claude", answers: false, why }];
       }
-      const list = (cfg.claude ?? [])
+      const list = state.claude
         .filter((t) => holds.startsWith(t.projectRoot.replace(/\/$/, "") + "/") || holds === t.projectRoot)
         .map((t) => ({ ...t, route: "claude" as const, agent: "claude" as const, answers: true }));
       claudeList = list.map((t) => t.id);
@@ -756,7 +758,7 @@ export function installMock(cfg: MockConfig) {
       if ((message.document.path ?? "").startsWith("remote://")) throw "A request about a document on another machine goes only to an agent on that machine, so nothing was sent.";
       if (!claudeList.includes(targetId)) throw "That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.";
       if (claudeSent.has(targetId + "|" + message.id)) throw "This request already went to Claude Code, so it was not sent again.";
-      const target = (cfg.claude ?? []).find((t) => t.id === targetId);
+      const target = state.claude.find((t) => t.id === targetId);
       if (target?.why) throw target.why;
       if (!prompt.startsWith(`Sidelit feedback [${message.id}]\n`)) throw "The request is not one Sidelit can send, so nothing was sent.";
       claudeSent.set(targetId + "|" + message.id, message.intent ?? "edit");
@@ -772,7 +774,7 @@ export function installMock(cfg: MockConfig) {
         return claudeRequests.state !== "current" ? [] : [{ id: "claude-folder", label: "Claude Code requests", projectRoot: "", busy: false, connected: false, route: "claude", agent: "claude", answers: false, why: "Sidelit's folder for requests to Claude Code is not a private folder of yours, so nothing was sent: no Claude Code session can take a request until you remove it and start Claude Code again." }];
       }
       const inside = (folder: string, path: string) => path === folder || path.startsWith(folder.replace(/\/$/, "") + "/");
-      const list = (cfg.claude ?? [])
+      const list = state.claude
         .filter((t) => holds.some((path) => inside(t.projectRoot, path)))
         .map((t) => ({
           ...t, route: "claude" as const, agent: "claude" as const, answers: false,
@@ -784,7 +786,7 @@ export function installMock(cfg: MockConfig) {
     claude_send_notes: ({ targetId, message, prompt }: { targetId: string; message: { id: string; notes: { document: { path?: string } }[] }; prompt: string }): DeliveryAck => {
       if (!claudeNoteList.includes(targetId)) throw unsent("That Claude Code session is not in Sidelit's last list for this document, so nothing was sent. Refresh the list and choose again.");
       if (claudeSent.has(targetId + "|" + message.id)) throw { why: "This request already went to Claude Code, so it was not sent again.", nothingSent: false };
-      const target = (cfg.claude ?? []).find((t) => t.id === targetId);
+      const target = state.claude.find((t) => t.id === targetId);
       if (target?.why) throw unsent(target.why);
       if (!message.notes.every((note) => (note.document.path ?? "").startsWith(target!.projectRoot.replace(/\/$/, "") + "/"))) throw unsent("Its folder does not hold every document these notes are about, so nothing was sent. Select notes about documents in that folder, or send them to Pi.");
       if (!prompt.startsWith(`Sidelit feedback [${message.id}]\nReview batch: ${message.notes.length} notes.`)) throw unsent("The prompt does not match the request, so nothing was sent.");
@@ -880,7 +882,7 @@ export function installMock(cfg: MockConfig) {
   };
 
   const state: MockState = {
-    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claudeTurn: { revision: "ended.1", final: true }, claudeAway: false, verdictError: null, previews: {}, handlers, hash, remote,
+    disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claude: cfg.claude ?? [], claudeTurn: { revision: "ended.1", final: true }, claudeAway: false, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;
       // Only while connected: a change made while the link is down is reported when the watch is armed again.

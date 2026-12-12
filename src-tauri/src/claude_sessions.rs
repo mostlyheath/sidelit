@@ -239,18 +239,25 @@ fn revision(asked: &link::Asked) -> String {
 
 /// Why nothing can be sent to the session now, as its files say: a format this app cannot read, a turn it has not
 /// said ended, or no waiter.
-fn why(dir: &Path, entry: &Entry) -> Result<(), &'static str> {
+fn why(
+    dir: &Path,
+    entry: &Entry,
+    turns: &Result<Option<link::Turns>, link::Unread>,
+) -> Result<(), &'static str> {
     if let Some(problem) = entry.problem() {
         return Err(format_words(problem));
     }
-    let turns = match link::read_turns(dir, entry.pid) {
+    let turns = match turns {
         Err(link::Unread::Newer) => return Err(format_words("newer")),
         Err(link::Unread::Unsafe) => return Err(UNSAFE_FILES),
         Ok(Some(turns)) if turns.turn.as_ref().is_some_and(|t| !t.ended) => return Err(WORKING),
         Ok(turns) => turns,
     };
     if !link::waiting(dir, entry) {
-        let failed = turns.and_then(|t| t.turn).is_some_and(|t| t.failed);
+        let failed = turns
+            .as_ref()
+            .and_then(|t| t.turn.as_ref())
+            .is_some_and(|t| t.failed);
         return Err(if failed { LAST_FAILED } else { NOT_WAITING });
     }
     Ok(())
@@ -291,6 +298,8 @@ impl Claude {
             session_id: None,
             block_id: None,
             process: Some("claude".into()),
+            local_pid: None,
+            turn_started_at: None,
             busy: false,
             connected: false,
             protocol_problem: None,
@@ -348,16 +357,24 @@ impl Claude {
                 continue;
             }
             let id = target_id(entry.pid, &entry.session_id);
+            let turns = link::read_turns(dir, entry.pid);
             let why = if held < holds.len() {
                 Some(NOT_ALL_HELD)
             } else if notes && !entry.batches && entry.problem().is_none() {
                 Some(NO_NOTES_YET)
             } else {
-                why(dir, entry).err()
+                why(dir, entry, &turns).err()
             };
-            let problem = entry.problem().or_else(|| {
-                (link::read_turns(dir, entry.pid) == Err(link::Unread::Newer)).then_some("newer")
-            });
+            let problem = entry
+                .problem()
+                .or_else(|| matches!(turns, Err(link::Unread::Newer)).then_some("newer"));
+            let turn_started_at = turns
+                .ok()
+                .flatten()
+                .filter(|t| problem.is_none() && t.session_id.as_ref() == Some(&entry.session_id))
+                .and_then(|t| t.turn)
+                .map(|turn| turn.at)
+                .filter(|&at| at > 0 && at <= now());
             // Two sessions in one folder read the same otherwise.
             let twins = entries
                 .iter()
@@ -378,6 +395,8 @@ impl Claude {
                 session_id: None,
                 block_id: None,
                 process: Some("claude".into()),
+                local_pid: Some(entry.pid),
+                turn_started_at,
                 busy: why == Some(WORKING),
                 connected: true,
                 protocol_problem: problem,
@@ -469,7 +488,7 @@ impl Claude {
         if holds.is_empty() || !holds.iter().all(|h| h.starts_with(&listed.folder)) {
             return Err(if notes { NOT_ALL_HELD } else { NOT_HELD }.into());
         }
-        why(dir, &entry)?;
+        why(dir, &entry, &link::read_turns(dir, entry.pid))?;
         if notes && !entry.batches {
             return Err(NO_NOTES_YET.into());
         }

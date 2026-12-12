@@ -8,11 +8,8 @@ import Menu from './Menu';
 import { Waiting } from './marks';
 import { ErrorLine, ErrorText } from './MessageView';
 import { explainError, sentence } from './messages';
-import { claudeNotesLine, NO_SESSION_FOR_NOTES, notesHeading, notesSendLabel, noteStatus, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED } from './request-view';
+import { claudeNotesLine, NO_SESSION_FOR_NOTES, notesHeading, notesSendLabel, noteStatus, sessionAddress, sessionChoice, sessionLine, sessionOptions, showProjectHeadings, TURN_ENDED } from './request-view';
 import { nextTarget, paneWhy, rememberTarget, rememberedTarget, targetBlocked, targetKey } from './agent-targets';
-
-// A Claude Code session reached through its Sidelit hook: whether it can take the notes now, as the composer says it.
-const hookNote = (target: AgentTarget) => ' · Claude Code hook' + (target.busy ? ' · working' : target.why ? ' · not ready' : '');
 import ProtocolNotice from './ProtocolNotice';
 
 export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, isStale, confirm, onOpenChange, onExport, details = false, onSetUpAgents }: {
@@ -201,15 +198,14 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       {stale && !attempt?.ack && <label className="feedback-notice review-stale"><input type="checkbox" disabled={busy} checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Send the captured versions (restored, changed, or closed documents)</label>}
     </div>
     <div className="feedback-delivery">
-      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}>{target ? sessionLine(target, listed, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh sessions for notes">Refresh</button>}</div>}
+      {attempt && <div className="feedback-target-row"><span className="feedback-session" tabIndex={0} title={target ? sessionAddress(target, listed, details) : attempt.target + ' · disconnected'}>{target ? sessionAddress(target, listed, details) : attempt.target + ' · disconnected'}</span>{(!attempt.ack || !!targetError || refreshing) && <button disabled={loading || busy} title={loading ? 'Looking for sessions' : 'Look again for the session this batch is addressed to. The target does not change.'} onClick={() => { setRefreshing(true); setRefresh(n => n + 1); }} aria-label="Refresh sessions for notes">Refresh</button>}</div>}
       {!attempt && choice.kind === 'none' && !loading && <div className="feedback-target-row"><span /><button disabled={busy} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh sessions for notes">Refresh</button></div>}
-      {!attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, listed, details)}{choice.target.route === 'claude' ? hookNote(choice.target) : ''}</button>}
+      {!attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, listed, details, project)}</button>}
       {!attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>To</span><select ref={picker} className="field" aria-label="Session for notes" value={targetId} disabled={busy || loading} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onChange={e => { chosenByPerson.current = true; choices.current.set(project ?? '', e.target.value); setTargetId(e.target.value); if (project) rememberTarget(targetKey(project), e.target.value); }}>
         <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
         {targetId && !listed.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
-        {listed.map(target => target.route === 'claude'
-          ? <option key={target.id} value={target.id} title={target.why ? paneWhy(target.why) : target.projectRoot}>{sessionName(target, listed, details)}{hookNote(target)}</option>
-          : <option key={target.id} value={target.id} disabled={!target.connected}>{sessionName(target, listed, details)} · {target.projectRoot}{target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
+        {sessionOptions(listed, details, project, true).map(({ target, title, text }) =>
+          <option key={target.id} value={target.id} title={title} disabled={!target.connected}>{text}</option>)}
       </select></label><button disabled={loading || busy} title={loading ? 'Looking for sessions' : busy ? 'Wait for the current step to finish' : undefined} onClick={() => setRefresh(n => n + 1)} aria-label="Refresh sessions for notes">Refresh</button></div>}
       {!attempt?.ack && <ProtocolNotice target={target} onSetUpAgents={onSetUpAgents} />}
       {!attempt && !target && hookNotices.map(t => <div key={t.id} className="feedback-status">{t.label}: {paneWhy(t.why!)}</div>)}

@@ -165,6 +165,8 @@ impl Inner {
                     session_id: None,
                     block_id: None,
                     process: None,
+                    local_pid: None,
+                    turn_started_at: None,
                     busy: session.get("busy") == Some(&json!(true)),
                     connected: true,
                     protocol_problem: match session.get("protocolProblem").and_then(Value::as_str) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTarget } from '../src/api';
-import { CLAUDE_MARKERS, chooseTarget, hasClaudeMarkers, nextTarget, sameProject, targetBlocked } from '../src/agent-targets';
+import { CLAUDE_MARKERS, chooseTarget, hasClaudeMarkers, listedTargets, nextTarget, sameProject, targetBlocked } from '../src/agent-targets';
 
 const session = (id: string, projectRoot: string, connected = true): AgentTarget => ({ id, label: id, projectRoot, connected, busy: false });
 
@@ -59,5 +59,42 @@ describe('a choice the person made', () => {
     expect(targetBlocked('', undefined)).toBe('Choose a connected session first');
     expect(targetBlocked('a', session('a', '/repo', false))).toMatch(/needs setup/);
     expect(targetBlocked('a', session('a', '/repo'))).toBeUndefined();
+  });
+});
+
+describe('one row for a local Claude Code process', () => {
+  const hook: AgentTarget = { ...session('hook', '/repo'), agent: 'claude', route: 'claude', localPid: 42 };
+  const pane: AgentTarget = { ...hook, id: 'pane', route: 'pane' };
+  const found = (value: AgentTarget[]) => ({ status: 'fulfilled' as const, value });
+  const list = (panes: AgentTarget[], hooks: AgentTarget[]) => listedTargets(found([]), found(panes), found(hooks)).targets;
+
+  it('leaves a pane out only behind a ready hook in the same folder, and never one the person chose or remembered', () => {
+    expect(list([pane], [hook]).map(t => t.id)).toEqual(['hook']);
+    // A hook that cannot take the request now leaves the pane, which may be idle and typeable.
+    for (const change of [{ busy: true }, { why: 'Turn open' }, { protocolProblem: 'older' as const }]) {
+      expect(list([pane], [{ ...hook, ...change }]).map(t => t.id)).toEqual(['hook', 'pane']);
+    }
+    // A reused process id in another folder is not the same Claude Code.
+    expect(list([{ ...pane, projectRoot: '/repo/docs' }], [hook]).map(t => t.id)).toEqual(['hook', 'pane']);
+    // A choice keeps its route: the pane stays listed and stays chosen.
+    const kept = listedTargets(found([]), found([pane]), found([hook]), ['pane']).targets;
+    expect(kept.map(t => t.id)).toEqual(['hook', 'pane']);
+    expect(nextTarget('pane', true, kept, '', '/repo')).toBe('pane');
+    expect(chooseTarget(kept, 'pane', '/repo')).toBe('pane');
+    expect(chooseTarget(list([pane], [hook]), '', '/repo')).toBe('hook');
+  });
+
+  it('never merges by folder, across machines, or without an unambiguous local Claude Code pid', () => {
+    for (const change of [{ localPid: undefined }, { localPid: 43 }, { machine: 'arthur' }, { connected: false }, { agent: 'codex' as const }]) {
+      expect(list([{ ...pane, ...change }], [hook])).toHaveLength(2);
+      expect(list([pane], [{ ...hook, ...change }])).toHaveLength(2);
+    }
+    for (const localPid of [undefined, 0, -1, 1, 1.5]) {
+      expect(list([{ ...pane, localPid }], [{ ...hook, localPid }])).toHaveLength(2);
+    }
+    expect(list([{ ...pane, machine: 'arthur' }], [{ ...hook, machine: 'arthur' }])).toHaveLength(2);
+    expect(list([pane, { ...pane, id: 'pane2' }], [hook])).toHaveLength(3);
+    expect(list([pane], [hook, { ...hook, id: 'hook2' }])).toHaveLength(3);
+    expect(list([pane], [])).toEqual([pane]);
   });
 });

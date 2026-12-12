@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentTarget, DeliveryAck } from '../src/api';
 import { LOOK_AT_THE_PANE } from '../src/requests';
 import type { FeedbackMessage } from '../src/inspection';
-import { claudeNotesLine, requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionChoice, sessionLine, sessionName, showProjectHeadings, TURN_ENDED, answerLine, answerNotes, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
+import { claudeNotesLine, requestHere, notesHeading, contextLines, noteStatus, notesSendLabel, sentLine, sessionAddress, sessionChoice, sessionLine, sessionName, sessionOptions, showProjectHeadings, TURN_ENDED, answerLine, answerNotes, answerStatus, ANSWER_CUT, ANSWER_LATER, ANSWER_NOTE, ANSWERS_IN_PANE, ANSWERS_IN_PI } from '../src/request-view';
 
 const target = (id: string, extra: Partial<AgentTarget> = {}): AgentTarget => ({ id, label: 'Pi', projectRoot: '/work/sidelit', connected: true, busy: false, ...extra });
 const message = (extra: Partial<FeedbackMessage['document']> = {}, selection: Partial<FeedbackMessage['selection']> = {}): FeedbackMessage => ({
@@ -36,6 +36,31 @@ describe('session names', () => {
   });
   it('says when the one session is busy', () => {
     expect(sessionLine(target('a', { busy: true }), [], false)).toBe('to Pi · sidelit · busy');
+  });
+  it('shows the relative folder and local start time in both pickers and on the one-session line', () => {
+    const at = new Date(2023, 5, 21, 21, 14);
+    const when = at.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const hook = target('claude-1', { label: 'Claude Code', route: 'claude', turnStartedAt: at.getTime() / 1000, projectRoot: '/work/site/docs/api' });
+    const text = 'Claude Code hook · docs/api · last turn started ' + when;
+    for (const notes of [true, false]) {
+      expect(sessionOptions([hook], false, '/work/site', notes)[0]).toEqual({ target: hook, text, title: hook.projectRoot });
+    }
+    expect(sessionLine(hook, [hook], false, '/work/site')).toBe('to ' + text);
+    expect(sessionAddress(hook, [hook], false)).toBe('to Claude Code · api');
+    const open = { ...hook, busy: true, why: 'It may be working, so nothing was sent.' };
+    expect(sessionOptions([open], false, hook.projectRoot)[0]).toMatchObject({
+      text: 'Claude Code hook · turn open since ' + when, title: hook.projectRoot + '\nIt may be working.',
+    });
+  });
+  it('adds just enough of the id to separate rows that still read alike, including the same minute', () => {
+    const a = target('hook-a1234', { label: 'Claude Code', route: 'claude', turnStartedAt: 1700000000 });
+    const b = { ...a, id: 'hook-b1234', turnStartedAt: 1700000001 };
+    const c = { ...a, id: 'hook-c1234', projectRoot: '/work/sidelit/docs' };
+    const rows = sessionOptions([a, b, c], false, a.projectRoot);
+    expect(rows[0].text).toMatch(/ · a1234$/);
+    expect(rows[1].text).toMatch(/ · b1234$/);
+    expect(rows[2].text).not.toContain('1234');
+    expect(sessionOptions([target('aaaa'), target('bbbb')], false).map(row => row.text)).toEqual(['Pi · aaaa', 'Pi · bbbb']);
   });
   it('shows the Rex id with Request Details on, or when two sessions share a label', () => {
     const a = target('a', { blockId: 'block:00000000abcdef12' }), b = target('b', { blockId: 'block:00000000fedcba98' });

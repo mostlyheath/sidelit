@@ -299,6 +299,8 @@ export default function App() {
   const [targetError, setTargetError] = useState<unknown>('');
   const [targets, setTargets] = useState<AgentTarget[]>([]);
   const [targetId, setTargetId] = useState("");
+  const targetIdNow = useRef(targetId);
+  targetIdNow.current = targetId;
   const targetChosen = useRef(false);
   const [serverUrl, setServerUrl] = useState("");
   const [serverDialog, setServerDialog] = useState(false);
@@ -613,7 +615,7 @@ export default function App() {
       if (!valid) return;
       // Pi's lookup failing is said only when no pane or session can take the request either: a notice that is no
       // destination does not hide it.
-      const listed = listedTargets(pi, inPanes, claude);
+      const listed = listedTargets(pi, inPanes, claude, [...(targetChosen.current ? [targetIdNow.current] : []), rememberedTarget(requestTargetKey(feedback))]);
       const list = listed.targets;
       setTargets(list);
       if ("error" in listed) throw listed.error;
