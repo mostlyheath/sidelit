@@ -38,11 +38,11 @@
     "createUpdaterArtifacts": false,
     "targets": ["app", "dmg"],
     "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/dark/32x32.png",
+      "icons/dark/128x128.png",
+      "icons/dark/128x128@2x.png",
+      "icons/dark/icon.icns",
+      "icons/dark/icon.ico"
     ],
     "category": "Productivity",
     "shortDescription": "Visual previews and feedback beside your terminal.",
