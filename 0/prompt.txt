@@ -1,0 +1,372 @@
+<task-notification>
+<task-id>bxiw08ih4</task-id>
+<summary>Monitor event: "Wait for PR 83 CI to finish"</summary>
+<event>[Monitor expired after 5m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+---
+
+can you open that doc in sidelit on zaphod?
+
+---
+
+<task-notification>
+<task-id>bbf8jn0yp</task-id>
+<tool-use-id>toolu_01P6LvQyUCfAjvXFHEmMXJQX</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bbf8jn0yp.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for PR 84 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b5jkg94g7</task-id>
+<tool-use-id>toolu_01EPq1o2GDWiyANM1DCs6bBY</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b5jkg94g7.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for Release workflow" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+i think i did it
+
+---
+
+ok let's do it!
+
+---
+
+SID-97 - yes
+
+i haven't seen ghost scroll for awhile, but keep it open in case i do find it and can repro
+
+---
+
+<task-notification>
+<task-id>b611qb3un</task-id>
+<tool-use-id>toolu_01JU6B38DCBuXDVRbyywWEey</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b611qb3un.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for slarti build" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bgpqffvbp</task-id>
+<tool-use-id>toolu_01TRNsPfsLomm7oDEpEV9biA</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bgpqffvbp.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for smoke scripts" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b48pkcf6j</task-id>
+<tool-use-id>toolu_01Fr3VFXkxqMsCp3yyNWtS27</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b48pkcf6j.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for companion rerun" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b0i062tio</task-id>
+<tool-use-id>toolu_01VnuDT2tvULkg8xwwVa9Fxn</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b0i062tio.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for slarti benchmarks" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+1. yes that's fine. but let's make an issue for it so i can have an agent hill climb it
+2. write smoke scripts
+
+---
+
+<task-notification>
+<task-id>bedkdgqns</task-id>
+<tool-use-id>toolu_01GPyGofEnpXTk4HKotEq9ee</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bedkdgqns.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for PR 85 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_r4fnr4c6aw completed:
+
+All five smoke scripts **passed on slarti** against the packaged v0.12.32 test bundle. Every run reported `focusStolen: 0` and `visibleWindows: 0`.
+
+| Script | Coverage | Result |
+|---|---|---|
+| [hook-smoke.py](scripts/hook-smoke.py) | Approve, deny with notes, dismissal, changed plan, staged-copy cleanup | PASS |
+| [claude-smoke.py](scripts/claude-smoke.py) | Session discovery, exact prompts, Explain answer, Notes batch | PASS |
+| [remote-smoke.py](scripts/remote-smoke.py) | Real macOS host, stand-in Rex, read-only document, image, refresh, live handoff | PASS |
+| [feedback-smoke.py](scripts/feedback-smoke.py) | Restored answer and unfinished request, zero follow-up calls across two polling ticks | PASS |
+| [desktop-smoke.py](scripts/desktop-smoke.py) | Export policy, embedded assets, zero external loads, matching Print page | PASS |
+
+[Complete JSON results from the final sequential run](file:///home/heath/.bb/thread-storage/thr_r4fnr4c6aw/slarti-v0.12.32-smoke-64b6860.json)
+
+**Remaining manual checks:** Export uses the existing Save As simulation pattern. Print stops at `api.printPage()` because both Rust commands would open native dialogs. Real Claude Code, real Rex connections, SSH machines, and arrival notifications remain outside these checks.
+
+Updated [VERIFICATION.md](VERIFICATION.md), [docs/development.md](docs/development.md), and [ROADMAP.md](ROADMAP.md). Python compilation and all 10 helper tests passed on both machines.
+
+Five commits pushed to `origin/smoke-linux-flows`, ending at `64b6860`. No application code changed, no PR opened, and `.slarti-run.sh` remains uncommitted.
+
+---
+
+[bb system]
+
+@thread:thr_5fujykpmky completed:
+
+1. **Waiter socket and lock file left in the real `sidelit-claude` registry on failure (and lock file left even on pass)**
+   - **Files & lines:** [scripts/claude-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/claude-smoke.py#L27-L29), [scripts/claude-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/claude-smoke.py#L140-L144), [scripts/smoke_driver.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/smoke_driver.py#L69-L82)
+   - **Problem:** Because release request hooks always use the Mac's real `$DARWIN_USER_TEMP_DIR/sidelit-claude` directory, `claude_link.rs` creates `{pid}.json`, `{pid}.turns.json`, `{pid}.lock`, and `{pid}-{waiter}.sock` there ([src-tauri/src/claude_link.rs](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/src-tauri/src/claude_link.rs#L256-L267)). On failure while any waiter (`first`, `second`, or `last`) is running, `smoke_driver.py`'s `hook()` calls `child.kill()` (`SIGKILL`), bypassing `Waiter`'s `SIGTERM` handler and `Drop` so `{pid}-{child.pid}.sock` is not unlinked. Then `claude-smoke.py`'s `finally` only removes `entry` and `turns`, never `{pid}-{waiter}.sock` or `{pid}.lock` (`SessionEnd` does not remove `{pid}.lock` either, so `{pid}.lock` is also left behind on a passing run).
+   - **Concrete failure scenario:** If `Window(...)` or `send()` times out while the `SessionStart` waiter is running, `hook()` kills the waiter with `SIGKILL` and `claude-smoke.py` exits leaving `{pid}-{first.pid}.sock` and `{pid}.lock` in `$DARWIN_USER_TEMP_DIR/sidelit-claude`. Even a passing run leaves `{pid}.lock` in the real registry.
+   - **Fix:** In `smoke_driver.py`'s `hook()`, send `SIGCONT` (in case stopped) and `SIGTERM` first, wait briefly (`child.wait(timeout=2)`), and fall back to `child.kill()` only on `TimeoutExpired`. In `claude-smoke.py`, record each waiter's `child.pid` and, in `finally`, also unlink `registry / f'{pid}-{waiter}.sock'` and `registry / f'{pid}.lock'` (checking `not path.is_symlink()`, `missing_ok=True`) when the script created them.
+
+2. **Review socket folder and handoff receipt file left in the real `TMPDIR` (or `/tmp`) after a `hook-smoke.py` failure**
+   - **Files & lines:** [scripts/hook-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/hook-smoke.py#L29-L41), [scripts/smoke_driver.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/smoke_driver.py#L79-L82)
+   - **Problem:** `hook-smoke.py` overrides `HOME=str(folder)` (isolating `Library/Caches/Sidelit/plans`), but does not override `TMPDIR`. Inside `sidelit hook claude-code`, `run_review` creates `sidelit-review-XXXXXX/verdict.sock` and `sidelit-handoff-XXXXXX` in `env::temp_dir()` (or `/tmp` if the path exceeds 103 bytes; [src-tauri/src/main.rs](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/src-tauri/src/main.rs#L164-L183)). When a check fails while a hook child is still running or `SIGSTOP`ped, `hook()` kills it with `SIGKILL`, so Rust never drops those temporary handles and leaves the folder, socket, and receipt file in the Mac's real temp directory.
+   - **Concrete failure scenario:** If `wait(lambda: 'Sending your verdict to Claude Code' in app.body(), ...)` times out while `child` is `SIGSTOP`ped in test 4 ([scripts/hook-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/hook-smoke.py#L71-L80)), `hook()` sends `SIGKILL`, leaving `sidelit-review-XXXXXX/verdict.sock` and `sidelit-handoff-XXXXXX` behind in `TMPDIR` (or `/tmp`).
+   - **Fix:** Allocate the temp directory with a short path under `/tmp` (`tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-plan-')`, as `remote-smoke.py` does, so `review_parent` stays under the 103-byte Unix socket limit) and pass `TMPDIR=str(folder)` alongside `HOME=str(folder)` in `review()`.
+
+3. **Failure in `remote-smoke.py` leaves `smoke-mac` remembered in `localStorage`, causing later runs to invoke the Mac's real `rex`**
+   - **Files & lines:** [scripts/remote-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/remote-smoke.py#L101-L123)
+   - **Problem:** Clicking `smoke-mac` (line 102) persists `"smoke-mac"` in `localStorage` (`remoteMachines`) of `app.sidelit.feature-check`, and `Forget smoke-mac` is only clicked at the end of the happy path (line 116). `fresh_profile()` in [scripts/desktop_app.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/desktop_app.py#L27-L36) only deletes `recovery` and `history`, not WebKit `localStorage`. On startup, [src/App.tsx](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/src/App.tsx#L984-L992) automatically calls `api.remoteConnect(machine)` and `api.remoteMachines()` for every remembered machine.
+   - **Concrete failure scenario:** If `remote-smoke.py` fails on the image, refresh, or live-handoff check (lines 106–114), `smoke-mac` remains in `localStorage`. When the next smoke script (`desktop-smoke.py`, `feedback-smoke.py`, `hook-smoke.py`, or `review-smoke.py`—none of which override `REX_BIN_DIR`) launches `Sidelit Feature Check.app`, the app immediately invokes the Mac's real `rex` (`rex hosts --json` and `rex --server=smoke-mac ...`) and renders the machine switcher in the sidebar.
+   - **Fix:** Wrap the connected phase inside `with isolated_app(BINARY):` in a `try/finally` that removes `"smoke-mac"` from `localStorage` (or disconnects/forgets it via `app.js`) before `isolated_app` terminates the app. (Also drop `check=True` from `subprocess.run([HOST, 'stop'], ...)` in the outer `finally` at line 123 so a host that failed to start after `> "$dir/start"` created the file does not mask the original exception.)
+
+4. **Export font check in `desktop-smoke.py` passes even when zero fonts are embedded**
+   - **Files & lines:** [scripts/desktop-smoke.py](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/scripts/desktop-smoke.py#L1002-L1027), [VERIFICATION.md](file:///home/heath/code/sidelit/.claude/worktrees/smoke-flows/VERIFICATION.md#L11)
+   - **Problem:** Line 1002 (`assert not re.search(r'@import|url\((?!data:font/woff2;base64,)', html, re.I)`) only verifies that no *non-inline* `url(...)` or `@import` appears, and line 1013 (`await doc.fonts.ready`) resolves immediately with zero fonts. Neither check asserts that any inline font is actually present or loaded, even though the comment (line 1003) and `VERIFICATION.md` (line 11) claim "its image and fonts were inline".
+   - **Concrete failure scenario:** If `export-style.ts` regresses and drops its `@font-face` rules so the exported HTML embeds zero fonts, both line 1002 and `await doc.fonts.ready` still pass.
+   - **Fix:** Assert `'data:font/woff2;base64,' in html` and record/assert `doc.fonts.size > 0` (with at least one font in `status === "loaded"`) in `window.__opened`.
+
+---
+
+can you please set up the tokentracker thing? i want to see what my tokens look like lol
+
+---
+
+i want you to pipe the dashboard through rex to zaphod so i can use the local host thing on zaphod to see the dashboard on arthur
+
+---
+
+[bb system]
+
+@thread:thr_r4fnr4c6aw completed:
+
+Fixed all four review findings and pushed four commits to `origin/smoke-linux-flows`, ending at `3dbeedf`.
+
+All four scripts passed sequentially on slarti against v0.12.32.
+
+```json
+{
+  "claude-smoke.py":  {"result":"PASS","focusSamples":59,"focusStolen":0,"visibleWindows":0},
+  "hook-smoke.py":    {"result":"PASS","focusSamples":9,"focusStolen":0,"visibleWindows":0},
+  "remote-smoke.py":  {"result":"PASS","focusSamples":22,"focusStolen":0,"visibleWindows":0},
+  "desktop-smoke.py": {"result":"PASS","focusSamples":341,"focusStolen":0,"visibleWindows":0,"exportFontsLoaded":1,"errors":[]}
+}
+```
+
+[Complete JSON reports](file:///home/heath/.bb/thread-storage/thr_r4fnr4c6aw/slarti-v0.12.32-smoke-3dbeedf.json)
+
+Additional interrupted runs confirmed waiter cleanup, plan temporary-folder removal, and removal of `smoke-mac` across relaunch. A local check confirmed the two-second SIGKILL fallback and preservation of unrelated files and symlinks.
+
+Python compilation and all 10 helper tests passed on both machines. Updated the verification and development documentation. No application code changed.
+
+---
+
+<task-notification>
+<task-id>bpsa48693</task-id>
+<tool-use-id>toolu_01Bj3UezuTqxFg1q2iTzJt9t</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bpsa48693.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for PR 86 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+> **Dashboard:** I added a Rex session on arthur called **`tokentracker`**. It shows one link, `http://localhost:17680/dashboard`.
+>
+> 1. In Rex on zaphod, switch to the `tokentracker` session.
+> 2. Click the link. Rex should set up a forward to arthur's dashboard and open it in your browser.
+>
+> zaphod's own port 17680 is already taken by the sync tunnel, so the forward will probably land on another port, and the browser opens that one. I didn't switch your Rex window to the session from here, so it won't jump without you. If the click doesn't set up a forward, tell me and I'll trigger zaphod's Forward Port action instead, which opens a small dialog there.
+
+
+can we please make a note of this in the top level claude.md?
+
+---
+
+ok sick, you can take it down now. 
+
+now let's get back to sidelit
+
+---
+
+<task-notification>
+<task-id>b7wrfva82</task-id>
+<tool-use-id>toolu_01DFnYdwdPPsyF954LrXwxnU</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b7wrfva82.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the old builds on slarti" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_dz2j2r3j5r completed:
+
+Committed as `e64ee34` on `sid-57-upgrade-smoke`. The working tree is clean. No push or PR.
+
+### What the script does
+
+[scripts/upgrade-smoke.py](scripts/upgrade-smoke.py) runs one upgrade pair at a time.
+
+1. Validates both bundle identifiers and versions, then clears the disposable profile once.
+2. Launches the old app and sets Stillwater, 17px text, recovery off, and Full Width where supported.
+3. Saves an Explain note against a selected paragraph using the old version’s controls.
+4. Changes another paragraph on disk and verifies the resulting change mark.
+5. Quits cleanly and records the saved note and baseline.
+6. Launches the current app against the same profile and verifies the preferences, visible note, quoted text, and change mark.
+7. Quits and compares the complete saved JSON records for data loss. It also checks that the document remains unchanged by the upgrade.
+
+Both launches use the focus guard.
+
+### Identifier and storage findings
+
+All three builds use the identifier supplied at build time. The script requires **`app.sidelit.upgrade-check`** on both bundles. No profile copying is needed.
+
+The application data root is `~/Library/Application Support/app.sidelit.upgrade-check/`.
+
+| Data | 0.9.1 | 0.10.0 | Current |
+|---|---|---|---|
+| Notes | `review/notes.json`, v1 | Same | Reads v1 |
+| Marks | `review/baselines/<path-sha256>.json`, v1 | Same | Same |
+| Theme and size | WebKit localStorage | Same | Same, through `windowStore` |
+| Full Width | Unavailable | `fullWidth` in localStorage | Same |
+| Recovery | `recovery/session.json`, v1 | Same | Reads v1 |
+
+Both old releases leave the recovery directory behind when recovery is explicitly disabled. The script checks that today's app respects that choice, despite recovery now defaulting to on. It does not exercise restoring a saved draft.
+
+### Mac build commands
+
+Run from the current checkout, with the two tagged worktrees beside it.
+
+```sh
+CURRENT="$PWD"
+OLD_091="$CURRENT/../old-0.9.1"
+OLD_010="$CURRENT/../old-0.10.0"
+
+(
+  cd "$OLD_091" &&
+  pnpm install --frozen-lockfile &&
+  pnpm tauri build --features desktop-test \
+    --config '{"identifier":"app.sidelit.upgrade-check","productName":"Sidelit Upgrade 0.9.1"}'
+)
+
+(
+  cd "$OLD_010" &&
+  pnpm install --frozen-lockfile &&
+  pnpm tauri build --features desktop-test \
+    --config '{"identifier":"app.sidelit.upgrade-check","productName":"Sidelit Upgrade 0.10.0"}'
+)
+
+pnpm install --frozen-lockfile
+pnpm tauri build --features desktop-test \
+  --config '{"identifier":"app.sidelit.upgrade-check","productName":"Sidelit Upgrade Check"}'
+```
+
+### Run both upgrades
+
+```sh
+BUNDLE="src-tauri/target/release/bundle/macos"
+
+export SIDELIT_TEST_BINARY="$CURRENT/$BUNDLE/Sidelit Upgrade Check.app/Contents/MacOS/sidelit"
+
+SIDELIT_OLD_BINARY="$OLD_091/$BUNDLE/Sidelit Upgrade 0.9.1.app/Contents/MacOS/sidelit" \
+  python3 scripts/upgrade-smoke.py
+
+SIDELIT_OLD_BINARY="$OLD_010/$BUNDLE/Sidelit Upgrade 0.10.0.app/Contents/MacOS/sidelit" \
+  python3 scripts/upgrade-smoke.py
+```
+
+### Verification on Linux
+
+- Python compilation passed.
+- All 11 desktop helper tests passed.
+- Simulated profile handoffs, lost-field detection, and production identifier rejection passed.
+- Selectors checked against both old trees and current source.
+
+**The real packaged Mac runs remain unverified.** I updated [docs/development.md](docs/development.md) and left `VERIFICATION.md` and `ROADMAP.md` untouched.
+
+Git reported a read-only `packed-refs.lock` warning during commit. The commit succeeded and is present on the branch.
+
+---
+
+<task-notification>
+<task-id>bx603iyfa</task-id>
+<tool-use-id>toolu_015WqngAX9kMkeBoULZD1deG</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bx603iyfa.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the current build on slarti" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bp6w08gmz</task-id>
+<tool-use-id>toolu_01445AF1kEiWMEmnaBToZ2qq</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bp6w08gmz.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the upgrade runs on slarti" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bul55bp56</task-id>
+<tool-use-id>toolu_0132yQiSQNvGwzj772r8XypF</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bul55bp56.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the 0.10.0 rerun" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b3rc50lca</task-id>
+<tool-use-id>toolu_01NaQU3WbHFBNYLFqo6UZsQ7</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b3rc50lca.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait in background for PR 86 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bq3d6owke</task-id>
+<tool-use-id>toolu_01Wiu1UjJKHRhCBQcitTMNev</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bq3d6owke.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 87 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+what about the title bar?
+
+---
+
+yes all looks right
