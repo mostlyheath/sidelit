@@ -13,12 +13,12 @@ export interface Surface {
   dialog: boolean;
   panel: boolean;
   busy: boolean;
-  // The dialog is Settings, which lists the preferences the View menu sets: those stay live behind it, so the menu
-  // and the dialog change each other.
+  // The dialog is Settings, which lists the preferences the View menu sets and the actions of its own sections
+  // (Updates holds Check for Updates…): those stay live behind it, so the menu and the dialog change each other.
   settings?: boolean;
 }
 
-const PREFERENCE = /^(theme-|font-|size-|show-)|^(full-width|notify)$/;
+const PREFERENCE = /^(theme-|font-|size-|show-)|^(full-width|notify|updates)$/;
 
 /** True when an action must wait: the same answer for its key and its native menu item. */
 export function surfaceBlocks(id: string, s: Surface): boolean {
@@ -211,7 +211,7 @@ export function why(id: string, f: Facts): string | undefined {
 
 export interface Choices {
   theme: string;
-  font: string;
+  font: string | undefined; // A named interface family has no menu item.
   sidebar: boolean;
   mode?: "rendered" | "source";
   editing: boolean;
@@ -231,7 +231,8 @@ export interface NativeState {
 
 /** What the native menu shows: which items are off and which carry a check mark. */
 export function menuState(ids: string[], f: Facts, now: Choices, surface?: Surface): NativeState {
-  const checked = [`theme-${now.theme}`, `font-${now.font}`];
+  const checked = [`theme-${now.theme}`];
+  if (now.font) checked.push(`font-${now.font}`);
   if (now.sidebar) checked.push("sidebar");
   if (now.inspecting) checked.push("inspect");
   if (now.fullWidth) checked.push("full-width");

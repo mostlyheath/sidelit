@@ -104,6 +104,8 @@ export default function Source({
   onChange,
   theme,
   fontSize,
+  fontFamily = MONOSPACE_FONT,
+  caret = true,
   original,
   readOnly = false,
   history,
@@ -120,6 +122,9 @@ export default function Source({
   onChange: (text: string) => void;
   theme: ResolvedTheme;
   fontSize: number;
+  fontFamily?: string;
+  // Whether the caret blinks (Settings → Appearance, SID-109). Only an option changes, never the model.
+  caret?: boolean;
   original?: string;
   readOnly?: boolean;
   history: Ref<EditorHistory>;
@@ -183,9 +188,10 @@ export default function Source({
       readOnly,
       wordWrap: "on" as const,
       minimap: { enabled: false },
-      fontFamily: MONOSPACE_FONT,
+      fontFamily,
       fontSize,
       lineHeight: Math.round(fontSize * 1.5),
+      cursorBlinking: caret ? ("blink" as const) : ("solid" as const),
       padding: { top: 24 },
       scrollBeyondLastLine: false,
       theme: "sidelit-one",
@@ -336,11 +342,17 @@ export default function Source({
     });
   }, [fontSize]);
   useEffect(() => {
-    void document.fonts
-      .load(`16px ${MONOSPACE_FONT}`)
-      .then(() => monaco.editor.remeasureFonts())
+    // The Settings switch (SID-109): only an option changes; the editor and its model stay as they are.
+    editor.current?.updateOptions({ cursorBlinking: caret ? "blink" : "solid" });
+  }, [caret]);
+  useEffect(() => {
+    editor.current?.updateOptions({ fontFamily });
+    let current = true;
+    void document.fonts.load(`16px ${fontFamily}`)
+      .then(() => { if (current) monaco.editor.remeasureFonts(); })
       .catch(console.error);
-  }, []);
+    return () => { current = false; };
+  }, [fontFamily]);
   return (
     <div
       ref={root}

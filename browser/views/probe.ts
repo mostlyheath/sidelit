@@ -63,6 +63,8 @@ export interface ProbeOptions {
   otherwise: string[];
   /** The running mark's class. */
   runningMark: string;
+  /** A text caret, whose blink is not motion (SID-85): animations on it are not counted. */
+  caret: string;
 }
 
 export function installProbe(options: ProbeOptions) {
@@ -404,6 +406,8 @@ export function installProbe(options: ProbeOptions) {
         const effect = a.effect as KeyframeEffect | null;
         const target = effect?.target;
         if (target && (target as Element).closest?.(`.${options.runningMark}`)) return [];
+        // A text caret blinks for as long as its editor holds focus; that is not motion (SID-85).
+        if (target && (target as Element).closest?.(options.caret)) return [];
         const timing = effect?.getComputedTiming();
         const name = a instanceof CSSAnimation ? a.animationName : a instanceof CSSTransition ? `transition of ${a.transitionProperty}` : a.id || "script animation";
         const remaining = timing ? Number(timing.endTime) - Number(timing.localTime ?? 0) : Infinity;

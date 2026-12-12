@@ -84,8 +84,8 @@ describe('the stylesheet', () => {
     expect(literal.sort()).toEqual([]);
   });
   it('sets the interface font from a variable the document does not share', () => {
-    expect(shell).toMatch(/:root\[data-interface-font="system"\] \{\s*--font-ui: var\(--font-system\);/);
-    expect(shell).toMatch(/--font-ui: var\(--font-prose\);/);
+    expect(shell).toContain('--font-ui: var(--font-plex);');
+    expect(shell).toContain('--font-prose: var(--font-plex);');
     expect(shell).toMatch(/\.milkdown \.ProseMirror \{[^}]*font-size: var\(--document-font-size\)/);
   });
 });

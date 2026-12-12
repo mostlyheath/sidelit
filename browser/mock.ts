@@ -1,7 +1,7 @@
 // A fake Tauri backend for the browser suite. `installMock` runs in the page before the app loads
 // (Playwright serializes it with `addInitScript`), so it must not use anything from this module's scope.
 // It records every command the app invokes, with its arguments and result.
-import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, WaitingEntry } from "../src/api";
+import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, SystemFonts, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 import type { SavedRequest } from "../src/request-history";
@@ -42,6 +42,7 @@ export interface MockConfig {
   report?: RequestReport;
   /** localStorage entries set before the app starts: the theme, the Show switches. */
   storage?: Record<string, string>;
+  fonts?: SystemFonts;
   /** What `image_data` returns for an image on the fake disk, as a data: URL, by absolute path; others get one clear pixel.
    * An SVG's viewBox size, which service.rs sends when the file gives no size of its own, can be given alongside. */
   images?: Record<string, string | { url: string; size: [number, number] | null }>;
@@ -420,6 +421,7 @@ export function installMock(cfg: MockConfig) {
     restore_session: () => readRecovery().record?.session ?? null,
     set_menu_state: () => null,
     set_frame_color: () => null,
+    system_fonts: () => cfg.fonts ?? { version: 1, families: ["Georgia", "Menlo", `Printer's "Serif"`], fixed: ["Menlo"] },
     set_notify: () => null,
     // As verdicts.rs: one verdict per review, refused when `verdictError` says so.
     verdict_send: ({ verdict }: { id: string; verdict: string; notes: { quote: string; note: string }[] }) => {

@@ -16,7 +16,7 @@ export const THEME_NAMES: Record<ResolvedTheme, string> = {
   dark: "Fold Dark",
   light: "Fold Light",
 };
-// The font of the chrome. The document keeps its own reading font.
+// The two View menu items and the original interfaceFont preference. Settings also lists installed families (fonts.ts).
 export const INTERFACE_FONTS = ["plex", "system"] as const;
 export type InterfaceFont = (typeof INTERFACE_FONTS)[number];
 export const DEFAULT_INTERFACE_FONT: InterfaceFont = "plex";
@@ -30,6 +30,13 @@ export const readingWidthName = (full: boolean) => (full ? "full" : "capped");
 /** Only the saved word "true" turns the cap off; anything else, or nothing, keeps it. */
 export function savedFullWidth(value: string | null): boolean {
   return value === "true";
+}
+// The text caret blinks while it waits for the next key. Off, the rich editor's drawn caret and Source's caret
+// stay solid. Kept per device, like the theme (SID-109).
+export const CARET_KEY = "caretBlink";
+/** Only the saved word "false" turns the blink off; anything else, or nothing, keeps it. */
+export function savedCaretBlink(value: string | null): boolean {
+  return value !== "false";
 }
 // A system notification when an agent hands over a document while the window is not focused. On unless turned off;
 // Rust posts it and decides when, and the window only tells it this switch (`setNotify`).

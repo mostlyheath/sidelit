@@ -115,6 +115,14 @@ const NOTES = [
 ];
 
 const menu = (mock: Mock, action: string) => mock.emit("menu-action", action);
+/** Settings (SID-109): open the window and choose one of its four sections. */
+const settingsSection = async (page: Page, mock: Mock, name: string) => {
+  await menu(mock, "settings");
+  const d = page.getByRole("dialog", { name: "Settings" });
+  await expect(d).toBeVisible();
+  await d.getByRole("tab", { name }).click();
+  await expect(d.getByRole("tab", { name, selected: true })).toBeFocused();
+};
 const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
 const selectionActions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Document sidebar" });
@@ -548,11 +556,42 @@ export const VIEWS: View[] = [
     go: async (page, mock) => { await menu(mock, "session"); await expect(page.getByRole("dialog", { name: "Session & Recovery" })).toBeVisible(); },
   },
   {
-    name: "Settings",
+    // Settings (SID-29) is a window of four sections (SID-109), each with its own view so the checks run on all
+    // four. General is where the window opens; the others are reached by their tab.
+    name: "Settings, General",
     go: async (page, mock) => {
       await menu(mock, "settings");
-      await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
-      // The Updates group (SID-108) is part of the same dialog, so its switch is measured with the rest.
+      const d = page.getByRole("dialog", { name: "Settings" });
+      await expect(d).toBeVisible();
+      await expect(d.getByRole("tab", { name: "General", selected: true })).toBeVisible();
+      await expect(d.getByRole("checkbox", { name: "Notify When a Document Arrives" })).toBeVisible();
+    },
+  },
+  {
+    name: "Settings, Appearance",
+    go: async (page, mock) => {
+      await settingsSection(page, mock, "Appearance");
+      await expect(page.getByRole("dialog", { name: "Settings" }).getByLabel("Theme")).toBeVisible();
+    },
+  },
+  {
+    name: "Settings, Fonts",
+    go: async (page, mock) => {
+      await settingsSection(page, mock, "Fonts");
+      const d = page.getByRole("dialog", { name: "Settings" });
+      for (const label of ["Interface font", "Reading font", "Code font"]) {
+        const select = d.getByRole("combobox", { name: label });
+        await expect(select).toBeVisible();
+        await expect(select.locator("option").filter({ hasText: "Menlo" })).toHaveCount(1);
+      }
+      await expect(d.getByText("Exported pages and printing use Sidelit's own fonts.")).toBeVisible();
+    },
+  },
+  {
+    name: "Settings, Updates",
+    go: async (page, mock) => {
+      // The Updates section (SID-108) is part of the same window, so its switch is measured with the rest.
+      await settingsSection(page, mock, "Updates");
       await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("radiogroup", { name: "Channel" })).toBeVisible();
     },
   },

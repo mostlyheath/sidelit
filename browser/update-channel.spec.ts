@@ -1,5 +1,6 @@
-// The Updates group of Settings (SID-108): Stable or Nightly, saved by Rust, and a nightly build on Stable told why
-// no update was found. Changing the channel does not check for updates by itself.
+// The Updates section of Settings (SID-108, in a window of four sections, SID-109): Stable or Nightly, saved by
+// Rust, a nightly build on Stable told why no update was found, and a button that runs Sidelit → Check for
+// Updates…. Changing the channel does not check for updates by itself.
 import type { Page } from "@playwright/test";
 import { BASE, expect, test, type Mock } from "./fixtures";
 
@@ -9,22 +10,24 @@ const notice = (page: Page) => page.getByRole("region", { name: "Status" }).getB
 const CHANNEL_WORDS = "Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems.";
 const NIGHTLY_WORDS = "You have a nightly build. Stable will update you when its next release is newer.";
 
-async function open(page: Page, mock: Mock) {
-  await menu(mock, "settings");
-  await expect(settings(page)).toBeVisible();
-}
-
 // The app checks for updates at startup. Wait until that check finished, so a manual one cannot be swallowed by the
 // guard that holds one check at a time.
 async function awaitStartupCheck(mock: Mock) {
   await expect.poll(async () => (await mock.calls("check_update")).filter((call) => call.result !== undefined).length).toBeGreaterThanOrEqual(1);
 }
 
-test("shows the channel, saves the choice, and changing it does not check by itself", async ({ page, mock }) => {
+async function open(page: Page, mock: Mock) {
+  await menu(mock, "settings");
+  await expect(settings(page)).toBeVisible();
+  await settings(page).getByRole("tab", { name: "Updates" }).click();
+  await expect(settings(page).getByRole("tab", { name: "Updates", selected: true })).toBeFocused();
+}
+
+test("shows the channel, saves the choice, and Check for Updates… runs the menu's action", async ({ page, mock }) => {
   await awaitStartupCheck(mock);
   await open(page, mock);
   const d = settings(page);
-  await expect(d.getByRole("heading", { level: 3, name: "Updates" })).toBeVisible();
+  await expect(d.getByRole("tab", { name: "Updates", selected: true })).toBeVisible();
   await expect(d.getByText(CHANNEL_WORDS)).toBeVisible();
   const segments = d.getByRole("radiogroup", { name: "Channel" });
   await expect(segments.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
@@ -38,11 +41,18 @@ test("shows the channel, saves the choice, and changing it does not check by its
 
   // The change alone checks nothing; only a check passes the channel.
   expect((await mock.calls("check_update"))[0].args).toEqual({ channel: "stable" });
+
+  // The button runs the same action as Sidelit → Check for Updates…, which stays live behind this dialog.
+  await d.getByRole("button", { name: "Check for Updates…" }).click();
+  const checks = await mock.waitForCall("check_update", 2);
+  expect(checks[1].args).toEqual({ channel: "nightly" });
+  await expect(notice(page)).toContainText("Sidelit is up to date.");
+
   await d.getByRole("button", { name: "Close" }).click();
   await expect(settings(page)).toHaveCount(0);
   await menu(mock, "updates");
-  const checks = await mock.waitForCall("check_update", 2);
-  expect(checks[1].args).toEqual({ channel: "nightly" });
+  const again = await mock.waitForCall("check_update", 3);
+  expect(again[2].args).toEqual({ channel: "nightly" });
 });
 
 test.describe("a nightly build", () => {

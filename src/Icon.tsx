@@ -24,6 +24,10 @@ const paths = {
   warning: "M12 3 2 20h20z M12 9v5 M12 17h.01",
   caution: "M8 3h8l5 5v8l-5 5H8l-5-5V8z M12 7.5v5 M12 16h.01",
   back: "m9 14-5-5 5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  // Settings sections (SID-109): the Fonts tab, a letter A drawn as a stroke.
+  type: "M6 19 12 5l6 14 M8.6 14.5h6.8",
+  // The Updates tab: an arrow down into a tray.
+  download: "M12 4v9 M8.5 9.5 12 13l3.5-3.5 M4 16.5v1.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1.5",
 };
 export type IconType = keyof typeof paths;
 

@@ -1,38 +1,55 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { RecoveryStatus, UpdateChannel } from "./api";
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { RecoveryStatus, SystemFonts, UpdateChannel } from "./api";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 import { tabStep, useRoving } from "./roving";
-import {
-  INTERFACE_FONTS, INTERFACE_FONT_NAMES, MAX_FONT_SIZE, MIN_FONT_SIZE, THEMES, THEME_NAMES,
-  themePreference, interfaceFont, type InterfaceFont, type ThemePreference,
-} from "./appearance";
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, THEMES, THEME_NAMES, themePreference, type ThemePreference } from "./appearance";
+import { fontStack, quoteFamily, type FontChoice, type FontKey, type SavedFont } from "./fonts";
 import { RECOVERY_LEFT_ALONE } from "./recovery";
 import { SWITCHES, type Shown, type SwitchName } from "./shown";
 
-// The Updates group's words (SID-108). The channels' feeds are Rust's; changing one does not check for updates by
+// The Updates panel's words (SID-108). The channels' feeds are Rust's; changing one does not check for updates by
 // itself.
 const CHANNEL_WORDS = "Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems.";
 const CHANNEL_NEWER = "The channel was chosen by a newer Sidelit, so this Sidelit left the choice alone and checks Stable.";
 
-// The same preferences as the View menu, Sidelit → Notify When a Document Arrives, and Session & Recovery, in one
-// place. Each control calls the setter its menu item runs (App's state, which is the one writer of the saved value),
-// so a change here and a change there are the same change. Nothing here reaches an editor or a document.
+// The four sections along the top of the Settings window, as the macOS System Settings-era app preference
+// windows draw them: an icon above a short word, the chosen one marked (SID-109).
+const SECTIONS = [
+  { name: "general", title: "General", icon: "system" },
+  { name: "appearance", title: "Appearance", icon: "sun" },
+  { name: "fonts", title: "Fonts", icon: "type" },
+  { name: "updates", title: "Updates", icon: "download" },
+] as const;
+type SectionName = (typeof SECTIONS)[number]["name"];
+
+// The section that is open, remembered while the app runs. It is a place the person left off, not a preference:
+// nothing is written, and a restart opens General.
+let remembered: SectionName = "general";
+
+// App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
-  theme, onTheme, font, onFont, size, onSize, fullWidth, onFullWidth, shown, onShown, notify, onNotify,
-  channel, channelNewer, onChannel, recovery, onRecovery, close,
+  theme, onTheme, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
+  channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
 }: {
   channel: UpdateChannel;
   // The choice a newer Sidelit saved, which this version left alone; null when the choice is this one's.
   channelNewer: number | null;
   onChannel: (channel: UpdateChannel) => void;
+  // Runs Sidelit → Check for Updates…, the action table's `updates` action, which stays live behind this dialog.
+  onUpdates: () => void;
   theme: ThemePreference;
   onTheme: (theme: ThemePreference) => void;
-  font: InterfaceFont;
-  onFont: (font: InterfaceFont) => void;
+  fonts: Record<FontKey, SavedFont>;
+  installed?: SystemFonts;
+  onFontsOpen: () => void;
+  onFont: (key: FontKey, choice: FontChoice) => void;
   size: number;
   onSize: (delta: number) => void;
   fullWidth: boolean;
   onFullWidth: (full: boolean) => void;
+  caret: boolean;
+  onCaret: (blink: boolean) => void;
   shown: Shown;
   onShown: (name: SwitchName, on: boolean) => void;
   notify: boolean;
@@ -43,26 +60,49 @@ export default function SettingsDialog({
   close: () => void;
 }) {
   const id = useId();
+  const [open, setOpen] = useState(remembered);
+  useEffect(() => { if (open === "fonts") onFontsOpen(); }, [open, onFontsOpen]);
+  const choose = (name: SectionName) => {
+    remembered = name;
+    setOpen(name);
+  };
+  // The section row is one Tab stop; the arrow keys move along it, and choosing follows focus.
+  const tabs = useRef<HTMLDivElement>(null);
+  useRoving(tabs, ".settings-tab", tabStep, '[aria-selected="true"]');
   // Where focus was when it opened. React removes the dialog before the browser could hand focus back, so it is done here.
-  // The first control takes focus once the dialog is open: left alone, the browser may choose the scrolling body.
-  const first = useRef<HTMLSelectElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
+  // The open section's tab takes focus once the dialog is open: left alone, the browser may choose the scrolling body.
+  useEffect(() => {
+    tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }, []);
   const [from] = useState(() => document.activeElement);
   useEffect(() => () => { if (from instanceof HTMLElement && from.isConnected && from !== document.body) from.focus({ preventScroll: true }); }, [from]);
   return <Dialog title="Settings" onClose={close} className="settings-dialog">
+    <div className="settings-tabs" role="tablist" aria-label="Settings sections" ref={tabs}>
+      {SECTIONS.map((s) => <button
+        key={s.name} role="tab" className="settings-tab" id={`${id}-tab-${s.name}`}
+        aria-selected={open === s.name} aria-controls={`${id}-panel-${s.name}`}
+        onFocus={() => choose(s.name)}
+      ><Icon type={s.icon} /><span>{s.title}</span></button>)}
+    </div>
+    {/* All four panels stay in the layout, the ones not open unseen, so the window keeps one size — the tallest —
+        and does not jump when the person moves between sections. */}
     <div className="settings-body">
-      <Group id={`${id}-appearance`} title="Appearance">
+      <div role="tabpanel" className={panel(open === "general")} id={`${id}-panel-general`} aria-labelledby={`${id}-tab-general`}>
+        <label className="settings-check">
+          <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
+        </label>
+        <div className="settings-row">
+          <span>{recovery.newer ? RECOVERY_LEFT_ALONE : recovery.enabled ? "Recovery is on." : "Recovery is off."}</span>
+          <button className="standard" onClick={onRecovery}>Session &amp; Recovery…</button>
+        </div>
+      </div>
+      <div role="tabpanel" className={panel(open === "appearance")} id={`${id}-panel-appearance`} aria-labelledby={`${id}-tab-appearance`}>
         <div className="settings-row">
           <label htmlFor={`${id}-theme`}>Theme</label>
-          <select id={`${id}-theme`} className="field" ref={first} value={theme} onChange={(e) => onTheme(themePreference(e.target.value))}>
+          <select id={`${id}-theme`} className="field" value={theme} onChange={(e) => onTheme(themePreference(e.target.value))}>
             <option value="system">System</option>
             {THEMES.map((name) => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
           </select>
-        </div>
-        <div className="settings-row">
-          <span id={`${id}-font`}>Interface font</span>
-          <Segments labelledBy={`${id}-font`} value={font} onChange={(name) => onFont(interfaceFont(name))}
-            options={INTERFACE_FONTS.map((name) => ({ value: name, label: INTERFACE_FONT_NAMES[name] }))} />
         </div>
         <div className="settings-row">
           <span id={`${id}-size`}>Text size</span>
@@ -77,35 +117,76 @@ export default function SettingsDialog({
           <Segments labelledBy={`${id}-width`} value={fullWidth ? "full" : "capped"} onChange={(value) => onFullWidth(value === "full")}
             options={[{ value: "capped", label: "About 76 characters" }, { value: "full", label: "Full width" }]} />
         </div>
-      </Group>
-      <Group id={`${id}-show`} title="Show">
-        {SWITCHES.map((s) => <label key={s.name} className="settings-check">
-          <input type="checkbox" checked={shown[s.name]} onChange={(e) => onShown(s.name, e.target.checked)} />{s.label}
-        </label>)}
-      </Group>
-      <Group id={`${id}-arrivals`} title="Arrivals">
         <label className="settings-check">
-          <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
+          <input type="checkbox" checked={caret} onChange={(e) => onCaret(e.target.checked)} />Blinking caret
         </label>
-      </Group>
-      <Group id={`${id}-updates`} title="Updates">
+        <Group id={`${id}-show`} title="Show">
+          <div className="settings-show">
+            {SWITCHES.map((s) => <label key={s.name} className="settings-check">
+              <input type="checkbox" checked={shown[s.name]} onChange={(e) => onShown(s.name, e.target.checked)} />{s.label}
+            </label>)}
+          </div>
+        </Group>
+      </div>
+      <div role="tabpanel" className={panel(open === "fonts")} id={`${id}-panel-fonts`} aria-labelledby={`${id}-tab-fonts`}>
+        <FontSelect label="Interface font" name="uiFont" font={fonts.uiFont} families={installed?.families} onFont={onFont} />
+        <FontSelect label="Reading font" name="readingFont" font={fonts.readingFont} families={installed?.families} onFont={onFont} />
+        <FontSelect label="Code font" name="codeFont" font={fonts.codeFont} families={installed?.fixed} onFont={onFont} />
+        <p className="settings-note">Exported pages and printing use Sidelit's own fonts.</p>
+      </div>
+      <div role="tabpanel" className={panel(open === "updates")} id={`${id}-panel-updates`} aria-labelledby={`${id}-tab-updates`}>
         <div className="settings-row">
           <span id={`${id}-channel`}>Channel</span>
           <Segments labelledBy={`${id}-channel`} value={channel} onChange={onChannel}
             options={[{ value: "stable", label: "Stable" }, { value: "nightly", label: "Nightly" }]} />
         </div>
         <p className="settings-note">{channelNewer ? CHANNEL_NEWER : CHANNEL_WORDS}</p>
-      </Group>
-      <Group id={`${id}-recovery`} title="Recovery">
-        <div className="settings-row">
-          <span>{recovery.newer ? RECOVERY_LEFT_ALONE : recovery.enabled ? "Recovery is on." : "Recovery is off."}</span>
-          <button className="standard" onClick={onRecovery}>Session &amp; Recovery…</button>
-        </div>
-      </Group>
+        <div className="settings-actions"><button className="standard" onClick={onUpdates}>Check for Updates…</button></div>
+      </div>
     </div>
     <div className="dialog-actions"><button onClick={close}>Close</button></div>
   </Dialog>;
 }
+
+const panel = (shown: boolean) => `settings-panel${shown ? " open" : ""}`;
+
+// Each list can hold up to 2,000 families. Keep the options through unrelated window updates.
+const FontSelect = memo(function FontSelect({ name, label, font, families, onFont }: {
+  name: FontKey;
+  label: string;
+  font: SavedFont;
+  families?: string[];
+  onFont: (key: FontKey, choice: FontChoice) => void;
+}) {
+  const id = useId();
+  const code = name === "codeFont";
+  const { choice } = font;
+  const missing = typeof choice === "object" && families && !families.includes(choice.family);
+  const value = typeof choice === "string" ? choice : `family:${choice.family}`;
+  const note = font.newer ? "A newer Sidelit saved this choice. Changes last until you quit."
+    : missing ? `${choice.family} is not installed, so Sidelit's font is used.` : undefined;
+  return <div className="settings-font">
+    <div className="settings-row">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} className="field" value={value} aria-describedby={note ? `${id}-note` : undefined}
+        onChange={e => {
+          const next = e.target.value;
+          onFont(name, next === "sidelit" || next === "system" ? next : { family: next.slice("family:".length) });
+        }}>
+        <option value="sidelit" style={{ fontFamily: fontStack("sidelit", undefined, code) }}>
+          {code ? "Sidelit (Inconsolata)" : "Sidelit (IBM Plex Sans)"}
+        </option>
+        <option value="system" style={{ fontFamily: fontStack("system", undefined, code) }}>
+          {code ? "System (SF Mono)" : "System (San Francisco)"}
+        </option>
+        {missing && <option value={value} disabled>{`${choice.family} (not installed)`}</option>}
+        {!!families?.length && <hr />}
+        {families?.map(family => <option key={family} value={`family:${family}`} style={{ fontFamily: quoteFamily(family) }}>{family}</option>)}
+      </select>
+    </div>
+    {note && <p id={`${id}-note`} className="settings-note">{note}</p>}
+  </div>;
+});
 
 function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return <section className="settings-group" aria-labelledby={id}>

@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
+import { api, type SystemFonts, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
@@ -38,14 +38,16 @@ import {
   savedFontSize,
   savedFullWidth,
   savedNotify,
+  savedCaretBlink,
+  CARET_KEY,
   NOTIFY_KEY,
   readingWidthName,
   READING_WIDTH_KEY,
   themePreference,
-  interfaceFont,
   resolvedTheme,
   isLightTheme,
 } from "./appearance";
+import { fontStack, legacyFont, readFonts, saveFont, type FontChoice, type FontKey } from "./fonts";
 import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Document } from "./documents";
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
@@ -316,11 +318,31 @@ export default function App() {
   const [size, setSize] = useState(() =>
     savedFontSize(windowStore.getItem("fontSize")),
   );
-  const [uiFont, setUiFont] = useState(() =>
-    interfaceFont(windowStore.getItem("interfaceFont")),
-  );
+  const [fonts, setFonts] = useState(readFonts);
+  const [installed, setInstalled] = useState<SystemFonts>();
+  // Ask once, only when the Fonts panel or a saved family needs the list; for a saved family, after
+  // startup's own requests, since Rust builds the list on the main thread.
+  const [needFonts, setNeedFonts] = useState(false);
+  const showFonts = useCallback(() => setNeedFonts(true), []);
+  useEffect(() => {
+    if (!initialized || !Object.values(fonts).some(f => typeof f.choice === "object")) return;
+    const timer = setTimeout(() => setNeedFonts(true), 500);
+    return () => clearTimeout(timer);
+  }, [initialized]);
+  useEffect(() => {
+    if (needFonts) void api.systemFonts().then(setInstalled, () => setInstalled({ version: 1, families: [], fixed: [] }));
+  }, [needFonts]);
+  const chooseFont = useCallback((key: FontKey, choice: FontChoice) => {
+    saveFont(key, choice);
+    setFonts(old => ({ ...old, [key]: { ...old[key], choice } }));
+  }, []);
+  const uiFont = fontStack(fonts.uiFont.choice, installed?.families);
+  const readingFont = fontStack(fonts.readingFont.choice, installed?.families);
+  const codeFont = fontStack(fonts.codeFont.choice, installed?.fixed, true);
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
   const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
+  // Whether the editors' caret blinks (Settings → Appearance, SID-109); off, both draw it solid.
+  const [caretBlink, setCaretBlink] = useState(() => savedCaretBlink(windowStore.getItem(CARET_KEY)));
   // The Show switches change only what is drawn; `shown` is read where each one applies.
   const [shown, setShown] = useState(readShown);
   // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
@@ -1002,13 +1024,16 @@ export default function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = resolved;
     // Only a variable changes: no editor is remounted and no text is written.
-    document.documentElement.dataset.interfaceFont = uiFont;
+    document.documentElement.style.setProperty("--font-ui", uiFont);
+    document.documentElement.style.setProperty("--font-prose", readingFont);
+    document.documentElement.style.setProperty("--font-mono", codeFont);
     document.documentElement.dataset.readingWidth = readingWidthName(fullWidth);
+    document.documentElement.dataset.caretBlink = caretBlink ? "blink" : "solid";
     document.documentElement.style.setProperty(
       "--document-font-size",
       `${size}px`,
     );
-  }, [resolved, size, uiFont, fullWidth]);
+  }, [resolved, size, uiFont, readingFont, codeFont, fullWidth, caretBlink]);
   // The title bar shows the window's own background. Only that native color changes.
   useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
   useEffect(() => {
@@ -1026,8 +1051,8 @@ export default function App() {
     void api.setNotify(notify).catch(() => {});
   }, [notify]);
   useEffect(() => {
-    windowStore.setItem("interfaceFont", uiFont);
-  }, [uiFont]);
+    windowStore.setItem(CARET_KEY, String(caretBlink));
+  }, [caretBlink]);
   useEffect(() => { writeShown(shown); }, [shown]);
   // What the error screen needs if App fails: the request or note edit not yet saved, and where the window was.
   useEffect(() => {
@@ -1270,7 +1295,7 @@ export default function App() {
     if (action === "stop-next" || action === "stop-prev") { setBarSelected("walk"); stepThroughWalk(action === "stop-next" ? 1 : -1); }
     // The same setters as the old Actions menu: nothing here touches an editor or a document.
     if (action.startsWith("theme-")) setTheme(themePreference(action.slice(6)));
-    if (action.startsWith("font-")) setUiFont(interfaceFont(action.slice(5)));
+    if (action === "font-plex" || action === "font-system") chooseFont("uiFont", action === "font-plex" ? "sidelit" : "system");
     if (action === "size-up") changeSize(1);
     if (action === "size-down") changeSize(-1);
     if (action === "size-reset") setSize(DEFAULT_FONT_SIZE);
@@ -1463,7 +1488,7 @@ export default function App() {
   const waitingReviews = verdictList.filter(reviewOpenFor);
   const machineList = machineRows(remote, waitingReviews, workspace, remote.looks.tints);
   const machineFilesShown = switcher && (!!shownMachine || remote.looks.shows === "all");
-  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: uiFont, sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
+  const native = JSON.stringify(menuState(NATIVE_IDS, facts, { theme, font: legacyFont(fonts.uiFont.choice), sidebar, mode: shownMode === "source" ? "source" : "rendered", editing: shownMode === "edit", inspecting: inspect, fullWidth, notify, shown }, surface));
   // The menu bar is native and only mirrors the window. If the call fails the menu keeps its last state.
   useEffect(() => { void api.setMenuState(JSON.parse(native)).catch(() => {}); }, [native]);
   useEffect(() => {
@@ -1726,6 +1751,8 @@ export default function App() {
                       original={comparison.disk.text}
                       theme={resolved}
                       fontSize={size}
+                      fontFamily={codeFont}
+                      caret={caretBlink}
                       readOnly={comparison.kind === "review"}
                       history={history}
                       onChange={(text) => typeInto(doc.path, text)}
@@ -1759,6 +1786,8 @@ export default function App() {
                     text={doc.text}
                     theme={resolved}
                     fontSize={size}
+                    fontFamily={codeFont}
+                    caret={caretBlink}
                     readOnly={readOnly(doc)}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
@@ -1780,6 +1809,8 @@ export default function App() {
                       text={doc.text}
                       theme={resolved}
                       fontSize={size}
+                      fontFamily={codeFont}
+                      caret={caretBlink}
                       history={history}
                       onChange={(text) => typeInto(doc.path, text)}
                       onTextSelection={captureSelection}
@@ -2004,10 +2035,13 @@ export default function App() {
         changeRecovery={changeRecovery}
         onSessionClose={() => setSessionDialog(false)}
         settings={settingsDialog ? {
-          theme, onTheme: setTheme, font: uiFont, onFont: setUiFont, size, onSize: changeSize,
-          fullWidth, onFullWidth: setFullWidth, shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
+          theme, onTheme: setTheme, fonts, installed, onFontsOpen: showFonts, onFont: chooseFont, size, onSize: changeSize,
+          fullWidth, onFullWidth: setFullWidth, caret: caretBlink, onCaret: setCaretBlink,
+          shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,
           channel: channelChoice?.channel ?? "stable", channelNewer: channelChoice?.newer ?? null, onChannel: chooseChannel,
+          // The same action as Sidelit → Check for Updates…, which stays live behind this dialog.
+          onUpdates: () => actionRef.current("updates"),
           onRecovery: () => { setSettingsDialog(false); setSessionDialog(true); },
           close: () => setSettingsDialog(false),
         } : undefined}

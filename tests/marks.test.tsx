@@ -86,7 +86,8 @@ describe('marks', () => {
     const moving = [...shell.matchAll(/animation: (?!none)([^;]+);/g)].map(match => match[1]);
     expect(moving).toEqual(['mark-turn 0.9s linear infinite', 'copied-in 0.18s ease-out', 'copied-in 0.18s ease-out']);
     expect(shell).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.milkdown \.milkdown-code-block \.tools-button-group > \.copy-button\[data-copied\]::after, button\[data-copied\]:not\(\.copy-button\) \{ animation: none; \}/);
-    expect([...shell.matchAll(/animation:/g)].length).toBe(5);
+    // The sixth is the Blinking caret switch stopping the drawn caret's blink (SID-109), which moves nothing.
+    expect([...shell.matchAll(/animation:/g)].length).toBe(6);
     expect([...shell.matchAll(/@keyframes/g)].length).toBe(2);
   });
   it('keeps the request button one width by reserving its mark slot', () => {

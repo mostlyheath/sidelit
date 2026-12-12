@@ -2,7 +2,8 @@
 // draft, no selection, and no names or paths of the person's documents; Rust gives home directories as `~`.
 import { api, type NativeDiagnostics } from "./api";
 import { dirty, type Document } from "./documents";
-import { interfaceFont, savedFontSize, savedFullWidth, themePreference, READING_WIDTH_KEY } from "./appearance";
+import { legacyFont, readFonts } from "./fonts";
+import { savedFontSize, savedFullWidth, themePreference, READING_WIDTH_KEY } from "./appearance";
 import { SWITCHES, readShown, type Shown } from "./shown";
 import { documents } from "./open-documents";
 import { copyText } from "./prompt";
@@ -21,6 +22,7 @@ export interface AppFacts {
   recovery?: boolean;
   /** The window's storage is a newer Sidelit's, of this format, and was left alone. */
   storageNewer?: number;
+  fontsNewer?: string[];
 }
 
 type Store = Pick<Storage, "getItem">;
@@ -30,10 +32,12 @@ export function appFacts(docs: readonly Document[], store: Store = windowStore, 
   const formats: Record<string, number> = {};
   for (const d of docs) formats[d.format] = (formats[d.format] ?? 0) + 1;
   const read = (key: string) => { try { return store.getItem(key); } catch { return null; } };
+  const fonts = readFonts({ getItem: read });
   return {
     theme: themePreference(read("themePreference")),
     resolved: root.dataset.theme ?? "",
-    font: interfaceFont(read("interfaceFont")),
+    font: legacyFont(fonts.uiFont.choice) ?? "custom",
+    fontsNewer: Object.entries(fonts).flatMap(([key, font]) => font.newer ? [`${key} (format ${font.newer})`] : []),
     size: savedFontSize(read("fontSize")),
     fullWidth: savedFullWidth(read(READING_WIDTH_KEY)),
     shown: readShown(store as Pick<Storage, "getItem" | "setItem">),
@@ -70,6 +74,7 @@ export function diagnosticsText(native: NativeDiagnostics | null, app: AppFacts,
     native?.newer?.recovery && `recovery data (format ${native.newer.recovery})`,
     native?.newer?.marks && `marks for ${native.newer.marks} ${native.newer.marks === 1 ? "document" : "documents"}`,
     app.storageNewer && `window preferences (format ${app.storageNewer})`,
+    ...(app.fontsNewer ?? []),
   ].filter(Boolean);
   if (left.length) lines.push(`Left alone, saved by a newer Sidelit: ${left.join(", ")}`);
   if (native) {
