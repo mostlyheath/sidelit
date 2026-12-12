@@ -1,0 +1,17 @@
+# Fix the 1.0 bug-hunt findings: requests
+
+Sidelit 1.0.0 ships Monday 2026-12-14 with no release candidate. A reviewer read main (ebe3708) and found the bugs in **/home/heath/.bb/thread-storage/thr_h3k94tddj5/hunt/requests-report.md** (read it in full; its scratch reproductions are under /tmp/hunt-requests/, which you may read and copy from). Your job: fix them, each with a test that fails before the fix and passes after.
+
+Worktree: /home/heath/code/sidelit/.claude/worktrees/hunt-requests (branch `hunt-requests`, from main). Work and commit only there (one commit per finding, or a few grouped by file, with a message saying what the person would have hit). Do not push. Run `pnpm install --frozen-lockfile` first (do not symlink node_modules). Read AGENTS.md first: its invariants are binding, and a fix must not weaken one.
+
+Before fixing each finding, confirm it is real by reading the code at main; if one turns out not to be real, skip it and say why. Keep each fix as small as the bug allows: no refactors, no new features, no saved-format or host-protocol changes. Where a reviewer's suggested fix would need one, find a fix that fails closed instead (refuse, keep, or ask) and say what you chose.
+
+Scope: all findings in the report. For finding 2, the picker's merge must also keep the pane an existing attempt is addressed to: pass the active request's attempt target id in `keep` (App.tsx, where listedTargets is called). For finding 4, a transient pane read error must not mark the request lost; prefer the smallest change that keeps polling and Check the pane working.
+
+## Checks before finishing (all must pass)
+`pnpm check`; `pnpm test`; browser specs for what you touched and then the full suite once, always with `BROWSER_PORT=5413` (other agents share this machine); `cargo fmt --manifest-path src-tauri/Cargo.toml --check`; `cargo test --manifest-path src-tauri/Cargo.toml`; if you touch host/ or a file it compiles by `#[path]`: `cargo fmt --manifest-path host/Cargo.toml --check`, `cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings`, `cargo test --manifest-path host/Cargo.toml --locked`. Headless Linux: no desktop checks.
+
+## Do not
+Touch ~/.claude, ~/.pi, /tmp/sidelit-claude-*, ssh, tailscale, Rex, or a running Sidelit host. Push.
+
+Finish with a short report: each finding fixed (one line: what changed, the test), skipped (why), and the check results with counts.
