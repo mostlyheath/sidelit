@@ -1,0 +1,13 @@
+Review an uncommitted change in the Sidelit repository at /home/heath/code/sidelit/.claude/worktrees/sid-109 (branch sid-109-settings). Do not edit any file, and do not commit.
+
+The change is in test-results/sid110.patch. The brief it was built from is /home/heath/reports/handoff-2026-12-11/brief-sid110-ui.md. Read AGENTS.md (invariants 6, 10, 18, 19), the patch, and the files it touches.
+
+Look for defects a person would hit, and for breaks of the brief or the invariants:
+- the saved format: old "plex"/"system" in interfaceFont still read and written the same, a named family never written where an older Sidelit reads it, a newer version's value left alone;
+- the font-family quoting (quotes, backslashes, control characters refused) and how it reaches CSS variables on the root;
+- a saved family missing from the list Rust returned: the default is used, the choice kept, and the note shown;
+- Monaco: fontFamily changed in place and remeasured after the font loads, never a remount or a new model;
+- Print and Export keep the bundled fonts; the preview sandbox is unchanged;
+- the first paint is never blocked on the font list.
+
+Your final message: a numbered list of findings, each with file, line, the problem, a concrete failure scenario, and a fix; or "no findings". Skip style nits.
