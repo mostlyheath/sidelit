@@ -81,6 +81,8 @@ export interface Facts {
   remoteRequest?: string;
   // How many requests the history holds, listed in the Requests tab.
   requests?: number;
+  pairing?: boolean;
+  selectionWhy?: string;
 }
 
 export const OPEN_FIRST = "Open a document first";
@@ -125,6 +127,8 @@ function remoteWhy(id: string, machine: string, request: string | undefined): st
     case "save":
     case "mode-edit":
       return readOnlyOn(machine);
+    case "show-me":
+    case "use-evidence":
     case "compare":
     case "links":
       return notOn(machine);
@@ -152,6 +156,16 @@ export function why(id: string, f: Facts): string | undefined {
     // A draft stays saveable, and the key that switches Read and Source stays as it was, behind a server preview.
     case "save":
       return f.doc ? undefined : OPEN_FIRST;
+    case "show-me":
+      if (document) return document;
+      if (f.pairing) return "Finish choosing evidence first";
+      if (!f.findable || f.editing) return "Select a passage in Markdown in Read";
+      return f.selectionWhy;
+    case "use-evidence":
+      if (document) return document;
+      if (!f.pairing) return "Choose Show me first";
+      if (f.format !== "text" && f.format !== "markdown") return "Choose Markdown, code or text";
+      return f.selectionWhy;
     case "mode-toggle":
       if (!f.doc) return OPEN_FIRST;
       return f.mode === "source" && f.format === "markdown" && !f.serverUrl ? f.reason ?? tooLarge(f, "read") : undefined;

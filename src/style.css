@@ -2507,3 +2507,34 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   body > :not(#sidelit-print) { display: none !important; }
   #sidelit-print { display: block; }
 }
+
+/* Show me. The excerpt is reader chrome, even inside a heading, quote or list. */
+.evidence-bar { color: var(--muted); }
+.milkdown .ProseMirror .evidence {
+  box-sizing: border-box;
+  margin-block: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font: var(--text-label)/1.5 var(--font-ui);
+  text-align: left;
+  white-space: normal;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.evidence-header { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.evidence-header button { min-height: var(--compact-height); padding: 2px 6px; }
+.evidence-header button[aria-expanded] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.evidence-header button[aria-expanded]::before { content: "▸"; margin-right: var(--space-1); }
+.evidence-header button[aria-expanded="true"]::before { content: "▾"; }
+.evidence-state { margin-right: auto; font-size: var(--text-small); }
+.evidence-state.changed, .evidence-missing { color: var(--strong); font-weight: 600; }
+.evidence-lines {
+  margin: var(--space-1) 6px;
+  overflow-x: auto;
+  white-space: pre;
+  tab-size: 4;
+  color: var(--text);
+  font: var(--text-row)/1.5 var(--font-mono);
+}

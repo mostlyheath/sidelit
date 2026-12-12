@@ -49,6 +49,9 @@ export function buildEntries(why: (id: string) => string | undefined, shown: Sho
       off: why(command.id),
     });
   }
+  for (const id of ["show-me", "use-evidence"]) {
+    out.push({ id, label: BY_ID.get(id)!.label, menu: "Selection", off: why(id) });
+  }
   return out;
 }
 

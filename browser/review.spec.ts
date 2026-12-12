@@ -115,8 +115,11 @@ test("a review on another machine takes notes the same way, and losing the link 
   await tabButton(page, "notes.md").click();
   await expect(bar(page)).toContainText("Claude Code on arthur is waiting for your review.");
   await dragSelect(page, editor(page).getByText("Notes on arthur"), 2, 120);
-  // No Pi session there: only Note is offered.
-  await expect(actions(page).getByRole("button")).toHaveText(["Note"]);
+  // No Pi session there. Only Note is available, and Show me says why it is off.
+  await expect(actions(page).getByRole("button")).toHaveText(["Note", "Show me…"]);
+  const show = actions(page).getByRole("button", { name: "Show me…" });
+  await expect(show).toHaveAttribute("aria-disabled", "true");
+  await expect(show).toHaveAccessibleDescription("Not for a document on arthur");
   await actions(page).getByRole("button", { name: "Note" }).click();
   await notes(page).getByRole("textbox", { name: "Note 1" }).fill("Say which machine.");
   await mock.emit("review-ended", { id: "h1", why: "lost" });

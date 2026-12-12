@@ -19,6 +19,8 @@ export interface SelectionContext {
   classes?: string[];
   styles?: Record<string, string>;
   sourceLine?: number | null;
+  // Local Source selection only. feedbackSelection deliberately leaves it out.
+  sourceEndLine?: number;
   surrounding?: string;
   locatorConfidence?: "exact" | "inferred";
   truncated?: boolean;
@@ -134,7 +136,13 @@ export function textContext(
   if (!selection.rangeCount) return;
   const range = selection.getRangeAt(0);
   if (root && !root.contains(range.commonAncestorContainer)) return;
-  const raw = selection.toString();
+  // A range can cross a reader widget even with user-select off. Never quote its text or its controls.
+  const evidence = ".evidence[data-sidelit-overlay]";
+  if ([range.startContainer, range.endContainer].some(n => (n instanceof Element ? n : n.parentElement)?.closest(evidence))) return;
+  const crossing = root?.querySelector(evidence) ? range.cloneContents() : undefined;
+  const widgets = crossing?.querySelectorAll(evidence);
+  widgets?.forEach(node => node.remove());
+  const raw = widgets?.length ? crossing!.textContent ?? "" : selection.toString();
   const text = raw.slice(0, 1200);
   if (!text.trim()) return undefined;
   const element = selection.anchorNode?.parentElement;
@@ -145,15 +153,16 @@ export function textContext(
     return node.textContent ?? '';
   };
   const offset = plain(before.cloneContents()).length, base = root ?? element, all = base ? plain(base.cloneNode(true)) : '';
-  const anchorText = range.toString().slice(0, 1200);
+  const anchor = widgets?.length ? raw : range.toString();
+  const anchorText = anchor.slice(0, 1200);
   const sourceLine = source ? lineForText(source, text) : null;
   return {
     type: "text",
     text,
     sourceLine,
-    surrounding: element ? bounded(element.textContent ?? "", 1600) : undefined,
+    surrounding: element ? bounded(element.querySelector(evidence) ? plain(element.cloneNode(true)) : element.textContent ?? "", 1600) : undefined,
     locatorConfidence: sourceLine ? "inferred" : undefined,
-    truncated: raw.length > 1200,
+    truncated: raw.length > 1200 || anchor.length > 1200,
     prefix: all.slice(Math.max(0, offset - 48), offset),
     suffix: all.slice(offset + anchorText.length, offset + anchorText.length + 48),
     anchorText,
@@ -164,10 +173,13 @@ export function textContext(
 export function sourceSelection(source: string, from: number, to: number, rect?: SelectionRect): SelectionContext | undefined {
   const raw = source.slice(from, to), text = raw.slice(0, 1200);
   if (!text.trim()) return undefined;
+  const sourceLine = source.slice(0, from).split("\n").length;
+  let sourceEndLine = sourceLine;
+  for (let i = from; i < to - 1; i++) if (source[i] === "\n") sourceEndLine++;
   return {
     type: "text",
     text,
-    sourceLine: source.slice(0, from).split("\n").length,
+    sourceLine, sourceEndLine,
     surrounding: bounded(source.slice(Math.max(0, from - 800), to + 800), 1600),
     locatorConfidence: "exact",
     truncated: raw.length > 1200,

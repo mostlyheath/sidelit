@@ -27,6 +27,8 @@ import { editAddsUnsafeLink } from "./links";
 import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
+import { drawEvidence } from "./evidence-draw";
+import type { Drawing } from "./EvidenceBar";
 import { drawGithub, keepGithubSyntax } from "./github-draw";
 import { closedAround, disclosureAt, drawHtml, htmlLinkAt, htmlStructure } from "./html-draw";
 // Crepe's theme/common/style.css, file by file, with its toolbar rules from ./crepe-toolbar.css (that file says why).
@@ -185,6 +187,7 @@ export default function Rich({
   onLink,
   onDiagram,
   reading,
+  evidence,
   copy,
 }: {
   path: string;
@@ -197,6 +200,7 @@ export default function Rich({
   onElementInspect?: (selection: SelectionContext) => void;
   refresh?: number;
   editable?: boolean;
+  evidence?: Drawing[];
   attachment?: SelectionContext;
   reveal?: number;
   changes?: ChangeSet;
@@ -234,6 +238,7 @@ export default function Rich({
   // The passage a walkthrough last pointed at.
   const pointed = useRef<Element | null>(null);
   const instance = useRef<Crepe | null>(null);
+  const excerpts = useRef<{ doc: ProseNode; items: Decoration[] } | undefined>(undefined);
   const marks = useRef({ changes, active: changeNav?.index ?? 0, nonce: changeNav?.nonce ?? 0, version: 0, search });
   const searched = useRef(onSearchCount);
   searched.current = onSearchCount;
@@ -415,7 +420,7 @@ export default function Rich({
               decorations(state) {
                 const editing = canEdit.current, { version, changes, active, nonce, search } = marks.current;
                 if (drawn?.doc === state.doc && drawn.version === version && drawn.editing === editing) return drawn.set;
-                const items: Decoration[] = [];
+                const items: Decoration[] = !editing && excerpts.current?.doc === state.doc ? [...excerpts.current.items] : [];
                 // Where Find's current match and the change just gone to are: a closed disclosure around either opens,
                 // once for each step, so the reader can close it again.
                 const opens: number[] = [];
@@ -741,6 +746,14 @@ export default function Rich({
       root.current!.scrollTop = scroll;
     }
   }, [text]);
+  useEffect(() => {
+    if (!ready || (!evidence && !excerpts.current)) return;
+    instance.current?.editor.action(ctx => {
+      const view = ctx.get(editorViewCtx);
+      excerpts.current = evidence ? { doc: view.state.doc, items: drawEvidence(view, evidence) } : undefined;
+    });
+    redraw();
+  }, [ready, evidence, text]);
   useEffect(() => {
     marks.current.changes = changes;
     marks.current.active = changeNav?.index ?? 0;

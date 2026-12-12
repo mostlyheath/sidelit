@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import type { MockConfig } from "../mock";
-import { BASE, IDEAS, Mock, PI, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
+import { BASE, IDEAS, IDEAS_TEXT, Mock, PI, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, tabs, toolbar, typeAtEnd } from "../fixtures";
 import { SWITCHES } from "../../src/shown";
 import type { FeedbackMessage } from "../../src/inspection";
 
@@ -432,6 +432,26 @@ export const VIEWS: View[] = [
     go: async (page, mock) => { await menu(mock, "palette"); await expect(page.getByRole("dialog", { name: "Command Palette" }).getByRole("option").first()).toBeVisible(); },
   },
   { name: "selection actions", go: select },
+  ...["Matches", "Moved", "Changed", "Closed"].map((state): View => ({
+    name: "Show me " + state,
+    config: { open: [IDEAS, PLAN] },
+    go: async (page, mock) => {
+      await select(page);
+      await selectionActions(page).getByText("Show me…").click();
+      await tabButton(page, "ideas.md").click();
+      await dragSelect(page, editor(page).getByText("A list of things"));
+      await selectionActions(page).getByText("Use as evidence").click();
+      const word = editor(page).locator(".evidence-state");
+      await expect(word).toHaveText("Matches");
+      if (state === "Moved") await mock.changeOnDisk(IDEAS, "# More\n\n" + IDEAS_TEXT);
+      if (state === "Changed") await mock.changeOnDisk(IDEAS, "# Ideas\n");
+      if (state === "Closed") {
+        await tabButton(page, "ideas.md").hover();
+        await tabs(page).getByRole("button", { name: "Close ideas.md" }).click();
+      }
+      await expect(word).toHaveText(state);
+    },
+  })),
   {
     name: "composer, whole document",
     go: async (page) => { await toolbar(page).getByRole("button", { name: /^Request/ }).click(); await expect(composer(page)).toBeVisible(); },
