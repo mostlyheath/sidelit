@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecoveryWriter, checkpointUnsent, sessionSnapshot } from "../src/recovery";
 import { Documents } from "../src/documents";
 import type { SavedUnsent, Session } from "../src/api";
-import type { FeedbackMessage } from "../src/inspection";
+import { feedbackSelection, sourceSelection, type FeedbackMessage } from "../src/inspection";
 
 const session = (text: string): Session => ({ documents: [{ path: "/a.md", text, disk: { text: "base", hash: "base" }, mode: "source" }], workspace: "/", active: "/a.md" });
 afterEach(() => vi.useRealTimers());
@@ -77,6 +77,22 @@ describe("the unsent request in a checkpoint", () => {
     return d;
   };
 
+  it("keeps a request when the edges of its selection context cross emoji", () => {
+    const side = "a".repeat(47);
+    const source = "😀" + side + "word" + side + "😀";
+    const unsent = message({ path: "/a.md", format: "markdown" });
+    unsent.message.selection = feedbackSelection(sourceSelection(source, 49, 53)!);
+    const saved = sessionSnapshot(docs(), "/", "/a.md", [], unsent);
+    expect(saved.unsent?.message.selection).toMatchObject({ text: "word", prefix: side, suffix: side });
+    expect(JSON.stringify(saved)).not.toMatch(/\\u[dD][89a-fA-F]/);
+  });
+  it("drops only the optional request when a string cannot be decoded by Rust", () => {
+    const unsent = message({ path: "/a.md", format: "markdown" });
+    unsent.message.selection.classes = ["\ud800"];
+    const saved = sessionSnapshot(docs(), "/", "/a.md", [], unsent);
+    expect(saved.unsent).toBeUndefined();
+    expect(saved.documents[0].text).toBe("draft");
+  });
   it("goes in with its document, without the draft's text it may carry", () => {
     const saved = sessionSnapshot(docs(), "/", "/a.md", [], message({ path: "/a.md", format: "markdown", revision: 1, unsavedChanges: "draft" }));
     expect(saved.unsent?.message.instruction).toBe("Half writ");

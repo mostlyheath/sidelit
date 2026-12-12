@@ -61,9 +61,14 @@ export function parseRect(value: unknown): SelectionRect | undefined {
   return { x: v.x, y: v.y, width: v.width, height: v.height };
 }
 
+// Offsets are UTF-16 units. Keep the bounds, leaving out a character cut at either edge.
+function excerpt(value: string, start: number, end: number) {
+  return value.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+}
+
 export function bounded(value: string, limit: number) {
   const clean = value.replace(/\s+/g, " ").trim();
-  return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
+  return clean.length > limit ? `${excerpt(clean, 0, limit - 1)}…` : clean;
 }
 
 export function lineForText(source: string, selected: string): number | null {
@@ -74,7 +79,7 @@ export function lineForText(source: string, selected: string): number | null {
 }
 
 function escapeSelector(value: string) {
-  return value.replace(/[^a-zA-Z0-9_-]/g, (char) => `\\${char}`);
+  return value.replace(/[^a-zA-Z0-9_-]/gu, (char) => `\\${char}`);
 }
 
 export function selectorFor(element: Element) {
@@ -143,7 +148,7 @@ export function textContext(
   const widgets = crossing?.querySelectorAll(evidence);
   widgets?.forEach(node => node.remove());
   const raw = widgets?.length ? crossing!.textContent ?? "" : selection.toString();
-  const text = raw.slice(0, 1200);
+  const text = excerpt(raw, 0, 1200);
   if (!text.trim()) return undefined;
   const element = selection.anchorNode?.parentElement;
   const before = range.cloneRange(); before.selectNodeContents(root ?? element ?? range.commonAncestorContainer); before.setEnd(range.startContainer, range.startOffset);
@@ -154,7 +159,7 @@ export function textContext(
   };
   const offset = plain(before.cloneContents()).length, base = root ?? element, all = base ? plain(base.cloneNode(true)) : '';
   const anchor = widgets?.length ? raw : range.toString();
-  const anchorText = anchor.slice(0, 1200);
+  const anchorText = excerpt(anchor, 0, 1200);
   const sourceLine = source ? lineForText(source, text) : null;
   return {
     type: "text",
@@ -163,15 +168,15 @@ export function textContext(
     surrounding: element ? bounded(element.querySelector(evidence) ? plain(element.cloneNode(true)) : element.textContent ?? "", 1600) : undefined,
     locatorConfidence: sourceLine ? "inferred" : undefined,
     truncated: raw.length > 1200 || anchor.length > 1200,
-    prefix: all.slice(Math.max(0, offset - 48), offset),
-    suffix: all.slice(offset + anchorText.length, offset + anchorText.length + 48),
+    prefix: excerpt(all, Math.max(0, offset - 48), offset),
+    suffix: excerpt(all, offset + anchorText.length, offset + anchorText.length + 48),
     anchorText,
     rect: parseRect(range.getBoundingClientRect()),
   };
 }
 
 export function sourceSelection(source: string, from: number, to: number, rect?: SelectionRect): SelectionContext | undefined {
-  const raw = source.slice(from, to), text = raw.slice(0, 1200);
+  const raw = source.slice(from, to), text = excerpt(raw, 0, 1200);
   if (!text.trim()) return undefined;
   const sourceLine = source.slice(0, from).split("\n").length;
   let sourceEndLine = sourceLine;
@@ -180,11 +185,11 @@ export function sourceSelection(source: string, from: number, to: number, rect?:
     type: "text",
     text,
     sourceLine, sourceEndLine,
-    surrounding: bounded(source.slice(Math.max(0, from - 800), to + 800), 1600),
+    surrounding: bounded(excerpt(source, Math.max(0, from - 800), to + 800), 1600),
     locatorConfidence: "exact",
     truncated: raw.length > 1200,
-    prefix: source.slice(Math.max(0, from - 48), from),
-    suffix: source.slice(to, to + 48),
+    prefix: excerpt(source, Math.max(0, from - 48), from),
+    suffix: excerpt(source, to, to + 48),
     anchorText: text,
     rect,
   };
@@ -205,7 +210,7 @@ export function feedbackSelection(value: SelectionContext): SelectionContext {
   }
   const bytes = () => new TextEncoder().encode(JSON.stringify(result)).length;
   if (bytes() > 7600) delete result.surrounding;
-  if (bytes() > 7600) { result.text = result.text.slice(0, 600); result.truncated = true; }
+  if (bytes() > 7600) { result.text = excerpt(result.text, 0, 600); result.truncated = true; }
   if (bytes() > 7600) delete result.styles;
   return result;
 }
@@ -214,9 +219,9 @@ export function parseSelection(value: unknown): SelectionContext | undefined {
   if (!value || typeof value !== 'object') return;
   const v = value as Record<string, unknown>;
   if (!['text', 'element', 'document'].includes(String(v.type)) || typeof v.text !== 'string') return;
-  const result: SelectionContext = { type: v.type as SelectionType, text: v.text.slice(0, 1200), truncated: v.truncated === true || v.text.length > 1200 };
-  if (typeof v.anchorText === 'string') result.anchorText = v.anchorText.slice(0, 1200);
-  for (const key of ['prefix', 'suffix'] as const) if (typeof v[key] === 'string') result[key] = v[key].slice(0, 48);
+  const result: SelectionContext = { type: v.type as SelectionType, text: excerpt(v.text, 0, 1200), truncated: v.truncated === true || v.text.length > 1200 };
+  if (typeof v.anchorText === 'string') result.anchorText = excerpt(v.anchorText, 0, 1200);
+  for (const key of ['prefix', 'suffix'] as const) if (typeof v[key] === 'string') result[key] = excerpt(v[key], 0, 48);
   for (const [key, limit] of [['selector', 500], ['tag', 40], ['id', 120], ['surrounding', 1600]] as const) {
     if (typeof v[key] === 'string') result[key] = bounded(v[key] as string, limit);
   }
