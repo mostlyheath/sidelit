@@ -1,18 +1,16 @@
 # App icons
 
-Source: the user-supplied `sidelit-the-fold-icons.zip` (“The Fold”).
-These PNG, ICNS, and ICO files are copied from the archive without changes.
-The editable sources are `scripts/icon.svg` (light) and `scripts/icon-dark.svg`.
+Source: `scripts/icon.svg` (light) and `scripts/icon-dark.svg` (dark), drawn for Sidelit on 2026-12-12 ("a passage lifted off the page"). Each SVG was rendered at 1024 and 512 pixels in headless Chromium (`icon.png`, `512x512.png`), and `pnpm exec tauri icon` made the other sizes, the ICNS, and the ICO from the 1024 PNG. Only the files listed below are kept; the Windows tiles, Android, and iOS sets it also writes are not used.
 
 The light set is in this directory; the dark set is in `dark/`.
-`tauri.conf.json` uses the light set for the static bundle icon.
+`tauri.conf.json` uses the dark set for the static bundle icon, which Finder shows.
 
 `src-tauri/src/icons.rs` selects the system appearance at startup and on native
 theme-change events. On macOS it updates the running app's Dock icon through
 AppKit. On other platforms it sets the window icon where supported. The icon
 follows the system, not the editor's saved theme preference.
 
-Finder and other static launchers can keep the light bundle icon. The app never
+Finder and other static launchers show the dark bundle icon. The app never
 rewrites its signed bundle to change an icon.
 
 ## Check on macOS

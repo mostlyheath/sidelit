@@ -257,14 +257,7 @@ No decorative transitions are defined. Scrolling is immediate; reduced-motion st
 
 ## App icon
 
-The user-supplied “The Fold” icon pack replaces the previous app icon. The light
-and dark artwork is retained without changes in `src-tauri/icons/`; editable SVG
-sources are in `scripts/icon.svg` and `scripts/icon-dark.svg`. The running macOS
-Dock icon follows system appearance at startup and on changes, independently of
-the editor preference. The welcome screen uses the same SVG artwork, with a
-48px icon and native `prefers-color-scheme` selection. Finder uses the static
-light bundle icon. See
-`src-tauri/icons/README.md` for provenance and native checks.
+A passage lifted off the page (2026-12-12): a page of text lines with a dashed gap, and the passage that filled it lifted toward the reader in frost. It is the gesture Sidelit is built around: select a passage, ask about it. The colours are Stillwater's. The dark artwork, a blue-charcoal tile, is the bundle's static icon, which Finder shows. The running app's Dock icon follows the system appearance at startup and on changes, independently of the editor preference, and is the light artwork, a pale tile, in Light. The welcome screen uses the same SVG artwork, with a 48px icon and native `prefers-color-scheme` selection. The editable sources are `scripts/icon.svg` (light) and `scripts/icon-dark.svg` (dark). See `src-tauri/icons/README.md` for how the sizes are made and native checks. It replaces “The Fold”, the amber icon pack from 0.4.
 
 ## Shapes
 
