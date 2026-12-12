@@ -154,6 +154,30 @@ describe('Quit and restart while a baseline write is pending', () => {
   });
 });
 
+describe('the last wait before Close and Quit', () => {
+  it.each(['close', 'quit'])('keeps a draft edited while %s dismisses a review', async how => {
+    HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
+    await boot(false);
+    const { api } = await import('../src/api') as any;
+    const { verdicts } = await import('../src/verdicts');
+    const { documents } = await import('../src/open-documents');
+    const path = '/work/notes.md';
+    let release!: () => void;
+    api.quit.mockClear();
+    api.verdictDismiss.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+    await act(async () => verdicts.arrive({ id: 'waiting' }, path, null));
+    await run(how);
+    const answer = how === 'close' ? 'Close Without Verdict' : 'Quit Without Verdict';
+    await act(async () => [...document.querySelectorAll('button')].find(el => el.textContent === answer)!.click());
+    expect(release).toBeDefined();
+    await act(async () => { stubs.__props.rich.onChange('A late edit'); });
+    await act(async () => release());
+    await settle();
+    expect(documents.get(path)?.text).toBe('A late edit');
+    expect(api.quit).not.toHaveBeenCalled();
+  });
+});
+
 // Install & Restart asks about drafts, then downloads and installs, which can take a while. What was approved must
 // still hold after the install and before the restart (SID-96).
 describe('Install & Restart while the update downloads and installs', () => {
@@ -180,6 +204,40 @@ describe('Install & Restart while the update downloads and installs', () => {
     const { api } = await installing();
     await finish();
     expect(api.restartAfterUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['waiting', 'sending'])('stops when a new review is %s after installation', async state => {
+    const { api } = await installing();
+    const { verdicts } = await import('../src/verdicts');
+    const { documents } = await import('../src/open-documents');
+    const path = '/work/notes.md';
+    await act(async () => verdicts.arrive({ id: 'new' }, path, null));
+    if (state === 'sending') {
+      api.verdictSend.mockImplementationOnce(() => new Promise(() => {}));
+      await act(async () => { void verdicts.send('new', 'approved', documents.get(path)); });
+    }
+    await finish();
+    expect(verdicts.get('new')?.state).toBe(state);
+    expect(api.restartAfterUpdate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('did not restart');
+  });
+
+  it('stops when disk changes during the last reading place write', async () => {
+    const { api } = await import('../src/api') as any;
+    api.loadReading.mockResolvedValueOnce({ entries: [{ path: '/work/notes.md', updated: 1 }] });
+    await installing();
+    let written!: () => void;
+    api.storeReading.mockImplementationOnce(() => new Promise<void>(resolve => { written = resolve; }));
+    await finish();
+    expect(written).toBeDefined();
+    api.read.mockResolvedValueOnce({ text: 'New disk text', hash: 'h2' });
+    await act(async () => stubs.__events['disk-changed']({}));
+    await settle();
+    expect(stubs.__props.rich.text).toBe('New disk text');
+    await act(async () => written());
+    await settle();
+    expect(api.restartAfterUpdate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('did not restart');
   });
 
   it('stops before the restart, and says the update is installed, when the draft is edited during the install', async () => {
@@ -235,6 +293,40 @@ describe('Quit during startup restore', () => {
     expect(api.read).toHaveBeenCalled();
     return { api };
   };
+
+  it.each(['cancel', 'timeout'])('leaves the session alone on Quit before native restore approval (%s)', async how => {
+    await preset();
+    await boot(true);
+    const { api } = await import('../src/api') as any;
+    api.quit.mockClear();
+    api.storeSession.mockClear();
+    api.restoreSession.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await act(async () => button('Restore session')!.click());
+    expect(api.restoreSession).toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      await run('quit');
+      if (how === 'cancel') await act(async () => release(null));
+      else await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(api.quit).toHaveBeenCalledOnce();
+      expect(api.storeSession).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps a restored request in the session when the disk read outlasts the Quit timeout', async () => {
+    const session = (globalThis as any).__preset.restoreSession;
+    session.documents[0].text = DISK;
+    session.unsent = { kind: 'request', message: { id: 'request-1', source: 'sidelit', document: { path: '/work/notes.md', format: 'markdown', revision: 1 }, selection: { type: 'text', text: 'Some words.' }, instruction: 'Half writ', intent: 'edit' } };
+    const { api } = await restoring();
+    vi.useFakeTimers();
+    try {
+      await run('quit');
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      // Never asked about, since it is not back in the composer yet: it stays in the final checkpoint.
+      expect(api.storeSession).toHaveBeenCalled();
+      expect(api.storeSession.mock.calls.at(-1)[0].unsent?.message.id).toBe('request-1');
+    } finally { vi.useRealTimers(); }
+  });
 
   it('waits for the restore, then asks about the restored draft', async () => {
     const { api } = await restoring();

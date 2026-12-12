@@ -357,6 +357,23 @@ describe('the error screen when App fails', () => {
     expect(document.querySelector('.error-screen-status')!.textContent).toBe('What is unsaved changed. Try again.');
   });
 
+  it('keeps a draft changed while Reload Window dismisses a review', async () => {
+    const api = await crash();
+    const { verdicts } = await import('../src/verdicts');
+    const { documents } = await import('../src/open-documents');
+    let finish!: () => void;
+    api.verdictDismiss.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    verdicts.arrive({ id: 'waiting' }, PATH, null);
+    await click(button('Reload Window'));
+    await click(button('Discard and Reload'));
+    expect(finish).toBeDefined();
+    await act(async () => documents.edit(PATH, DRAFT + ' More.'));
+    await act(async () => finish());
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+    expect(document.querySelector('.error-screen-status')!.textContent).toBe('What is unsaved changed. Try again.');
+  });
+
   it('refuses to leave while the save dialog is open, from the button, the menu, and a window close', async () => {
     const api = await crash();
     let finish = () => {};

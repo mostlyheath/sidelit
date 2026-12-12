@@ -196,6 +196,49 @@ describe("canonical buffers", () => {
     expect(store.get("/a.md")!.text).toBe("typed");
     expect(store.get("/a.md")!.pending?.snapshot?.text).toBe("external");
   });
+  it.each([true, false])("keeps the draft and review marks when the watcher sees a save first (Undo %s)", async (undo) => {
+    const { store, io, disk } = setup("A");
+    const saving = deferred<SaveResult>();
+    io.save = () => saving.promise;
+    store.edit("/a.md", "B");
+    const task = store.save("/a.md");
+    if (undo) store.edit("/a.md", "A");
+    disk("B");
+    await store.refresh("/a.md");
+    saving.resolve({ kind: "saved", snapshot: snap("B") });
+    expect(await task).toBe(!undo);
+    const doc = store.get("/a.md")!;
+    expect(doc.text).toBe(undo ? "A" : "B");
+    expect(doc.disk).toEqual(snap("B"));
+    expect(dirty(doc)).toBe(undo);
+    expect(doc.review).toBeUndefined();
+  });
+  it("refreshes a refused save when the watcher reported a later change", async () => {
+    const { store, io, disk } = setup("A");
+    const saving = deferred<SaveResult>();
+    io.save = () => saving.promise;
+    store.edit("/a.md", "draft");
+    const task = store.save("/a.md");
+    disk("C");
+    await store.refresh("/a.md");
+    saving.resolve({ kind: "conflict", snapshot: snap("B"), error: null });
+    expect(await task).toBe(false);
+    expect(store.get("/a.md")!.pending).toMatchObject({ snapshot: snap("C"), conflict: true });
+  });
+  it.each([true, false])("a watcher does not cancel an approved reload or discard a later edit (edit %s)", async (edit) => {
+    const { store, io } = setup("A");
+    store.edit("/a.md", "draft");
+    const reading = deferred<Snapshot>();
+    io.read = () => reading.promise;
+    const task = store.refresh("/a.md", true);
+    if (edit) store.edit("/a.md", "later edit");
+    io.read = async () => snap("new disk");
+    await store.refresh("/a.md");
+    reading.resolve(snap("disk"));
+    if (edit) await expect(task).rejects.toThrow("draft changed");
+    else await task;
+    expect(store.get("/a.md")!.text).toBe(edit ? "later edit" : "new disk");
+  });
   it("save acknowledgments cannot replace newer in-memory edits", async () => {
     const { store, io } = setup();
     store.edit("/a.md", "submitted");

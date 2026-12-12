@@ -972,6 +972,7 @@ export default function App() {
   };
   // The restore under way at startup, which Quit waits for before it asks about the drafts it brings back.
   const restoring = useRef<Promise<void>>(undefined);
+  const receivedSession = useRef(false);
   const restore = () => {
     const run = restoreSession();
     restoring.current = run;
@@ -981,16 +982,18 @@ export default function App() {
     const session: Session | null = await api.restoreSession();
     if (!session) return;
     for (const saved of session.documents) documents.restore(saved);
+    // Quit can outlast its wait for the folder or disk. Keep the request with its drafts from this point.
+    restoredUnsentRef.current = session.unsent;
+    setRestoredUnsent(session.unsent);
+    receivedSession.current = true;
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
     await Promise.all(documents.docs.filter((d) => !isRemote(d.path) && !isClipboard(d.path)).map((d) => documents.refresh(d.path)));
-    // Back in the composer; a note edit once Notes has loaded, to find its note. Nothing is sent or saved. Until
-    // then it stays in the checkpoint as it was.
-    if (session.unsent) setRestoredUnsent(session.unsent);
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
-    if (!restoredUnsent || (restoredUnsent.kind === "note" && !reviewState.ready)) return;
+    // Back in the composer only once startup finished, never behind the restore dialog. Until then Quit keeps it.
+    if (!initialized || !restoredUnsent || (restoredUnsent.kind === "note" && !reviewState.ready)) return;
     setRestoredUnsent(undefined);
     const { kind, message } = restoredUnsent;
     if (feedback) { say("A request from the last session was not restored, because another is open."); return; }
@@ -1003,7 +1006,7 @@ export default function App() {
     setFeedback(message); setReviewEditingId(kind === "note" ? message.id : undefined);
     setCandidate(null); setReviewAttachmentId(undefined); setFeedbackAnchor(undefined);
     setReviewOpen(false); setFeedbackOpen(true);
-  }, [restoredUnsent, reviewState.ready]);
+  }, [initialized, restoredUnsent, reviewState.ready]);
   useEffect(() => {
     let stopped = false;
     const off: (() => void)[] = [];
@@ -1231,10 +1234,13 @@ export default function App() {
       if (!approval) return;
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
-      // Only an unsent draft goes with its tab; a request already sent keeps its status.
-      if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
       if (!sameReviews(waitingHere, verdicts.waiting().filter((r) => r.path === d.path))) throw new Problem("A review of this document arrived. Try closing again.");
       for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
+      if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
+      if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
+      if (verdicts.snapshot().some(r => r.path === d.path && (reviewOpenFor(r) || r.state === "sending"))) throw new Problem("A review of this document arrived. Try closing again.");
+      // Only an unsent draft goes with its tab; a request already sent keeps its status.
+      if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
       for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
       forget(d.path);
       evidence.close(documents.get(d.path) ?? d);
@@ -1288,9 +1294,8 @@ export default function App() {
         approvals.push(approval);
       }
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
-      // Quit before a restore finished: the final checkpoint still replaces the saved session, so drafts discarded
-      // here do not come back.
-      if (!initializedRef.current && recovery.enabled) journal.start();
+      // Never replace a session still awaiting native approval, or one the person declined to restore.
+      if (!initializedRef.current && receivedSession.current && recovery.enabled) journal.start();
       // The request or note edit in the composer was answered for (discarded or saved to Notes), so the final
       // checkpoint leaves it out. A restored one not yet back in the composer was never asked about and stays.
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));
@@ -1299,22 +1304,32 @@ export default function App() {
       await reading.flush(true);
       // The history is written once more. A write that fails is said, and does not keep Sidelit from closing.
       await requests.flush().catch(() => {});
-      if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
-      if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
-      if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
-      if (!sameReviews(waitingReviews, verdicts.waiting())) throw new Problem("A review arrived during Quit. Try again.");
+      const sendingVerdict = () => verdicts.snapshot().some(r => r.state === "sending");
+      const checkQuit = (expected: WaitingReview[]) => {
+        if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
+        if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
+        if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
+        if (sendingVerdict() || !sameReviews(expected, verdicts.waiting())) throw new Problem("A review changed during Quit. Try again.");
+      };
+      checkQuit(waitingReviews);
       await verdicts.endAll("quit");
+      checkQuit([]);
       if (updateVersion) {
         setInstallingUpdate(true);
         await api.installUpdate(updateVersion);
-        // Downloading and installing takes a while. What was approved must still hold before the restart.
-        if (!approvalsCurrent(documents, approvals, true) || reviews.snapshot().busy || !feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) {
-          throw new Problem(`Sidelit ${updateVersion} is installed and applies the next time Sidelit opens. Something changed while it installed, so Sidelit did not restart.`,
-            "Choose Install & Restart again to be asked about what is unsaved now, or Quit.");
-        }
+        // Both installation and the last writes can outlive the approvals.
+        const checkRestart = () => {
+          if (!approvalsCurrent(documents, approvals, true) || reviews.snapshot().busy || !feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)
+            || sendingVerdict() || verdicts.waiting().length) {
+            throw new Problem(`Sidelit ${updateVersion} is installed and applies the next time Sidelit opens. Something changed while it installed, so Sidelit did not restart.`,
+              "Choose Install & Restart again to be asked about what is unsaved now, or Quit.");
+          }
+        };
+        checkRestart();
         // What arrived while the update came down is kept too.
         await requests.flush().catch(() => {});
         await reading.flush(true);
+        checkRestart();
         await api.restartAfterUpdate();
       } else await api.quit();
       exiting = true;

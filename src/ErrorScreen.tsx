@@ -66,6 +66,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
   const busy = () => {
     if (dialogOpen.current) return "Finish the save dialog first.";
     if (documents.docs.some((d) => d.saving)) return "Wait for the save to finish.";
+    if (verdicts.snapshot().some((r) => r.state === "sending")) return "Wait for the verdict to be sent.";
     return going ? "Wait a moment." : "";
   };
   // The final checkpoint, as App's Quit writes it: without the drafts the person discarded. Only after startup
@@ -74,7 +75,8 @@ export function ErrorScreen({ error }: { error: unknown }) {
   const unchanged = (approved: Leaving["approved"], unsentId: string | undefined, reviews: string[]) => {
     const current = documents.docs.filter(dirty);
     const waiting = verdicts.waiting();
-    return current.length === approved.length && unsentId === heldNow().unsent?.id
+    return !dialogOpen.current && !documents.docs.some(d => d.saving) && !verdicts.snapshot().some(r => r.state === "sending")
+      && current.length === approved.length && unsentId === heldNow().unsent?.id
       && waiting.length === reviews.length && waiting.every((r) => reviews.includes(r.id))
       && current.every((d) => approved.some((a) => a.path === d.path && a.revision === d.revision));
   };
@@ -95,6 +97,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
       }
       if (!unchanged(approved, unsentId, reviews)) { setStatus("What is unsaved changed. Try again."); return; }
       await verdicts.endAll(kind === "quit" ? "quit" : "closed");
+      if (!unchanged(approved, unsentId, [])) { setStatus("What is unsaved changed. Try again."); return; }
       if (kind === "quit") await api.quit();
       else location.reload();
     } catch (e) {
