@@ -276,7 +276,7 @@ export const VIEWS: View[] = [
   { name: "document in Edit", go: async (page) => { await modeButton(page, "Edit").click(); await expect(editor(page)).toHaveAttribute("contenteditable", "true"); } },
   {
     name: "document in Source",
-    go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan"); },
+    go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan", LAZY); },
   },
   {
     // A code file: Source only, read only, highlighted; Read and Edit are off with their reasons.
