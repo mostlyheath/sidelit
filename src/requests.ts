@@ -2,7 +2,7 @@ import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import type { AgentAnswer, AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
-import { Problem, Unfollowed, deliveryError, rawText } from './messages';
+import { PANE_STATUS_UNREAD, Problem, Unfollowed, deliveryError, rawText } from './messages';
 import { paneWhy, protocolWords, refusedForProtocol } from './agent-targets';
 import { HISTORY_LEFT_ALONE, fromSaved, toSaved, type Restored, type SavedRequest } from './request-history';
 
@@ -381,7 +381,7 @@ export class Requests {
       // Typed into a pane for certain; only following its turn failed, as when its program changed.
       if (request.target.route === 'pane' && request.ack) {
         const why = rawText(error);
-        if (why !== "Sidelit could not read the pane's status now. Check again.") this.update(id, { lost: why });
+        if (why !== PANE_STATUS_UNREAD) this.update(id, { lost: why });
         return;
       }
       // Taken by Claude Code's hook for certain; only following its turn failed, as when the session ended.
