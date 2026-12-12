@@ -206,7 +206,7 @@ test.describe("on this Mac", () => {
     expect((await mock.calls("claude_send")).length).toBe(2);
   });
 
-  test("a request the hook may have taken is never sent again", async ({ page }) => {
+  test("a request the hook may have taken is never sent again", async ({ page, mock }) => {
     await page.evaluate(() => {
       window.__mock.handlers.claude_send = () => { throw "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code."; };
     });
@@ -216,6 +216,8 @@ test.describe("on this Mac", () => {
     await expect(composer(page).getByText("May have reached Claude Code", { exact: true })).toBeVisible();
     await expect(composer(page).getByRole("button", { name: "Retry delivery" })).toHaveCount(0);
     await expect(composer(page).getByRole("button", { name: "Check receipt" })).toBeVisible();
+    await page.keyboard.press("Meta+Enter");
+    expect(await mock.calls("claude_send")).toHaveLength(1);
   });
 });
 

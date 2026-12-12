@@ -105,6 +105,8 @@ test.describe("on this Mac", () => {
     await expect(composer(page).getByRole("button", { name: "Check receipt" })).toHaveCount(0);
     const again = composer(page).getByRole("button", { name: "Type it again" });
     await expect(again).toBeDisabled();
+    await page.keyboard.press("Control+Enter");
+    expect(await mock.calls("pane_send")).toHaveLength(1);
     await composer(page).getByRole("checkbox", { name: "I looked at the pane; it is not there" }).check();
     // The next look at the pane, at most a second and a half away, would say a turn started.
     await mock.hold("pane_status");
@@ -136,6 +138,33 @@ test.describe("on this Mac", () => {
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(state(page, "Typed into the pane")).toBeVisible();
     expect((await mock.calls("pane_send")).map((c) => c.args.again)).toEqual([false, false]);
+  });
+});
+
+test.describe("a hook appears after sending to the only pane", () => {
+  const pane = { ...CLAUDE, localPid: 321 };
+  test.use({ config: { ...BASE, targets: [], panes: [pane] } });
+
+  test("Refresh keeps the automatically chosen pane available for Type it again", async ({ page, mock }) => {
+    await page.evaluate(() => {
+      const handlers = window.__mock.handlers;
+      const send = handlers.pane_send;
+      handlers.pane_send = args => {
+        handlers.pane_send = send;
+        throw "Rex did not answer the paste.";
+      };
+    });
+    await ask(page, "Explain", "The second paragraph explains");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await expect(state(page, "May be in the pane")).toBeVisible();
+    await page.evaluate(pane => { window.__mock.claude.push({ ...pane, id: "hook", route: "claude" }); }, pane);
+    await composer(page).getByRole("button", { name: "Refresh sessions" }).click();
+    await composer(page).getByRole("checkbox", { name: "I looked at the pane; it is not there" }).check();
+    const again = composer(page).getByRole("button", { name: "Type it again" });
+    await expect(again).toBeEnabled();
+    await again.click();
+    expect((await mock.calls("pane_send")).map(call => call.args.targetId)).toEqual([pane.id, pane.id]);
+    expect(await mock.calls("claude_send")).toEqual([]);
   });
 });
 

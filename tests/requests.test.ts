@@ -266,9 +266,31 @@ describe('a request to an agent in a Rex pane', () => {
     const [request] = store.snapshot();
     expect(requestKind(request)).toBe('uncertain');
     expect(request.error).toBe(LOOK_AT_THE_PANE);
+    await store.send(context(), pane, context());
+    expect(io.paneSend).toHaveBeenCalledOnce();
     await store.send(context(), pane, context(), true);
     expect(io.paneSend.mock.calls.map(call => call[2])).toEqual([false, true]);
     expect(io.paneSend.mock.calls[1][1]).toEqual(io.paneSend.mock.calls[0][1]);
+  });
+  it('keeps the original uncertainty when a busy pane refuses Type it again', async () => {
+    const { io, store } = panes();
+    io.paneSend.mockRejectedValueOnce('Rex did not answer.').mockRejectedValueOnce(NOT_IDLE);
+    await store.send(context(), pane, context());
+    await store.send(context(), pane, context(), true);
+    expect(requestKind(store.snapshot()[0])).toBe('uncertain');
+    expect(store.snapshot()[0]).toMatchObject({ error: LOOK_AT_THE_PANE, errorDetails: NOT_IDLE });
+  });
+  it('keeps polling and lets Check the pane settle a request after a read error', async () => {
+    const { io, store } = panes();
+    await store.send(context(), pane, context());
+    io.paneStatus.mockRejectedValueOnce("Sidelit could not read the pane's status now. Check again.");
+    await store.check('one');
+    expect(store.snapshot()[0].lost).toBeUndefined();
+    store.poll();
+    await vi.waitFor(() => expect(store.snapshot()[0].ack?.status).toBe('started'));
+    io.paneStatus.mockResolvedValueOnce({ id: 'one', status: 'settled', delivery: 'pasted' });
+    await store.check('one');
+    expect(store.snapshot()[0].ack?.status).toBe('settled');
   });
   it('stops following, without claiming more, when the pane changed after it was typed', async () => {
     const { io, store } = panes();
@@ -402,6 +424,10 @@ describe('a request to a Claude Code session through its Sidelit hook', () => {
     const { io, store } = hooked();
     io.claudeSend.mockRejectedValueOnce("Sidelit could not confirm that Claude Code's hook took the request.");
     await store.send(explain(), claude, explain());
+    expect(requestKind(store.snapshot()[0])).toBe('uncertain');
+    io.claudeSend.mockRejectedValueOnce(WORKING);
+    await store.send(explain(), claude, explain());
+    expect(io.claudeSend).toHaveBeenCalledOnce();
     expect(requestKind(store.snapshot()[0])).toBe('uncertain');
     // SID-42: a receipt that cannot be checked says where the request may be, which is not Pi.
     io.claudeStatus.mockRejectedValueOnce('The hook did not answer.');
