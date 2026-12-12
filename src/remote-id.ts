@@ -69,8 +69,8 @@ export function cleanPath(path: string): string | undefined {
   return "/" + out.join("/");
 }
 
-// Without the `u` flag, `i` matches no letter outside ASCII to one inside it, so this is Rust's `files::markdown`.
-export const isMarkdownName = (path: string) => /\.(md|markdown)$/i.test(path);
+// Rust's `files::markdown`: ASCII letters only, and a name that only begins with a dot has no extension.
+export const isMarkdownName = (path: string) => formatForPath(path) === "markdown";
 
 /** Why a page there is not opened: it would be drawn, and only Markdown from another machine is. */
 export const pagesNotFrom = (machine: string) => `HTML and MDX pages do not open from ${machine}. Markdown, code, and text files there do.`;

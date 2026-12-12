@@ -2046,7 +2046,7 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <Welcome report={report} onNew={() => void newFile()} offer={welcomeOffer ? {
+            <Welcome report={report} dark={dark} onNew={() => void newFile()} offer={welcomeOffer ? {
               onCommandLine: () => { offered(); setSetupDialog("command-line"); },
               onAgents: () => { offered(); setSetupDialog("agents"); },
               onDismiss: offered,

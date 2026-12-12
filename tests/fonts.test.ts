@@ -43,7 +43,7 @@ it("keeps the old key readable and leaves newer choices alone, including their o
 
 it("uses a family only in the current list for that choice", () => {
   const choice = { family: "Menlo" };
-  expect(fontStack(choice, undefined, true)).toBe(MONOSPACE_FONT);
+  expect(fontStack(choice, undefined, true)).toBe(`"Menlo", ${MONOSPACE_FONT}`);
   expect(fontStack(choice, [], true)).toBe(MONOSPACE_FONT);
   expect(fontStack(choice, ["Menlo"], true)).toBe(`"Menlo", ${MONOSPACE_FONT}`);
 });

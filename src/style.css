@@ -1407,11 +1407,9 @@ button.tree-row.selected {
   overflow: auto;
 }
 .empty-mark {
+  display: block;
   flex-shrink: 0;
   margin-bottom: var(--space-5);
-}
-.empty-mark img {
-  display: block;
 }
 .empty h1 {
   font-size: var(--text-title);

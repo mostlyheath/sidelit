@@ -13,7 +13,7 @@ describe('the welcome page', () => {
   it('says one sentence and has one primary button among its three', async () => {
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-    await act(async () => root!.render(<Welcome report={vi.fn()} onNew={vi.fn()} />));
+    await act(async () => root!.render(<Welcome report={vi.fn()} onNew={vi.fn()} dark={false} />));
     expect(document.querySelector('.empty h1')!.textContent).toBe('Open a Markdown, HTML, or MDX document.');
     expect(document.querySelectorAll('.empty p')).toHaveLength(0);
     const buttons = [...document.querySelectorAll('.empty button')];

@@ -192,6 +192,7 @@ const FontSelect = memo(function FontSelect({ name, label, font, families, onFon
           {code ? "System (SF Mono)" : "System (San Francisco)"}
         </option>
         {missing && <option value={value} disabled>{`${choice.family} (not installed)`}</option>}
+        {typeof choice === "object" && !families && <option value={value}>{choice.family}</option>}
         {!!families?.length && <hr />}
         {families?.map(family => <option key={family} value={`family:${family}`} style={{ fontFamily: quoteFamily(family) }}>{family}</option>)}
       </select>
