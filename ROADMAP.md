@@ -21,7 +21,7 @@ To check on a Mac, with the packaged app:
 
 The owner's:
 
-- The release candidate: seven days of daily use. Agreed (SID-56, 2026-12-11): it runs on the Nightly channel, `main` takes fixes only, and lost work or an interface change restarts the seven days.
+- The release candidate: seven days of daily use. Agreed (SID-56, 2026-12-11): it runs on the Nightly channel, `main` takes fixes only, and lost work or an interface change restarts the seven days. It starts on Monday morning, 2026-12-14, Central time (owner, 2026-12-12): the nightly built that morning (08:37 UTC) from what `main` holds then is the candidate, and `main` takes fixes only from then on.
 
 Moved after 1.0 on the same day, from the steps below: saving, search, and Git on another machine (SID-32, SID-36), so a document there stays read only in 1.0; installing the host from the app (SID-34), since the one-line install works; Codex's own route with a receipt (SID-39), since Codex is reached in a Rex pane; pasting or dropping an image (SID-53); a second window (SID-55); and the Linux desktop package in CI (SID-38).
 
