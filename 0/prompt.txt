@@ -1,0 +1,27 @@
+# Build: tell agent sessions apart in the picker (Sidelit SID-122, the quick part, for 1.0 on Monday)
+
+Worktree: /home/heath/code/sidelit/.claude/worktrees/picker-names (branch `picker-names`, from main). Work and commit only there. Do not push. Read AGENTS.md first; invariants 20 and 24 are binding.
+
+## The problem the person hit
+With several Claude Code sessions open (some in Rex panes, one inside another app), the session picker in the composer (`src/FeedbackComposer.tsx` ~line 244) and Notes (`src/ReviewPanel.tsx` ~line 208) showed rows they could not tell apart, and the same Claude Code appeared twice: once as a hook row (`route: 'claude'`) and once as a Rex pane row (`route: 'pane'`). Names come from `sessionName`/`sessionLine` in `src/request-view.ts`; targets are built in `src-tauri/src/claude_sessions.rs` (hook), `src-tauri/src/panes.rs` (panes), `src-tauri/src/agents.rs` (Pi); the shape is `src-tauri/src/agent_types.rs`.
+
+## Build
+1. **A detail that tells sessions apart**, for Claude Code hook sessions on this Mac: from what the hook already records (the entry and turns file in `claude_link.rs`/`claude_sessions.rs`: times, states; never prompt or answer text, which must never exist there), give each row a short fixed-words detail such as its folder relative to the document's project when it differs from the project root, and its last activity: "turn running", "idle since 9:14 PM" / "last turn ended 3 min ago" (pick one clear form; use the person's local time formatting the app already uses if any). Add an optional field to `AgentTarget` (skip-serializing when absent) rather than packing it into `label`. Do the same for Pi sessions only if the data is already there cheaply; otherwise leave Pi alone.
+   - On another machine, do not change the host protocol: if the host's target already carries such data use it, else show nothing new there.
+   - Rows that would still read identically get a short distinguishing suffix (e.g. the last 4 of the session id), as `sessionName` already does for Rex block ids.
+2. **One row per Claude Code**: when a Rex pane target and a Claude Code hook target are the same Claude Code process (match by process id if the pane listing and the hook entry both know it; check what `panes.rs` and the entry hold — do not guess by folder alone), list only the hook row, since it types nothing. If they cannot be matched with certainty, keep both rows (fail open to showing, never merge on a guess). Do this in Rust where both lists meet, or in `listedTargets` in `src/agent-targets.ts` if the ids are available there; keep the remembered-target logic (`chooseTarget`, `nextTarget`) working when the chosen pane row disappears behind its hook row (choose the hook row).
+3. The single-session line (`sessionLine`) shows the detail too, briefly.
+4. The `title` tooltip on each option gives the full folder path.
+
+## Tests and docs
+- Rust tests for the detail and the matching (`claude/tests.rs`, `panes/tests.rs` as fits).
+- `tests/` unit tests for naming and the merge; update `browser/claude.spec.ts` / mocks for the new rows (the mock in `browser/mock.ts`). `browser/drift.spec.ts` must pass.
+- `docs/requests.md`: one or two sentences on how sessions are named and that a pane running the same Claude Code as a hook session is listed once.
+
+## Checks before finishing (all must pass)
+`pnpm check`; `pnpm test`; `pnpm test:browser` (claude, remote-claude, notes-claude, panes-related, views, then full once); `cargo fmt --manifest-path src-tauri/Cargo.toml --check`; `cargo test --manifest-path src-tauri/Cargo.toml`; `cargo fmt --manifest-path host/Cargo.toml --check`; `cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings`; `cargo test --manifest-path host/Cargo.toml --locked` (claude_sessions.rs and agent_types.rs compile into the host too). Headless Linux: no desktop checks.
+
+## Do not
+Touch ~/.claude, ~/.pi, /tmp/sidelit-claude-* (tests use `SIDELIT_TEST_CLAUDE_FOLDER`), ssh, tailscale, Rex, or a running Sidelit host. Push. Change saved formats or the host protocol. Ever read or store prompt or answer text in hook files.
+
+Finish with a short report: what you built, how matching works and when it falls back, files touched, test results with counts, anything unsure.
