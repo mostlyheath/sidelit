@@ -18,7 +18,8 @@ To check on a Mac, with the packaged app:
 
 - Real Claude Code sessions here and on another machine, a real Rex connection and native path confirmation, SSH machines, the arrival notification, the native HTML export write, and printing to paper or PDF. The [0.12.32 smoke runs](VERIFICATION.md) cover the plan and request hooks, Notes, remote reading with a stand-in Rex, request history across a restart, and the pages prepared for Export and Print.
 - Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
-- The numbers for a large document (SID-86), the title bar's color (SID-63), Rex found when Sidelit starts from Finder (SID-97), and the ghost scroll (SID-11).
+- The title bar's color (SID-63), which needs a person's eyes: slarti refuses a screen capture from Rex.
+- Done on 2026-12-12, on slarti with 0.12.32: all five smoke scripts pass (the updater's on 0.12.30), and the benchmarks are recorded ([performance](docs/performance.md): a key press and opening a 256 KiB document are within budget on a Mac; the work after a pause is not, SID-86). The owner confirmed Rex is found when Sidelit starts from Finder (SID-97), and has not seen the ghost scroll for a while; SID-11 stays open for a reproduction.
 
 The owner's:
 
