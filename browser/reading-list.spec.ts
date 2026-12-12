@@ -177,3 +177,17 @@ test.describe("a short earlier name", () => {
     }
   });
 });
+
+test.describe("what is not waiting to be read", () => {
+  test("a local review, and a handoff whose file could not open, leave no Unread row", async ({ page, mock }) => {
+    await show(page);
+    await mock.queue([
+      { ...handoff(IDEAS), review: { id: "r1", from: "Claude Code" } },
+      handoff("/outside/gone.md"),
+      handoff(PLAN),
+    ]);
+    await expect(row(page, "plan.md")).toContainText("Unread");
+    await expect(row(page, "ideas.md")).toHaveCount(0);
+    await expect(row(page, "gone.md")).toHaveCount(0);
+  });
+});

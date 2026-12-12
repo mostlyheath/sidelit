@@ -1016,8 +1016,8 @@ export default function App() {
               if (request.directory) await root(request.path);
               else {
                 // A review is waiting in its own bar, here or through a host, and is no handoff to read later.
-                if (request.handed || (request.machine && !request.review)) reading.handoff(request.path);
-                if (append(request)) continue;
+                const handoff = !request.review && (request.handed || !!request.machine);
+                if (append(request)) { if (handoff) reading.handoff(request.path); continue; }
                 let deferred = false;
                 try {
                   await open(request.path, request.source, request.chosen ? undefined : () => {
@@ -1029,6 +1029,8 @@ export default function App() {
                   if (request.review) void api.verdictDismiss(request.review.id, "closed").catch(() => {});
                   throw e;
                 }
+                // Only a document that opened waits to be read; a failed open leaves no Unread row.
+                if (handoff) reading.handoff(request.path);
                 if (request.review) verdicts.arrive(request.review, request.path, request.machine ?? null);
                 if (deferred) continue;
                 if (isWalk(request)) start(request, false);
@@ -1773,7 +1775,7 @@ export default function App() {
             reading={<Contained name="The reading list"><ReadingList places={places} docs={docs} refresh={refresh}
               remote={remote} waiting={waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)))}
               active={active} workspace={workspace} onOpen={row => void openReading(row)}
-              onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} /></Contained>}
+              onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} beforeCheck={() => reading.flush()} /></Contained>}
             view={sidebarView}
             setView={setSidebarView}
             gitFiles={gitFiles}

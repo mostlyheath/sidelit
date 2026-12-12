@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { anchorAt, PAUSE, Reading, type Place } from "../src/reading";
 
 const path = "/a.rs";
@@ -82,4 +82,26 @@ it("forgets the selected slot without renumbering the others, including a handof
   await reading.forget();
   expect(storeReading.mock.calls[1][0]).toEqual([]);
   expect(reading.snapshot()).toEqual([]);
+});
+
+describe('a forgotten place', () => {
+  it('is not saved again by the tab that is still open, until it is read again', async () => {
+    const storeReading = vi.fn(async (_: Place[]) => {});
+    const seen = { at: 1, hash: 'x'.repeat(64) };
+    const disk = { text: 'hi\n', hash: 'y'.repeat(64) };
+    const r = new Reading({ loadReading: async () => ({ entries: [{ path: '/a.md', updated: 1, seen }, { path: '/b.md', updated: 1, seen }] }), storeReading }, vi.fn(), () => disk);
+    await r.load();
+    await r.forget('/a.md');
+    r.move('/a.md', 'read', { block: 3, offset: 5 });
+    await r.flush();
+    expect(storeReading.mock.calls.at(-1)![0].map(p => p.path)).toEqual(['/b.md']);
+    await r.forget();
+    r.move('/b.md', 'read', { block: 1, offset: 0 });
+    await r.flush(true);
+    expect(storeReading.mock.calls.at(-1)![0]).toEqual([]);
+    await r.seen('/a.md', 'hi\n', () => true);
+    r.move('/a.md', 'read', { block: 2, offset: 0 });
+    await r.flush();
+    expect(storeReading.mock.calls.at(-1)![0].map(p => p.path)).toEqual(['/a.md']);
+  });
 });

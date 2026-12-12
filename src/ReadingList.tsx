@@ -46,7 +46,7 @@ export function readingRows(places: Place[], docs: Document[], changed: Set<stri
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-export default function ReadingList({ remote, waiting, places, docs, refresh, workspace, active, onOpen, onForget, onClear }: {
+export default function ReadingList({ remote, waiting, places, docs, refresh, workspace, active, onOpen, onForget, onClear, beforeCheck }: {
   remote: RemoteView;
   waiting: Waited[];
   places: Place[];
@@ -57,6 +57,8 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
   onOpen: (row: Row) => void;
   onForget: (row: Row) => void;
   onClear: () => void;
+  /** Writes what was just read, so the check of closed files is against it. */
+  beforeCheck?: () => Promise<unknown> | unknown;
 }) {
   const [changed, setChanged] = useState(new Set<string>());
   // Watcher events cover the open folder and expanded directories. Check again on return for
@@ -69,7 +71,8 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
     let live = true, token = 0;
     const check = () => {
       const current = ++token;
-      void api.readingChanges().then(paths => {
+      // Rust judges against the saved file, so what was just read is written first.
+      void Promise.resolve(beforeCheck?.()).catch(() => {}).then(() => api.readingChanges()).then(paths => {
         if (live && current === token) setChanged(new Set(paths));
       }).catch(() => { if (live && current === token) setChanged(new Set()); });
     };
