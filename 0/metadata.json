@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9KVJHX5FP9GVAC1PAYBJTCY",
+  "session_id": "01a26795-4b85-7503-9538-9a5f75f44b77",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-12T00:48:47.216393134Z",
+  "branch": "sid-109-settings",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "AGENTS.md",
+    "COMPATIBILITY.md",
+    "browser/export.spec.ts",
+    "browser/mock.ts",
+    "browser/settings.spec.ts",
+    "browser/views/views.ts",
+    "docs/user-guide.md",
+    "src/App.tsx",
+    "src/SettingsDialog.tsx",
+    "src/Source.tsx",
+    "src/appearance.ts",
+    "src/availability.ts",
+    "src/diagnostics.ts",
+    "src/fonts.ts",
+    "src/storage.ts",
+    "src/style.css",
+    "tests/app-mount.test.tsx",
+    "tests/controls.test.tsx",
+    "tests/diagnostics.test.ts",
+    "tests/fonts.test.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "1f47b64198c9",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 124170,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6844416,
+    "output_tokens": 19324,
+    "api_call_count": 66
+  },
+  "session_token_usage": {
+    "input_tokens": 124170,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6844416,
+    "output_tokens": 19324,
+    "api_call_count": 66
+  },
+  "redaction": {
+    "replacements": 0,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}

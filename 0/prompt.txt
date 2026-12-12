@@ -1,0 +1,31 @@
+You are working in the Sidelit repository at /home/heath/code/sidelit/.claude/worktrees/sid-109 (git worktree, branch sid-109-settings). Read AGENTS.md first (invariants 6, 10, 18, 19 matter), then src/SettingsDialog.tsx (just rebuilt into four sections), src/appearance.ts, src/App.tsx (uiFont state, the appearance layout effect, windowStore), src/storage.ts, src/Source.tsx (MONOSPACE_FONT, document.fonts.load), src/style.css (--font-prose, --font-ui, --font-system, --font-mono, [data-interface-font]), src-tauri/src/fonts.rs and src/api.ts's systemFonts() (already built: Rust lists installed families and the fixed-pitch ones; it returns empty lists off macOS and in desktop-test), browser/mock.ts's systemFonts reply, browser/settings.spec.ts.
+
+Build the window side of Linear SID-110. The owner: "i don't want people to be beholden to ibm plex sans just because i like it, and i think that our monospace font should be able to be selected as well."
+
+Settings → Fonts holds three choices, each a <select> (native popup, as Theme is), replacing the Interface font segmented control:
+- Interface font: "Sidelit (IBM Plex Sans)" [default], "System (San Francisco)", then a separator and every family from systemFonts().families.
+- Reading font (Markdown document text in Read and Edit, and Pi's/Claude Code's answers which use --font-prose): "Sidelit (IBM Plex Sans)" [default], "System (San Francisco)", then every family.
+- Code font (Source/Monaco, code blocks, inline code, everything on --font-mono): "Sidelit (Inconsolata)" [default], "System (SF Mono)" (CSS: ui-monospace, "SF Mono", Menlo, monospace), then every family from systemFonts().fixed.
+Each option's label is drawn in its own font if cheap (style.fontFamily on <option> is ignored by native popups on macOS; do not fight it).
+
+Rules:
+- The saved value is a small versioned record per choice, through storage.ts's one reader/writer, in the style of the neighbouring appearance keys: "sidelit", "system", or {family: name}. Keep the existing "interfaceFont" key's values ("plex", "system") readable as before (it is a saved format: COMPATIBILITY.md lists it; an older Sidelit must still read what it reads, so keep writing "plex"/"system" there for those two and put a named family in a new key, or another way that an older reader passes over; explain your choice in COMPATIBILITY.md). A value from a newer Sidelit is left alone (invariant 19).
+- A named family is used only if it is in the list Rust returned this run. If it is not (font removed, or the list is empty because this is not a Mac), the default is used, the saved choice is kept (so reinstalling the font brings it back), and Settings shows under that row, in a .settings-note: "NAME is not installed, so Sidelit's font is used." Fetch the list once when Settings opens to Fonts, or once at startup if a saved named family needs checking; never block the first paint on it.
+- Apply by CSS variables on the root (--font-ui, --font-prose, --font-mono), from App's existing appearance layout effect; the family name is set with element.style.setProperty and CSS-escaped and quoted (CSS.escape is not for strings; write a small quote function: wrap in double quotes, escape backslash and double quote, refuse control characters), followed by the right fallback stack. Monaco takes fontFamily through updateOptions on the existing editors, and after a change call monaco.editor.remeasureFonts() once the font has loaded (document.fonts.load) so the cursor and selection line up; never remount, never replace a model (invariant 10). MONOSPACE_FONT stays the default.
+- Exported HTML and Print keep the bundled fonts (src/export-style.ts embeds them; a system font cannot be put inside the page). Say so in one .settings-note in the Fonts section: "Exported pages and printing use Sidelit's own fonts." Do not change export-style.ts or export-page.ts. Make sure Print (which shows #sidelit-print in the window) still uses the bundled fonts, not the chosen ones; check how print styles pick fonts and pin them if needed.
+- The HTML/MDX preview sandbox keeps its own fonts (preview-html.ts); do not change it.
+- The Fonts section must not scroll at window widths 752, 1003, 1504 (the views check this); the dialog keeps one size.
+
+Tests: unit tests for the quote function (quotes, backslashes, control characters refused) and for the saved-value reader (old "plex"/"system", a named family, junk, newer version); browser tests (mock systemFonts with a few families incl. fixed-pitch, one with a quote and an apostrophe): choosing each font sets the variable on the root, Monaco's fontFamily changes on an open Source editor with one mount, a saved family not in the list shows the note and uses the default, empty list (offers only the two), restored after reload. Update browser/views/views.ts's Fonts view. Update docs/user-guide.md's Settings paragraph, COMPATIBILITY.md's preferences, and the AGENTS.md layout line for appearance.ts in a few words.
+
+CHECKS (your sandbox may block sockets, so the playwright runs may fail to start; run pnpm check and the unit tests at least, try the browser runs, and report which could not run. unset REX_SESSION REX_BLOCK REX_BIN_DIR CLAUDE_CONFIG_DIR; export TMPDIR=/tmp/s110u): pnpm check; NODE_OPTIONS=--no-experimental-webstorage pnpm test; BROWSER_PORT=5311 pnpm exec playwright test --project=chromium --workers=4; BROWSER_PORT=5312 pnpm test:views. cargo test --manifest-path src-tauri/Cargo.toml --locked only if Rust changes (it should not).
+
+Do NOT commit (your sandbox cannot write .git); leave the changes in the working tree. Ignore the commit message below:
+"Choose the interface, reading, and code fonts from the Mac's own
+
+SID-110
+
+Co-Authored-By: GLM 5.3 via Pi <noreply@z.ai>"
+Do not push. Never touch ~/.claude, ~/.codex, ~/.pi, /tmp/sidelit-claude-*, ssh, tailscale, or the real Sidelit host. Finish by printing files changed, the saved format you chose and why, and the check results with counts.
+
+Notes from the coordinator: an earlier run made no progress, so start by reading the files listed, then make the changes in small steps, running pnpm check as you go. Keep it simple: no new abstractions the task does not need. Write the saved-value reader and quote function in a new small module (e.g. src/fonts.ts) with tests in tests/fonts.test.ts.
