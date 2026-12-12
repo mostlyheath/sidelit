@@ -44,7 +44,7 @@ struct Capture {
     files: HashMap<PathBuf, Captured>,
     complete: bool,
     kept: usize,
-    report: Option<Report>,
+    report: Option<(Option<String>, Report)>,
 }
 
 #[derive(Default)]
@@ -174,20 +174,35 @@ pub async fn begin(service: &Service, requests: &Requests, id: &str, project_roo
     }
 }
 
-// The first answer stands, so later edits are not counted against this request.
+// Pi and pane reports stand at the first observed end. A Claude Code prompt can end more than once.
 #[command]
 pub async fn request_changes(
     service: State<'_, Service>,
     requests: State<'_, Requests>,
     id: String,
+    revision: Option<String>,
 ) -> Result<Option<Report>> {
+    changes(&service, &requests, id, revision).await
+}
+
+async fn changes(
+    service: &Service,
+    requests: &Requests,
+    id: String,
+    revision: Option<String>,
+) -> Result<Option<Report>> {
+    if revision.as_ref().is_some_and(|r| r.len() > 128) {
+        return Err("Invalid request revision".into());
+    }
     let (before, complete, root) = {
         let held = requests.0.lock().unwrap();
         let Some(found) = held.iter().find(|c| c.id == id) else {
             return Ok(None);
         };
-        if let Some(report) = &found.report {
-            return Ok(Some(report.clone()));
+        if let Some((cached, report)) = &found.report {
+            if revision.is_none() || *cached == revision {
+                return Ok(Some(report.clone()));
+            }
         }
         let hashes: HashMap<PathBuf, String> = found
             .files
@@ -208,7 +223,14 @@ pub async fn request_changes(
             .map_err(|e| e.to_string())?;
     let mut held = requests.0.lock().unwrap();
     if let Some(found) = held.iter_mut().find(|c| c.id == id) {
-        found.report.get_or_insert(report.clone());
+        // Two callers can finish their first comparison together. Only a new revision replaces it.
+        if found
+            .report
+            .as_ref()
+            .is_none_or(|(cached, _)| revision.is_some() && *cached != revision)
+        {
+            found.report = Some((revision, report.clone()));
+        }
     }
     Ok(Some(report))
 }
@@ -241,6 +263,43 @@ mod tests {
             .iter()
             .map(|(path, entry)| (path.clone(), entry.hash.clone()))
             .collect()
+    }
+
+    #[test]
+    fn a_second_stop_refreshes_and_replaces_the_cached_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = files::canonical(dir.path()).unwrap().join("edited.md");
+        fs::write(&path, "before").unwrap();
+        let service = Service::default();
+        let requests = Requests::default();
+        requests
+            .0
+            .lock()
+            .unwrap()
+            .push_back(capture("one".into(), None, vec![path.clone()]));
+        let report = |revision: &str| {
+            tauri::async_runtime::block_on(changes(
+                &service,
+                &requests,
+                "one".into(),
+                Some(revision.into()),
+            ))
+            .unwrap()
+            .unwrap()
+        };
+        assert!(report("ended.1").files.is_empty());
+        fs::write(&path, "after").unwrap();
+        assert!(report("ended.1").files.is_empty());
+        let latest = report("ended.2");
+        assert_eq!(
+            latest.files,
+            [RequestFile {
+                path: path.clone(),
+                status: "modified"
+            }]
+        );
+        fs::write(path, "before").unwrap();
+        assert_eq!(report("ended.2").files, latest.files);
     }
 
     #[test]

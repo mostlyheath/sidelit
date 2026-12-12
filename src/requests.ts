@@ -40,11 +40,11 @@ export interface SentRequest {
 interface RequestTransport {
   sendFeedback(target: string, message: FeedbackMessage): Promise<DeliveryAck>;
   feedbackStatus(target: string, id: string): Promise<DeliveryAck>;
-  requestChanges(id: string): Promise<RequestReport | null>;
+  requestChanges(id: string, revision?: string): Promise<RequestReport | null>;
   // A session on another machine, through the Sidelit host there. A request goes the way its target was listed.
   remoteSend?(machine: string, session: string, message: FeedbackMessage): Promise<DeliveryAck>;
   remoteFeedbackStatus?(machine: string, session: string, id: string): Promise<DeliveryAck>;
-  remoteRequestChanges?(id: string): Promise<RequestReport | null>;
+  remoteRequestChanges?(id: string, revision?: string): Promise<RequestReport | null>;
   // An agent in a Rex pane, by typing (panes.rs). `again`: the person knows it may already be there.
   paneSend?(target: string, message: FeedbackMessage, again: boolean): Promise<DeliveryAck>;
   paneStatus?(target: string, id: string): Promise<DeliveryAck>;
@@ -240,9 +240,10 @@ export class Requests {
     if (!target.machine) return this.io.agentAnswer ? this.io.agentAnswer(target.id, id) : Promise.reject(new Problem(NO_ROUTE));
     return this.io.remoteAnswer ? this.io.remoteAnswer(target.machine, target.id, id) : Promise.reject(new Problem(NO_ROUTE));
   }
-  private changes(target: AgentTarget, id: string) {
-    if (!target.machine) return this.io.requestChanges(id);
-    return this.io.remoteRequestChanges ? this.io.remoteRequestChanges(id) : Promise.resolve(null);
+  private changes(target: AgentTarget, id: string, revision?: string) {
+    const args: [string, string?] = target.route === 'claude' ? [id, revision] : [id];
+    if (!target.machine) return this.io.requestChanges(...args);
+    return this.io.remoteRequestChanges ? this.io.remoteRequestChanges(...args) : Promise.resolve(null);
   }
   private async acknowledge(id: string, ack: DeliveryAck, target: AgentTarget) {
     if (ack.id !== id) throw new Problem(target.route === 'pane' ? 'The receipt was for a different request.' : `${agentName(target)} acknowledged a different request.`);
@@ -256,7 +257,7 @@ export class Requests {
     }
     // Capture the comparison when the turn ends, not when history is opened later; for Claude Code, again when the
     // same turn ended again.
-    const report = ack.status === 'settled' ? await this.changes(target, id).catch(() => null) : undefined;
+    const report = ack.status === 'settled' ? await this.changes(target, id, ack.revision).catch(() => null) : undefined;
     this.update(id, { ack, error: '', errorDetails: undefined, report });
     // Asked for once, when the turn ends; again only when Claude Code's hook says that same turn ended again, or on
     // the person's word.

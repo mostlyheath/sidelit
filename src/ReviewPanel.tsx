@@ -228,7 +228,7 @@ export default function ReviewPanel({ store, open, onClose, onEdit, onReveal, is
       </div>
       {attempt && <div className="feedback-status" role="status">{attempt.route === 'claude' ? claudeNotesLine(attempt.ack, lost) : <>{!attempt.ack ? 'Delivery unconfirmed. Check the receipt or retry the same fixed batch.' : attempt.ack.status === 'settled' ? TURN_ENDED + '.' : attempt.ack.status === 'received' ? 'Pi received the batch; waiting for acceptance.' : 'Pi accepted the batch. Acceptance does not mean the work is finished.'}{attempt.ack && ' Answers appear in Pi.'}</>}
         {!attempt.ack && !lost && <button disabled={busy} title={busy ? 'Wait for the current step to finish' : undefined} onClick={() => void store.checkStatus().catch(() => {})}>Check receipt</button>}
-        {attempt.ack?.status === 'settled' && <RequestChanges key={attempt.ack.revision ?? ''} agent={agent} id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
+        {attempt.ack?.status === 'settled' && <RequestChanges key={attempt.ack.revision ?? ''} revision={attempt.route === 'claude' ? attempt.ack.revision : undefined} agent={agent} id={attempt.message.id} root={attempt.message.projectRoot} onOpen={path => onOpenChange?.(attempt.message.id, path)} />}
         {target?.blockId && <button onClick={() => void api.focusAgent(target.id).catch(e => setTargetError(e))}>Show in Rex</button>}
       </div>}
       {!!(error || targetError || copyError) && <div className="feedback-status error" role="alert">{error ? <ErrorLine text={error} details={errorDetails} /> : targetError ? <ErrorText error={targetError} doing="look for sessions" /> : <ErrorText error={copyError} doing="copy the prompt" />}</div>}

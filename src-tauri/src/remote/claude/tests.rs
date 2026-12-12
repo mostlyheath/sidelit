@@ -695,7 +695,6 @@ fn a_request_goes_through_the_real_host_to_the_hooks_waiter_and_its_answer_comes
             .unwrap_err(),
         words::WORKING
     );
-    fs::write(project.join("notes.md"), "# Notes, changed\n").unwrap();
     let next = arm(
         &session,
         &event(
@@ -713,11 +712,21 @@ fn a_request_goes_through_the_real_host_to_the_hooks_waiter_and_its_answer_comes
         (answer.state, answer.text.as_deref(), answer.cut),
         ("answered", Some("It is a heading."), false)
     );
-    // What changed among the documents open from that machine, as for a request to Pi there.
-    let changes = serde_json::to_value(r.pi_changes("e1").unwrap().unwrap()).unwrap();
+    // The first Stop saw no changes. A later Stop of that same turn replaces the report.
+    let first =
+        serde_json::to_value(r.pi_changes("e1", Some("ended.1".into())).unwrap().unwrap()).unwrap();
+    assert_eq!(first["files"], json!([]));
+    fs::write(project.join("notes.md"), "# Notes, changed\n").unwrap();
+    let changes =
+        serde_json::to_value(r.pi_changes("e1", Some("ended.2".into())).unwrap().unwrap()).unwrap();
     assert_eq!(
         changes,
         json!({"files": [{"path": notes, "status": "modified"}], "incomplete": false})
+    );
+    fs::write(project.join("notes.md"), "# Notes\n").unwrap();
+    assert_eq!(
+        serde_json::to_value(r.pi_changes("e1", Some("ended.2".into())).unwrap().unwrap()).unwrap(),
+        changes
     );
     for pid in &mut pids {
         let _ = pid.kill();

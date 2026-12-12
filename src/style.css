@@ -1925,6 +1925,7 @@ button[data-copied]:not(.copy-button) {
 .doc-bar-switch button[aria-pressed="false"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--hover); color: var(--text); }
 .doc-bar-step button { min-width: 28px; padding-inline: 6px; }
 .doc-bar .changes-summary { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bar .request-count { white-space: normal; }
 .doc-bar .changes-summary strong { font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; }
 .doc-bar .changes-current { color: var(--muted); }
 .walk-stop { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--space-2); }

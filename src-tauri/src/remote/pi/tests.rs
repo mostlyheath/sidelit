@@ -132,7 +132,7 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
 
     // What changed during it: open documents on that machine, by identity, with the text from before kept.
     fs::write(project.join("report.md"), "# Report, changed\n").unwrap();
-    let changes = serde_json::to_value(r.pi_changes("req-1").unwrap().unwrap()).unwrap();
+    let changes = serde_json::to_value(r.pi_changes("req-1", None).unwrap().unwrap()).unwrap();
     assert_eq!(
         changes,
         json!({"files": [{"path": report, "status": "modified"}], "incomplete": false})
@@ -152,7 +152,7 @@ fn a_request_about_a_remote_document_reaches_only_a_pi_session_on_its_machine() 
         r.pi_baseline("req-1", &report).unwrap().unwrap().text,
         "# Report\n"
     );
-    assert!(r.pi_changes("unknown").unwrap().is_none());
+    assert!(r.pi_changes("unknown", None).unwrap().is_none());
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn an_older_host_is_named_and_sent_nothing() {
         words
     );
     assert!(
-        remote.0.pi_changes("req-4").unwrap().is_none(),
+        remote.0.pi_changes("req-4", None).unwrap().is_none(),
         "nothing was captured"
     );
 }
@@ -291,7 +291,7 @@ fn a_host_that_takes_the_label_is_sent_nothing_granted_on_the_one_before() {
         .pi_send("arthur", &there.id, &request("req-6", &a))
         .is_err());
     // What changed is not asked of the new host: it is not told which paths were open on the one before.
-    let report = serde_json::to_value(r.pi_changes("req-5").unwrap().unwrap()).unwrap();
+    let report = serde_json::to_value(r.pi_changes("req-5", None).unwrap().unwrap()).unwrap();
     assert_eq!(report, json!({"files": [], "incomplete": true}));
     assert!(there.lines.lock().unwrap().is_empty());
     assert_eq!(pi.lines.lock().unwrap().len(), 1);

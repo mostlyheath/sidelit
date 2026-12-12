@@ -482,11 +482,15 @@ export default function App() {
   const reviewBase = scope?.before ?? doc?.review;
   // Over the size limit in Source, marks and the outline read lines: no Markdown parse after each pause in typing.
   const docAs = doc && readAs(doc);
-  const changes = useSettled(doc && reviewBase ? [doc.path, docAs, reviewBase.text] : undefined, doc?.text ?? "", typingIn(doc),
+  const changeText = scope ? doc?.disk.text : doc?.text;
+  const excludedDraft = !!(scope && doc && dirty(doc));
+  const changes = useSettled(doc && reviewBase ? [doc.path, docAs, reviewBase.text] : undefined, changeText ?? "", !scope && typingIn(doc),
     (text) => computeChanges(reviewBase!.text, text, docAs!));
   const changeSet = changes.value;
-  // The changes in the draft as it is now, worked out if the ones drawn are behind.
-  const changesNow = () => doc ? changes.now(documents.get(doc.path)?.text) : undefined;
+  const changesNow = () => {
+    const live = doc && documents.get(doc.path);
+    return live && changes.now(scope ? live.disk.text : live.text);
+  };
   const findable = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
   const outlined = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, docAs] : undefined, doc?.text ?? "", typingIn(doc),
     (text) => headings(text, docAs!));
@@ -760,8 +764,11 @@ export default function App() {
     return shown && fresh && sameChanges(shown, fresh) ? fresh : undefined;
   };
   const revertCurrent = () => {
-    const change = changesAsShown()?.[changeNav.index], text = doc && documents.get(doc.path)?.text;
-    if (!doc || !change || text === undefined) return;
+    // Disk offsets cannot be applied to a different draft.
+    const live = doc && documents.get(doc.path);
+    if (!live || (scope && dirty(live))) return;
+    const change = changesAsShown()?.[changeNav.index], text = live.text;
+    if (!doc || !change) return;
     const after = revertChange(text, change);
     setReverted({ path: doc.path, before: text, after });
     typed.current = undefined;
@@ -773,7 +780,7 @@ export default function App() {
     const opened = documents.get(path);
     setRequestScope(undefined);
     if (!before) say('No before-version is available for this document in this request.', 'Showing all unreviewed changes.');
-    if (before && opened && before.text !== opened.text) {
+    if (before && opened && before.text !== opened.disk.text) {
       if (!opened.review) documents.update(path, { review: before, reviewFrom: "disk" });
       setRequestScope({ path, before });
     }
@@ -1498,7 +1505,7 @@ export default function App() {
   // With the Changes bar up, the note about the last change to the text rides in its row, not in a footer of its own.
   const noticeInBar = !!doc && !serverUrl && barKind === "changes" && !!doc.notice && doc.notice !== "Saved";
   const changesBarParts = changesShown && changeSet ? changesBar({
-    notice: noticeInBar ? doc!.notice : undefined,
+    notice: noticeInBar ? doc!.notice : undefined, excludedDraft,
     changes: changeSet.changes, index: changeNav.index, source: scope ? "request" : doc!.reviewFrom, label: doc!.reviewLabel,
     onShowAll: scope && doc!.review && doc!.review.text !== scope.before.text ? () => setRequestScope(undefined) : undefined,
     // While the marks are behind the text, a new paragraph has no place in them yet; that is not this notice.
@@ -1506,7 +1513,7 @@ export default function App() {
     canUndo: reverted?.path === doc!.path && reverted.after === doc!.text,
     onGo: (index) => { if (doc!.format === "html" && mode === "rendered") documents.setMode(doc!.path, "source"); goToChange(index); },
     // A read-only document cannot be changed, so there is nothing to revert; Mark reviewed still works.
-    onRevert: readOnly(doc!) ? undefined : revertCurrent,
+    onRevert: excludedDraft || readOnly(doc!) ? undefined : revertCurrent,
     onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     // Only the changes the bar showed can be marked reviewed.
@@ -1733,13 +1740,13 @@ export default function App() {
               {comparison ? (
                 <>
                   <div className="comparison-help">
-                    <span>{comparison.kind === "conflict" ? "Edit your draft or use a change arrow to take disk text. Save Merged checks the disk again before writing." : `${scope ? "The version when you sent this request" : doc.reviewFrom === "commit" ? doc.reviewLabel ?? "The last commit" : "The version you last reviewed"} and your current text. Both panes are read only.`}</span>
+                    <span>{comparison.kind === "conflict" ? "Edit your draft or use a change arrow to take disk text. Save Merged checks the disk again before writing." : `${scope ? "The version when you sent this request" : doc.reviewFrom === "commit" ? doc.reviewLabel ?? "The last commit" : "The version you last reviewed"} and ${scope ? "the version on disk" : "your current text"}. Both panes are read only.`}</span>
                     {comparison.kind === "conflict" && doc.pending?.snapshot && doc.pending.snapshot.hash !== comparison.disk.hash && <button onClick={() => setCompare({ ...comparison, disk: doc.pending!.snapshot! })}>Refresh disk pane</button>}
                     {(comparison.kind === "review" || !documentKind(doc)) && <button onClick={() => setCompare(null)}>Back to draft</button>}
                   </div>
                   <div className="compare-labels">
                     <span>{comparison.kind === "review" ? (scope ? "When the request was sent" : doc.reviewFrom === "commit" ? doc.reviewLabel ?? "Last commit" : "Last reviewed version") : doc.pending?.error ? "Last available disk version" : "Reviewed disk version"} · read only</span>
-                    <span>{comparison.kind === "review" ? "Current text · read only" : "Your draft · editable"}</span>
+                    <span>{comparison.kind === "review" ? (scope ? "On disk · read only" : "Current text · read only") : "Your draft · editable"}</span>
                   </div>
                   <Suspense
                     fallback={
@@ -1749,7 +1756,7 @@ export default function App() {
                     <Source
                       key={`${doc.path}:${comparison.kind}`}
                       path={doc.path}
-                      text={doc.text}
+                      text={comparison.kind === "review" && scope ? doc.disk.text : doc.text}
                       original={comparison.disk.text}
                       theme={resolved}
                       fontSize={size}
@@ -1794,7 +1801,7 @@ export default function App() {
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
                     onTextSelection={doc.format === "text" ? undefined : captureSelection}
-                    changes={changeSet}
+                    changes={excludedDraft ? undefined : changeSet}
                     changeNav={changeNav}
                     jump={jump?.path === doc.path ? jump : undefined}
                     onJumpMissed={jumpMissed}
@@ -1816,7 +1823,7 @@ export default function App() {
                       history={history}
                       onChange={(text) => typeInto(doc.path, text)}
                       onTextSelection={captureSelection}
-                      changes={changeSet}
+                      changes={excludedDraft ? undefined : changeSet}
                       changeNav={changeNav}
                       jump={jump?.path === doc.path ? jump : undefined}
                     />
@@ -1858,7 +1865,7 @@ export default function App() {
                   editable={editing && !docMachine}
                   attachment={attachment}
                   reveal={reveal}
-                  changes={changeSet}
+                  changes={excludedDraft ? undefined : changeSet}
                   changeNav={changeNav}
                   jump={jump?.path === doc.path ? jump : undefined}
                   onJumpMissed={jumpMissed}

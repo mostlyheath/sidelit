@@ -1730,9 +1730,10 @@ pub async fn remote_claude_answer(
 pub async fn remote_request_changes(
     remote: Managed<'_, Remote>,
     id: String,
+    revision: Option<String>,
 ) -> Result<Option<pi::Report>> {
     let inner = Arc::clone(&remote.0);
-    blocking(move || inner.pi_changes(&id)).await
+    blocking(move || inner.pi_changes(&id, revision)).await
 }
 
 #[tauri::command]

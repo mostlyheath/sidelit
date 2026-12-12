@@ -17,6 +17,7 @@ export function plainLabel(label: string): string {
 }
 
 interface Props {
+  excludedDraft?: boolean;
   changes: Change[]; index: number; source: "disk" | "commit" | "request" | undefined; label?: string; unmapped: boolean; canUndo: boolean; notice?: string; onShowAll?: () => void;
   onGo: (index: number) => void;
   // Left out where the text cannot be changed, such as a document on another machine.
@@ -24,7 +25,7 @@ interface Props {
 }
 
 /** Changes, as the body and actions of the shared bar, and the steps its Previous and Next take. */
-export function changesBar({ changes, index, source, label, unmapped, canUndo, notice, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: Props) {
+export function changesBar({ changes, excludedDraft, index, source, label, unmapped, canUndo, notice, onShowAll, onGo, onRevert, onUndo, onCompare, onDone }: Props) {
   const current = changes[index];
   // A lone change is still somewhere to go to: an HTML page opens in Source at it.
   const only = changes.length < 1 ? "There is no change to go to" : undefined;
@@ -34,7 +35,8 @@ export function changesBar({ changes, index, source, label, unmapped, canUndo, n
     onNext: () => onGo((index + 1) % changes.length),
   };
   const body = <span className="changes-summary" role="status">
-    <strong>{changes.length} {changes.length === 1 ? "change" : "changes"}</strong> {source === "request" ? "during this request" : `since ${source === "commit" ? label ?? "the last commit" : "you last reviewed"}`}
+    <span className={source === "request" ? "request-count" : undefined}><strong>{changes.length} {changes.length === 1 ? "change" : "changes"}</strong> {source === "request" ? "since this request was sent, by the agent or anything else" : `since ${source === "commit" ? label ?? "the last commit" : "you last reviewed"}`}
+    {excludedDraft && <span> · Unsaved changes excluded. See Compare under More.</span>}</span>
     {notice && <span className="changes-notice"> · {notice}</span>}
     {current && <span className="changes-current" title={plainLabel(current.label)}> · {index + 1}: {current.kind === "removed" ? "removed " : ""}{plainLabel(current.label) || "blank lines"}</span>}
     {unmapped && <span> · These can’t be marked in this view. Use Source, or Compare under More.</span>}
