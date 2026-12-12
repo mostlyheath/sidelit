@@ -6,7 +6,7 @@ const line = 'const limit = "<img src=x onerror=alert(1)>";';
 const source = "// limits\n" + line + "\nreturn limit;\n";
 const evidence = (page: Page) => editor(page).locator(".evidence");
 const action = (page: Page, name: string) => page.locator(".selection-actions").getByRole("button", { name });
-test.use({ config: { ...BASE, files: { ...BASE.files, [CODE]: source }, open: [CODE, IDEAS, PLAN] } });
+test.use({ config: { ...BASE, files: { ...BASE.files, [CODE]: source }, open: [PLAN, IDEAS, CODE] } });
 
 async function start(page: Page) {
   await dragSelect(page, editor(page).getByText("The first paragraph says"));
@@ -106,6 +106,7 @@ test("the palette starts pairing, Cancel drops it, and closing the report forget
   await tabs(page).getByRole("button", { name: "Close plan.md" }).click();
   await expect(tabButton(page, "plan.md")).toHaveCount(0);
   await mock.queue([{ path: PLAN, source: false, directory: false, stops: [], append: false }]);
+  await tabButton(page, "plan.md").click();
   await expect(editor(page)).toContainText("The first paragraph");
   await expect(evidence(page)).toHaveCount(0);
 });
@@ -118,7 +119,7 @@ test.afterEach(async ({ mock }) => {
 
 test.describe("a long selection in Source", () => {
   const rows = Array.from({ length: 15 }, (_, i) => `privateExcerpt(${i});`);
-  test.use({ config: { ...BASE, recovery: "on", files: { ...BASE.files, [CODE]: rows.join("\n") + "\n" }, open: [CODE, PLAN] } });
+  test.use({ config: { ...BASE, recovery: "on", files: { ...BASE.files, [CODE]: rows.join("\n") + "\n" }, open: [PLAN, CODE] } });
 
   test("draws twelve lines, checks all fifteen, and scrubs the excerpt even after close", async ({ page, mock }) => {
     await start(page);
