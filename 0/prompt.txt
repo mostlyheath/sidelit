@@ -1,0 +1,77 @@
+<task-notification>
+<task-id>bzsjtj167</task-id>
+<tool-use-id>toolu_01LyJH4z8jspokvcVH368DK9</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bzsjtj167.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 88 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+ok so i also want you to kick off a gpt 6.3 astra in codex thread and ask something along the lines of like "what features are we missing in this? what would really level sidelit up?" and make sure to encourage it to be unreasonably ambitious.
+
+---
+
+[bb system]
+
+@thread:thr_vkhxtz7vdr completed:
+
+[Read the full proposal]( /home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md)
+
+Six big bets, 19 ranked features, and nine gaps in the current review loop, grounded in the codebase.
+
+**My top recommendation is “Show me.”** Select any claim in an agent’s report and see its evidence, whether that evidence has changed, and what remains unproven. Make Sidelit the place where people decide whether to trust what their agents write.
+
+The repository remains untouched. No builds or tests were run.
+
+---
+
+> [ideas-level-up.md](file:///home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md).
+
+open this in sidelit on zaphod please
+
+---
+
+> Should I still start agy on the five suspected bugs and file the bigger ideas in Linear?
+
+yeah do this
+
+---
+
+ok we also need a new icon...
+
+---
+
+[bb system]
+
+@thread:thr_umfhrnnmhf completed:
+
+**SID-39 stopped at Step 1.** Codex can receive a prompt without typing, but it cannot guarantee delivery only to a live, attended terminal. That violates invariant 24.
+
+Committed [the findings](docs/codex-hooks-findings.md) and [verification record](VERIFICATION.md) in `244b42e`. No application changes, push, or PR.
+
+### Step 1 answers
+
+1. **Idle wake:** Background hooks cannot wake an idle session. `asyncRewake` had no effect.
+2. **Held Stop:** The person can type, but Codex shows “Running hook” and continues the existing turn without a new submission.
+3. **Receipts:** `UserPromptSubmit` and `Stop` provide matching session and turn IDs, with the answer available through `last_assistant_message`.
+4. **Other delivery:** Both `codex queue` and the app server worked, but both also accepted requests after the terminal closed.
+5. **Setup:** JSON or TOML hook definitions require individual hash-based trust through `/hooks`.
+
+The decisive real-CLI test started a new turn **two seconds after the terminal exited**. Two further requests queued against an unloaded thread ran when it resumed.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,183 passed, 4 skipped |
+| `pnpm test:browser` | 449 passed |
+| Rust formatting and Clippy | Passed |
+| Rust tests | 361 passed, 4 ignored |
+
+One SVG timing test initially failed under concurrent load. The full rerun passed. No shared Rust files changed.
+
+**Limitations:** Tested real Codex 0.177.3 on Linux with an isolated home and local model stand-in. macOS and its default daemon remain unverified. I also mistakenly read a system skill file under `~/.codex` through a byte counter. No contents were displayed or copied, and no credentials or personal configuration were changed.
+
+The branch is clean and one commit ahead of `origin/main`.

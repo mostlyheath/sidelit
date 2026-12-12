@@ -1,0 +1,101 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9M5B3Y3Z828JJH669VSFXTK",
+  "session_id": "a6397644-25b2-4b57-8ada-e7b7ba1bfe6c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-12T03:39:31.684594047Z",
+  "branch": "new-icon",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "DESIGN.md",
+    "scripts/icon-dark.svg",
+    "scripts/icon.svg",
+    "src-tauri/icons/128x128.png",
+    "src-tauri/icons/128x128@2x.png",
+    "src-tauri/icons/32x32.png",
+    "src-tauri/icons/512x512.png",
+    "src-tauri/icons/README.md",
+    "src-tauri/icons/dark/128x128.png",
+    "src-tauri/icons/dark/128x128@2x.png",
+    "src-tauri/icons/dark/32x32.png",
+    "src-tauri/icons/dark/512x512.png",
+    "src-tauri/icons/dark/icon.icns",
+    "src-tauri/icons/dark/icon.ico",
+    "src-tauri/icons/dark/icon.png",
+    "src-tauri/icons/icon.icns",
+    "src-tauri/icons/icon.ico",
+    "src-tauri/icons/icon.png",
+    "src-tauri/tauri.conf.json"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "27e8bb093d4e",
+  "checkpoint_transcript_start": 3012,
+  "transcript_lines_at_start": 3012,
+  "compact_transcript_start": 370,
+  "token_usage": {
+    "input_tokens": 98,
+    "cache_creation_tokens": 86606,
+    "cache_read_tokens": 11596358,
+    "output_tokens": 42315,
+    "api_call_count": 42
+  },
+  "session_token_usage": {
+    "input_tokens": 846,
+    "cache_creation_tokens": 653344,
+    "cache_read_tokens": 73732897,
+    "output_tokens": 196234,
+    "api_call_count": 360
+  },
+  "redaction": {
+    "replacements": 134,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 115,
+      "key_context": 31,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01MssGkJCGgvLxyQFWNpqwGB",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "rex"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "bed367bf10c5",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1080,
+        "end": 1081,
+        "entry_ids": [
+          "a2ff7488-041e-49a6-a611-85a688c0531c"
+        ],
+        "tool_use_id": "toolu_01MssGkJCGgvLxyQFWNpqwGB"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01MssGkJCGgvLxyQFWNpqwGB"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: rex",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 49
+  }
+}
