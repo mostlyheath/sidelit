@@ -212,6 +212,7 @@ impl Reach for Direct {
 
 /// The window, as far as these tests need one.
 pub struct Window {
+    pub reviews: crate::verdicts::Verdicts,
     pub statuses: Mutex<Vec<Status>>,
     pub changed: Mutex<Vec<String>>,
     pub queued: Mutex<Vec<cli::Request>>,
@@ -229,6 +230,7 @@ pub struct Window {
 impl Default for Window {
     fn default() -> Self {
         Window {
+            reviews: Default::default(),
             statuses: Mutex::default(),
             changed: Mutex::default(),
             queued: Mutex::default(),
@@ -243,6 +245,9 @@ impl Default for Window {
 }
 
 impl Sink for Window {
+    fn verdicts(&self) -> Option<&crate::verdicts::Verdicts> {
+        Some(&self.reviews)
+    }
     fn status(&self, status: &Status) {
         self.statuses.lock().unwrap().push(status.clone());
     }

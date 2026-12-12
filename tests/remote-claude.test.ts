@@ -100,7 +100,7 @@ describe('a request to Claude Code on another machine', () => {
     await store.check('one');
     await vi.waitFor(() => expect(store.snapshot()[0].answer?.state).toBe('answered'));
     expect(io.remoteClaudeAnswer).toHaveBeenCalledWith('arthur', 'claude-1', 'one');
-    expect(io.remoteRequestChanges).toHaveBeenCalledWith('one');
+    expect(io.remoteRequestChanges).toHaveBeenCalledWith('one', 'ended.1');
     expect(io.requestChanges).not.toHaveBeenCalled();
     expect(io.claudeAnswer).not.toHaveBeenCalled();
   });
@@ -291,6 +291,7 @@ describe('a request to Claude Code on another machine', () => {
       await polls(store, 8);
       expect(status).not.toHaveBeenCalled();
       expect(io.remoteClaudeAnswer).toHaveBeenCalledTimes(2);
+      expect(io.remoteRequestChanges.mock.calls).toEqual([['one', 'ended.1'], ['one', 'ended.2']]);
     });
   });
 });

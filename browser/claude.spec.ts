@@ -324,6 +324,7 @@ test.describe("for a document on another machine", () => {
 
   test("this Mac's Claude Code sessions are never asked about it", async ({ page, mock }) => {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await tabButton(page, "notes.md").click();
     await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
     await ask(page, "Explain", "First finding, written overnight.");
     await expect(picker(page).locator("option", { hasText: "Claude Code hook" })).toHaveCount(0);

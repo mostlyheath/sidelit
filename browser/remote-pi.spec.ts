@@ -23,6 +23,7 @@ const TOO_OLD = "The Sidelit host on arthur is older than this needs. Run the in
 
 async function handedOver(page: Page, mock: Mock) {
   await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "notes.md").click();
   await expect(tabButton(page, "notes.md")).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("First finding, written overnight.");
 }

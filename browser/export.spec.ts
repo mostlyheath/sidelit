@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Page } from "@playwright/test";
-import { BASE, ROOT, editor, expect, modeButton, test, typeAtEnd, type Mock } from "./fixtures";
+import { BASE, ROOT, editor, expect, modeButton, tabButton, test, typeAtEnd, type Mock } from "./fixtures";
 import type { MockConfig } from "./mock";
 import { HOSTILE } from "./svg-cases";
 import { UNSAFE_DOCUMENT } from "../tests/html-cases";
@@ -251,6 +251,7 @@ test.describe("a document on another machine", () => {
 
   test("exports with its images read from there", async ({ page, mock, browser }) => {
     await mock.fromHost("arthur", [{ path: NOTES, directory: false, source: false, stops: [], append: false }]);
+    await tabButton(page, "notes.md").click();
     await expect(editor(page)).toContainText("The end.");
     const { name, html } = await exported(page, mock);
     expect(name).toBe("notes.md");

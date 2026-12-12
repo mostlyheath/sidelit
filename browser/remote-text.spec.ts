@@ -44,6 +44,7 @@ const LAZY = { timeout: 30_000 };
 /** An agent on arthur runs `sidelit -- report.md`. */
 async function reportOpen(page: Page, mock: Mock) {
   await mock.fromHost("arthur", [{ path: REPORT, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "report.md").click();
   await expect(thereTab(page, "report.md")).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("The fault is in");
 }
@@ -62,6 +63,7 @@ test.afterEach(async ({ mock }) => {
 
 test("a code file an agent hands over opens in Source, read only, highlighted, at the passage", async ({ page, mock }) => {
   await mock.fromHost("arthur", [{ path: SERVER, directory: false, source: false, stops: [{ find: "fn handle" }], append: false }]);
+  await tabButton(page, "server.rs").click();
   await expect(thereTab(page, "server.rs")).toHaveAttribute("aria-current", "page");
   await expect(lines(page)).toContainText("fn handle", LAZY);
   await expect(source(page).locator(".line-numbers.active-line-number")).toHaveText("42");
@@ -104,6 +106,7 @@ test("a code file an agent hands over opens in Source, read only, highlighted, a
 
 test("it follows a change there, marked in memory only", async ({ page, mock }) => {
   await mock.fromHost("arthur", [{ path: SETTINGS, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "settings.yaml").click();
   await expect(lines(page)).toContainText("workers: 4", LAZY);
   await mock.changeRemote(SETTINGS, "port: 8080\nworkers: 8\n");
   await expect(lines(page)).toContainText("workers: 8");
@@ -198,6 +201,7 @@ test.describe("the person says no to a hidden file", () => {
 
 test("a code file open when its machine comes back as an older host keeps its text, says why, and follows again after the update", async ({ page, mock }) => {
   await mock.fromHost("arthur", [{ path: SETTINGS, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "settings.yaml").click();
   await expect(lines(page)).toContainText("workers: 4", LAZY);
   await expect(footer(page)).toContainText("On arthur · read only");
   // The host there is replaced by an older one of the same machine and folder: Rust asks it nothing about this file.

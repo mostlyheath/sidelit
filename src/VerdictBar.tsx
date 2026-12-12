@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
+import type { Document } from "./documents";
 import Btn from "./Btn";
 import { barWords, MAX_NOTE_CHARS, MAX_NOTES, notesWord, open, sendBackWhy, waiter, type Verdicts, type WaitingReview } from "./verdicts";
 
 const DISMISS_HINT = "The agent gets no verdict and asks in its own terminal";
 
 /** The bar for a review an agent is waiting for: who waits, and the one verdict. */
-export function VerdictBar({ review, store, notesOpen, onNotes }: {
-  review: WaitingReview; store: Verdicts; notesOpen: boolean; onNotes: () => void;
+export function VerdictBar({ review, doc, store, notesOpen, onNotes }: {
+  review: WaitingReview; doc: Document; store: Verdicts; notesOpen: boolean; onNotes: () => void;
 }) {
   const answering = open(review);
+  const written = review.notes.some(n => n.note.trim());
   const sending = review.state === "sending";
   const busy = sending ? "Sending" : undefined;
   return <section className="doc-bar verdict-bar" aria-label="Review bar">
@@ -17,8 +19,9 @@ export function VerdictBar({ review, store, notesOpen, onNotes }: {
       {answering || sending ? <>
         <button aria-pressed={notesOpen} onClick={onNotes}>{review.notes.length ? `Notes (${review.notes.length})` : "Notes"}</button>
         <Btn why={busy} title={DISMISS_HINT} onClick={() => void store.dismiss(review.id, "dismissed")}>Dismiss</Btn>
-        <Btn why={busy ?? sendBackWhy(review)} onClick={() => void store.send(review.id, "changes")}>Send back with notes</Btn>
-        <Btn className="primary" why={busy} onClick={() => void store.send(review.id, "approved")}>Approve</Btn>
+        <Btn className={written ? "primary" : undefined} why={busy ?? sendBackWhy(review)} onClick={() => void store.send(review.id, "changes")}>Send back with notes</Btn>
+        <Btn className={written ? undefined : "primary"} why={busy} title={written ? "Notes are not sent with an approval." : undefined}
+          onClick={() => void store.send(review.id, "approved", doc)}>Approve</Btn>
       </> : <button onClick={() => store.forget(review.id)}>Done</button>}
     </div>
   </section>;

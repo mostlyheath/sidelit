@@ -94,7 +94,7 @@ pub(super) struct Capture {
     files: HashMap<PathBuf, Captured>,
     complete: bool,
     kept: usize,
-    report: Option<Report>,
+    report: Option<(Option<String>, Report)>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -422,15 +422,20 @@ impl Inner {
         }
     }
 
-    /// Which of the documents open on that machine when the request went differ now. The first answer stands.
-    pub fn pi_changes(&self, id: &str) -> Result<Option<Report>> {
+    /// Which of the documents open on that machine when the request went differ now. The report stands until a new Stop.
+    pub fn pi_changes(&self, id: &str, revision: Option<String>) -> Result<Option<Report>> {
+        if revision.as_ref().is_some_and(|r| r.len() > 128) {
+            return Err("Invalid request revision".into());
+        }
         let (machine, host, before, complete) = {
             let held = self.requests.lock().unwrap();
             let Some(found) = held.iter().find(|c| c.id == id) else {
                 return Ok(None);
             };
-            if let Some(report) = &found.report {
-                return Ok(Some(report.clone()));
+            if let Some((cached, report)) = &found.report {
+                if revision.is_none() || *cached == revision {
+                    return Ok(Some(report.clone()));
+                }
             }
             let before: Vec<(PathBuf, String)> = found
                 .files
@@ -475,7 +480,13 @@ impl Inner {
         report.files.sort_by(|a, b| a.path.cmp(&b.path));
         let mut held = self.requests.lock().unwrap();
         if let Some(found) = held.iter_mut().find(|c| c.id == id) {
-            found.report.get_or_insert(report.clone());
+            if found
+                .report
+                .as_ref()
+                .is_none_or(|(cached, _)| revision.is_some() && *cached != revision)
+            {
+                found.report = Some((revision, report.clone()));
+            }
         }
         Ok(Some(report))
     }

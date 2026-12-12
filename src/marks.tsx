@@ -4,10 +4,11 @@ import { TURN_ENDED, TURN_ENDED_DETAIL } from "./request-view";
 
 // A state is a mark and a word, the same wherever it shows. Each is defined once here.
 export type DocumentKind = "unsaved" | "disk" | "conflict" | "unavailable" | "review";
-export type MarkKind = DocumentKind | RequestKind;
+export type MarkKind = DocumentKind | RequestKind | "arrival";
 
 interface MarkSpec { word: string; tone: "sand" | "mint" | "coral" | "frost" | "muted"; shape: "dot" | "hollow" | "diamond" | "running"; detail?: string }
 export const MARKS: Record<MarkKind, MarkSpec> = {
+  arrival: { word: "New arrival", tone: "frost", shape: "hollow" },
   unsaved: { word: "Unsaved changes", tone: "sand", shape: "dot" },
   disk: { word: "Changed on disk", tone: "sand", shape: "hollow" },
   conflict: { word: "Conflict", tone: "sand", shape: "diamond" },

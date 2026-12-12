@@ -166,6 +166,9 @@ pub trait Sink: Send + Sync {
 struct RemoteReply(ReviewLine);
 
 impl crate::verdicts::Reply for RemoteReply {
+    fn unchanged(&self, document: &str, hash: &str) -> bool {
+        parse(document).is_ok_and(|(_, path)| self.0.unchanged(&path, hash))
+    }
     fn verdict(
         &self,
         verdict: &str,
@@ -340,15 +343,12 @@ impl Remote {
 impl Inner {
     /// Grants the document an `openRequest` or the person's choice from the list names, and queues it for the
     /// window. True once it is queued.
-    fn grant_and_queue(&self, machine: &str, request: OpenRequest, forward: bool) -> bool {
-        self.grant_and_queue_review(machine, request, forward, None)
-    }
-
-    fn grant_and_queue_review(
+    fn grant_and_queue(
         &self,
         machine: &str,
         request: OpenRequest,
         forward: bool,
+        chosen: bool,
         review: Option<cli::Waiting>,
     ) -> bool {
         let Some(sink) = self.sink.get() else {
@@ -367,6 +367,7 @@ impl Inner {
             cli::Request {
                 path: PathBuf::from(identity(machine, &request.path)),
                 directory: false,
+                chosen,
                 source: request.source,
                 stops: request.stops,
                 append: request.append,
@@ -403,7 +404,7 @@ impl Events for Inner {
         // and is announced, when a notification can say so; otherwise queueing brings the window forward.
         let was_focused = self.sink.get().is_some_and(|sink| sink.focused());
         let held = self.sink.get().is_some_and(|sink| sink.holds(was_focused));
-        let queued = self.grant_and_queue(machine, request, !held);
+        let queued = self.grant_and_queue(machine, request, !held, false, None);
         if queued {
             if let Some(sink) = self.sink.get() {
                 sink.arrived(machine, was_focused, held);
@@ -425,6 +426,7 @@ impl Events for Inner {
         let document = identity(machine, &request.path);
         let (id, replaced) = verdicts.add(
             &document,
+            None,
             Some(machine),
             Some(&request.key),
             Arc::new(RemoteReply(line)),
@@ -442,7 +444,7 @@ impl Events for Inner {
             id: id.clone(),
             from: request.from,
         };
-        if !self.grant_and_queue_review(machine, open, !held, Some(waiting)) {
+        if !self.grant_and_queue(machine, open, !held, false, Some(waiting)) {
             verdicts.forget(&id);
             return Err("refused");
         }
@@ -842,6 +844,12 @@ impl Inner {
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
         }
+        // reviewRequest contains a path, not bytes. Keep the first verified open on the app side.
+        let arrival = self
+            .sink
+            .get()
+            .and_then(|sink| sink.verdicts())
+            .and_then(|reviews| reviews.remote_arrival(id));
         let reply = host.call("open", object(json!({"path": path.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         kind(&canonical)?;
@@ -853,6 +861,12 @@ impl Inner {
         // A link may lead somewhere the person was not asked about, or to a file of another kind.
         if !grants.readable(&machine, &canonical) {
             return Err(NOT_GRANTED.into());
+        }
+        if let Some(arrival) = arrival {
+            if canonical != path {
+                return Err(NOT_GRANTED.into());
+            }
+            let _ = arrival.set(snapshot.hash.clone());
         }
         insert(&mut grants.open, &machine, &canonical)?;
         let parent = canonical.parent().unwrap_or(Path::new("/"));
@@ -1136,7 +1150,7 @@ impl Inner {
         }
         let id = identity(machine, &request.path);
         // The person chose it, so it is not announced.
-        if !self.grant_and_queue(machine, request, true) {
+        if !self.grant_and_queue(machine, request, true, true, None) {
             return Err("Sidelit could not open it. It is no longer on the list.".into());
         }
         Ok(id)
@@ -1732,9 +1746,10 @@ pub async fn remote_claude_answer(
 pub async fn remote_request_changes(
     remote: Managed<'_, Remote>,
     id: String,
+    revision: Option<String>,
 ) -> Result<Option<pi::Report>> {
     let inner = Arc::clone(&remote.0);
-    blocking(move || inner.pi_changes(&id)).await
+    blocking(move || inner.pi_changes(&id, revision)).await
 }
 
 #[tauri::command]

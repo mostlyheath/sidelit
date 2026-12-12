@@ -340,6 +340,7 @@ export function installMock(cfg: MockConfig) {
     nightly: nightlyBuild,
   });
 
+  const reviews = new Map<string, { path: string; hash: string }>();
   const handlers: Record<string, (args: any) => unknown> = {
     command_line_status: () => commandLine,
     install_command_line: ({ replacing }: { replacing: string | null }) => {
@@ -424,8 +425,15 @@ export function installMock(cfg: MockConfig) {
     system_fonts: () => cfg.fonts ?? { version: 1, families: ["Georgia", "Menlo", `Printer's "Serif"`], fixed: ["Menlo"] },
     set_notify: () => null,
     // As verdicts.rs: one verdict per review, refused when `verdictError` says so.
-    verdict_send: ({ verdict }: { id: string; verdict: string; notes: { quote: string; note: string }[] }) => {
+    verdict_send: ({ id, verdict, shownHash }: { id: string; verdict: string; shownHash?: string; notes: { quote: string; note: string }[] }) => {
       if (state.verdictError) throw state.verdictError;
+      const review = reviews.get(id);
+      if (verdict === "approved") {
+        const text = review && (review.path.startsWith("remote://") ? remote.disk : disk)[review.path];
+        if (!review || text === undefined || review.hash !== shownHash || hash(text) !== shownHash)
+          throw "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
+      }
+      reviews.delete(id);
       return { verdict };
     },
     verdict_dismiss: () => null,
@@ -490,7 +498,7 @@ export function installMock(cfg: MockConfig) {
       const [file, anchor] = reference.split("#");
       const path = file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
       if (!(path in disk)) throw `No such file: ${path}`;
-      state.queue([{ path, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
+      state.queue([{ path, chosen: true, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
       return null;
     },
     agent_targets: () => cfg.targets ?? [],
@@ -642,7 +650,7 @@ export function installMock(cfg: MockConfig) {
       remote.waiting[machine] = remote.waiting[machine].filter((e) => e !== found);
       state.emit("remote-waiting", listed(machine));
       remote.grants.push(found.path);
-      state.queue([{ path: found.path, directory: false, source: false, stops: found.stops ?? [], append: false, machine }]);
+      state.queue([{ path: found.path, chosen: true, directory: false, source: false, stops: found.stops ?? [], append: false, machine }]);
       return found.path;
     },
     remote_dismiss: ({ machine, entries }: { machine: string; entries: string[] }) => {
@@ -881,7 +889,14 @@ export function installMock(cfg: MockConfig) {
     emit(event, payload) {
       for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
     },
-    queue(requests) { pending.push(...requests); this.emit("open-requests"); },
+    queue(requests) {
+      for (const { path, review, machine } of requests) {
+        const text = (machine ? remote.disk : disk)[path];
+        if (review && text !== undefined) reviews.set(review.id, { path, hash: hash(text) });
+      }
+      pending.push(...requests);
+      this.emit("open-requests");
+    },
     hold(cmd) { if (!gates.has(cmd)) gates.set(cmd, []); },
     release(cmd) {
       const waiting = gates.get(cmd) ?? [];

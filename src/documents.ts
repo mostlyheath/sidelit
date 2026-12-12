@@ -22,6 +22,7 @@ export interface Document {
   pending?: { snapshot: Snapshot | null; error: string | null; conflict?: boolean };
   saving: boolean;
   notice: string;
+  arrival?: { find?: string; source: boolean };
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
 /** A document on another machine, and a code or other text file, is read only: its text is only ever what was read. */
@@ -113,6 +114,11 @@ export class Documents {
     if (!doc || doc.review || committed.text === doc.text) return false;
     this.update(path, { review: committed, reviewFrom: "commit", reviewLabel: label });
     return true;
+  }
+  // A request can show a narrower comparison than the one kept across restarts.
+  markReviewed(path: string, shown: Snapshot) {
+    if (this.get(path)?.review?.text !== shown.text) return;
+    this.update(path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined });
   }
   remove(path: string) {
     this.bump(path);

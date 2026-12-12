@@ -4,16 +4,16 @@ import { api, type RequestReport } from "./api";
 const letters = { modified: "M", added: "A", removed: "D" };
 const labels = { modified: "Changed", added: "New", removed: "Deleted" };
 // Sidelit only knows the files differ from when the request was sent, not who changed them.
-export default function RequestChanges({ id, root, machine, onOpen, report: supplied, agent = "the agent" }: { id: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null; agent?: string }) {
+export default function RequestChanges({ id, revision, root, machine, onOpen, report: supplied, agent = "the agent" }: { id: string; revision?: string; root?: string; machine?: string; onOpen: (path: string) => void; report?: RequestReport | null; agent?: string }) {
   const [loaded, setReport] = useState<RequestReport | null>();
   const report = supplied === undefined ? loaded : supplied;
   useEffect(() => {
     if (supplied !== undefined) return;
     let live = true;
     setReport(undefined);
-    void (machine ? api.remoteRequestChanges(id) : api.requestChanges(id)).then((next) => { if (live) setReport(next); }).catch(() => { if (live) setReport(null); });
+    void (machine ? api.remoteRequestChanges(id) : api.requestChanges(id, revision)).then((next) => { if (live) setReport(next); }).catch(() => { if (live) setReport(null); });
     return () => { live = false; };
-  }, [id, supplied, machine]);
+  }, [id, supplied, machine, revision]);
   if (report === undefined) return null;
   if (report === null) return <p className="request-changes">The change comparison is no longer available for this request. Document review marks are unchanged.</p>;
   const shown = (path: string) => root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path.split("/").pop();

@@ -11,7 +11,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::Path,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
     time::Duration,
 };
@@ -27,6 +27,7 @@ const RECEIVED_WAIT: Duration = Duration::from_secs(5);
 pub const TOO_LONG: &str =
     "This review is too long to send. Shorten or remove some notes, then send it again.";
 pub const NOT_WAITING: &str = "The agent is no longer waiting for this review.";
+const CHANGED: &str = "The document changed after it was handed over, so it cannot be approved. Send it back with notes, or ask the agent to hand it over again.";
 const NOT_SENT: &str = "The verdict could not be sent. Try again.";
 /// The app could not take a review; the command says so with its own fixed words.
 pub const NOT_TAKEN: &str = "The review could not be taken.";
@@ -49,6 +50,11 @@ pub enum Undelivered {
 
 /// Where a review's one answer goes.
 pub trait Reply: Send + Sync {
+    /// Checks the document on the machine the review came from.
+    fn unchanged(&self, document: &str, hash: &str) -> bool {
+        crate::files::read_canonical(Path::new(document), crate::files::MAX_BYTES)
+            .is_ok_and(|bytes| crate::files::hash(&bytes) == hash)
+    }
     /// Sends the verdict and waits until the command has it.
     fn verdict(&self, verdict: &str, text: &str) -> Result<(), Undelivered>;
     /// Tells the command no verdict is coming, and why. Best effort: it may be gone already.
@@ -130,10 +136,12 @@ pub fn assemble(verdict: &str, notes: &[Note]) -> Result<String, String> {
     Ok(text)
 }
 
+#[derive(Clone)]
 struct Entry {
     id: String,
     /// The document's path, or its remote identity.
     document: String,
+    arrival: Arc<OnceLock<String>>,
     machine: Option<String>,
     /// The host's id for it, for a review from another machine.
     key: Option<String>,
@@ -157,6 +165,7 @@ impl Verdicts {
     pub fn add(
         &self,
         document: &str,
+        hash: Option<String>,
         machine: Option<&str>,
         key: Option<&str>,
         reply: Arc<dyn Reply>,
@@ -178,6 +187,7 @@ impl Verdicts {
             inner.entries.push(Entry {
                 id: id.clone(),
                 document: document.to_string(),
+                arrival: Arc::new(hash.map(OnceLock::from).unwrap_or_default()),
                 machine: machine.map(str::to_string),
                 key: key.map(str::to_string),
                 reply,
@@ -191,6 +201,16 @@ impl Verdicts {
             old.id
         });
         Ok((id, replaced))
+    }
+
+    /// Take the slot before asking the host. A slow open cannot set a replacement review's hash.
+    pub fn remote_arrival(&self, document: &str) -> Option<Arc<OnceLock<String>>> {
+        let inner = self.0.lock().unwrap();
+        let entry = inner
+            .entries
+            .iter()
+            .find(|e| e.machine.is_some() && e.document == document)?;
+        Some(Arc::clone(&entry.arrival))
     }
 
     /// Removes a review, returning where its answer would have gone.
@@ -226,7 +246,7 @@ impl Verdicts {
     }
 
     /// One send at a time per review.
-    fn begin(&self, id: &str) -> Result<Arc<dyn Reply>, String> {
+    fn begin(&self, id: &str) -> Result<Entry, String> {
         let mut inner = self.0.lock().unwrap();
         let entry = inner
             .entries
@@ -237,7 +257,7 @@ impl Verdicts {
             return Err("This verdict is being sent.".into());
         }
         entry.sending = true;
-        Ok(Arc::clone(&entry.reply))
+        Ok(entry.clone())
     }
 
     fn end(&self, id: &str, keep: bool) {
@@ -253,10 +273,24 @@ impl Verdicts {
 
     /// Sends the person's one verdict. Once it has reached the command the review is over; a failure that may be
     /// retried keeps it, and the person retries by their own click.
-    pub fn send(&self, id: &str, verdict: &str, notes: &[Note]) -> Result<(), String> {
+    pub fn send(
+        &self,
+        id: &str,
+        verdict: &str,
+        notes: &[Note],
+        shown_hash: Option<&str>,
+    ) -> Result<(), String> {
         let text = assemble(verdict, notes)?;
-        let reply = self.begin(id)?;
-        match reply.verdict(verdict, &text) {
+        let entry = self.begin(id)?;
+        if verdict == "approved"
+            && !entry.arrival.get().is_some_and(|hash| {
+                shown_hash == Some(hash.as_str()) && entry.reply.unchanged(&entry.document, hash)
+            })
+        {
+            self.end(id, true);
+            return Err(CHANGED.into());
+        }
+        match entry.reply.verdict(verdict, &text) {
             Ok(()) => {
                 self.end(id, false);
                 Ok(())
@@ -316,12 +350,14 @@ pub async fn verdict_send(
     id: String,
     verdict: String,
     notes: Vec<Note>,
+    shown_hash: Option<String>,
 ) -> Result<Sent, String> {
     if id.len() > 32 {
         return Err(NOT_WAITING.into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Verdicts>().send(&id, &verdict, &notes)?;
+        app.state::<Verdicts>()
+            .send(&id, &verdict, &notes, shown_hash.as_deref())?;
         Ok(Sent { verdict })
     })
     .await
@@ -467,12 +503,16 @@ pub fn arrive_local(
     socket: &Path,
     forward: bool,
 ) -> Result<(), String> {
+    // The command's preflight precedes the handoff. Bind the review to what arrives here.
+    let hash = crate::files::snapshot(&review.path)
+        .map_err(|_| NOT_TAKEN)?
+        .hash;
     let stream = connect_local(socket)?;
     let (reply, watch) = Local::new(stream).map_err(|_| NOT_TAKEN)?;
     let document = review.path.to_string_lossy().into_owned();
     let verdicts = app.state::<Verdicts>();
     let (id, replaced) = verdicts
-        .add(&document, None, None, reply.clone())
+        .add(&document, Some(hash), None, None, reply.clone())
         .map_err(|code| {
             reply.none(code);
             receipt(code)
@@ -492,6 +532,7 @@ pub fn arrive_local(
         crate::cli::Request {
             path: review.path,
             directory: false,
+            chosen: false,
             source: false,
             stops: Vec::new(),
             append: false,
@@ -579,53 +620,115 @@ mod tests {
     }
 
     #[test]
+    fn approval_refuses_a_disk_change_and_keeps_waiting_for_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = crate::files::canonical(dir.path()).unwrap().join("plan.md");
+        std::fs::write(&path, "# Plan\n").unwrap();
+        let verdicts = Verdicts::default();
+        let reply = Fake::new(vec![Ok(())]);
+        let hash = crate::files::snapshot(&path).unwrap().hash;
+        let (id, _) = verdicts
+            .add(
+                path.to_str().unwrap(),
+                Some(hash.clone()),
+                None,
+                None,
+                reply.clone(),
+            )
+            .unwrap();
+        assert_eq!(
+            verdicts.send(&id, "approved", &[], None).unwrap_err(),
+            CHANGED
+        );
+        assert_eq!(
+            verdicts
+                .send(&id, "approved", &[], Some("old tab"))
+                .unwrap_err(),
+            CHANGED
+        );
+        std::fs::write(&path, "# Other plan\n").unwrap();
+        assert_eq!(
+            verdicts
+                .send(&id, "approved", &[], Some(&hash))
+                .unwrap_err(),
+            CHANGED
+        );
+        assert!(reply.sent.lock().unwrap().is_empty());
+        assert_eq!(verdicts.count(), 1);
+        verdicts
+            .send(&id, "changes", &[note(Some("Plan"), "Please check.")], None)
+            .unwrap();
+        assert_eq!(verdicts.count(), 0);
+        assert_eq!(reply.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn one_verdict_per_review_a_second_review_replaces_the_first_and_twenty_wait_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = crate::files::canonical(dir.path()).unwrap().join("a.md");
+        std::fs::write(&path, "plan").unwrap();
+        let hash = crate::files::snapshot(&path).unwrap().hash;
+        let doc = path.to_str().unwrap();
         let verdicts = Verdicts::default();
         let first = Fake::new(vec![]);
-        let (old, none) = verdicts.add("/a.md", None, None, first.clone()).unwrap();
+        let (old, none) = verdicts
+            .add(doc, Some(hash.clone()), None, None, first.clone())
+            .unwrap();
         assert_eq!(none, None);
         let second = Fake::new(vec![Err(Undelivered::Failed), Ok(())]);
-        let (id, replaced) = verdicts.add("/a.md", None, None, second.clone()).unwrap();
+        let (id, replaced) = verdicts
+            .add(doc, Some(hash.clone()), None, None, second.clone())
+            .unwrap();
         assert_eq!(replaced.as_deref(), Some(old.as_str()));
         assert_eq!(*first.none.lock().unwrap(), vec!["replaced"]);
         // A failed send keeps the review for the person's retry; a delivered one ends it.
-        assert!(verdicts.send(&id, "approved", &[]).is_err());
+        assert!(verdicts.send(&id, "approved", &[], Some(&hash)).is_err());
         assert_eq!(verdicts.count(), 1);
-        verdicts.send(&id, "approved", &[]).unwrap();
+        verdicts.send(&id, "approved", &[], Some(&hash)).unwrap();
         assert_eq!(verdicts.count(), 0);
         assert_eq!(
-            verdicts.send(&id, "approved", &[]).unwrap_err(),
+            verdicts
+                .send(&id, "approved", &[], Some(&hash))
+                .unwrap_err(),
             NOT_WAITING
         );
         assert_eq!(second.sent.lock().unwrap().len(), 2);
         // A command that is gone ends it too.
         let gone = Fake::new(vec![Err(Undelivered::Gone)]);
-        let (id, _) = verdicts.add("/b.md", None, None, gone).unwrap();
+        let (id, _) = verdicts
+            .add(doc, Some(hash.clone()), None, None, gone)
+            .unwrap();
         assert_eq!(
-            verdicts.send(&id, "approved", &[]).unwrap_err(),
+            verdicts
+                .send(&id, "approved", &[], Some(&hash))
+                .unwrap_err(),
             NOT_WAITING
         );
         assert_eq!(verdicts.count(), 0);
         for n in 0..MAX_WAITING {
             verdicts
-                .add(&format!("/{n}.md"), None, None, Fake::new(vec![]))
+                .add(&format!("/{n}.md"), None, None, None, Fake::new(vec![]))
                 .unwrap();
         }
         assert_eq!(
             verdicts
-                .add("/more.md", None, None, Fake::new(vec![]))
+                .add("/more.md", None, None, None, Fake::new(vec![]))
                 .unwrap_err(),
             "too_many"
         );
         // The same document still takes its older review's place when full.
-        assert!(verdicts.add("/3.md", None, None, Fake::new(vec![])).is_ok());
+        assert!(verdicts
+            .add("/3.md", None, None, None, Fake::new(vec![]))
+            .is_ok());
     }
 
     #[test]
     fn dismissing_a_withdrawn_or_lost_review_tells_only_what_is_still_waiting() {
         let verdicts = Verdicts::default();
         let local = Fake::new(vec![]);
-        let (id, _) = verdicts.add("/a.md", None, None, local.clone()).unwrap();
+        let (id, _) = verdicts
+            .add("/a.md", None, None, None, local.clone())
+            .unwrap();
         assert!(verdicts.dismiss(&id, "maybe").is_err());
         verdicts.dismiss(&id, "dismissed").unwrap();
         assert_eq!(*local.none.lock().unwrap(), vec!["dismissed"]);
@@ -635,6 +738,7 @@ mod tests {
         let (a, _) = verdicts
             .add(
                 "remote://arthur/a.md",
+                None,
                 Some("arthur"),
                 Some("h1"),
                 remote.clone(),
@@ -643,6 +747,7 @@ mod tests {
         let (b, _) = verdicts
             .add(
                 "remote://arthur/b.md",
+                None,
                 Some("arthur"),
                 Some("h2"),
                 remote.clone(),
@@ -659,12 +764,14 @@ mod tests {
     fn a_review_whose_verdict_is_being_sent_is_neither_replaced_nor_dismissed() {
         let verdicts = Verdicts::default();
         let first = Fake::new(vec![]);
-        let (id, _) = verdicts.add("/a.md", None, None, first.clone()).unwrap();
+        let (id, _) = verdicts
+            .add("/a.md", None, None, None, first.clone())
+            .unwrap();
         verdicts.begin(&id).unwrap();
         let second = Fake::new(vec![]);
         assert_eq!(
             verdicts
-                .add("/a.md", None, None, second.clone())
+                .add("/a.md", None, None, None, second.clone())
                 .unwrap_err(),
             "refused"
         );
@@ -675,7 +782,7 @@ mod tests {
         );
         assert_eq!(verdicts.count(), 1);
         verdicts.end(&id, true);
-        assert!(verdicts.add("/a.md", None, None, second).is_ok());
+        assert!(verdicts.add("/a.md", None, None, None, second).is_ok());
         assert_eq!(*first.none.lock().unwrap(), vec!["replaced"]);
     }
 

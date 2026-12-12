@@ -255,6 +255,14 @@ pub struct ReviewLine {
 const VERDICT_WAIT: Duration = Duration::from_secs(10);
 
 impl ReviewLine {
+    /// Re-read on this review's connection only. A replacement host never sees the path.
+    pub fn unchanged(&self, path: &Path, hash: &str) -> bool {
+        self.conn
+            .call("read", object(json!({"path": path})), CALL_WAIT)
+            .and_then(|reply| super::verified(reply.get("snapshot").unwrap_or(&Value::Null)))
+            .is_ok_and(|snapshot| snapshot.hash == hash)
+    }
+
     /// Sends the verdict. `Ok` once the command has it; `Refused` when the host has no such review any more.
     pub fn verdict(&self, verdict: &str, text: &str) -> Result<(), Delivery> {
         self.conn

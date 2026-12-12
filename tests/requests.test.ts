@@ -365,6 +365,15 @@ describe('a request to a Claude Code session through its Sidelit hook', () => {
     };
     return { io, store: new Requests(io) };
   }
+  it('refreshes What changed only when the same Claude Code turn ends again', async () => {
+    const { io, store } = hooked();
+    await store.send(explain(), claude, explain());
+    for (const revision of ['ended.1', 'ended.1', 'ended.2']) {
+      io.claudeStatus.mockResolvedValueOnce({ id: 'one', status: 'settled', delivery: 'hook', revision, final: false });
+      await store.check('one');
+    }
+    expect(io.requestChanges.mock.calls).toEqual([['one', 'ended.1'], ['one', 'ended.2']]);
+  });
   it('goes only through the hook, is followed by its receipts, and its answer is asked of Claude Code', async () => {
     const { io, store } = hooked();
     await store.send(explain(), claude, explain());

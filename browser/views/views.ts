@@ -176,7 +176,7 @@ async function conflict(page: Page, mock: Mock) {
   await expect(page.getByRole("region", { name: "The file differs from your draft" })).toBeVisible();
 }
 async function openDocument(page: Page, mock: Mock, path: string) {
-  await mock.queue([{ path, directory: false, source: false, stops: [], append: false }]);
+  await mock.queue([{ chosen: true, path, directory: false, source: false, stops: [], append: false }]);
   await expect(tabButton(page, path.split("/").pop()!)).toHaveAttribute("aria-current", "page");
 }
 const previewFrame = (page: Page) => page.frameLocator(".preview-frame");
@@ -195,6 +195,7 @@ const REMOTE: MockConfig["remote"] = { machines: ["arthur", "zaphod"], files: { 
 /** The agent on arthur hands the report over; Rust grants it and queues the request. */
 async function openThere(page: Page, mock: Mock) {
   await mock.fromHost("arthur", [{ path: THERE, directory: false, source: false, stops: [], append: false }]);
+  await tabButton(page, "report.md").click();
   await expect(tabs(page).getByRole("button", { name: "report.md on arthur" })).toHaveAttribute("aria-current", "page");
   await expect(editor(page)).toContainText("First finding");
 }
@@ -253,7 +254,7 @@ export const VIEWS: View[] = [
     // A second document opens while the first is on screen.
     slow: {
       hold: ["open_document"],
-      go: async (page, mock) => { await mock.queue([{ path: IDEAS, directory: false, source: false, stops: [], append: false }]); },
+      go: async (page, mock) => { await mock.queue([{ chosen: true, path: IDEAS, directory: false, source: false, stops: [], append: false }]); },
       waiting: (page) => editor(page).getByRole("heading", { name: "Plan" }),
       arrived: (page) => editor(page).getByRole("heading", { name: "Ideas" }),
     },
@@ -282,7 +283,7 @@ export const VIEWS: View[] = [
     name: "code file in Source",
     config: { files: { ...BASE.files, [`${ROOT}/src/main.rs`]: "use std::env;\n\nfn main() {\n    let name = env::args().nth(1).unwrap_or_default();\n    println!(\"hello, {name}\");\n}\n" } },
     go: async (page, mock) => {
-      await mock.queue([{ path: `${ROOT}/src/main.rs`, directory: false, source: false, stops: [{ find: "fn main" }], append: false }]);
+      await mock.queue([{ chosen: true, path: `${ROOT}/src/main.rs`, directory: false, source: false, stops: [{ find: "fn main" }], append: false }]);
       await expect(tabButton(page, "main.rs")).toHaveAttribute("aria-current", "page");
       await expect(page.locator(".monaco-editor .view-lines")).toContainText("println!", LAZY);
       await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");
@@ -293,7 +294,7 @@ export const VIEWS: View[] = [
     name: "document over 256 KiB in Read",
     config: { files: { ...BASE.files, [LARGE]: LARGE_TEXT } },
     go: async (page, mock) => {
-      await mock.queue([{ path: LARGE, directory: false, source: false, stops: [], append: false }]);
+      await mock.queue([{ chosen: true, path: LARGE, directory: false, source: false, stops: [], append: false }]);
       await expect(tabButton(page, "large.md")).toBeVisible();
       await expect(modeButton(page, "Source")).toHaveAttribute("aria-pressed", "true", LAZY);
       await modeButton(page, "Read").click();
@@ -528,7 +529,7 @@ export const VIEWS: View[] = [
     },
     slow: {
       hold: ["publish_preview"],
-      go: async (page, mock) => { await mock.queue([{ path: LANDING, directory: false, source: false, stops: [], append: false }]); },
+      go: async (page, mock) => { await mock.queue([{ chosen: true, path: LANDING, directory: false, source: false, stops: [], append: false }]); },
       waiting: (page) => waiting(page),
       arrived: (page) => previewFrame(page).getByRole("heading", { name: "Ship calmer reviews" }),
     },
@@ -610,7 +611,7 @@ export const VIEWS: View[] = [
   {
     name: "walkthrough",
     go: async (page, mock) => {
-      await mock.queue([{ path: PLAN, directory: false, source: false, append: false, stops: [
+      await mock.queue([{ chosen: true, path: PLAN, directory: false, source: false, append: false, stops: [
         { find: "The second paragraph explains", note: "Start here: how the work is split." },
         { find: "The last paragraph", note: "Then the summary." },
       ] }]);
@@ -707,6 +708,7 @@ export const VIEWS: View[] = [
     config: { remote: { ...REMOTE, files: { ...REMOTE!.files, "remote://arthur/home/me/src/server.rs": "use std::net::TcpListener;\n\nfn serve() {\n    let listener = TcpListener::bind(\"127.0.0.1:0\");\n    println!(\"listening\");\n}\n" } } },
     go: async (page, mock) => {
       await mock.fromHost("arthur", [{ path: "remote://arthur/home/me/src/server.rs", directory: false, source: false, stops: [{ find: "fn serve" }], append: false }]);
+      await tabButton(page, "server.rs").click();
       await expect(tabs(page).getByRole("button", { name: "server.rs on arthur" })).toHaveAttribute("aria-current", "page");
       await expect(page.locator(".monaco-editor .view-lines")).toContainText("println!", LAZY);
       await expect(modeButton(page, "Edit")).toHaveAttribute("aria-disabled", "true");

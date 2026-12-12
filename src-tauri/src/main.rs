@@ -687,7 +687,7 @@ fn main() {
             for url in urls {
                 if let Ok(path) = url.to_file_path() {
                     match cli::parse(&[path.to_string_lossy().into()], Path::new("/")) {
-                        Ok(Some(r)) => service::enqueue(app, r),
+                        Ok(Some(r)) => service::enqueue(app, cli::Request { chosen: true, ..r }),
                         Err(e) => {
                             let _ = app.emit("service-error", e);
                         }

@@ -12,6 +12,7 @@ export interface Snapshot {
   hash: string;
 }
 export interface OpenRequest {
+  chosen?: boolean;
   path: string;
   directory: boolean;
   source: boolean;
@@ -369,7 +370,7 @@ export const api = {
   /** The saved baseline, nothing, or `{ newer }` when one from a newer Sidelit was left alone. */
   loadBaseline: (path: string) => onThisMac([path], () => invoke<SavedBaseline | null>("load_baseline", { path })),
   storeBaseline: (path: string, text: string | null) => onThisMac([path], () => invoke<void>("store_baseline", { path, text })),
-  requestChanges: (id: string) => invoke<RequestReport | null>("request_changes", { id }),
+  requestChanges: (id: string, revision?: string) => invoke<RequestReport | null>("request_changes", { id, revision }),
   requestBaseline: (id: string, path: string) => onThisMac([path], () => invoke<Snapshot | null>("request_baseline", { id, path })),
   gitStatus: (path: string) => onThisMac([path], () => invoke<GitStatus>("git_status", { path })),
   gitCommitted: (path: string, revision?: string) => onThisMac([path], () => invoke<Snapshot | null>("git_committed", { path, revision: revision ?? null })),
@@ -515,10 +516,10 @@ export const api = {
   remoteClaudeStatus: (machine: string, targetId: string, id: string) =>
     invoke<DeliveryAck>("remote_claude_status", { machine, targetId, id }).catch((raw) => { throw asUnfollowed(raw); }),
   remoteClaudeAnswer: (machine: string, targetId: string, id: string) => invoke<AgentAnswer>("remote_claude_answer", { machine, targetId, id }),
-  remoteRequestChanges: (id: string) => invoke<RequestReport | null>("remote_request_changes", { id }),
-  /** The one verdict on a review Rust issued: the window passes only the notes, and Rust writes the text. */
-  verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[]) =>
-    invoke<{ verdict: string }>("verdict_send", { id, verdict, notes }),
+  remoteRequestChanges: (id: string, revision?: string) => invoke<RequestReport | null>("remote_request_changes", { id, revision }),
+  /** Rust writes the verdict from the notes and checks the displayed snapshot's hash on approval. */
+  verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[], shownHash?: string) =>
+    invoke<{ verdict: string }>("verdict_send", { id, verdict, notes, shownHash }),
   /** No verdict: `dismissed` by the person, `closed` with its tab or the window, or `quit`. */
   verdictDismiss: (id: string, why: "dismissed" | "closed" | "quit") => invoke<void>("verdict_dismiss", { id, why }),
   remoteRequestBaseline: (id: string, path: string) => onlyThere([path], () => invoke<Snapshot | null>("remote_request_baseline", { id, path })),
