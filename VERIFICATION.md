@@ -1,5 +1,11 @@
 # Verification
 
+## 0.12.32 on a Mac: the smoke scripts and the benchmarks (2026-12-12)
+
+Run on slarti (Apple M2 Pro, macOS 27.2.1) against a `desktop-test` bundle built from v0.12.32 (`Sidelit Feature Check.app`, ad-hoc signed), one script at a time, with the focus guard on. `desktop-smoke.py`, `feedback-smoke.py`, and `review-smoke.py` passed on their first run. `companion-smoke.py` failed at the development server: it turned **Toolbar: Dev Server** on by sending the switch's menu action, which toggles, and the test app's window storage still held the switch on from the run on 0.12.29, so it turned it off. The script now sends the action only when the button is not there, as `review-smoke.py` does for Notes, and then passed all thirteen of its checks with the real Pi runtime. Every run: `focusStolen` 0, no visible window. `updater-smoke.py` was not run again; its last pass was on 0.12.30. The benchmarks ran on the same machine afterwards, with nothing else of Sidelit's running; the numbers are in `docs/performance.md`.
+
+Not checked: the title bar's color (SID-63). `screencapture` from a Rex pane on slarti fails ("could not create image from display") without Screen Recording permission, which only a person at that Mac can grant, and the WebDriver screenshot is the page alone, not the native frame behind it.
+
 ## The packaged-app smoke scripts, run on a Mac for the first time (SID-10, 2026-12-10)
 
 Run on slarti (macOS 27.2.1, arm64) against a `desktop-test` bundle built from v0.12.28 (ad-hoc signed, `Sidelit Feature Check.app`), one script at a time, with the focus guard on: `desktop-smoke.py`, `feedback-smoke.py`, and `review-smoke.py` pass, each with `focusStolen` 0 and no visible window. None had ever passed before. They had been written against labels and selectors that moved in the quieter interface, and had not been run since 2026-12-03. What was wrong was the scripts, not the app:

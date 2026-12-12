@@ -16,9 +16,10 @@ To build (the old-against-new test in CI, SID-25, Settings, SID-29, and Undo acr
 
 To check on a Mac, with the packaged app:
 
-- The smoke scripts, and every flow that has only been run on Linux since 0.12.14: requests and answers, reviews and the plan hook, documents on another machine through Rex and over SSH, the request history, the notification, Print and Export. Every release since then was published on Linux checks alone.
+- Every flow that has only been run on Linux since 0.12.14 and no smoke script covers: requests to Claude Code and the plan hook, documents on another machine through Rex and over SSH, the request history, the notification, Print and Export.
 - Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
-- The numbers for a large document (SID-86), the title bar's color (SID-63), Rex found when Sidelit starts from Finder (SID-97), and the ghost scroll (SID-11).
+- The title bar's color (SID-63), which needs a person's eyes: slarti refuses a screen capture from Rex.
+- Done on 2026-12-12, on slarti with 0.12.32: all five smoke scripts pass (the updater's on 0.12.30), and the benchmarks are recorded ([performance](docs/performance.md): a key press and opening a 256 KiB document are within budget on a Mac; the work after a pause is not, SID-86). The owner confirmed Rex is found when Sidelit starts from Finder (SID-97), and has not seen the ghost scroll for a while; SID-11 stays open for a reproduction.
 
 The owner's:
 
