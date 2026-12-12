@@ -1,4 +1,5 @@
 import { clipboardLink, isClipboard } from "./clipboard-page";
+import type { Spot } from "./back";
 import { followPage, useReadingTime, type Reading } from "./reading";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Crepe } from "@milkdown/crepe";
@@ -181,6 +182,7 @@ export default function Rich({
   changeNav,
   jump,
   onJumpMissed,
+  onNote,
   onChangesUnmapped,
   search,
   onSearchCount,
@@ -207,6 +209,7 @@ export default function Rich({
   changes?: ChangeSet;
   changeNav?: { index: number; nonce: number };
   jump?: Jump;
+  onNote?: (from: Spot) => void;
   onJumpMissed?: (jump: Jump) => void;
   onChangesUnmapped?: (unmapped: boolean) => void;
   search?: { query: string; index: number; nonce: number };
@@ -718,14 +721,17 @@ export default function Rich({
     if (!ready || !claimJump(jump, "rich")) return;
     const node = root.current?.querySelector(".ProseMirror");
     if (!node) return;
+    if (jump.restore) { reading?.restore(jump.restore, "page"); jump.arrived?.(); return; }
     if (jump.heading) {
       node.querySelectorAll("h1,h2,h3,h4,h5,h6")[jump.heading.index]?.scrollIntoView({ block: "start" });
+      jump.arrived?.();
       return;
     }
     const target = jump.text ? findText(node, jump.text) : null;
-    if (!target) { onJumpMissed?.(jump); return; }
+    if (!target) { if (jump.text) onJumpMissed?.(jump); jump.arrived?.(); return; }
     pointed.current = target instanceof Element ? target : target.startContainer.parentElement;
     const clear = markTarget(node, target, true);
+    jump.arrived?.();
     const done = () => { clear(); document.removeEventListener("pointerdown", done, true); document.removeEventListener("keydown", done, true); };
     // Wait a beat, so the click or key that led here does not clear the mark at once.
     const timer = setTimeout(() => { document.addEventListener("pointerdown", done, true); document.addEventListener("keydown", done, true); }, 300);
@@ -805,8 +811,11 @@ export default function Rich({
     const to = reference
       ? page.querySelector<HTMLElement>(`[data-sidelit-note-back="${Number(reference.dataset.sidelitNoteRef)}"]`)
       : page.querySelector<HTMLElement>(`[data-sidelit-note-ref="${Number(back!.dataset.sidelitNoteBack)}"]`);
-    to?.scrollIntoView({ block: "center" });
-    to?.focus({ preventScroll: true });
+    if (!to) return false;
+    const from = reading?.capture(path);
+    to.scrollIntoView({ block: "center" });
+    to.focus({ preventScroll: true });
+    if (from) onNote?.(from);
     return true;
   };
   // A disclosure drawn from `<details>` opens and closes for the reader alone (html-draw.ts). It is a button, so Enter

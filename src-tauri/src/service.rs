@@ -868,7 +868,8 @@ pub async fn open_link(
                 Path::new("/"),
             )?
             .ok_or("No path")?;
-            request.anchor = target.fragment().map(str::to_string);
+            // An empty anchor distinguishes a link without a fragment from a file chosen in Finder.
+            request.anchor = Some(target.fragment().unwrap_or_default().to_string());
             let authorized = state.allowed(&request.path).is_ok();
             if !authorized
                 && !app
