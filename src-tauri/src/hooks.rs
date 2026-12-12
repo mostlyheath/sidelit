@@ -254,6 +254,8 @@ fn plan_name(named: Option<&Path>) -> String {
 
 /// The prefix of each copy's own folder in the plans folder.
 const COPY_PREFIX: &str = "plan-";
+/// Recognizable even when the cache folder is reached through a link. Still swept as plan-*.
+pub const STAGED_PREFIX: &str = "plan-sidelit-";
 /// A copy left this long by a hook that was killed outright is removed by a later run: longer than any hook waits.
 pub const LEFT_OVER: std::time::Duration = std::time::Duration::from_secs(25 * 3600);
 
@@ -407,7 +409,7 @@ fn stage(plans: &Path, plan: &str, named: Option<&Path>) -> Option<(Staged, Path
         return None;
     }
     let folder = tempfile::Builder::new()
-        .prefix(COPY_PREFIX)
+        .prefix(STAGED_PREFIX)
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(plans)
         .ok()?;

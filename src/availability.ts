@@ -6,7 +6,7 @@ import { sizeReason } from "./fidelity";
 import { BY_ID } from "./shortcuts";
 import { switchOf, type Shown } from "./shown";
 import { notOn, readOnlyOn } from "./remote-id";
-import { NOT_TEXT, READ_ONLY_TEXT } from "./formats";
+import { NOT_TEXT, READ_ONLY_TEXT, STAGED_PLAN } from "./formats";
 import { CLEAR_NOTHING } from "./request-history";
 
 // What is in front of the document: a dialog, a request or Notes panel, or a quit or load in progress.
@@ -79,6 +79,7 @@ export interface Facts {
   // The machine the document on screen lives on, when it is on another machine. Nothing there can be written.
   remote?: string;
   clipboard?: boolean;
+  stagedPlan?: boolean;
   // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
   remoteRequest?: string;
   // How many requests the history holds, listed in the Requests tab.
@@ -148,6 +149,7 @@ const OFF_FOR_CLIPBOARD = new Set([
 ]);
 
 export function why(id: string, f: Facts): string | undefined {
+  if (f.stagedPlan && (id === "save" || id === "mode-edit")) return STAGED_PLAN;
   const document = !f.doc ? OPEN_FIRST : f.serverUrl ? SERVER : undefined;
   if (f.clipboard && (!f.serverUrl || id === "save" || id === "save-as") && OFF_FOR_CLIPBOARD.has(id)) return CLIPBOARD_ONLY;
   if (f.doc && !f.serverUrl && f.remote) {

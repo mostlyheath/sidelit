@@ -1603,7 +1603,7 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
-    clipboard, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
+    clipboard, stagedPlan: doc?.stagedPlan, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
   const pairingAction = evidence.cancel && !serverUrl && (doc?.format === "markdown" || doc?.format === "text")
     ? "use-evidence" : findable && !editing ? "show-me" : undefined;
@@ -1675,7 +1675,7 @@ export default function App() {
   if (arrival) statusNotes.unshift(`${name(arrival.path)} arrived.`);
   // Save is the one primary action when there is something to save. A conflict
   // makes Compare primary until it is open; a no-op save stays safe.
-  const saveButton = doc ? saveState(doc, comparison?.kind === "conflict") : undefined;
+  const saveButton = doc && !doc.stagedPlan ? saveState(doc, comparison?.kind === "conflict") : undefined;
   // The Save button leaves when its save finishes. Focus it held goes to the active tab, not to the page.
   const savedFromButton = useRef(false);
   const bar = toolbarItems({
