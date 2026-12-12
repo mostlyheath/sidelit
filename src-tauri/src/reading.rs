@@ -25,7 +25,20 @@ const FAILED: &str = "Sidelit could not use the saved reading places.";
 const NEWER: &str = "A newer Sidelit saved the reading places. They were left alone.";
 
 #[derive(Default)]
-pub struct Reading(Mutex<()>);
+pub struct Reading(Mutex<Vec<Option<String>>>);
+
+impl Reading {
+    // Slots belong to the startup list. Pruning or forgetting leaves a hole, never another file.
+    pub(crate) fn listed(&self, index: usize) -> Result<PathBuf> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(index)
+            .and_then(Option::as_ref)
+            .map(PathBuf::from)
+            .ok_or_else(|| FAILED.into())
+    }
+}
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 struct Anchor {
@@ -199,7 +212,7 @@ pub(crate) fn save(
     folder: &Path,
     entries: Vec<Entry>,
     granted: impl Fn(&Path) -> bool,
-) -> Result<()> {
+) -> Result<HashSet<String>> {
     let dir = folder_for_write(folder).map_err(|_| FAILED)?;
     let old = read_in(&dir)?;
     if old.newer.is_some() {
@@ -212,17 +225,18 @@ pub(crate) fn save(
             return Err(FAILED.into());
         }
     }
-    let text = serde_json::to_string(&Record {
+    let record = Record {
         version: FORMAT,
         entries,
-    })
-    .map_err(|_| FAILED)?;
+    };
+    let text = serde_json::to_string(&record).map_err(|_| FAILED)?;
     if text.len() as u64 > BYTES {
         return Err(FAILED.into());
     }
     files::Place::in_folder(dir, c"places.json")
         .replace(&text, Some(Permissions::from_mode(0o600)), false)
-        .map_err(|_| FAILED.into())
+        .map_err(|_| FAILED)?;
+    Ok(record.entries.into_iter().map(|e| e.path).collect())
 }
 
 fn folder(app: &AppHandle) -> Result<PathBuf> {
@@ -235,8 +249,14 @@ fn folder(app: &AppHandle) -> Result<PathBuf> {
 
 #[tauri::command]
 pub async fn load_reading(app: AppHandle, reading: State<'_, Reading>) -> Result<Loaded> {
-    let _guard = reading.0.lock().unwrap_or_else(|e| e.into_inner());
-    read(&folder(&app)?)
+    let mut listed = reading.0.lock().unwrap_or_else(|e| e.into_inner());
+    let loaded = read(&folder(&app)?)?;
+    *listed = loaded
+        .entries
+        .iter()
+        .map(|e| Some(e.path.clone()))
+        .collect();
+    Ok(loaded)
 }
 
 #[tauri::command]
@@ -246,8 +266,44 @@ pub async fn store_reading(
     state: State<'_, Service>,
     entries: Vec<Entry>,
 ) -> Result<()> {
-    let _guard = reading.0.lock().unwrap_or_else(|e| e.into_inner());
-    save(&folder(&app)?, entries, |path| state.covers(path))
+    let mut listed = reading.0.lock().unwrap_or_else(|e| e.into_inner());
+    let keep = save(&folder(&app)?, entries, |path| state.covers(path))?;
+    for slot in listed.iter_mut() {
+        if slot.as_ref().is_some_and(|p| !keep.contains(p)) {
+            *slot = None;
+        }
+    }
+    Ok(())
+}
+
+// Open documents already have disk snapshots, including a conflict's pending version.
+// Nothing here resolves a name, even to ask if it exists, before the in-memory grant check.
+fn changes(entries: Vec<Entry>, state: &Service) -> Vec<String> {
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            if entry.handed.is_some() {
+                return None;
+            }
+            let seen = entry.seen?;
+            let path = Path::new(&entry.path);
+            if !state.closed_and_granted(path) {
+                return None;
+            }
+            let bytes = files::read_canonical(path, files::MAX_BYTES).ok()?;
+            (files::hash(&bytes) != seen.hash).then_some(entry.path)
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn reading_changes(app: AppHandle) -> Result<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let loaded = read(&folder(&app)?)?;
+        Ok(changes(loaded.entries, &app.state::<Service>()))
+    })
+    .await
+    .map_err(|_| FAILED)?
 }
 
 #[cfg(test)]
@@ -265,6 +321,77 @@ mod tests {
 
     fn entry(i: u64) -> Entry {
         serde_json::from_value(json!({"path":format!("/notes/{i}.rs"),"updated":i,"seen":{"at":i,"hash":files::hash(b"draft")}})).unwrap()
+    }
+
+    #[test]
+    fn only_the_listed_name_after_approval_then_only_its_folder() {
+        use crate::service::open_listed;
+        let (_t, dir) = root();
+        let path = dir.join("plan.md");
+        let other = dir.join("main.rs");
+        let linked = dir.join("link.md");
+        fs::write(&path, "plan").unwrap();
+        fs::write(&other, "before").unwrap();
+        symlink(&other, &linked).unwrap();
+        let reading = Reading(Mutex::new(vec![
+            Some(path.to_str().unwrap().into()),
+            None,
+            Some(linked.to_str().unwrap().into()),
+        ]));
+        let state = Service::default();
+        let entries = || {
+            [&path, &other, &linked]
+                .map(|p| Entry {
+                    path: p.to_str().unwrap().into(),
+                    ..entry(1)
+                })
+                .into()
+        };
+        assert!(changes(entries(), &state).is_empty());
+        for index in [1, 3] {
+            assert!(open_listed(&state, &reading, index, |_| panic!(
+                "asked for an unknown id"
+            ))
+            .is_err());
+        }
+        assert!(open_listed(&state, &reading, 0, |p| {
+            assert_eq!(p, path);
+            false
+        })
+        .unwrap()
+        .is_none());
+        assert!(!state.covers(&path));
+        assert!(open_listed(&state, &reading, 2, |_| true).is_err());
+        assert!(!state.covers(&other));
+        assert!(open_listed(&state, &reading, 0, |p| p == path)
+            .unwrap()
+            .is_some());
+        assert!(state.covers(&other));
+        assert!(!state.covers(dir.parent().unwrap()));
+        assert_eq!(changes(entries(), &state), [other.to_str().unwrap()]);
+        fs::write(&other, "draft").unwrap();
+        assert!(changes(entries(), &state).is_empty());
+        assert!(
+            open_listed(&state, &reading, 0, |_| panic!("already granted"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(open_listed(&state, &reading, 2, |_| panic!("already granted")).is_err());
+    }
+
+    #[test]
+    fn a_place_forgotten_during_the_question_opens_nothing() {
+        let (_t, dir) = root();
+        let path = dir.join("a.md");
+        fs::write(&path, "words").unwrap();
+        let state = Service::default();
+        let reading = Reading(Mutex::new(vec![Some(path.to_str().unwrap().into())]));
+        assert!(crate::service::open_listed(&state, &reading, 0, |_| {
+            reading.0.lock().unwrap()[0] = None;
+            true
+        })
+        .is_err());
+        assert!(!state.covers(&path));
     }
 
     #[test]
@@ -313,6 +440,22 @@ mod tests {
         fs::write(&file, "{").unwrap();
         assert!(save(&dir, vec![], |_| true).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "{");
+    }
+
+    #[test]
+    fn an_oversized_file_of_our_own_or_an_exposed_directory_stays_untouched() {
+        let (_t, dir) = root();
+        let file = dir.join("places.json");
+        let mut bytes = fs::read(&file).unwrap();
+        bytes.resize(BYTES as usize + 1, b' ');
+        fs::write(&file, &bytes).unwrap();
+        assert!(read(&dir).is_err());
+        assert!(save(&dir, vec![], |_| true).is_err());
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        fs::write(&file, r#"{"version":1,"entries":[]}"#).unwrap();
+        fs::set_permissions(&dir, Permissions::from_mode(0o755)).unwrap();
+        assert!(read(&dir).is_err());
+        assert!(save(&dir, vec![], |_| true).is_err());
     }
 
     #[test]

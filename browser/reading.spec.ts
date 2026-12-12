@@ -73,3 +73,13 @@ test.describe("newer file", () => {
     expect(await mock.calls("store_reading")).toEqual([]);
   });
 });
+
+test.describe("a link to a heading", () => {
+  test.use({ config: { ...config, open: [], files: { ...files, [PLAN]: long + "## Conclusions\n\nDone.\n" } } });
+  test("the heading wins over the saved block", async ({ page, mock }) => {
+    await mock.queue([{ ...again, anchor: "conclusions" }]);
+    await expect(editor(page).getByText("Conclusions")).toBeInViewport();
+    await expect(editor(page).getByText("Section 60 of")).not.toBeInViewport();
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});

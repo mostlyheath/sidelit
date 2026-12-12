@@ -191,7 +191,7 @@ fn check_recovery(dir: &Path) -> Result<Outcome, String> {
 }
 fn place() -> reading::Entry {
     serde_json::from_value(json!({
-        "path": DOCUMENT, "updated": 100,
+        "path": DOCUMENT, "updated": 100, "handed": 100,
         "seen": {"at": 99, "hash": files::hash(b"compat")},
         "read": {"block": 3, "offset": 500000},
         "edit": {"block": 5, "offset": 0},

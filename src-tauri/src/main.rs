@@ -506,6 +506,8 @@ fn main() {
             review::store_review,
             reading::load_reading,
             reading::store_reading,
+            reading::reading_changes,
+            service::open_reading,
             history::load_history,
             history::store_history,
             history::clear_history,
@@ -628,7 +630,7 @@ fn main() {
                 Asked::Open(Some(request)) => {
                     let was_focused = arrivals::focused(app.handle());
                     let document = !request.directory;
-                    service::enqueue(app.handle(), request);
+                    service::enqueue_then(app.handle(), request, true);
                     if document {
                         arrivals::arrived(
                             app.handle(),

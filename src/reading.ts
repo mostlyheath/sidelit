@@ -21,6 +21,10 @@ const NEWER = "A newer Sidelit saved the reading places. They were left alone.";
 
 export class Reading {
   private places = new Map<string, Place>();
+  private indices = new Map<string, number>();
+  private listeners = new Set<() => void>();
+  private list: Place[] = [];
+  private watching?: { path: string; reset: (stop: boolean) => void };
   private timer?: ReturnType<typeof setTimeout>;
   private writing = Promise.resolve();
   private writable = false;
@@ -33,9 +37,46 @@ export class Reading {
     try {
       const loaded = await this.backend.loadReading();
       if (loaded.newer) { this.say(NEWER); return; }
-      for (const place of loaded.entries) this.places.set(place.path, place);
+      loaded.entries.forEach((place, index) => {
+        this.indices.set(place.path, index);
+        this.places.set(place.path, place);
+      });
+      this.publish();
       this.writable = true;
     } catch { this.say("Sidelit could not load the reading places. The saved file was left alone."); }
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  snapshot = () => this.list;
+  private publish() {
+    this.list = [...this.places.values()];
+    this.listeners.forEach(listener => listener());
+  }
+
+  has(path: string) { return this.places.has(path); }
+  index(path: string) { return this.indices.get(path); }
+
+  watch(path: string, reset: (stop: boolean) => void) {
+    this.watching = { path, reset };
+    return () => { if (this.watching?.reset === reset) this.watching = undefined; };
+  }
+
+  handoff(path: string) {
+    this.update(path, { handed: Date.now() });
+    if (this.watching?.path === path) this.watching.reset(false);
+  }
+
+  forget(path?: string) {
+    if (this.watching && (!path || path === this.watching.path)) this.watching.reset(true);
+    const local = path ? !isRemote(path) : [...this.places.keys()].some(name => !isRemote(name));
+    if (path) { this.places.delete(path); this.indices.delete(path); }
+    else { this.places.clear(); this.indices.clear(); }
+    this.publish();
+    if (local) this.changed = true;
+    return this.flush();
   }
 
   anchor(path: string, view: View) { return this.places.get(path)?.[view]; }
@@ -61,10 +102,17 @@ export class Reading {
     const old = this.places.get(path);
     this.places.delete(path);
     this.places.set(path, { ...old, path, updated: Date.now(), ...change });
+    let notify = "seen" in change || "handed" in change;
     if (this.places.size > LIMIT) {
       const entries = [...this.places.values()].filter(p => isRemote(p.path) === isRemote(path));
-      if (entries.length > LIMIT) this.places.delete(entries.reduce((a, b) => a.updated <= b.updated ? a : b).path);
+      if (entries.length > LIMIT) {
+        const oldest = entries.reduce((a, b) => a.updated <= b.updated ? a : b);
+        this.places.delete(oldest.path);
+        this.indices.delete(oldest.path);
+        notify = true;
+      }
     }
+    if (notify) this.publish();
     if (!isRemote(path) && this.writable) {
       this.changed = true;
       clearTimeout(this.timer);
@@ -92,20 +140,23 @@ export function useReadingTime(reading: Reading | undefined, path: string | unde
   useEffect(() => {
     if (!reading || !path) return;
     let timer: ReturnType<typeof setTimeout>;
-    let live = true;
-    const visible = () => live && !document.hidden && document.hasFocus();
+    let live = true, stopped = false, epoch = 0;
+    const visible = () => live && !stopped && !document.hidden && document.hasFocus();
     const start = () => {
       clearTimeout(timer);
+      const started = ++epoch;
       if (visible()) timer = setTimeout(() => {
-        if (visible()) void reading.seen(path, text, visible).catch(() => {});
+        if (visible()) void reading.seen(path, text, () => started === epoch && visible()).catch(() => {});
       }, 2000);
     };
+    const unwatch = reading.watch(path, stop => { stopped = stop; start(); });
     start();
     window.addEventListener("focus", start);
     window.addEventListener("blur", start);
     document.addEventListener("visibilitychange", start);
     return () => {
       live = false;
+      unwatch();
       clearTimeout(timer);
       window.removeEventListener("focus", start);
       window.removeEventListener("blur", start);

@@ -66,3 +66,20 @@ it("keeps writes in order and drops the oldest local place independently of remo
   expect(entries[0]).toMatchObject({ path, edit: { block: 2 }, read: { block: 3 } });
   expect(entries.at(-1)?.path).toBe("/1");
 });
+
+it("forgets the selected slot without renumbering the others, including a handoff still being written", async () => {
+  const { reading, storeReading } = setup([{ path, updated: 10 }, { path: "/b.md", updated: 5 }]);
+  await reading.load();
+  const stop = vi.fn();
+  reading.watch(path, stop);
+  reading.handoff(path);
+  expect(stop).toHaveBeenCalledWith(false);
+  await reading.forget(path);
+  expect(stop).toHaveBeenCalledWith(true);
+  expect(reading.index(path)).toBeUndefined();
+  expect(reading.index("/b.md")).toBe(1);
+  expect(storeReading.mock.calls[0][0]).toEqual([{ path: "/b.md", updated: 5 }]);
+  await reading.forget();
+  expect(storeReading.mock.calls[1][0]).toEqual([]);
+  expect(reading.snapshot()).toEqual([]);
+});

@@ -21,6 +21,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 
+#[derive(Serialize)]
+pub struct Queued {
+    #[serde(flatten)]
+    request: Request,
+    handed: bool,
+}
+
 #[derive(Default)]
 pub struct Inner {
     roots: HashSet<PathBuf>,
@@ -30,7 +37,7 @@ pub struct Inner {
     assets: HashMap<PathBuf, HashSet<PathBuf>>,
     watchers: HashMap<PathBuf, Debouncer<RecommendedWatcher, RecommendedCache>>,
     unwatchable: HashSet<PathBuf>,
-    requests: VecDeque<Request>,
+    requests: VecDeque<Queued>,
 }
 // The first lock also serves native file-open events on the app's event loop, so it
 // must never be held across disk access. The second keeps each save's check and replace
@@ -42,7 +49,11 @@ impl Service {
     // For a saved canonical name, before even asking whether it exists.
     pub(crate) fn covers(&self, path: &Path) -> bool {
         let inner = self.0.lock().unwrap();
-        inner.grants.contains(path) || inner.roots.iter().any(|root| path.starts_with(root))
+        inner.covers(path)
+    }
+    pub(crate) fn closed_and_granted(&self, path: &Path) -> bool {
+        let inner = self.0.lock().unwrap();
+        inner.covers(path) && !inner.open.contains(path)
     }
     pub(crate) fn allowed(&self, path: &Path) -> Result<PathBuf> {
         let p = files::identity(path)?;
@@ -73,6 +84,9 @@ impl Service {
 }
 
 impl Inner {
+    fn covers(&self, path: &Path) -> bool {
+        self.grants.contains(path) || self.roots.iter().any(|root| path.starts_with(root))
+    }
     fn registered(&self, path: &Path) -> Result<()> {
         if self.open.contains(path) {
             Ok(())
@@ -181,16 +195,20 @@ fn update_watches(app: &AppHandle, state: &Service) -> Vec<String> {
 }
 
 pub fn enqueue(app: &AppHandle, request: Request) {
-    enqueue_then(app, request, true);
+    queue_local(app, request, true, false);
 }
 
 /// `forward` is false for a document that arrives while the window is behind another app and a notification
 /// will say so instead (`arrivals::holds`): the tab opens, and the window stays where it is.
 pub fn enqueue_then(app: &AppHandle, request: Request, forward: bool) {
+    queue_local(app, request, forward, true);
+}
+
+fn queue_local(app: &AppHandle, request: Request, forward: bool, handed: bool) {
     let service = app.state::<Service>();
     let mut inner = service.0.lock().unwrap();
     inner.grant(&request);
-    inner.requests.push_back(request);
+    inner.requests.push_back(Queued { request, handed });
     drop(inner);
     let _ = app.emit("open-requests", ());
     if forward {
@@ -204,12 +222,19 @@ pub const MAX_REMOTE_QUEUED: usize = 64;
 
 impl Inner {
     fn queue_remote(&mut self, request: Request) -> bool {
-        let waiting = self.requests.iter().filter(|r| r.machine.is_some()).count();
+        let waiting = self
+            .requests
+            .iter()
+            .filter(|r| r.request.machine.is_some())
+            .count();
         if request.machine.is_none() || waiting >= MAX_REMOTE_QUEUED {
             return false;
         }
         // No local grant: the path is a remote identity, which only remote.rs's grants cover.
-        self.requests.push_back(request);
+        self.requests.push_back(Queued {
+            request,
+            handed: true,
+        });
         true
     }
 }
@@ -241,7 +266,7 @@ pub fn bring_forward(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn ready(state: State<Service>) -> Vec<Request> {
+pub fn ready(state: State<Service>) -> Vec<Queued> {
     state.0.lock().unwrap().requests.drain(..).collect()
 }
 
@@ -291,6 +316,10 @@ pub async fn open_document(
 /// Any granted UTF-8 file opens. One that is not Markdown, HTML, or MDX is read only (`save_document`).
 fn open_granted(state: &Service, path: &Path) -> Result<Opened> {
     let path = state.allowed(path)?;
+    register_document(state, path)
+}
+
+fn register_document(state: &Service, path: PathBuf) -> Result<Opened> {
     let snapshot = files::snapshot(&path)?;
     let parent = path.parent().ok_or("Missing parent")?.to_path_buf();
     let mut inner = state.0.lock().unwrap();
@@ -302,6 +331,49 @@ fn open_granted(state: &Service, path: &Path) -> Result<Opened> {
         snapshot,
         parent,
     })
+}
+
+// Use only a name Rust listed. A yes covers the document and its parent, as Open File does.
+// Read the exact saved name without resolving it through a link. A failed open adds no grants.
+pub(crate) fn open_listed(
+    state: &Service,
+    reading: &crate::reading::Reading,
+    index: usize,
+    approve: impl FnOnce(&Path) -> bool,
+) -> Result<Option<Opened>> {
+    let path = reading.listed(index)?;
+    if !state.covers(&path) && !approve(&path) {
+        return Ok(None);
+    }
+    if reading.listed(index)? != path {
+        return Ok(None);
+    }
+    register_document(state, path)
+        .map(Some)
+        .map_err(|_| "Sidelit could not reopen that document.".into())
+}
+
+#[tauri::command]
+pub async fn open_reading(
+    app: AppHandle,
+    state: State<'_, Service>,
+    reading: State<'_, crate::reading::Reading>,
+    index: usize,
+) -> Result<Option<Opened>> {
+    let opened = open_listed(&state, &reading, index, |path| {
+        app.dialog()
+            .message(format!(
+                "Open {}?\n\nThis permits access to its folder.",
+                path.display()
+            ))
+            .title("Open a document you read before")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    })?;
+    if opened.is_some() {
+        sync_watches(&app, &state);
+    }
+    Ok(opened)
 }
 
 #[tauri::command]

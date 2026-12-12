@@ -352,6 +352,20 @@ export const VIEWS: View[] = [
     empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
   },
   {
+    name: "sidebar Reading",
+    config: { open: [], reading: [
+      { path: PLAN, updated: 2, handed: 2 },
+      { path: "/elsewhere/notes.md", updated: 1, seen: { at: 1, hash: "before" } },
+    ] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByText("Unread")).toBeVisible(); },
+  },
+  {
+    name: "sidebar Reading, empty",
+    config: { open: [] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByText("Documents you read or receive will appear here.")).toBeVisible(); },
+    empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
+  },
+  {
     name: "sidebar Requests",
     go: async (page, mock) => {
       await send(page);

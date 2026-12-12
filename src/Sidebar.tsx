@@ -14,7 +14,7 @@ import type { Requests } from "./requests";
 
 const name = (path: string) => path.split("/").pop() ?? path;
 
-export type SidebarView = "files" | "outline" | "changed" | "requests";
+export type SidebarView = "files" | "outline" | "changed" | "reading" | "requests";
 
 /** A context menu open on a row: what it is for, where it opened, and the row that gets focus back. */
 interface RowMenu { path: string; at: MenuPoint; row: HTMLElement }
@@ -154,10 +154,11 @@ function Folder({
 
 // The sidebar and its resize handle, as two siblings. The caller decides whether they are shown.
 export default function Sidebar({
-  asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
+  reading, asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
   docPath, hasDoc, serverUrl, outline, onPickHeading, details, requestsNote, onRequestsNoted, onInspect, report,
   onReveal, onClearHistory, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks, switcher, files, changedHere = true,
 }: {
+  reading?: ReactNode;
   asideRef: Ref<HTMLElement>;
   width: number;
   setWidth: (width: number) => void;
@@ -238,12 +239,17 @@ export default function Sidebar({
           </span>
         </div>}
         {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
+          <div className="views-line">
           <button aria-pressed={drawn === "files"} onClick={() => setView("files")}>Files</button>
           <button aria-pressed={drawn === "outline"} onClick={() => setView("outline")}>Outline</button>
           {changedHere && <button aria-pressed={drawn === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>}
+          </div>
+          <div className="views-line">
+          <button aria-pressed={drawn === "reading"} title="New since you read it" onClick={() => setView("reading")}>Reading</button>
           {requestCount > 0 && <button className="views-late" title="Requests" aria-pressed={drawn === "requests"} onClick={() => setView("requests")}>Requests</button>}
+          </div>
         </div>}
-        {nothingOpen ? null : drawn === "requests" && requestCount > 0 ? (
+        {nothingOpen ? null : drawn === "reading" ? reading : drawn === "requests" && requestCount > 0 ? (
           <RequestsPanel store={requests} path={docPath} url={serverUrl || undefined} details={details}
             note={requestsNote} onNoted={onRequestsNoted}
             onInspect={onInspect} onError={report} onClear={onClearHistory}
