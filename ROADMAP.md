@@ -2,7 +2,7 @@
 
 ## The road to 1.0
 
-Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.32 is the current release; 0.12.0 is in use on a Mac. Its packaged smoke tests have not been run. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
+Status: agreed on 2026-12-03, amended on 2026-12-07, 2026-12-08, and 2026-12-10, 0.12.32 is the current release; 0.12.0 is in use on a Mac. The [packaged smoke runs](VERIFICATION.md) now include 0.12.32 on slarti. 0.12.0 holds the reading steps pulled forward from “0.15: the page” and the first step of “0.13: any machine”, not the step headed 0.12 below: since 2026-12-08 a release takes the next number, and the headings below name steps, not versions.
 
 Under semantic versioning, 1.0 is a promise about what will not break. Sidelit already has most of the features a 1.0 needs. It lacks proof (a machine that opens the real app on every change), promises (interfaces that can change without breaking an older copy), and reach (one agent, on one machine).
 
@@ -16,7 +16,7 @@ To build (the old-against-new test in CI, SID-25, Settings, SID-29, and Undo acr
 
 To check on a Mac, with the packaged app:
 
-- The smoke scripts, and every flow that has only been run on Linux since 0.12.14: requests and answers, reviews and the plan hook, documents on another machine through Rex and over SSH, the request history, the notification, Print and Export. Every release since then was published on Linux checks alone.
+- Real Claude Code sessions here and on another machine, a real Rex connection and native path confirmation, SSH machines, the arrival notification, the native HTML export write, and printing to paper or PDF. The [0.12.32 smoke runs](VERIFICATION.md) cover the plan and request hooks, Notes, remote reading with a stand-in Rex, request history across a restart, and the pages prepared for Export and Print.
 - Updating from 0.9.1 and from 0.10.0 keeps notes, marks, and preferences (SID-57).
 - The numbers for a large document (SID-86), the title bar's color (SID-63), Rex found when Sidelit starts from Finder (SID-97), and the ghost scroll (SID-11).
 

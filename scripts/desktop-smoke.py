@@ -959,7 +959,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     click('Save Merged')
     wait(lambda: 'First draft.' in merge.read_text() and 'Last disk.' in merge.read_text(), 'merged save')
     wait(lambda: not js('return !!document.querySelector(".conflict")'), 'conflict resolved')
-    merge.write_text('# Clean external update\n\nAgent revision.\n')
+    merge.write_text('# Clean external update\n\nAgent revision.\n\n![Mark](assets/sidelit.png)\n')
     wait(lambda: js('return !!document.querySelector(".changes-bar")'), 'clean change review')
     click_in_more('Compare')
     wait(lambda: js('return !!document.querySelector(".monaco-diff-editor")'), 'clean comparison')
@@ -978,6 +978,58 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     js('window.__apiReady=false;import(document.querySelector("script[type=module]").src).then(m=>{window.__featureApi=Object.values(m).find(v=>v&&typeof v.copy==="function"&&typeof v.ready==="function");window.__originalCopy=__featureApi.copy;__apiReady=true})')
     wait(lambda: js('return __apiReady'), 'test transport access')
     rich_edit('Save As draft.')
+    # Both commands open native dialogs, even in desktop-test. As for Save As below,
+    # take the actual draft at the API boundary and let Python write the chosen file.
+    js('''
+        window.__originalExport=__featureApi.exportHtml;
+        window.__originalPrint=__featureApi.printPage;
+        __featureApi.exportHtml=async(html,name)=>new Promise(done=>{window.__page={html,name,done}});
+        __featureApi.printPage=async()=>{
+            const holder=document.querySelector("#sidelit-print");
+            window.__printed={hidden:holder?.getClientRects().length===0,
+                main:holder?.querySelector("main.sidelit-export")?.innerHTML};
+        }
+    ''')
+    menu_action('export-html')
+    wait(lambda: js('return window.__page?.name') == merge.name, 'Export as HTML with the current file name')
+    exported = folder / 'merge.html'
+    exported.write_text(js('return __page.html'), encoding='utf-8')
+    html = exported.read_text(encoding='utf-8')
+    prefix = re.search(r'pub const EXPORT_PREFIX: &str = (".*");', (ROOT / 'src-tauri/src/service.rs').read_text())
+    assert prefix and html.startswith(json.loads(prefix.group(1))), 'the policy must come first'
+    assert 'Save As draft.' in html and 'Agent revision.' not in html
+    assert 'data:image/png;base64,' + base64.b64encode(asset_bytes).decode() in html
+    assert not re.search(r'@import|url\((?!data:font/woff2;base64,)', html, re.I)
+    # Load the saved bytes in a scriptless frame. Check the embedded image, fonts,
+    # and resource list, and compare Print's page at the call with this one.
+    js('''
+        __page.done(true);
+        const frame=document.createElement("iframe");
+        frame.sandbox="allow-same-origin";
+        frame.style.position="absolute";frame.style.left="-10000px";
+        frame.onload=async()=>{
+            const doc=frame.contentDocument,main=doc.querySelector("main.sidelit-export");
+            if(!main)return;
+            await doc.fonts.ready;
+            window.__opened={
+                main:main.innerHTML, width:main.querySelector("img")?.naturalWidth,
+                external:!!doc.querySelector('script,link,iframe,object,embed,[srcset],[src]:not([src^="data:"])'),
+                requests:frame.contentWindow.performance.getEntriesByType("resource").filter(e=>!e.name.startsWith("data:")).length
+            };
+            frame.remove()
+        };
+        // The app refuses navigation to about:srcdoc. Use the sandbox's blank document.
+        document.body.append(frame);
+        const doc=frame.contentDocument;
+        doc.open();doc.write(arguments[0]);doc.close()
+    ''', html)
+    wait(lambda: js('return !!window.__opened'), 'opened export')
+    assert js('return !__opened.external && __opened.requests===0 && __opened.width===256'), 'self-contained export'
+    menu_action('print')
+    wait(lambda: js('return !!window.__printed'), 'Print reached printPage')
+    assert js('return __printed.hidden && __printed.main===__opened.main && !document.querySelector(".export-copy")')
+    assert 'Save As draft.' not in merge.read_text()
+    js('__featureApi.exportHtml=__originalExport;__featureApi.printPage=__originalPrint')
     tab_count = js('return document.querySelectorAll(".tab").length')
     js('__featureApi.copy=async()=>null;window.dispatchEvent(new KeyboardEvent("keydown",{key:"s",shiftKey:true,metaKey:true,bubbles:true,cancelable:true}))')
     time.sleep(.15)
@@ -1087,6 +1139,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert errors == [], errors
     focus = guard.check()
     report = {**focus, 'handoffSeconds': timing, 'editorReadySeconds': ready_seconds, 'warmHandoffSeconds': warm, 'workers': workers_before_crash + js('return __workers'), 'errors': errors, 'checks': 'Saved marks across close and crash; rewrites not marked; math from source; walkthroughs; Find; Change marks, stepping, revert and undo; math with byte preservation; outline, anchors and --find in the rich editor, Source and HTML; Git marks and commit comparison; comments and raw HTML in the rich editor with byte preservation; Mermaid in the rich editor, invalid diagrams, CRLF no-op save, themes and narrow layout; MDX split with live render, last good render and recovery; Source selection actions; Crepe input; Monaco input; 80% rendered column and narrow gutter; keyboard/menu undo and redo in both editors, code blocks, and search inputs; disk reload history reset; undo/redo disk adoption; read-only history guards; CRLF; no-op save; mode/tab switches; clean refresh; conflict/diff; discard/cancel; rename; delete/recreate; repeated CLI; Unicode/caller cwd; local image and alt fidelity; project README preview/mode/no-op save; user guide rich editing; literal code preserved and HTML examples inert; frontmatter; dirty close/quit cancel; save on close; task/numbered/nested/wrapped list alignment at 12–28px; local fonts; One themes; system preference; live sizing without editor remounts; opaque frontmatter rich editing; sticky Source; scoped Quick Open; background close selection; editable diff and keyboard change acceptance; stale merged-save rejection; clean change review; New/Save As UI (native selection simulated); Save As cancel/failure; recovery checkpoint, process crash, restart, conflict-safe restore (native approval simulated), and deletion'}
+    report.update(result='PASS', exportHtml='simulated save, policy prefix, embedded image, no external loads',
+                  printPage='same draft at the API call, native dialog skipped')
     (OUT / 'desktop.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
     set_theme('system')

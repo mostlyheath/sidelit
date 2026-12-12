@@ -269,7 +269,7 @@ To add a view, add an entry to `VIEWS`: a name, the mock config it starts from o
 
 `browser/view-checks.spec.ts` shows each check failing when its rule is broken: it puts a fault into a view (a 13px label, a 7px gap, text too dim, a control shown only on hover, one Tab cannot reach, a second sentence, a late element, a spinning one) and asserts that the check names it.
 
-For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Every script but the updater's rejects an already running test app, and desktop, feedback, and companion stop their own app on success or failure (review and updater stop theirs themselves). They do not stop an app left by an earlier run; stop that app before trying again. Each starts from a fresh profile: it clears the test bundle's own `recovery` and `history` folders (`fresh_profile` in `scripts/desktop_app.py`), because recovery is on by default and a checkpoint left by a failed run would make the next start offer to restore it. The review and updater smoke tests turn recovery off, since they restart the app; the desktop smoke test checks it.
+For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Every script except the updater's rejects a running test app. Each stops its own app when it finishes. Stop an app left by an earlier run before trying again. A fresh profile (`fresh_profile` in `scripts/desktop_app.py`) clears only the test bundle's `recovery` and `history` folders so an old checkpoint cannot block the window with a restore prompt. Feedback, review, and updater turn recovery off for their restarts. Desktop checks recovery itself.
 
 Check the test-app cleanup with `python3 -m unittest discover -s scripts -p 'test_desktop_app.py'`.
 
@@ -277,13 +277,26 @@ A `desktop-test` bundle runs in the background: it never activates, its window i
 
 ```sh
 pnpm tauri build --features desktop-test --config '{"identifier":"app.sidelit.feature-check","productName":"Sidelit Feature Check"}'
-SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Feature Check.app/Contents/MacOS/sidelit" python3 scripts/desktop-smoke.py
-SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Feature Check.app/Contents/MacOS/sidelit" python3 scripts/feedback-smoke.py
-SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Feature Check.app/Contents/MacOS/sidelit" python3 scripts/review-smoke.py
-SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Feature Check.app/Contents/MacOS/sidelit" python3 scripts/companion-smoke.py
+export SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Feature Check.app/Contents/MacOS/sidelit"
+python3 scripts/hook-smoke.py
+python3 scripts/claude-smoke.py
+cargo build --release --manifest-path host/Cargo.toml
+python3 scripts/remote-smoke.py
+python3 scripts/feedback-smoke.py
+python3 scripts/desktop-smoke.py
+python3 scripts/review-smoke.py
+python3 scripts/companion-smoke.py
 ```
 
-The optional `tauri-plugin-wdio-webdriver` is current Tauri-supported desktop tooling. The Python script uses its W3C endpoints directly; it needs no browser or Node runtime. It creates temporary files and writes captures/results to ignored `test-results/`. New/Save As selection and restore approval use simulated replies in this script; Rust creation and recovery primitives have separate tests. Full native OS dialog interaction remains a manual check.
+The scripts use the optional `tauri-plugin-wdio-webdriver`'s W3C endpoints directly. They need no browser or Node runtime. Captures and saved results go to ignored `test-results/`.
+
+The hook smoke test runs the bundle's own `sidelit hook claude-code` with plan events. It checks Approve, Send back with notes, Dismiss, and a plan changed between the click and the hook's final read. The staged plan lives under a temporary home.
+
+The Claude smoke test supplies the session events itself. It checks an Explain, its answer, and a Notes batch. Use a test Mac. A release hook uses the Mac's own private `sidelit-claude` folder. The script requires `app.sidelit.feature-check`, checks the process id is unused there, and removes only its session's entry and turns file. Neither hook script requires Claude Code or runs setup.
+
+The remote smoke test needs the macOS host built above. It gives the app a stand-in `rex` through `REX_BIN_DIR`. The host runs on loopback with its own temporary home, socket, and XDG folders. Open on Another Machine opens a document waiting there, then a second handoff arrives while connected. The test checks read-only mode, an image, refresh, and disconnect.
+
+Feedback uses a fixture Pi and restarts with the actual history file. It checks the saved answer, the unfinished turn, and two polls with no follow-up calls. Desktop simulates New, Save As, restore approval, and Export as HTML at the frontend API. The script writes the generated page and opens it in a scriptless frame. Print checks the page at `api.printPage()`. Native dialogs, the native export write, and printing to paper or PDF remain manual checks.
 
 The review smoke test uses a private test-only Unix-socket receiver, not a real agent. It checks multi-file notes, private storage, a dropped receipt, restart without automatic sending, identical retry, removal, minimum-window controls, and unchanged documents. It deletes only its isolated app's saved review notes.
 
