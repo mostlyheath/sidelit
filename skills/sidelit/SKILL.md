@@ -39,14 +39,14 @@ What is different in this version:
 The command waits at most 5 seconds. Exit 0 means one of two things, and the output says which:
 
 - **No output:** the person's app queued the request. It does not mean they read it, or that it is open in front of them. Say "I sent report.md to Sidelit".
-- **One line on standard error that ends in `kept for when one connects` or `kept in case it was not opened`:** no app took it, so the Sidelit host on this machine kept it. The person will see it listed in Sidelit, under the documents waiting from this machine, the next time their app connects here (or at once, if it is connected but was slow to answer). Kept does not mean anyone has seen it, and it never opens by itself: the person opens it from that list when they choose. Say so in those words, for example "I left report.md for you in Sidelit; it will be listed when your Sidelit connects to MACHINE", never that you sent it, opened it, or that they have it.
+- **One line on standard error that ends in `kept for when one connects` or `kept in case it was not opened`** (rely on those two endings, which do not change in 1.x; the rest of the line may): no app took it, so the Sidelit host on this machine kept it. The person will see it listed in Sidelit, under the documents waiting from this machine, the next time their app connects here (or at once, if it is connected but was slow to answer). Kept does not mean anyone has seen it, and it never opens by itself: the person opens it from that list when they choose. Say so in those words, for example "I left report.md for you in Sidelit; it will be listed when your Sidelit connects to MACHINE", never that you sent it, opened it, or that they have it.
 
   - `sidelit: no Sidelit app is connected to MACHINE; kept for when one connects`
   - `sidelit: the Sidelit app did not answer in time; kept in case it was not opened`
 
 A kept request keeps its `--find` stops and notes, and `--source`. The list holds each file once: handing the same file over again replaces its entry with the newer request, so do not hand a file over twice to make sure. With `--then`, a kept file is still listed on its own: when the person opens it from the list, its stops start a walkthrough of their own instead of joining one, because the walkthrough you meant to extend may be long gone. If the order of several files matters, say it in your message. The list holds at most the 200 most recent requests, fewer when their stops are very long; older ones fall off.
 
-Exit 1 means nothing was opened or kept, or it is not known whether it was opened. The messages, on standard error:
+Exit 1 means nothing was opened or kept, or it is not known whether it was opened. Rely on the exit code; the messages on standard error read like this now, and their words may change:
 
 - `sidelit: no Sidelit app is connected to MACHINE; nothing was opened`: no Sidelit host is running on this machine, so there was no one to keep it, or the host's list cannot be used (the host says why on its own standard error).
 - `sidelit: the Sidelit app did not accept the request; nothing was opened`: the app was there and refused it; it is not kept.
@@ -55,7 +55,7 @@ Exit 1 means nothing was opened or kept, or it is not known whether it was opene
 - `sidelit: the Sidelit host's socket folder is not private to you; nothing was opened`: something on this machine is wrong; tell the person this message.
 - `sidelit: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept`: only for a code or text file. The person's Sidelit is 0.12.20 or older; Markdown still opens. Tell them the file's path and that updating Sidelit on their Mac lets it open.
 
-Exit 2 means the request was invalid and nothing was sent:
+Exit 2 means the request was invalid and nothing was sent. Rely on the exit code; the messages read like this now, and their words may change:
 
 - `sidelit: the file does not exist or cannot be read`
 - `sidelit: the file is outside the folder the Sidelit host serves; nothing was opened`
@@ -92,7 +92,7 @@ sidelit review --from 'Codex' --timeout 1800 --json -- 'plan.md'
 `--from` is how the window names you (up to 40 characters); without it the window says "An agent". `--timeout` is how long to wait in all, from 5 to 86400 seconds, 3600 by default. Only `.md` and `.markdown` files can be reviewed, with the same path rules as opening one. The command blocks until there is a verdict, so run it where you can wait for it.
 
 - **Exit 0:** the verdict, on standard output. Its first line is exactly `# Review: approved` or `# Review: changes requested`. Then each note: the passage it is on, as a block quote, with the person's words under it, or a note on the whole document; and a last line saying the quotes are from the document you handed over. With `--json` it is one line: `{"schemaVersion":1,"verdict":"approved"|"changes","text":"..."}`, where `text` is that same Markdown. Act on the notes; for `changes requested`, revise and ask again only if the person wants another look.
-- **Exit 1:** no verdict, nothing on standard output, and one line on standard error. **No verdict is never approval.** Do not go on as if the plan were approved. Ask the person in your own terminal instead, and do not run the review again on your own:
+- **Exit 1:** no verdict, nothing on standard output, and one line on standard error that begins `sidelit: no verdict:`. Rely on the exit code and that start; the rest of the line says why, and its words may change. **No verdict is never approval.** Do not go on as if the plan were approved. Ask the person in your own terminal instead, and do not run the review again on your own:
   - `sidelit: no verdict: the person dismissed the review in Sidelit; ask them here instead`
   - `sidelit: no verdict: the document was closed in Sidelit before a verdict was given`
   - `sidelit: no verdict: a newer review of the same document took this one's place`

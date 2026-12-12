@@ -11,7 +11,7 @@ The command's `--json` shapes and exit codes below are held by tests: `integrati
    - Not yet: nothing is known to be missing. The promise is a 1.0 promise; until then it is how the app is built, not a commitment across versions.
 2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added. *Begins at 1.0.*
    - True now: every `--json` output carries `schemaVersion: 1`, and the shapes and codes in [The command](#the-command) are held by tests.
-   - Not yet: before 1.0 a flag or shape may still change. The plain-text output is not part of it (see [What 1.x does not promise](#what-1x-does-not-promise)).
+   - Not yet: before 1.0 a flag or shape may still change. The plain-text output is not part of it, except the few lines and words [Also promised](#also-promised) names (see [What 1.x does not promise](#what-1x-does-not-promise)).
 3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update. *Begins at 1.0.*
    - True now: the app and the Pi extension each name the protocols they speak. Before sending, the app checks the session's extension and, when it cannot use it, sends nothing and says which side to update ([The agent link](#the-agent-link)). This app and 0.12's extension work together both ways.
    - Not yet: only Pi has a direct link. Claude Code and Codex in a Rex pane are typed into through Rex, with no link and no protocol (see [The agent link](#the-agent-link)); others get a copied prompt.
@@ -531,7 +531,7 @@ On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and op
 | 1 | Not opened or kept: no Sidelit host running, the app refused it, no answer, or, for a code or text file, every connected app is too old to open one. |
 | 2 | An invalid request: among them a folder, an HTML or MDX file, a file that does not exist or is outside the host's root, a key or credentials file, and a code or text file that is not UTF-8 or is larger than 16 MiB. |
 
-The sentences for a code or text file, which agents may match, each after `sidelit: ` on standard error: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept (exit 1) · HTML and MDX files do not open from this machine; Markdown, code, and text files do · the Sidelit host does not serve keys, credentials, or .env files; nothing was opened · the file is not UTF-8 text; nothing was opened · the file is larger than 16 MiB; nothing was opened (each exit 2). In 0.12.20 and earlier every file but Markdown was refused with exit 2 and "only .md and .markdown files open from this machine for now"; that sentence is gone.
+The sentences for a code or text file, each after `sidelit: ` on standard error: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept (exit 1) · HTML and MDX files do not open from this machine; Markdown, code, and text files do · the Sidelit host does not serve keys, credentials, or .env files; nothing was opened · the file is not UTF-8 text; nothing was opened · the file is larger than 16 MiB; nothing was opened (each exit 2). In 0.12.20 and earlier every file but Markdown was refused with exit 2 and "only .md and .markdown files open from this machine for now"; that sentence is gone. These sentences may change; an agent relies on the exit code. Only the two endings of a kept request, `kept for when one connects` and `kept in case it was not opened`, are promised ([Also promised](#also-promised)).
 
 ### `sidelit review`
 
@@ -564,7 +564,7 @@ With a verdict, standard output is Markdown whose first line is exactly `# Revie
 | 1 | No verdict: dismissed, the document closed, replaced by a newer review of it, timed out, the app quit or the connection was lost, no app connected, the app or the host too old for reviews, too many reviews waiting (20 in a window), or the app did not take it. Nothing on standard output, and one sentence on standard error that starts `sidelit: no verdict:` and never names the file. |
 | 2 | An invalid request: an unknown option, a bad `--from` or `--timeout`, or a file that does not exist, is not Markdown, is not UTF-8, is too large, or is outside the host's root. |
 
-The sentences, which agents may match: the person dismissed the review in Sidelit; ask them here instead · the document was closed in Sidelit before a verdict was given · a newer review of the same document took this one's place · the wait timed out, and the review was withdrawn · the Sidelit app quit or the connection to it was lost · no Sidelit app is connected; nothing was opened · the Sidelit app is too old for reviews; nothing was opened · the Sidelit host on this machine is too old for reviews; nothing was opened · too many reviews are waiting in Sidelit; nothing was opened · the Sidelit app did not take the review; nothing was opened · the Sidelit app did not answer in time; the review was withdrawn · the Sidelit host's socket folder is not private to you; nothing was opened.
+The sentences, after `sidelit: no verdict: `: the person dismissed the review in Sidelit; ask them here instead · the document was closed in Sidelit before a verdict was given · a newer review of the same document took this one's place · the wait timed out, and the review was withdrawn · the Sidelit app quit or the connection to it was lost · no Sidelit app is connected; nothing was opened · the Sidelit app is too old for reviews; nothing was opened · the Sidelit host on this machine is too old for reviews; nothing was opened · too many reviews are waiting in Sidelit; nothing was opened · the Sidelit app did not take the review; nothing was opened · the Sidelit app did not answer in time; the review was withdrawn · the Sidelit host's socket folder is not private to you; nothing was opened. An agent may match the start, `sidelit: no verdict:`, which is promised ([Also promised](#also-promised)); the rest of each sentence may change.
 
 ### `sidelit-host`
 
@@ -908,7 +908,7 @@ Requests to Pi through the host are new messages within protocol 1 ([Requests to
 | This version | 0.12.7 or earlier | Reading. Requests are off for its documents, with "The Sidelit host on MACHINE is older than this needs. Run the install line there again, then sidelit-host stop there; Sidelit starts the new host when it reconnects." and the install line in the footer; nothing is asked of the host. |
 | 0.12.7 or earlier | This version | Reading. That app passes over `capabilities` and never asks; requests about its documents stay off as they were. |
 
-Claude Code and Codex in a Rex pane (`src-tauri/src/panes.rs`) have no link and no protocol: the request is typed into the pane as the prompt **Copy as prompt** gives, whose wording is not promised. Nothing is saved or exchanged with a version, and nothing is installed in the agent. What Sidelit depends on, and what it does when that changes: Rex's `block.event` paste event, `com.superlogical.terminal.write`, `process`, `program_status` (OSC 7501 states `idle`, `working`, `done`, `blocked`, `error`), `modes`, and `format`/`blob_read`, through `rex api call` with `--autostart=false`; the app name each agent reports (`claude-code`, `codex`); and how each draws its input box. When any of these is missing or reads differently, Sidelit types nothing and says why. Tried on 2026-12-09 with Rex on arthur, Claude Code 2.1.340, and Codex (see `ROADMAP.md`, "What Rex really does"). A pane on another machine is reached through `rex --server MACHINE`, not the Sidelit host, so the host's version does not matter for it.
+Claude Code and Codex in a Rex pane (`src-tauri/src/panes.rs`) have no link and no protocol: the request is typed into the pane as the prompt **Copy as prompt** gives, whose wording is not promised beyond its first words, `Sidelit feedback [ID]` ([Also promised](#also-promised)). Nothing is saved or exchanged with a version, and nothing is installed in the agent. What Sidelit depends on, and what it does when that changes: Rex's `block.event` paste event, `com.superlogical.terminal.write`, `process`, `program_status` (OSC 7501 states `idle`, `working`, `done`, `blocked`, `error`), `modes`, and `format`/`blob_read`, through `rex api call` with `--autostart=false`; the app name each agent reports (`claude-code`, `codex`); and how each draws its input box. When any of these is missing or reads differently, Sidelit types nothing and says why. Tried on 2026-12-09 with Rex on arthur, Claude Code 2.1.340, and Codex (see `ROADMAP.md`, "What Rex really does"). A pane on another machine is reached through `rex --server MACHINE`, not the Sidelit host, so the host's version does not matter for it.
 
 Pi's answer to an Explain or Review is a new message within protocol 1, so no older reader could misread it. The extension that gives answers says `answers: true` in its registration and answers `{"v":1,"op":"answer","id":ID}` with `{"v":1,"id":ID,"status":"answered","text":"…","cut":false}` (at most 64 KiB of UTF-8, cut at a character boundary, `cut` true when it was longer, and `"stopped":true` added when the run was aborted or its last message failed), `{"status":"waiting"}` while the request's run goes on, `{"status":"none"}` when it kept no answer (a Change, a batch, a run that ended with no words, or a reload since), or the same error as `status` for an ID it has no receipt for. The text is kept only in the extension's memory, never in Pi's session through the extension (it is already in Pi's own session file). The app asks only an extension whose registration says `answers: true`, only for an Explain or Review it sent to that session, once when the turn ends and again only on the person's word, and reads a reply line of at most 6 × 64 KiB + 4 KiB, cutting the text again past 64 KiB. Through a host, the message is `piAnswer`, and a host that can pass it on lists `piAnswers` in its `hello`. Tested in `tests/pi-bridge.test.ts`, `agents::tests`, `remote::pi::tests` (against a stand-in for 0.12.11's host), and the host's tests:
 
@@ -959,20 +959,35 @@ Requests to Claude Code through the host are new messages within protocol 1 ([Re
 
 The host checks a session's extension as the app does, and refuses one it cannot use with `extension_older` or `extension_newer` before anything is written; the app then says which side to update: an older extension with `sidelit-host setup` on that machine, and for a newer one the host there, with the install line and then `sidelit-host stop`, since a running host keeps its version.
 
-## Retiring something (proposed, not decided)
+## Retiring something
 
-This is a proposal for the owner to accept, change, or reject. Nothing here is in effect.
+Decided (SID-59, 2026-12-11).
 
-- A flag, exit code, field, or protocol is retired only in a minor release, never a patch, and only after one minor release that still accepts it and says it is going: in `--help`, in the release notes, and, for a field, on this page.
+- What the seven promises and [Also promised](#also-promised) hold stays through 1.x: every flag, exit code, and `--json` shape of the command, every saved format, and the lines, words, and limits that section names.
+- Any other versioned field or protocol is retired only in a minor release, never a patch, and only after one minor release that still accepts it and says it is going, in the release notes and on this page.
 - A protocol is dropped only when `oldestProtocol` has named the next one for at least one minor release, so a pair one release apart always works.
 - Saved data is read by every later 1.x. A format that must change gets a new version that older readers leave alone, never a rewrite of the old one in place.
-- The handoff receipt and anything without a version are retired only at a major release.
+- Nothing without a version, the handoff receipt included, is retired before a major release (2.0).
+
+## Also promised
+
+Decided (SID-59, 2026-12-11). Agents and Sidelit's own tools stand on these, so they are promised through 1.x with the seven, and held by the same tests as the rest of this page:
+
+- **Two endings and one start on standard error.** The host's `sidelit` ends its one line for a kept request with `kept for when one connects` or `kept in case it was not opened`, and `sidelit review` begins its line for no verdict with `sidelit: no verdict:`. The rest of those sentences may change.
+- **The word `host`.** On a machine with only the Sidelit host, `sidelit --version` prints the word `host`.
+- **A verdict's first line.** A verdict's Markdown begins with exactly `# Review: approved` or `# Review: changes requested`.
+- **The request marker.** A request's prompt begins `Sidelit feedback [ID]`, and a Notes batch's prompt has the fixed lines `Review batch: N notes.` and, for each note, `Note N [ID] · intent`. The rest of the prompt may change.
+- **Limits.** A limit documented with a flag or a format may go up in 1.x, never down.
+- **Moved files.** When a saved file moves, the new version carries its data across.
 
 ## What 1.x does not promise
 
-**Undecided; the owner's to decide.** The roadmap names these as candidates for what 1.x does not promise. Until the owner decides, they are neither promised nor excluded:
+Decided (SID-59, 2026-12-11). The seven promises, [Also promised](#also-promised), and [Retiring something](#retiring-something) are the whole promise. Anything else may change in any 1.x release, a patch release included:
 
-- The look: colors, fonts, spacing, and the themes.
-- The menu layout and the default keys.
-- The command's plain-text output, as opposed to `--json`.
-- The wording sent to an agent: the prompt a request becomes.
+- **The look.** Colors, fonts, spacing, themes, and the appearance of a drawn page or diagram. No script reads the window.
+- **The menu layout and the default keys.** Use the command, not the menus.
+- **Plain-text output.** Help text, standard error, and `--version`'s line are for people, except the lines and words [Also promised](#also-promised) names. Rely on the exit codes and `--json` shapes.
+- **The wording sent to an agent.** Beyond the marker and batch lines [Also promised](#also-promised) names, the prompt a request becomes is an instruction, not a format.
+- **The words the window draws.** Buttons, state words, prompts, and notifications.
+- **Saved files' paths.** The exact paths and folder names of saved files may change; the data moves with them.
+- **What Sidelit does not own.** Rex's terminal API and Claude Code's hook input may change. When Rex reads differently, Sidelit types nothing and says why; when Claude Code's hook input does, the hook does nothing.
