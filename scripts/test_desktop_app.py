@@ -60,6 +60,13 @@ class DesktopAppTest(unittest.TestCase):
                 pass
         self.fresh.assert_called_once_with('app.sidelit.feature-check')
 
+    def test_upgrade_can_keep_the_previous_profile(self):
+        with patch('desktop_app._pids', return_value=[]), patch('desktop_app.socket.socket') as socket:
+            socket.return_value.__enter__.return_value.connect_ex.return_value = 1
+            with isolated_app(self.binary, fresh=False):
+                pass
+        self.fresh.assert_not_called()
+
     def test_pid_match_is_exact_and_allows_spaces(self):
         rows = f'10 {self.binary}\n11 /Applications/Sidelit.app/Contents/MacOS/sidelit\n12 {self.binary}-other\n'
         with patch('desktop_app.subprocess.check_output', return_value=rows):

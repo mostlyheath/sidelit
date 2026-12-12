@@ -37,7 +37,7 @@ def fresh_profile(identifier, home=None):
 
 
 @contextmanager
-def isolated_app(binary):
+def isolated_app(binary, *, fresh=True):
     binary = Path(binary).resolve()
     with (binary.parents[1] / 'Info.plist').open('rb') as info:
         identifier = plistlib.load(info)['CFBundleIdentifier']
@@ -45,7 +45,8 @@ def isolated_app(binary):
     assert not _pids(binary), f'Test app is already running: {binary}. Stop it before this run.'
     with socket.socket() as probe:
         assert probe.connect_ex(('127.0.0.1', 4445)) != 0, 'Another test app owns WebDriver. Stop it before this run.'
-    fresh_profile(identifier)
+    if fresh:
+        fresh_profile(identifier)
     try:
         yield identifier
     finally:

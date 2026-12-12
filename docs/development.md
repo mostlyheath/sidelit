@@ -288,6 +288,8 @@ python3 scripts/review-smoke.py
 python3 scripts/companion-smoke.py
 ```
 
+For the upgrade smoke test, run `pnpm install --frozen-lockfile` and `pnpm tauri build --features desktop-test --config '{"identifier":"app.sidelit.upgrade-check","productName":"Sidelit Upgrade Check"}'` here and in worktrees at `v0.9.1` and `v0.10.0`, changing only the old product names to `Sidelit Upgrade 0.9.1` and `Sidelit Upgrade 0.10.0`. From here run `SIDELIT_OLD_BINARY="/path/to/Sidelit Upgrade 0.9.1.app/Contents/MacOS/sidelit" SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Sidelit Upgrade Check.app/Contents/MacOS/sidelit" python3 scripts/upgrade-smoke.py`, then repeat with 0.10.0. Each run deletes the disposable identifier’s Application Support and WebKit folders once before the old app starts. The current app reads that same profile after the old app quits.
+
 The scripts use the optional `tauri-plugin-wdio-webdriver`'s W3C endpoints directly. They need no browser or Node runtime. Captures and saved results go to ignored `test-results/`.
 
 The hook smoke test runs the bundle's own `sidelit hook claude-code` with plan events. It checks Approve, Send back with notes, Dismiss, and a plan changed between the click and the hook's final read. The staged plan, review sockets and handoff receipts live in a private temporary folder.
