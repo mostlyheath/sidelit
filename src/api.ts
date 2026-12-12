@@ -517,9 +517,9 @@ export const api = {
     invoke<DeliveryAck>("remote_claude_status", { machine, targetId, id }).catch((raw) => { throw asUnfollowed(raw); }),
   remoteClaudeAnswer: (machine: string, targetId: string, id: string) => invoke<AgentAnswer>("remote_claude_answer", { machine, targetId, id }),
   remoteRequestChanges: (id: string, revision?: string) => invoke<RequestReport | null>("remote_request_changes", { id, revision }),
-  /** The one verdict on a review Rust issued: the window passes only the notes, and Rust writes the text. */
-  verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[]) =>
-    invoke<{ verdict: string }>("verdict_send", { id, verdict, notes }),
+  /** Rust writes the verdict from the notes and checks the displayed snapshot's hash on approval. */
+  verdictSend: (id: string, verdict: "approved" | "changes", notes: { quote: string; note: string }[], shownHash?: string) =>
+    invoke<{ verdict: string }>("verdict_send", { id, verdict, notes, shownHash }),
   /** No verdict: `dismissed` by the person, `closed` with its tab or the window, or `quit`. */
   verdictDismiss: (id: string, why: "dismissed" | "closed" | "quit") => invoke<void>("verdict_dismiss", { id, why }),
   remoteRequestBaseline: (id: string, path: string) => onlyThere([path], () => invoke<Snapshot | null>("remote_request_baseline", { id, path })),

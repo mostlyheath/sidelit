@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { barWords, sendBackWhy, Verdicts, waiter } from "../src/verdicts";
 
+const shown = { path: "/a.md", text: "plan", disk: { text: "plan", hash: "hash" } };
 const store = (send = vi.fn(async () => ({ verdict: "approved" })), dismiss = vi.fn(async () => {})) =>
   ({ store: new Verdicts({ send, dismiss } as never), send, dismiss });
 
@@ -26,7 +27,7 @@ describe("a review an agent waits for", () => {
     await s.send("r1", "changes");
     expect(send).toHaveBeenCalledWith("r1", "changes", [{ quote: "a passage", note: "Change it." }, { quote: "", note: "On the whole." }]);
     expect(barWords(review())).toBe("Sent back with 2 notes. Codex has your verdict.");
-    await s.send("r1", "approved");
+    await s.send("r1", "approved", shown);
     s.addNote("r1", "late");
     expect(send).toHaveBeenCalledTimes(1);
     expect(review().notes).toHaveLength(2);
@@ -36,7 +37,7 @@ describe("a review an agent waits for", () => {
     const send = vi.fn().mockRejectedValueOnce("The verdict could not be sent. Try again.").mockResolvedValue({ verdict: "approved" });
     const { store: s } = store(send);
     s.arrive({ id: "r1" }, "/a.md", "arthur");
-    await s.send("r1", "approved");
+    await s.send("r1", "approved", shown);
     expect(s.get("r1")!.state).toBe("failed");
     expect(send).toHaveBeenCalledTimes(1);
     s.addNote("r1", "kept");
@@ -56,7 +57,7 @@ describe("a review an agent waits for", () => {
     s.arrive({ id: "new" }, "/a.md", null);
     expect(s.get("new")!.notes.map((n) => n.quote)).toEqual(["kept passage"]);
     // A send that failed may have reached the command: its notes stay with it.
-    await s.send("new", "approved");
+    await s.send("new", "approved", shown);
     expect(s.get("new")!.state).toBe("failed");
     s.ended("new", "replaced");
     s.arrive({ id: "newer" }, "/a.md", null);

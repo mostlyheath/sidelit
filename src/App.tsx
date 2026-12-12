@@ -1594,7 +1594,7 @@ export default function App() {
   // The bars that arrive and go sit below the document, so nothing above them moves.
   const conflictShown = !!(doc && doc.pending && !serverUrl && documentKind(doc));
   const stack = barStack({ conflict: conflictShown, review: !!verdict, document: !!(barKind && barParts), footer: status.visible });
-  const reviewBar = verdict ? <VerdictBar review={verdict} store={verdicts} notesOpen={verdictNotesOpen}
+  const reviewBar = verdict && doc ? <VerdictBar review={verdict} doc={doc} store={verdicts} notesOpen={verdictNotesOpen}
     onNotes={() => { if (verdictNotesOpen) setVerdictNotes(undefined); else { setFeedbackOpen(false); setReviewOpen(false); setVerdictNotes({}); } }} /> : null;
   const conflictBar = conflictShown && doc ? (
     <ConflictBar kind={documentKind(doc)!} error={doc.pending!.error} comparing={!!comparison} canCompare={!!doc.pending!.snapshot}

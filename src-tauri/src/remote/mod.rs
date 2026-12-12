@@ -166,6 +166,9 @@ pub trait Sink: Send + Sync {
 struct RemoteReply(ReviewLine);
 
 impl crate::verdicts::Reply for RemoteReply {
+    fn unchanged(&self, document: &str, hash: &str) -> bool {
+        parse(document).is_ok_and(|(_, path)| self.0.unchanged(&path, hash))
+    }
     fn verdict(
         &self,
         verdict: &str,
@@ -423,6 +426,7 @@ impl Events for Inner {
         let document = identity(machine, &request.path);
         let (id, replaced) = verdicts.add(
             &document,
+            None,
             Some(machine),
             Some(&request.key),
             Arc::new(RemoteReply(line)),
@@ -840,6 +844,12 @@ impl Inner {
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
         }
+        // reviewRequest contains a path, not bytes. Keep the first verified open on the app side.
+        let arrival = self
+            .sink
+            .get()
+            .and_then(|sink| sink.verdicts())
+            .and_then(|reviews| reviews.remote_arrival(id));
         let reply = host.call("open", object(json!({"path": path.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         kind(&canonical)?;
@@ -851,6 +861,12 @@ impl Inner {
         // A link may lead somewhere the person was not asked about, or to a file of another kind.
         if !grants.readable(&machine, &canonical) {
             return Err(NOT_GRANTED.into());
+        }
+        if let Some(arrival) = arrival {
+            if canonical != path {
+                return Err(NOT_GRANTED.into());
+            }
+            let _ = arrival.set(snapshot.hash.clone());
         }
         insert(&mut grants.open, &machine, &canonical)?;
         let parent = canonical.parent().unwrap_or(Path::new("/"));

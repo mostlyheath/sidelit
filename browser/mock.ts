@@ -340,6 +340,7 @@ export function installMock(cfg: MockConfig) {
     nightly: nightlyBuild,
   });
 
+  const reviews = new Map<string, { path: string; hash: string }>();
   const handlers: Record<string, (args: any) => unknown> = {
     command_line_status: () => commandLine,
     install_command_line: ({ replacing }: { replacing: string | null }) => {
@@ -424,8 +425,15 @@ export function installMock(cfg: MockConfig) {
     system_fonts: () => cfg.fonts ?? { version: 1, families: ["Georgia", "Menlo", `Printer's "Serif"`], fixed: ["Menlo"] },
     set_notify: () => null,
     // As verdicts.rs: one verdict per review, refused when `verdictError` says so.
-    verdict_send: ({ verdict }: { id: string; verdict: string; notes: { quote: string; note: string }[] }) => {
+    verdict_send: ({ id, verdict, shownHash }: { id: string; verdict: string; shownHash?: string; notes: { quote: string; note: string }[] }) => {
       if (state.verdictError) throw state.verdictError;
+      const review = reviews.get(id);
+      if (verdict === "approved") {
+        const text = review && (review.path.startsWith("remote://") ? remote.disk : disk)[review.path];
+        if (!review || text === undefined || review.hash !== shownHash || hash(text) !== shownHash)
+          throw "The document changed since it was handed over. Read it again.";
+      }
+      reviews.delete(id);
       return { verdict };
     },
     verdict_dismiss: () => null,
@@ -881,7 +889,14 @@ export function installMock(cfg: MockConfig) {
     emit(event, payload) {
       for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
     },
-    queue(requests) { pending.push(...requests); this.emit("open-requests"); },
+    queue(requests) {
+      for (const { path, review, machine } of requests) {
+        const text = (machine ? remote.disk : disk)[path];
+        if (review && text !== undefined) reviews.set(review.id, { path, hash: hash(text) });
+      }
+      pending.push(...requests);
+      this.emit("open-requests");
+    },
     hold(cmd) { if (!gates.has(cmd)) gates.set(cmd, []); },
     release(cmd) {
       const waiting = gates.get(cmd) ?? [];

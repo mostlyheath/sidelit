@@ -1,9 +1,13 @@
 import { api } from "./api";
+import type { Document } from "./documents";
 import { explainError, sentence } from "./messages";
 
 // Reviews an agent is waiting for, and the person's notes on them: held here, outside App, so the error screen can end
 // them, and in memory only. Never in Notes, a checkpoint, a baseline, the error log, or Copy Diagnostics. Rust issued
 // each id, assembles the verdict's text from these notes, and enforces every bound; the bounds here only say so early.
+
+const CHANGED = "The document changed since it was handed over. Read it again.";
+type Shown = Pick<Document, "path" | "disk" | "text" | "pending">;
 
 export const MAX_NOTES = 100;
 export const MAX_NOTE_CHARS = 2000;
@@ -53,7 +57,7 @@ export function waiter(review: Pick<WaitingReview, "from" | "machine">) {
 export function barWords(review: WaitingReview): string {
   const who = waiter(review);
   switch (review.state) {
-    case "waiting": return `${who} is waiting for your review.`;
+    case "waiting": return review.error ?? `${who} is waiting for your review.`;
     case "sending": return `Sending your verdict to ${who}…`;
     case "failed": return `The verdict was not sent. ${review.error ?? ""}`.trim();
     case "sent": return review.sent === "approved" ? `Approved. ${who} has your verdict.` : `Sent back with ${notesWord(review.notes.length)}. ${who} has your verdict.`;
@@ -138,16 +142,34 @@ export class Verdicts {
   }
 
   /** Sends the one verdict. A failure stays on the bar, and only the person's click tries again. */
-  async send(id: string, verdict: Verdict) {
+  async send(id: string, verdict: Verdict, shown?: Shown) {
     const review = this.get(id);
     if (!review || !open(review)) return;
     if (verdict === "changes" && sendBackWhy(review)) return;
+    if (verdict === "approved") {
+      const reason = !shown || shown.path !== review.path ? CHANGED
+        : shown.pending?.error ? "The file could not be read. Read it again before approving."
+        : shown.pending ? "A newer version is waiting. Read it again before approving."
+        : shown.text !== shown.disk.text ? "You have unsaved changes. Read the saved version again before approving."
+        : undefined;
+      if (reason) {
+        this.update(id, r => ({ ...r, state: "waiting", error: reason }));
+        return;
+      }
+    }
     const notes = verdict === "changes" ? review.notes.map(({ quote, note }) => ({ quote, note })) : [];
     this.update(id, (r) => ({ ...r, state: "sending", error: undefined, tried: true }));
     try {
-      await this.backend.send(id, verdict, notes);
+      // For approval the text shown is exactly the snapshot whose hash Rust supplied.
+      if (verdict === "approved") await this.backend.send(id, verdict, notes, shown!.disk.hash);
+      else await this.backend.send(id, verdict, notes);
       this.update(id, (r) => ({ ...r, state: "sent", sent: verdict }));
     } catch (e) {
+      if (e === CHANGED) {
+        // Refused before delivery. No attempt was made, and no retry runs on its own.
+        this.update(id, r => r.state === "sending" ? { ...r, state: "waiting", error: CHANGED, tried: review.tried } : r);
+        return;
+      }
       // Rust says so when the agent is no longer waiting; the bar then says it, not a retry.
       const text = sentence(explainError(e, "send the verdict"));
       const gone = this.get(id)?.state === "ended";

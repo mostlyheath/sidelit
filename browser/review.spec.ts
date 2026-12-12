@@ -1,7 +1,7 @@
 // An agent hands a plan over with `sidelit review` and waits (SID-101). The person writes notes on passages and gives one
 // verdict; Rust assembles the text. Notes live in memory only, and closing, quitting, or the agent going gives no verdict.
 import type { Page } from "@playwright/test";
-import { IDEAS, PLAN, dragSelect, editor, expect, tabButton, test, type Mock } from "./fixtures";
+import { IDEAS, PLAN, PLAN_TEXT, dragSelect, editor, expect, modeButton, tabButton, test, typeAtEnd, type Mock } from "./fixtures";
 
 const bar = (page: Page) => page.getByRole("region", { name: "Review bar" });
 const notes = (page: Page) => page.getByRole("region", { name: "Review notes" });
@@ -124,4 +124,38 @@ test("a review on another machine takes notes the same way, and losing the link 
   await expect(notes(page).getByRole("textbox", { name: "Note 1" })).toHaveAttribute("readonly", "");
   expect(await mock.calls("verdict_send")).toEqual([]);
   expect(await mock.localCallsWithRemote()).toEqual([]);
+});
+
+test("Approve refuses an unsaved draft and a pending version and leaves notes available", async ({ page, mock }) => {
+  await review(mock);
+  const approve = bar(page).getByRole("button", { name: "Approve" });
+  await expect(approve).toBeVisible();
+  await modeButton(page, "Edit").click();
+  await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Mine.");
+  await approve.click();
+  await expect(bar(page)).toContainText("unsaved changes");
+  await mock.changeOnDisk(PLAN, "# New plan\n");
+  await expect(page.getByRole("region", { name: "The file differs from your draft" })).toBeVisible();
+  await approve.click();
+  await expect(bar(page)).toContainText("newer version");
+  expect(await mock.calls("verdict_send")).toEqual([]);
+  await bar(page).getByRole("button", { name: "Notes", exact: true }).click();
+  await notes(page).getByRole("button", { name: "Note on the whole document" }).click();
+  await notes(page).getByRole("textbox", { name: "Note 1" }).fill("Please check.");
+  await bar(page).getByRole("button", { name: "Send back with notes" }).click();
+  await expect(bar(page)).toContainText("Sent back with 1 note.");
+});
+
+test("Approve sends the shown hash and a changed-file refusal keeps waiting", async ({ page, mock }) => {
+  await review(mock);
+  await expect(bar(page)).toContainText("is waiting");
+  // The file changed after arrival but the watcher has yet to report it.
+  await page.evaluate(path => { window.__mock.disk[path] = "# Changed\n"; }, PLAN);
+  const approve = bar(page).getByRole("button", { name: "Approve" });
+  await approve.click();
+  const [attempt] = await mock.waitForCall("verdict_send");
+  expect(attempt.args.shownHash).toBe(await mock.hash(PLAN_TEXT));
+  await expect(bar(page)).toContainText("The document changed since it was handed over. Read it again.");
+  await expect(approve).toBeEnabled();
+  expect(await mock.calls("verdict_send")).toHaveLength(1);
 });
