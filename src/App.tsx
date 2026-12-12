@@ -972,7 +972,8 @@ export default function App() {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
               else {
-                if (request.handed || request.machine) reading.handoff(request.path);
+                // A review is waiting in its own bar, here or through a host, and is no handoff to read later.
+                if (request.handed || (request.machine && !request.review)) reading.handoff(request.path);
                 if (append(request)) continue;
                 let deferred = false;
                 try {
