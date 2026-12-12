@@ -1517,7 +1517,12 @@ export default function App() {
     onUndo: () => { if (reverted) { typed.current = undefined; documents.edit(doc!.path, reverted.before); setReverted(undefined); } },
     onCompare: () => setCompare({ path: doc!.path, kind: "review", disk: reviewBase!, opened: doc!.disk.hash }),
     // Only the changes the bar showed can be marked reviewed.
-    onDone: () => { if (!changesAsShown()) return; setReverted(undefined); setRequestScope(undefined); documents.update(doc!.path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined }); },
+    onDone: () => {
+      if (!changesAsShown()) return;
+      setReverted(undefined);
+      setRequestScope(undefined);
+      documents.markReviewed(doc!.path, reviewBase!);
+    },
   }) : undefined;
   // Previous and Next count the changes as they are now, which may be ahead of the ones drawn.
   const changesParts = changesBarParts && { ...changesBarParts, step: { ...changesBarParts.step, onPrev: () => stepChange(-1), onNext: () => stepChange(1) } };

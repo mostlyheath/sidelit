@@ -115,6 +115,11 @@ export class Documents {
     this.update(path, { review: committed, reviewFrom: "commit", reviewLabel: label });
     return true;
   }
+  // A request can show a narrower comparison than the one kept across restarts.
+  markReviewed(path: string, shown: Snapshot) {
+    if (this.get(path)?.review?.text !== shown.text) return;
+    this.update(path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined });
+  }
   remove(path: string) {
     this.bump(path);
     this.docs = this.docs.filter((d) => d.path !== path);

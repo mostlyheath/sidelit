@@ -255,6 +255,18 @@ describe("canonical buffers", () => {
   });
 });
 describe("review and recovery", () => {
+  it("Mark reviewed clears only the baseline the bar showed", async () => {
+    const { store, disk } = setup("earliest");
+    disk("at send");
+    await store.refresh("/a.md");
+    disk("latest");
+    await store.refresh("/a.md");
+    store.markReviewed("/a.md", snap("at send"));
+    expect(store.get("/a.md")!.review).toEqual(snap("earliest"));
+    store.markReviewed("/a.md", snap("earliest"));
+    expect(store.get("/a.md")!.review).toBeUndefined();
+    expect(store.get("/a.md")!.text).toBe("latest");
+  });
   it("keeps the last reviewed version across external changes and own saves", async () => {
     const { store, disk } = setup("first");
     disk("second");

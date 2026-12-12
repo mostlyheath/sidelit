@@ -36,3 +36,23 @@ test("the request compares disk versions and excludes the unsaved draft", async 
   await expect(panes).not.toContainText("My draft.");
   expect(await mock.documentWrites()).toEqual([]);
 });
+
+test("Mark reviewed reveals the older marks before it clears the saved baseline", async ({ page, mock }) => {
+  const before = PLAN_TEXT.replace("The first paragraph", "The introduction");
+  await mock.changeOnDisk(PLAN, before);
+  await expect(editor(page)).toContainText("The introduction");
+  await mock.waitForCall("store_baseline");
+  await send(page, mock, before);
+  await page.locator(".request-file").click();
+  const bar = page.locator(".changes-summary");
+  await expect(bar).toContainText(/1 change .*request/);
+  const done = page.getByRole("button", { name: "Mark reviewed" });
+  await done.click();
+  await expect(bar).toContainText("2 changes since you last reviewed");
+  await expect(bar).toContainText("The introduction");
+  expect((await mock.calls("store_baseline")).map(c => c.args.text)).toEqual([PLAN_TEXT]);
+  await done.click();
+  await expect(bar).toHaveCount(0);
+  expect((await mock.waitForCall("store_baseline", 2)).map(c => c.args.text)).toEqual([PLAN_TEXT, null]);
+  expect(await mock.documentWrites()).toEqual([]);
+});
