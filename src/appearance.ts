@@ -102,7 +102,7 @@ export function readAppearance(store: Pick<Store, "getItem"> = windowStore): Sav
   try { record = JSON.parse(store.getItem("appearance") ?? "null"); } catch { return fromLegacy(old); }
   if (!record || typeof record !== "object") return fromLegacy(old);
   const { v = 1, mode, light, dark, legacy } = record;
-  if (Number.isInteger(v) && v > 1) return { ...DEFAULT_APPEARANCE, newer: v };
+  if (typeof v === "number" && v > 1) return { ...DEFAULT_APPEARANCE, newer: v };
   if (v !== 1 || !MODES.some(m => m.value === mode)) return fromLegacy(old);
   const saved = {
     mode,

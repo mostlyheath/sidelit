@@ -79,6 +79,14 @@ describe("appearance preferences", () => {
     expect(store.entries).toEqual(before);
   });
 
+  it("counts any version past 1 as newer, not only a whole number", () => {
+    const store = storage("light", { v: 2.5, mode: "light" });
+    const before = new Map(store.entries);
+    expect(readAppearance(store).newer).toBe(2.5);
+    saveAppearance({ ...DEFAULT_APPEARANCE, mode: "system" }, store);
+    expect(store.entries).toEqual(before);
+  });
+
   it("keeps unknown ids through other choices and shows only themes it knows", () => {
     const pair = { mode: "system", light: "day", dark: "night" } as const;
     const store = storage("system", { ...pair, legacy: "system", extra: 3 });
