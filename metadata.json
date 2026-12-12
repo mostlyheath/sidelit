@@ -1,0 +1,43 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01M9NM85PT11VP8R8X51CCM03H",
+  "strategy": "manual-commit",
+  "branch": "hunt-core",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "src/App.tsx",
+    "src/ErrorScreen.tsx",
+    "src/documents.ts",
+    "tests/quit-stale.test.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 86,
+    "cache_creation_tokens": 116545,
+    "cache_read_tokens": 8870385,
+    "output_tokens": 17622,
+    "api_call_count": 38
+  },
+  "redaction": {
+    "replacements": 291,
+    "layers": {
+      "betterleaks": 6,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 229,
+      "key_context": 74,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
