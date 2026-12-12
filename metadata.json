@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9KVJHX5FP9GVAC1PAYBJTCY",
   "strategy": "manual-commit",
   "branch": "sid-109-settings",
-  "checkpoints_count": 2,
+  "checkpoints_count": 9,
   "files_touched": [
     "AGENTS.md",
     "COMPATIBILITY.md",
@@ -40,25 +40,32 @@
       "compact_transcript": "/1/transcript.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": "/1/prompt.txt"
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "compact_transcript": "/2/transcript.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": "/2/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 261228,
-    "cache_creation_tokens": 0,
-    "cache_read_tokens": 8926848,
-    "output_tokens": 23942,
-    "api_call_count": 88
+    "input_tokens": 261324,
+    "cache_creation_tokens": 69028,
+    "cache_read_tokens": 15936564,
+    "output_tokens": 40639,
+    "api_call_count": 128
   },
   "redaction": {
-    "replacements": 6,
+    "replacements": 29,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 0,
       "credentialed_uri": 0,
-      "entropy": 7,
-      "key_context": 0,
+      "entropy": 24,
+      "key_context": 6,
       "provider_token": 0,
       "shell_stdin": 0
     }

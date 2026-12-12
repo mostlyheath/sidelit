@@ -1,0 +1,102 @@
+i need you to read /home/heath/reports/handoff-2026-12-11.
+
+---
+
+yep, get to work. and dont' forget that you have codex, agy, and pi subagents to work with (if that's not in ~/.claude/CLAUDE.md we shoudl add it because i left some notes in a previous claude session with that info and my preferences)
+
+---
+
+use the newest model in codex... gpt 6.3-astra
+
+---
+
+why are they background commands and not bb subagetns or something?
+
+---
+
+yes please, for now while i'm using BB
+
+---
+
+<task-notification>
+<task-id>b5kyoef2p</task-id>
+<tool-use-id>toolu_011WD8rLd71Z1gLX5aNEBXc9</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b5kyoef2p.output</output-file>
+<status>completed</status>
+<summary>Background command "Run agy review of SID-59 docs" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b57387kna</task-id>
+<tool-use-id>toolu_01NdWBZXN6oWubLGAhoTdG7v</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b57387kna.output</output-file>
+<status>completed</status>
+<summary>Background command "Run SID-59 checks" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bsjnc5hl6</task-id>
+<tool-use-id>toolu_0135vrHZ11VnqvS5HBi3VHdb</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bsjnc5hl6.output</output-file>
+<status>completed</status>
+<summary>Background command "Run Codex to build the Fonts section" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_mg7yu3mxaa completed:
+
+1. **[src/App.tsx:327](src/App.tsx#L327) — Font enumeration can delay startup on macOS.** `systemFonts()` runs before the recovery and document-opening effects. The [Rust command](src-tauri/src/fonts.rs#L32) synchronously occupies the native main thread for roughly 250 ms. With a saved named font, this can delay the first document appearing. The browser mock holds only the reply, so it misses this contention. Defer enumeration until after the initial paint and startup requests have been dispatched.
+
+2. **[src/fonts.ts:19](src/fonts.ts#L19) — An older Sidelit’s subsequent interface-font changes are ignored.** Choose Plex in this build, switch to an older build and choose System, then reopen this build. The stale `uiFont` record wins over `interfaceFont: "system"`. I reproduced this with the actual reader and writer in memory. Make the legacy key authoritative for the two built-in choices, reserving the new key for named overrides while preserving newer-version records.
+
+3. **[src/SettingsDialog.tsx:165](src/SettingsDialog.tsx#L165) — A missing font cannot be reset directly to the default.** Remove a saved reading font and reopen Settings. The selector already shows Sidelit, so choosing Sidelit again fires no change event. The missing choice remains saved and unexpectedly returns upon reinstalling the font. Add an explicit reset action beside the missing-font note, or represent the missing choice separately in the selector.
+
+---
+
+[bb system]
+
+@thread:thr_r6s2br9k8q completed:
+
+1. **[src/SettingsDialog.tsx](file:///home/heath/code/sidelit/.claude/worktrees/sid-109/src/SettingsDialog.tsx#L164-L185)** — **Cannot select Sidelit's default font to replace a missing saved family**
+   - **Problem:** When a saved named family is not in `families` (`missing` is `true`), `FontSelect` sets the `<select>`'s `value` to `"sidelit"`. Because `"sidelit"` is already the selected `<option>`, choosing **Sidelit (IBM Plex Sans)** or **Sidelit (Inconsolata)** from the popup does not fire `onChange`, so `onFont(name, "sidelit")` is never called.
+   - **Failure scenario:** A user picks `"Fira Code"` for Code font (or `"Georgia"` for Reading font) and later uninstalls it (or opens Sidelit on a machine without it). In **Settings → Fonts**, they see `"Fira Code is not installed, so Sidelit's font is used."` with **Sidelit (Inconsolata)** shown in the dropdown. They open the dropdown and click **Sidelit (Inconsolata)** to accept Sidelit's font and dismiss the warning, but nothing happens—the missing family stays saved and the note remains until they first pick a different option (such as **System (SF Mono)**) and then switch back to **Sidelit (Inconsolata)**. (For Reading font and Code font there is no menu item to fall back on.)
+   - **Fix:** When `missing` is `true`, keep `value` as `` `family:${choice.family}` `` and render a disabled `<option>` for it (e.g., `<option value={`family:${choice.family}`} disabled>{`${choice.family} (not installed)`}</option>`), so the dropdown reflects the kept missing choice and selecting **Sidelit (IBM Plex Sans)** / **Sidelit (Inconsolata)** fires `onChange` and saves `"sidelit"`.
+
+---
+
+<task-notification>
+<task-id>bjpman61g</task-id>
+<summary>Monitor event: "Wait for Fonts checks to finish"</summary>
+<event>[Monitor expired after 5m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bax6yv3yv</task-id>
+<tool-use-id>toolu_011UraEFECysroFLZSRWfd3Q</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bax6yv3yv.output</output-file>
+<status>completed</status>
+<summary>Background command "Run full Fonts checks outside sandbox" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+Check on the Codex Fonts build (sid-109 worktree test-results/codex-sid110.log), the agy SID-59 review, and the SID-59 checks; continue the handoff work.
+
+---
+
+<task-notification>
+<task-id>b0mli22ox</task-id>
+<tool-use-id>toolu_01WVcTjbdCoEhxg8NjCC1yfe</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b0mli22ox.output</output-file>
+<status>completed</status>
+<summary>Background command "Rerun full Fonts checks after fixes" completed (exit code 0)</summary>
+</task-notification>
