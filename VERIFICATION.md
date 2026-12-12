@@ -1,5 +1,11 @@
 # Verification
 
+## Requests through Codex hooks (SID-39, 2026-12-12 UTC)
+
+Stopped at the [delivery check](docs/codex-hooks-findings.md). Real Codex CLI 0.177.3 on Linux, with a temporary home, test hooks and a loopback stand-in for the model. An asynchronous `Stop` exiting 2 left the terminal idle. A synchronous one held for three seconds let the person type a draft and continued under the same turn id, with no second `UserPromptSubmit`. A regular new turn did give the submission and `Stop` the same ids and the latter the answer.
+
+Both `codex queue` and the app server reached an idle terminal without typing. They also ran prompts after the terminal closed. A fresh client saw the thread still loaded and idle two seconds after a clean exit and started a turn. Two messages queued for an unloaded thread ran on resume. There is no Codex request hook in Sidelit. The Mac and its default daemon remain untested.
+
 ## Updating from 0.9.1 and from 0.10.0, with packaged apps on a Mac (SID-57, 2026-12-12)
 
 Run on slarti (Apple M2 Pro, macOS 27.2.1) with `scripts/upgrade-smoke.py` and three ad-hoc signed `desktop-test` bundles that share one identifier, `app.sidelit.upgrade-check`, so they share one profile: the app's data folder and its WebKit storage. The old two are built from worktrees at `v0.9.1` and `v0.10.0`, and the current one from `main` at 0.12.32. Each run clears that profile once. The old app then sets the theme to Stillwater, the text to 17px, recovery off, and, in 0.10.0, Full Width. It saves an Explain note on a paragraph, and the document changes on disk so a change is marked. Then it quits. The current app opens the same document on the same profile and must show all of it: the preferences in storage and on the page, recovery still off (today's default is on, so a lost choice would show), the one change mark, and the note with its quote and words in Notes. After it quits, `review/notes.json` and the review baseline must read exactly as the old app left them.
