@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import RequestChanges from '../src/RequestChanges';
 import { act } from 'react';
 import type React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -192,5 +193,17 @@ describe('document Requests sidebar', () => {
     expect(document.querySelector('.request-history-status .mark-line')!.getAttribute('title')).toBe('The agent’s turn ended. Sidelit has not checked whether the request succeeded. Not yet read.');
     const said = [document.body.textContent, ...[...document.querySelectorAll('[title], [aria-label]')].flatMap(el => [el.getAttribute('title'), el.getAttribute('aria-label')])].join('\n');
     expect(said).not.toMatch(/\bPi\b/);
+  });
+});
+
+describe('an empty change report', () => {
+  it.each([
+    ['here', undefined, 'No documents changed during this request. Only Markdown, HTML, and MDX documents are compared, not code or other files.'],
+    ['on another machine', 'arthur', 'No documents open from arthur changed during this request. Only those are compared, not other files on arthur.'],
+  ])('says what was compared %s, so code edits are not read as no change', async (_where, machine, words) => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root!.render(<RequestChanges id="r" machine={machine} onOpen={vi.fn()} report={{ files: [], incomplete: false }} />));
+    expect(document.querySelector('.request-changes')!.textContent).toBe(words);
   });
 });
