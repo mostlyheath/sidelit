@@ -306,7 +306,6 @@ impl Store {
             self.by_default = false;
             return Err(LEFT_ALONE.into());
         }
-        let parent = Self::private_folder(path)?;
         record.saved_at = now();
         let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_SESSION_BYTES {
@@ -314,16 +313,30 @@ impl Store {
                 "Encoded recovery session exceeds 64 MiB; the previous checkpoint was kept".into(),
             );
         }
+        // Only an intentional opt-out should leave an empty recovery folder. Never remove a
+        // pre-existing folder or one containing a checkpoint, even if syncing it failed.
+        let parent = path.parent().ok_or("Missing recovery directory")?;
+        let fresh = !parent.try_exists().map_err(|e| e.to_string())?;
+        if let Err(error) = Self::persist(path, &bytes) {
+            if fresh {
+                let _ = fs::remove_dir(parent);
+            }
+            return Err(error);
+        }
+        self.record = Some(record);
+        self.by_default = false;
+        Ok(())
+    }
+    fn persist(path: &Path, bytes: &[u8]) -> Result<()> {
+        let parent = Self::private_folder(path)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        temp.write_all(&bytes)
+        temp.write_all(bytes)
             .and_then(|_| temp.as_file().sync_all())
             .map_err(|e| e.to_string())?;
         temp.persist(path).map_err(|e| e.to_string())?;
         fs::File::open(parent)
             .and_then(|f| f.sync_all())
             .map_err(|e| e.to_string())?;
-        self.record = Some(record);
-        self.by_default = false;
         Ok(())
     }
     pub fn enable(&mut self, path: &Path, enabled: bool) -> Result<Status> {
@@ -411,6 +424,35 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn a_failed_first_checkpoint_does_not_turn_recovery_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private/session.json");
+        let mut draft = session();
+        // Each NUL takes six bytes in JSON. The draft itself is within both limits.
+        draft.documents[0].text = "\0".repeat(11 * 1024 * 1024);
+        let error = Store::default().checkpoint(&path, draft).unwrap_err();
+        assert!(error.contains("Encoded recovery"), "{error}");
+        let mut restarted = Store::default();
+        assert!(restarted.load(&path).unwrap().enabled);
+        assert!(restarted.status().unwrap().by_default);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_only_an_existing_opt_out_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("private");
+        let path = parent.join("x".repeat(300));
+        // Too long a file name to persist the temporary file under.
+        assert!(Store::default().checkpoint(&path, session()).is_err());
+        assert!(!parent.exists());
+        let regular = parent.join("session.json");
+        let mut store = Store::default();
+        store.enable(&regular, false).unwrap();
+        assert!(store.enable(&path, true).is_err());
+        assert!(!Store::default().load(&regular).unwrap().enabled);
+    }
+
     #[test]
     fn private_atomic_recovery_survives_restart_and_can_be_deleted() {
         let dir = tempfile::tempdir().unwrap();
