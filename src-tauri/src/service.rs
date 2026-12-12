@@ -320,19 +320,17 @@ pub struct Opened {
     staged_plan: bool,
 }
 
-// The hook removes the entire plan-* folder, including any copy saved beside the plan.
-// Match canonical names even when the hook and app have different cache settings.
+// The hook removes the entire plan-* folder, including any copy saved beside the plan. Only its own
+// staged folders count, in a plans folder of Sidelit's cache, whatever cache folder the hook was given.
 fn in_staged_plan(path: &Path) -> bool {
     path.ancestors().skip(1).any(|folder| {
         let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
             return false;
         };
-        folder.parent().is_some_and(|p| {
-            (p.ends_with("plans") && name.starts_with(crate::hooks::STAGED_PREFIX))
-                || (name.starts_with("plan-")
-                    && (p.ends_with("Library/Caches/Sidelit/plans")
-                        || p.ends_with("sidelit/plans")))
-        })
+        name.starts_with(crate::hooks::STAGED_PREFIX)
+            && folder.parent().is_some_and(|p| {
+                p.ends_with("Library/Caches/Sidelit/plans") || p.ends_with("sidelit/plans")
+            })
     })
 }
 
@@ -1533,12 +1531,18 @@ mod tests {
     fn a_staged_plan_cannot_be_saved_in_the_folder_the_hook_deletes() {
         let temp = tempfile::tempdir().unwrap();
         let root = files::canonical(temp.path()).unwrap();
-        let folder = root.join("Library/Caches/Sidelit/plans/plan-abcdef");
+        let folder = root.join("Library/Caches/Sidelit/plans/plan-sidelit-abcdef");
         fs::create_dir_all(&folder).unwrap();
         assert!(in_staged_plan(
-            &root.join("plans/plan-sidelit-123456/plan.md")
+            &root.join(".cache/sidelit/plans/plan-sidelit-123456/plan.md")
         ));
-        assert!(!in_staged_plan(&root.join("plans/plan-abcdef/plan.md")));
+        // A person's own folders are never taken for the hook's.
+        assert!(!in_staged_plan(
+            &root.join("docs/plans/plan-sidelit-june/trip.md")
+        ));
+        assert!(!in_staged_plan(
+            &root.join(".cache/sidelit/plans/plan-abcdef/plan.md")
+        ));
         assert!(!in_staged_plan(
             &root.join("work/plan-sidelit-launch/plan.md")
         ));
