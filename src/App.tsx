@@ -969,6 +969,7 @@ export default function App() {
   };
   // The restore under way at startup, which Quit waits for before it asks about the drafts it brings back.
   const restoring = useRef<Promise<void>>(undefined);
+  const receivedSession = useRef(false);
   const restore = () => {
     const run = restoreSession();
     restoring.current = run;
@@ -978,12 +979,13 @@ export default function App() {
     const session: Session | null = await api.restoreSession();
     if (!session) return;
     for (const saved of session.documents) documents.restore(saved);
+    // Quit can outlast its wait for the folder or disk. Keep the request with its drafts from this point.
+    restoredUnsentRef.current = session.unsent;
+    setRestoredUnsent(session.unsent);
+    receivedSession.current = true;
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
     await Promise.all(documents.docs.filter((d) => !isRemote(d.path) && !isClipboard(d.path)).map((d) => documents.refresh(d.path)));
-    // Back in the composer; a note edit once Notes has loaded, to find its note. Nothing is sent or saved. Until
-    // then it stays in the checkpoint as it was.
-    if (session.unsent) setRestoredUnsent(session.unsent);
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
@@ -1285,9 +1287,8 @@ export default function App() {
         approvals.push(approval);
       }
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
-      // Quit before a restore finished: the final checkpoint still replaces the saved session, so drafts discarded
-      // here do not come back.
-      if (!initializedRef.current && recovery.enabled) journal.start();
+      // Never replace a session still awaiting native approval, or one the person declined to restore.
+      if (!initializedRef.current && receivedSession.current && recovery.enabled) journal.start();
       // The request or note edit in the composer was answered for (discarded or saved to Notes), so the final
       // checkpoint leaves it out. A restored one not yet back in the composer was never asked about and stays.
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));

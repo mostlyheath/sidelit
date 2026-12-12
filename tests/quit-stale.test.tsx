@@ -236,6 +236,39 @@ describe('Quit during startup restore', () => {
     return { api };
   };
 
+  it.each(['cancel', 'timeout'])('leaves the session alone on Quit before native restore approval (%s)', async how => {
+    await preset();
+    await boot(true);
+    const { api } = await import('../src/api') as any;
+    api.quit.mockClear();
+    api.storeSession.mockClear();
+    api.restoreSession.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await act(async () => button('Restore session')!.click());
+    expect(api.restoreSession).toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      await run('quit');
+      if (how === 'cancel') await act(async () => release(null));
+      else await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(api.quit).toHaveBeenCalledOnce();
+      expect(api.storeSession).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('asks about a restored request when the disk read outlasts the Quit timeout', async () => {
+    const session = (globalThis as any).__preset.restoreSession;
+    session.documents[0].text = DISK;
+    session.unsent = { kind: 'request', message: { id: 'request-1', source: 'sidelit', document: { path: '/work/notes.md', format: 'markdown', revision: 1 }, selection: { type: 'text', text: 'Some words.' }, instruction: 'Half writ', intent: 'edit' } };
+    const { api } = await restoring();
+    vi.useFakeTimers();
+    try {
+      await run('quit');
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(document.body.textContent).toContain('Save this unsent request before quitting?');
+      expect(api.quit).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('waits for the restore, then asks about the restored draft', async () => {
     const { api } = await restoring();
     await act(async () => { void stubs.__events['menu-action']({ payload: 'quit' }); });
