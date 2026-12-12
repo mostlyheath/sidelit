@@ -1,0 +1,1559 @@
+<task-notification>
+<task-id>bzsjtj167</task-id>
+<tool-use-id>toolu_01LyJH4z8jspokvcVH368DK9</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bzsjtj167.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 88 CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+ok so i also want you to kick off a gpt 6.3 astra in codex thread and ask something along the lines of like "what features are we missing in this? what would really level sidelit up?" and make sure to encourage it to be unreasonably ambitious.
+
+---
+
+[bb system]
+
+@thread:thr_vkhxtz7vdr completed:
+
+[Read the full proposal]( /home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md)
+
+Six big bets, 19 ranked features, and nine gaps in the current review loop, grounded in the codebase.
+
+**My top recommendation is “Show me.”** Select any claim in an agent’s report and see its evidence, whether that evidence has changed, and what remains unproven. Make Sidelit the place where people decide whether to trust what their agents write.
+
+The repository remains untouched. No builds or tests were run.
+
+---
+
+> [ideas-level-up.md](file:///home/heath/.bb/thread-storage/thr_h3k94tddj5/ideas-level-up.md).
+
+open this in sidelit on zaphod please
+
+---
+
+> Should I still start agy on the five suspected bugs and file the bigger ideas in Linear?
+
+yeah do this
+
+---
+
+ok we also need a new icon...
+
+---
+
+[bb system]
+
+@thread:thr_umfhrnnmhf completed:
+
+**SID-39 stopped at Step 1.** Codex can receive a prompt without typing, but it cannot guarantee delivery only to a live, attended terminal. That violates invariant 24.
+
+Committed [the findings](docs/codex-hooks-findings.md) and [verification record](VERIFICATION.md) in `244b42e`. No application changes, push, or PR.
+
+### Step 1 answers
+
+1. **Idle wake:** Background hooks cannot wake an idle session. `asyncRewake` had no effect.
+2. **Held Stop:** The person can type, but Codex shows “Running hook” and continues the existing turn without a new submission.
+3. **Receipts:** `UserPromptSubmit` and `Stop` provide matching session and turn IDs, with the answer available through `last_assistant_message`.
+4. **Other delivery:** Both `codex queue` and the app server worked, but both also accepted requests after the terminal closed.
+5. **Setup:** JSON or TOML hook definitions require individual hash-based trust through `/hooks`.
+
+The decisive real-CLI test started a new turn **two seconds after the terminal exited**. Two further requests queued against an unloaded thread ran when it resumed.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,183 passed, 4 skipped |
+| `pnpm test:browser` | 449 passed |
+| Rust formatting and Clippy | Passed |
+| Rust tests | 361 passed, 4 ignored |
+
+One SVG timing test initially failed under concurrent load. The full rerun passed. No shared Rust files changed.
+
+**Limitations:** Tested real Codex 0.177.3 on Linux with an isolated home and local model stand-in. macOS and its default daemon remain unverified. I also mistakenly read a system skill file under `~/.codex` through a byte counter. No contents were displayed or copied, and no credentials or personal configuration were changed.
+
+The branch is clean and one commit ahead of `origin/main`.
+
+---
+
+dude damn we've really cooked on sidelit i think it's great.
+
+---
+
+yeah the icons are great. let's go with that
+
+---
+
+cool. let's get some stuff form that new list from astra in... the big ideas list for v1
+
+---
+
+let's also remember that you're on a machine that's in UTC. i'm in chicago. it's currently 9:44pm
+
+---
+
+<task-notification>
+<task-id>bsm5ea287</task-id>
+<tool-use-id>toolu_01GKKUtUEBWJM2Aruv9Sxigb</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bsm5ea287.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the icon PR's CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b5zv2pgt4</task-id>
+<tool-use-id>toolu_012iZkjWb7dF5bwN7JtTvAGk</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b5zv2pgt4.output</output-file>
+<status>completed</status>
+<summary>Background command "Rerun the failed browser job and wait" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+hell yeah.
+
+---
+
+i'm still hanging out. erica is out with her friend tonight, so i'm here to get some shit done
+
+---
+
+yeah let's go
+
+---
+
+<task-notification>
+<task-id>b7ur6mvqz</task-id>
+<tool-use-id>toolu_01LjFDQqgmBRsho5SMmwDyMB</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b7ur6mvqz.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for the nightly build to publish" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+everything in the PDF looks really good. 
+
+personal mac is on nightly now :D
+
+---
+
+just updated to the first nightly. looks great. new icon is choice.
+
+there's a bug with the theming. we need have a "system/light/dark" selection and ALSO a theme selection, does that make sense?
+
+---
+
+consult gpt-6.3 astra on this one please
+
+---
+
+[bb system]
+
+@thread:thr_rr9crdcjzu completed:
+
+# Sidelit appearance for 1.0
+
+**Adopt the two-picker proposal.** Appearance decides when to switch. The two theme choices decide what to switch between. Keep all five themes and preserve every existing user's current appearance.
+
+## 1. The model and the interface
+
+There is good precedent for this separation. [Xcode](https://developer.apple.com/documentation/xcode/customizing-your-workspace-using-themes) separates System, Light and Dark from theme presets. [Zed](https://zed.dev/docs/themes) has almost exactly the proposed data model. [Bear](https://community.bear.app/t/bear-web-update-0-32-2026-02-27/18860), [VS Code](https://code.visualstudio.com/docs/configure/themes) and [Ghostty](https://ghostty.org/docs/features/theme) support independently chosen light and dark themes. [iA Writer](https://ia.net/writer/support/basics/settings/settings-mac) demonstrates the simpler appearance switch, while [Terminal](https://support.apple.com/guide/terminal/profiles-change-terminal-windows-trml107/mac) bundles appearance into broader profiles.
+
+Sidelit's uneven families make two pickers particularly appropriate. A family selector would immediately need another control to distinguish Stillwater from Stillwater Deep. It would also prevent someone choosing Stillwater Light by day and Fold Dark at night.
+
+I'd make the top of Settings → Appearance look like this:
+
+```text
+Appearance       [ System | Light | Dark ]
+
+Light theme      [ Stillwater Light    ▾ ]
+Dark theme       [ Stillwater Deep     ▾ ]
+```
+
+Reuse the existing segmented control and ordinary selects. Keep both pickers visible and enabled, even when pinned. Changing the inactive choice prepares it for later. Changing appearance preserves both choices. No thumbnails, extra switches or explanatory paragraph.
+
+The existing Appearance panel is already busy. Preserve the no-scroll requirement at 720×480. If necessary, move Text size to Fonts before making the controls smaller.
+
+**View → Appearance** should contain System, Light and Dark, a separator, then Light Theme and Dark Theme submenus. Each group has exactly one check mark. In ⌘K, use explicit labels such as `Appearance: System`, `Light Theme: Fold Light` and `Dark Theme: Stillwater`. The existing `paletteLabel` supports this naming naturally.
+
+A theme command changes its designated choice only. It must never silently turn off System.
+
+## 2. Keep Stillwater as a dark theme
+
+The actual colors settle this.
+
+| Theme | Chrome | Paper | Text |
+|---|---|---|---|
+| Stillwater Deep | `#11131b` | `#171a24` | `#c6ccda` |
+| Stillwater | `#191c26` | `#1f222e` | `#dfe3ed` |
+| Stillwater Light | `#eaedf6` | `#f4f5fb` | `#242a3e` |
+
+Stillwater is a slightly lighter dark theme, with brighter text. Its exported palette and `style.css` agree, and it already declares `color-scheme: dark`. It also serves people who want the original terminal appearance.
+
+Keep its name, identifier and colors. No third appearance category is warranted.
+
+## 3. The saved format
+
+Keep `storageFormat` at **1**. Add one versioned localStorage key, `appearance`, through `windowStore`.
+
+```json
+{
+  "v": 1,
+  "mode": "system",
+  "light": "stillwater-light",
+  "dark": "stillwater-deep",
+  "legacy": "system"
+}
+```
+
+- `mode` accepts `system`, `light`, `dark`.
+- `light` accepts `stillwater-light`, `light`.
+- `dark` accepts `stillwater-deep`, `stillwater`, `dark`.
+- `legacy` records the exact value written to the existing `themePreference` key.
+
+Keep the historical Fold identifiers. For an older Sidelit, write `system` when following the Mac, otherwise the pinned theme's identifier. Older versions will follow the Mac using their original Stillwater pair. That is the best compatible approximation.
+
+**Migration** should happen in memory on read.
+
+| Existing `themePreference` | Mode | Light theme | Dark theme |
+|---|---|---|---|
+| Missing or invalid | Dark | Stillwater Light | Stillwater Deep |
+| `system` | System | Stillwater Light | Stillwater Deep |
+| `stillwater-deep` | Dark | Stillwater Light | Stillwater Deep |
+| `stillwater` | Dark | Stillwater Light | Stillwater |
+| `stillwater-light` | Light | Stillwater Light | Stillwater Deep |
+| `dark` | Dark | Fold Light | Fold Dark |
+| `light` | Light | Fold Light | Fold Dark |
+
+I'd seed the matching Fold counterpart for existing Fold users. Their first switch to System should feel intentional. Keep the documented new-install default of Dark with Stillwater Deep.
+
+Follow `fonts.ts` for downgrade behavior. If a valid old key differs from `legacy`, honor the older app's change, updating the mode and relevant choice while retaining the other choice. A newer record version must leave **both keys untouched**, with session-only changes and an explanation in Settings and Copy Diagnostics. Preserve unknown future theme identifiers instead of normalizing them away.
+
+Replace the current unconditional save effect in `App.tsx` with writes on deliberate choices. An OS appearance change must never write preferences.
+
+## 4. Details worth settling before release
+
+- **Launch frame.** `frame.rs` remembers one color. If macOS switches overnight, System can briefly launch with yesterday's frame. Keep the existing `frame-color` format intact. If eliminating that flash for 1.0, use a separately named, versioned native cache containing the mode and both chrome colors, resolved against macOS at launch.
+- **Dock icon.** Keep it following macOS independently, including when Sidelit is pinned. Keep the welcome artwork consistent with that decision.
+- **Action identifiers.** `theme-light` and `theme-dark` already mean Fold Light and Fold Dark. Use distinct `appearance-*` actions and update the preference allowlist in `availability.ts`.
+- **Verification.** Cover migration, downgrade and return, future values, live system switching, all three menu checks, the small Settings window, and editor continuity. Update `COMPATIBILITY.md` before shipping.
+
+## Builder's recommendation
+
+Ship three independent saved choices, one resolver and one shared setter path for Settings, View and ⌘K. Keep Stillwater in the dark list. Preserve the current default and existing selections. Treat the resolved theme as derived state throughout the app.
+
+The most important invariant is that **changing appearance never loses a theme choice, and changing a theme never loses the appearance choice.**
+
+---
+
+Yeah, go ahead. This sounds good.
+
+---
+
+don't forget that we have pi with openrouter (prefer amazon ergo) and pi with radius (prefer glm-5.3-flash) and pi with deepthought (qwen4-35b-a3b), too 
+
+make sure that the "inference" map is in the top level claude.md
+
+---
+
+qwen4 on deepthought is my personal DGX spark, so inference there is free and infinite. obvs the code quality will be worse, but i think with you & gpt 6.3 astra guiding it it could be really good.
+
+---
+
+yeah we need to check usage for claude/codex/agy before using. openrouter & radius through pi are on my credit card (we pay api pricing which is why i'm preferring the cheap models), and qwen4 on deepthought is unlimited and free.
+
+---
+
+i like this alot.
+
+---
+
+can you open that file again in sidelit on zaphod?
+
+---
+
+it works great
+
+---
+
+how do i know which session is which?
+[Attached image. It is on disk at /home/heath/.bb/thread-storage/thr_h3k94tddj5/Attachments/image-1797050767532-ug2p51.png — use the Read tool to view it.]
+
+---
+
+yeah it's a bit confusing. and... i'm in a bb thread right now and my request ended up in a completely different thread and was thinking it'd get placed here...
+
+---
+
+> Did the request reach sidelit-ask and bring an answer back into Sidelit? If it did, the Claude Code route works and the check passes. When you're finished with it, I'll close the sidelit-ask tab.
+
+yep this all worked. it was really slick, i think there's a gap in where things go. especially when someone is working in something like bb. 
+
+it probably makes perfect sense when using rex + cli's
+
+---
+
+[bb system]
+
+Child thread updates:
+
+- @thread:thr_gt5et5pjkh completed.
+- @thread:thr_6kfpyknx72 completed.
+
+---
+
+[bb system]
+
+@thread:thr_ig69vfhyf2 completed:
+
+# Review: `loop-fixes` (read only)
+
+I read the full diff, the surrounding code (`App.tsx` drain loop, `arrivals.ts`, `verdicts.rs`/`verdicts.ts`, `remote/mod.rs`, `remote/link.rs`, `requests.rs`, `remote/pi.rs`, `documents.ts`, `walk.ts`, `settled.ts`, `service.rs`, `cli.rs`), and ran the touched suites: 124 unit tests, 18 browser tests (arrivals, review, request-changes), and the Rust `verdicts::`/`requests::`/`remote::tests` modules — all pass. Invariants 11, 15, 16, 21, 22, 24 hold in what I traced: the CHANGED refusal happens in Rust before delivery and is never recorded as an attempt; notes still send on a changed file by design; the verdict text is still assembled Rust-side and names no path; the cache bound (128-char revision) and fail-closed refusals are in place.
+
+## Findings
+
+**1. A pointer or walkthrough handed over for the document already on screen never applies, and its arrival mark is stuck until a tab switch — `src/App.tsx` (drain loop, ~line 922) + `src/arrivals.ts` (`visit` effect).**
+The defer callback defers whenever `request.stops.length` is non-zero, even when `request.path === activeRef.current`. But `useArrivals` runs `visit` only in an effect keyed on `active` (`useEffect(() => { if (active) visit(active); }, [active, visit])`), which does not fire when the marked tab is the one already active. Scenario: `src/main.rs` is open and active; the agent runs `sidelit --find 'fn main' -- src/main.rs`, or hands over a new walkthrough for it. Before this branch the view jumped to the passage; now the footer says "main.rs arrived.", the active tab shows a "New arrival" mark for the document the person is reading, nothing moves, and — for a walkthrough — any walk bar currently shown is dismantled (`start(request, true)` clears `current.current`) while the new one sits pending. It applies only after switching tabs, or clicking the already-active tab, which nothing suggests. A review in the same situation was given explicit treatment ("announces itself in its bar"); pointers and walkthroughs were not. **Likely** (mechanics sure; same-document re-handoff is a common agent flow).
+
+**2. Local approval can reach a permanent dead-end that the error's remedy cannot fix — `src-tauri/src/verdicts.rs`, `arrive_local` vs. `send`.**
+The arrival hash is snapshotted in `arrive_local` before the handoff, but the window's first read is a separate `api.open` moments later. If the file changes in between (watcher not yet armed, so no `pending` and no draft), the window shows the current text, the frontend pre-checks pass, and Rust refuses every Approve: `shown_hash != arrival`, and re-reading can never make them equal. The bar says "Read it again", which cannot succeed; only notes work, and the docs' remedy is asking the agent to hand the file over again. Remote reviews avoid exactly this by binding the hash at the first verified open (`remote/mod.rs`: "Keep the first verified open on the app side"), so the person always sees the bound text; local does not. **Likely** it can occur, **sure** that when it does, the message misleads. Fail-closed, so severity is low.
+
+**3. Minor: the refusal sentence persists — `src/verdicts.ts` `barWords`.** Once a waiting review gains an `error` (e.g. "You have unsaved changes"), it replaces "…is waiting for your review." indefinitely; saving the draft does not clear it until the next click. Cosmetic.
+
+I found no bypass of the approval check, no state leaking between tabs, no draft loss (`documents.open` early-returns for an open document), and no cache bug in the revision-keyed What-changed reports (concurrent same-revision writers are guarded; cross-revision staleness self-heals on the next ask). Anchors are only ever set by `open_link`, which is `chosen`, so deferral cannot drop them.
+
+---
+
+[bb system]
+
+@thread:thr_4y9tznqqaf completed:
+
+Review complete. I read the full diff, the new modules (`evidence.ts`, `evidence-draw.ts`, `EvidenceBar.tsx`), the `Rich.tsx`/`inspection.ts`/`selection-dom.ts`/`App.tsx` changes, and ProseMirror's widget-equality and `posFromDOM` internals; I hand-checked the line arithmetic in the tests and ran `pnpm check` plus the evidence/error-screen/menu-table unit tests (all pass).
+
+**Bottom line: no safety-invariant violation found. Nothing the excerpt draws can reach the draft or a Save, and no document text is placed unsafely.** Specifically verified:
+
+- **Invariants 1/2/16:** `drawEvidence` only builds `Decoration.widget`s; it dispatches no transactions. The effect that sets `excerpts.current` runs *after* the apply-text effect (declaration order), so positions are computed against the doc that is current; the `drawn` cache is invalidated because `redraw()` bumps `marks.version`. In Edit mode both the prop and the `decorations()` guard drop the items. `stopEvent`/`ignoreSelection`/`user-select: none` keep the widget out of editor interaction.
+- **Invariant 6:** `evidence-draw.ts` uses `createElement`/`textContent` only; every dynamic string is a path basename, numbers, or fixed words. No `innerHTML`, no attribute carrying document text. The spec asserts the `<img onerror>` line renders as text with zero `img` elements.
+- **Leak/close behavior:** `drawings` filters by `p.report === doc.path`; closing a tab is the only `documents.remove` call site and always calls `evidence.close`, which drops the report's pairs and marks evidence pairs Closed. Remote paths are refused at capture (`isRemote`) and in availability. `sourceEndLine` cannot reach requests (`parseSelection` has a fixed allow-list), and `evidence.texts` feeds the error-log filter as claimed.
+
+**Findings (all minor):**
+
+1. **Excerpt widgets rebuild on unrelated store updates — `src/evidence-draw.ts:64` (likely).** `Decoration.widget` is created without a `spec.key`, and `drawEvidence` makes a fresh `toDOM` closure per run. prosemirror-view 1.42.6's `WidgetType.eq` falls back to `toDOM` identity when no key exists, so every recompute of `drawings` — whose deps include `docs` and `doc`, i.e. any open document's store update (a watch event on the evidence file, exactly the normal Show me scenario) — tears down and recreates all excerpt widget DOM. A press on "Find it again"/"Remove"/the fold toggle in flight can be lost, and `.evidence-lines` horizontal scroll resets. The math widgets in the same `decorations()` function avoid this with a `key:`. A stable key (pair id + folded + state) would fix it.
+
+2. **Claim ending inside drawn code resolves to a detached widget — `src/evidence-draw.ts:38` (unsure).** If the claim quote's last character is inside a CodeMirror-rendered code block (a Read selection can span one, and `locateSelection` walks that text), `posAtDOM` resolves via the code block's node view to its boundary rather than an inline position, so `end.after(end.depth)` can place the widget inside the block or, at depth 0, mark it detached ("The claim's passage changed.") though the claim was found. Rare and fail-safe, but the label would be wrong. A try/catch or a depth sanity check would contain it.
+
+**Tests:** the unit tests' arithmetic checks out (I verified the frontmatter `[7,7]` and CRLF cases by hand), and the browser specs assert what they claim, including `documentWrites()` empty, `read_document` scoped to PLAN after close, and log-filter scrubbing.
+
+---
+
+[bb system]
+
+@thread:thr_cja59ff2yj completed:
+
+No final output was recorded.
+
+---
+
+[bb system]
+
+@thread:thr_7yr8wv8u6n completed:
+
+Both features are implemented and committed on `sid-112-113-reading`. **All requested checks passed.** The working tree is clean, and Git verified a conflict-free merge with current `main` (`8329b17`). Nothing was pushed and no PR was opened.
+
+## What changed
+
+- **SID-112 — `7faebca`** remembers reading positions across tab closures and restarts, independently for Read, Edit, and Source. Explicit jumps take precedence. Remote positions remain in memory.
+- **SID-113 — `7ecce07`** adds the Reading sidebar view with unread handoffs, known changes, and dated earlier reads. Two seconds in the active foreground tab count as read. Individual forgetting and confirmed clearing are supported.
+- **`bb371e4`** applies the existing Monaco loading allowance to the Source view test.
+
+The user guide, compatibility documentation, fixtures, and `AGENTS.md` are updated.
+
+## Saved format
+
+On macOS, the file is `~/Library/Application Support/app.sidelit.desktop/reading/places.json`.
+
+| Property | Implementation |
+|---|---|
+| Format | Version 1, absent version means 1 |
+| Contents | Canonical path, update time, optional unread handoff time, last-read time and SHA-256, per-view anchors |
+| Bounds | 500 documents, 5 MiB, oldest removed first |
+| Permissions | Folder 0700, file 0600 |
+| Writes | Atomic temporary-file replacement, coalesced after 450 ms, flushed at Quit |
+
+Malformed entries are dropped independently. Newer files are preserved and reported. Document text and remote identities never enter the file.
+
+**Anchor choice.** Read and Edit use the top visible block index and a fractional offset into it. Source uses the line index and fractional offset. HTML and MDX previews use a numeric element index. These survive changes in layout without retaining text. An out-of-range anchor returns to the top. Insertions above the anchor can shift the landing point slightly.
+
+## Grants and reads
+
+- Loading saved places reads only the private store. It never probes the listed documents.
+- Open tabs use their existing disk snapshots, including pending external versions.
+- Closed local documents are checked through `reading_changes`, which verifies a live grant in memory before `files::read_canonical`.
+- Earlier documents reopen through `open_reading(index)`. Rust resolves the saved index, asks for native approval when needed, reads the canonical file without following links, and grants its parent as Open File does.
+- CLI and remote handoffs retain their existing Rust grant paths. Remote waiting entries open only through the existing take operation.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,191 passed, 4 skipped |
+| `pnpm test:browser` | 466 passed |
+| `pnpm test:views` | 168 passed |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --all-targets -- -D warnings` | Passed |
+| `cargo test` in `src-tauri` | 369 passed, 4 ignored |
+| Host formatting, Clippy and tests | Passed, 183 tests |
+| Compatibility writer and reader | All 12 formats read without modifying files |
+
+The browser suites required lower concurrency on this heavily loaded machine. The final runs passed with two workers. The timing-only test change was also verified in both standard Source settings.
+
+## Remaining limitations
+
+Native macOS dialogs and packaged-app behavior were not exercised on Linux. The compatibility round-trip used the current writer and reader, without creating a previous-release worktree.
+
+Forgetting a document still waiting on another machine hides it locally for this run and leaves the host’s waiting list intact.
+
+Git emitted a read-only `packed-refs.lock` warning during commits. All three commits were verified on the intended branch, and the final merge check passed.
+
+---
+
+[bb system]
+
+@thread:thr_5gkvfvb4c4 completed:
+
+## Findings
+
+1. **Sure — A folder grant can silently expand to its parent.** [service.rs:87–88](src-tauri/src/service.rs#L87), [service.rs:316–345](src-tauri/src/service.rs#L316). `covers` accepts a path equal to a granted root. Suppose `/work/project` was previously a document, is now a directory the person grants, and is subsequently replaced by a regular UTF-8 file. Reopening its saved entry skips approval and grants `/work`, including sibling projects. The original folder grant did not authorize that parent.
+
+2. **Sure — The approval dialog can display a misleading path.** [reading.rs:72–78](src-tauri/src/reading.rs#L72), [service.rs:357–365](src-tauri/src/service.rs#L357). `char::is_control` accepts Unicode bidirectional overrides and isolates. A saved filename containing a direction override can display its suffix in a different order from the actual filename. The native dialog interpolates that string directly. The person can consequently approve a misleading document name. The existing [`cli.rs:63–64`](src-tauri/src/cli.rs#L63) explicitly excludes these characters from displayed agent names.
+
+3. **Sure — Forget can race with reopening.** [reading.rs:32–39](src-tauri/src/reading.rs#L32), [service.rs:342–345](src-tauri/src/service.rs#L342). Both index lookups release the reading mutex before registration. If a slow snapshot is underway when Forget removes the slot and finishes saving, the outstanding open can still register the document and grant its parent afterward. The existing test covers forgetting during the question, leaving this later interval uncovered. The cloned path prevents substitution of a different document.
+
+4. **Sure — A concurrent replacement can overwrite a newer format.** [reading.rs:217–237](src-tauri/src/reading.rs#L217), [files.rs:358–359](src-tauri/src/files.rs#L358). The version check examines the old file, then replacement unconditionally renames over the destination. If an external restore installs a version-2 file between those operations, the pending version-1 save or Clear overwrites it. The mutex protects only writers in this process.
+
+5. **Sure — Short document names can survive logging and reach Copy Diagnostics.** [App.tsx:1111](src/App.tsx#L1111), [error-log.ts:46–47](src/error-log.ts#L46), [log.rs:137–139](src-tauri/src/log.rs#L137). The new reading-place redaction relies on a filter matching words of at least four characters. Repeat the privacy browser test with `tax.md` and an error containing `failure tax.md`. Both filename components survive, and Rust sees neither a path separator nor quotes to remove. The resulting log entry is included in diagnostics.
+
+6. **Sure — Rust accepts preview anchors beyond the documented format.** [reading.rs:88–91](src-tauri/src/reading.rs#L88). An HTML entry with `read.block` of 100001 passes validation and survives subsequent writes. [COMPATIBILITY.md:839](COMPATIBILITY.md#L839) caps preview descendants at 100000, and the preview bridge rejects that anchor and scrolls to the top.
+
+## Checks with no additional findings
+
+The canonical opening mechanism refuses symlinks component by component. `reading_changes` checks the in-memory grant before accessing document paths. The store enforces ownership, permissions, regular-file and link-count checks, size and entry bounds, and refuses existing newer files, including during Clear.
+
+The compatibility harness exercises the real writer and reader, checks the complete entry, and requires the format to round-trip.
+
+Static review only. I ran no tests or state-changing commands and made no repository changes.
+
+---
+
+<task-notification>
+<task-id>br41un0sq</task-id>
+<tool-use-id>toolu_011U38nCnsibwtye86fDYqKq</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/br41un0sq.output</output-file>
+<status>completed</status>
+<summary>Background command "Run the qwen review through pi directly to see how it ends" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_3tqzae3pm3 completed:
+
+Implemented and committed on `appearance`. The worktree is clean, two commits ahead of `main`. Nothing was pushed and no PR was opened.
+
+### Built
+
+- Independent System, Light, and Dark modes with separate light and dark theme choices.
+- Settings, View menus, and ⌘K share the same setter. Each menu group has one check mark.
+- Text size moved to Fonts. Settings fits at 720×480 in Chromium and WebKitGTK.
+- The native launch frame follows the current macOS appearance. The Dock icon and welcome artwork remain unchanged.
+- Compatibility fixtures, tests, documentation, and desktop smoke scripts updated.
+
+### Saved formats
+
+`storageFormat` remains `1`. The new `appearance` record defaults to:
+
+```json
+{
+  "v": 1,
+  "mode": "dark",
+  "light": "stillwater-light",
+  "dark": "stillwater-deep",
+  "legacy": "stillwater-deep"
+}
+```
+
+`themePreference` mirrors `legacy`. The separate private `frame-appearance.json` cache holds `version`, `mode`, `light`, and `dark`, with both colors stored as `#rrggbb`. The existing `frame-color` format is unchanged.
+
+### Migration
+
+| Previous choice | Mode | Light theme | Dark theme |
+|---|---|---|---|
+| Missing or invalid | Dark | Stillwater Light | Stillwater Deep |
+| System | System | Stillwater Light | Stillwater Deep |
+| Stillwater Deep | Dark | Stillwater Light | Stillwater Deep |
+| Stillwater | Dark | Stillwater Light | Stillwater |
+| Stillwater Light | Light | Stillwater Light | Stillwater Deep |
+| Fold Dark | Dark | Fold Light | Fold Dark |
+| Fold Light | Light | Fold Light | Fold Dark |
+
+Migration happens in memory. An older app’s subsequent change wins without replacing the other theme choice. Unknown theme IDs survive. Newer records leave both keys untouched, with session-only changes explained in Settings and Copy Diagnostics.
+
+### Merge notes
+
+[App.tsx](src/App.tsx) changed by 18 additions and 11 deletions, localized to imports, preference state, resolution, frame synchronization, action dispatch, menu state, and Settings props. Editor mounting and document handling are unchanged.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,198 passed, 5 skipped |
+| `pnpm test:browser` | 451 passed |
+| `pnpm test:views` | 164 passed |
+| `cargo fmt --check` | Passed |
+| `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test` | 364 passed, 4 ignored |
+
+Both complete Playwright suites passed on their final runs. Compatibility checks also passed against the `v0.12.32` appearance reader and all 12 native saved formats.
+
+The remaining platform limitation is verification on a physical Mac. I cross-checked the AppKit lookup for Apple Silicon, but could not exercise the packaged macOS launch here.
+
+### Commits
+
+- `7af8835` — Resolve the launch frame against macOS using a private two-color cache
+- `611ceb4` — Separate System, Light and Dark from the two saved theme choices
+
+Git reported a read-only `packed-refs.lock` warning during both commits. Both commits succeeded, and I verified the branch reference, checkpoint trailers, clean worktree, and diff.
+
+---
+
+extend qwen max tokens to whatever is reasonable and will work best
+
+---
+
+[bb system]
+
+@thread:thr_mkfhsc3wd3 completed:
+
+**Report: `appearance` branch review**
+
+I found no sure bug in the invariants you listed. Most of what I checked holds. I read the diff plus the live `App.tsx` around the media listener and effects. I ran no code or tests, so the test findings come from reading them.
+
+**Checked and correct**
+- **Migration table.** `fromLegacy` ([appearance.ts](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/appearance.ts)) matches all 8 rows. That includes the Fold pair seeding only when `old` is `light` or `dark` and no record exists.
+- **No write without a choice.** `saveAppearance` is called only from `chooseAppearance`. The old `useEffect` that wrote `themePreference` on every load is gone. The system-change listener only calls `setSystemDark`.
+- **Newer record.** `v>1` as an integer returns defaults with `newer`, and `saveAppearance` re-reads the store and refuses. Both keys stay untouched.
+- **Older app's change.** `old !== legacy` re-applies the old value over the saved record. It touches only the mode and the matching slot, so the other side is not clobbered.
+- **System mode.** `resolvedTheme` follows `systemDark` only for System. The `matchMedia` listener has no dependency on mode. Pinned Light or Dark ignore it.
+- **Menu checks.** `menuState` always emits exactly one check in each of the three groups. Unknown ids fall back to defaults, so no group is left with none.
+- **No remounts.** The change adds no `key=` or conditional mount tied to appearance. Theme-dependent effects use primitive dependencies.
+- **Rust cache.**
+  - `cached` uses `symlink_metadata` on the folder and the file, and bounds the read to 4096 bytes.
+  - It rejects a version 1 file whose colors fail `parse`.
+  - The `Newer` and `Unreadable` cases are never rewritten.
+  - The write goes through `NamedTempFile` (0600) and a rename.
+  - `Frame::new` validates colors before anything is written.
+
+**Findings, all minor**
+
+1. **A corrupt cache is never repaired.** [frame.rs](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src-tauri/src/frame.rs), `cache()`: `_ => return Ok(())` covers `Unreadable` as well as `Newer`.
+   - *Scenario:* a truncated or bad-color `frame-appearance.json` (for example from a crash) is skipped on every write, so launch System-following is lost for good. The window falls back to `frame-color`.
+   - Only a newer-version file should be left alone. Whether a corrupt one should be replaced is a design call, since your own test asserts it is left alone. *Likely*, low severity.
+
+2. **A stale cache beats a fresher `frame-color` when the record is newer.** [App.tsx](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/App.tsx#L1046) skips `rememberFrame` when `appearance.newer` is set, but `setFrameColor` still runs.
+   - *Scenario:* a newer Sidelit writes record v2, and this build shows default Deep for the session and updates `frame-color`. At the next launch `launch_color` prefers the old cache over that newer `frame-color`.
+   - This is cosmetic only: one launch frame that differs from the last-shown theme. *Likely*, trivial.
+
+3. **A newer record can be overwritten if its version is not an integer greater than 1.** [appearance.ts](file:///home/heath/code/sidelit/.claude/worktrees/appearance/src/appearance.ts) tests `Number.isInteger(v) && v > 1`. A `v` of `"2"` or `2.5` goes to `fromLegacy`, and the next choice overwrites the record. This is only reachable if a future version writes a non-integer, so it is unlikely. *Unsure*.
+
+4. **The existing cache file's mode is never checked.** `cached` does not check permissions, and an unchanged file is never rewritten. A cache that was 0644 stays 0644 and is still trusted. The contents are bounded and validated, so the impact is small. *Sure* it is unchecked, low impact.
+
+5. **Diagnostics report saved state, not session state.** `appFacts` reads `readAppearance` from storage. With a newer record, the session's in-memory choices are not reflected, only `appearanceNewer`. This matches the stated "changes stay in the session", so I would not call it a bug. *Unsure*.
+
+**Tests**
+- The `appearance.test.ts` migration test checks all 8 rows and that the store is unchanged. The newer-record and older-app tests are meaningful.
+- `app-mount` "follows the system" does check that no write happens to either key, and that nothing remounts or changes text. It exercises Dark and Light modes only through `resolvedTheme` in the unit test. That is adequate.
+- `compat-window`'s previous-release branch for releases before the two pickers includes `expect(memory.m).toEqual(written)`. That assertion is trivial, because nothing could have changed it between the two lines. The `themePreference` round-trip after it is the real check.
+- The Rust `neither_the_cache_nor_its_folder_can_be_a_link` test covers a linked file and a linked folder.
+
+---
+
+<task-notification>
+<task-id>b1a6h5d9g</task-id>
+<tool-use-id>toolu_01KZZZK7McNxassSapKKrSCf</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b1a6h5d9g.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 90's CI checks" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_gd6tj79mmx completed:
+
+# Review: the window side of the reading branch
+
+I read the full diff and the worktree files behind it (`reading.ts`, `ReadingList.tsx`, `App.tsx`, `Rich.tsx`, `Source.tsx`, `Preview.tsx`, `roving.ts`, `Sidebar.tsx`, plus the Rust side only to check the `index` contract). Overall this is a careful implementation; most of the risk areas check out. I verified in particular:
+
+- **Draft/doc text is never touched by a restore.** `followPage` and `Source` only set scroll; `Rich`'s restore only dispatches a `setSelection` transaction. `mock.documentWrites()` and disk-equality assertions back this (`browser/reading.spec.ts`).
+- **Jumps win.** `followPage`'s effect is declared before the jump/change-nav/reveal effects, and reveal scrolls in a `requestAnimationFrame`, so a `--find`, heading anchor, or reveal lands after the saved-place restore.
+- **No cross-document/view leaks**: anchors are keyed by path + view; `Rich`'s `positions` map keeps selection per path; the compare `Source` gets no `reading` prop, and the export drawing's `Rich` gets none either.
+- **The two-second timer** is guarded by `document.hidden`/`hasFocus`, restarts on focus/blur/visibilitychange, dies with the editor on tab switch, and is restarted by a new handoff. Only the active tab's editor is mounted.
+- **Remote places stay in memory**: `flush` filters `!isRemote`, `update` never schedules writes for them; indices match Rust's positional startup slots (`reading.rs` never re-numbers, only nulls), so `open_reading(index)` resolves the right file.
+- **Writes are coalesced** (450 ms debounce plus an equality check in `move`), ordered through a promise chain, and bounded at 500.
+- The row logic (`readingRows`), waiting-entry folding, away handling, and the unit/browser tests' claims all hold up under scrutiny; the error-log filter includes place paths and hashes.
+
+## Real findings
+
+**1. A forgotten place can be resurrected by an in-flight read mark — `src/reading.ts` (`seen`, ~line 90) and `useReadingTime` (~line 150). Sure about the mechanism, low probability per click.**
+`current()` is `() => started === epoch && visible()`. Nothing in it (and nothing in `forget`) invalidates a `seen` already past its timer. Scenario: the 2-second timer fires; `crypto.subtle.digest` begins hashing the on-screen text (a few ms, tens for a large draft); in that window the person clicks **Forget** on that document's row. `forget` deletes the place and flushes; the hashing then completes, `current()` is still true, and `update` re-creates the place with a fresh `seen`. The row reappears as "Read on" and is written to `places.json` at the next pause — the person's forget silently undoes itself. A generation counter bumped by `forget` (checked in `current()`) would close it. Rating: **likely** (narrow window, but a direct contradiction of "forget one").
+
+**2. A remote `sidelit review` is recorded as an unread handoff — `src/App.tsx` drain (~line 958): `if (request.handed || request.machine) reading.handoff(request.path)`. Unsure.**
+`machine` is set on every remote request in the queue; host openRequests already carry `handed`, so the only `machine`-without-`handed` case is `sidelit review` through a host. That review's document gets a place marked `handed` and shows as **Unread** in Reading, while the same command run locally marks nothing. SID-113's wording ("the command's `handed`, a host's, and the machines' waiting lists") doesn't name reviews. It self-corrects once the doc has been in front for two seconds, so the harm is a briefly wrong row. Rating: **unsure** — possibly intended so a remote review is findable again, but it reads as an accident of `|| request.machine`.
+
+## Not bugs, checked and cleared
+
+- `flush(true)` at Quit/update is awaited before exit and skipped entirely for a newer Sidelit's file (`writable` stays false) — tested.
+- Monaco/`followPage` restore and record use consistent geometry (1-based line vs 0-based block line up; no per-open drift).
+- `Preview` only accepts `position` messages from its own frame with the right token, and bounds `place.block`/`offset` before `move`.
+- `reading_changes` reading the saved file rather than memory can at worst show a stale "Changed" for under a second after a close; the in-memory `handed` check takes precedence in `readingRows`, so a fresh handoff never flashes as "Changed".
+
+Nothing else real found. Invariants 1, 2, 10, and 16 hold on this side.
+
+---
+
+<task-notification>
+<task-id>bpyj31cye</task-id>
+<tool-use-id>toolu_016E3HXCYtWH3pTzQ8jHnbv5</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bpyj31cye.output</output-file>
+<status>completed</status>
+<summary>Background command "Test that qwen can now produce more than 8192 tokens" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_kqzgdy9iqq completed:
+
+No final output was recorded.
+
+---
+
+<task-notification>
+<task-id>bigair5hj</task-id>
+<tool-use-id>toolu_01323yHn9CzbcZbemrZ95D4N</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bigair5hj.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for CI on PRs 91 and 92" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bslr5k1a1</task-id>
+<tool-use-id>toolu_01AYQbNiQbCcHhNPH5jGkWnq</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bslr5k1a1.output</output-file>
+<status>completed</status>
+<summary>Background command "Commit, force-push, and wait for PR 92's CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bx1cnya5u</task-id>
+<tool-use-id>toolu_01M18ion9jkFVcwcUGoRMuys</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bx1cnya5u.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for PR 92's new CI run" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b5x4f4yz7</task-id>
+<tool-use-id>toolu_017ujGCDGyvysQuDJifRcdZP</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b5x4f4yz7.output</output-file>
+<status>completed</status>
+<summary>Background command "Test qwen past 8192 output tokens with a longer timeout" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b0vn5uqlk</task-id>
+<tool-use-id>toolu_01US6uZ3kCMjRr1dygXohWin</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b0vn5uqlk.output</output-file>
+<status>completed</status>
+<summary>Background command "Push Show me and wait for PR 93's CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b704ien00</task-id>
+<tool-use-id>toolu_01MufBmigSjjM5Fz8HSxvktt</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b704ien00.output</output-file>
+<status>completed</status>
+<summary>Background command "Commit, push, and wait for PR 93's CI" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b2afidb5y</task-id>
+<tool-use-id>toolu_019cmmHwBTPhUEmAU6PyusUA</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b2afidb5y.output</output-file>
+<status>completed</status>
+<summary>Background command "Time the long prompt through Pi at low and high thinking" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+good morning. looks like we got a lot done last night. allegedly everything in v1 is done? let's go. 
+
+but we have all day today and all day tomorrow to get some more things in. what do you think? what can we add in?
+
+---
+
+> **How I'd split the work:** Codex (at 1%) builds the clipboard tab. Qwen on deepthought drafts fixes 1 to 3 from tight briefs. GLM and agy review. I review everything and merge.
+>
+> Want me to start the four small fixes now, and build Read Markdown from Clipboard as the feature (or Back, if you'd rather)?
+>
+> Separately, want me to start a nightly build from current main now, so you can install last night's features today?
+
+this sounds so good
+
+---
+
+[bb system]
+
+@thread:thr_8z43spzta9 completed:
+
+Tests pass (26/26). Findings:
+
+1. **`src/error-log.ts:50` — dot-leading file names still leak.** `fileNames` refuses any last part beginning with `.` (`/^[^.].*…/`), so for a document named `.ab.md` (or any dotfile with a stem under 4 chars) the name is never learned, and the word pass (`[\p{L}\p{N}_]{4,}`) can't catch a 3-char stem. Verified: `scrub("failed on .ab.md", ["/x/.ab.md"])` → `"failed on .ab.md"` unchanged, name sent to the log. This contradicts the fix's own goal ("at any length") and the comment, which doesn't say dotfiles are excluded. (Longer stems like `.plan.md` are only half-scrubbed: the 4+ char word `plan` is dropped, leaving `….md`.)
+
+2. **`src/error-log.ts:47-52` — "names" are learned from document text and request strings, not just paths.** The comment says "the file names among the sources' paths", but `sources` also contains `d.text`, `d.disk.text`, review/pending texts, and unsent request/quote text (`documentStrings`, `heldStrings`). A single-line source ≤4096 chars containing `/` with a dotted tail — e.g. a draft reading `3/4.5` — yields the "name" `4.5`, and every error message mentioning `4.5` gets mangled to `…` (verified). Only over-scrub, no leak, but it silently rewrites unrelated message content, and many single-line drafts each add a regex pass in `scrub` (bounded, not catastrophic — escaped literals only).
+
+3. **`src/error-log.ts:56` — the new lookbehind can throw on older WebKit.** `new RegExp("(?<!…)", "gu")` raises SyntaxError on Safari/WebKit < 16.4 (system WKWebView on macOS ≤ 13.2). `logError`'s try/catch swallows it (the error is then silently never logged), but `report`/`scrub` are also called directly inside `catch` handlers in `App.tsx` (lines 403, 408, 425, 796, …), where the new throw would replace the original error and could escape uncaught to the error screen. Low likelihood on current macOS, but it's the one "could throw" path the diff adds; the pre-existing word-pass regex used no lookbehind.
+
+Non-findings, checked and clean:
+- Regex escaping (`escaped`) is complete; no nested quantifiers, so no backtracking blowup; truncation (`600` then `300`) happens around replacement, so no name can be cut in half into the log.
+- Boundary logic holds for the leak direction: punctuation after the name matches; `xtax.md` and `tax.mdx` stay (verified); `remote://machine/path` identities are handled; names with spaces and unicode work; longest-first sorting plus `.` in the lookbehind keeps `tax.md` out of `a.md.bak` even unsorted.
+- Case variants (`TAX.MD` vs `tax.md`) leak, but that's inherent to the existing best-effort word pass too — not new.
+- RequestChanges wording is true: local capture uses `service.open_documents()` (service.rs:77-85, filtered to `supported_document`) plus `search::matching` (requests.rs:53-60), whose walk visits only `supported_document` files (search.rs:139); the remote path compares only documents open from that machine (`pi.rs` `open_on`/`begin`/`pi_changes`), so "Only those are compared" is exact.
+
+---
+
+<task-notification>
+<task-id>b4q515atg</task-id>
+<summary>Monitor event: "child threads (GLM review, two Codex builders) and PR #94 CI finishing"</summary>
+<event>thr_8z43spzta9 idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b4q515atg</task-id>
+<summary>Monitor event: "child threads (GLM review, two Codex builders) and PR #94 CI finishing"</summary>
+<event>PR94 checks:       2 /       5 pass</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>biuo3br79</task-id>
+<summary>Monitor event: "nightly build result, and the two Codex builders finishing"</summary>
+<event>nightly: completed success</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_4ap9466zfw completed:
+
+Implemented **Read Markdown from Clipboard** and committed it locally as `577570a` on `clipboard-page`. Nothing was pushed.
+
+Clipboard pages support tables, code, math, Mermaid, Outline, and Find. They are read-only and excluded from persistence, requests, and file operations. Export and Print are disabled.
+
+**33 files changed**, covering the Rust clipboard command, frontend, menus, safety guards, tests, and documentation.
+
+| Check | Result |
+|---|---|
+| TypeScript | Passed |
+| Unit tests | 1,223 passed, 5 skipped |
+| Chromium | 502 passed |
+| Rust formatting | Passed |
+| Rust tests | 378 passed, 4 ignored |
+
+The working tree is clean. Native macOS pasteboard behavior remains unverified on Linux.
+
+Git reported a lock warning during commit. The commit is verified, but Entire’s automatic checkpoint could not be confirmed. `origin/main` also advanced by one commit during the work.
+
+---
+
+<task-notification>
+<task-id>biuo3br79</task-id>
+<summary>Monitor event: "nightly build result, and the two Codex builders finishing"</summary>
+<event>thr_4ap9466zfw idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b4q515atg</task-id>
+<summary>Monitor event: "child threads (GLM review, two Codex builders) and PR #94 CI finishing"</summary>
+<event>thr_4ap9466zfw idle</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_d4ezjpbspu completed:
+
+1. [src/App.tsx:538](file:///home/heath/code/sidelit/.claude/worktrees/clipboard-page/src/App.tsx#L538) (minor regression). `projectRoot` is now `undefined` whenever the active tab is a clipboard page, even if `serverUrl` is set. To trigger it:
+   - Open a clipboard tab, then open a dev-server page through the server dialog. `onServerOpen` sets `serverUrl` but leaves `active` on the clipboard tab.
+   - Select text on the dev-server page and send a request. `captureFeedback` takes the `serverUrl` branch but still uses `projectRoot`, so the request carries no project folder.
+   - The pane, Claude Code and Pi target lookups at lines 612–615 are keyed on `projectRoot`, so they find nothing and the request cannot be sent.
+   - Fix: `clipboard && !serverUrl ? undefined : …`. The `clipboard &&` guards at `captureSelection` and `toolbarItems` already include `!serverUrl`.
+
+I found no path where a `clipboard://` identity reaches a Rust path command, a write or a checkpoint. Specifically:
+- **api.ts:** every path-taking command goes through `withPaths`, `onThisMac` or `onlyThere`.
+- **recovery.ts:** `sessionSnapshot` drops the tab because `readOnly(d)` is true for clipboard pages.
+- **Quit and close:** the tab is never dirty, since its `disk.text` equals its `text`.
+- **Reading, history, notes and requests:** all are guarded.
+- **Links and images:** relative links and images are inert in Rich (mark view and node view), in HTML drawing, and in Source. `open_link` with no document only reaches `web_address`, which allows http, https and mailto.
+- **Editing:** `canEdit` is false and the transaction refusal at `Rich.tsx:387` still applies. Source gets `readOnly(doc)`.
+- **Numbering:** the counter is monotonic, so closing and reopening never reuses a number.
+
+No other findings.
+
+I read the code but did not build or run tests. The macOS pasteboard code can't compile on this Linux machine, so I checked it only by reading.
+
+---
+
+<task-notification>
+<task-id>b6aha2jqa</task-id>
+<summary>Monitor event: "clipboard reviewers (agy, GLM) and the picker builder finishing"</summary>
+<event>thr_d4ezjpbspu idle</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_sn2ux4qw2m completed:
+
+Implemented SID-122 and committed as `a14452b` on `picker-names`. The working tree is clean. Nothing was pushed.
+
+- Composer and Notes show local Claude Code sessions with folder, turn activity, local time, and distinguishing suffixes where needed. Tooltips include full paths.
+- A unique matching local process ID collapses a Rex pane into its hook row, preserving the selected destination. Missing or ambiguous IDs keep both rows.
+- Pi has no recorded turn timestamp. Remote protocol, saved formats, and hook files remain unchanged.
+
+**Changed files** include the Rust target listings, `agent-targets.ts`, `request-view.ts`, both pickers, tests, browser mocks, and `docs/requests.md`.
+
+**Verification**
+
+| Check | Result |
+|---|---|
+| TypeScript | Passed |
+| Unit tests | 1,219 passed, 5 skipped |
+| Focused browser tests | 243 passed |
+| Full browser suite | 495 passed, 1 timeout that passed on retry |
+| Rust app | 378 passed, 4 ignored |
+| Rust host | 183 passed |
+| Both format checks and host Clippy | Passed |
+
+The hook records turn starts, so the picker reports those times without estimating when a turn ended. Desktop checks were omitted as requested.
+
+Git verified the commit despite a sandbox lock warning from Entire. I could not verify its automatic checkpoint.
+
+---
+
+<task-notification>
+<task-id>b6aha2jqa</task-id>
+<summary>Monitor event: "clipboard reviewers (agy, GLM) and the picker builder finishing"</summary>
+<event>thr_sn2ux4qw2m idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b4q515atg</task-id>
+<summary>Monitor event: "child threads (GLM review, two Codex builders) and PR #94 CI finishing"</summary>
+<event>[Monitor expired after 30m with 3 events delivered. Re-arm it if you still need the watch.]</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>biuo3br79</task-id>
+<tool-use-id>toolu_01Gso7JkRiHsQJW4972sGjZz</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/biuo3br79.output</output-file>
+<status>completed</status>
+<summary>Monitor "nightly build result, and the two Codex builders finishing" stream ended</summary>
+<event>thr_sn2ux4qw2m idle</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_7mhmgxq5gv completed:
+
+1. [src/agent-targets.ts](file:///home/heath/code/sidelit/.claude/worktrees/picker-names/src/agent-targets.ts) `preferHooks`, with the remap in `nextTarget` and `chooseTarget`. The merge hides a pane whenever one hook and one pane share a pid. It never checks that the hook row can take the request, and it changes the route.
+   - **Scenario:** Claude Code in a Rex pane is idle. Its hook turns file says the turn is open, for example after Esc, which runs no hook (the code comment in `localHook` admits this). The hook row then has `why` set to WORKING and `busy` is true, so sending is blocked. The idle, typeable pane row is hidden, so the person cannot reach the session at all.
+   - **Same cause:** a hook entry whose waiter is gone gives `NOT_WAITING` or `LAST_FAILED`, which also blocks the hook row while the pane is usable.
+   - **Route change:** a pane the person chose, or one remembered for the project, silently becomes the hook id (`hookForPane`, [App.tsx:620](file:///home/heath/code/sidelit/.claude/worktrees/picker-names/src/App.tsx#L620)). The request then goes through the hook, where nothing is typed and Stop must wake a waiter, instead of through the pane the person picked. Invariant 20 describes a "request the person chose to … a Rex pane".
+   - **Fix:** merge only when the hook is sendable (`!why && !busy`). Otherwise keep the pane row, or keep both rows. Don't remap a person-chosen pane id.
+
+2. [src/agent-targets.ts](file:///home/heath/code/sidelit/.claude/worktrees/picker-names/src/agent-targets.ts) `preferHooks`, with `alive` in [claude_link.rs:123](file:///home/heath/code/sidelit/.claude/worktrees/picker-names/src-tauri/src/claude_link.rs#L123). The merge matches on pid alone.
+   - **Why it's a guess:** `alive` only checks `kill(pid, 0)`, and the entry is not compared with the pane's process (start time, folder or session).
+   - **Scenario:** a hook entry is left over from a dead Claude Code whose pid has been reused. The new process is a Claude Code in a pane that has no hooks set up, or whose `SessionStart` has not yet overwritten the entry. The stale hook row, with its own session id and folder, then swallows that pane row. Choosing it sends the request to the old hook session, or to nothing, instead of the pane.
+   - **Fix:** also require the hook's folder to match the pane's `projectRoot` before hiding the pane, and ideally compare process start time.
+
+I did not run a host-crate build. By reading, the `claude_sessions.rs` borrow changes in `why` and `list` look fine. `AgentTarget` is `Serialize`-only and the new fields are `skip_serializing_if`, so an older app or host reading targets is not affected. Remote and pane-on-another-machine targets always have `local_pid` unset, and `localPid()` also requires no `machine`. The time is Unix seconds converted to local time, and it is the turn start, labelled "started"/"since".
+
+No other findings.
+
+---
+
+<task-notification>
+<task-id>bernq4f7h</task-id>
+<summary>Monitor event: "reviews finishing: GLM on clipboard, agy and qwen on picker"</summary>
+<event>thr_7mhmgxq5gv idle</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_gdivbh9gcm completed:
+
+I have everything I need. Here is the review.
+
+## Review: Sidelit `picker-names` (SID-122)
+
+**First, a scope note that changes how to read the findings.** The diff file at `/home/heath/.bb/thread-storage/thr_h3k94tddj5/picker-names.diff` matches commit `a14452b`, but the worktree carries **uncommitted revisions** to `src/App.tsx`, `src/agent-targets.ts`, and `tests/agent-targets.test.ts` that replace the diff's merge approach. The diff file's version merges a pane behind a hook by **pid match alone**; the on-disk version is stricter. Findings 1–3 are against the committed diff (what the diff file shows); the working tree addresses each. I reviewed the on-disk state too.
+
+### Findings (against the committed diff, `a14452b`)
+
+1. **`src/agent-targets.ts:45` (`preferHooks`) hides a pane behind a hook with no check that the hook can take a request.** A Claude Code session in a Rex pane whose Sidelit hook waiter is not armed — e.g. after a `StopFailure` (`NOT_WAITING`), or a retired waiter — gets a hook row that is "not ready" and refuses every send. The Rex pane for the *same process* is idle and `pane_send` can still type into it (the pane route needs no waiter). The pid match hides that working pane, leaving only the refusing hook. The person loses the one route that can take the request. (The busy case is not a regression: `panes.rs` re-checks program status, so an in-turn process refuses both routes.) The working tree fixes this at `src/agent-targets.ts:49` with `if (hook.why || hook.busy || hook.protocolProblem) continue;`.
+
+2. **`src/agent-targets.ts:53` (`preferHooks`) matches on pid with no folder check.** A process id reused across folders — or a stale entry file from a dead session in folder A matched to a live pane in folder B — hides the pane and would route the request to the hook's folder, not the pane's. Narrow (needs pid reuse plus the dead session's waiter still alive), but it is a hide-on-a-guess. The working tree adds `matches[0].projectRoot !== hook.projectRoot` at `src/agent-targets.ts:52`.
+
+3. **`src/agent-targets.ts:26,38` (`chooseTarget`/`nextTarget`) silently switch a chosen or remembered pane id to the hook's id.** `nextTarget` returns `hookForPane(targets, current) ?? current`, so a person who picked a Rex pane has the target id rewritten to the hook's id with no action of their own; a not-yet-sent request's delivery route changes (pane → claude hook) underneath them. An already-sent request is safe — `requests.ts:313` freezes `target: { ...target }` at send (invariant 15), and the merge never touches a frozen target. The task text calls this mapping intended, but the working tree drops the remap entirely: `nextTarget` is back to `chosenByPerson ? current : …` (`src/agent-targets.ts:32`), and a chosen/remembered pane is never hidden at all via `keep` (`src/agent-targets.ts:52`, fed from `src/App.tsx:618`).
+
+### Verified clean (on-disk state)
+
+- **Builds:** `cargo check` passes for both `host/` (`claude_sessions.rs`, `agent_types.rs` compile in via `#[path]`) and `src-tauri/`; `pnpm check` (tsc) passes; the 34 unit tests in `tests/agent-targets.test.ts` and `tests/request-view.test.ts` pass.
+- **serde:** `local_pid`/`turn_started_at` are `Option` with `skip_serializing_if`, set to `None` on every remote target (`remote/claude.rs:196`, `remote/pi.rs:165`). The host never serializes `AgentTarget` — `host/src/claude.rs:144` sends its own fixed shape (`id`, `label`, `projectRoot`, `busy`, `answers`, `why`-code), so no older app or host reads the new fields.
+- **Time:** `Turn.at` is Unix seconds (`claude_link.rs:769,780` via `now()`); `localHook` multiplies by 1000 and uses `toLocaleTimeString`/`toLocaleString` in local time. "turn open since" / "last turn started" are both the start; nothing is presented as an end.
+- **Hook files:** the listing reads only `Turn.at` (a `u64`) and request states from the turns file — no prompt or answer text crosses into the window or the log.
+- **Cross-machine:** `localPid` requires `!t.machine`, so a remote pane or remote hook target can never match a local one; Notes (`ReviewPanel`) lists only Pi and Claude hooks (no Rex panes), so the merge does not apply there.
+- **Residual (very narrow, on-disk):** a "ready" stale hook entry can still hide a live pane under pid reuse before the new session's `SessionStart` overwrites the entry; `deliver`'s re-check of `session_id`, liveness, and folder (`claude_sessions.rs`) refuses it once that happens, so the window is sub-second. Worth a freshness check only if pid reuse is a real concern here.
+
+No other findings.
+
+---
+
+<task-notification>
+<task-id>bernq4f7h</task-id>
+<summary>Monitor event: "reviews finishing: GLM on clipboard, agy and qwen on picker"</summary>
+<event>thr_gdivbh9gcm idle</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_bc2twztvzi completed:
+
+I've completed the review: read the worktree's AGENTS.md invariants, the full saved diff, and the final branch state (the worktree has one extra commit, 649dda8, fixing `projectRoot` for a dev-server page over a clipboard tab — the saved diff is otherwise the final state), plus every changed file and the neighboring code the feature touches. Verified on this machine: `tsc` clean, all 95 unit test files pass (2,223 tests; the one earlier failing run was my own two parallel Playwright suites contending, not the branch), `cargo check` and the clipboard Rust tests pass, `browser/clipboard.spec.ts`, `drift.spec.ts`, and `views.spec.ts` (including the new "clipboard in Read" view) pass.
+
+What I traced, in brief:
+
+- **Rust boundary**: `read_clipboard` (src-tauri/src/clipboard.rs:69) reads only `NSPasteboardTypeString` (plain UTF-8, no file URLs or rich text), bounds bytes at 3× the UTF-16 limit *before* `to_vec`, then decodes and counts UTF-16 units against `READ_LIMIT` (512 KiB, matching `fidelity.ts` exactly, so a clipboard page can never exceed `READ_LIMIT`); the stub covers non-macOS and `desktop-test`, and the `other_systems_say_so` test is `cfg(not(target_os = "macos"))` so it never touches a real pasteboard. `open_link` (service.rs:813) with `document: None` goes only to `open_web_link` → `web_address`, which re-rejects every scheme but http/https/mailto — defense in depth behind `clipboardLink`.
+- **Path escape**: `api.ts` adds `withPaths` inside `onThisMac`, so *every* local command (`image`, `link`, `reveal`, baselines, git, search, `linkTargets`, `paneTargets/paneSend`, `claudeTargets/claudeSend/claudeSendNotes`, `storeSession`, `storeReading`, `storeHistory`, `storeReview`, `sendReview`, all `remote*` ids, setup paths) rejects a `clipboard://` identity in the document, reference, project-root, and batch positions before any invoke; the exhaustive unit test confirms zero invokes. `Documents.refresh`/`edit`/`save`/`compareWithCommit`/`restore` all guard, so a clipboard tab is never dirty (Quit/close/update approvals can't be blocked or tricked into a save), `disk-changed` refresh skips it, and no watcher/git/baseline is ever armed.
+- **Recovery**: `sessionSnapshot` filters `readOnly` docs (clipboard excluded), and the App snapshot effect's `previousSession` logic makes opening/switching/closing clipboard tabs a no-op for the checkpoint; the `current = isClipboard(active) ? before?.active ?? ""` ternary also heals any stale active before it reaches the file.
+- **Reading places, history, evidence, notes, requests**: `Reading.load/forget/seen/update/useReadingTime` (and `move`/`handoff` via `update`) are all guarded; `toSaved` drops clipboard requests before `storeHistory`; `Requests.send` and `ReviewNotes.save` throw before any attempt is recorded; `captureLines` and `useEvidence` never pair from a clipboard tab.
+- **Inert links/images**: Rich `markViews.link` renders non-web links as a bare span, `nodeViews.image` renders alt text only (no `image_data`), html-draw's `clipboard` flag turns `<img>` into alt text and relative `<a>` into a span, and the surviving web links go through `followLink` → `api.link(null, ref)` → the Rust scheme check. Source's Monaco link opener applies the same `clipboardLink` guard, and Source is read-only (`readOnly(doc)` → Monaco `readOnly`, plus the `Documents.edit` guard behind `typeInto`).
+- **Read/Source integrity**: `canEdit` (Rich) excludes clipboard so Crepe stays readonly and no transaction/ProseMirror-history is kept for it; the fidelity gate runs normally on open (frontmatter/size → Source); no unrelated changes in `frame.ts`, `service.rs`, `html-draw.ts` (shared paths only gain a `view.clipboard` flag), or `Cargo.toml` (feature add only).
+- **Identity**: `clipboardId` is a monotonic per-window counter on the `Documents` store that outlives App, so no second-tab collision and nothing survives a restart; `documentStrings` includes open clipboard docs, so the error-log filter keeps scrubbing their text.
+
+No findings.
+
+No other findings.
+
+---
+
+<task-notification>
+<task-id>bewvw7pht</task-id>
+<summary>Monitor event: "GLM clipboard review finishing, and PR #95 CI"</summary>
+<event>GLM review idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bernq4f7h</task-id>
+<summary>Monitor event: "reviews finishing: GLM on clipboard, agy and qwen on picker"</summary>
+<event>thr_bc2twztvzi idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bernq4f7h</task-id>
+<tool-use-id>toolu_01Ck5mzEezL2tJqpMsjxJRCb</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bernq4f7h.output</output-file>
+<status>completed</status>
+<summary>Monitor "reviews finishing: GLM on clipboard, agy and qwen on picker" stream ended</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b6aha2jqa</task-id>
+<summary>Monitor event: "clipboard reviewers (agy, GLM) and the picker builder finishing"</summary>
+<event>thr_bc2twztvzi idle</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b6aha2jqa</task-id>
+<tool-use-id>toolu_01KAMQuFzLCguwWRvcuVorG6</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/b6aha2jqa.output</output-file>
+<status>completed</status>
+<summary>Monitor "clipboard reviewers (agy, GLM) and the picker builder finishing" stream ended</summary>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bewvw7pht</task-id>
+<tool-use-id>toolu_019a54xxpdNvhWHb5DmMwsN3</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bewvw7pht.output</output-file>
+<status>completed</status>
+<summary>Monitor "GLM clipboard review finishing, and PR #95 CI" stream ended</summary>
+<event>PR95 checks:       2 /       5 pass</event>
+</task-notification>
+
+---
+
+ther'es a ton of time haha. i'm goign to go buy a car so i'll be afk for most of the day. 
+
+what's a big chunk of work that we can take over and run autonomously and something i can command over my phone?
+
+---
+
+<task-notification>
+<task-id>bsd07bhom</task-id>
+<summary>Monitor event: "PR #96 CI result"</summary>
+<event>PR96 checks:       2 /       5 pass</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bsd07bhom</task-id>
+<tool-use-id>toolu_01MfGrZkfsKWmdoq8YRz3ZEY</tool-use-id>
+<output-file>/tmp/claude-1001/-home-heath-code-sidelit/a6397644-25b2-4b57-8ada-e7b7ba1bfe6c/tasks/bsd07bhom.output</output-file>
+<status>completed</status>
+<summary>Monitor "PR #96 CI result" stream ended</summary>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_6xsjhw8sji completed:
+
+I found four low-severity bugs in this area and nothing high or medium. I confirmed the first by running a test. I only read the code for the other three. The area looks sound otherwise.
+
+The existing `tests/reading*.test.ts` pass (7 tests). I started `cargo test … reading` but stopped waiting for the build, so the Rust side is checked by reading only. I wrote nothing in the worktree. The scratch test is `/tmp/hunt-reading/a.test.ts`.
+
+**1. A forgotten document comes straight back when you scroll it (low, confirmed)**
+- **Where:** [reading.ts:74-83](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/reading.ts#L74-L83) (`forget`), [reading.ts:87-126](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/reading.ts#L87-L126) (`move` and `update`).
+- **Steps:** Open a local document. Click Forget on its row, or use Clear List. Keep scrolling or switching views in the tab that is still open.
+- **What happens:** `forget` deletes the place and stops only the "seen" timer. `followPage` and Source still call `reading.move`, and `update` creates the entry again. It is flushed to `places.json` about 450 ms later with the path and scroll anchor. The row doesn't reappear, because there is no `seen`, but the saved file holds a name the person just cleared.
+- **Scratch test:** forgetting `/a.md`, then calling `move`, then `flush` makes `storeReading` receive `["/a.md"]` instead of `[]`.
+- **Fix:** Keep a `forgotten` set of paths. `forget` adds to it, and `update` skips a path in that set. Remove a path from the set when the document closes or `seen`/`handoff` fires for it. The test is the scratch one above, with an expected empty list.
+
+**2. A local review is counted as an unread handoff (low, not run)**
+- **Where:** [App.tsx:1019](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/App.tsx#L1019).
+- **Steps:** An agent runs `sidelit review plan.md`. The review is queued through `enqueue_then` ([verdicts.rs:530](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/verdicts.rs#L530)), which sets `handed: true` and a `review`.
+- **What happens:** The condition is `request.handed || (request.machine && !request.review)`, so the first clause is true and the plan gets an "Unread" row and a saved `handed`. The comment on that line says a review "is no handoff to read later", and the remote branch honors that.
+- **Fix:** `if (!request.review && (request.handed || request.machine))`. Add a drain test with a local review that asserts no `handed`.
+
+**3. A document with a missing or unopenable file stays "Unread" (low, not run)**
+- **Where:** [App.tsx:1019-1030](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/App.tsx#L1019-L1030).
+- **Steps:** A local handoff names a file that `open` then rejects, for example one that isn't UTF-8 or was deleted.
+- **What happens:** `reading.handoff` runs before `open`. After the failure the row stays Unread, is written to disk, and clicking it only says "could not reopen". Only Forget clears it.
+- **Fix:** Call `handoff` after `open` succeeds, or call `forget(path)` in the `catch` when the place has no `seen`. The test is a failing open in the drain with no leftover place.
+
+**4. The "Changed" check can read a stale file (low, not run)**
+- **Where:** [reading.rs:300-306](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/reading.rs#L300-L306) (`reading_changes` calls `read(&folder)`).
+- **Steps:** Read a document for 2 seconds, then close it and refocus the window or switch sidebar views within about 450 ms. Or have the saved file be older than memory because a write failed, so `changed` is still true.
+- **What happens:** The check judges the hash against the older `places.json`, not the in-memory `seen`. A document you just read can show "Changed" until the next check.
+- **Fix:** Have `ReadingList` pass the in-memory `{path, seen.hash, handed}` list to `reading_changes`, and have Rust ignore its own file. Rust still checks the grant first. Alternatively, `await reading.flush()` before calling it. The test is a seen update followed by an immediate `readingChanges`, asserting the path is not reported.
+
+I looked for and did not find:
+- a closed file read without a grant (`changes` checks `closed_and_granted` before any filesystem call);
+- a wrong-slot reopen (`open_listed` rechecks the slot after the dialog);
+- growth past the bounds (500 entries and at most about 2 MiB against the 5 MiB limit);
+- a newer file being rewritten;
+- places written for remote or clipboard documents;
+- document names reaching the log (all errors are fixed strings);
+- a seen/handoff race (the epoch check and `reset` cover it).
+
+No other findings.
+
+The Rust reading tests finished: all 11 passed, including the compat fixture and the grant, link and newer-file tests. That confirms the Rust side holds up against the existing checks, and none of my four findings touch a test that fails. The report above stands unchanged.
+
+Findings 2, 3 and 4 are still read from the code only. I didn't run them.
+
+No other findings.
+
+---
+
+[bb system]
+
+@thread:thr_e3sei87ezx completed:
+
+**8 findings at `ebe3708`.** The most serious are a dismissed review returning approval and saved edits disappearing when the plan hook cleans up.
+
+All 17 existing arrival and review browser tests passed. I reproduced the additional failures using [scratch browser tests](/tmp/hunt-verdicts/browser/hunt.spec.ts) and [isolated Rust tests](/tmp/hunt-verdicts/src-tauri/src/lib.rs). No worktree files were changed. No live host was used.
+
+### 1. High — Dismiss can still return approval with exit 0
+
+[verdicts.rs:455–474](src-tauri/src/verdicts.rs#L455) · [main.rs:232–258](src-tauri/src/main.rs#L232)
+
+- **Trigger:** Pause the waiting command, click Approve, wait five seconds for the failed-send message, then Dismiss and resume the command.
+- **Actual:** The original approval remains buffered. The command reads it and exits 0. Retrying with Send back instead can even report successful delivery of the rejection while the command receives approval.
+- **Fix:** Treat a written verdict awaiting acknowledgment as an unresolved delivery. Prevent dismissal or a different verdict from superseding it. Bind acknowledgments to the individual attempt.
+- **Test:** Delay the socket reader beyond `RECEIVED_WAIT`, then exercise dismissal and an opposite-verdict retry.
+
+**Confidence: very high.** Both outcomes reproduced using the actual Rust socket and command-reading code.
+
+### 2. High — Saving a staged Claude plan loses the saved edits
+
+[hooks.rs:179–187](src-tauri/src/hooks.rs#L179) · [hooks.rs:386–390](src-tauri/src/hooks.rs#L386) · [App.tsx:1225–1236](src/App.tsx#L1225)
+
+- **Trigger:** Claude supplies a plan without a matching file. Edit the staged plan in Sidelit, close its tab, choose Close Without Verdict, then Save.
+- **Actual:** Save succeeds against the temporary file. Dismissing the review then causes the hook to delete that file and its directory. The tab closes and the edits are gone.
+- **Fix:** Identify staged plans explicitly and make them read-only, with Save As available for keeping a copy.
+- **Test:** Exercise Save during close on a staged review and verify the saved document survives hook cleanup.
+
+**Confidence: very high.** Confirmed the browser’s save-before-dismiss sequence and confirmed actual Rust cleanup deletes the successfully saved revision.
+
+### 3. High — A second client can approve changed text for the same remote review
+
+[remote/mod.rs:427–433](src-tauri/src/remote/mod.rs#L427) · [remote/mod.rs:847–869](src-tauri/src/remote/mod.rs#L847) · [reviews.rs:114–117](host/src/reviews.rs#L114)
+
+- **Trigger:** Hand over version A through a host. Client one opens it. Change the file to B, then connect client two while the original review is waiting.
+- **Actual:** Client one refuses approval of B. Client two independently records B as the arrival hash and can approve it for the original command.
+- **Fix:** Capture one hash when the host accepts the review and bind every client, including late joiners, to that hash. Refuse approval when the original hash cannot be established.
+- **Test:** Open the same review on two clients on opposite sides of a file change. Both must reject B.
+
+**Confidence: high.** Reproduced with two actual Rust verdict registries and a simulated shared command. Confirmed the host replays the original request without a hash by inspection.
+
+### 4. High — Closing during delivery silently loses review notes
+
+[App.tsx:1218–1236](src/App.tsx#L1218) · [verdicts.ts:87–88](src/verdicts.ts#L87)
+
+- **Trigger:** Write a note, click Send back with notes, and close the tab while delivery is pending. Let delivery fail.
+- **Actual:** `waiting()` excludes sending reviews, so close skips confirmation and forgets the review. The notes disappear and the command remains waiting. A replacement review arriving during the awaited dismissal is also forgotten by the path-wide cleanup.
+- **Fix:** Block close while that document has a sending verdict. Revalidate review IDs after dismissal and forget only the confirmed IDs.
+- **Test:** Hold `verdict_send` across close and reject it. Separately hold `verdict_dismiss` and deliver a replacement before releasing it.
+
+**Confidence: very high.** Both races reproduced in Chromium.
+
+### 5. High — A size refusal causes unsent notes to disappear on replacement
+
+[verdicts.ts:113–118](src/verdicts.ts#L113) · [verdicts.ts:161–176](src/verdicts.ts#L161) · [verdicts.rs:283](src-tauri/src/verdicts.rs#L283)
+
+- **Trigger:** Write twelve notes of 1,999 three-byte characters each. Send back, then have the agent hand over the same document again.
+- **Actual:** Rust refuses the aggregate review before attempting delivery. The frontend nevertheless retains `tried: true`, so replacement discards every note. The refusal also tells the person to retry and consult nonexistent Details.
+- **Fix:** Handle Rust’s pre-delivery validation refusals like `CHANGED`. Restore the previous `tried` value, preserve the notes, and show the actionable refusal.
+- **Test:** Reject an oversized review, replace it, and assert that all notes carry over and the bar explains the size limit.
+
+**Confidence: very high.** Confirmed Rust’s refusal and reproduced both frontend failures.
+
+### 6. Medium — Reviews can appear after withdrawal or after their tab closes
+
+[App.tsx:1023–1033](src/App.tsx#L1023) · [App.tsx:1074–1077](src/App.tsx#L1074) · [verdicts.ts:121–124](src/verdicts.ts#L121)
+
+- **Trigger:** Withdraw a review while `open_document` is pending. Alternatively, close a remote review’s visible tab while `remote_watch` is pending.
+- **Actual:** An early `review-ended` event finds no registered review and is lost. The bar subsequently claims the agent is waiting. In the remote case, the review registers after its tab disappears and Quit asks about an invisible review.
+- **Fix:** Register the pending review before awaiting the open, retain terminal events by ID, and reconcile the review with the tab after opening completes.
+- **Test:** Hold each operation, withdraw or close, then release it. Assert that no actionable or orphaned review remains.
+
+**Confidence: very high.** Both cases reproduced in Chromium.
+
+### 7. Medium — A slow walkthrough stop takes over the wrong tab
+
+[App.tsx:885–896](src/App.tsx#L885) · [App.tsx:694–718](src/App.tsx#L694)
+
+- **Trigger:** Create a three-stop walkthrough with a remote second stop and local third stop. Press F9 twice before the remote open completes.
+- **Actual:** The third document opens correctly, then the late second open takes the foreground. The bar still says Stop 3 and names the third document.
+- **Fix:** Give walkthrough navigation a generation counter and check it before activating a document or applying its pointer. Invalidate pending navigation on replacement and Done.
+- **Test:** Hold `remote_open`, advance twice, release it, and assert that the active tab and highlighted passage still belong to stop three.
+
+**Confidence: very high.** Reproduced in Chromium.
+
+### 8. Medium — Install & Restart skips confirmation for newly arrived reviews
+
+[App.tsx:1300–1314](src/App.tsx#L1300)
+
+- **Trigger:** Begin Install & Restart. While installation is pending, hand over a review for an already-open, unchanged document.
+- **Actual:** The post-install checks validate documents and other requests but omit waiting verdicts. Restart proceeds without asking about the new review, violating invariant 22.
+- **Fix:** Recheck waiting and sending verdicts immediately before restarting. Abort the restart when a new review needs confirmation.
+- **Test:** Hold `install_update`, queue a review for the active document, release installation, and assert that `restart_after_update` is withheld.
+
+**Confidence: very high.** Reproduced in Chromium with mocked update commands.
+
+No other findings.
+
+---
+
+[bb system]
+
+@thread:thr_wvee7w53kd completed:
+
+Here are the findings from the audit of the requests-to-agents area (worktree `/home/heath/code/sidelit/.claude/worktrees/bughunt`, commit `ebe3708`).
+
+---
+
+### 1. [High] `Cmd+Enter` bypasses uncertain-delivery guards and flips uncertain Claude Code / Rex pane requests to "Not sent" / "Not typed" with Retry offered
+
+- **Locations:** [FeedbackComposer.tsx](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/FeedbackComposer.tsx#L158-L167), [FeedbackComposer.tsx](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/FeedbackComposer.tsx#L191), [requests.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/requests.ts#L305-L306), [requests.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/requests.ts#L329-L344)
+- **Trigger:**
+  1. **Claude Code hook:** Send a request to a Claude Code hook and have the first `claude_send` return an uncertain error (e.g., `UNSURE` after the socket write). The composer hides **Retry delivery** and moves focus into `.feedback-panel` (`sentState`). Press `Cmd+Enter` (or `Ctrl+Enter`) while the session is still listed.
+  2. **Rex pane:** Send a request to a Rex pane and have paste/Enter fail uncertainly (`LOOK_AT_THE_PANE`, showing `<TypeAgain>`). Press `Cmd+Enter` (bypasses `<TypeAgain>`), **or** tick `<TypeAgain>` and click **Type it again** while the pane is busy/unlisted (`BUSY` / `NOT_LISTED`, ending with `"so nothing was typed"`).
+- **What happens vs. what should:**
+  - `FeedbackComposer.tsx:191` calls `send()` on `Cmd+Enter` / `Ctrl+Enter`, and `send()` does not check whether `attempt` is an uncertain Claude Code request (`attempt.target.route === 'claude' && requestKind(attempt) !== 'failed'`) or `mayBeThere` (Rex pane requiring `<TypeAgain>`). `Requests.send` (`requests.ts:306`) also does not block resending an existing uncertain request.
+  - Worse, when `created` is `false` and the second call fails before reaching the session/pane (e.g., `NOT_LISTED`, `BUSY`, closed document — all ending with `"so nothing was sent"` / `"so nothing was typed"`), `requests.ts:335-343` overwrites `request.error` with that refusal. `requestKind` then flips from `'uncertain'` to `'failed'`, changing the status to **"Not sent"** / **"Not typed"**, replacing `<TypeAgain>` with **Retry delivery** in both `FeedbackComposer` and `RequestsPanel`, and saving `state: 'failed'` to history — violating invariants 20 and 24.
+- **Smallest fix:**
+  - In `FeedbackComposer.tsx`, return early in `send()` when `(attempt && attempt.target.route === 'claude' && requestKind(attempt) !== 'failed') || (mayBeThere && !again)`.
+  - In `Requests.send` (`src/requests.ts`), refuse/return early when `request` already exists and `(request.target.route === 'claude' && requestKind(request) !== 'failed')` or `(request.target.route === 'pane' && request.error === LOOK_AT_THE_PANE && !again)`.
+  - In `Requests.send`'s `catch` (`src/requests.ts:329-344`), when `!created` and the request was already uncertain, never overwrite `request.error` with a `nothingSent` / `nothingTyped` refusal (keep the uncertain state and show the refusal only as a transient error or under `errorDetails`).
+- **Test that catches it:** Render `FeedbackComposer` with an uncertain Claude Code attempt (`UNSURE`) and an uncertain Rex pane attempt (`LOOK_AT_THE_PANE`), dispatch `Cmd+Enter`, and assert `claudeSend` / `paneSend` are not called a second time; also test `<TypeAgain>` hitting `BUSY` (`"so nothing was typed"`) and assert `requestKind` stays `'uncertain'` and `<TypeAgain>` remains shown.
+- **Confidence / confirmation:** High — confirmed by running `/tmp/hunt-requests/repro.test.ts` (`repro 1a`, `repro 1b`) via `pnpm exec vitest run`.
+
+---
+
+### 2. [Medium] `preferHooks` hides a usable Rex pane that an existing `attempt` is addressed to
+
+- **Locations:** [App.tsx](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/App.tsx#L622), [agent-targets.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/agent-targets.ts#L43-L56), [FeedbackComposer.tsx](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/FeedbackComposer.tsx#L77)
+- **Trigger:**
+  1. Have one local Claude Code session in a Rex pane whose hook is initially not ready (e.g., after `StopFailure` or waiter timeout).
+  2. Open a request: `chooseTarget` auto-preselects the pane (`targetChosen.current` stays `false`, and `rememberTarget` is never called because it only runs in `onTarget` at `App.tsx:2102`).
+  3. Send to the pane and hit an uncertain/retryable error (`attempt.target.id = pane.id`).
+  4. The Claude Code hook becomes ready; click **Refresh** in `FeedbackComposer` (whose tooltip says *"Look again for the session this request is addressed to. The target does not change."*).
+- **What happens vs. what should:**
+  - `App.tsx:622` passes `keep = [...(targetChosen.current ? [targetIdNow.current] : []), rememberedTarget(requestTargetKey(feedback))]`, which omits `attempt.target.id`.
+  - `preferHooks` hides the matching pane. `FeedbackComposer.tsx:77` (`targets.find(t => t.id === (attempt?.target.id ?? targetId))`) becomes `undefined`, setting `unreachable = true` and permanently disabling **Type it again** / **Retry delivery** for a running, ready pane whose target is frozen by `attempt`.
+- **Smallest fix:** Include the active feedback's existing attempt target id (`requests.snapshot().find(r => r.context.id === feedback.id)?.target.id`) in `keep` at `App.tsx:622`.
+- **Test that catches it:** Call `listedTargets` with a ready hook and matching-PID pane, verify the pane is kept when `attempt.target.id` is in `keep`, and add a composer refresh test with an auto-preselected pane attempt when the hook becomes ready.
+- **Confidence / confirmation:** High — confirmed by running `/tmp/hunt-requests/repro.test.ts` (`repro 2`).
+
+---
+
+### 3. [Medium] `Claude::answer` returns a stale cached answer from an earlier `Stop` if a later turn marks the request `final` before Sidelit polls
+
+- **Locations:** [claude_sessions.rs](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/claude_sessions.rs#L723-L727)
+- **Trigger:**
+  1. Send an Explain or Review request (`R1`) to Claude Code's hook.
+  2. `R1`'s turn hits Stop #1 (blocked by another `Stop` hook): Sidelit polls, fetches Stop #1's message (`"First, a plan."`), and caches `sent.answer` with `sent.kept_at = Some("ended.1.<w1>")`.
+  3. `R1`'s turn continues under the same `prompt_id` and finishes at Stop #2 (`stops = 2`, `"Done: the plan, carried out."`, held by `w2`).
+  4. Before Sidelit's next poll (1.5 s local, 6 s on a remote machine), a subsequent turn ends (`Stop` of `p2`): `finish_earlier` sets `R1.done = true`, and `w3` takes over Stop #2's answer (`R1.holder = Some(w3)`, revision `"ended.2.<w3>"`).
+  5. Sidelit's poll sees the revision moved and calls `claude_answer`.
+- **What happens vs. what should:**
+  - Line 724 checks `if asked.done || sent.kept_at.as_deref() == Some(at.as_str()) { return Ok(answer); }`. Because `asked.done` is `true`, it returns Stop #1's stale cached answer without asking `w3` for Stop #2's final answer — violating invariant 24 (*"when the revision moves it ... asks for the answer again, replacing the one shown; Rust does not treat an answer it took as the answer while the request is not final and its revision moved"*).
+- **Smallest fix:** Change line 724 to `if sent.kept_at.as_deref() == Some(at.as_str())` (dropping `asked.done ||`). If the waiter is gone (e.g., `SessionEnd`), lines 742 and 749 already fall back to `sent.answer.unwrap_or(...)`.
+- **Test that catches it:** In `src-tauri/src/claude/tests.rs`, extend the blocked-`Stop` test so that after Stop #1 is read, Stop #2 and a later turn's `Stop` (`p2`, which sets `done = true` and hands the answer to the new waiter) both occur before calling `claude.answer(...)`, and assert it returns Stop #2's text.
+- **Confidence / confirmation:** High — verified by tracing `claude_link.rs:954-991`, `claude_sessions.rs:712-750`, and `claude/tests.rs:539-579` (not executed as a Rust test because the worktree is read-only).
+
+---
+
+### 4. [Medium] A single transient Rex read error permanently marks a pane request `lost` while telling the user to "Check again"
+
+- **Locations:** [requests.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/requests.ts#L363), [requests.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/requests.ts#L377-L378), [panes.rs](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/panes.rs#L951-L953), [RequestsPanel.tsx](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/RequestsPanel.tsx#L83)
+- **Trigger:** Send a request to a Rex pane (`ack.status === 'typed'`). On any poll tick, `facts()` in `panes.rs:951` fails transiently (e.g., Rex timeout) and returns `"Sidelit could not read the pane's status now. Check again."`.
+- **What happens vs. what should:**
+  - `requests.ts:378` treats *every* `paneStatus` error for an acked pane as permanent (`this.update(id, { lost: rawText(error) })`).
+  - Once `lost` is set, polling stops (`requests.ts:393`), **Check the pane** is hidden (`RequestsPanel.tsx:83`), and `check()` is a no-op (`requests.ts:363`) — while the UI displays `"Sidelit can no longer follow this pane: Sidelit could not read the pane's status now. Check again."`.
+  - Transient read failures should not mark the pane permanently lost; only permanent losses (program changed/ended or forgotten request) should.
+- **Smallest fix:** Return a structured error (like `Unfollowed { why, later }` used by `remote_claude_status`) from `pane_status`, or skip setting `lost` when the error is the transient read failure, so polling/manual check can recover.
+- **Test that catches it:** Mock `paneStatus` to reject once with `"Sidelit could not read the pane's status now. Check again."` and then resolve with `settled`; assert `request.lost` is not set and a subsequent `check()` calls `paneStatus` and settles the request.
+- **Confidence / confirmation:** High — confirmed by running `/tmp/hunt-requests/repro.test.ts` (`repro 3`).
+
+---
+
+### 5. [Low] `claude_status` returns contradictory "nothing was sent" wording on missing folder and `took_nothing`
+
+- **Locations:** [claude.rs](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/claude.rs#L337), [claude_sessions.rs](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/claude_sessions.rs#L632), [claude_sessions.rs](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src-tauri/src/claude_sessions.rs#L675-L677), [requests.ts](file:///home/heath/code/sidelit/.claude/worktrees/bughunt/src/requests.ts#L381)
+- **Trigger:**
+  1. Call `claude_status` when `link::folder()` returns `None`.
+  2. Call `claude_status` on an uncertain single request when `took_nothing` proves the waiter did not take it.
+- **What happens vs. what should:**
+  - In case 1, `claude.rs:337` returns `FOLDER_MISSING_WHY` (`"... so nothing was sent."`), whereas `claude_notes_status` (`claude.rs:306`) explicitly returns `CANNOT_READ` because a missing folder now says nothing about what was sent earlier.
+  - In case 2, `Claude::status` returns `NOT_TAKEN` (`"Claude Code's Sidelit hook did not take this request, so nothing was sent."`) without calling `self.forget(id)` (unlike `claude_notes_status` at `claude.rs:319`), and `requests.ts:381` wraps it in `"The receipt could not be checked, and the request may already be in Claude Code. Try Check receipt again."` while `errorDetails` says `"did not take this request, so nothing was sent."`.
+- **Smallest fix:** Use `CANNOT_READ` at `claude.rs:337`; if `claude_status` is meant to prove `NOT_TAKEN` for single requests, return `Refusal` (and call `claude.forget(&id)` when `nothing_sent` is true) or otherwise return `CANNOT_TELL` in `Claude::status`.
+- **Test that
+
+[... output truncated: 1,723 more characters. The whole report: `bb thread output thr_wvee7w53kd`, or `threads.output` in the SDK ...]
+
+---
+
+[bb system]
+
+@thread:thr_spu2npgd9b completed:
+
+Found **8 bugs**, including four with data-loss implications. All were reproduced in scratch tests against `ebe3708`. The existing 122 tests across five relevant suites passed. The worktree was untouched.
+
+## High
+
+### 1. Quit can erase an entire session during startup restore
+
+[src/App.tsx:1267](src/App.tsx#L1267), [src/App.tsx:1291](src/App.tsx#L1291)
+
+- **Trigger:** Start restoring a session containing unsaved drafts. Request Quit while native restore approval is pending. Cancel that approval or leave it pending for ten seconds.
+- **Actual:** Quit writes an empty checkpoint over the saved session and exits. None of the lost drafts received discard consent.
+- **Fix:** Track whether the restored documents have actually been received. Until then, Quit must leave the existing checkpoint untouched.
+- **Test:** Hold `restoreSession`, request Quit, then resolve with `null` or advance the timeout. Assert zero `storeSession` calls.
+
+**Confidence: High.** Both variants reproduced in mounted-app Vitest tests.
+
+### 2. A slow restore loses an unsent request at Quit
+
+[src/App.tsx:983–987](src/App.tsx#L983), [src/App.tsx:1291](src/App.tsx#L1291)
+
+- **Trigger:** Restore a session with a clean document and an unsent request. Stall the document's disk read, then Quit and wait ten seconds.
+- **Actual:** The document survives in the final checkpoint, but the request disappears without confirmation. Its restoration is deferred until all disk reads finish.
+- **Fix:** Retain the restored request synchronously upon receiving the session, before awaiting workspace setup or disk reads.
+- **Test:** Hold `api.read` past the timeout and verify that the final checkpoint retains the request or Quit asks about it.
+
+**Confidence: High.** Reproduced with a mounted app and fake timers.
+
+### 3. Close, Quit, restart and error-screen reload have unchecked final awaits
+
+[src/App.tsx:1232–1236](src/App.tsx#L1232), [src/App.tsx:1301–1314](src/App.tsx#L1301), [src/ErrorScreen.tsx:96–99](src/ErrorScreen.tsx#L96)
+
+- **Trigger:** Hold review dismissal after approving Close or Quit, or hold the final reading-place write during restart. Deliver a document change before releasing the operation.
+- **Actual:** The tab is removed, the app exits, or the update restarts despite a newer revision. The error screen likewise reloads after a draft changes during `verdicts.endAll`.
+- **Fix:** Revalidate document and feedback approvals immediately after the final await, before removal or exit. Recheck waiting reviews as well.
+- **Test:** Extend `quit-stale.test.tsx` and `error-screen.test.tsx` with held dismissal and final reading writes.
+
+**Confidence: High.** Reproduced through watcher events and simulated late editor callbacks. The ordinary UI is locked during these waits, which limits direct typing exposure.
+
+### 4. A watcher can erase an Undo performed during Save
+
+[src/documents.ts:162–173](src/documents.ts#L162), [src/documents.ts:203–233](src/documents.ts#L203)
+
+- **Trigger:** Start with `A`, edit to `B`, Save, then Undo to `A` before the save acknowledgment. Let a watcher read the newly written `B` first.
+- **Actual:** The buffer appears clean against the old baseline, so refresh replaces it with `B`. The acknowledgment then reports a successful clean save. The user's Undo is lost. Without Undo, the same ordering can create false external-change marks.
+- **Fix:** Defer automatic refresh application while the write acknowledgment is outstanding. Reconcile disk after establishing the acknowledged baseline.
+- **Test:** Hold the save promise, Undo, deliver a watcher read of `B`, then acknowledge the save. Assert text `A`, baseline `B`, and dirty state.
+
+**Confidence: High.** Both the lost Undo and false review marks reproduced directly against `Documents`.
+
+## Medium
+
+### 5. An emoji in selection context can invalidate every draft's checkpoint
+
+[src/inspection.ts:183–187](src/inspection.ts#L183), [src/recovery.ts:12–19](src/recovery.ts#L12)
+
+- **Trigger:** In Source, select `word` in `😀` followed by 47 ASCII characters followed by `word`. Begin a request.
+- **Actual:** The 48-character prefix starts halfway through the emoji. The checkpoint contains an unpaired surrogate, which Rust rejects during JSON decoding, before `drop_invalid_unsent` can protect the drafts.
+- **Fix:** Make selection truncation Unicode-safe and reject malformed optional request strings before invoking recovery.
+- **Test:** Serialize that selection through `sessionSnapshot`, then deserialize the payload with the project's `serde_json` version.
+
+**Confidence: High.** Reproduced in TypeScript and Rust. Rust returned `lone leading surrogate in hex escape`.
+
+### 6. A delayed conflict response replaces a newer disk snapshot
+
+[src/documents.ts:213–223](src/documents.ts#L213)
+
+- **Trigger:** Save encounters external version `B`. Before that response arrives, a watcher successfully reads newer version `C`. Release the conflict response containing `B`.
+- **Actual:** The pending snapshot regresses from `C` to `B`. Compare can subsequently show obsolete disk content, with no further watcher event guaranteed.
+- **Fix:** Re-read after a conflict acknowledgment, or preserve a newer completed read using generation tracking.
+- **Test:** Hold a conflict response, deliver the newer refresh, release the response and assert that the pending snapshot remains `C`.
+
+**Confidence: High.** Reproduced directly against `Documents`. The subsequent hash check still prevents an ordinary overwrite of `C`.
+
+### 7. An unrelated watcher event silently cancels Discard and Reload
+
+[src/documents.ts:144–153](src/documents.ts#L144), [src/App.tsx:1443](src/App.tsx#L1443)
+
+- **Trigger:** With a dirty conflicting document, confirm Discard and Reload. While its read is pending, deliver another `disk-changed` event.
+- **Actual:** The background read supersedes the explicitly requested discard read. It preserves the dirty draft, and the explicit operation silently returns without reloading.
+- **Fix:** Give explicit reloads precedence over automatic refreshes, retaining the revision check. Alternatively, retry a superseded reload against its approved revision.
+- **Test:** Hold the reload read, finish a background read first, then release the reload. Assert the approved disk text replaces the draft.
+
+**Confidence: High.** Reproduced through the mounted app's actual reload button and watcher listener.
+
+## Low
+
+### 8. A failed first checkpoint silently turns recovery off on restart
+
+[src-tauri/src/recovery.rs:257–264](src-tauri/src/recovery.rs#L257), [src-tauri/src/recovery.rs:309–317](src-tauri/src/recovery.rs#L309)
+
+- **Trigger:** On a fresh profile, make the first checkpoint exceed the encoded 64 MiB limit. Three 6 MiB documents consisting of newline characters reproduce it. Restart before a successful checkpoint.
+- **Actual:** The writer creates the recovery directory before checking encoded size. The failed write leaves an empty directory, which the next launch interprets as an explicit decision to disable recovery.
+- **Fix:** Validate encoded size before creating the directory and distinguish a failed first write from an explicit opt-out.
+- **Test:** Fail the first checkpoint, construct a fresh `Store`, and assert recovery remains enabled by default.
+
+**Confidence: High.** Reproduced with the copied Rust recovery implementation.
+
+The reproductions are in [the scratch Vitest suite](/tmp/hunt-core/tests/hunt.test.tsx), [error-screen tests](/tmp/hunt-core/tests/error.test.tsx), and [Rust harness](/tmp/hunt-core/src-tauri/src/lib.rs). Native macOS timing was not tested.
+
+No other findings.
+
+---
+
+[bb system]
+
+@thread:thr_xznw6rvnrj completed:
+
+I've finished the hunt. Here is my report.
+
+## Bug hunt: Show me (SID-114) + Clipboard page (SID-124) — main ebe3708
+
+**What I ran** (all read-only): full unit suites touching the area (`tests/evidence`, `clipboard-page`, `availability`, `documents`, `formats`, `inspection`, `markdown-blocks`, `error-screen` — 166 passed), `cargo test --manifest-path src-tauri/Cargo.toml` (375 passed), and `browser/evidence.spec.ts` + `browser/clipboard.spec.ts` on port 5403 (9 passed). I also wrote my own probe suite in /tmp/hunt-showme/ (never in the worktree) exercising the pure logic past the shipped tests: `markdownLines` on fenced code (with and without blank lines), GFM tables, lists, blockquotes, emphasis/inline-code boundaries, cross-paragraph `range.toString()` concatenation, frontmatter offsets, and ambiguity; `matchEvidence` on CRLF, unique moves, overlapping duplicates, EOF without trailing newline; `captureLines` bounds; the `clipboardLink` scheme table. Everything behaved as documented and failed safe.
+
+**What I traced, per the hunt list:**
+- *Wrong lines / stale excerpt*: `match()` (src/EvidenceBar.tsx:17) recomputes on every `documents` emit (new array identity per update, incl. disk refresh and pending conflicts), so no staleness; `markdownLines` (src/evidence.ts:31) maps only parser text spans with exact positions, uniqueness-checked, and returns `undefined` for anything unmappable (math, raw HTML, soft breaks) → "Select these lines in Source." — verified correct incl. code-block `extra === 2` handling with the real remark parser.
+- *Draft/request/save/export*: the evidence redraw dispatch carries no doc change and the listener early-returns on `doc.eq` (src/Rich.tsx:403), widgets are `stopEvent`/`ignoreSelection` overlays excluded from `textContext` (src/inspection.ts:140) — invariant 16 holds; export mounts `Rich` without `evidence` (src/export-draw.tsx:113); spec asserts no document writes.
+- *Clipboard text*: every path-bearing `api` command goes through `withPaths`/`onThisMac` (src/api.ts:318); checkpoint `sessionSnapshot` filters `readOnly` (clipboard included) and the App effect (src/App.tsx:940) also filters tabs and remaps `active`; reading places guard `isClipboard` (src/reading.ts:75,94,106,146); requests are unreachable from a clipboard tab (`onTextSelection`/`onElementInspect` undefined, `openFeedback` returns); log scrubbing *includes* clipboard text via `documentStrings(documents.docs)`.
+- *Relative links/images in pasted text*: `clipboardLink` + `markViews`/`nodeViews` (src/Rich.tsx:531,542), `html-draw` (src/html-draw.ts:243), and Source's Monaco opener (src/Source.tsx:249) all resolve to text; only absolute http/https/mailto reach `open_link(null, …)` → Rust `web_address` scheme allow-list (src-tauri/src/service.rs:867).
+
+**Two borderline observations I considered and dismissed (not filed as bugs):**
+1. *Low, no user impact — real `href` on clipboard links.* The clipboard markView (src/Rich.tsx:534) sets a genuine `href` attribute, unlike local docs where links deliberately carry only `data-sidelit-href` ("nothing the webview does with a link can reach it", src/html-draw.ts:255). I confirmed `on_navigation` (src-tauri/src/main.rs:609) permits only local/`sidelit-preview`/dev URLs and `on_new_window` denies, and click/Enter routes are scheme-checked twice — so nothing can actually navigate or open. Consistent enough; not wrong behavior a person would hit.
+2. *Low, unreachable — CR-only files.* `captureLines` splits `/\r?\n/` while remark/Monaco treat a lone `\r` as a line break, so pairing on a classic-Mac-line-endings file falls back with a slightly wrong reason string and Source pairing would capture the whole file as "line 1". This matches the app's systemic convention (`\r\n`-only normalization in `fidelity.ts`, `inspection.ts`, and Rust), fails closed, and needs a pre-2001 file to trigger. Not a 1.0 blocker.
+
+No other findings.
+
+---
+
+<task-notification>
+<task-id>bo8k6xkxx</task-id>
+<summary>Monitor event: "fixers and remaining hunters finishing (one event each)"</summary>
+<event>PR98 checks:       2 /       4 fail       1 pass</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bkwfi7dz8</task-id>
+<summary>Monitor event: "bug-hunt reviewers finishing (one event each)"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_vmnpthzecs completed:
+
+The worktree is untouched and all my probe tests pass. Here is my report.
+
+---
+
+## Bug hunt report: appearance, themes, settings, window frame (SID-121)
+
+**Overall assessment: this area is solid.** I read every file in scope, ran the existing suites (66 appearance/palette/frame-color, 38 fonts/frame/shown/system-fonts, 40 app-mount, 16 `browser/settings.spec.ts` — all green), and wrote 21 probe tests in `/tmp/hunt-look/` against the real modules. **I found no high- or medium-severity bug.** Invariant 10 (no editor remount / no Markdown write on appearance change) and invariant 19 (versioning, newer data left alone) both hold. Specifically confirmed correct:
+
+- `themePreference`-only migration is **in memory only** and matches the COMPATIBILITY.md table exactly (`fromLegacy`); no rewrite happens without a deliberate choice.
+- A newer record (`v>1`) is never clobbered: `saveAppearance`/`saveFont` refuse it, and `windowStore` reads null / writes nothing once `storageFormat` names a later version.
+- Unknown theme ids survive a mode change; `availableAppearance` shows defaults without losing the saved slot.
+- The frame cache is written only when missing or different; newer, unreadable, link, and wrong-color files are left alone; `system_dark()`'s `isEqual:` comparison is content-based (verified against the objc2 source), and its `Option` fallback chain is safe.
+- Editors are keyed by `doc.path` only; theme/size/font/caret changes go through CSS variables and `updateOptions`, never a remount or a save.
+- The update-channel `CHANNEL_NEWER` wording matches Rust's actual "left alone, checks Stable" behavior.
+
+I could **not** runtime-verify the macOS-only paths (`system_dark()` at launch, WKWebView `prefers-color-scheme`) — this is a Linux box and the app is a Tauri/macOS app. The logic and types check out, but they are unexercised here.
+
+Two low-severity findings, most impactful first:
+
+### 1. Low — a saved custom font falls back to IBM Plex for ~750 ms every launch, and the Settings font dropdown is blank during that window
+- **File:** `src/App.tsx:339` (500 ms timer), `src/App.tsx:349-351` + `src/fonts.ts:75` (`fontStack` returns the fallback while `installed` is `undefined`); dropdown note at `src/SettingsDialog.tsx:176-179`.
+- **Steps:** Choose a named family (e.g. Georgia) as the Reading font. Restart the app. The document (`--crepe-font-default` → `--font-prose`, `style.css:1045`) and the whole UI render in IBM Plex for ~500 ms + the `system_fonts` fetch (~¼ s on a Mac), then snap to Georgia. Opening Settings → Fonts inside that window shows a blank dropdown (the `family:Georgia` value matches no option, and `missing` is falsy while `families` is `undefined`, so no "not installed" note either).
+- **What happens vs should:** the saved font should apply on first paint. It does not, because `fontStack` withholds the family until the list validates it.
+- **Note:** this is **tested, deliberate** behavior — `tests/fonts.test.ts` asserts `fontStack(choice, undefined, true)` → `MONOSPACE_FONT`, and `browser/settings.spec.ts` names the case "the first paint can finish before the list." The delay exists so the main-thread `NSFontManager` call doesn't block startup. So this is a trade-off, not an oversight — but the consequence (wrong font in the document on every launch) is user-visible.
+- **Smallest fix (if you want it gone):** apply the saved family optimistically — CSS `font-family` already falls back gracefully, so `"Georgia", var(--font-plex)` shows Georgia when installed and Plex when not, with no flash and no wrong result. Keep fetching the list only for the Settings "not installed" note.
+- **Test that would catch it:** a browser spec that saves a named reading font, reloads, and asserts the editor's computed font-family is the named family before the `system_fonts` call resolves.
+- **Sure:** high. Confirmed by running: the existing tests plus my probe (`fontStack({family:'Georgia'}, undefined)` → `var(--font-plex)`). The blank-dropdown half is reasoned from standard controlled-`<select>` behavior (a non-matching `value` leaves `selectedIndex` −1), not executed.
+
+### 2. Low — the Welcome page icon follows the macOS system appearance, not the app's chosen theme
+- **File:** `src/Welcome.tsx:17` (`<source srcSet={darkIcon} media="(prefers-color-scheme: dark)" />`).
+- **Steps:** Set Appearance → mode **Light** (or a light theme). Set the macOS system appearance to **Dark**. Open the Welcome page (no document open).
+- **What happens vs should:** the page is light-themed (`.empty` inherits the themed background), but the icon shows `icon-dark.svg` (a dark tile) because `prefers-color-scheme` tracks the system, not `data-theme`. The reverse mismatch (dark theme + light system) shows the light tile on a dark page. The icon should match the resolved theme.
+- **Smallest fix:** choose by `isLightTheme(resolved)` (passed into `Welcome`) instead of the `prefers-color-scheme` media query.
+- **Test that would catch it:** a browser spec that sets mode Light, `emulateMedia({ colorScheme: 'dark' })`, opens Welcome, and asserts the light icon is the one displayed.
+- **Sure:** high (code read + icon files inspected: `icon.svg` is a light tile, `icon-dark.svg` a dark tile). **Not confirmed by running** — a Tauri/macOS app cannot run here. Pre-existing, not a SID-121 regression, and decorative (`aria-hidden`), so minor.
+
+**Minor aside (low, edge case):** the `${choice.family} is not installed` note (`src/SettingsDialog.tsx:179`) can claim something false for a **Code font**: a family that is installed but has no fixed-pitch face (not in `installed.fixed`, which is the list Code uses) gets "is not installed." Reachable only via an older version, hand-edited storage, or a font update removing the fixed face; the fallback (Inconsolata) is safe. `browser/settings.spec.ts` currently asserts this wording for `codeFont: Georgia`.
+
+No other findings.
+
+---
+
+<task-notification>
+<task-id>bo8k6xkxx</task-id>
+<summary>Monitor event: "fixers and remaining hunters finishing (one event each)"</summary>
+<event>[Monitor expired after 30m with 1 event delivered. Re-arm it if you still need the watch.]</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>b0byeudnl</task-id>
+<summary>Monitor event: "PR 98 CI result after node_modules fix"</summary>
+<event>[Monitor expired after 30m with no events delivered. Re-arm it if you still need the watch — and widen the filter if silence was unexpected.]</event>
+</task-notification>
+
+---
+
+[bb system]
+
+@thread:thr_np4bha46k5 completed:
+
+Fixed all six findings. Each regression failed before its fix and passed afterward. No findings skipped.
+
+| # | Fix and regression test |
+|---|---|
+| 1 | Blocked shortcut resends and preserved uncertainty after a refused repeat paste. Composer and request-store tests. |
+| 2 | Refresh keeps the pane addressed by an existing attempt. Browser test with a newly ready hook. |
+| 3 | Final Claude receipts now respect newer answer revisions. Rust test covering two Stops between polls. |
+| 4 | Transient pane read errors preserve polling and manual checks. Request-store recovery test. |
+| 5 | Claude receipt errors no longer contradict delivery status. Local and remote Rust tests. Single requests stay uncertain and cannot be resent. |
+| 6 | Pi protocol changes during capture withdraw the first saved attempt. Rust test verifies editable notes survive reload. |
+
+**Checks passed**
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed |
+| `pnpm test` | 1,232 passed, 5 skipped |
+| Focused browser specs | 51 passed |
+| Full browser suite, port 5413 | 506 passed |
+| App Rust tests | 380 passed, 4 ignored |
+| Host Rust tests | 183 passed |
+| Both formatting checks and host Clippy | Passed |
+
+The final unit run used retries, MDX preloading, and a longer test timeout after timing failures under shared-machine load. All assertions remained unchanged.
+
+Committed locally as `78082d7`, `e669be9`, and `f78e8c9`. Working tree clean. No push, saved-format changes, or host-protocol changes.
