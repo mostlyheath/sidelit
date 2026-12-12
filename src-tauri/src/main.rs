@@ -544,6 +544,7 @@ fn main() {
             log::log_error,
             log::diagnostics,
             clipboard::copy_text,
+            clipboard::read_clipboard,
             remote::remote_machines,
             remote::remote_ssh_add,
             remote::remote_ssh_forget,

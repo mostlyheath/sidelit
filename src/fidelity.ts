@@ -15,6 +15,12 @@ export function parseMarkdown(text: string): Tree {
   trees.length = Math.min(trees.length, 2);
   return tree;
 }
+/** Drop a closed clipboard page from the parser cache shared by the gate and the outline. */
+export function forgetMarkdown(text: string) {
+  const { body } = frontmatter(text);
+  const at = trees.findIndex(kept => kept.text === body);
+  if (at >= 0) trees.splice(at, 1);
+}
 const supported = new Set([
   "root",
   "paragraph",

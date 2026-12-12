@@ -71,6 +71,7 @@ pub const MENUS: &[Top] = &[
             item("open", "Open File…", Some("CmdOrCtrl+O")),
             item("folder", "Open Folder…", Some("CmdOrCtrl+Shift+O")),
             item("remote", "Open on Another Machine…", None),
+            item("clipboard", "Read Markdown from Clipboard", None),
             item("quick", "Quick Open…", Some("CmdOrCtrl+P")),
             item("save", "Save", Some("CmdOrCtrl+S")),
             item("save-as", "Save As…", Some("CmdOrCtrl+Shift+S")),

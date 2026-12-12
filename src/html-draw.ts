@@ -11,6 +11,7 @@ import { Decoration } from "@milkdown/kit/prose/view";
 import {
   describedText, inlineTag, sanitizeHtml, summaryOf, MAX_HTML_PER_DOCUMENT, MAX_HTML_PER_DOCUMENT_SOURCE, MAX_HTML_SOURCE, MAX_HTML_IMAGES, type Described,
 } from "./html-allow";
+import { clipboardLink } from "./clipboard-page";
 import { iconElement } from "./Icon";
 
 interface Place { pos: number; size: number }
@@ -194,6 +195,7 @@ export function closedAround(structure: HtmlStructure, pos: number, isOpen: (key
 }
 
 export interface HtmlView {
+  clipboard?: boolean;
   isOpen(key: string, initial: boolean): boolean;
   /** Loads an image through the same command a Markdown image uses. */
   image(element: HTMLImageElement, source: string): void;
@@ -237,6 +239,12 @@ function build(nodes: Described[], view: HtmlView, keys: Disclosure[]): Node[] {
       body.append(...build(node.children.filter((child) => child !== summary), view, keys));
       dom.append(disclosureButton(summary && "tag" in summary ? summary.children : [], key, open, view, body), body);
       return dom;
+    }
+    if (view.clipboard && node.tag === "img") return document.createTextNode(value("alt") ?? "");
+    if (view.clipboard && node.tag === "a" && !clipboardLink(value("href") ?? "")) {
+      const words = document.createElement("span");
+      words.append(...build(node.children, view, keys));
+      return words;
     }
     // A link whose target was refused is drawn as its text.
     const dom = document.createElement(node.tag === "a" && value("href") === undefined ? "span" : node.tag);

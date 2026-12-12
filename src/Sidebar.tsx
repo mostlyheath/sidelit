@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { api, type Entry, type GitFile } from "./api";
 import Contained from "./Contained";
@@ -23,7 +24,7 @@ type ShowMenu = (menu: RowMenu) => void;
 // A right-click, Control-click, Shift-F10, or the menu key on the row of a file or folder on this Mac opens its
 // menu. The browser's own menu is held back on these rows only.
 function rowMenu(path: string, show: ShowMenu) {
-  if (isRemote(path)) return {};
+  if (isRemote(path) || isClipboard(path)) return {};
   return {
     onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
       event.preventDefault();

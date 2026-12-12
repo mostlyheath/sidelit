@@ -8,6 +8,7 @@ import type { Place } from "../src/reading";
 import type { SavedRequest } from "../src/request-history";
 
 export interface MockConfig {
+  clipboard?: string;
   /** The folder the app starts with; empty for none. */
   root: string;
   /** Every file on the fake disk, by absolute path. */
@@ -144,6 +145,7 @@ export interface Call {
 }
 
 export interface MockState {
+  clipboard: string;
   disk: Record<string, string>;
   calls: Call[];
   /** Bytes that reached the fake disk through `save_document`, as files.rs would write them. */
@@ -448,6 +450,7 @@ export function installMock(cfg: MockConfig) {
     verdict_dismiss: () => null,
     log_error: () => null,
     copy_text: () => null,
+    read_clipboard: () => state.clipboard,
     diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),
     set_workspace: () => null,
     open_document: ({ path }: { path: string }) => {
@@ -505,7 +508,11 @@ export function installMock(cfg: MockConfig) {
       return typeof image === "string" ? { url: image, size: null } : image;
     },
     // The system browser or a confirmation is outside the page; the call is recorded.
-    open_link: ({ document, reference }: { document: string; reference: string }) => {
+    open_link: ({ document, reference }: { document: string | null; reference: string }) => {
+      if (document === null) {
+        if (!/^(https?|mailto):/i.test(reference)) throw "This link scheme is not allowed";
+        return null;
+      }
       if (!cfg.confirmLinks || /^[a-z][a-z\d+.-]*:|^\/\//i.test(reference)) return null;
       const [file, anchor] = reference.split("#");
       const path = file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
@@ -882,6 +889,7 @@ export function installMock(cfg: MockConfig) {
   };
 
   const state: MockState = {
+    clipboard: cfg.clipboard ?? "",
     disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claude: cfg.claude ?? [], claudeTurn: { revision: "ended.1", final: true }, claudeAway: false, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;

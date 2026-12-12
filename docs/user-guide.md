@@ -34,6 +34,12 @@ Sidelit comes forward by itself, as it did before 0.12.7, only when no notificat
 
 The first time, macOS asks whether Sidelit may send notifications. If you say no, Sidelit does not ask again and sends none; you can change it in System Settings → Notifications → Sidelit. To turn them off in Sidelit, uncheck **Sidelit → Notify When a Document Arrives** (also in the ⌘K palette). The choice is kept on this Mac.
 
+## Read Markdown from the clipboard
+
+Copy text, press ⌘K, and choose **Read Markdown from Clipboard**. You can also choose it from **File**.
+Each copy opens in its own read-only tab. Use Outline and Find as usual. Pages over 256 KiB or with unsupported Markdown open in Source. The limit is 512 KiB.
+Web and email links work. Images show their descriptions. Sidelit keeps no file, reading place, or recovery copy. Close the tab to drop the page.
+
 ## Read
 
 Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar changes the view. Tables, task lists, images (local PNG, JPEG, GIF, WebP, and SVG files; an SVG draws as a picture only, with its own colors), code, Mermaid diagrams, math, GitHub alerts, footnotes, and a safe part of HTML in Markdown (keys, highlights, line breaks, disclosures, tables, centered blocks) are drawn in place. A diagram is drawn as wide as the text, so a large one is small: point at it and choose **Expand** to open it over the whole window, where you can zoom and pan. HTML and MDX open as a preview. Cmd/Ctrl+F finds text.

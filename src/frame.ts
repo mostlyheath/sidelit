@@ -19,6 +19,7 @@ export interface ToolbarFacts {
   saveLabel?: string;
   // The document is on another machine: nothing there can be asked of Pi or inspected.
   remote?: boolean;
+  clipboard?: boolean;
 }
 
 export interface ToolbarItems {
@@ -38,17 +39,18 @@ export const hasElements = (f: Pick<ToolbarFacts, "doc" | "serverUrl" | "format"
 export function toolbarItems(f: ToolbarFacts, shown: Shown): ToolbarItems {
   const open = f.doc || f.serverUrl || f.request;
   // Nothing on another machine, or in a code or other text file, can be asked of Pi or inspected.
+  const clipboard = f.clipboard && !f.serverUrl;
   const remote = f.doc && !f.serverUrl && (!!f.remote || f.format === "text");
   return {
     openFile: shown["toolbar-open-file"],
     devServer: shown["toolbar-dev-server"],
-    inspect: open && !remote && (shown["toolbar-inspect"] || hasElements(f) || f.inspecting),
+    inspect: !clipboard && open && !remote && (shown["toolbar-inspect"] || hasElements(f) || f.inspecting),
     // A request in hand about another document is still reached from here.
-    request: remote ? f.request : open,
+    request: !clipboard && (remote ? f.request : open),
     // A failed notes store or an open panel is something to reach, whatever the count.
-    notes: shown["toolbar-notes"] || f.notes > 0 || f.notesError || f.notesOpen,
+    notes: f.notesOpen || (!clipboard && (shown["toolbar-notes"] || f.notes > 0 || f.notesError)),
     // Saved leaves the toolbar; Saving, Save, and Save Merged stay while there is something to do.
-    save: f.doc && !f.serverUrl && !!f.saveLabel && f.saveLabel !== SAVED,
+    save: !clipboard && f.doc && !f.serverUrl && !!f.saveLabel && f.saveLabel !== SAVED,
   };
 }
 
@@ -75,6 +77,7 @@ export interface StatusFacts {
   crlf: boolean;
   // The document is on another machine: the footer always says which, and whether Sidelit is connected to it.
   remote?: boolean;
+  clipboard?: boolean;
 }
 
 export interface StatusBar {
@@ -92,12 +95,12 @@ const SAID_ELSEWHERE: ReadonlySet<DocumentKind> = new Set(["unsaved", "disk", "c
 /** The footer is absent on a normal day, and typing never brings it. A switch brings back the path, the save state, and line endings. */
 export function statusBar(f: StatusFacts, shown: Shown): StatusBar {
   const on = shown["status-bar"];
-  const file = f.doc && !f.serverUrl;
+  const file = f.doc && !f.serverUrl && !f.clipboard;
   const mark = file && !!f.kind && f.kind !== "review" && (on || !SAID_ELSEWHERE.has(f.kind));
   // A finished save is the Save button leaving, not a notice.
   const notice = file && !!f.notice && f.notice !== "Saved";
   const crlf = file && f.crlf;
   const visible = on || f.update || !!f.waiting || !!f.setup || !!f.recovery || f.notes > 0 || mark || notice || crlf || (file && !!f.remote);
-  const state = f.serverUrl ? (on ? "server" : "none") : !f.doc ? "none" : mark ? "mark" : notice ? "notice" : on ? "saved" : "none";
-  return { visible: visible && (f.doc || f.serverUrl || f.update || !!f.waiting || !!f.setup || !!f.recovery), path: on && (f.doc || f.serverUrl), state, encoding: file && (on || crlf) };
+  const state = f.serverUrl ? (on ? "server" : "none") : !file ? "none" : mark ? "mark" : notice ? "notice" : on ? "saved" : "none";
+  return { visible: visible && (f.doc || f.serverUrl || f.update || !!f.waiting || !!f.setup || !!f.recovery), path: on && (file || f.serverUrl), state, encoding: file && (on || crlf) };
 }

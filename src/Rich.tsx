@@ -1,3 +1,4 @@
+import { clipboardLink, isClipboard } from "./clipboard-page";
 import { followPage, useReadingTime, type Reading } from "./reading";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Crepe } from "@milkdown/crepe";
@@ -156,7 +157,7 @@ const KEPT_LIMIT = 12;
 const closed = new Set<string>();
 export function closeRich(path: string) {
   kept.delete(path);
-  closed.add(path);
+  if (!isClipboard(path)) closed.add(path);
 }
 export function disposeRich(path: string) {
   kept.delete(path);
@@ -222,8 +223,10 @@ export default function Rich({
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   useReadingTime(ready ? reading : undefined, path, text);
-  // A document on another machine is never editable, whatever the mode says.
-  const canEdit = useRef(editable && !inspect && !isRemote(path) && !copy); canEdit.current = editable && !inspect && !isRemote(path) && !copy;
+  // A clipboard page or a document on another machine is never editable, whatever the mode says.
+  const clipboard = isClipboard(path);
+  const canEdit = useRef(false);
+  canEdit.current = editable && !inspect && !clipboard && !isRemote(path) && !copy;
   const copied = useRef(copy);
   copied.current = copy;
   // A read the exporter waits for before it takes the page.
@@ -277,7 +280,7 @@ export default function Rich({
     const context = selection && textContext(selection, current.current, root.current?.querySelector('.ProseMirror') ?? undefined);
     textSelection.current?.(context ?? null);
   };
-  useEffect(() => { instance.current?.setReadonly(!editable || inspect); }, [editable, inspect]);
+  useEffect(() => { instance.current?.setReadonly(!canEdit.current); }, [editable, inspect]);
   useEffect(() => {
     if (!attachment) return;
     let cleanup: (() => void) | undefined;
@@ -369,7 +372,7 @@ export default function Rich({
           onCopy: () => { const pressed = copyPressed.current; if (pressed?.isConnected) showCopied(pressed); } },
       },
     });
-    crepe.setReadonly(!editable || inspect);
+    crepe.setReadonly(!canEdit.current);
     crepe.editor.use(keepGithubSyntax);
     crepe.editor.use(
       $prose(
@@ -519,14 +522,28 @@ export default function Rich({
                   const html = htmlStructure(state.doc), states = disclosedIn(path);
                   const isOpen = (key: string, initial: boolean) => states.get(key) ?? initial;
                   for (const at of opens) for (const key of closedAround(html, at, isOpen)) states.set(key, true);
-                  for (const item of drawHtml(html, { isOpen, image: htmlImage })) items.push(item);
+                  for (const item of drawHtml(html, { isOpen, image: htmlImage, clipboard })) items.push(item);
                 }
                 const set = DecorationSet.create(state.doc, items);
                 drawn = { doc: state.doc, version, editing, set };
                 return set;
               },
+              markViews: clipboard ? {
+                link(mark) {
+                  const href = mark.attrs.href;
+                  if (!clipboardLink(href)) return { dom: document.createElement("span") };
+                  const dom = document.createElement("a");
+                  dom.setAttribute("href", href);
+                  return { dom };
+                },
+              } : undefined,
               nodeViews: {
                 image(node) {
+                  if (clipboard) {
+                    const dom = document.createElement("span");
+                    dom.textContent = node.attrs.alt ?? "";
+                    return { dom };
+                  }
                   // An image beside a document on another machine is read from there through Rust. Until it loads,
                   // and whenever it cannot (refused, missing, or a host too old to serve images), a quiet line says
                   // where it is.
@@ -664,7 +681,7 @@ export default function Rich({
         crepe.editor.action((ctx) => {
           const { state } = ctx.get(editorViewCtx);
           kept.delete(path);
-          if (baseline && !closed.has(path) && hasHistory(state)) {
+          if (baseline && !clipboard && !closed.has(path) && hasHistory(state)) {
             const loaded = baseline.get();
             kept.set(path, { text: applied.current, doc: state.doc.toJSON(), history: historyOf(state), loaded: loaded.doc.toJSON(), loadedText: loaded.text });
             if (kept.size > KEPT_LIMIT) kept.delete(kept.keys().next().value!);
@@ -806,12 +823,16 @@ export default function Rich({
     if (focused) [...root.current?.querySelectorAll<HTMLElement>(".sidelit-disclosure") ?? []].find((button) => disclosureAt(button)?.key === found.key)?.focus();
     return true;
   };
+  const followLink = (reference: string) => {
+    if (clipboard && !clipboardLink(reference)) return;
+    if (isRemote(path)) linkTo.current?.(reference);
+    else void api.link(clipboard ? null : path, reference).catch(errors.current);
+  };
   // A link drawn from HTML has no `href`; its target goes to the same command a Markdown link's does.
   const followHtmlLink = (target: Element) => {
     const reference = htmlLinkAt(target);
     if (reference === undefined) return false;
-    if (isRemote(path)) linkTo.current?.(reference);
-    else void api.link(path, reference).catch(errors.current);
+    followLink(reference);
     return true;
   };
   return (
@@ -862,10 +883,7 @@ export default function Rich({
         if (!link) return;
         event.preventDefault();
         event.stopPropagation();
-        if (isRemote(path)) { linkTo.current?.(link.getAttribute("href") ?? ""); return; }
-        void api
-          .link(path, link.getAttribute("href") ?? "")
-          .catch(errors.current);
+        followLink(link.getAttribute("href") ?? "");
       }}
     />
   );

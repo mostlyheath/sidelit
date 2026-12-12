@@ -1,5 +1,6 @@
+import { CLIPBOARD_ONLY, clipboardId, isClipboard } from "./clipboard-page";
 import type { Opened, Snapshot, SaveResult, SavedDocument } from "./api";
-import { EDIT_LIMIT, sourceReason } from "./fidelity";
+import { EDIT_LIMIT, forgetMarkdown, sourceReason } from "./fidelity";
 import { READ_ONLY_TEXT, formatForPath, type DocumentFormat } from "./formats";
 import { Problem } from "./messages";
 import { checkDraft } from "./markdown-blocks";
@@ -25,8 +26,8 @@ export interface Document {
   arrival?: { find?: string; source: boolean };
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
-/** A document on another machine, and a code or other text file, is read only: its text is only ever what was read. */
-export const readOnly = (doc: Pick<Document, "path" | "format">) => isRemote(doc.path) || doc.format === "text";
+/** A read-only tab shows only what was read. It has no draft or saved baseline. */
+export const readOnly = (doc: Pick<Document, "path" | "format">) => isClipboard(doc.path) || isRemote(doc.path) || doc.format === "text";
 /** How change marks, the outline, and the unsaved-changes text read a document. Markdown in Source over
  * EDIT_LIMIT is read as lines, so no Markdown parse follows typing there. Read parses: its marks need blocks. */
 export const readAs = (doc: Pick<Document, "format" | "mode" | "text">): DocumentFormat | "lines" =>
@@ -74,6 +75,12 @@ export class Documents {
     );
     this.emit();
   }
+  private clipboardCount = 0;
+  openClipboard(text: string) {
+    const path = clipboardId(++this.clipboardCount);
+    this.open({ path, parent: "", snapshot: { text, hash: "" } });
+    return path;
+  }
   open(file: Opened, mode: Mode = "rendered") {
     if (this.get(file.path)) return;
     this.docs = [
@@ -97,7 +104,7 @@ export class Documents {
     if (doc) this.update(path, rendering(path, doc.text, mode, read));
   }
   restore(saved: SavedDocument) {
-    if (this.get(saved.path) || isRemote(saved.path) || formatForPath(saved.path) === "text") return;
+    if (this.get(saved.path) || isClipboard(saved.path) || isRemote(saved.path) || formatForPath(saved.path) === "text") return;
     this.open({ path: saved.path, parent: "", snapshot: saved.disk }, "source");
     this.edit(saved.path, saved.text);
     this.setMode(saved.path, saved.mode);
@@ -111,7 +118,7 @@ export class Documents {
   // Never replaces marks the person has not reviewed yet. Returns whether marks were set.
   compareWithCommit(path: string, committed: Snapshot, label?: string) {
     const doc = this.get(path);
-    if (!doc || doc.review || committed.text === doc.text) return false;
+    if (!doc || isClipboard(path) || doc.review || committed.text === doc.text) return false;
     this.update(path, { review: committed, reviewFrom: "commit", reviewLabel: label });
     return true;
   }
@@ -121,7 +128,8 @@ export class Documents {
     this.update(path, { review: undefined, reviewFrom: undefined, reviewLabel: undefined });
   }
   remove(path: string) {
-    this.bump(path);
+    if (isClipboard(path)) forgetMarkdown(this.get(path)?.text ?? "");
+    else this.bump(path);
     this.docs = this.docs.filter((d) => d.path !== path);
     this.emit();
   }
@@ -132,7 +140,7 @@ export class Documents {
   }
   async refresh(path: string, discard = false) {
     const before = this.get(path);
-    if (!before) return;
+    if (!before || isClipboard(path)) return;
     const token = this.bump(path);
     try {
       const disk = await this.transport.read(path);
@@ -185,6 +193,7 @@ export class Documents {
     }
   }
   async save(path: string, reviewed?: Snapshot): Promise<boolean> {
+    if (isClipboard(path)) throw new Problem(CLIPBOARD_ONLY);
     if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
     if (this.get(path)?.format === "text") throw new Problem(`${READ_ONLY_TEXT}.`, "Sidelit opens code and other text files for reading only.");
     if (!this.get(path) || this.get(path)!.saving) return false;

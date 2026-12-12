@@ -1,3 +1,4 @@
+import { isClipboard } from "./clipboard-page";
 import { Documents, dirty, type Document } from "./documents";
 import { hasContent, type FeedbackMessage } from "./inspection";
 import type { ReviewNotes } from "./review";
@@ -43,7 +44,7 @@ export async function approveFeedbackClose(
   if (noteIsSaved(reviews, note)) return { ...approval, savedNote: note };
   const choice = await choose(note, !!before.editingId);
   // A request about a document on another machine cannot be kept in Notes, so the only answers are Discard and Cancel.
-  if (choice !== 'Discard' && (choice !== 'Save to Notes' || isRemote(note.document.path))) return;
+  if (choice !== 'Discard' && (choice !== 'Save to Notes' || isRemote(note.document.path) || isClipboard(note.document.path))) return;
   if (!feedbackApprovalCurrent(current(), approval, reviews)) throw new Problem('The request changed during confirmation. Try again.');
   if (choice === 'Discard') return approval;
   await reviews.save(note);

@@ -1,3 +1,4 @@
+import { clipboardTitle, isClipboard } from "./clipboard-page";
 import {
   Fragment,
   lazy,
@@ -113,7 +114,7 @@ let sourceModule: typeof import("./Source") | undefined;
 const RESTORE_WAIT_MS = 10_000;
 const Source = lazy(async () => (sourceModule = await import("./Source")));
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
-const name = (path: string) => path.split("/").pop() ?? path;
+const name = (path: string) => isClipboard(path) ? clipboardTitle(path) : path.split("/").pop() ?? path;
 
 export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
@@ -441,7 +442,8 @@ export default function App() {
   const doc = docs.find((d) => d.path === active);
   // The sidebar follows the document: activating a tab from arthur shows arthur, and one from this Mac shows This Mac.
   const activePath = doc?.path;
-  useEffect(() => { if (activePath) setSidebarMachine(machineOf(activePath)); }, [activePath]);
+  const clipboard = isClipboard(activePath);
+  useEffect(() => { if (activePath && !isClipboard(activePath)) setSidebarMachine(machineOf(activePath)); }, [activePath]);
   // The machine the document on screen lives on, when it is on another machine. It is read only there.
   const docMachine = serverUrl ? undefined : (isRemote(doc?.path) ? machineOf(doc.path) ?? "another machine" : undefined);
   // Whether a request about it can go to Pi on that machine: the host there can pass one, and a Pi session there has
@@ -534,8 +536,8 @@ export default function App() {
   const feedbackDraft = draft.value;
   // The unsaved changes as they are when a request leaves, not as last shown.
   const draftNow = () => feedbackDoc ? draft.now(documents.get(feedbackDoc.path)?.text) : undefined;
-  // A document on another machine has no project on this Mac.
-  const projectRoot = doc && isRemote(doc.path) ? undefined
+  // Neither a clipboard page nor a document on another machine has a project on this Mac.
+  const projectRoot = clipboard || (doc && isRemote(doc.path)) ? undefined
     : (!doc || !workspace || doc.path.startsWith(workspace + '/') ? workspace : '') || doc?.path.split("/").slice(0, -1).join("/") || undefined;
   const captureFeedback = (selection: SelectionContext, intent: FeedbackIntent): FeedbackMessage => {
     const document = serverUrl
@@ -558,6 +560,7 @@ export default function App() {
     setCompare(null); setActive(path); setServerUrl(""); documents.setMode(path, "rendered", true);
   });
   const captureSelection = (selected: SelectionContext | null) => {
+    if (clipboard && !serverUrl) return;
     evidence.capture(serverUrl || comparison ? null : selected);
     selectionSnapshot.current = selected && (serverUrl || doc?.format !== "text") ? captureFeedback(selected, 'edit') : null;
     if (selected && feedbackAttempt && (serverUrl || doc?.format !== "text")) setFeedbackOpen(false);
@@ -565,7 +568,7 @@ export default function App() {
   };
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
     // A request about a document on another machine goes to a session there, only once one there can take it.
-    if (!serverUrl && doc?.format === "text") return;
+    if (!serverUrl && (clipboard || doc?.format === "text")) return;
     if (docMachine && !remoteReady) return;
     const next =selected === selection && selectionSnapshot.current
       ? { ...selectionSnapshot.current, intent } : captureFeedback(selected, intent);
@@ -718,6 +721,21 @@ export default function App() {
     show(file);
     if (!workspaceRef.current) await root(file.parent);
   }, [machines, report, applyStatus]);
+  const openClipboard = async () => {
+    if (modalBusy.current || quitting.current) return;
+    modalBusy.current = true;
+    try {
+      const text = await api.readClipboard();
+      if (!text) { say("The clipboard holds no text."); return; }
+      const path = documents.openClipboard(text);
+      activeRef.current = path;
+      setActive(path);
+      setServerUrl("");
+      setCompare(null);
+    } catch (error) {
+      say(typeof error === "string" ? error : "Sidelit could not read the clipboard.");
+    } finally { modalBusy.current = false; }
+  };
   const showLocal = async (file: Awaited<ReturnType<typeof api.open>>, source = false) => {
     documents.open(file, source ? "source" : "rendered");
     if (source) documents.setMode(file.path, "source");
@@ -918,8 +936,17 @@ export default function App() {
     }).catch((e) => { if (valid) { report(e); finishStartup(false); } });
     return () => { valid = false; void journal.stop(); };
   }, [journal, report, noteRecovery, say, reading]);
+  // Opening, switching or closing a clipboard tab alone must not schedule even an empty checkpoint.
+  const previousSession = useRef<{ files: Document[]; workspace: string; active: string; savedUnsent?: SavedUnsent }>(undefined);
   useEffect(() => {
-    if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active, [], savedUnsent));
+    if (!initialized || quitting.current) return;
+    const files = docs.filter(d => !isClipboard(d.path));
+    const before = previousSession.current;
+    const current = isClipboard(active) ? before?.active ?? "" : active;
+    if (before && before.active === current && before.workspace === workspace && before.savedUnsent === savedUnsent
+      && files.length === before.files.length && files.every((file, i) => before.files[i] === file)) return;
+    previousSession.current = { files, workspace, active: current, savedUnsent };
+    journal.queue(sessionSnapshot(documents, workspace, current, [], savedUnsent));
   }, [docs, workspace, active, initialized, journal, savedUnsent]);
   const changeRecovery = async (enabled: boolean) => {
     await journal.stop();
@@ -952,7 +979,7 @@ export default function App() {
     for (const saved of session.documents) documents.restore(saved);
     if (session.workspace) await root(session.workspace).catch(report);
     setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
-    await Promise.all(documents.docs.filter((d) => !isRemote(d.path)).map((d) => documents.refresh(d.path)));
+    await Promise.all(documents.docs.filter((d) => !isRemote(d.path) && !isClipboard(d.path)).map((d) => documents.refresh(d.path)));
     // Back in the composer; a note edit once Notes has loaded, to find its note. Nothing is sent or saved. Until
     // then it stays in the checkpoint as it was.
     if (session.unsent) setRestoredUnsent(session.unsent);
@@ -1025,7 +1052,7 @@ export default function App() {
       off.push(
         await listen("disk-changed", () => {
           setRefresh((n) => n + 1);
-          for (const d of documents.docs) if (!isRemote(d.path)) void documents.refresh(d.path);
+          for (const d of documents.docs) if (!isRemote(d.path) && !isClipboard(d.path)) void documents.refresh(d.path);
         }),
       );
       off.push(await listen<RemoteStatus>("remote-state", (event) => applyStatus(event.payload)));
@@ -1212,6 +1239,7 @@ export default function App() {
       requestAnimationFrame(() => { if (!documents.get(d.path)) disposeRich(d.path); });
       setActive((current) => current === d.path ? documents.docs.at(-1)?.path ?? "" : current);
       setCompare(null);
+      if (isClipboard(d.path)) return;
       // Closing a document on another machine releases its watch there.
       if (isRemote(d.path)) { machines.found(d.path); await api.remoteClose(d.path); }
       else await api.close(d.path);
@@ -1308,7 +1336,7 @@ export default function App() {
   quitRef.current = quit;
   const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine,
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine, clipboard,
   });
   const actionRef = useRef((action: string) => {});
   actionRef.current = (action) => {
@@ -1353,6 +1381,7 @@ export default function App() {
     if (action === "save") void save();
     if (action === "open" || action === "folder")
       void api.choose(action === "folder").catch(report);
+    if (action === "clipboard") void openClipboard();
     if (action === "remote") setRemoteDialog({});
     if (action === "compare") setTool("compare");
     if (action === "links") setTool("links");
@@ -1364,7 +1393,7 @@ export default function App() {
     if (action === "clear-history") void clearHistory();
     // The toolbar button also puts the panels away; the key and the menu only toggle, so a request being typed stays.
     if (action === "inspect") setInspect(value => !value);
-    if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc) void documents.refresh(doc.path).catch(report); }
+    if (action === "refresh") { setPreviewRefresh(value => value + 1); if (doc && !clipboard) void documents.refresh(doc.path).catch(report); }
     if (action === "sidebar") toggleSidebar();
     if (action === "machines" && switcher) openMachineMenu();
     if (action === "mode-read") showRead();
@@ -1450,7 +1479,7 @@ export default function App() {
     try {
       // A code or other text file is read only, here or on another machine; Save As is off for it, and a late menu
       // event goes no further.
-      if (doc.format === "text") return;
+      if (clipboard || doc.format === "text") return;
       if (isRemote(doc.path)) {
         // A copy on this Mac, through the same native Save dialog, with only the file name suggested. The tab on the
         // other machine stays as it is; the copy is a new local document that does not follow it.
@@ -1484,7 +1513,7 @@ export default function App() {
   // write nothing to the document: Export writes a new file the person chooses in a native dialog, and Print hands the
   // window to the system's print dialog with only that page showing.
   const exportPage = async (action: "export-html" | "print") => {
-    if (!doc || modalBusy.current || quitting.current) return;
+    if (!doc || clipboard || modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     try {
       const now = documents.get(doc.path) ?? doc;
@@ -1548,11 +1577,11 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
-    remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
+    clipboard, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
   const pairingAction = evidence.cancel && !serverUrl && (doc?.format === "markdown" || doc?.format === "text")
     ? "use-evidence" : findable && !editing ? "show-me" : undefined;
-  const askSelection = (!!serverUrl || doc?.format !== "text") && (!docMachine || remoteReady);
+  const askSelection = (!!serverUrl || (!clipboard && doc?.format !== "text")) && (!docMachine || remoteReady);
   useKeyHandler({
     cancelEvidence: evidence.cancel,
     actionRef, surface, facts, dialogOpen: surface.dialog, reviewOpen, feedbackOpen, reviewAttachmentId, inspect, selection,
@@ -1614,7 +1643,7 @@ export default function App() {
   const barParts = barKind === "changes" ? changesParts : barKind === "walk" ? walkParts : barKind === "find" ? findParts : undefined;
   // A note about the page in front of the person, in the status bar. It has no action.
   const statusNotes = !doc || comparison || serverUrl ? [] : [
-    ...(mode === "rendered" && /^(---|\+\+\+)[ \t]*\r?\n/.test(doc.text) ? ["Frontmatter is kept unchanged. Use Source to edit metadata."] : []),
+    ...(mode === "rendered" && /^(---|\+\+\+)[ \t]*\r?\n/.test(doc.text) ? [clipboard ? "Use Source to see the frontmatter." : "Frontmatter is kept unchanged. Use Source to edit metadata."] : []),
     ...(reason ? [`${reason} No content has been removed.`] : []),
   ];
   if (arrival) statusNotes.unshift(`${name(arrival.path)} arrived.`);
@@ -1626,7 +1655,7 @@ export default function App() {
   const bar = toolbarItems({
     doc: !!doc, serverUrl: !!serverUrl, request: !!feedback, format: doc?.format, inspecting: inspect,
     notes: reviewState.record.notes.length, notesError: !!reviewState.error, notesOpen: reviewOpen, saveLabel: saveButton?.label,
-    remote: !!docMachine && !remoteReady,
+    clipboard, remote: !!docMachine && !remoteReady,
   }, shown);
   useEffect(() => {
     if (bar.save || !savedFromButton.current) return;
@@ -1639,7 +1668,7 @@ export default function App() {
   const offered = () => { writeWelcomeOffered(); setWelcomeOffer(false); };
   const status = statusBar({
     doc: !!doc, serverUrl: !!serverUrl, kind: doc ? documentKind(doc) : undefined, notice: noticeInBar ? "" : doc?.notice ?? "", update: !!updateNotice, waiting: !!remote.notice, setup: !!setupWords, recovery: recoveryNotice === "due" && recovery.enabled && initialized,
-    notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
+    clipboard, notes: statusNotes.length, crlf: !!doc?.text.includes("\r\n"), remote: !!docMachine,
   }, shown);
   const docStatus = docMachine ? remote.states[docMachine] : undefined;
   // Said once, the first time recovery is on without the person having chosen it.
@@ -1791,7 +1820,7 @@ export default function App() {
                   key={d.path}
                 >
                   <button
-                    title={isRemote(d.path) ? whereOn(d.path) : d.path}
+                    title={isClipboard(d.path) ? name(d.path) : isRemote(d.path) ? whereOn(d.path) : d.path}
                     aria-current={d.path === active ? "page" : undefined}
                     // The tab strip is one Tab stop; the close button is reached with Delete or Backspace here.
                     onKeyDown={(e) => {
@@ -1892,7 +1921,7 @@ export default function App() {
                     readOnly={readOnly(doc)}
                     history={history}
                     onChange={(text) => typeInto(doc.path, text)}
-                    onTextSelection={doc.format === "text" && (!evidence.cancel || docMachine) ? undefined : captureSelection}
+                    onTextSelection={clipboard || (doc.format === "text" && (!evidence.cancel || docMachine)) ? undefined : captureSelection}
                     changes={excludedDraft ? undefined : changeSet}
                     changeNav={changeNav}
                     jump={jump?.path === doc.path ? jump : undefined}
@@ -1954,11 +1983,11 @@ export default function App() {
                   onError={report}
                   history={history}
                   inspect={inspect}
-                  onTextSelection={captureSelection}
-                  onElementInspect={openFeedback}
+                  onTextSelection={clipboard ? undefined : captureSelection}
+                  onElementInspect={clipboard ? undefined : openFeedback}
                   evidence={!editing && !inspect ? evidence.drawings : undefined}
                   onDiagram={setDiagram}
-                  editable={editing && !docMachine}
+                  editable={editing && !readOnly(doc)}
                   attachment={attachment}
                   reveal={reveal}
                   changes={excludedDraft ? undefined : changeSet}
@@ -2104,7 +2133,7 @@ export default function App() {
         serverUrl={serverUrl}
         onServerOpen={(url) => { setCompare(null); setServerUrl(url); setServerDialog(false); }}
         onServerClose={() => setServerDialog(false)}
-        selectionActions={selection && (askSelection || (pairingAction && !docMachine) || (verdict && reviewOpenFor(verdict))) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection}
+        selectionActions={selection && (askSelection || (pairingAction && !docMachine && !clipboard) || (verdict && reviewOpenFor(verdict))) && !feedbackOpen && !reviewOpen && !prompt && <SelectionActions selection={selection}
           evidence={pairingAction ? { id: pairingAction, why: whyOff(pairingAction, facts), run: () => actionRef.current(pairingAction) } : undefined}
           ask={askSelection} onAction={intent => openFeedback(selection, intent)}
           onNote={verdict && reviewOpenFor(verdict) ? () => {
@@ -2123,7 +2152,7 @@ export default function App() {
         onQuickFind={async (path, text) => { await open(path); pointTo(path, { text }); }}
         onQuickClose={() => setQuick(false)}
         tool={tool}
-        doc={docMachine ? undefined : doc}
+        doc={docMachine || clipboard ? undefined : doc}
         onToolClose={() => setTool(undefined)}
         onCompare={async (revision) => {
           if (!doc) return;
