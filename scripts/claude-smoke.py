@@ -24,8 +24,9 @@ if registry.exists():
 pid = os.getpid()
 session = uuid.uuid4().hex
 target = 'claude-' + hashlib.sha256(f'{pid}\n{session}'.encode()).hexdigest()[:24]
-entry, turns = registry / f'{pid}.json', registry / f'{pid}.turns.json'
-if any(os.path.lexists(path) for path in (entry, turns, registry / f'{pid}.lock')):
+entry, turns, lock = (registry / f'{pid}.{suffix}' for suffix in ('json', 'turns.json', 'lock'))
+waiters = set()
+if any(os.path.lexists(path) for path in (entry, turns, lock)):
     raise SystemExit('This process id already has hook files.')
 
 
@@ -41,6 +42,8 @@ def quiet(name, **fields):
 
 
 def armed(child):
+    waiters.add(child.pid)
+
     def ready():
         record = json.loads(entry.read_text())
         return (record['sessionId'] == session and record['waiter'] == child.pid
@@ -138,8 +141,14 @@ with tempfile.TemporaryDirectory(prefix='sidelit-claude-') as tmp, isolated_app(
         report = {'result': 'PASS', 'checks': ['session listed', 'Explain', 'exact prompts', 'turn ended',
                                               'answer', 'Notes batch', 'session ended'], **app.guard.check()}
     finally:
-        # Never clear the registry. Only these two files identify themselves by session.
+        # A forced stop can leave a socket. Only our waiters' exact names are ours.
+        for waiter in waiters:
+            path = registry / f'{pid}-{waiter}.sock'
+            if not path.is_symlink() and path.is_socket():
+                path.unlink(missing_ok=True)
+        if not lock.is_symlink() and lock.is_file():
+            lock.unlink(missing_ok=True)
         for path in (entry, turns):
-            if path.is_file() and not path.is_symlink() and json.loads(path.read_text()).get('sessionId') == session:
-                path.unlink()
+            if not path.is_symlink() and path.is_file() and json.loads(path.read_text()).get('sessionId') == session:
+                path.unlink(missing_ok=True)
 print(json.dumps(report))

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import time
 import urllib.request
@@ -78,5 +79,11 @@ def hook(event, folder, **env):
         yield child
     finally:
         if child.poll() is None:
-            child.kill()
+            # The plan check can leave the reader stopped. Let the hook unlink its socket.
+            child.send_signal(signal.SIGCONT)
+            child.terminate()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
         child.communicate(timeout=5)
