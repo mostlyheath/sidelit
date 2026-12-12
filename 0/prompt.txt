@@ -1,0 +1,23 @@
+# Fix the 1.0 bug-hunt findings: verdicts
+
+Sidelit 1.0.0 ships Monday 2026-12-14 with no release candidate. A reviewer read main (ebe3708) and found the bugs in **/home/heath/.bb/thread-storage/thr_h3k94tddj5/hunt/verdicts-report.md** (read it in full; its scratch reproductions are under /tmp/hunt-verdicts/, which you may read and copy from). Your job: fix them, each with a test that fails before the fix and passes after.
+
+Worktree: /home/heath/code/sidelit/.claude/worktrees/hunt-verdicts (branch `hunt-verdicts`, from main). Work and commit only there (one commit per finding, or a few grouped by file, with a message saying what the person would have hit). Do not push. Run `pnpm install --frozen-lockfile` first (do not symlink node_modules). Read AGENTS.md first: its invariants are binding, and a fix must not weaken one.
+
+Before fixing each finding, confirm it is real by reading the code at main; if one turns out not to be real, skip it and say why. Keep each fix as small as the bug allows: no refactors, no new features, no saved-format or host-protocol changes. Where a reviewer's suggested fix would need one, find a fix that fails closed instead (refuse, keep, or ask) and say what you chose.
+
+Scope: findings 1 to 7. Leave finding 8 (Install & Restart and new reviews) to the core branch, which owns the final checks before exit. For finding 2 (a staged Claude plan that Save writes into a temporary file the hook then deletes): make a staged plan read only with a fixed reason, keeping Save As if it already works for read-only documents. For finding 3 (a second client approving changed text through a host): no protocol change; fail closed, so a client that cannot establish the hash the review was handed over with cannot Approve (Send back with notes still works), and say why in the bar in fixed words.
+
+## Checks before finishing (all must pass)
+`pnpm check`; `pnpm test`; browser specs for what you touched and then the full suite once, always with `BROWSER_PORT=5411` (other agents share this machine); `cargo fmt --manifest-path src-tauri/Cargo.toml --check`; `cargo test --manifest-path src-tauri/Cargo.toml`; if you touch host/ or a file it compiles by `#[path]`: `cargo fmt --manifest-path host/Cargo.toml --check`, `cargo clippy --manifest-path host/Cargo.toml --all-targets --locked -- -D warnings`, `cargo test --manifest-path host/Cargo.toml --locked`. Headless Linux: no desktop checks.
+
+## Do not
+Touch ~/.claude, ~/.pi, /tmp/sidelit-claude-*, ssh, tailscale, Rex, or a running Sidelit host. Push.
+
+Finish with a short report: each finding fixed (one line: what changed, the test), skipped (why), and the check results with counts.
+
+---
+
+[bb message from thread:thr_h3k94tddj5]
+
+Please undo finding 3's fix (commit 0798e68, "Refuse approval when a second client could be reading a different version") while keeping your other six fixes. Disabling Approve for every host review removes a shipped feature, and the first open on a single client already happens after the handoff, so a second client is no weaker than that. Restore main's behavior for remote approval (each client pins the hash of its first verified open, `remote_arrival`), including docs/reviewing.md and docs/user-guide.md, and keep or adapt the remote/tests.rs test so it still passes with main's behavior. A plain `git revert 0798e68` conflicts in browser/review.spec.ts and src-tauri/src/verdicts.rs with your later commits, so resolve by hand. Commit as a new commit on hunt-verdicts (no history rewrite), rerun pnpm check, the unit tests, browser/review.spec.ts on port 5411, and cargo test for src-tauri, then report. No push. The real fix (the host sending a handoff hash in reviewRequest) will be filed for after 1.0.
