@@ -1,3 +1,4 @@
+import { followPage, useReadingTime, type Reading } from "./reading";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Crepe } from "@milkdown/crepe";
 import { editorStateOptionsCtx, editorViewCtx, parserCtx, prosePluginsCtx, schemaCtx, serializerCtx } from "@milkdown/kit/core";
@@ -60,7 +61,7 @@ const codeHighlight = syntaxHighlighting(
     { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
   ]),
 );
-const positions = new Map<string, { selection: number; scroll: number }>();
+const positions = new Map<string, number>();
 // Images arrive over IPC; reserving their last known size stops recreated views from collapsing and shifting the page.
 const imageSizes = new Map<string, { width: number; height: number }>();
 // An SVG that gives no size of its own draws at its viewBox's, as it would beside the diagram tool that made it, and
@@ -183,6 +184,7 @@ export default function Rich({
   follow,
   onLink,
   onDiagram,
+  reading,
   copy,
 }: {
   path: string;
@@ -210,10 +212,12 @@ export default function Rich({
   onLink?: (href: string) => void;
   // Expand on a diagram: a copy of its drawing, for the app to show larger, and the button to come back to.
   onDiagram?: (diagram: { drawing: SVGSVGElement; from: HTMLElement }) => void;
+  reading?: Reading;
   copy?: DrawnCopy;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  useReadingTime(ready ? reading : undefined, path, text);
   // A document on another machine is never editable, whatever the mode says.
   const canEdit = useRef(editable && !inspect && !isRemote(path) && !copy); canEdit.current = editable && !inspect && !isRemote(path) && !copy;
   const copied = useRef(copy);
@@ -629,11 +633,11 @@ export default function Rich({
           applied.current = current.current;
         }
         const position = positions.get(path);
-        if (position) {
+        if (position !== undefined) {
           crepe.editor.action((ctx) => {
             const view = ctx.get(editorViewCtx);
             const at = Math.min(
-              position.selection,
+              position,
               view.state.doc.content.size,
             );
             view.dispatch(
@@ -642,7 +646,6 @@ export default function Rich({
               ),
             );
           });
-          root.current!.scrollTop = position.scroll;
         }
       })
       .catch(errors.current);
@@ -663,16 +666,18 @@ export default function Rich({
           }
         });
         crepe.editor.action((ctx) =>
-          positions.set(path, {
-            selection: ctx.get(editorViewCtx).state.selection.anchor,
-            scroll: root.current?.scrollTop ?? 0,
-          }),
+          positions.set(path, ctx.get(editorViewCtx).state.selection.anchor),
         );
         void crepe.destroy();
         instance.current = null;
       }
     };
   }, [path]);
+  useEffect(() => {
+    const pane = root.current, page = pane?.querySelector(".ProseMirror");
+    if (!ready || !reading || !pane || !page) return;
+    return followPage(pane, page, reading, path, editable ? "edit" : "read");
+  }, [ready, reading, path, editable]);
   useEffect(() => {
     if (!ready || !changeNav?.nonce) return;
     const frame = requestAnimationFrame(() => root.current?.querySelector(`[data-sidelit-change="${changeNav.index}"]`)?.scrollIntoView({ block: "center" }));

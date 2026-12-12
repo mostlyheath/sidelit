@@ -1,0 +1,335 @@
+//! Reading places. Loading a record never asks the filesystem about a document.
+use crate::{
+    files::{self, Result},
+    service::Service,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashSet,
+    fs::{File, Permissions},
+    io::{self, Read},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        io::AsRawFd,
+    },
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::{AppHandle, Manager, State};
+
+const FORMAT: u64 = 1;
+const LIMIT: usize = 500;
+const BYTES: u64 = 5 * 1024 * 1024;
+const MAX_TIME: u64 = 8_640_000_000_000_000;
+const FAILED: &str = "Sidelit could not use the saved reading places.";
+const NEWER: &str = "A newer Sidelit saved the reading places. They were left alone.";
+
+#[derive(Default)]
+pub struct Reading(Mutex<()>);
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+struct Anchor {
+    block: u32,
+    offset: u32,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+struct Seen {
+    at: u64,
+    hash: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct Entry {
+    path: String,
+    updated: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seen: Option<Seen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    handed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<Anchor>,
+}
+
+impl Entry {
+    fn valid(&self) -> bool {
+        self.path.starts_with('/')
+            && self.path.len() <= 4096
+            && !self.path.chars().any(char::is_control)
+            && self.path[1..]
+                .split('/')
+                .all(|p| !matches!(p, "" | "." | ".."))
+            && self.updated <= MAX_TIME
+            && self.handed.is_none_or(|at| at <= MAX_TIME)
+            && self.seen.as_ref().is_none_or(|s| {
+                s.at <= MAX_TIME
+                    && s.hash.len() == 64
+                    && s.hash
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+            && [&self.read, &self.edit, &self.source]
+                .into_iter()
+                .flatten()
+                .all(|a| a.block <= files::MAX_BYTES as u32 && a.offset <= 1_000_000)
+    }
+}
+
+fn bounded(mut entries: Vec<Entry>) -> Vec<Entry> {
+    entries.retain(Entry::valid);
+    entries.sort_by_key(|e| std::cmp::Reverse(e.updated));
+    let mut paths = HashSet::new();
+    entries.retain(|e| paths.insert(e.path.clone()));
+    entries.truncate(LIMIT);
+    entries
+}
+
+#[derive(Serialize)]
+pub struct Loaded {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) newer: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct Version {
+    #[serde(default = "first")]
+    version: u64,
+}
+fn first() -> u64 {
+    1
+}
+
+#[derive(Serialize)]
+struct Record {
+    version: u64,
+    entries: Vec<Entry>,
+}
+
+fn private(file: &File, mode: u32) -> Result<()> {
+    let m = file.metadata().map_err(|_| FAILED)?;
+    if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o777 != mode {
+        return Err(FAILED.into());
+    }
+    Ok(())
+}
+
+fn read_in(dir: &File) -> Result<Loaded> {
+    private(dir, 0o700)?;
+    let file = match files::open_beneath(dir, Path::new("places.json"), false) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(empty()),
+        Err(_) => return Err(FAILED.into()),
+    };
+    private(&file, 0o600)?;
+    let meta = file.metadata().map_err(|_| FAILED)?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(FAILED.into());
+    }
+    // Probe even an oversized file for its version. Decode entries only for our own format.
+    let bytes = files::read_file(&file, BYTES).ok();
+    let Version { version } = match &bytes {
+        Some(b) => serde_json::from_slice(b),
+        None => serde_json::from_reader(io::BufReader::new(file.take(files::MAX_VERSION_PROBE))),
+    }
+    .map_err(|_| FAILED)?;
+    if version > FORMAT {
+        return Ok(Loaded {
+            entries: vec![],
+            newer: Some(version),
+        });
+    }
+    if version != FORMAT {
+        return Err(FAILED.into());
+    }
+    #[derive(Deserialize)]
+    struct Saved {
+        entries: Vec<serde_json::Value>,
+    }
+    let saved: Saved = serde_json::from_slice(&bytes.ok_or(FAILED)?).map_err(|_| FAILED)?;
+    Ok(Loaded {
+        entries: bounded(
+            saved
+                .entries
+                .into_iter()
+                .filter_map(|e| serde_json::from_value(e).ok())
+                .collect(),
+        ),
+        newer: None,
+    })
+}
+
+fn empty() -> Loaded {
+    Loaded {
+        entries: vec![],
+        newer: None,
+    }
+}
+
+pub(crate) fn read(folder: &Path) -> Result<Loaded> {
+    match files::open_canonical(folder, true) {
+        Ok(dir) => read_in(&dir),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(empty()),
+        Err(_) => Err(FAILED.into()),
+    }
+}
+
+fn folder_for_write(folder: &Path) -> io::Result<File> {
+    match files::open_canonical(folder, true) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let parent = folder_for_write(folder.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+            let name = folder.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+            let c = std::ffi::CString::new(name.as_encoded_bytes())?;
+            if unsafe { libc::mkdirat(parent.as_raw_fd(), c.as_ptr(), 0o700) } != 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(error);
+                }
+            }
+            files::open_beneath(&parent, Path::new(name), true)
+        }
+        result => result,
+    }
+}
+
+pub(crate) fn save(
+    folder: &Path,
+    entries: Vec<Entry>,
+    granted: impl Fn(&Path) -> bool,
+) -> Result<()> {
+    let dir = folder_for_write(folder).map_err(|_| FAILED)?;
+    let old = read_in(&dir)?;
+    if old.newer.is_some() {
+        return Err(NEWER.into());
+    }
+    let entries = bounded(entries);
+    // A delayed write may outlive the tab. Without a grant an old entry may only stay as it was or go.
+    for entry in &entries {
+        if !granted(Path::new(&entry.path)) && !old.entries.contains(entry) {
+            return Err(FAILED.into());
+        }
+    }
+    let text = serde_json::to_string(&Record {
+        version: FORMAT,
+        entries,
+    })
+    .map_err(|_| FAILED)?;
+    if text.len() as u64 > BYTES {
+        return Err(FAILED.into());
+    }
+    files::Place::in_folder(dir, c"places.json")
+        .replace(&text, Some(Permissions::from_mode(0o600)), false)
+        .map_err(|_| FAILED.into())
+}
+
+fn folder(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| FAILED)?
+        .join("reading"))
+}
+
+#[tauri::command]
+pub async fn load_reading(app: AppHandle, reading: State<'_, Reading>) -> Result<Loaded> {
+    let _guard = reading.0.lock().unwrap_or_else(|e| e.into_inner());
+    read(&folder(&app)?)
+}
+
+#[tauri::command]
+pub async fn store_reading(
+    app: AppHandle,
+    reading: State<'_, Reading>,
+    state: State<'_, Service>,
+    entries: Vec<Entry>,
+) -> Result<()> {
+    let _guard = reading.0.lock().unwrap_or_else(|e| e.into_inner());
+    save(&folder(&app)?, entries, |path| state.covers(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, os::unix::fs::symlink};
+
+    fn root() -> (tempfile::TempDir, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().canonicalize().unwrap().join("reading");
+        save(&dir, vec![], |_| true).unwrap();
+        (t, dir)
+    }
+
+    fn entry(i: u64) -> Entry {
+        serde_json::from_value(json!({"path":format!("/notes/{i}.rs"),"updated":i,"seen":{"at":i,"hash":files::hash(b"draft")}})).unwrap()
+    }
+
+    #[test]
+    fn private_bounded_newest_first_and_no_ungranted_insert() {
+        let (_t, dir) = root();
+        let file = dir.join("places.json");
+        save(&dir, (0..510).map(entry).collect(), |_| true).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+        let loaded = read(&dir).unwrap().entries;
+        assert_eq!(loaded.len(), LIMIT);
+        assert_eq!(loaded[0], entry(509));
+        assert_eq!(loaded[499], entry(10));
+        save(&dir, loaded, |_| false).unwrap();
+        assert!(save(&dir, vec![entry(1)], |_| false).is_err());
+        fs::set_permissions(&file, Permissions::from_mode(0o644)).unwrap();
+        assert!(read(&dir).is_err());
+        assert!(save(&dir, vec![], |_| true).is_err());
+    }
+
+    #[test]
+    fn skips_bad_entries_and_unknown_fields_and_accepts_missing_version() {
+        let (_t, dir) = root();
+        let mut good = serde_json::to_value(entry(7)).unwrap();
+        good["unknown"] = json!("future");
+        fs::write(dir.join("places.json"), json!({"more":true,"entries":[
+            3, {}, {"path":"remote://m/a.md","updated":2},
+            {"path":"/a/../b","updated":2}, {"path":"/a","updated":2,"read":{"block":1,"offset":1000001}},
+            {"path":"/a","updated":2,"seen":{"at":0,"hash":"draft"}},good
+        ]}).to_string()).unwrap();
+        assert_eq!(read(&dir).unwrap().entries, [entry(7)]);
+    }
+
+    #[test]
+    fn newer_even_oversize_and_damaged_are_never_replaced_or_cleared() {
+        let (_t, dir) = root();
+        let file = dir.join("places.json");
+        for size in [0, BYTES as usize] {
+            let body = json!({"version":2,"entries":"x".repeat(size)}).to_string();
+            fs::write(&file, &body).unwrap();
+            assert_eq!(read(&dir).unwrap().newer, Some(2));
+            assert!(save(&dir, vec![entry(1)], |_| true).is_err());
+            assert!(save(&dir, vec![], |_| true).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), body);
+        }
+        fs::write(&file, "{").unwrap();
+        assert!(save(&dir, vec![], |_| true).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "{");
+    }
+
+    #[test]
+    fn refuses_links_including_the_folder() {
+        let (_t, dir) = root();
+        let file = dir.join("places.json");
+        let elsewhere = dir.join("elsewhere");
+        fs::rename(&file, &elsewhere).unwrap();
+        symlink(&elsewhere, &file).unwrap();
+        assert!(read(&dir).is_err());
+        assert!(save(&dir, vec![entry(1)], |_| true).is_err());
+        assert!(file.is_symlink());
+        let linked = dir.with_file_name("linked");
+        symlink(&dir, &linked).unwrap();
+        assert!(read(&linked).is_err());
+        assert!(save(&linked, vec![], |_| true).is_err());
+        assert!(save(&linked.join("sub"), vec![], |_| true).is_err());
+        assert!(!dir.join("sub").exists());
+    }
+}

@@ -24,6 +24,7 @@ mod menu;
 mod panes;
 mod pi_link;
 mod preview;
+mod reading;
 mod recovery;
 mod remote;
 mod requests;
@@ -418,6 +419,7 @@ fn main() {
         .manage(service::Service::default())
         .manage(recovery::Recovery::default())
         .manage(review::Review::default())
+        .manage(reading::Reading::default())
         .manage(history::History::default())
         .manage(baselines::Baselines::default())
         .manage(requests::Requests::default())
@@ -502,6 +504,8 @@ fn main() {
             agents::send_review,
             review::load_review,
             review::store_review,
+            reading::load_reading,
+            reading::store_reading,
             history::load_history,
             history::store_history,
             history::clear_history,

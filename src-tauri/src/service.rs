@@ -39,10 +39,14 @@ pub struct Inner {
 pub struct Service(pub Mutex<Inner>, Mutex<()>);
 
 impl Service {
+    // For a saved canonical name, before even asking whether it exists.
+    pub(crate) fn covers(&self, path: &Path) -> bool {
+        let inner = self.0.lock().unwrap();
+        inner.grants.contains(path) || inner.roots.iter().any(|root| path.starts_with(root))
+    }
     pub(crate) fn allowed(&self, path: &Path) -> Result<PathBuf> {
         let p = files::identity(path)?;
-        let inner = self.0.lock().unwrap();
-        if inner.grants.contains(&p) || inner.roots.iter().any(|r| p.starts_with(r)) {
+        if self.covers(&p) {
             Ok(p)
         } else {
             Err("This path has not been authorized. Use Open File or Open Folder.".into())

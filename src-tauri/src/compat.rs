@@ -7,7 +7,7 @@
 //! Folder layout (a later release may add names; a name a reader does not have is not in its report):
 //! `data/` is the app's data folder, `home/` the person's home folder.
 use crate::{
-    agents, baselines, files, frame, history, integrations, log, recovery, review, updates,
+    agents, baselines, files, frame, history, integrations, log, reading, recovery, review, updates,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -82,6 +82,7 @@ fn write_all(dir: &Path) {
     store
         .checkpoint(&data.join("recovery/session.json"), session)
         .unwrap();
+    reading::save(&data.join("reading"), vec![place()], |_| true).unwrap();
     // The request history: an answered request on another machine and one still waiting.
     let entries: Vec<history::Entry> = serde_json::from_value(json!([
         {"id":"req-1","intent":"explain","instruction":"Why this order?",
@@ -188,6 +189,29 @@ fn check_recovery(dir: &Path) -> Result<Outcome, String> {
     }
     expect(loaded, "the session with its unsent request")
 }
+fn place() -> reading::Entry {
+    serde_json::from_value(json!({
+        "path": DOCUMENT, "updated": 100,
+        "seen": {"at": 99, "hash": files::hash(b"compat")},
+        "read": {"block": 3, "offset": 500000},
+        "edit": {"block": 5, "offset": 0},
+        "source": {"block": 12, "offset": 4000}
+    }))
+    .unwrap()
+}
+
+fn check_reading(dir: &Path) -> Result<Outcome, String> {
+    let folder = data(dir).join("reading");
+    if !present(&folder.join("places.json")) {
+        return Ok(Outcome::Absent);
+    }
+    let loaded = reading::read(&folder)?;
+    if loaded.newer.is_some() {
+        return Ok(Outcome::Newer);
+    }
+    expect(loaded.entries == [place()], "the reading places and hash")
+}
+
 fn check_history(dir: &Path) -> Result<Outcome, String> {
     let path = data(dir).join("history/requests.json");
     if !present(&path) {
@@ -296,10 +320,11 @@ fn check_package(dir: &Path) -> Result<Outcome, String> {
     }
 }
 
-const CHECKS: [Check; 11] = [
+const CHECKS: [Check; 12] = [
     ("review-notes", check_notes),
     ("review-marks", check_baseline),
     ("recovery-checkpoint", check_recovery),
+    ("reading-places", check_reading),
     ("request-history", check_history),
     ("update-channel", check_channel),
     ("error-log", check_log),
@@ -399,4 +424,17 @@ fn write_pi_link_messages() {
         let value: Value = serde_json::from_str(&line).unwrap();
         fs::write(dir.join(format!("app-{name}.json")), value.to_string()).unwrap();
     }
+}
+
+#[test]
+fn reads_frozen_reading_places() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().canonicalize().unwrap().join("reading");
+    reading::save(&dir, vec![], |_| true).unwrap();
+    fs::write(
+        dir.join("places.json"),
+        include_bytes!("../../tests/fixtures/compat/reading-1/places.json"),
+    )
+    .unwrap();
+    assert_eq!(reading::read(&dir).unwrap().entries, [place()]);
 }

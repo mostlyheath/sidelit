@@ -4,6 +4,7 @@
 import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, SystemFonts, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
+import type { Place } from "../src/reading";
 import type { SavedRequest } from "../src/request-history";
 
 export interface MockConfig {
@@ -35,6 +36,8 @@ export interface MockConfig {
   /** The request history `load_history` returns, as the file kept across a restart; `historyNewer` is a newer Sidelit's format. */
   history?: SavedRequest[];
   historyNewer?: number;
+  reading?: Place[];
+  readingNewer?: number;
   /** What `agent_answer` and `remote_answer` give, once the turn ended, for an Explain or Review sent from here to a
    * session whose extension gives answers (`answers` on its target). Default: none kept. */
   answer?: AgentAnswer;
@@ -195,7 +198,6 @@ export const NOT_MOCKED: Record<string, string> = {
   choose: "Opens a native file dialog.",
   install_update: "Replaces the app bundle.",
   restart_after_update: "Restarts the app.",
-  quit: "Exits the app.",
   focus_agent: "Focuses a Rex pane outside the app.",
 };
 
@@ -519,6 +521,9 @@ export function installMock(cfg: MockConfig) {
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
     load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
     store_review: () => null,
+    quit: () => null,
+    load_reading: () => ({ entries: cfg.readingNewer ? [] : cfg.reading ?? [], newer: cfg.readingNewer }),
+    store_reading: ({ entries }: { entries: Place[] }) => { cfg.reading = entries; return null; },
     load_history: () => ({ entries: cfg.historyNewer ? [] : cfg.history ?? [], ...(cfg.historyNewer ? { newer: cfg.historyNewer } : {}) }),
     store_history: () => null,
     clear_history: () => null,

@@ -42,6 +42,12 @@ A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it 
 
 More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 
+### Pick up where you stopped
+
+Reopen a document and Sidelit scrolls to your place, even after a restart. Read, Edit, and Source each keep a place. A link to a heading or a `--find` request takes you there first. Sidelit counts blocks (lines in Source), so after edits you may land a little above or below the passage. If the block is gone past the end, you start at the top.
+
+Sidelit keeps places for up to 500 documents privately on this Mac, including code and text files. It keeps the path, positions, times, and a fingerprint of the text you saw. Places on another machine last until you quit.
+
 ## Export and print
 
 - **File → Export as HTML…** saves the page as Read draws it in one `.html` file you can send or open in any browser: tables, code, diagrams, math, alerts, footnotes, the HTML Read draws, and local images inside the file. It is always the light theme at page width. It exports the draft as it stands, from Read, Edit, or Source; nothing is saved to the document. The Save dialog chooses where it goes; it will not replace a document that is open.

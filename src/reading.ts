@@ -1,0 +1,149 @@
+import { useEffect } from "react";
+import type { Snapshot } from "./api";
+import { isRemote } from "./remote-id";
+
+export type View = "read" | "edit" | "source";
+export interface Anchor { block: number; offset: number }
+export interface Place extends Partial<Record<View, Anchor>> {
+  path: string;
+  updated: number;
+  seen?: { at: number; hash: string };
+  handed?: number;
+}
+interface Backend {
+  loadReading(): Promise<{ entries: Place[]; newer?: number }>;
+  storeReading(entries: Place[]): Promise<void>;
+}
+
+const LIMIT = 500;
+export const PAUSE = 450;
+const NEWER = "A newer Sidelit saved the reading places. They were left alone.";
+
+export class Reading {
+  private places = new Map<string, Place>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private writing = Promise.resolve();
+  private writable = false;
+  private changed = false;
+  private warned = false;
+  constructor(private backend: Backend, private say: (message: string) => void,
+    private disk: (path: string) => Snapshot | undefined) {}
+
+  async load() {
+    try {
+      const loaded = await this.backend.loadReading();
+      if (loaded.newer) { this.say(NEWER); return; }
+      for (const place of loaded.entries) this.places.set(place.path, place);
+      this.writable = true;
+    } catch { this.say("Sidelit could not load the reading places. The saved file was left alone."); }
+  }
+
+  anchor(path: string, view: View) { return this.places.get(path)?.[view]; }
+
+  move(path: string, view: View, anchor: Anchor) {
+    const before = this.anchor(path, view);
+    if (before?.block === anchor.block && before.offset === anchor.offset) return;
+    this.update(path, { [view]: anchor });
+  }
+
+  async seen(path: string, text: string, current: () => boolean) {
+    const disk = this.disk(path);
+    if (!disk) return;
+    const at = Date.now();
+    // Reuse Rust's exact hash unless a draft is on screen.
+    const hash = text === disk.text ? disk.hash : Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+      b => b.toString(16).padStart(2, "0")).join("");
+    if (current()) this.update(path, { seen: { at, hash }, handed: undefined });
+  }
+
+  private update(path: string, change: Partial<Place>) {
+    const old = this.places.get(path);
+    this.places.delete(path);
+    this.places.set(path, { ...old, path, updated: Date.now(), ...change });
+    if (this.places.size > LIMIT) {
+      const entries = [...this.places.values()].filter(p => isRemote(p.path) === isRemote(path));
+      if (entries.length > LIMIT) this.places.delete(entries.reduce((a, b) => a.updated <= b.updated ? a : b).path);
+    }
+    if (!isRemote(path) && this.writable) {
+      this.changed = true;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.flush(), PAUSE);
+    }
+  }
+
+  flush(final = false) {
+    clearTimeout(this.timer);
+    if (!this.writable || (!this.changed && !final)) return this.writing;
+    const entries = [...this.places.values()].filter(p => !isRemote(p.path)).sort((a, b) => b.updated - a.updated);
+    if (!this.changed && !entries.length) return this.writing;
+    this.changed = false;
+    this.writing = this.writing.then(() => this.backend.storeReading(entries)).catch((error) => {
+      if (!this.warned) this.say(error === NEWER ? NEWER : "Sidelit could not save the reading places.");
+      this.warned = true;
+      this.changed = true;
+    });
+    return this.writing;
+  }
+}
+
+// Count only time with this version drawn in the active tab and the window in front.
+export function useReadingTime(reading: Reading | undefined, path: string | undefined, text: string) {
+  useEffect(() => {
+    if (!reading || !path) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let live = true;
+    const visible = () => live && !document.hidden && document.hasFocus();
+    const start = () => {
+      clearTimeout(timer);
+      if (visible()) timer = setTimeout(() => {
+        if (visible()) void reading.seen(path, text, visible).catch(() => {});
+      }, 2000);
+    };
+    start();
+    window.addEventListener("focus", start);
+    window.addEventListener("blur", start);
+    document.addEventListener("visibilitychange", start);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      window.removeEventListener("focus", start);
+      window.removeEventListener("blur", start);
+      document.removeEventListener("visibilitychange", start);
+    };
+  }, [reading, path, text]);
+}
+
+// Offset is in millionths of the distance to the next block (including the gap).
+export function anchorAt(block: number, into: number, height: number): Anchor {
+  return { block, offset: Math.round(1e6 * Math.max(0, Math.min(1, into / Math.max(1, height)))) };
+}
+
+export function followPage(pane: HTMLElement, page: Element, reading: Reading, path: string, view: View) {
+  // Crepe inserts its caret and decorations between the document blocks.
+  const drawn = () => page.querySelectorAll(":scope > :not(.ProseMirror-widget, .prosemirror-virtual-cursor)");
+  let blocks = drawn();
+  let stale = false;
+  const observer = new MutationObserver(() => { stale = true; });
+  observer.observe(page, { childList: true });
+  const top = (i: number) => blocks[i].getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+  const size = (i: number) => i + 1 < blocks.length ? top(i + 1) - top(i) : blocks[i].getBoundingClientRect().height;
+  const anchor = reading.anchor(path, view);
+  if (anchor) {
+    const i = anchor.block;
+    pane.scrollTop = i < blocks.length && (i || anchor.offset) ? top(i) + size(i) * anchor.offset / 1e6 : 0;
+  }
+  const scroll = () => {
+    if (stale) { blocks = drawn(); stale = false; }
+    if (!blocks.length || !pane.isConnected) return;
+    let first = 0, end = blocks.length;
+    while (first + 1 < end) {
+      const mid = (first + end) >>> 1;
+      if (top(mid) <= pane.scrollTop) first = mid;
+      else end = mid;
+    }
+    reading.move(path, view, anchorAt(first, pane.scrollTop - top(first), size(first)));
+  };
+  pane.addEventListener("scroll", scroll, { passive: true });
+  return () => { observer.disconnect(); pane.removeEventListener("scroll", scroll); };
+}

@@ -26,6 +26,7 @@ import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
 import { sizeReason } from "./fidelity";
+import { Reading } from "./reading";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
@@ -363,6 +364,7 @@ export default function App() {
   const report = useCallback((e: unknown, doing?: string) => push(explainError(e, doing)), [push]);
   // Something that happened, not something that failed.
   const say = useCallback((text: string, next?: string) => push(notice(text, next)), [push]);
+  const reading = useMemo(() => new Reading(api, say, path => documents.get(path)?.disk), [say]);
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
   // A failed write is reported and does not stop the request: recovery must never keep a person from sending.
   beforeDelivery.current = () => journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current)).catch(report);
@@ -838,7 +840,7 @@ export default function App() {
   };
   useEffect(() => {
     let valid = true;
-    void api.recoveryStatus().then((status) => {
+    void Promise.all([api.recoveryStatus(), reading.load()]).then(([status]) => {
       if (!valid) return;
       setRecovery(status);
       noteRecovery(nextRecoveryNotice(readRecoveryNotice(), status));
@@ -849,7 +851,7 @@ export default function App() {
       else finishStartup(status.enabled);
     }).catch((e) => { if (valid) { report(e); finishStartup(false); } });
     return () => { valid = false; void journal.stop(); };
-  }, [journal, report, noteRecovery, say]);
+  }, [journal, report, noteRecovery, say, reading]);
   useEffect(() => {
     if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active, [], savedUnsent));
   }, [docs, workspace, active, initialized, journal, savedUnsent]);
@@ -1191,6 +1193,7 @@ export default function App() {
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
+      await reading.flush(true);
       // The history is written once more. A write that fails is said, and does not keep Sidelit from closing.
       await requests.flush().catch(() => {});
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
@@ -1208,6 +1211,7 @@ export default function App() {
         }
         // What arrived while the update came down is kept too.
         await requests.flush().catch(() => {});
+        await reading.flush(true);
         await api.restartAfterUpdate();
       } else await api.quit();
       exiting = true;
@@ -1797,6 +1801,7 @@ export default function App() {
                   }
                 >
                   <Source
+                    reading={reading}
                     key={doc.path}
                     path={doc.path}
                     text={doc.text}
@@ -1820,6 +1825,7 @@ export default function App() {
                 <div className="mdx-split">
                   <Suspense fallback={<div className="loading"><Waiting word="Loading source editor…" /></div>}>
                     <Source
+                      reading={reading}
                       key={doc.path}
                       path={doc.path}
                       text={doc.text}
@@ -1839,6 +1845,7 @@ export default function App() {
                     key={doc.path}
                     path={doc.path}
                     source={doc.text}
+                    reading={reading}
                     format="mdx"
                     jump={jump?.path === doc.path ? jump : undefined}
                     onJumpMissed={jumpMissed}
@@ -1858,6 +1865,7 @@ export default function App() {
                 </div>
               ) : doc.format === "markdown" ? (
                 <Rich
+                  reading={reading}
                   key={doc.path}
                   path={doc.path}
                   text={doc.text}
@@ -1887,6 +1895,7 @@ export default function App() {
                   key={doc.path}
                   path={doc.path}
                   source={doc.text}
+                  reading={reading}
                   format="html"
                   jump={jump?.path === doc.path ? jump : undefined}
                   onJumpMissed={jumpMissed}

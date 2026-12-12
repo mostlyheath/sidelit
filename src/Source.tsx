@@ -1,3 +1,4 @@
+import { anchorAt, useReadingTime, type Reading } from "./reading";
 import { SCROLL_BY } from "./uncover";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { api } from "./api";
@@ -99,6 +100,7 @@ export function disposeSource(path: string) {
   views.delete(path);
 }
 export default function Source({
+  reading,
   path,
   text,
   onChange,
@@ -117,6 +119,7 @@ export default function Source({
   follow,
   onLink,
 }: {
+  reading?: Reading;
   path: string;
   text: string;
   onChange: (text: string) => void;
@@ -138,6 +141,7 @@ export default function Source({
   // A link opened in a document on another machine. The app resolves it there; local links go to Rust.
   onLink?: (href: string) => void;
 }) {
+  useReadingTime(reading, path, text);
   const root = useRef<HTMLDivElement>(null);
   const selecting = useRef(onTextSelection);
   selecting.current = onTextSelection;
@@ -197,6 +201,7 @@ export default function Source({
       theme: "sidelit-one",
       fixedOverflowWidgets: true,
     };
+    let scrolling: monaco.IDisposable | undefined;
     let previous: monaco.editor.ITextModel | undefined;
     if (original !== undefined) {
       const diff = monaco.editor.createDiffEditor(root.current!, {
@@ -217,7 +222,21 @@ export default function Source({
     } else {
       const code = monaco.editor.create(root.current!, { ...options, model, overviewRulerLanes: 0, overviewRulerBorder: false, hideCursorInOverviewRuler: true });
       editor.current = code;
-      if (views.has(path)) code.restoreViewState(views.get(path)!);
+      const view = views.get(path);
+      if (view) code.restoreViewState(view);
+      if (reading) {
+        const height = (line: number) => code.getBottomForLineNumber(line) - code.getTopForLineNumber(line);
+        const anchor = reading.anchor(path, "source");
+        if (!view && anchor && anchor.block < model.getLineCount() && (anchor.block || anchor.offset)) {
+          const line = anchor.block + 1;
+          code.setScrollTop(code.getTopForLineNumber(line) + height(line) * anchor.offset / 1e6);
+        }
+        scrolling = code.onDidScrollChange(event => {
+          if (!event.scrollTopChanged || model === discarding || changing.current) return;
+          const line = code.getVisibleRanges()[0]?.startLineNumber;
+          if (line) reading.move(path, "source", anchorAt(line - 1, event.scrollTop - code.getTopForLineNumber(line), height(line)));
+        });
+      }
     }
     // A request panel floating over the passage asks the document to scroll it clear.
     const scrollBy = (event: Event) => { if (editor.current && "getScrollTop" in editor.current) editor.current.setScrollTop(editor.current.getScrollTop() + (event as CustomEvent<number>).detail); };
@@ -242,6 +261,7 @@ export default function Source({
         if (view) views.set(path, view);
       }
       window.removeEventListener(SCROLL_BY, scrollBy);
+      scrolling?.dispose();
       links.dispose();
       listener.dispose();
       editor.current?.dispose();
