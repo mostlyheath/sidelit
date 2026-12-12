@@ -85,12 +85,13 @@ export default function Preview({ reading, path, source = '', format, url, inspe
   }, [reveal, ready, attachment, remote, bridgeEnabled, url, id]);
   const location = useRef(path && reading?.anchor(path, 'read') || { block: 0, offset: 0 });
   useEffect(() => {
-    if (!reading || !path) return;
+    // A dev-server page may run an older copy of sidelit.js, which would read an unknown message as a new connection.
+    if (!reading || !path || remote) return;
     return reading.track(path, 'page', () => location.current, place => {
       location.current = place;
       frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, restorePlace: place }, '*');
     });
-  }, [reading, path, id]);
+  }, [reading, path, id, remote]);
   // Kept until a frame answers: a file watcher can replace the frame while a request is on its way.
   const pendingJump = useRef<Jump | undefined>(undefined);
   useEffect(() => {
