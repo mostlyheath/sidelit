@@ -159,3 +159,21 @@ test("Approve sends the shown hash and a changed-file refusal keeps waiting", as
   await expect(approve).toBeEnabled();
   expect(await mock.calls("verdict_send")).toHaveLength(1);
 });
+
+test("written notes make Send back primary and explain what approval leaves out", async ({ page, mock }) => {
+  await review(mock);
+  const approve = bar(page).getByRole("button", { name: "Approve" });
+  const back = bar(page).getByRole("button", { name: "Send back with notes" });
+  await bar(page).getByRole("button", { name: "Notes", exact: true }).click();
+  await notes(page).getByRole("button", { name: "Note on the whole document" }).click();
+  const words = notes(page).getByRole("textbox", { name: "Note 1" });
+  await words.fill("   ");
+  await expect(approve).toHaveClass(/primary/);
+  await words.fill("Run it once.");
+  await expect(back).toHaveClass(/primary/);
+  await expect(approve).not.toHaveClass(/primary/);
+  await expect(approve).toHaveAttribute("title", "Notes are not sent with an approval.");
+  await approve.click();
+  await expect(bar(page)).toContainText("Approved.");
+  expect((await mock.calls("verdict_send")).map(call => call.args.notes)).toEqual([[]]);
+});

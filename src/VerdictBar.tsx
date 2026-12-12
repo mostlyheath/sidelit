@@ -10,6 +10,7 @@ export function VerdictBar({ review, doc, store, notesOpen, onNotes }: {
   review: WaitingReview; doc: Document; store: Verdicts; notesOpen: boolean; onNotes: () => void;
 }) {
   const answering = open(review);
+  const written = review.notes.some(n => n.note.trim());
   const sending = review.state === "sending";
   const busy = sending ? "Sending" : undefined;
   return <section className="doc-bar verdict-bar" aria-label="Review bar">
@@ -18,8 +19,9 @@ export function VerdictBar({ review, doc, store, notesOpen, onNotes }: {
       {answering || sending ? <>
         <button aria-pressed={notesOpen} onClick={onNotes}>{review.notes.length ? `Notes (${review.notes.length})` : "Notes"}</button>
         <Btn why={busy} title={DISMISS_HINT} onClick={() => void store.dismiss(review.id, "dismissed")}>Dismiss</Btn>
-        <Btn why={busy ?? sendBackWhy(review)} onClick={() => void store.send(review.id, "changes")}>Send back with notes</Btn>
-        <Btn className="primary" why={busy} onClick={() => void store.send(review.id, "approved", doc)}>Approve</Btn>
+        <Btn className={written ? "primary" : undefined} why={busy ?? sendBackWhy(review)} onClick={() => void store.send(review.id, "changes")}>Send back with notes</Btn>
+        <Btn className={written ? undefined : "primary"} why={busy} title={written ? "Notes are not sent with an approval." : undefined}
+          onClick={() => void store.send(review.id, "approved", doc)}>Approve</Btn>
       </> : <button onClick={() => store.forget(review.id)}>Done</button>}
     </div>
   </section>;
