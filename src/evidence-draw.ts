@@ -60,8 +60,12 @@ export function drawEvidence(view: EditorView, drawings: Drawing[]) {
     const target = locateSelection(view.dom, item.quote);
     const end = target instanceof Range ? view.state.doc.resolve(view.posAtDOM(target.endContainer, target.endOffset)) : undefined;
     const at = end?.depth ? end.after(end.depth) : view.state.doc.content.size;
-    return Decoration.widget(at, () => widget(item, !end?.depth), {
-      side: -1, ignoreSelection: true, stopEvent: () => true,
+    const detached = !end?.depth;
+    // Keyed by what it draws, so an unrelated update keeps the same DOM (and a press in flight on it). Its
+    // callbacks find the pair by id, so a kept widget's are still right.
+    const key = `evidence:${item.id}:${item.state}:${item.line}:${item.folded}:${detached}:${!!item.again}:${item.excerpt.path}:${item.excerpt.text}`;
+    return Decoration.widget(at, () => widget(item, detached), {
+      key, side: -1, ignoreSelection: true, stopEvent: () => true,
     });
   });
 }
