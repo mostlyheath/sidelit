@@ -11,7 +11,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::Path,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
     time::Duration,
 };
@@ -140,7 +140,7 @@ struct Entry {
     id: String,
     /// The document's path, or its remote identity.
     document: String,
-    arrival: Option<String>,
+    arrival: Arc<OnceLock<String>>,
     machine: Option<String>,
     /// The host's id for it, for a review from another machine.
     key: Option<String>,
@@ -186,7 +186,7 @@ impl Verdicts {
             inner.entries.push(Entry {
                 id: id.clone(),
                 document: document.to_string(),
-                arrival: hash,
+                arrival: Arc::new(hash.map(OnceLock::from).unwrap_or_default()),
                 machine: machine.map(str::to_string),
                 key: key.map(str::to_string),
                 reply,
@@ -206,13 +206,14 @@ impl Verdicts {
         self.0.lock().unwrap().entries.iter().any(|e| e.id == id)
     }
 
-    pub fn reviewing_remote(&self, document: &str) -> bool {
-        self.0
-            .lock()
-            .unwrap()
+    /// Take the slot before asking the host. A slow open cannot set a replacement review's hash.
+    pub fn remote_arrival(&self, document: &str) -> Option<Arc<OnceLock<String>>> {
+        let inner = self.0.lock().unwrap();
+        let entry = inner
             .entries
             .iter()
-            .any(|e| e.machine.is_some() && e.document == document)
+            .find(|e| e.machine.is_some() && e.document == document)?;
+        Some(Arc::clone(&entry.arrival))
     }
 
     /// Removes a review, returning where its answer would have gone.
@@ -285,7 +286,7 @@ impl Verdicts {
         let text = assemble(verdict, notes)?;
         let entry = self.begin(id)?;
         if verdict == "approved"
-            && !entry.arrival.as_ref().is_some_and(|hash| {
+            && !entry.arrival.get().is_some_and(|hash| {
                 shown_hash == Some(hash.as_str()) && entry.reply.unchanged(&entry.document, hash)
             })
         {

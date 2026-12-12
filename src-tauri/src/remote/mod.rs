@@ -844,12 +844,12 @@ impl Inner {
         if !link::asked(&path, host.text_files) {
             return Err(TEXT_TOO_OLD.into());
         }
-        // A host sends no handoff hash. Even the first open here may already be a later version.
-        let reviewing = self
+        // reviewRequest contains a path, not bytes. Keep the first verified open on the app side.
+        let arrival = self
             .sink
             .get()
             .and_then(|sink| sink.verdicts())
-            .is_some_and(|reviews| reviews.reviewing_remote(id));
+            .and_then(|reviews| reviews.remote_arrival(id));
         let reply = host.call("open", object(json!({"path": path.to_string_lossy()})))?;
         let canonical = path_field(&reply, "path")?;
         kind(&canonical)?;
@@ -862,8 +862,11 @@ impl Inner {
         if !grants.readable(&machine, &canonical) {
             return Err(NOT_GRANTED.into());
         }
-        if reviewing && canonical != path {
-            return Err(NOT_GRANTED.into());
+        if let Some(arrival) = arrival {
+            if canonical != path {
+                return Err(NOT_GRANTED.into());
+            }
+            let _ = arrival.set(snapshot.hash.clone());
         }
         insert(&mut grants.open, &machine, &canonical)?;
         let parent = canonical.parent().unwrap_or(Path::new("/"));

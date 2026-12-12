@@ -181,22 +181,6 @@ test("written notes make Send back primary and explain what approval leaves out"
   expect((await mock.calls("verdict_send")).map(call => call.args.notes)).toEqual([[]]);
 });
 
-test("a host review without the original version can only go back with notes", async ({ page, mock }) => {
-  const path = "remote://arthur/home/me/notes.md";
-  await mock.fromHost("arthur", [{ path, directory: false, source: false, stops: [], append: false, review: { id: "remote" } }]);
-  await tabButton(page, "notes.md").click();
-  const approve = bar(page).getByRole("button", { name: "Approve" });
-  await expect(approve).toHaveAttribute("aria-disabled", "true");
-  await expect(bar(page).getByRole("status")).toContainText("Sidelit cannot verify which version was handed over");
-  await approve.dispatchEvent("click");
-  expect(await mock.calls("verdict_send")).toEqual([]);
-  await bar(page).getByText("Notes", { exact: true }).click();
-  await notes(page).getByText("Note on the whole document").click();
-  await notes(page).getByRole("textbox").fill("Run it once.");
-  await bar(page).getByText("Send back with notes").click();
-  await expect(bar(page)).toContainText("Sent back with 1 note.");
-});
-
 test("closing during a failed send keeps the tab and the unsent note", async ({ page, mock }) => {
   await review(mock);
   await bar(page).getByText("Notes", { exact: true }).click();
