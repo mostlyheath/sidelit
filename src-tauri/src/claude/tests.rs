@@ -573,11 +573,13 @@ fn a_settled_request_is_followed_until_a_later_turn_ends_and_its_answer_is_the_r
     assert_eq!(said("e2").as_deref(), Some("Reviewed: two gaps."));
     // Another turn ended after the first request's: nothing more can change it.
     assert!(receipt("e1").1);
+    // Both a second Stop and the next turn's end arrive before the next poll.
+    let revised = stop("p2", "Reviewed: three gaps.", 2);
     let last = stop("p3", "Queued work done.", 5);
     assert!(receipt("e2").1);
-    assert_eq!(said("e2").as_deref(), Some("Reviewed: two gaps."));
+    assert_eq!(said("e2").as_deref(), Some("Reviewed: three gaps."));
     world.pids.end(0);
-    for served in [late, last] {
+    for served in [late, revised, last] {
         assert!(served.join().unwrap().is_none());
     }
 }
@@ -1343,6 +1345,16 @@ fn an_unsure_batch_is_said_not_taken_only_when_the_waiter_it_went_to_proves_it()
     let proven = claude.receipt(&world.dir, &target, "b1").unwrap_err();
     assert_eq!(proven, NOT_TAKEN);
     assert!(proven.nothing_sent && !proven.forgotten);
+    // A single request stays recorded even when the waiter took nothing. Its status must
+    // agree with the composer, which cannot offer another send.
+    let mut single = claude.0.lock().unwrap().sent.back().unwrap().clone();
+    single.id = "e1".into();
+    single.intent = "explain".into();
+    claude.0.lock().unwrap().sent.push_back(single);
+    assert_eq!(
+        claude.status(&world.dir, &target, "e1").unwrap_err(),
+        CANNOT_TELL
+    );
     // Another waiter than the one it went to proves nothing.
     unsure("b2", entry.waiter + 1, 5, true);
     cannot_tell("b2");

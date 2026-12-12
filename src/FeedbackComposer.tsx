@@ -155,7 +155,10 @@ export default function FeedbackComposer({ column = false, context, open, target
     catch (error) { setError(error); }
   };
   useEffect(() => { setCopied(false); }, [context.instruction, context.intent, includeDraft]);
+  const mayBeThere = pane && !ack && attempt?.error === LOOK_AT_THE_PANE;
+  const retry = attempt && !ack && !mayBeThere && (attempt.target.route !== 'claude' || requestKind(attempt) === 'failed');
   const send = async (again = false) => {
+    if (attempt && !retry && !(mayBeThere && again)) return;
     if (savedNote || collecting || sending || attempt?.checking || ack || unreachable || !live || (intent === 'edit' && !context.instruction.trim()) || (!attempt && stale && !acknowledgedStale)) return;
     if (new TextEncoder().encode(context.instruction).length > 7400) { setError(new Problem('The instruction is too long. Shorten it before sending.')); return; }
     if (live.route === 'claude' && hasClaudeMarkers(sentPrompt(outgoing()))) { setError(new Problem(`${hasClaudeMarkers(sentPrompt({ ...outgoing(), document: { ...context.document, unsavedChanges: undefined } })) ? CLAUDE_MARKERS_WHY : CLAUDE_MARKERS_IN_CHANGES}.`)); return; }
@@ -179,7 +182,6 @@ export default function FeedbackComposer({ column = false, context, open, target
   const choice = sessionChoice(targets, targetId, loading, asked);
   const lines = contextLines(context);
   const state = attempt ? sentLine(attempt) : undefined;
-  const mayBeThere = pane && !ack && attempt?.error === LOOK_AT_THE_PANE;
   const collect = async () => {
     if (!onCollect || collecting || collectionBusy || sending || attempt) return;
     setCollecting(true); setError('');
@@ -250,7 +252,7 @@ export default function FeedbackComposer({ column = false, context, open, target
     {!savedNote && !attempt && live?.route === 'claude' && !live.why && !marked && <div className="feedback-status">Sidelit hands the request to the session's Sidelit hook{live.machine ? ` on ${live.machine}` : ''}, which gives it to Claude Code while no turn runs there. Nothing is typed.</div>}
     {!savedNote && !attempt && live?.route === 'pane' && !live.why && <div className="feedback-status">Sidelit pastes the request into the {live.label} pane{live.machine ? ` on ${live.machine}` : ''} and presses Enter, only while it is idle with nothing typed.</div>}
     {!savedNote && !attempt && !loading && choice.kind === 'none' && <div className="feedback-target-row"><span /><button onClick={refresh} aria-label="Refresh sessions">Refresh</button></div>}
-    {!savedNote && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
+    {!savedNote && !attempt && !loading && targets.filter(t => t.connected).length > 1 && !targetId && <div className="feedback-status">Choose the intended session; several targets match.</div>}
     {!savedNote && !ack && <ProtocolNotice target={live} onSetUpAgents={onSetUpAgents} />}
     <div className="feedback-footer"><button className={!savedNote && !attempt ? 'quiet' : undefined} disabled={sending || collecting} title={sending ? 'Wait for delivery to finish' : collecting ? 'Saving the note' : undefined} onClick={onDiscard}>{savedNote ? 'Cancel changes' : attempt ? 'New request' : 'Discard'}</button><span className="toolbar-space" />
       {!savedNote && !attempt && <Menu items={[
@@ -263,7 +265,7 @@ export default function FeedbackComposer({ column = false, context, open, target
       {attempt && ack && (!!targetError || refreshing) && <button disabled={loading} onClick={() => { setRefreshing(true); refresh(); }} aria-label="Refresh sessions" title="Look again for sessions">Refresh</button>}
       {attempt && ack && target?.blockId && <button onClick={() => void (target.route === 'pane' ? api.paneFocus(target.id) : api.focusAgent(target.id)).catch(error => setError(error))}>Show in Rex</button>}
       {!savedNote && !attempt && <button className="primary feedback-send" disabled={(intent === 'edit' && !context.instruction.trim()) || unreachable || marked || sending || collecting || (stale && !acknowledgedStale)} title={sendBlocked} onClick={() => void send()}>{sendLabel}</button>}
-      {attempt && !ack && !mayBeThere && (attempt.target.route !== 'claude' || requestKind(attempt) === 'failed') && <button className="primary" disabled={unreachable || sending || attempt.checking || collecting} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : 'Retry delivery'}</button>}
+      {attempt && retry && <button className="primary" disabled={unreachable || sending || attempt.checking || collecting} title={sendBlocked} onClick={() => void send()}>{sending ? 'Sending…' : 'Retry delivery'}</button>}
       {mayBeThere && <TypeAgain busy={sending || !!attempt?.checking || unreachable} onType={() => void send(true)} />}
     </div>
     </div>

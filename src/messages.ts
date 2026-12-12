@@ -64,6 +64,9 @@ const KNOWN: { test: RegExp; text: string; next: string }[] = [
 ];
 
 /** The system's text for a rejected promise or a thrown value, without its `Error:` prefix. */
+/** `panes.rs`'s word for a pane whose status Rex did not give this once: try again, nothing is lost. */
+export const PANE_STATUS_UNREAD = "Sidelit could not read the pane's status now. Check again.";
+
 export const rawText = (raw: unknown): string =>
   (raw instanceof Error ? raw.message : String(raw)).replace(/^[A-Za-z]*Error: /, "").trim();
 

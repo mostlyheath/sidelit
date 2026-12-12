@@ -152,7 +152,7 @@ pub(crate) struct Sent {
     /// The answer, once taken from the waiter that held it: a waiter holds it only until the session takes its next
     /// request, so it is taken before that one is sent. Memory only.
     pub(crate) answer: Option<Answer>,
-    /// The request's revision when `answer` was taken: until the request is final, a later one asks again.
+    /// The request's revision when `answer` was taken: a later revision asks again, even at final.
     pub(crate) kept_at: Option<String>,
     /// The waiter said it took the request, so a missing record later means only that it was let go.
     pub(crate) taken: bool,
@@ -629,7 +629,10 @@ impl Claude {
             Some(asked) => Ok(asked),
             None if !link::alive(sent.pid) => Err(Refusal::maybe(SESSION_ENDED)),
             None if sent.taken => Err(Refusal::maybe(NO_LONGER_KEPT)),
-            None if Self::took_nothing(dir, sent) => Err(Refusal::unsent(NOT_TAKEN)),
+            // Only Notes can withdraw a saved attempt on this proof. A single request stays recorded.
+            None if sent.intent == "batch" && Self::took_nothing(dir, sent) => {
+                Err(Refusal::unsent(NOT_TAKEN))
+            }
             None => Err(Refusal::maybe(CANNOT_TELL)),
         }
     }
@@ -714,14 +717,14 @@ impl Claude {
             .sent(target, id)
             .filter(|s| matches!(s.intent.as_str(), "explain" | "review"))
             .ok_or(NO_SUCH_ANSWER)?;
-        // An answer taken is the answer only while the request's record has not moved since, or once it is final.
+        // A second Stop and a later turn's end can both arrive between polls.
         let asked = match Self::asked(dir, &sent) {
             Ok(asked) => asked,
             Err(why) => return sent.answer.clone().ok_or(why.why),
         };
         let at = revision(&asked);
         if let Some(answer) = sent.answer.clone() {
-            if asked.done || sent.kept_at.as_deref() == Some(at.as_str()) {
+            if sent.kept_at.as_deref() == Some(at.as_str()) {
                 return Ok(answer);
             }
         }

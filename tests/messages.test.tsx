@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import MessageBar, { ErrorText } from '../src/MessageView';
-import { Problem, deliveryError, dismissAt, errorPair, explainError, notice, sentence, type Queued } from '../src/messages';
+import { PANE_STATUS_UNREAD, Problem, deliveryError, dismissAt, errorPair, explainError, notice, sentence, type Queued } from '../src/messages';
 
 let root: Root | undefined;
 afterEach(async () => { await act(async () => root?.unmount()); document.body.replaceChildren(); root = undefined; });
@@ -49,6 +50,9 @@ describe('mapping a failure to a sentence', () => {
     expect(pair.details).toMatch(/could not reach that Pi session/);
     expect(pair.details).toMatch(/Pi session disconnected/);
     expect(errorPair('boom', 'save the notes')).toMatchObject({ error: expect.stringContaining('Sidelit could not save the notes.'), errorDetails: 'boom' });
+  });
+  it("holds the pane's passing status failure to panes.rs's words", () => {
+    expect(readFileSync('src-tauri/src/panes.rs', 'utf8')).toContain(JSON.stringify(PANE_STATUS_UNREAD));
   });
   // SID-42: each of these is Rust's own sentence (agents.rs, panes.rs, remote/rex.rs, remote/mod.rs).
   it('names Pi for Rex failing to show a Pi session, and for nothing else Rex could not do', () => {

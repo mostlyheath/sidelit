@@ -619,7 +619,10 @@ export default function App() {
       if (!valid) return;
       // Pi's lookup failing is said only when no pane or session can take the request either: a notice that is no
       // destination does not hide it.
-      const listed = listedTargets(pi, inPanes, claude, [...(targetChosen.current ? [targetIdNow.current] : []), rememberedTarget(requestTargetKey(feedback))]);
+      const keep = [rememberedTarget(requestTargetKey(feedback))];
+      if (targetChosen.current) keep.push(targetIdNow.current);
+      if (feedbackAttempt) keep.push(feedbackAttempt.target.id);
+      const listed = listedTargets(pi, inPanes, claude, keep);
       const list = listed.targets;
       setTargets(list);
       if ("error" in listed) throw listed.error;

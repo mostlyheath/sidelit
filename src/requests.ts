@@ -2,7 +2,7 @@ import { CLIPBOARD_ONLY, isClipboard } from "./clipboard-page";
 import type { AgentAnswer, AgentTarget, DeliveryAck, RequestReport } from './api';
 import { hasContent, type FeedbackMessage } from './inspection';
 import { NOT_STARTED } from './review';
-import { Problem, Unfollowed, deliveryError, rawText } from './messages';
+import { PANE_STATUS_UNREAD, Problem, Unfollowed, deliveryError, rawText } from './messages';
 import { paneWhy, protocolWords, refusedForProtocol } from './agent-targets';
 import { HISTORY_LEFT_ALONE, fromSaved, toSaved, type Restored, type SavedRequest } from './request-history';
 
@@ -304,6 +304,9 @@ export class Requests {
     if ((target.route === 'pane' || target.route === 'claude') && target.why) throw new Problem(paneWhy(target.why), 'Refresh the list when it is ready.');
     let request = this.state.find(item => item.context.id === context.id);
     if (request?.sending || request?.checking || request?.ack || request?.restored) return;
+    if (request?.target.route === 'claude' && requestKind(request) !== 'failed') return;
+    const mayBeThere = request?.target.route === 'pane' && request.error === LOOK_AT_THE_PANE;
+    if (mayBeThere && !again) return;
     const created = !request;
     if (!request) {
       if (this.state.length >= MAX_REQUEST_HISTORY) {
@@ -338,8 +341,9 @@ export class Requests {
         return;
       }
       if (request.target.route === 'pane') {
-        const typed = nothingTyped(error);
-        this.update(id, { error: typed ? rawText(error) : LOOK_AT_THE_PANE, errorDetails: typed ? undefined : rawText(error) });
+        // A refusal to type again says nothing about the first paste.
+        const refused = !mayBeThere && nothingTyped(error);
+        this.update(id, { error: refused ? rawText(error) : LOOK_AT_THE_PANE, errorDetails: refused ? undefined : rawText(error) });
         return;
       }
       // The session's extension changed since the list was made: nothing reached it, so a new request is not kept as
@@ -375,7 +379,11 @@ export class Requests {
       // A Claude Code request whose turn ended stays as it was shown; it is only no longer followed.
       if (open && request.ack) { this.update(id, { ack: { ...request.ack, final: true } }); return; }
       // Typed into a pane for certain; only following its turn failed, as when its program changed.
-      if (request.target.route === 'pane' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
+      if (request.target.route === 'pane' && request.ack) {
+        const why = rawText(error);
+        if (why !== PANE_STATUS_UNREAD) this.update(id, { lost: why });
+        return;
+      }
       // Taken by Claude Code's hook for certain; only following its turn failed, as when the session ended.
       if (request.target.route === 'claude' && request.ack) { this.update(id, { lost: rawText(error) }); return; }
       const failure = deliveryError(error, `The receipt could not be checked, and the request may already be in ${agentName(request.target)}. Try Check receipt again.`, 'check the receipt');
