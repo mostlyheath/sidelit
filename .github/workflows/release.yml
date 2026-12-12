@@ -31,7 +31,27 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **New in 0.12.31: choose Stable or Nightly updates.**
+          **New in 0.12.32: Settings is a window, and the fonts are yours to choose.**
+
+          Settings (⌘,) is now one window of four sections along the top: General, Appearance, Fonts, and Updates. None of them scrolls.
+
+          - **Fonts** has three choices: the **Interface font** (controls and labels), the **Reading font** (Markdown in Read and Edit, and the answers from Pi and Claude Code), and the **Code font** (Source, code blocks, and inline code). Each can be Sidelit's own (IBM Plex Sans, Inconsolata), the system's (San Francisco, SF Mono), or any font installed on your Mac. The code font lists only fixed-pitch fonts.
+          - If a font you chose is no longer installed, Sidelit uses its own and keeps your choice, so installing the font again brings it back. Settings says so, and lists it as not installed so you can choose another.
+          - Exported pages and printing still use Sidelit's own fonts, since a font on your Mac cannot go inside the page.
+          - **Appearance** has a new switch, **Blinking caret**. Off, the caret in both editors is drawn solid.
+          - A change of font never reloads an editor or touches a document, and undo is kept.
+          - An older Sidelit still reads the interface font as before. A font from your Mac is saved where an older Sidelit does not look, and if an older Sidelit changes the interface font after this one, its choice wins.
+
+          **How this was checked.** On Linux: the saved choices, including the old preference and one from a newer Sidelit; the font names written into the page, quotes and all; the editors kept through a change; and Settings at the three window widths, in the browser suite. The list of fonts was read on a Mac: 175 families, 5 of them fixed-pitch, in about a quarter of a second, asked for only when Settings opens to Fonts or, when a saved font needs checking, just after startup. Two independent reviews found three problems, fixed before release: the list could have slowed startup, an older Sidelit's change could have been lost, and a missing font could not be cleared by choosing Sidelit's.
+
+          **Also in 0.12.32:** `COMPATIBILITY.md` now says what 1.x promises and what it leaves free, so an agent or script knows what to rely on (SID-59).
+
+          **Known in 0.12.32:**
+
+          - The font menus are the Mac's own popups, which draw every name in the system font.
+          - A font installed while Sidelit is running is listed after Sidelit restarts.
+
+          **Included from 0.12.31: choose Stable or Nightly updates.**
 
           Sidelit now has two release channels. Stable is what you have had all along. Nightly is a build of the latest work, made each day that something changed.
 
@@ -45,7 +65,7 @@ jobs:
 
           **How this was checked.** On Linux, the app's tests of the saved choice and the feed it picks, and the dialog in the browser suite. The first nightly, 0.12.31-nightly.20261211, was built, signed, notarized, and published through the new workflow, and both feeds were read back: Nightly's names that build, and Stable's still names 0.12.30. An independent review of the workflows found three problems, fixed before release: a nightly could have cancelled a stable release waiting for the Mac, a nightly that failed half way could have left its feed empty until the next change, and a version suffix that was not needed.
 
-          **Known in 0.12.31:**
+          **Known from 0.12.31:**
 
           - Updating from one channel to the other has not been run by hand in the packaged app. The updater's own smoke test, which installs a signed update and restarts, passed on 0.12.30 with one feed.
           - On Nightly, a build is made only on days `main` changed. There is no nightly for a day with no change.
