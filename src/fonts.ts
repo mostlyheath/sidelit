@@ -72,7 +72,8 @@ const SYSTEM_MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 export function fontStack(choice: FontChoice, available: string[] | undefined, code = false): string {
   if (choice === "system") return code ? SYSTEM_MONO : "var(--font-system)";
   const fallback = code ? MONOSPACE_FONT : "var(--font-plex)";
-  if (choice === "sidelit" || !available?.includes(choice.family)) return fallback;
+  // Before the list arrives, try the saved family: CSS falls back to Sidelit's font if it is gone.
+  if (choice === "sidelit" || (available && !available.includes(choice.family))) return fallback;
   const quoted = quoteFamily(choice.family);
   return quoted ? `${quoted}, ${fallback}` : fallback;
 }

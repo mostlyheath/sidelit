@@ -48,6 +48,14 @@ describe("a code or text file on another machine", () => {
     expect(formatForPath("remote://notes.md/home/me/main.rs")).toBe("text");
   });
 
+  it("calls a file named only .md or .markdown text, as Rust's Path::extension does", () => {
+    for (const name of [".md", ".markdown", ".MD", ".Markdown"]) {
+      expect(isMarkdownName(`/home/me/docs/${name}`), name).toBe(false);
+      expect(formatForPath(`/home/me/docs/${name}`), name).toBe("text");
+    }
+    expect(isMarkdownName("/home/me/docs/a.md")).toBe(true);
+  });
+
   it("is judged by ASCII letters only, as Rust judges it, so the window and Rust never disagree on a name", () => {
     // `toLowerCase` turns the Kelvin sign into `k` and `İ` into `i` and a combining dot; Rust's
     // `eq_ignore_ascii_case` does neither, so to Rust these are code and text files, granted only by themselves.

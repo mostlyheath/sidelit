@@ -10,13 +10,11 @@ export interface SetupOffer {
 }
 
 // What the main area shows with no document and no server page.
-export default function Welcome({ report, onNew, offer }: { report: (e: unknown, doing?: string) => void; onNew: () => void; offer?: SetupOffer }) {
+export default function Welcome({ report, onNew, offer, dark }: { report: (e: unknown, doing?: string) => void; onNew: () => void; offer?: SetupOffer; dark: boolean }) {
   return (
     <section className="empty">
-      <picture className="empty-mark" aria-hidden="true">
-        <source srcSet={darkIcon} media="(prefers-color-scheme: dark)" />
-        <img src={lightIcon} width="48" height="48" alt="" />
-      </picture>
+      {/* The chosen theme, not the system's appearance, picks the tile. */}
+      <img className="empty-mark" aria-hidden="true" src={dark ? darkIcon : lightIcon} width="48" height="48" alt="" />
       <h1>Open a Markdown, HTML, or MDX document.</h1>
       <div className="empty-actions">
         <button

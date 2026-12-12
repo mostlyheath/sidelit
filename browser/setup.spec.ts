@@ -334,6 +334,18 @@ test.describe("first run", () => {
     await expect(offer(page)).toHaveCount(0);
   });
 
+  test("the welcome tile follows the chosen theme, not the system's appearance", async ({ page }) => {
+    const tile = page.locator(".empty-mark");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.evaluate(() => localStorage.setItem("appearance", JSON.stringify({ v: 1, mode: "light", light: "light", dark: "dark" })));
+    await page.reload();
+    await expect(tile).toHaveAttribute("src", /fbfcfe/); // the light tile
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.evaluate(() => localStorage.setItem("appearance", JSON.stringify({ v: 1, mode: "dark", light: "light", dark: "dark" })));
+    await page.reload();
+    await expect(tile).toHaveAttribute("src", /2a3040/); // the dark tile
+  });
+
   test("Install Command Line Tool opens its dialog", async ({ page }) => {
     await offer(page).getByRole("button", { name: "Install Command Line Tool…" }).click();
     await expect(dialog(page, "Install Command Line Tool")).toBeVisible();

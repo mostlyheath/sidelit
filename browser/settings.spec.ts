@@ -243,7 +243,10 @@ test.describe("a missing family and a newer choice", () => {
   test("the first paint can finish before the list and Code accepts only fixed-pitch families", async ({ page, mock }) => {
     await expect(editor(page)).toBeVisible();
     await mock.waitForCall("system_fonts", 1);
+    // Before the list, the saved family is tried (CSS falls back) and the select still names it.
+    expect(await font(page, "--font-mono")).toContain('"Georgia"');
     await section(page, mock, "Fonts");
+    await expect(settings(page).getByLabel("Code font").locator("option:checked")).toHaveText("Georgia");
     await mock.release("system_fonts");
     const d = settings(page);
     await expect(d.getByText("Georgia is not installed, so Sidelit's font is used.")).toBeVisible();
