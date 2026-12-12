@@ -2195,7 +2195,13 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .rich-editor .sidelit-html dt { font-weight: 600; color: var(--strong); }
 .rich-editor .sidelit-html dd { margin: 0 0 0.5em 1.4em; }
 
-.sidebar-views { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
+.sidebar-views { display: flex; flex-wrap: nowrap; flex-direction: column; flex: none; gap: 2px; padding: 0 var(--space-2) var(--space-2); }
+.views-line { display: flex; flex-wrap: wrap; gap: 2px; }
+.reading-list h3 { margin: var(--space-2) var(--space-4); color: var(--strong); font-size: var(--text-title); font-weight: 600; }
+.reading-list li { display: flex; align-items: center; padding-right: var(--space-2); }
+.reading-list .tree-row { flex: 1; min-width: 0; padding-left: var(--space-3); }
+.reading-forget { flex: none; width: var(--compact-height); height: var(--compact-height); padding: 0; }
+.reading-clear { margin: var(--space-2); }
 .sidebar-views button {
   flex: 0 0 auto;
   min-width: 0;

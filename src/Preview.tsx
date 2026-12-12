@@ -1,3 +1,4 @@
+import { useReadingTime, type Reading } from "./reading";
 import { FRAME_KEYS } from './shortcuts';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
@@ -17,7 +18,8 @@ import { BRIDGE_FORMAT, BRIDGE_WORDS, bridgeProblem, type BridgeProblem } from '
 export class PublishFailure extends Error {
   constructor(readonly cause: unknown) { super(rawText(cause)); }
 }
-export default function Preview({ path, source = '', format, url, inspect, onText, onElement, onError, refresh = 0, onDismiss, onShortcut, theme = 'dark', fontSize = 16, fullWidth = false, jump, onJumpMissed, attachment, reveal = 0 }: {
+export default function Preview({ reading, path, source = '', format, url, inspect, onText, onElement, onError, refresh = 0, onDismiss, onShortcut, theme = 'dark', fontSize = 16, fullWidth = false, jump, onJumpMissed, attachment, reveal = 0 }: {
+  reading?: Reading;
   path?: string; source?: string; format: 'html' | 'mdx' | 'url'; url?: string; jump?: Jump; onJumpMissed?: (jump: Jump) => void;
   inspect: boolean; onText: (value: SelectionContext | null) => void; onElement: (value: SelectionContext) => void;
   onError: (error: unknown) => void; refresh?: number; onDismiss?: () => void; onShortcut?: (key: string) => void;
@@ -35,6 +37,7 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   const [height, setHeight] = useState(0);
   const [bridgeEnabled, setBridgeEnabled] = useState(false);
   const [ready, setReady] = useState(false);
+  useReadingTime(ready && format === "html" ? reading : undefined, path, source);
   // The page's bridge speaks a format this app does not read.
   const [bridgeOff, setBridgeOff] = useState<BridgeProblem>();
   const compiled = useRef<string | undefined>(undefined);
@@ -47,7 +50,9 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
   const allowScripts = !!path && trustedPath === path;
   const connect = () => {
     const enabled = !remote || bridgeEnabled;
-    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, enabled, inspect: enabled && inspect, attachment: attachment ?? null, position: enabled ? previewPosition(positionKey) : undefined, appearance: format === 'mdx' ? { theme, fontSize, fullWidth } : undefined }, remote && url ? new URL(url).origin : '*');
+    const place = path && reading?.anchor(path, 'read');
+    const position = previewPosition(positionKey) ?? (place ? { x: 0, y: 0, place } : undefined);
+    frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, enabled, inspect: enabled && inspect, attachment: attachment ?? null, places: !!reading, position: enabled ? position : undefined, appearance: format === 'mdx' ? { theme, fontSize, fullWidth } : undefined }, remote && url ? new URL(url).origin : '*');
   };
   useEffect(() => {
     let alive = true; setReady(false); setWarnings([]); setBridgeOff(undefined);
@@ -95,7 +100,15 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
       if (problem) { setBridgeOff(problem); return; }
       if (event.data.type === 'position') {
         const position = parsePreviewPosition(event.data.context);
-        if (position) rememberPreviewPosition(positionKey, position);
+        if (position) {
+          rememberPreviewPosition(positionKey, position);
+          const place = event.data.context?.anchor?.place;
+          if (path && reading && Number.isInteger(place?.block) && place.block >= 0 && place.block <= 100000 &&
+              Number.isInteger(place.offset) && place.offset >= 0 && place.offset <= 1e6 &&
+              (place.block || reading.anchor(path, 'read'))) {
+            reading.move(path, 'read', { block: place.block, offset: place.offset });
+          }
+        }
         return;
       }
       if (event.data.type === 'ready') { setReady(true); return; }
@@ -123,7 +136,7 @@ export default function Preview({ path, source = '', format, url, inspect, onTex
       (event.data.type === 'text' ? callbacks.current.onText : callbacks.current.onElement)(context);
     };
     window.addEventListener('message', receive); return () => window.removeEventListener('message', receive);
-  }, [id, path, source, remote, url, bridgeEnabled, positionKey]);
+  }, [id, path, source, remote, url, bridgeEnabled, positionKey, reading]);
   const [details, setDetails] = useState(false);
   return <section className="preview-shell">
     <div className="preview-toolbar">

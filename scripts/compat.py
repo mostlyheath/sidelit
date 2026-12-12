@@ -169,6 +169,8 @@ def saved_files(prev, work):
             own = new.read(mine)
             wrote = read_back(own)
             problems, _ = judge(own, False, set())
+            if kind == "app" and "reading-places" not in wrote:
+                problems.append("the reading places did not round-trip")
             if problems:
                 part("FAIL", f"{label}, this version reads its own files", "; ".join(problems))
                 continue

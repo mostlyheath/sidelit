@@ -276,7 +276,7 @@ export const VIEWS: View[] = [
   { name: "document in Edit", go: async (page) => { await modeButton(page, "Edit").click(); await expect(editor(page)).toHaveAttribute("contenteditable", "true"); } },
   {
     name: "document in Source",
-    go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan"); },
+    go: async (page) => { await modeButton(page, "Source").click(); await expect(page.locator(".monaco-editor .view-line").first()).toContainText("# Plan", LAZY); },
   },
   {
     // A code file: Source only, read only, highlighted; Read and Edit are off with their reasons.
@@ -349,6 +349,20 @@ export const VIEWS: View[] = [
   {
     name: "sidebar Changed, nothing changed",
     go: async (page, mock) => { await sidebarView(page, mock, "Changed"); await expect(sidebar(page).getByText("No documents have changed since the last commit.")).toBeVisible(); },
+    empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
+  },
+  {
+    name: "sidebar Reading",
+    config: { open: [], reading: [
+      { path: PLAN, updated: 2, handed: 2 },
+      { path: "/elsewhere/notes.md", updated: 1, seen: { at: 1, hash: "before" } },
+    ] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByText("Unread")).toBeVisible(); },
+  },
+  {
+    name: "sidebar Reading, empty",
+    config: { open: [] },
+    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByText("Documents you read or receive will appear here.")).toBeVisible(); },
     empty: { region: "aside.sidebar", frame: ".workspace-heading, .sidebar-views" },
   },
   {

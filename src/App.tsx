@@ -15,17 +15,19 @@ import { api, type Opened, type SystemFonts, type AgentTarget, type GitFile, typ
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
 import { NOT_TEXT, formatForPath } from "./formats";
-import { TEXT_TOO_OLD, claudeHostOlder, isRemote, linkRefusal, machineOf, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
+import { TEXT_TOO_OLD, claudeHostOlder, isRemote, linkRefusal, machineOf, waitingKey, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
 import MachineSwitcher, { MachineGlyph } from "./MachineSwitcher";
 import MachineFiles from "./MachineFiles";
-import { machineRows, machinesOf, switcherShown } from "./machine-list";
+import { allWaiting, machineRows, machinesOf, switcherShown } from "./machine-list";
 import type { RecoveryFooter, RemoteFooter, WaitingFooter } from "./StatusFooter";
 import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
 import { sizeReason } from "./fidelity";
+import ReadingList, { type Row as ReadingRow } from "./ReadingList";
+import { Reading } from "./reading";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
 import { walkBar } from "./WalkBar";
@@ -131,7 +133,7 @@ export default function App() {
     return () => removeEventListener("resize", resized);
   }, []);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-  useRoving(sidebarElement, '.tree-row', treeStep, '[aria-current="page"], .selected', sidebar);
+  useRoving(sidebarElement, '.tree-row, .reading-forget', treeStep, '[aria-current="page"], .selected', sidebar);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
   const [messages, setMessages] = useState<Queued[]>([]);
@@ -363,6 +365,19 @@ export default function App() {
   const report = useCallback((e: unknown, doing?: string) => push(explainError(e, doing)), [push]);
   // Something that happened, not something that failed.
   const say = useCallback((text: string, next?: string) => push(notice(text, next)), [push]);
+  const reading = useMemo(() => new Reading(api, say, path => documents.get(path)?.disk), [say]);
+  const places = useSyncExternalStore(reading.subscribe, reading.snapshot);
+  // Forgetting a row here never dismisses a host's handoff for another Mac.
+  const [hiddenWaiting, setHiddenWaiting] = useState(new Set<string>());
+  const waitingPlaces = useMemo(() => allWaiting(remote.waiting, machinesOf(remote), remote.away), [remote]);
+  const hideWaiting = (path?: string) => {
+    const hidden = new Set<string>();
+    for (const { machine, entry } of waitingPlaces) {
+      const key = waitingKey(machine, entry.id);
+      if (!path || path === entry.path || hiddenWaiting.has(key)) hidden.add(key);
+    }
+    setHiddenWaiting(hidden);
+  };
   const journal = useMemo(() => new RecoveryWriter(api.storeSession, report), [report]);
   // A failed write is reported and does not stop the request: recovery must never keep a person from sending.
   beforeDelivery.current = () => journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current)).catch(report);
@@ -688,6 +703,44 @@ export default function App() {
     show(file);
     if (!workspaceRef.current) await root(file.parent);
   }, [machines, report, applyStatus]);
+  const showLocal = async (file: Awaited<ReturnType<typeof api.open>>, source = false) => {
+    documents.open(file, source ? "source" : "rendered");
+    if (source) documents.setMode(file.path, "source");
+    activeRef.current = file.path;
+    setActive(file.path);
+    setServerUrl('');
+    setCompare(null);
+    if (!workspaceRef.current) await root(file.parent);
+  };
+  const openReading = async ({ path, waiting, away }: ReadingRow) => {
+    if (modalBusy.current || quitting.current) return;
+    modalBusy.current = true;
+    try {
+      if (away) return;
+      if (waiting) { await api.remoteTake(waiting.machine, waiting.entry.id); return; }
+      if (!reading.has(path)) return;
+      const index = reading.index(path);
+      if (documents.get(path)) { setActive(path); setServerUrl(""); setCompare(null); }
+      else if (index === undefined) await open(path);
+      else {
+        const file = await api.openReading(index);
+        if (file) await showLocal(file);
+      }
+    } catch { say("Sidelit could not reopen that document."); }
+    finally { modalBusy.current = false; }
+  };
+  const clearReading = async () => {
+    if (modalBusy.current || quitting.current) return;
+    modalBusy.current = true;
+    try {
+      const detail = "Your reading places will be forgotten. Open tabs and files stay as they are." +
+        (waitingPlaces.length ? " Documents waiting on other machines stay there." : "");
+      if (await ask("Clear the reading list?", detail, ["Cancel", "Clear List"]) === "Clear List") {
+        hideWaiting();
+        await reading.forget();
+      }
+    } finally { modalBusy.current = false; }
+  };
   // The row clicked may be from an outline that typing has since moved. Go to the same heading in the outline as
   // it is now, found by level, text, and which of those it was; if it is gone, go nowhere.
   const pickHeading = (heading: Heading) => {
@@ -838,7 +891,7 @@ export default function App() {
   };
   useEffect(() => {
     let valid = true;
-    void api.recoveryStatus().then((status) => {
+    void Promise.all([api.recoveryStatus(), reading.load()]).then(([status]) => {
       if (!valid) return;
       setRecovery(status);
       noteRecovery(nextRecoveryNotice(readRecoveryNotice(), status));
@@ -849,7 +902,7 @@ export default function App() {
       else finishStartup(status.enabled);
     }).catch((e) => { if (valid) { report(e); finishStartup(false); } });
     return () => { valid = false; void journal.stop(); };
-  }, [journal, report, noteRecovery, say]);
+  }, [journal, report, noteRecovery, say, reading]);
   useEffect(() => {
     if (initialized && !quitting.current) journal.queue(sessionSnapshot(documents, workspace, active, [], savedUnsent));
   }, [docs, workspace, active, initialized, journal, savedUnsent]);
@@ -919,6 +972,8 @@ export default function App() {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
               if (request.directory) await root(request.path);
               else {
+                // A review is waiting in its own bar, here or through a host, and is no handoff to read later.
+                if (request.handed || (request.machine && !request.review)) reading.handoff(request.path);
                 if (append(request)) continue;
                 let deferred = false;
                 try {
@@ -985,7 +1040,7 @@ export default function App() {
       drainRef.current = () => {};
       off.forEach((fn) => fn());
     };
-  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp]);
+  }, [open, report, pointTo, append, start, defer, applyStatus, catchUp, reading]);
   // Machines the person connected to before are reached again in the background, so an agent's request finds the
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {
@@ -1068,9 +1123,9 @@ export default function App() {
       workspace, active, initialized,
       // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
       // Review notes and the passages they quote are the person's words too.
-      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts()],
+      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts(), ...places.flatMap(p => [p.path, p.seen?.hash ?? ""])],
     });
-  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList]);
+  }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList, places]);
   // One panel at a time in the slot: the composer or Notes coming forward puts the review's notes away.
   useEffect(() => { if (feedbackOpen || reviewOpen) setVerdictNotes(undefined); }, [feedbackOpen, reviewOpen]);
   const save = async (d = doc) => {
@@ -1191,6 +1246,7 @@ export default function App() {
       await journal.flush(sessionSnapshot(documents, workspaceRef.current, activeRef.current, approvals, restoredUnsentRef.current));
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
       await baselines.flush();
+      await reading.flush(true);
       // The history is written once more. A write that fails is said, and does not keep Sidelit from closing.
       await requests.flush().catch(() => {});
       if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
@@ -1208,6 +1264,7 @@ export default function App() {
         }
         // What arrived while the update came down is kept too.
         await requests.flush().catch(() => {});
+        await reading.flush(true);
         await api.restartAfterUpdate();
       } else await api.quit();
       exiting = true;
@@ -1490,7 +1547,7 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [reviewing]);
   const shownMode = shownChoice(mode, editing, comparison?.kind);
-  // No folder, document, or server page: every sidebar view would be empty, so the sidebar offers only a folder.
+  // Saved reading places are available before a folder is open.
   const nothingOpen = !workspace && !doc && !serverUrl;
   // This Mac and every other machine, each with its state in words and what waits there, for the switcher and the palette.
   const waitingReviews = verdictList.filter(reviewOpenFor);
@@ -1659,7 +1716,11 @@ export default function App() {
             width={width}
             setWidth={setWidth}
             workspace={workspace}
-            nothingOpen={nothingOpen && !machineFilesShown}
+            nothingOpen={nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
+            reading={<Contained name="The reading list"><ReadingList places={places} docs={docs} refresh={refresh}
+              remote={remote} waiting={waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)))}
+              active={active} workspace={workspace} onOpen={row => void openReading(row)}
+              onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} /></Contained>}
             view={sidebarView}
             setView={setSidebarView}
             gitFiles={gitFiles}
@@ -1797,6 +1858,7 @@ export default function App() {
                   }
                 >
                   <Source
+                    reading={reading}
                     key={doc.path}
                     path={doc.path}
                     text={doc.text}
@@ -1820,6 +1882,7 @@ export default function App() {
                 <div className="mdx-split">
                   <Suspense fallback={<div className="loading"><Waiting word="Loading source editor…" /></div>}>
                     <Source
+                      reading={reading}
                       key={doc.path}
                       path={doc.path}
                       text={doc.text}
@@ -1839,6 +1902,7 @@ export default function App() {
                     key={doc.path}
                     path={doc.path}
                     source={doc.text}
+                    reading={reading}
                     format="mdx"
                     jump={jump?.path === doc.path ? jump : undefined}
                     onJumpMissed={jumpMissed}
@@ -1858,6 +1922,7 @@ export default function App() {
                 </div>
               ) : doc.format === "markdown" ? (
                 <Rich
+                  reading={reading}
                   key={doc.path}
                   path={doc.path}
                   text={doc.text}
@@ -1887,6 +1952,7 @@ export default function App() {
                   key={doc.path}
                   path={doc.path}
                   source={doc.text}
+                  reading={reading}
                   format="html"
                   jump={jump?.path === doc.path ? jump : undefined}
                   onJumpMissed={jumpMissed}

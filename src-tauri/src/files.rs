@@ -283,6 +283,13 @@ pub struct Place {
 }
 
 impl Place {
+    pub fn in_folder(dir: fs::File, name: &CStr) -> Place {
+        Place {
+            dir,
+            name: name.into(),
+        }
+    }
+
     pub fn of(path: &Path) -> io::Result<Place> {
         let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(io::ErrorKind::InvalidInput.into());

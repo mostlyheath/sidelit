@@ -9,10 +9,10 @@ This guide follows what you do, in the order you meet it. Rules, limits, and eve
 - **File → Open File…** or **Open Folder…**. The welcome page has both as buttons.
 - From a terminal: `sidelit path/to/file.md` or `sidelit path/to/folder`. See [Install, command line, and agent skill](install.md).
 - **Quick Open** (Cmd/Ctrl+P) finds a document by file name. **Tools → Search in Files…** (Cmd/Ctrl+Shift+F) finds text inside the workspace.
-- The sidebar has Files, Outline, and Changed. A Requests tab appears after you send a request. Click a file to open it in a tab. Tabs keep their unsaved drafts.
+- The sidebar has Files, Outline, Changed, and Reading. A Requests tab appears after you send a request. Click a file to open it in a tab. Tabs keep their unsaved drafts.
 - Right-click (or Control-click) a file or folder in **Files**, or a file in **Changed**, and choose **Reveal in Finder** to show it selected in the Finder. From the keyboard, Shift-F10 on the focused row opens the same menu. A document on another machine has no such menu, since it is not in this Mac's Finder.
 - **File → New File…** makes an empty Markdown file. **Save As…** saves a copy and keeps the original draft.
-- Any other UTF-8 text file, such as code or configuration, opens read only in **Source**, with highlighting for common languages. Open it with **Open File…**, the `sidelit` command, or a link in a Markdown document (`src/main.rs`, or `src/main.rs#L42` for a line). Read, Edit, Save, Save As, Check Links, and requests are off for it. A change on disk shows at once and is marked. The sidebar and Quick Open list only Markdown, HTML, and MDX.
+- Any other UTF-8 text file, such as code or configuration, opens read only in **Source**, with highlighting for common languages. Open it with **Open File…**, the `sidelit` command, or a link in a Markdown document (`src/main.rs`, or `src/main.rs#L42` for a line). Read, Edit, Save, Save As, Check Links, and requests are off for it. A change on disk shows at once and is marked. The Files view and Quick Open list only Markdown, HTML, and MDX.
 
 Cmd/Ctrl+K opens the palette: one text field over the actions in the menus. In a preview, click outside the page first, or use the toolbar field. Type words from a name, press Return to run the highlighted row, and Esc to close. An action that does not apply is dimmed, with the reason under it.
 
@@ -41,6 +41,22 @@ Markdown opens in **Read**. The **Read · Edit · Source** switch in the toolbar
 A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it rendered; drawing it can take a few seconds. **Edit** is off for it; change it in Source. A page already in Edit stays in Edit if it grows past 256 KiB. Over 512 KiB, Read is off too.
 
 More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
+
+### Pick up where you stopped
+
+Reopen a document and Sidelit scrolls to your place, even after a restart. Read, Edit, and Source each keep a place. A link to a heading or a `--find` request takes you there first. Sidelit counts blocks (lines in Source), so after edits you may land a little above or below the passage. If the block is gone past the end, you start at the top.
+
+Sidelit keeps places for up to 500 documents privately on this Mac, including code and text files. It keeps the path, positions, times, and a fingerprint of the text you saw. Places on another machine last until you quit.
+
+### New since you read it
+
+Choose **Reading** in the sidebar for one list, newest first. A document counts as read after you spend two seconds with its tab active and Sidelit in front.
+
+- **Unread** means someone handed you a document through the `sidelit` command. This includes documents waiting on another machine. Choose one to open it.
+- **Changed** means the file on disk differs from the text you saw. That can include your own unsaved edits. Sidelit can check open tabs and files it has permission to read on this Mac.
+- **Read on** gives the last date you read the document. After a restart, Sidelit leaves the file alone until it has access. If it needs permission, choosing the row opens a native question naming the file. Allowing it opens the file and gives access to its folder.
+
+Use the × beside a document to forget it and its place, or **Clear List…** to forget them all. From the keyboard, move between rows with Up and Down, then press Right to reach Forget. Open tabs stay open. Forgetting a document still waiting on another machine hides it here until you quit. It stays on that machine’s waiting list.
 
 ## Export and print
 

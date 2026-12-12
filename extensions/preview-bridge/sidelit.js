@@ -124,8 +124,19 @@
     setTimeout(() => { addEventListener('scroll', clear, true); addEventListener('pointerdown', clear, true); }, 300);
   };
   const scrollers = new Set();
+  let places = false;
   let scrollFrame = 0, restoreTimer = 0, restoring = false;
   const query = value => { try { return document.querySelector(value); } catch { return null; } };
+  // A local page can reopen by element number alone. Selectors, text and nested scroll areas stay in memory.
+  const elements = () => document.body.getElementsByTagName('*');
+  const readingPlace = el => {
+    if (!scrollY) return { block: 0, offset: 0 };
+    const rect = el.getBoundingClientRect();
+    const all = elements();
+    for (let i = 0; i < Math.min(all.length, 100000); i++) {
+      if (all[i] === el) return { block: i + 1, offset: Math.round(1e6 * Math.max(0, Math.min(1, (64 - rect.top) / Math.max(1, rect.height)))) };
+    }
+  };
   const anchorAt = root => {
     const rect = root?.getBoundingClientRect();
     const left = Math.max(0, rect?.left || 0), top = Math.max(0, rect?.top || 0);
@@ -138,7 +149,7 @@
     for (let parent = el; parent && parent !== root; parent = parent.parentElement) {
       if (['fixed', 'sticky'].includes(getComputedStyle(parent).position)) return;
     }
-    return { selector: selector(el), tag: el.tagName.toLowerCase(), text: bound(el.textContent, 160), top: el.getBoundingClientRect().top - top };
+    return { place: !root && places ? readingPlace(el) : undefined, selector: selector(el), tag: el.tagName.toLowerCase(), text: bound(el.textContent, 160), top: el.getBoundingClientRect().top - top };
   };
   const position = root => ({ x: root ? root.scrollLeft : scrollX, y: root ? root.scrollTop : scrollY, anchor: anchorAt(root) });
   const capturePosition = () => {
@@ -176,6 +187,14 @@
     const deadline = Date.now() + 2000;
     const restore = (value, root) => {
       if (!finite(value.x) || !finite(value.y)) return;
+      if (!root && value.place) {
+        const { block, offset } = value.place;
+        const el = Number.isInteger(block) && block > 0 && block <= 100000 && elements()[block - 1];
+        const rect = el && el.getBoundingClientRect();
+        const y = rect && finite(offset) ? scrollY + rect.top + rect.height * offset / 1e6 - 64 : 0;
+        window.scrollTo({ left: 0, top: y, behavior: 'instant' });
+        return;
+      }
       const el = findAnchor(value.anchor);
       const top = root ? Math.max(0, root.getBoundingClientRect().top) : 0;
       const y = el && (!root || root.contains(el)) && finite(value.anchor.top)
@@ -229,7 +248,7 @@
     if (!inspect) { clear(); selected = undefined; }
     if (attachment && !event.data.attachment) getSelection()?.removeAllRanges();
     attachment = event.data.attachment; drawAttachment();
-    if (firstConnection) { restorePosition(event.data.position); if (!restoring) scheduleCapture(); }
+    if (firstConnection) { places = event.data.places === true; restorePosition(event.data.position); if (!restoring) scheduleCapture(); }
     send('ready');
     pendingErrors.splice(0).forEach(error => send('error', error));
   });

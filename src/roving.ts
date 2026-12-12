@@ -26,6 +26,14 @@ type Step = (key: string, items: HTMLElement[], at: number) => HTMLElement | und
 /** The file tree: Up and Down through the visible rows, Right opens a folder or goes into it, Left closes it or goes to its parent. */
 export const treeStep: Step = (key, rows, at) => {
   const row = rows[at];
+  // Reading has two controls per document. Up and Down stay in the same column.
+  if (row.closest(".reading-list")) {
+    const forget = row.matches(".reading-forget");
+    if (key === "ArrowRight") return forget ? row : rows[at + 1];
+    if (key === "ArrowLeft") return forget ? rows[at - 1] : row;
+    const to = stepTo(key, Math.floor(at / 2), rows.length / 2, "y");
+    return to === undefined ? undefined : rows[to * 2 + Number(forget)];
+  }
   if (key === "ArrowRight" || key === "ArrowLeft") {
     const expanded = row.getAttribute("aria-expanded");
     if (key === "ArrowRight") {

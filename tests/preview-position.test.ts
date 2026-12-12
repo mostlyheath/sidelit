@@ -63,6 +63,13 @@ describe('isolated scroll bridge', () => {
     host({ enabled: false }); scroll();
     expect(post).toHaveBeenCalledTimes(count);
   });
+  it('restores a local page from a numeric element and offset, without sending it any saved words', () => {
+    heading.getBoundingClientRect = () => ({ top: headingTop - frame.scrollY, height: 100 });
+    host({ places: true, position: { x: 0, y: 0, place: { block: 2, offset: 250000 } } });
+    expect(frame.scrollY).toBe(561);
+    vi.advanceTimersByTime(2200);
+    expect(state().anchor.place).toEqual({ block: 2, offset: 250000 });
+  });
   it('restores the same passage after content moves and waits for late layout', () => {
     host({ position: { x: 0, y: 560, anchor: { selector: 'h2#reading', text: 'Current passage', tag: 'h2', top: 40 }, containers: [] } });
     expect(frame.scrollY).toBe(560);

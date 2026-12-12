@@ -4,6 +4,7 @@
 import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, Session, CommandLine, DeliveryAck, PlaceState, Entry, GitFile, MachineWaiting, OpenRequest, PreviewAsset, RemoteListing, RemoteStatus, RequestReport, SaveResult, Snapshot, SystemFonts, WaitingEntry } from "../src/api";
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
+import type { Place } from "../src/reading";
 import type { SavedRequest } from "../src/request-history";
 
 export interface MockConfig {
@@ -35,6 +36,9 @@ export interface MockConfig {
   /** The request history `load_history` returns, as the file kept across a restart; `historyNewer` is a newer Sidelit's format. */
   history?: SavedRequest[];
   historyNewer?: number;
+  reading?: Place[];
+  readingNewer?: number;
+  approveReading?: boolean;
   /** What `agent_answer` and `remote_answer` give, once the turn ended, for an Explain or Review sent from here to a
    * session whose extension gives answers (`answers` on its target). Default: none kept. */
   answer?: AgentAnswer;
@@ -195,7 +199,6 @@ export const NOT_MOCKED: Record<string, string> = {
   choose: "Opens a native file dialog.",
   install_update: "Replaces the app bundle.",
   restart_after_update: "Restarts the app.",
-  quit: "Exits the app.",
   focus_agent: "Focuses a Rex pane outside the app.",
 };
 
@@ -222,6 +225,9 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.root ? [{ path: cfg.root, directory: true, source: false, stops: [], append: false }] : []),
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
+  const listedReading = [...(cfg.reading ?? [])];
+  const localRoots = new Set(cfg.root ? [cfg.root] : []);
+  const covered = (path: string) => [...localRoots].some(folder => path.startsWith(folder + "/"));
   const remoteCfg = cfg.remote ?? {};
   // The Explain and Review requests sent from here, by session (and machine), as agents.rs and remote/pi.rs remember them.
   const asked = new Set<string>();
@@ -441,7 +447,10 @@ export function installMock(cfg: MockConfig) {
     copy_text: () => null,
     diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),
     set_workspace: () => null,
-    open_document: ({ path }: { path: string }) => ({ path, parent: parent(path), snapshot: snapshot(path) }),
+    open_document: ({ path }: { path: string }) => {
+      localRoots.add(parent(path));
+      return { path, parent: parent(path), snapshot: snapshot(path) };
+    },
     read_document: ({ path }: { path: string }) => snapshot(path),
     // As files::save: refuse when disk differs from the expected baseline; skip the write when nothing changed.
     save_document: ({ path, expected, text }: { path: string; expected: string; text: string }): SaveResult => {
@@ -519,6 +528,16 @@ export function installMock(cfg: MockConfig) {
       state.settled ? { id, status: "settled", delivery: "consumed" } : { id, status: "accepted", delivery: "consumed" },
     load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
     store_review: () => null,
+    quit: () => null,
+    reading_changes: () => (cfg.reading ?? []).filter(p => p.seen && covered(p.path) && p.path in disk && hash(disk[p.path]) !== p.seen.hash).map(p => p.path),
+    open_reading: ({ index }: { index: number }) => {
+      const path = listedReading[index]?.path;
+      if (!path || (!covered(path) && !cfg.approveReading)) return null;
+      localRoots.add(parent(path));
+      return { path, parent: parent(path), snapshot: snapshot(path) };
+    },
+    load_reading: () => ({ entries: cfg.readingNewer ? [] : cfg.reading ?? [], newer: cfg.readingNewer }),
+    store_reading: ({ entries }: { entries: Place[] }) => { cfg.reading = entries; return null; },
     load_history: () => ({ entries: cfg.historyNewer ? [] : cfg.history ?? [], ...(cfg.historyNewer ? { newer: cfg.historyNewer } : {}) }),
     store_history: () => null,
     clear_history: () => null,

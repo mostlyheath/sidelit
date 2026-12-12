@@ -62,10 +62,12 @@ pub fn from_ok(name: &str) -> bool {
     let count = name.chars().count();
     !name.trim().is_empty()
         && count <= MAX_FROM_CHARS
-        && !name.chars().any(|c| {
-            c.is_control()
-                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !name.chars().any(|c| c.is_control() || direction_mark(c))
+}
+
+/// A character that reorders the text shown around it, so a name with one can read as another.
+pub fn direction_mark(c: char) -> bool {
+    matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Whether the words are the review command. `sidelit -- review` still opens a file named review.
