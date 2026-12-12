@@ -20,7 +20,9 @@ export default function RequestChanges({ id, revision, root, machine, onOpen, re
   const noun = machine ? `documents open from ${machine}` : "documents";
   // On another machine only the documents open here were compared, each read again from its host.
   const partial = !report.incomplete ? "" : machine ? ` Not every document open from ${machine} could be read again.` : " This folder was too large to check completely.";
-  if (!report.files.length) return <p className="request-changes">No {noun} changed during this request.{partial}</p>;
+  // Only documents are compared, so an empty list says nothing about code or other files.
+  const covers = machine ? ` Only those are compared, not other files on ${machine}.` : " Only Markdown, HTML, and MDX documents are compared, not code or other files.";
+  if (!report.files.length) return <p className="request-changes">No {noun} changed during this request.{covers}{partial}</p>;
   return <div className="request-changes">
     <p>Changed during this request, by {agent} or anything else:{partial}</p>
     <ul>{report.files.map((file) => <li key={file.path}>

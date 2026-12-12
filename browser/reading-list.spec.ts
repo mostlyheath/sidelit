@@ -162,3 +162,18 @@ test.describe("private reading places", () => {
     }
   });
 });
+
+test.describe("a short earlier name", () => {
+  const path = "/outside/tax.md";
+  test.use({ config: { ...BASE, open: [], reading: [{ path, updated: 123, seen: { at: 123, hash: "cd".repeat(32) } }] } });
+  test("stays out of the log at any length (SID-123)", async ({ page, mock }) => {
+    await show(page);
+    await expect(row(page, "tax.md")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new ErrorEvent("error", { error: new Error("failure tax.md") })));
+    await mock.waitForCall("log_error");
+    for (const call of await mock.calls()) {
+      if (call.cmd !== "log_error") continue;
+      expect(JSON.stringify(call.args)).not.toContain("tax.md");
+    }
+  });
+});

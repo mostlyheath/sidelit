@@ -28,6 +28,17 @@ describe('what an error entry keeps', () => {
     expect(report(new Error('x'.repeat(5000)), 'app', []).message).toHaveLength(300);
   });
 
+  it('drops a short file name whole, at any length, and leaves short words that are not one (SID-123)', () => {
+    const sources = ['/Users/someone/tax.md', 'remote://arthur/home/x/q4.mdx', '/Users/someone/a.md.bak'];
+    expect(scrub('failure tax.md', sources)).toBe('failure …');
+    expect(scrub('cannot read q4.mdx, tax.md: or a.md.bak', sources)).toBe('cannot read …, …: or …');
+    expect(scrub('tax and q4 stay as words; xtax.md and tax.mdx are other names', sources)).toBe('tax and q4 stay as words; xtax.md and tax.mdx are other names');
+    expect(scrub('failed on .ab.md; then tax.md tax.md', ['/x/.ab.md', ...sources])).toBe('failed on …; then … …');
+    // A name is learned from a path only, never from document text such as 3/4.5.
+    expect(scrub('version 4.5 failed', ['3/4.5', 'see /docs/4.5 later'])).toBe('version 4.5 failed');
+    expect(report(new Error('failure tax.md'), 'reading', [doc('/Users/someone/tax.md', 'hi\n')]).message).toBe('failure …');
+  });
+
   it('names what was thrown when it is not an Error, and keeps no object contents', () => {
     expect(described('plain words')).toEqual({ name: 'string', message: 'plain words' });
     expect(described({ secret: 'Quokka' })).toEqual({ name: 'object', message: '' });

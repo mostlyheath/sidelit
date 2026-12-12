@@ -39,12 +39,34 @@ export function heldStrings(): string[] {
   return [...(unsent ? [unsent.instruction, unsent.quote] : []), ...texts].filter(Boolean);
 }
 
-// Best effort: a word of four letters or more that appears in an open document, its path, or the person's requests
-// and notes is dropped, so an error that quotes their text without quote marks still does not carry it. Shorter
-// words stay. This also drops ordinary words the person happens to use; the frames say where it failed. The hard
-// guarantees are Rust's: no quotes' contents, no paths, caps, home as `~`.
+/** The file names among the sources' paths, such as `tax.md` or `.ab.md`: the last part of a source that is a path
+ * (`/…` or `remote://…`, one line), when it has an extension. A name is dropped from a message at any length, since
+ * a short one is still the person's. Document text is not read for names. */
+export function fileNames(sources: readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const source of sources) {
+    if (!/^(\/|remote:\/\/)/.test(source) || source.includes("\n") || source.length > 4096) continue;
+    const name = source.slice(source.lastIndexOf("/") + 1);
+    if (/.\.[^.]+$/u.test(name)) names.add(name);
+  }
+  // Longest first, so `tax.md.bak` goes whole before `tax.md` could match inside it.
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Best effort: a document's file name, at any length, and a word of four letters or more that appears in an open
+// document, its path, or the person's requests and notes are dropped, so an error that quotes their text without
+// quote marks still does not carry it. Other shorter words stay. This also drops ordinary words the person happens
+// to use; the frames say where it failed. The hard guarantees are Rust's: no quotes' contents, no paths, caps, home
+// as `~`.
 export function scrub(text: string, sources: readonly string[]): string {
-  return text.slice(0, MAX_MESSAGE * 2).replace(/[\p{L}\p{N}_]{4,}/gu, (word) => sources.some((s) => s.includes(word)) ? "…" : word).slice(0, MAX_MESSAGE);
+  let out = text.slice(0, MAX_MESSAGE * 2);
+  for (const name of fileNames(sources)) {
+    // No lookbehind: an older WebKit cannot parse one, and this runs inside catch handlers.
+    out = out.replace(new RegExp(`(^|[^\\p{L}\\p{N}_.-])${escaped(name)}(?![\\p{L}\\p{N}_])`, "gu"), "$1…");
+  }
+  return out.replace(/[\p{L}\p{N}_]{4,}/gu, (word) => sources.some((s) => s.includes(word)) ? "…" : word).slice(0, MAX_MESSAGE);
 }
 
 export function report(error: unknown, part: string, docs: readonly Document[], more: readonly string[] = []): ErrorReport {

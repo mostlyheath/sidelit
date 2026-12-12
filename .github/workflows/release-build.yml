@@ -182,7 +182,7 @@ jobs:
         run: |
           test -n "$BUILD_KEYCHAIN_PASSWORD"
           security unlock-keychain -p "$BUILD_KEYCHAIN_PASSWORD" "$HOME/Library/Keychains/build.keychain-db"
-          security find-identity -v -p codesigning | grep -q "Developer ID Application: William Blandford (6CG345X79S)"
+          security find-identity -v -p codesigning | grep "Developer ID Application: William Blandford (6CG345X79S)" >/dev/null
 
       - name: Build Apple Silicon DMG and signed update
         env:
@@ -205,9 +205,9 @@ jobs:
         run: |
           app=src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Sidelit.app
           codesign --verify --deep --strict "$app"
-          codesign -dv "$app" 2>&1 | grep -q 'TeamIdentifier=6CG345X79S'
+          codesign -dv "$app" 2>&1 | grep 'TeamIdentifier=6CG345X79S' >/dev/null
           xcrun stapler validate "$app"
-          spctl --assess --type execute -vv "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID'
+          spctl --assess --type execute -vv "$app" 2>&1 | tee /dev/stderr | grep 'source=Notarized Developer ID' >/dev/null
           # Separate checks work across Xcode lipo versions.
           lipo "$app/Contents/MacOS/sidelit" -verify_arch arm64
           # The app is Apple Silicon only. A universal binary would list x86_64 as well.
