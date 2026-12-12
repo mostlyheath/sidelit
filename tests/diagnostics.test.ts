@@ -70,6 +70,13 @@ describe('Copy Diagnostics', () => {
     expect(JSON.stringify(facts)).not.toMatch(/one|two|three|draft|disk/);
   });
 
+  it('explains why appearance changes are temporary without copying unknown values', () => {
+    const facts = appFacts([], { getItem: key => key === 'appearance' ? '{"v":3,"dark":"private"}' : null }, { dataset: {} } as HTMLElement);
+    const text = diagnosticsText(null, facts);
+    expect(text).toContain('appearance (format 3, changes last until you quit)');
+    expect(text).not.toContain('private');
+  });
+
   it('reports a custom font and a newer choice without copying any family names', () => {
     const saved = new Map([['uiFont', '{"v":1,"choice":{"family":"Private Name"}}'], ['codeFont', '{"v":2}']]);
     const facts = appFacts([], { getItem: key => saved.get(key) ?? null }, { dataset: {} } as HTMLElement);

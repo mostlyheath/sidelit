@@ -4,7 +4,7 @@
 
 Every action is in a menu. This table is checked against the code by the test suite.
 
-Every action is in a native menu, with its key where it has one. The menu bar shows the current theme, font, and mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page or a Markdown document over 256 KiB, **Export as HTML** and **Print** for anything but a Markdown page Read can draw, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
+Every action is in a native menu, with its key where it has one. The menu bar shows the appearance, both themes, font, and document mode with a check mark, and greys out what does not apply (while a dialog is open, most items; while a request or Notes is open, everything except the few that serve the panel, so Save, Save As, and Close Tab wait until it is closed, and so does the toolbar's Save button): a tool that needs a document while none is open, **Edit** for an HTML page or a Markdown document over 256 KiB, **Export as HTML** and **Print** for anything but a Markdown page Read can draw, **Find Next** while Find is closed. This list is also in **Help → Keyboard Shortcuts**.
 
 | Action | Menu | Key |
 | --- | --- | --- |
@@ -35,12 +35,14 @@ Every action is in a native menu, with its key where it has one. The menu bar sh
 | Find in Document… | View | Cmd/Ctrl+F |
 | Find Next | View | Cmd/Ctrl+G |
 | Find Previous | View | Cmd/Ctrl+Shift+G |
-| System | View → Theme | None |
-| Stillwater Deep | View → Theme | None |
-| Stillwater Light | View → Theme | None |
-| Stillwater | View → Theme | None |
-| Fold Dark | View → Theme | None |
-| Fold Light | View → Theme | None |
+| System | View → Appearance | None |
+| Light | View → Appearance | None |
+| Dark | View → Appearance | None |
+| Stillwater Light | View → Appearance → Light Theme | None |
+| Fold Light | View → Appearance → Light Theme | None |
+| Stillwater Deep | View → Appearance → Dark Theme | None |
+| Stillwater | View → Appearance → Dark Theme | None |
+| Fold Dark | View → Appearance → Dark Theme | None |
 | Increase | View → Text Size | Cmd/Ctrl+Plus |
 | Decrease | View → Text Size | Cmd/Ctrl+Minus |
 | Reset to 16px | View → Text Size | Cmd/Ctrl+0 |

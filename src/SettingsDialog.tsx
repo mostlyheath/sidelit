@@ -3,7 +3,7 @@ import type { RecoveryStatus, SystemFonts, UpdateChannel } from "./api";
 import Dialog from "./Dialog";
 import Icon from "./Icon";
 import { tabStep, useRoving } from "./roving";
-import { MAX_FONT_SIZE, MIN_FONT_SIZE, THEMES, THEME_NAMES, themePreference, type ThemePreference } from "./appearance";
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, MODES, LIGHT_THEMES, DARK_THEMES, THEME_NAMES, type Appearance } from "./appearance";
 import { fontStack, quoteFamily, type FontChoice, type FontKey, type SavedFont } from "./fonts";
 import { RECOVERY_LEFT_ALONE } from "./recovery";
 import { SWITCHES, type Shown, type SwitchName } from "./shown";
@@ -29,7 +29,7 @@ let remembered: SectionName = "general";
 
 // App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
-  theme, onTheme, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
+  appearance, onAppearance, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
   channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
 }: {
   channel: UpdateChannel;
@@ -38,8 +38,8 @@ export default function SettingsDialog({
   onChannel: (channel: UpdateChannel) => void;
   // Runs Sidelit → Check for Updates…, the action table's `updates` action, which stays live behind this dialog.
   onUpdates: () => void;
-  theme: ThemePreference;
-  onTheme: (theme: ThemePreference) => void;
+  appearance: Appearance;
+  onAppearance: (change: Partial<Appearance>) => void;
   fonts: Record<FontKey, SavedFont>;
   installed?: SystemFonts;
   onFontsOpen: () => void;
@@ -98,19 +98,20 @@ export default function SettingsDialog({
       </div>
       <div role="tabpanel" className={panel(open === "appearance")} id={`${id}-panel-appearance`} aria-labelledby={`${id}-tab-appearance`}>
         <div className="settings-row">
-          <label htmlFor={`${id}-theme`}>Theme</label>
-          <select id={`${id}-theme`} className="field" value={theme} onChange={(e) => onTheme(themePreference(e.target.value))}>
-            <option value="system">System</option>
-            {THEMES.map((name) => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
+          <span id={`${id}-mode`}>Appearance</span>
+          <Segments labelledBy={`${id}-mode`} value={appearance.mode} options={MODES} onChange={mode => onAppearance({ mode })} />
+        </div>
+        <div className="settings-row">
+          <label htmlFor={`${id}-light`}>Light theme</label>
+          <select id={`${id}-light`} className="field" value={appearance.light} onChange={e => onAppearance({ light: LIGHT_THEMES[e.target.selectedIndex] })}>
+            {LIGHT_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
           </select>
         </div>
         <div className="settings-row">
-          <span id={`${id}-size`}>Text size</span>
-          <div className="settings-stepper" role="group" aria-labelledby={`${id}-size`}>
-            <button className="standard" aria-label="Decrease text size" disabled={size <= MIN_FONT_SIZE} onClick={() => onSize(-1)}>−</button>
-            <output aria-label="Text size in pixels">{size}px</output>
-            <button className="standard" aria-label="Increase text size" disabled={size >= MAX_FONT_SIZE} onClick={() => onSize(1)}>+</button>
-          </div>
+          <label htmlFor={`${id}-dark`}>Dark theme</label>
+          <select id={`${id}-dark`} className="field" value={appearance.dark} onChange={e => onAppearance({ dark: DARK_THEMES[e.target.selectedIndex] })}>
+            {DARK_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
+          </select>
         </div>
         <div className="settings-row">
           <span id={`${id}-width`}>Reading width</span>
@@ -129,6 +130,14 @@ export default function SettingsDialog({
         </Group>
       </div>
       <div role="tabpanel" className={panel(open === "fonts")} id={`${id}-panel-fonts`} aria-labelledby={`${id}-tab-fonts`}>
+        <div className="settings-row">
+          <span id={`${id}-size`}>Text size</span>
+          <div className="settings-stepper" role="group" aria-labelledby={`${id}-size`}>
+            <button className="standard" aria-label="Decrease text size" disabled={size <= MIN_FONT_SIZE} onClick={() => onSize(-1)}>−</button>
+            <output aria-label="Text size in pixels">{size}px</output>
+            <button className="standard" aria-label="Increase text size" disabled={size >= MAX_FONT_SIZE} onClick={() => onSize(1)}>+</button>
+          </div>
+        </div>
         <FontSelect label="Interface font" name="uiFont" font={fonts.uiFont} families={installed?.families} onFont={onFont} />
         <FontSelect label="Reading font" name="readingFont" font={fonts.readingFont} families={installed?.families} onFont={onFont} />
         <FontSelect label="Code font" name="codeFont" font={fonts.codeFont} families={installed?.fixed} onFont={onFont} />
@@ -144,7 +153,10 @@ export default function SettingsDialog({
         <div className="settings-actions"><button className="standard" onClick={onUpdates}>Check for Updates…</button></div>
       </div>
     </div>
-    <div className="dialog-actions"><button onClick={close}>Close</button></div>
+    <div className="dialog-actions">
+      {open === "appearance" && appearance.newer && <span className="settings-note">A newer Sidelit saved Appearance. Changes last until you quit.</span>}
+      <button onClick={close}>Close</button>
+    </div>
   </Dialog>;
 }
 
@@ -200,7 +212,7 @@ function Segments<T extends string>({ labelledBy, value, onChange, options }: {
   labelledBy: string;
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string }[];
+  options: readonly { value: T; label: string }[];
 }) {
   // A change from the menu moves the choice; focus inside the group follows it, so Space does not undo it.
   const group = useRef<HTMLDivElement>(null);

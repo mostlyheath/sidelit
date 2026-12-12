@@ -15,7 +15,7 @@ import time
 import urllib.request
 import uuid
 
-from desktop_app import _pids, fresh_profile
+from desktop_app import choose_theme, _pids, fresh_profile
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         js('document.querySelector(".review-panel .feedback-session-line")?.click()')
         wait(lambda: js('return !!document.querySelector(arguments[0])', option), lambda: 'test Pi target: ' + js('return document.querySelector(".review-panel").innerText'))
         js('const s=document.querySelector("select[aria-label=\\"Session for notes\\"]");s.value=arguments[0];s.dispatchEvent(new Event("change",{bubbles:true}))', target)
-        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
+        choose_theme(js, 'dark')
         size(1180, 820); capture('notes-dark.png')
         js('[...document.querySelectorAll(".review-panel button")].find(b=>/^Send( \\d+)? to Pi$/.test(b.textContent.trim())).click()')
         wait(lambda: len(deliveries) == 1 and js('return document.querySelector(".review-panel .error")?.textContent'), 'uncertain delivery')
@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         wait(lambda: js('return document.querySelector(".review-panel").innerText.includes("Pi accepted")'), 'accepted retry')
         assert len(deliveries) == 2 and deliveries[0] == deliveries[1] and len(received) == 1
         size(720, 480)
-        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-light"})')
+        choose_theme(js, 'light')
         time.sleep(.2)
         assert js('const p=document.querySelector(".review-panel").getBoundingClientRect(),f=document.querySelector(".review-panel .feedback-delivery").getBoundingClientRect();return f.bottom<=p.bottom+1&&p.bottom<innerHeight&&f.right<=innerWidth'), 'Delivery controls must fit'
         capture('notes-light-minimum.png')
@@ -244,7 +244,7 @@ with tempfile.TemporaryDirectory(prefix='sidelit-review-') as tmp:
         wait(lambda: js('return !document.querySelector("dialog[open]")'), 'cancel quit')
         assert js('return document.querySelector(".feedback-panel textarea").value') == 'Keep this request when I quit.'
         assert not state_path.exists()
-        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"theme-dark"})')
+        choose_theme(js, 'dark')
         size(1180, 820)
         exit_request(native=True); exit_prompt(); capture('quit-unsent-dark.png')
         js('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel",{cancelable:true}))')

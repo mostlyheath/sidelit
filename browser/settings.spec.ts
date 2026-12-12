@@ -98,20 +98,79 @@ test("which section is open is remembered while the app runs, and the first time
   await expect(settings(page).getByRole("tab", { name: "General", selected: true })).toBeVisible();
 });
 
-test("theme, text size, and reading width change what their menu items change", async ({ page, mock }) => {
+test("Appearance and the two theme menus each keep one check, including while System changes", async ({ page, mock }) => {
+  await page.setViewportSize({ width: 720, height: 480 });
+  await page.emulateMedia({ colorScheme: "light" });
   await section(page, mock, "Appearance");
   const d = settings(page);
-  await expect(d.getByLabel("Theme")).toHaveValue("stillwater-deep");
-  expect(await d.getByLabel("Theme").locator("option").allTextContents()).toEqual(["System", "Stillwater Deep", "Stillwater Light", "Stillwater", "Fold Dark", "Fold Light"]);
-
-  await d.getByLabel("Theme").selectOption("stillwater-light");
-  expect(await root(page, "theme")).toBe("stillwater-light");
+  const light = d.getByLabel("Light theme"), dark = d.getByLabel("Dark theme");
+  const marks = async (mode: string, day: string, night: string) => {
+    await expect.poll(async () => (await checked(mock)).filter(id => /^(appearance|theme)-/.test(id)).sort())
+      .toEqual([`appearance-${mode}`, `theme-${day}`, `theme-${night}`].sort());
+    await expect(d.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio", { checked: true })).toHaveText(mode, { ignoreCase: true });
+    await expect(light).toHaveValue(day);
+    await expect(dark).toHaveValue(night);
+    await expect(light).toBeEnabled();
+    await expect(dark).toBeEnabled();
+  };
+  await marks("dark", "stillwater-light", "stillwater-deep");
+  await expect(light.locator("option")).toHaveText(["Stillwater Light", "Fold Light"]);
+  await expect(dark.locator("option")).toHaveText(["Stillwater Deep", "Stillwater", "Fold Dark"]);
+  expect(await stored(page, "appearance")).toBeNull();
+  expect(await stored(page, "themePreference")).toBeNull();
+  await light.selectOption("light");
+  expect(await root(page, "theme")).toBe("stillwater-deep");
+  await dark.selectOption("stillwater");
+  expect(await root(page, "theme")).toBe("stillwater");
+  await d.getByRole("radio", { name: "System" }).click();
+  await marks("system", "light", "stillwater");
+  expect(await root(page, "theme")).toBe("light");
+  await menu(mock, "theme-dark");
+  await marks("system", "light", "dark");
+  expect(await root(page, "theme")).toBe("light");
+  const saved = await stored(page, "appearance");
+  expect(JSON.parse(saved!)).toEqual({ v: 1, mode: "system", light: "light", dark: "dark", legacy: "system" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => root(page, "theme")).toBe("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => root(page, "theme")).toBe("light");
+  expect(await stored(page, "appearance")).toBe(saved);
+  expect(await stored(page, "themePreference")).toBe("system");
+  await menu(mock, "appearance-dark");
+  await marks("dark", "light", "dark");
+  expect(await root(page, "theme")).toBe("dark");
+  await menu(mock, "theme-stillwater-light");
+  await menu(mock, "appearance-light");
+  await marks("light", "stillwater-light", "dark");
   expect(await stored(page, "themePreference")).toBe("stillwater-light");
-  await expect.poll(() => checked(mock)).toContain("theme-stillwater-light");
-  expect(await checked(mock)).not.toContain("theme-stillwater-deep");
-  await d.getByLabel("Theme").selectOption("system");
-  await expect.poll(() => checked(mock)).toContain("theme-system");
+  await menu(mock, "appearance-system");
+  await marks("system", "stillwater-light", "dark");
+  await page.reload();
+  await section(page, mock, "Appearance");
+  await marks("system", "stillwater-light", "dark");
+  expect(await mock.documentWrites()).toEqual([]);
+});
 
+test.describe("a newer appearance", () => {
+  const storage = { appearance: '{"v":2}', themePreference: "light" };
+  test.use({ config: { ...BASE, storage } });
+  test("changes last for this session only", async ({ page, mock }) => {
+    await page.setViewportSize({ width: 720, height: 480 });
+    await section(page, mock, "Appearance");
+    const d = settings(page);
+    await expect(d).toContainText("A newer Sidelit saved Appearance. Changes last until you quit.");
+    expect(await d.locator(".settings-body").evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+    await d.getByRole("radio", { name: "Light" }).click();
+    await menu(mock, "theme-light");
+    await expect.poll(() => root(page, "theme")).toBe("light");
+    for (const [key, value] of Object.entries(storage)) expect(await stored(page, key)).toBe(value);
+    expect(await mock.calls("remember_frame")).toEqual([]);
+  });
+});
+
+test("text size and reading width change what their menu items change", async ({ page, mock }) => {
+  await section(page, mock, "Fonts");
+  const d = settings(page);
   await d.getByRole("button", { name: "Increase text size" }).click();
   await expect(d.getByLabel("Text size in pixels")).toHaveText("17px");
   expect(await stored(page, "fontSize")).toBe("17");
@@ -120,6 +179,7 @@ test("theme, text size, and reading width change what their menu items change", 
   await d.getByRole("button", { name: "Decrease text size" }).click();
   expect(await stored(page, "fontSize")).toBe("15");
 
+  await d.getByRole("tab", { name: "Appearance" }).click();
   await d.getByRole("radio", { name: "Full width" }).click();
   expect(await root(page, "readingWidth")).toBe("full");
   expect(await stored(page, "fullWidth")).toBe("true");
@@ -311,13 +371,13 @@ test("a value changed by the menu shows in the open dialog", async ({ page, mock
   const d = settings(page);
   await menu(mock, "theme-light");
   await d.getByRole("tab", { name: "Appearance" }).click();
-  await expect(d.getByLabel("Theme")).toHaveValue("light");
+  await expect(d.getByLabel("Light theme")).toHaveValue("light");
   await menu(mock, "font-system");
   await d.getByRole("tab", { name: "Fonts" }).click();
   await expect(d.getByLabel("Interface font")).toHaveValue("system");
   await menu(mock, "size-up");
-  await d.getByRole("tab", { name: "Appearance" }).click();
   await expect(d.getByLabel("Text size in pixels")).toHaveText("17px");
+  await d.getByRole("tab", { name: "Appearance" }).click();
   await menu(mock, "full-width");
   await expect(d.getByRole("radio", { name: "Full width" })).toHaveAttribute("aria-checked", "true");
   await menu(mock, "show-status-bar");
@@ -339,8 +399,10 @@ test("changing a setting changes no document and no editor", async ({ page, mock
   await open(page, mock);
   const d = settings(page);
   await d.getByRole("tab", { name: "Appearance" }).click();
-  await d.getByLabel("Theme").selectOption("stillwater-light");
+  await d.getByRole("radio", { name: "Light" }).click();
+  await d.getByRole("tab", { name: "Fonts" }).click();
   await d.getByRole("button", { name: "Increase text size" }).click();
+  await d.getByRole("tab", { name: "Appearance" }).click();
   await d.getByRole("radio", { name: "Full width" }).click();
   await d.getByRole("checkbox", { name: "Request Details" }).check();
   await d.getByRole("button", { name: "Close" }).click();
@@ -350,7 +412,7 @@ test("changing a setting changes no document and no editor", async ({ page, mock
 
 test("no section scrolls, at the widths a tiled window takes on a 32-inch display", async ({ page, mock }) => {
   // DESIGN.md, Layout: 752 (a quarter), 1003 (a third), 1504 (a half); the height at the app's minimum.
-  for (const width of [752, 1003, 1504]) {
+  for (const width of [720, 752, 1003, 1504]) {
     await page.setViewportSize({ width, height: 480 });
     await open(page, mock);
     const height = await settings(page).evaluate(el => el.clientHeight);

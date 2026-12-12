@@ -101,17 +101,48 @@ describe.each([
     expect(mounted()).toBe(1);
   };
 
+  it('follows the system without a preference write or a new editor', async () => {
+    store.set('themePreference', 'system');
+    const writes = vi.spyOn(localStorage, 'setItem');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const match = vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+    try {
+      await opened();
+      const text = stubs.__props[which].text;
+      for (const matches of [true, false]) {
+        await act(async () => { media.dispatchEvent(Object.assign(new Event('change'), { matches })); });
+        expect(document.documentElement.dataset.theme).toBe(matches ? 'stillwater-deep' : 'stillwater-light');
+      }
+      expect(stubs.__props[which].text).toBe(text);
+      expect(writes.mock.calls.filter(([key]) => ['appearance', 'themePreference'].includes(key))).toEqual([]);
+      expect(mounted()).toBe(1);
+      expect(gone()).toBe(0);
+    } finally {
+      match.mockRestore();
+      writes.mockRestore();
+    }
+  });
+
   it('is not remounted by a theme or font size change', async () => {
     await opened();
     const before = document.documentElement.style.getPropertyValue('--document-font-size');
-    await run('theme-light');
-    expect(document.documentElement.dataset.theme).not.toBe('');
+    // Native menu events can arrive in one render. Neither may undo the other.
+    await act(async () => {
+      stubs.__events['menu-action']({ payload: 'appearance-light' });
+      stubs.__events['menu-action']({ payload: 'theme-light' });
+    });
+    await settle();
+    expect(document.documentElement.dataset.theme).toBe('light');
     const theme = document.documentElement.dataset.theme;
     await run('theme-dark');
+    expect(document.documentElement.dataset.theme).toBe(theme);
+    await run('appearance-dark');
     expect(document.documentElement.dataset.theme).not.toBe(theme);
     // The native window takes the theme's frame color, for the title bar.
     const { api } = await import('../src/api');
     const { themeRoles } = await import('../src/themes');
+    expect(api.rememberFrame).toHaveBeenCalledWith('light', themeRoles('light').chrome, themeRoles('dark').chrome);
+    expect(api.rememberFrame).toHaveBeenLastCalledWith('dark', themeRoles('light').chrome, themeRoles('dark').chrome);
     const frame = (api.setFrameColor as any).mock.calls.map((call: string[]) => call[0]);
     expect(frame.at(-1)).toBe(themeRoles(document.documentElement.dataset.theme as any).chrome);
     expect(frame).toContain(themeRoles(theme as any).chrome);
@@ -133,10 +164,18 @@ describe.each([
     const choose = async (name: string) => { await act(async () => { tab(name).focus(); }); await settle(); };
     await choose('Appearance');
     const before = document.documentElement.style.getPropertyValue('--document-font-size');
-    const theme = document.documentElement.dataset.theme;
+    const themes = document.querySelectorAll<HTMLSelectElement>('.settings-panel.open select');
+    expect(themes).toHaveLength(2);
+    for (const [index, value] of ['light', 'stillwater'].entries()) await act(async () => {
+      themes[index].value = value;
+      themes[index].dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.documentElement.dataset.theme).toBe('stillwater');
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('.settings-segment')].find(b => b.textContent === 'Light')!.click(); });
+    expect(document.documentElement.dataset.theme).toBe('light');
+    await choose('Fonts');
     await click('button[aria-label="Increase text size"]');
     expect(document.documentElement.style.getPropertyValue('--document-font-size')).not.toBe(before);
-    await choose('Fonts');
     const selects = document.querySelectorAll<HTMLSelectElement>('.settings-panel.open select');
     expect(selects).toHaveLength(3);
     for (const select of selects) await act(async () => {
@@ -160,9 +199,10 @@ describe.each([
     expect(document.documentElement.dataset.caretBlink).toBe('blink');
     expect(store.get('caretBlink')).toBe('true');
     // The menu changes the same value while the dialog is open.
-    await run('theme-light');
-    expect(document.documentElement.dataset.theme).not.toBe(theme);
-    expect((document.querySelector('.settings-dialog select') as HTMLSelectElement).value).toBe('light');
+    await run('theme-stillwater-light');
+    expect(document.documentElement.dataset.theme).toBe('stillwater-light');
+    expect(themes[0].value).toBe('stillwater-light');
+    expect(themes[1].value).toBe('stillwater');
     expect(mounted()).toBe(1);
     expect(gone()).toBe(0);
   });
@@ -267,6 +307,7 @@ describe.each([
     // The mark on the button moved from none to the unsent draft's.
     expect(request().dataset.state).not.toBe('none');
     await click('button[aria-label="Toggle sidebar"]');
+    await run('appearance-light');
     await run('theme-light');
     expect(mounted()).toBe(1);
     expect(gone()).toBe(0);
@@ -601,6 +642,7 @@ describe('a document over the size limit for Edit', { timeout: 30_000 }, () => {
     expect(stubs.__props.rich.editable).toBe(false);
     expect(modeButton('Edit').title).toBe(TOO_LARGE_TO_EDIT);
     // Appearance changes do not remount the editor (invariant 10).
+    await run('appearance-light');
     await run('theme-light');
     await run('size-up');
     expect(stubs.__mounts.rich).toBe(1);

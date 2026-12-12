@@ -842,10 +842,12 @@ Each format Sidelit writes or exchanges has one small integer version. It change
 | Review marks (saved baselines) | `review/baselines/HASH.json` | `version`, 1 | Passed over; not kept when the entry is replaced | Not read, replaced, deleted, or pruned. The window says so once when the document opens; Copy Diagnostics counts them. |
 | Recovery checkpoint | `recovery/session.json` | `version`, 1 | Kept at the top when the checkpoint is written again; passed over in a document, draft, or unsent request, which are rebuilt from the window | Not read or written; recovery stays off and cannot be turned on. It is not taken for a copy that never chose, so recovery is not on by default and the footer does not say it is. The window says so at start and in Session & Recovery. Delete and Turn off still remove it, because the person chooses them. |
 | Error log | `logs/sidelit.log`, one JSON line each | `v` on each line, 1 | Passed over | The line is shown as "an entry from a newer Sidelit". The log is bounded and rotated as before. |
-| Window preferences | The window's localStorage: theme, text size, fonts (below), reading width, whether to notify when a document arrives, whether the text caret blinks, Show switches, the set-up notice, the notice that recovery is on, remembered machines, the session chosen for each project | `storageFormat`, 1, written with the first preference saved | A Show switch it does not know is kept | Not read or written; the window starts from its defaults. Copy Diagnostics names it. |
+| Window preferences | The window's localStorage: appearance, text size, fonts (below), reading width, whether to notify when a document arrives, whether the text caret blinks, Show switches, the set-up notice, the notice that recovery is on, remembered machines, the session chosen for each project | `storageFormat`, 1, written with the first preference saved | A Show switch it does not know is kept | Not read or written; the window starts from its defaults. Copy Diagnostics names it. |
+| Appearance | Window preference `appearance` holds `{"v":1,"mode":"system","light":"stillwater-light","dark":"stillwater-deep","legacy":"system"}`. The old key `themePreference` holds the same word as `legacy`. | `v`, 1 (absent means 1) | Other fields are passed over. Unknown theme ids stay in their slots until replaced. The rules below apply on downgrade. | Both keys are left alone. Settings and Copy Diagnostics say changes last until quit. |
 | Font choices | Window preferences `uiFont`, `readingFont`, and `codeFont` each hold `{"v":1,"choice":"sidelit"}`, with `"system"` or `{"family":NAME}` also accepted for `choice`. A name is at most 128 characters. A missing font stays saved. | `v`, 1 (absent means 1) | Passed over. Without `uiFont`, Sidelit reads the old `interfaceFont`. Choosing the bundled or system interface font still writes `plex` or `system` there. A named family leaves that key alone so older versions see their last supported choice and skip the new keys; `uiFont` then also holds `legacy`, the word that key held, and when an older version has since changed it, the old key's choice wins. For the two choices both know, the old key wins whenever it is there. | Left alone, including the old key for a newer `uiFont`. Settings explains that changes to that choice last only until quit. |
 | Machine tints and what the sidebar shows | The window's localStorage, `remoteMachineLooks`, beside `remoteMachines` (the remembered labels, still a list of names an older Sidelit reads as before): `{"v":1,"tints":{LABEL:SWATCH},"shows":"this"|"all"}`, a tint only for a remembered machine, at most 8 | `v`, 1 (absent is read as 1) | A tint for a label that is not one, or a swatch this build does not know, is left out; other fields are not kept | Not read or written; the switcher uses no tint and shows one machine, a change lasts until Sidelit quits, and the menu says so. |
 | Remembered frame color | `frame-color` | 1, by the file name | Not applicable: the whole file is one color | A later format would use another name. |
+| Launch frame | `frame-appearance.json` in the app's data folder, a private cache (0600) of `{"version":1,"mode":"system","light":"#eaedf6","dark":"#11131b"}`. Each color is exactly `#rrggbb`. | `version`, 1 (absent means 1) | Passed over. macOS decides which color to use for System at launch. | Left alone. The window falls back to `frame-color`, then the first-launch color. |
 | Pi agent folder | `integrations/pi-agent-folder` | 1, by the file name | Not applicable: one path | A later format would use another name. |
 | Rex's folder | `integrations/rex-folder` | 1, by the file name | Not applicable: one path | A later format would use another name. |
 | Machines added over SSH | `integrations/ssh-machines`, 0600 in a 0700 folder: `{"version":1,"machines":[DESTINATION,...]}`, at most 16, each `USER@NAME` or `NAME` of 1 to 64 ASCII letters, digits, `.`, `_`, `-` | `version`, 1 | A name that is not a destination is left out; other fields are not kept when the file is written again | Not read, written, or deleted; no machine is listed from it, and adding or forgetting one says a newer Sidelit saved them. A file that is not private, is a link, or is too large is not used either. |
@@ -868,13 +870,32 @@ Not versioned, and not listed: the calls between the window and the app's own Ru
 
 Where they are: the app's data folder is `~/Library/Application Support/app.sidelit.desktop` on a Mac. The bounds and privacy of each store are unchanged: see [docs/limits.md](docs/limits.md) and [docs/safety.md](docs/safety.md).
 
+### Appearance preferences
+
+`storageFormat` stays at 1. The three choices are independent. The mode is `system`, `light`, or `dark`. Light themes are `stillwater-light` and `light` (Fold Light). Dark themes are `stillwater-deep`, `stillwater`, and `dark` (Fold Dark). An unknown theme id uses the default for its slot while this version runs.
+
+Without a usable appearance record, Sidelit reads `themePreference` in memory as follows.
+
+| Old value | Mode | Light theme | Dark theme |
+| --- | --- | --- | --- |
+| Missing or invalid | `dark` | `stillwater-light` | `stillwater-deep` |
+| `system` | `system` | `stillwater-light` | `stillwater-deep` |
+| `stillwater-deep` | `dark` | `stillwater-light` | `stillwater-deep` |
+| `stillwater` | `dark` | `stillwater-light` | `stillwater` |
+| `stillwater-light` | `light` | `stillwater-light` | `stillwater-deep` |
+| `dark` | `dark` | `light` | `dark` |
+| `light` | `light` | `light` | `dark` |
+
+Only a deliberate choice writes the two keys. `legacy` and `themePreference` are `system` or the pinned theme's id. An older app follows System with its own pair. If it changes the old key to a valid value different from `legacy`, that choice wins on return. A pinned theme sets the mode and just its own slot. System changes only the mode. A newer record version takes precedence over this rule and leaves both keys untouched.
+
 ## How the promises are checked
 
 Two checks, both in CI on every pull request.
 
-- **Frozen copies.** What 0.12 wrote and sent, made by 0.12's own code, is kept in `tests/fixtures/compat` (`0.12`, `0.12.4`, `history-1`, `reading-1`) and never changed. Tests read it with this version's readers.
+- **Frozen copies.** What 0.12 wrote and sent, made by 0.12's own code, is kept in `tests/fixtures/compat` (`0.12`, `0.12.4`, `history-1`, `reading-1`) and never changed. Tests read it with this version's readers. The window tests also read and reproduce the `appearance-1` fixture.
 - **The previous release, both ways.** `scripts/compat.py` (the `compat` job) checks out the newest release tag before this version and runs the two against each other:
-  - Saved files: each release's real writers write every saved format of the app and of the Sidelit host (notes, marks, the recovery checkpoint, the reading places, the request history, the update channel, the error log, the frame color, the three files under `integrations`, the installed package's manifest, the host's list of documents waiting and its tailnet file) and the other release's real readers read them. This version must read every format the previous release wrote. The previous release must read every format this version writes, or leave it alone as a newer version's, and no read may change a file.
+  - Saved files: each release's real writers write every saved format of the app and of the Sidelit host (notes, marks, the recovery checkpoint, the reading places, the request history, the update channel, the error log, the frame color and launch cache, the three files under `integrations`, the installed package's manifest, the host's list of documents waiting and its tailnet file) and the other release's real readers read them. This version must read every format the previous release wrote. The previous release must read every format this version writes, or leave it alone as a newer version's, and no read may change a file.
+  - The appearance preference writer and reader against the other release's, through `themePreference` for releases before the two pickers.
   - The Pi extension and the messages the app sends it, and `sidelit.js` and the window's reader of it, each release's against the other's.
   - The Sidelit host: this version's tests of the real host, run against the previous release's host, and the previous release's against this host.
 

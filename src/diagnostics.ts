@@ -3,7 +3,7 @@
 import { api, type NativeDiagnostics } from "./api";
 import { dirty, type Document } from "./documents";
 import { legacyFont, readFonts } from "./fonts";
-import { savedFontSize, savedFullWidth, themePreference, READING_WIDTH_KEY } from "./appearance";
+import { savedFontSize, savedFullWidth, readAppearance, availableAppearance, legacyTheme, READING_WIDTH_KEY } from "./appearance";
 import { SWITCHES, readShown, type Shown } from "./shown";
 import { documents } from "./open-documents";
 import { copyText } from "./prompt";
@@ -22,6 +22,7 @@ export interface AppFacts {
   recovery?: boolean;
   /** The window's storage is a newer Sidelit's, of this format, and was left alone. */
   storageNewer?: number;
+  appearanceNewer?: number;
   fontsNewer?: string[];
 }
 
@@ -32,9 +33,11 @@ export function appFacts(docs: readonly Document[], store: Store = windowStore, 
   const formats: Record<string, number> = {};
   for (const d of docs) formats[d.format] = (formats[d.format] ?? 0) + 1;
   const read = (key: string) => { try { return store.getItem(key); } catch { return null; } };
+  const appearance = availableAppearance(readAppearance({ getItem: read }));
   const fonts = readFonts({ getItem: read });
   return {
-    theme: themePreference(read("themePreference")),
+    theme: legacyTheme(appearance),
+    appearanceNewer: appearance.newer,
     resolved: root.dataset.theme ?? "",
     font: legacyFont(fonts.uiFont.choice) ?? "custom",
     fontsNewer: Object.entries(fonts).flatMap(([key, font]) => font.newer ? [`${key} (format ${font.newer})`] : []),
@@ -73,7 +76,9 @@ export function diagnosticsText(native: NativeDiagnostics | null, app: AppFacts,
     native?.newer?.history && `request history (format ${native.newer.history})`,
     native?.newer?.recovery && `recovery data (format ${native.newer.recovery})`,
     native?.newer?.marks && `marks for ${native.newer.marks} ${native.newer.marks === 1 ? "document" : "documents"}`,
+    native?.newer?.frame && `launch frame (format ${native.newer.frame})`,
     app.storageNewer && `window preferences (format ${app.storageNewer})`,
+    app.appearanceNewer && `appearance (format ${app.appearanceNewer}, changes last until you quit)`,
     ...(app.fontsNewer ?? []),
   ].filter(Boolean);
   if (left.length) lines.push(`Left alone, saved by a newer Sidelit: ${left.join(", ")}`);

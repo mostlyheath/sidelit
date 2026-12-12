@@ -10,6 +10,7 @@ What it checks, each way where both sides can take part:
   saved files   the real writers of one release write every saved format into a folder, the real readers of the
                 other read it (src-tauri/src/compat.rs and host/src/compat.rs): this reads previous = every format
                 read; previous reads this = every format read or left alone as newer, and no file changed
+  appearance    window preferences in both directions, using themePreference for releases before the two pickers
   Pi link       the previous extension against the messages this app sends, this extension against the messages
                 the previous app sent (tests/pi-bridge.test.ts)
   preview       the same for sidelit.js and the window's reader of it (tests/bridge-version.test.ts)
@@ -17,7 +18,7 @@ What it checks, each way where both sides can take part:
                 against this host
 
 A part the previous release cannot take part in is SKIPPED, with the reason; it is never shown as passed. Exit 1 when
-any part fails. Standard library only; needs git, cargo, and, for the two TypeScript parts, the
+any part fails. Standard library only; needs git, cargo, and, for the TypeScript parts, the
 dependencies installed (pnpm install --frozen-lockfile).
 """
 import argparse
@@ -32,7 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 APP, HOST = REPO / "src-tauri", REPO / "host"
-FILES = ["tests/pi-bridge.test.ts", "tests/bridge-version.test.ts"]
+FILES = ["tests/compat-window.test.ts", "tests/pi-bridge.test.ts", "tests/bridge-version.test.ts"]
 WIRE = ["ping", "note", "status", "batch"]
 parts = []  # (status, name, note)
 
@@ -198,6 +199,12 @@ def vitest(prev, work):
     env = {}
     ext, bridge, reader = (prev["root"] / p for p in ("extensions/pi-sidelit/index.ts", "extensions/preview-bridge/sidelit.js", "src/bridge.ts"))
     wanted = {}
+    appearance = prev["root"] / "src/appearance.ts"
+    if appearance.is_file():
+        env["SIDELIT_COMPAT_PREV_APPEARANCE"] = str(appearance)
+        wanted["exchanges appearance choices with the previous release"] = "appearance preferences, both ways"
+    else:
+        part("SKIP", "appearance preferences, both ways", f"{prev['tag']} has no src/appearance.ts")
     if ext.is_file() and has_wire(wire_new):
         env["SIDELIT_COMPAT_PREV_EXTENSION"], env["SIDELIT_COMPAT_WIRE"] = str(ext), str(wire_new)
         wanted["runs the previous release's extension against what this app sends it"] = "Pi link, the previous extension against this app"

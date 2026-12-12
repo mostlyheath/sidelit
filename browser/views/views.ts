@@ -586,7 +586,7 @@ export const VIEWS: View[] = [
     name: "Settings, Appearance",
     go: async (page, mock) => {
       await settingsSection(page, mock, "Appearance");
-      await expect(page.getByRole("dialog", { name: "Settings" }).getByLabel("Theme")).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Settings" }).getByLabel("Light theme")).toBeVisible();
     },
   },
   {

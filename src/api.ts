@@ -254,7 +254,7 @@ export interface NativeDiagnostics {
   agentFolder?: { from: AgentSetup["folder"]["from"]; rememberedMissing: boolean } | null;
   /** Saved data from a newer Sidelit that was left alone: the notes' and recovery's formats, and how many documents'
    * marks. Never a path. */
-  newer?: { notes?: number; history?: number; recovery?: number; marks?: number };
+  newer?: { frame?: number; notes?: number; history?: number; recovery?: number; marks?: number };
   rex: boolean;
   log?: { path: string; entries: string[] };
 }
@@ -448,6 +448,7 @@ export const api = {
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
+  rememberFrame: (mode: string, light: string, dark: string) => invoke<void>("remember_frame", { mode, light, dark }),
   setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),
   systemFonts: () => invoke<SystemFonts>("system_fonts"),
   /** Whether Rust may post a notification when a document arrives. A switch only: the window sends no words. */

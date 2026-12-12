@@ -3,6 +3,7 @@
 // notes, checkpoints, and saved baselines keeps it too. A link to one from a document there goes to Rust, which decides.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_APPEARANCE } from "../src/appearance";
 
 const invoked = vi.hoisted(() => [] as { cmd: string; args: unknown }[]);
 const answer = vi.hoisted(() => ({ value: "remote://arthur/home/me/src/server.rs" as string | null }));
@@ -114,7 +115,7 @@ describe("a code or text file on another machine", () => {
     for (const id of ["compare", "links"]) expect(why(id, facts), id).toBe("Not for a document on arthur");
     expect(why("mode-source", facts)).toBeUndefined();
     expect(why("close", facts)).toBeUndefined();
-    const disabled = menuState(NATIVE.map((c) => c.id), facts, { theme: "stillwater-deep", font: "plex", sidebar: false, mode: "source", editing: false, inspecting: false, fullWidth: false }).disabled;
+    const disabled = menuState(NATIVE.map((c) => c.id), facts, { appearance: DEFAULT_APPEARANCE, font: "plex", sidebar: false, mode: "source", editing: false, inspecting: false, fullWidth: false }).disabled;
     for (const id of ["save", "save-as", "mode-read", "mode-edit", "compare", "links", "inspect", "request"]) expect(disabled, id).toContain(id);
   });
 

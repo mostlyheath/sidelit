@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_APPEARANCE } from '../src/appearance';
 import { NATIVE, BY_ID } from '../src/shortcuts';
 import { ONLY_MARKDOWN, OPEN_FIRST, TOO_LARGE_TO_PRINT, historyReachable, menuState, surfaceBlocks, why, type Facts } from '../src/availability';
 import { NOT_TEXT } from '../src/formats';
@@ -60,7 +61,7 @@ describe('a key and a native menu item pass the same check', () => {
 });
 
 describe('the native menu shows what a key would do', () => {
-  const choices = { theme: 'system', font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
+  const choices = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
   const ids = NATIVE.map(c => c.id);
   it('greys exactly the items a key would ignore, except Quit, Undo, and Redo', () => {
     const panel = { ...none, panel: true };
@@ -80,7 +81,7 @@ describe('the native menu shows what a key would do', () => {
 
 describe('Undo and Redo', () => {
   it('are greyed in the native menu while the window is busy, and only then', () => {
-    const choices = { theme: 'system', font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
+    const choices = { appearance: DEFAULT_APPEARANCE, font: 'plex', sidebar: true, editing: false, inspecting: false, fullWidth: false };
     const ids = ['undo', 'redo', 'quit'];
     expect(menuState(ids, open, choices, { ...none, busy: true }).disabled).toEqual(['undo', 'redo']);
     expect(menuState(ids, open, choices, { ...none, dialog: true }).disabled).toEqual([]);

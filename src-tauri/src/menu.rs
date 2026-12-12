@@ -114,14 +114,27 @@ pub const MENUS: &[Top] = &[
             item("find-prev", "Find Previous", Some("CmdOrCtrl+Shift+G")),
             Entry::Separator,
             Entry::Sub(
-                "Theme",
+                "Appearance",
                 &[
-                    check("theme-system", "System", None),
-                    check("theme-stillwater-deep", "Stillwater Deep", None),
-                    check("theme-stillwater-light", "Stillwater Light", None),
-                    check("theme-stillwater", "Stillwater", None),
-                    check("theme-dark", "Fold Dark", None),
-                    check("theme-light", "Fold Light", None),
+                    check("appearance-system", "System", None),
+                    check("appearance-light", "Light", None),
+                    check("appearance-dark", "Dark", None),
+                    Entry::Separator,
+                    Entry::Sub(
+                        "Light Theme",
+                        &[
+                            check("theme-stillwater-light", "Stillwater Light", None),
+                            check("theme-light", "Fold Light", None),
+                        ],
+                    ),
+                    Entry::Sub(
+                        "Dark Theme",
+                        &[
+                            check("theme-stillwater-deep", "Stillwater Deep", None),
+                            check("theme-stillwater", "Stillwater", None),
+                            check("theme-dark", "Fold Dark", None),
+                        ],
+                    ),
                 ],
             ),
             Entry::Sub(
