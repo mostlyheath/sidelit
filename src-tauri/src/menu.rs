@@ -172,6 +172,13 @@ pub const MENUS: &[Top] = &[
         ],
     },
     Top {
+        title: "Go",
+        entries: &[
+            item("back", "Back", Some("Cmd+Ctrl+Left")),
+            item("forward", "Forward", Some("Cmd+Ctrl+Right")),
+        ],
+    },
+    Top {
         title: "Tools",
         entries: &[
             item("search", "Search in Files…", Some("CmdOrCtrl+Shift+F")),
@@ -392,7 +399,7 @@ mod tests {
     #[test]
     fn accelerators_use_words_the_menu_library_knows_and_no_two_items_share_one() {
         let mods = ["CmdOrCtrl", "Cmd", "Ctrl", "Alt", "Shift"];
-        let named = ["F8", "F9", "\\", "=", "-", ","];
+        let named = ["F8", "F9", "Left", "Right", "\\", "=", "-", ","];
         let mut seen = HashSet::new();
         for spec in specs() {
             let Some(accel) = spec.accel else { continue };
@@ -455,6 +462,9 @@ mod tests {
     #[test]
     fn the_menus_the_design_names_exist() {
         let titles: Vec<_> = MENUS.iter().map(|m| m.title).collect();
-        assert_eq!(titles, ["Sidelit", "File", "Edit", "View", "Tools", "Help"]);
+        assert_eq!(
+            titles,
+            ["Sidelit", "File", "Edit", "View", "Go", "Tools", "Help"]
+        );
     }
 }

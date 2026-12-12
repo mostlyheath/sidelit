@@ -515,9 +515,9 @@ export function installMock(cfg: MockConfig) {
       }
       if (!cfg.confirmLinks || /^[a-z][a-z\d+.-]*:|^\/\//i.test(reference)) return null;
       const [file, anchor] = reference.split("#");
-      const path = file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
+      const path = !file ? document : file.startsWith("/") ? file : `${parent(document)}/${file.replace(/^\.\//, "")}`;
       if (!(path in disk)) throw `No such file: ${path}`;
-      state.queue([{ path, chosen: true, directory: false, source: false, stops: [], append: false, anchor: anchor ?? null }]);
+      state.queue([{ path, chosen: true, directory: false, source: false, stops: [], append: false, anchor: anchor ?? "" }]);
       return null;
     },
     agent_targets: () => cfg.targets ?? [],

@@ -57,6 +57,8 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Toolbar: Dev Server | View → Show | None |
 | Toolbar: Inspect | View → Show | None |
 | Toolbar: Notes | View → Show | None |
+| Back | Go | Cmd+Ctrl+Left |
+| Forward | Go | Cmd+Ctrl+Right |
 | Search in Files… | Tools | Cmd/Ctrl+Shift+F |
 | Compare with Commit… | Tools | None |
 | Check Links… | Tools | None |
@@ -67,8 +69,8 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Dev Server… | Tools | None |
 | Next Change | Tools | F8 or Cmd+Ctrl+Down |
 | Previous Change | Tools | Shift+F8 or Cmd+Ctrl+Up |
-| Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Right |
-| Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Left |
+| Next Walkthrough Stop | Tools | F9 or Cmd+Ctrl+Alt+Right |
+| Previous Walkthrough Stop | Tools | Shift+F9 or Cmd+Ctrl+Alt+Left |
 | Set Up Agents… | Tools | None |
 | Keyboard Shortcuts | Help | None |
 | Copy Diagnostics | Help | None |
@@ -80,6 +82,8 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Italic | In rendered text | Cmd/Ctrl+I |
 | Find in Source | In Source | Cmd/Ctrl+F |
 | Replace in Source | In Source | Cmd/Ctrl+Alt+F |
+
+Over a document, the back and forward buttons on a mouse also run **Back** and **Forward**.
 
 With another machine in use, Control+M opens the machine menu at the top of the sidebar. With one Mac there is no machine menu, and Help does not list the key.
 

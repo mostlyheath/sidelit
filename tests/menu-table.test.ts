@@ -51,8 +51,10 @@ describe('keys', () => {
     expect(commandFor(press('F8', { shiftKey: true }))?.id).toBe('change-prev');
     expect(commandFor(press('ArrowDown', { metaKey: true, ctrlKey: true }))?.id).toBe('change-next');
     expect(commandFor(press('ArrowUp', { metaKey: true, ctrlKey: true }))?.id).toBe('change-prev');
-    expect(commandFor(press('ArrowRight', { metaKey: true, ctrlKey: true }))?.id).toBe('stop-next');
-    expect(commandFor(press('ArrowLeft', { metaKey: true, ctrlKey: true }))?.id).toBe('stop-prev');
+    expect(commandFor(press('ArrowRight', { metaKey: true, ctrlKey: true }))?.id).toBe('forward');
+    expect(commandFor(press('ArrowLeft', { metaKey: true, ctrlKey: true }))?.id).toBe('back');
+    expect(commandFor(press('ArrowRight', { metaKey: true, ctrlKey: true, altKey: true }))?.id).toBe('stop-next');
+    expect(commandFor(press('ArrowLeft', { metaKey: true, ctrlKey: true, altKey: true }))?.id).toBe('stop-prev');
     // A bare arrow, or Command alone, is an editor's.
     expect(commandFor(press('ArrowDown'))).toBeUndefined();
     expect(commandFor(press('ArrowDown', { metaKey: true }))).toBeUndefined();
@@ -101,7 +103,7 @@ describe('keys', () => {
   it('writes a key as the menu and the guide do', () => {
     expect(glyphs(BY_ID.get('search')!.keys[0])).toBe('⇧⌘F');
     expect(words(BY_ID.get('search')!.keys[0])).toBe('Cmd/Ctrl+Shift+F');
-    expect(words(BY_ID.get('stop-next')!.keys[1])).toBe('Cmd+Ctrl+Right');
+    expect(words(BY_ID.get('forward')!.keys[0])).toBe('Cmd+Ctrl+Right');
     expect(matches(BY_ID.get('mode-toggle')!.keys[0], press('\\', { metaKey: true }))).toBe(true);
   });
   it('lets a preview frame pass up exactly the letters the bridge sends', () => {

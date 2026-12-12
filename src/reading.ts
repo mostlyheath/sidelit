@@ -1,5 +1,6 @@
 import { isClipboard } from "./clipboard-page";
 import { useEffect } from "react";
+import type { Spot } from "./back";
 import type { Snapshot } from "./api";
 import { isRemote } from "./remote-id";
 
@@ -84,6 +85,26 @@ export class Reading {
     this.publish();
     if (local) this.changed = true;
     return this.flush();
+  }
+
+  // Ask the live pane directly. A scroll event can still be queued, and a
+  // clipboard page (or a forgotten place) has no entry in the saved list.
+  private panes = new Map<"source" | "page", { path: string; capture: () => Anchor; restore: (a: Anchor) => void }>();
+  track(path: string, kind: "source" | "page", capture: () => Anchor, restore: (a: Anchor) => void) {
+    const pane = { path, capture, restore };
+    this.panes.set(kind, pane);
+    return () => { if (this.panes.get(kind) === pane) this.panes.delete(kind); };
+  }
+
+  capture(path: string): Spot | undefined {
+    const spot: Spot = { path };
+    for (const [kind, pane] of this.panes) if (pane.path === path) spot[kind] = pane.capture();
+    if (spot.page || spot.source) return spot;
+  }
+
+  restore(spot: Spot, kind: "source" | "page") {
+    const pane = this.panes.get(kind), anchor = spot[kind];
+    if (anchor && pane?.path === spot.path) pane.restore(anchor);
   }
 
   anchor(path: string, view: View) { return this.places.get(path)?.[view]; }
@@ -191,22 +212,27 @@ export function followPage(pane: HTMLElement, page: Element, reading: Reading, p
   observer.observe(page, { childList: true });
   const top = (i: number) => blocks[i].getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
   const size = (i: number) => i + 1 < blocks.length ? top(i + 1) - top(i) : blocks[i].getBoundingClientRect().height;
-  const anchor = reading.anchor(path, view);
-  if (anchor) {
+  const refresh = () => { if (stale) { blocks = drawn(); stale = false; } };
+  const restore = (anchor: Anchor) => {
+    refresh();
     const i = anchor.block;
     pane.scrollTop = i < blocks.length && (i || anchor.offset) ? top(i) + size(i) * anchor.offset / 1e6 : 0;
-  }
-  const scroll = () => {
-    if (stale) { blocks = drawn(); stale = false; }
-    if (!blocks.length || !pane.isConnected) return;
+  };
+  const anchor = reading.anchor(path, view);
+  if (anchor) restore(anchor);
+  const capture = () => {
+    refresh();
+    if (!blocks.length || !pane.isConnected) return { block: 0, offset: 0 };
     let first = 0, end = blocks.length;
     while (first + 1 < end) {
       const mid = (first + end) >>> 1;
       if (top(mid) <= pane.scrollTop) first = mid;
       else end = mid;
     }
-    reading.move(path, view, anchorAt(first, pane.scrollTop - top(first), size(first)));
+    return anchorAt(first, pane.scrollTop - top(first), size(first));
   };
+  const untrack = reading.track(path, "page", capture, restore);
+  const scroll = () => { if (pane.isConnected && page.childElementCount) reading.move(path, view, capture()); };
   pane.addEventListener("scroll", scroll, { passive: true });
-  return () => { observer.disconnect(); pane.removeEventListener("scroll", scroll); };
+  return () => { untrack(); observer.disconnect(); pane.removeEventListener("scroll", scroll); };
 }

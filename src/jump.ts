@@ -1,7 +1,11 @@
+import type { Spot } from "./back";
+
 export interface Jump {
   nonce: number;
   path: string;
   text?: string;
+  restore?: Spot;
+  arrived?: () => void;
   heading?: { index: number; line: number };
 }
 const claimed = new Map<string, number>();

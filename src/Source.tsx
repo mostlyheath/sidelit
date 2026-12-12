@@ -1,5 +1,5 @@
 import { clipboardLink, isClipboard } from "./clipboard-page";
-import { anchorAt, useReadingTime, type Reading } from "./reading";
+import { anchorAt, useReadingTime, type Anchor, type Reading } from "./reading";
 import { SCROLL_BY } from "./uncover";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { api } from "./api";
@@ -204,6 +204,7 @@ export default function Source({
       theme: "sidelit-one",
       fixedOverflowWidgets: true,
     };
+    let untrack: (() => void) | undefined;
     let scrolling: monaco.IDisposable | undefined;
     let previous: monaco.editor.ITextModel | undefined;
     if (original !== undefined) {
@@ -229,15 +230,24 @@ export default function Source({
       if (view) code.restoreViewState(view);
       if (reading) {
         const height = (line: number) => code.getBottomForLineNumber(line) - code.getTopForLineNumber(line);
-        const anchor = reading.anchor(path, "source");
-        if (!view && anchor && anchor.block < model.getLineCount() && (anchor.block || anchor.offset)) {
+        const restore = (anchor: Anchor) => {
           const line = anchor.block + 1;
-          code.setScrollTop(code.getTopForLineNumber(line) + height(line) * anchor.offset / 1e6);
-        }
+          code.setScrollTop(line <= model.getLineCount() && (anchor.block || anchor.offset)
+            ? code.getTopForLineNumber(line) + height(line) * anchor.offset / 1e6 : 0);
+        };
+        const capture = () => {
+          let line = code.getVisibleRanges()[0]?.startLineNumber ?? 1;
+          const top = code.getScrollTop();
+          // Monaco starts at the first fully visible line.
+          if (line > 1 && code.getTopForLineNumber(line) > top) line--;
+          return anchorAt(line - 1, top - code.getTopForLineNumber(line), height(line));
+        };
+        const anchor = reading.anchor(path, "source");
+        if (!view && anchor) restore(anchor);
+        untrack = reading.track(path, "source", capture, restore);
         scrolling = code.onDidScrollChange(event => {
           if (!event.scrollTopChanged || model === discarding || changing.current) return;
-          const line = code.getVisibleRanges()[0]?.startLineNumber;
-          if (line) reading.move(path, "source", anchorAt(line - 1, event.scrollTop - code.getTopForLineNumber(line), height(line)));
+          reading.move(path, "source", capture());
         });
       }
     }
@@ -267,6 +277,7 @@ export default function Source({
         if (view) views.set(path, view);
       }
       window.removeEventListener(SCROLL_BY, scrollBy);
+      untrack?.();
       scrolling?.dispose();
       links.dispose();
       listener.dispose();
@@ -318,19 +329,22 @@ export default function Source({
   useEffect(() => {
     const code = editor.current;
     if (!code || !("getValue" in code) || !claimJump(jump, "source")) return;
+    if (jump.restore) { reading?.restore(jump.restore, "source"); jump.arrived?.(); return; }
     if (jump.heading) {
       code.layout();
-      code.revealLineNearTop(jump.heading.line);
+      code.revealLineNearTop(jump.heading.line, monaco.editor.ScrollType.Immediate);
       code.setPosition({ lineNumber: jump.heading.line, column: 1 });
+      jump.arrived?.();
       return;
     }
     const model = code.getModel();
     const match = jump.text && model ? model.findMatches(jump.text.trim(), false, false, false, null, false, 1)[0] : undefined;
-    if (!match) { onJumpMissed?.(jump); return; }
+    if (!match) { if (jump.text) onJumpMissed?.(jump); jump.arrived?.(); return; }
     code.setSelection(match.range);
     // A bar may have just taken room below; measure before centering.
     code.layout();
-    code.revealRangeInCenter(match.range);
+    code.revealRangeInCenter(match.range, monaco.editor.ScrollType.Immediate);
+    jump.arrived?.();
   }, [jump?.nonce]);
   useEffect(() => {
     const pane = root.current;

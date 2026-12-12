@@ -9,7 +9,7 @@ export interface Key {
   cmd?: boolean;
   shift?: boolean;
   alt?: boolean;
-  // Control together with Command, for the second bindings that must not collide with an editor's own.
+  // Control together with Command, for bindings that must not collide with an editor's own.
   ctrl?: boolean;
   // Control alone, without Command, as Plait's machine key is. `cmd` reads Control as Command (Ctrl-1 is Read).
   control?: boolean;
@@ -39,7 +39,7 @@ export interface Command {
 const cmd = (key: string, more: Partial<Key> = {}): Key => ({ key, cmd: true, ...more });
 const plain = (key: string, more: Partial<Key> = {}): Key => ({ key, ...more });
 const c = (id: string, label: string, menu: string, keys: Key[] = [], more: Partial<Command> = {}): Command => ({ id, label, menu, keys, ...more });
-const secondary = (key: string): Key => ({ key, cmd: true, ctrl: true });
+const arrows = (key: string, alt = false): Key => cmd(key, { ctrl: true, alt });
 
 export const COMMANDS: Command[] = [
   c("settings", "Settings…", "Sidelit", [cmd(",")]),
@@ -86,6 +86,9 @@ export const COMMANDS: Command[] = [
   // Preferences about what is drawn: they work while a request or Notes panel is open, like the sidebar.
   ...SWITCHES.map((s) => c(switchId(s.name), s.label, "View → Show", [], { composing: true })),
 
+  c("back", "Back", "Go", [arrows("ArrowLeft")]),
+  c("forward", "Forward", "Go", [arrows("ArrowRight")]),
+
   c("search", "Search in Files…", "Tools", [cmd("f", { shift: true })], { composing: true, frame: true }),
   c("compare", "Compare with Commit…", "Tools"),
   c("links", "Check Links…", "Tools"),
@@ -94,10 +97,10 @@ export const COMMANDS: Command[] = [
   c("notes", "Notes", "Tools"),
   c("clear-history", "Clear Request History…", "Tools"),
   c("server", "Dev Server…", "Tools"),
-  c("change-next", "Next Change", "Tools", [plain("F8"), secondary("ArrowDown")], { soft: true }),
-  c("change-prev", "Previous Change", "Tools", [plain("F8", { shift: true }), secondary("ArrowUp")], { soft: true }),
-  c("stop-next", "Next Walkthrough Stop", "Tools", [plain("F9"), secondary("ArrowRight")], { soft: true }),
-  c("stop-prev", "Previous Walkthrough Stop", "Tools", [plain("F9", { shift: true }), secondary("ArrowLeft")], { soft: true }),
+  c("change-next", "Next Change", "Tools", [plain("F8"), arrows("ArrowDown")], { soft: true }),
+  c("change-prev", "Previous Change", "Tools", [plain("F8", { shift: true }), arrows("ArrowUp")], { soft: true }),
+  c("stop-next", "Next Walkthrough Stop", "Tools", [plain("F9"), arrows("ArrowRight", true)], { soft: true }),
+  c("stop-prev", "Previous Walkthrough Stop", "Tools", [plain("F9", { shift: true }), arrows("ArrowLeft", true)], { soft: true }),
   c("agents", "Set Up Agents…", "Tools"),
 
   c("shortcuts", "Keyboard Shortcuts", "Help"),

@@ -110,8 +110,9 @@
       else send('find-missed');
       return;
     }
-    send('find-found');
     (target instanceof Element ? target : target.startContainer.parentElement)?.scrollIntoView({ block: typeof request.find === 'string' ? 'center' : 'start' });
+    if (places) capturePosition();
+    send('find-found');
     if (target instanceof Element) return;
     const mark = document.createElement('div'); mark.dataset.sidelitOverlay = '';
     for (const rect of Array.from(target.getClientRects()).slice(0, 100)) {
@@ -234,6 +235,11 @@
     if (typeof event.data.token !== 'string' || event.data.token.length > 80) return;
     if (event.data.enabled === false) { token = ''; inspect = false; selected = undefined; attachment = undefined; drawAttachment(); clear(); stopRestoring(); return; }
     if (event.data.reveal === true && token === event.data.token) { drawAttachment(true); return; }
+    if (places && token === event.data.token && event.data.restorePlace) {
+      stopRestoring();
+      restorePosition({ x: 0, y: 0, place: event.data.restorePlace });
+      return;
+    }
     if (token === event.data.token && (typeof event.data.find === 'string' || Number.isInteger(event.data.heading))) { stopRestoring(); pointTo(event.data, Date.now() + 1500); return; }
     const firstConnection = !token;
     token = event.data.token; hostOrigin = event.origin; inspect = !!event.data.inspect;

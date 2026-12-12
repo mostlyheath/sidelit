@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -28,6 +29,7 @@ import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange
 import { useSettled } from "./settled";
 import { sizeReason } from "./fidelity";
 import ReadingList, { type Row as ReadingRow } from "./ReadingList";
+import { Back, inView, type Spot } from "./back";
 import { Reading } from "./reading";
 import { Baselines } from "./baselines";
 import { findBar } from "./FindBar";
@@ -263,6 +265,8 @@ export default function App() {
   const [candidate, setCandidate] = useState<FeedbackMessage | null>(null);
   const [feedbackAnchor, setFeedbackAnchor] = useState<SelectionRect>();
   const [reveal, setReveal] = useState(0);
+  const [trail] = useState(() => new Back());
+  const [, refreshTrail] = useReducer(n => n + 1, 0);
   const [jump, setJump] = useState<Jump>();
   const jumps = useRef(0);
   const [sidebarView, setSidebarView] = useState<SidebarView>("files");
@@ -688,13 +692,38 @@ export default function App() {
       void catchUp(d.path).then((read) => { if (read) void api.remoteWatch(d.path, documents.get(d.path)?.disk.hash).catch(() => {}); });
     }
   }, [machines, catchUp]);
-  const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading">) => {
-    setJump({ nonce: ++jumps.current, path, ...target });
-  }, []);
+  const record = useCallback((from: Spot) => {
+    const to = reading.capture(activeRef.current);
+    if (!to || !documents.get(from.path)) return;
+    trail.push(from, to);
+    refreshTrail();
+  }, [reading, trail]);
+  const pointTo = useCallback((path: string, target: Pick<Jump, "text" | "heading" | "restore">, from?: Spot) => {
+    const nonce = ++jumps.current;
+    const file = documents.get(path);
+    // Both panes of a split page must finish scrolling before we take its place.
+    let waiting = file?.format === "mdx" && file.mode === "rendered" ? 2 : 1;
+    const arrived = () => {
+      if (--waiting || nonce !== jumps.current || activeRef.current !== path) return;
+      if (from) record(from);
+      setJump(undefined);
+    };
+    setJump({ nonce, path, ...target, arrived: from || target.restore ? arrived : undefined });
+  }, [record]);
+  const pointToAnchor = useCallback((path: string, anchor: string, from?: Spot) => {
+    const opened = documents.get(path);
+    const heading = opened && placeForAnchor(opened.text, opened.format, anchor);
+    if (!heading) say(`There is no ${opened?.format === "text" ? "line" : "heading"} for #${anchor} in ${name(path)}.`);
+    if (heading || (from && from.path !== path)) pointTo(path, { heading }, from);
+  }, [pointTo, say]);
   const { walk, setWalk, navigation, append, start, defer, visit, forget, notice: arrival } = useArrivals(serverUrl ? "" : active, pointTo, report);
   const server = useRef(serverUrl);
   server.current = serverUrl;
-  const open = useCallback(async (path: string, source = false, background?: () => void, turn?: number) => {
+  const open = useCallback(async (path: string, { source, background, turn, destination }: {
+    source?: boolean; background?: () => void; turn?: number;
+    destination?: { anchor?: string; text?: string };
+  } = {}) => {
+    let from: Spot | undefined;
     const show = (file: Opened) => {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
@@ -704,6 +733,7 @@ export default function App() {
       // Already in front: its pointer or walkthrough applies now. Nothing else about the view changes.
       if (quiet && !server.current && activeRef.current === file.path) return;
       if (quiet) { background(); return; }
+      if (destination) from = reading.capture(activeRef.current);
       if (source) documents.setMode(file.path, "source");
       activeRef.current = file.path;
       setActive(file.path);
@@ -721,12 +751,17 @@ export default function App() {
       // A request can arrive from a host before this window has heard its state.
       if (!machines.snapshot().states[machineOf(file.path)!]) void api.remoteStatus().then((all) => all.forEach(applyStatus)).catch(() => {});
       await api.remoteWatch(file.path, (known ?? documents.get(file.path))?.disk.hash).catch(report);
-      return;
+    } else {
+      const file = await api.open(path);
+      show(file);
+      if (!workspaceRef.current) await root(file.parent);
+      if (destination?.anchor) await documents.refresh(path);
     }
-    const file = await api.open(path);
-    show(file);
-    if (!workspaceRef.current) await root(file.parent);
-  }, [machines, report, applyStatus, navigation]);
+    if (!destination || activeRef.current !== path) return;
+    if (from?.path === path) from = reading.capture(path);
+    if (destination.anchor) pointToAnchor(path, destination.anchor, from);
+    else if (destination.text || from) pointTo(path, { text: destination.text }, from);
+  }, [machines, report, applyStatus, navigation, reading, pointTo, pointToAnchor]);
   const openClipboard = async () => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
@@ -787,23 +822,17 @@ export default function App() {
     if (!doc || !current) return;
     const alike = (h: Heading) => h.level === heading.level && h.text === heading.text;
     const found = current.filter(alike)[outline.slice(0, outline.indexOf(heading)).filter(alike).length];
-    if (found) pointTo(doc.path, { heading: { index: found.index, line: found.line } });
+    if (found) pointTo(doc.path, { heading: { index: found.index, line: found.line } }, reading.capture(doc.path));
   };
   const jumpMissed = useCallback((missed: Jump) => { if (missed.text) say(`Could not find “${missed.text}” in ${name(missed.path)}.`); }, [say]);
-  const pointToAnchor = (path: string, anchor: string) => {
-    const opened = documents.get(path);
-    const heading = opened && placeForAnchor(opened.text, opened.format, anchor);
-    if (heading) pointTo(path, { heading });
-    else say(`There is no ${opened?.format === "text" ? "line" : "heading"} for #${anchor} in ${name(path)}.`);
-  };
   // A document on another machine that Rust has not granted yet: its native dialog names the machine and the path
   // and asks once. Declining opens nothing.
-  const openChosen = async (id: string) => {
-    try { await open(id); return true; }
+  const openChosen = async (id: string, destination?: { anchor?: string }) => {
+    try { await open(id, { destination }); return true; }
     catch (e) { if (!notGranted(e)) throw e; }
     const granted = await api.remoteChoose(id, false);
     if (!granted) return false;
-    await open(granted);
+    await open(granted, { destination });
     return true;
   };
   // A link in a document on another machine: Markdown on the same machine opens as a document there, a code or other
@@ -811,16 +840,15 @@ export default function App() {
   // anchor goes to its heading, a web or mail address goes to the browser, and anything else is refused with a reason.
   const followRemoteLink = (from: string, href: string) => {
     const link = remoteLink(from, href);
-    if (link.kind === "anchor") pointToAnchor(from, link.anchor);
+    if (link.kind === "anchor") pointToAnchor(from, link.anchor, reading.capture(from));
     else if (link.kind === "web") void api.webLink(link.url).catch(report);
     else if (link.kind === "refused") say(link.why);
     else if (link.kind === "file") void api.remoteLinked(from, link.reference).then(async (id) => {
       // Rust asked the person about a hidden file, and they said no.
       if (!id) return;
-      await open(id);
-      if (link.anchor) pointToAnchor(id, link.anchor);
+      await open(id, { destination: { anchor: link.anchor } });
     }).catch((e) => { const refused = linkRefusal(rawText(e)); report(refused ? new Problem(refused) : e, `open that file on ${machineOf(from) ?? "that machine"}`); });
-    else void openChosen(link.id).then((opened) => { if (opened && link.anchor) pointToAnchor(link.id, link.anchor); }).catch(report);
+    else void openChosen(link.id, { anchor: link.anchor }).catch(report);
   };
   const goToChange = useCallback((index: number) => {
     setChangeNav(old => ({ index, nonce: old.nonce + 1 }));
@@ -889,7 +917,7 @@ export default function App() {
   const closeFind = () => { setFind(old => ({ ...old, open: false })); (document.querySelector(".ProseMirror") as HTMLElement | null)?.focus(); };
   const goToStop = useCallback(async (stop: WalkStop) => {
     const turn = navigation.current;
-    await open(stop.path, stop.source, undefined, turn);
+    await open(stop.path, { source: stop.source, turn });
     if (turn !== navigation.current) return;
     // An agent often writes a file and points at it at once; look at what it wrote.
     await documents.refresh(stop.path);
@@ -1044,10 +1072,14 @@ export default function App() {
                 if (append(request)) { if (handoff) reading.handoff(request.path); continue; }
                 let deferred = false;
                 try {
-                  await open(request.path, request.source, request.chosen ? undefined : () => {
-                    deferred = true;
-                    // A review already in front announces itself in its bar. Only mark a tab still to visit.
-                    if (server.current || request.path !== activeRef.current || request.source || request.stops.length) defer(request);
+                  await open(request.path, {
+                    source: request.source,
+                    destination: request.anchor != null ? { anchor: request.anchor } : undefined,
+                    background: request.chosen ? undefined : () => {
+                      deferred = true;
+                      // A review already in front announces itself in its bar. Only mark a tab still to visit.
+                      if (server.current || request.path !== activeRef.current || request.source || request.stops.length) defer(request);
+                    },
                   });
                 } catch (e) {
                   if (request.review && !documents.get(request.path)) {
@@ -1061,14 +1093,8 @@ export default function App() {
                 if (deferred) continue;
                 if (isWalk(request)) start(request, false);
                 const turn = navigation.current;
-                if (request.stops.length || request.anchor) await documents.refresh(request.path);
+                if (request.stops.length) await documents.refresh(request.path);
                 if (request.stops[0] && turn === navigation.current) pointTo(request.path, { text: request.stops[0].find });
-                if (request.anchor) {
-                  const opened = documents.get(request.path);
-                  const heading = opened && placeForAnchor(opened.text, opened.format, request.anchor);
-                  if (heading) pointTo(request.path, { heading });
-                  else say(`There is no ${opened?.format === "text" ? "line" : "heading"} for #${request.anchor} in ${name(request.path)}.`);
-                }
               }
             } catch (e) {
               report(e);
@@ -1273,6 +1299,7 @@ export default function App() {
       if (review) verdicts.forget(review.id);
       forget(d.path);
       evidence.close(documents.get(d.path) ?? d);
+      trail.drop(d.path);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       closeRich(d.path);
@@ -1416,6 +1443,16 @@ export default function App() {
     if (surfaceBlocks(action, surface)) return;
     // The menu greys these out, but a key or a late event can still arrive.
     if (whyOff(action, facts)) return;
+    if (action === "back" || action === "forward") {
+      const spot = action === "back" ? trail.back() : trail.forward();
+      const target = spot && documents.get(spot.path);
+      if (!spot || !target) return;
+      activeRef.current = spot.path;
+      setActive(spot.path);
+      setServerUrl("");
+      setCompare(null);
+      pointTo(spot.path, { restore: inView(spot, target) });
+    }
     if (action === "show-me" || action === "use-evidence") evidence.run();
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
@@ -1624,6 +1661,7 @@ export default function App() {
   const barKind = pickKind(barActive, barSelected);
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
+    canBack: trail.canBack, canForward: trail.canForward,
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
@@ -1861,7 +1899,13 @@ export default function App() {
           />
           </Contained>
         )}
-        <main className="main">
+        <main className="main" onMouseUpCapture={event => {
+          if ((event.button !== 3 && event.button !== 4) ||
+            !(event.target as Element).closest(".rich-editor, .source-editor, .preview-shell")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          actionRef.current(event.button === 3 ? "back" : "forward");
+        }}>
           {docs.length > 0 && (
             <nav className="tabs" aria-label="Open documents" ref={tabStrip}>
               {docs.map((d) => (
@@ -2044,6 +2088,7 @@ export default function App() {
                   changeNav={changeNav}
                   jump={jump?.path === doc.path ? jump : undefined}
                   onJumpMissed={jumpMissed}
+                  onNote={record}
                   onChangesUnmapped={setChangesUnmapped}
                   search={find.open ? find : undefined}
                   onSearchCount={setFindCount}
@@ -2198,8 +2243,8 @@ export default function App() {
         onPaletteClose={() => setPalette(false)}
         quick={quick}
         workspace={workspace}
-        open={open}
-        onQuickFind={async (path, text) => { await open(path); pointTo(path, { text }); }}
+        open={path => open(path, { destination: {} })}
+        onQuickFind={(path, text) => open(path, { destination: { text } })}
         onQuickClose={() => setQuick(false)}
         tool={tool}
         doc={docMachine || clipboard ? undefined : doc}
