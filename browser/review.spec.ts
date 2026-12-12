@@ -196,3 +196,37 @@ test("a host review without the original version can only go back with notes", a
   await bar(page).getByText("Send back with notes").click();
   await expect(bar(page)).toContainText("Sent back with 1 note.");
 });
+
+test("closing during a failed send keeps the tab and the unsent note", async ({ page, mock }) => {
+  await review(mock);
+  await bar(page).getByText("Notes", { exact: true }).click();
+  await notes(page).getByText("Note on the whole document").click();
+  await notes(page).getByRole("textbox").fill("Run it once.");
+  await mock.hold("verdict_send");
+  await page.evaluate(() => { window.__mock.verdictError = "The verdict could not be sent. Try again."; });
+  await bar(page).getByText("Send back with notes").click();
+  await mock.waitForCall("verdict_send");
+  await page.getByRole("button", { name: "Close plan.md" }).click();
+  await mock.release("verdict_send");
+  await expect(bar(page)).toContainText("The verdict was not sent.");
+  await expect(notes(page).getByRole("textbox")).toHaveValue("Run it once.");
+  expect(await mock.calls("close_document")).toEqual([]);
+  expect(await mock.calls("verdict_dismiss")).toEqual([]);
+});
+
+test("a replacement during dismissal needs its own close confirmation", async ({ page, mock }) => {
+  await review(mock);
+  await expect(bar(page)).toContainText("Claude Code is waiting");
+  await mock.hold("verdict_dismiss");
+  const close = page.getByRole("button", { name: "Close plan.md" });
+  await close.click();
+  await page.getByRole("button", { name: "Close Without Verdict" }).dispatchEvent("click");
+  await mock.waitForCall("verdict_dismiss");
+  await review(mock, PLAN, "r2", "Codex");
+  await expect(bar(page)).toContainText("Codex is waiting");
+  await mock.release("verdict_dismiss");
+  await close.click();
+  await expect(page.getByRole("dialog")).toContainText("Codex is waiting");
+  expect((await mock.calls("verdict_dismiss")).map(call => call.args.id)).toEqual(["r1"]);
+  expect(await mock.calls("close_document")).toEqual([]);
+});

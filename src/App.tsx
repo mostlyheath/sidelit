@@ -1228,7 +1228,9 @@ export default function App() {
     modalBusy.current = true;
     setLocked(true);
     try {
-      const waitingHere = verdicts.waiting().filter((r) => r.path === d.path);
+      const review = verdicts.forDocument(d.path);
+      if (review?.state === "sending") throw new Problem("Wait for the verdict to finish sending before closing this tab.");
+      const waitingHere = review && reviewOpenFor(review) ? [review] : [];
       if (!(await approveVerdicts(waitingHere, "Close without a verdict?", "Close Without Verdict"))) return;
       // A request drafted about this document is lost with its tab unless the person keeps it.
       const about = feedbackAbout(() => feedbackRef.current, d.path);
@@ -1240,13 +1242,16 @@ export default function App() {
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
       if (!sameReviews(waitingHere, verdicts.waiting().filter((r) => r.path === d.path))) throw new Problem("A review of this document arrived. Try closing again.");
-      for (const r of waitingHere) await verdicts.dismiss(r.id, "closed");
+      if (waitingHere.length) await verdicts.dismiss(waitingHere[0].id, "closed");
+      const current = verdicts.forDocument(d.path);
+      if (current && (current.id !== review?.id || current.state === "sending" || reviewOpenFor(current))) {
+        throw new Problem("The review changed. Try closing again.");
+      }
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
-      if (verdicts.snapshot().some(r => r.path === d.path && (reviewOpenFor(r) || r.state === "sending"))) throw new Problem("A review of this document arrived. Try closing again.");
       // Only an unsent draft goes with its tab; a request already sent keeps its status.
       if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
-      for (const r of verdicts.snapshot().filter((r) => r.path === d.path)) verdicts.forget(r.id);
+      if (review) verdicts.forget(review.id);
       forget(d.path);
       evidence.close(documents.get(d.path) ?? d);
       documents.remove(d.path);
