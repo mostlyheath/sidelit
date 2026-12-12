@@ -999,6 +999,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert prefix and html.startswith(json.loads(prefix.group(1))), 'the policy must come first'
     assert 'Save As draft.' in html and 'Agent revision.' not in html
     assert 'data:image/png;base64,' + base64.b64encode(asset_bytes).decode() in html
+    assert 'data:font/woff2;base64,' in html, 'export must embed its fonts'
     assert not re.search(r'@import|url\((?!data:font/woff2;base64,)', html, re.I)
     # Load the saved bytes in a scriptless frame. Check the embedded image, fonts,
     # and resource list, and compare Print's page at the call with this one.
@@ -1013,6 +1014,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
             await doc.fonts.ready;
             window.__opened={
                 main:main.innerHTML, width:main.querySelector("img")?.naturalWidth,
+                fonts:doc.fonts.size, loaded:[...doc.fonts].filter(font=>font.status==="loaded").length,
                 external:!!doc.querySelector('script,link,iframe,object,embed,[srcset],[src]:not([src^="data:"])'),
                 requests:frame.contentWindow.performance.getEntriesByType("resource").filter(e=>!e.name.startsWith("data:")).length
             };
@@ -1024,6 +1026,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         doc.open();doc.write(arguments[0]);doc.close()
     ''', html)
     wait(lambda: js('return !!window.__opened'), 'opened export')
+    export_fonts, loaded_fonts = js('return [__opened.fonts, __opened.loaded]')
+    assert export_fonts > 0 and loaded_fonts > 0, 'export must load an embedded font'
     assert js('return !__opened.external && __opened.requests===0 && __opened.width===256'), 'self-contained export'
     menu_action('print')
     wait(lambda: js('return !!window.__printed'), 'Print reached printPage')
@@ -1139,7 +1143,8 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
     assert errors == [], errors
     focus = guard.check()
     report = {**focus, 'handoffSeconds': timing, 'editorReadySeconds': ready_seconds, 'warmHandoffSeconds': warm, 'workers': workers_before_crash + js('return __workers'), 'errors': errors, 'checks': 'Saved marks across close and crash; rewrites not marked; math from source; walkthroughs; Find; Change marks, stepping, revert and undo; math with byte preservation; outline, anchors and --find in the rich editor, Source and HTML; Git marks and commit comparison; comments and raw HTML in the rich editor with byte preservation; Mermaid in the rich editor, invalid diagrams, CRLF no-op save, themes and narrow layout; MDX split with live render, last good render and recovery; Source selection actions; Crepe input; Monaco input; 80% rendered column and narrow gutter; keyboard/menu undo and redo in both editors, code blocks, and search inputs; disk reload history reset; undo/redo disk adoption; read-only history guards; CRLF; no-op save; mode/tab switches; clean refresh; conflict/diff; discard/cancel; rename; delete/recreate; repeated CLI; Unicode/caller cwd; local image and alt fidelity; project README preview/mode/no-op save; user guide rich editing; literal code preserved and HTML examples inert; frontmatter; dirty close/quit cancel; save on close; task/numbered/nested/wrapped list alignment at 12–28px; local fonts; One themes; system preference; live sizing without editor remounts; opaque frontmatter rich editing; sticky Source; scoped Quick Open; background close selection; editable diff and keyboard change acceptance; stale merged-save rejection; clean change review; New/Save As UI (native selection simulated); Save As cancel/failure; recovery checkpoint, process crash, restart, conflict-safe restore (native approval simulated), and deletion'}
-    report.update(result='PASS', exportHtml='simulated save, policy prefix, embedded image, no external loads',
+    report.update(result='PASS', exportHtml='simulated save, policy prefix, embedded image and fonts, no external loads',
+                  exportFontsLoaded=loaded_fonts,
                   printPage='same draft at the API call, native dialog skipped')
     (OUT / 'desktop.json').write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
