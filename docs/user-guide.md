@@ -48,6 +48,12 @@ A Markdown document over 256 KiB opens in **Source**. Choose **Read** to see it 
 
 More: [Review, find, and math](reviewing.md), [Limits and Mermaid](limits.md).
 
+### Retrace a jump
+
+Choose **Go → Back** (⌃⌘←) to return to the place you left, even in another tab. **Go → Forward** (⌃⌘→) takes you to the place you reached. You can also use your mouse’s back and forward buttons over the document.
+
+Sidelit remembers up to 50 jumps in memory. Following a document link, choosing an Outline heading or a search result, and following a footnote in either direction count. Scrolling, switching tabs, Find, walkthroughs, and documents or pointers sent by an agent leave this history alone. Closing a tab drops its places. A new jump after Back clears Forward.
+
 ### Pick up where you stopped
 
 Reopen a document and Sidelit scrolls to your place, even after a restart. Read, Edit, and Source each keep a place. A link to a heading or a `--find` request takes you there first. Sidelit counts blocks (lines in Source), so after edits you may land a little above or below the passage. If the block is gone past the end, you start at the top.

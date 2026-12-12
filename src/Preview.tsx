@@ -83,12 +83,26 @@ export default function Preview({ reading, path, source = '', format, url, inspe
       frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, reveal: true }, remote && url ? new URL(url).origin : '*');
     }
   }, [reveal, ready, attachment, remote, bridgeEnabled, url, id]);
+  const location = useRef(path && reading?.anchor(path, 'read') || { block: 0, offset: 0 });
+  useEffect(() => {
+    if (!reading || !path) return;
+    return reading.track(path, 'page', () => location.current, place => {
+      location.current = place;
+      frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, restorePlace: place }, '*');
+    });
+  }, [reading, path, id]);
   // Kept until a frame answers: a file watcher can replace the frame while a request is on its way.
   const pendingJump = useRef<Jump | undefined>(undefined);
   useEffect(() => {
     if (!remote && claimJump(jump, 'preview')) pendingJump.current = jump;
     const pending = pendingJump.current;
     if (!ready || !pending) return;
+    if (!pending.heading && !pending.text) {
+      pendingJump.current = undefined;
+      if (pending.restore) reading?.restore(pending.restore, 'page');
+      pending.arrived?.();
+      return;
+    }
     frame.current?.contentWindow?.postMessage({ source: 'sidelit-host', v: BRIDGE_FORMAT, token: id, ...(pending.heading ? { heading: pending.heading.index } : { find: pending.text }) }, '*');
   }, [jump?.nonce, ready, remote, id]);
   useEffect(() => {
@@ -104,18 +118,18 @@ export default function Preview({ reading, path, source = '', format, url, inspe
           rememberPreviewPosition(positionKey, position);
           const place = event.data.context?.anchor?.place;
           if (path && reading && Number.isInteger(place?.block) && place.block >= 0 && place.block <= 100000 &&
-              Number.isInteger(place.offset) && place.offset >= 0 && place.offset <= 1e6 &&
-              (place.block || reading.anchor(path, 'read'))) {
-            reading.move(path, 'read', { block: place.block, offset: place.offset });
+              Number.isInteger(place.offset) && place.offset >= 0 && place.offset <= 1e6) {
+            location.current = { block: place.block, offset: place.offset };
+            if (place.block || reading.anchor(path, 'read')) reading.move(path, 'read', location.current);
           }
         }
         return;
       }
       if (event.data.type === 'ready') { setReady(true); return; }
-      if (event.data.type === 'find-found') { pendingJump.current = undefined; return; }
+      if (event.data.type === 'find-found') { pendingJump.current?.arrived?.(); pendingJump.current = undefined; return; }
       if (event.data.type === 'find-missed') {
         const missed = pendingJump.current; pendingJump.current = undefined;
-        if (missed) jumpMissed.current?.(missed);
+        if (missed) { jumpMissed.current?.(missed); missed.arrived?.(); }
         return;
       }
       if (event.data.type === 'clear-selection') { callbacks.current.onText(null); return; }

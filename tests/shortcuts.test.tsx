@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import Btn, { isOff } from '../src/Btn';
+import { BY_ID, glyphs } from '../src/shortcuts';
 import { stepIndex } from '../src/stepping';
 import { readApplies } from '../src/mode-switch';
 import { buttonMark } from '../src/requests';
 
 describe('a shortcut does only what its button does', () => {
+  it('lists both directions under Go with the Xcode keys', () => {
+    for (const [id, key] of [['back', '⌃⌘←'], ['forward', '⌃⌘→']]) {
+      const action = BY_ID.get(id)!;
+      expect(action.menu).toBe('Go');
+      expect(glyphs(action.keys[0])).toBe(key);
+    }
+  });
   it('steps nowhere when there is no other match or change, and wraps otherwise', () => {
     expect(stepIndex(0, 1, 1)).toBeUndefined();
     expect(stepIndex(0, 1, 1, 1)).toBe(0);

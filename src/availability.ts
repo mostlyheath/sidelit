@@ -76,6 +76,8 @@ export interface Facts {
   target: boolean;
   // Why Undo and Redo would act on nothing when run (see `historyTarget`). Left out where the native menu asks.
   historyReason?: string;
+  canBack?: boolean;
+  canForward?: boolean;
   // The machine the document on screen lives on, when it is on another machine. Nothing there can be written.
   remote?: string;
   clipboard?: boolean;
@@ -221,6 +223,8 @@ export function why(id: string, f: Facts): string | undefined {
       return f.size >= MAX_FONT_SIZE ? `The largest size is ${MAX_FONT_SIZE}px` : undefined;
     case "size-down":
       return f.size <= MIN_FONT_SIZE ? `The smallest size is ${MIN_FONT_SIZE}px` : undefined;
+    case "back": return f.canBack ? undefined : "Nothing to go back to";
+    case "forward": return f.canForward ? undefined : "Nothing to go forward to";
     case "undo":
     case "redo":
       return f.historyReason;
