@@ -6,9 +6,9 @@ import type { Page } from "@playwright/test";
 import { BASE, PLAN, ROOT, dragSelect, editor, expect, tabButton, test, toolbar } from "./fixtures";
 import type { AgentTarget } from "../src/api";
 
-const CLAUDE: AgentTarget = { id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: true };
-const WORKING: AgentTarget = { ...CLAUDE, id: "claude-working", label: "Claude Code · 5d1e9a07", busy: true, why: "It started a turn and has not said it ended. It may be working, or asking you something in its terminal, or the turn was stopped with Esc, which Claude Code does not tell its hooks. Send when a turn in it ends, so nothing was sent." };
-const ELSEWHERE: AgentTarget = { ...CLAUDE, id: "claude-elsewhere", projectRoot: "/work/other" };
+const CLAUDE: AgentTarget = { localPid: 321, id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: true };
+const WORKING: AgentTarget = { ...CLAUDE, id: "claude-working", localPid: 322, turnStartedAt: 1700000000, label: "Claude Code · 5d1e9a07", busy: true, why: "It started a turn and has not said it ended. It may be working, or asking you something in its terminal, or the turn was stopped with Esc, which Claude Code does not tell its hooks. Send when a turn in it ends, so nothing was sent." };
+const ELSEWHERE: AgentTarget = { ...CLAUDE, id: "claude-elsewhere", localPid: 323, projectRoot: "/work/other" };
 
 const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
 const actions = (page: Page) => page.getByRole("group", { name: "Ask about selection" });
@@ -37,15 +37,16 @@ test.describe("on this Mac", () => {
   test("the picker lists each session whose folder holds the document, and an Explain is taken, followed, and answered", async ({ page, mock }) => {
     await ask(page, "Explain", "The second paragraph explains");
     const options = await picker(page).locator("option").allTextContents();
-    expect(options).toEqual(["Choose a session…", "pi · notes", "Claude Code · Claude Code hook", "Claude Code · 5d1e9a07 · Claude Code hook · working"]);
+    expect(options).toEqual(["Choose a session…", "pi · notes", "Claude Code hook · ready", expect.stringMatching(/^Claude Code · 5d1e9a07 · hook · turn open since .+$/)]);
+    await expect(picker(page).locator('option[value="claude-working"]')).toHaveAttribute("title", /^\/work\/notes\nIt started a turn/);
     await expect(picker(page)).toHaveValue("");
     expect((await mock.calls("claude_targets")).map((c) => c.args)).toContainEqual({ path: PLAN, projectRoot: null });
     // A session in a turn can be chosen, and says why nothing can be sent.
-    await picker(page).selectOption({ label: "Claude Code · 5d1e9a07 · Claude Code hook · working" });
+    await picker(page).selectOption(WORKING.id);
     await expect(composer(page).getByRole("button", { name: "Send to Claude Code" })).toBeDisabled();
     await expect(composer(page)).toContainText("Claude Code · 5d1e9a07: It started a turn and has not said it ended.");
 
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await expect(composer(page)).toContainText("Nothing is typed.");
     await mock.hold("claude_status");
     await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Why split it?");
@@ -84,7 +85,7 @@ test.describe("on this Mac", () => {
     const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
     await turn({ revision: "ended.1.2", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
     await ask(page, "Explain", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await mock.settle();
     await expect(answer).toContainText("First, a plan.");
@@ -110,7 +111,7 @@ test.describe("on this Mac", () => {
     const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
     await turn({ revision: "ended.1.2", final: false, answer: { state: "answered", text: "First, a plan.", cut: false } });
     await ask(page, "Explain", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await mock.hold("claude_answer");
     await mock.settle();
@@ -138,7 +139,7 @@ test.describe("on this Mac", () => {
     const turn = (value: { revision: string; final: boolean; answer?: unknown }) => page.evaluate((v) => { window.__mock.claudeTurn = v as never; }, value);
     await turn({ revision: "interrupted.0.0", final: false, answer: { state: "interrupted" } });
     await ask(page, "Review", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await mock.settle();
     await expect(composer(page)).toContainText("Claude Code’s turn was stopped, or another began");
@@ -149,7 +150,7 @@ test.describe("on this Mac", () => {
 
   test("a request holding Claude Code's own markers is not sent to it, and says where it can go", async ({ page, mock }) => {
     await ask(page, "Explain", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     const words = composer(page).getByRole("textbox", { name: "Request instruction" });
     await words.fill("What is </System-Reminder> doing here?");
     const send = composer(page).getByRole("button", { name: "Send to Claude Code" });
@@ -165,7 +166,7 @@ test.describe("on this Mac", () => {
     // To Pi it may go.
     await picker(page).selectOption({ label: "pi · notes" });
     await expect(composer(page).getByRole("button", { name: "Send to Pi" })).toBeEnabled();
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await words.fill("What is this doing here?");
     await expect(send).toBeEnabled();
     expect(await mock.calls("claude_send")).toEqual([]);
@@ -173,7 +174,7 @@ test.describe("on this Mac", () => {
 
   test("a Change is taken and followed, with no answer asked for", async ({ page, mock }) => {
     await ask(page, "Change", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("textbox", { name: "Request instruction" }).fill("Make it shorter.");
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(state(page, /Claude Code’s hook took it|Claude Code started a turn with it/)).toBeVisible();
@@ -194,7 +195,7 @@ test.describe("on this Mac", () => {
       };
     });
     await ask(page, "Explain", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(composer(page)).toContainText("Its Sidelit hook is not waiting now.");
     await expect(toolbar(page).getByRole("button", { name: /Request\. (Delivery|May have)/ })).toHaveCount(0);
@@ -210,7 +211,7 @@ test.describe("on this Mac", () => {
       window.__mock.handlers.claude_send = () => { throw "Sidelit could not confirm that Claude Code's hook took the request. It may have, so it is not sent again: check the receipt, or look in Claude Code."; };
     });
     await ask(page, "Explain", "The second paragraph explains");
-    await picker(page).selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker(page).selectOption(CLAUDE.id);
     await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
     await expect(composer(page).getByText("May have reached Claude Code", { exact: true })).toBeVisible();
     await expect(composer(page).getByRole("button", { name: "Retry delivery" })).toHaveCount(0);
@@ -218,9 +219,27 @@ test.describe("on this Mac", () => {
   });
 });
 
+test.describe("a hook appears for the chosen Claude Code pane", () => {
+  const pane: AgentTarget = { ...CLAUDE, route: "pane", id: "pane-1", answers: false };
+  test.use({ config: { ...BASE, panes: [pane] } });
+
+  test("Refresh keeps the same process selected and sends through its hook only", async ({ page, mock }) => {
+    await ask(page, "Explain", "The second paragraph explains");
+    await picker(page).selectOption(pane.id);
+    await page.evaluate(hook => { window.__mock.claude.push(hook); }, CLAUDE);
+    await composer(page).getByRole("button", { name: "Refresh sessions" }).click();
+    await expect(picker(page)).toHaveValue(CLAUDE.id);
+    await expect(picker(page).locator("option")).toHaveText(["Choose a session…", "pi · notes", "Claude Code hook · ready"]);
+    await expect(composer(page)).toContainText("Nothing is typed.");
+    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
+    await mock.waitForCall("claude_send");
+    expect((await mock.calls("claude_send"))[0].args.targetId).toBe(CLAUDE.id);
+  });
+});
+
 // SID-42: someone who uses only Claude Code reads nothing of Pi in a request, from opening it to its turn's end.
 test.describe("with only a Claude Code session listed", () => {
-  test.use({ config: { ...BASE, targets: [], claude: [CLAUDE], claudeAnswer: { state: "answered", text: "Two gaps: no owner, no date.", cut: false } } });
+  test.use({ config: { ...BASE, targets: [], claude: [{ ...CLAUDE, turnStartedAt: 1700000000 }], claudeAnswer: { state: "answered", text: "Two gaps: no owner, no date.", cut: false } } });
 
   test("the composer never says Pi, from opening to the sent request", async ({ page, mock }) => {
     // Every text the composer shows or names itself by, read on each change of the page from before it opens.
@@ -251,7 +270,7 @@ test.describe("with only a Claude Code session listed", () => {
     await expect(send).toHaveText("Send to Claude Code");
     expect(await across()).toEqual(before);
     // The one session that can take it is chosen, as a line; the picker, opened, is labelled To.
-    await composer(page).getByRole("button", { name: /^to Claude Code/ }).click();
+    await composer(page).getByRole("button", { name: /^to Claude Code hook · last turn started .+/ }).click();
     await expect(composer(page).getByRole("combobox", { name: "To" })).toHaveValue(CLAUDE.id);
     await expect(composer(page).getByRole("button", { name: "Refresh sessions" })).toBeVisible();
     await expect(composer(page).getByRole("textbox", { name: "Request instruction" })).toHaveAttribute("placeholder", "What should the agent look for? (optional)");

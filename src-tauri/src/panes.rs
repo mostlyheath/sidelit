@@ -689,6 +689,15 @@ impl Panes {
                     session_id: Some(session.clone()),
                     block_id: Some(block.clone()),
                     process: Some(facts.argv0.clone()).filter(|a| !a.is_empty()),
+                    local_pid: if machine.is_none() && agent == Agent::Claude {
+                        i32::try_from(facts.pid)
+                            .ok()
+                            .filter(|&pid| pid > 1)
+                            .map(|pid| pid as u32)
+                    } else {
+                        None
+                    },
+                    turn_started_at: None,
                     busy: facts.root().is_some_and(|r| r.state == "working"),
                     connected: agent != Agent::Other,
                     protocol_problem: None,

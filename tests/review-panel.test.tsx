@@ -305,7 +305,7 @@ describe('Claude Code in the Notes picker', () => {
   it('lists a session Rust lists beside Pi, chooses neither, and asks Rust about the notes ticked', async () => {
     vi.mocked(api.claudeNoteTargets).mockResolvedValue([CLAUDE]);
     await fixture();
-    expect(options()).toEqual(['Choose a session…', 'Pi · /repo', 'Claude Code · Claude Code hook']);
+    expect(options()).toEqual(['Choose a session…', 'Pi · /repo', 'Claude Code hook · ready']);
     expect(document.querySelector<HTMLSelectElement>('select[aria-label="Session for notes"]')!.value).toBe('');
     // Before any is ticked, the project's notes; then only the ticked ones.
     expect(vi.mocked(api.claudeNoteTargets).mock.calls[0]).toEqual([['/repo/one.md', '/repo/two.md'], undefined]);
@@ -321,7 +321,7 @@ describe('Claude Code in the Notes picker', () => {
     await fixture(false, []);
     await selectNote();
     // Only a destination is an option; the lone one is chosen, and says why it takes nothing.
-    expect(document.querySelector('.feedback-session-line')!.textContent).toBe('to Claude Code · repo · Claude Code hook · not ready');
+    expect(document.querySelector('.feedback-session-line')!.textContent).toBe('to Claude Code hook · not ready');
     expect(status()).toContain('Claude Code: Its folder does not hold every document these notes are about. Select notes');
     const send = [...document.querySelectorAll<HTMLButtonElement>('.review-panel button')].find(b => b.textContent === 'Send 1 to Claude Code')!;
     expect(send.disabled).toBe(true);

@@ -12,6 +12,12 @@ pub struct AgentTarget {
     pub session_id: Option<String>,
     pub block_id: Option<String>,
     pub process: Option<String>,
+    /// Claude Code's process on this Mac, for matching a hook to a pane in the same listing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_pid: Option<u32>,
+    /// When the hook saw the latest turn start, in Unix seconds. No end time is recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_started_at: Option<u64>,
     pub busy: bool,
     pub connected: bool,
     /// The session's extension speaks no protocol this app can use: `older` or `newer` than this app.

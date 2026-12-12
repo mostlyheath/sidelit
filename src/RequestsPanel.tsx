@@ -7,18 +7,10 @@ import { Mark } from './marks';
 import { ErrorLine } from './MessageView';
 import { Requests, agentName, requestKind } from './requests';
 import { INTENT_LABEL } from './inspection';
-import { ANSWERS_IN_PANE, REQUESTS_NOTE, answerLine, sentLine, sessionName } from './request-view';
+import { ANSWERS_IN_PANE, REQUESTS_NOTE, answerLine, localTime, sentLine, sessionName } from './request-view';
 import { LOOK_AT_THE_PANE } from './requests';
 import { cannotAsk } from './remote-id';
 import { HISTORY_KEPT, HISTORY_LEFT_ALONE, restoredLine } from './request-history';
-
-/** The time a request went, with its day when that was not today: history outlives a day. */
-const sentWhen = (at: number) => {
-  const time = new Date(at);
-  const today = time.toDateString() === new Date().toDateString();
-  return today ? time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : time.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-};
 
 /** Typing a request again into a pane where it may already be needs the person's word that they looked. */
 export function TypeAgain({ onType, busy }: { onType: () => void; busy: boolean }) {
@@ -67,7 +59,7 @@ export default function RequestsPanel({ store, path, url, onReveal, onOpenChange
         if (open) { onInspect(); store.markSeen(context.id); }
       }}>
         <summary>
-          <span className="request-history-heading"><strong>{INTENT_LABEL[intent]}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{sentWhen(request.sentAt)}</time></span>
+          <span className="request-history-heading"><strong>{INTENT_LABEL[intent]}</strong><time dateTime={new Date(request.sentAt).toISOString()} title={new Date(request.sentAt).toLocaleString()}>{localTime(request.sentAt)}</time></span>
           <span className="request-history-excerpt">{context.instruction || context.selection.text || 'Document request'}</span>
           <span className="request-history-status"><Mark kind={requestKind(request)} word text={restored || target.route === 'pane' || target.route === 'claude' ? sentLine(request).text : undefined} /></span>
         </summary>

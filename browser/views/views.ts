@@ -480,7 +480,7 @@ export const VIEWS: View[] = [
     config: { claude: [{ id: "claude-0123456789abcdef01234567", label: "Claude Code", projectRoot: ROOT, busy: false, connected: true, route: "claude", agent: "claude", why: null, answers: true }], claudeAnswer: { state: "answered", text: ANSWER_TEXT } },
     go: async (page, mock) => {
       await quote(page, "Explain");
-      await composer(page).getByRole("combobox").selectOption({ label: "Claude Code · Claude Code hook" });
+      await composer(page).getByRole("combobox").selectOption({ label: "Claude Code hook · ready" });
       await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
       await mock.settle();
       await expect(composer(page).getByRole("region", { name: "Claude Code’s answer" })).toBeVisible();
@@ -521,7 +521,7 @@ export const VIEWS: View[] = [
       const panel = page.locator(".review-panel");
       await panel.getByRole("checkbox", { name: "Select note 1" }).check();
       await panel.getByRole("checkbox", { name: /Send the captured versions/ }).check();
-      await panel.getByRole("combobox", { name: "Session for notes" }).selectOption({ label: "Claude Code · Claude Code hook" });
+      await panel.getByRole("combobox", { name: "Session for notes" }).selectOption({ label: "Claude Code hook · ready" });
       await panel.getByRole("button", { name: "Send 1 to Claude Code" }).click();
       await mock.settle();
       await expect(panel.getByRole("status").filter({ hasText: "Turn ended, not checked." })).toBeVisible();

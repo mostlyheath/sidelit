@@ -16,7 +16,7 @@ import { ErrorLine, ErrorText } from './MessageView';
 import { Problem } from './messages';
 import ProtocolNotice from './ProtocolNotice';
 import { Mark } from './marks';
-import { NO_SESSION_HERE, answerLine, contextLines, sentLine, sessionChoice, sessionLine, sessionName } from './request-view';
+import { NO_SESSION_HERE, answerLine, contextLines, sentLine, sessionAddress, sessionChoice, sessionLine, sessionOptions } from './request-view';
 import { cannotAsk, claudeHostOld, claudeThere, machineOf, noPiOn, remotePath } from './remote-id';
 
 /** A whole-document request is titled with the document's name. */
@@ -24,12 +24,6 @@ export const documentName = (context: Pick<FeedbackMessage, 'document'>) => cont
 
 // Save as note's hover text and accessible description in the More menu; the menu also shows a short note under it.
 const NOTE_HINT = 'Save as note keeps this on this computer until you remove it. It sends nothing.';
-
-/** A pane's state beside its name in the picker. */
-// A Claude Code session reached through its Sidelit hook, in any terminal: whether it can take a request now.
-const hookNote = (target: AgentTarget) => (target.machine ? ` on ${target.machine}` : '') + ' · Claude Code hook' + (target.busy ? ' · working' : target.why ? ' · not ready' : '');
-const paneNote = (target: AgentTarget) => (target.machine ? ` on ${target.machine}` : '') + ' · Rex pane'
-  + (target.agent === 'other' ? ' · cannot type here' : target.busy ? ' · working' : target.why ? ' · not ready' : '');
 
 export default function FeedbackComposer({ column = false, context, open, targets, targetId, onTarget, onChange, requests, onClose, onDiscard, loading, targetError, onRefreshTargets, stale, candidate, onReplace, onReveal, anchor, onCollect, savedNote = false, collectionBusy = false, draft, currentDraft, onOpenChange, details = false, here = false, pathInStatus = false, onSetUpAgents, claudeHostOlder = false }: {
   column?: boolean; context: FeedbackMessage; open: boolean; targets: AgentTarget[]; targetId: string;
@@ -230,18 +224,19 @@ export default function FeedbackComposer({ column = false, context, open, target
       : <textarea ref={input} className="field" value={context.instruction} readOnly={collecting} maxLength={6500} onChange={event => onChange({ instruction: event.target.value })} placeholder={intent === 'edit' ? 'What should change?' : intent === 'explain' ? 'What would you like to understand? (optional)' : 'What should the agent look for? (optional)'} aria-label="Request instruction" rows={3} />}
     </div><div ref={delivery} className="feedback-delivery" style={attempt && deliveryHeight ? { minHeight: deliveryHeight } : undefined}>
     {attempt && state && <div className="feedback-sent">
-      <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionLine(attempt.target, targets, details)}</span>
+      <span className="feedback-session" tabIndex={0} title={attempt.target.projectRoot}>{sessionAddress(attempt.target, targets, details)}</span>
       <div ref={sentState} tabIndex={-1} role="status" className="feedback-state"><Mark kind={state.kind} word text={state.text} />{answerLine(attempt) && <span>{answerLine(attempt)}</span>}</div>
       {attempt.lost && <p className="feedback-notice">Sidelit can no longer follow this {attempt.target.route === 'claude' ? 'session' : 'pane'}: {attempt.lost}</p>}
       {attempt.away && attempt.target.machine && !attempt.lost && <p className="feedback-notice">{cannotAsk(attempt.target.machine)}</p>}
       <RequestAnswer request={attempt} store={requests} onError={setError} />
       {ack?.status === 'settled' && <RequestChanges agent={agentName(attempt.target)} id={context.id} root={context.projectRoot} machine={attempt.target.machine} report={attempt.report} onOpen={path => onOpenChange?.(context.id, path)} />}
     </div>}
-    {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details)}</button>}
+    {!savedNote && !attempt && choice.kind === 'line' && <button className="quiet feedback-session-line" title="Choose another session" onClick={() => setAsked(true)}>{sessionLine(choice.target, targets, details, context.projectRoot)}</button>}
     {!savedNote && !attempt && choice.kind === 'picker' && <div className="feedback-target-row"><label className="feedback-target"><span>To</span><select ref={targetSelect} className="field" value={targetId} disabled={loading} title={loading ? 'Looking for sessions' : undefined} onChange={event => onTarget(event.target.value)}>
       <option value="">{loading ? 'Finding sessions…' : 'Choose a session…'}</option>
       {targetId && !targets.some(item => item.id === targetId) && <option value={targetId}>The session you chose · no longer connected</option>}
-      {targets.map(target => <option key={target.id} value={target.id} title={(target.route === 'pane' || target.route === 'claude') && target.why ? paneWhy(target.why) : target.projectRoot} disabled={!target.connected}>{sessionName(target, targets, details)}{target.route === 'pane' ? paneNote(target) : target.route === 'claude' ? hookNote(target) : target.connected ? target.busy ? ' · busy' : '' : ' · setup needed'}</option>)}
+      {sessionOptions(targets, details, context.projectRoot).map(({ target, title, text }) =>
+        <option key={target.id} value={target.id} title={title} disabled={!target.connected}>{text}</option>)}
     </select></label><button disabled={loading} title={loading ? 'Looking for sessions' : undefined} onClick={refresh} aria-label="Refresh sessions">Refresh</button></div>}
     {!!(error || attempt?.error || targetError) && <div className="feedback-status error" role="alert">{error ? <ErrorText error={error} doing="finish that" /> : attempt?.error ? <ErrorLine text={attempt.error} details={attempt.errorDetails} /> : <ErrorText error={targetError} doing="look for Pi sessions" />}</div>}
     {copied && !attempt && <div className="feedback-status" role="status">Copied. Paste it into any agent. Sidelit cannot see whether it was sent or tie changes to it.</div>}

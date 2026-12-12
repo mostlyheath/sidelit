@@ -307,6 +307,8 @@ fn panes_are_listed_with_their_program_and_folder_and_only_where_the_folder_hold
         .iter()
         .all(|t| t.route == Some("pane") && t.machine.is_none() && agents::safe_id(&t.id)));
     assert_eq!(listed[0].block_id.as_deref(), Some("block:aaaa-1"));
+    assert_eq!(listed[0].local_pid, Some(101));
+    assert!(listed[1..].iter().all(|t| t.local_pid.is_none()));
     // The same pane and program keep their id from one listing to the next.
     let again = panes.list(&rex.rex(), None, Path::new("/work/site/notes.md"));
     assert_eq!(again[0].id, listed[0].id);
@@ -777,6 +779,7 @@ fn rule_7_a_request_never_crosses_between_this_mac_and_another_machine() {
     let panes = Panes::default();
     let there = panes.list(&rex.rex(), Some("arthur"), Path::new("/srv/notes/today.md"));
     assert_eq!(there[0].machine.as_deref(), Some("arthur"));
+    assert!(json!(there[0]).get("localPid").is_none());
     assert_eq!(there[0].project_root, "remote://arthur/srv/notes");
     // Every call goes to arthur, but the one that asks which server this Mac's own Rex is.
     assert!(

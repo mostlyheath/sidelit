@@ -124,6 +124,57 @@ fn woken(prompt: &str) -> String {
 }
 
 #[test]
+fn the_picker_gets_the_claude_pid_and_the_same_turn_start_before_and_after_stop() {
+    let world = World::new();
+    let claude = Claude::default();
+    let place = world.place(0, &world.project);
+    let list = || {
+        claude
+            .list(Some(&world.dir), || true, &world.document)
+            .remove(0)
+    };
+    let waiter = arm(
+        &place,
+        &event("SessionStart", "one", json!({})),
+        world.pids.get(1),
+    )
+    .unwrap();
+    let fresh = json!(list());
+    assert_eq!(fresh["localPid"], place.pid);
+    assert!(fresh.get("turnStartedAt").is_none());
+
+    record(
+        &place,
+        &event(
+            "UserPromptSubmit",
+            "one",
+            json!({"prompt": "go", "prompt_id": "p1"}),
+        ),
+    );
+    let started = turns_of(&world).turn.unwrap().at;
+    let open = list();
+    assert!(open.busy);
+    assert_eq!(open.turn_started_at, Some(started));
+    drop(waiter);
+    let _next = arm(
+        &place,
+        &event("Stop", "one", json!({"prompt_id": "p1"})),
+        world.pids.get(2),
+    )
+    .unwrap();
+    let ended = list();
+    assert!(!ended.busy);
+    assert_eq!(ended.local_pid, Some(place.pid));
+    assert_eq!(ended.turn_started_at, Some(started));
+    let notes = claude.list_for_notes(
+        Some(&world.dir),
+        || true,
+        std::slice::from_ref(&world.document),
+    );
+    assert_eq!(json!(notes[0])["turnStartedAt"], started);
+}
+
+#[test]
 fn sessions_are_listed_only_where_their_folder_holds_the_document_and_say_why_they_cannot_take_one()
 {
     let world = World::new();

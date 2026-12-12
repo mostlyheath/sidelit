@@ -47,11 +47,13 @@ test.describe("with Claude Code requests on", () => {
   test("three notes go to Claude Code as one batch, are followed to the turn's end, and ask for no answer", async ({ page, mock }) => {
     await openNotes(page, mock, 3);
     const picker = panel(page).getByRole("combobox", { name: "Session for notes" });
-    expect(await picker.locator("option").allTextContents()).toEqual(["Choose a session…", `pi · notes · ${ROOT}`, "Claude Code · Claude Code hook"]);
+    expect(await picker.locator("option").allTextContents()).toEqual(["Choose a session…", `pi · notes · ${ROOT}`, "Claude Code hook · ready"]);
+    await expect(picker.locator("option").nth(1)).toHaveAttribute("title", ROOT);
+    await expect(picker.locator("option").nth(2)).toHaveAttribute("title", ROOT);
     // Two destinations match: none is chosen for the person.
     await expect(picker).toHaveValue("");
     expect((await mock.calls("claude_note_targets")).at(-1)?.args).toEqual({ paths: [PLAN], projectRoot: null });
-    await picker.selectOption({ label: "Claude Code · Claude Code hook" });
+    await picker.selectOption(CLAUDE.id);
     await expect(panel(page)).toContainText("Nothing is typed.");
     await mock.hold("claude_notes_status");
     await panel(page).getByRole("button", { name: "Send 3 to Claude Code" }).click();
@@ -84,7 +86,7 @@ test.describe("with Claude Code requests on", () => {
     await mock.emit("menu-action", "notes");
     await panel(page).getByRole("checkbox", { name: "Select note 1" }).check();
     await panel(page).getByRole("checkbox", { name: /Send the captured versions/ }).check();
-    await panel(page).getByRole("combobox", { name: "Session for notes" }).selectOption({ label: "Claude Code · Claude Code hook" });
+    await panel(page).getByRole("combobox", { name: "Session for notes" }).selectOption(CLAUDE.id);
     await expect(panel(page).getByRole("button", { name: "Send 1 to Claude Code" })).toBeEnabled();
     // The same notes with a marker in a passage are refused in the window.
     await panel(page).getByRole("checkbox", { name: "Select note 1" }).uncheck();
@@ -104,6 +106,7 @@ test.describe("notes in two folders", () => {
     expect((await mock.calls("claude_note_targets")).at(-1)?.args).toEqual({ paths: [GUIDE, PLAN], projectRoot: null });
     await expect(panel(page)).toContainText("Claude Code: Its folder does not hold every document these notes are about. Select notes about documents in that folder, or send them to Pi.");
     await expect(panel(page).getByRole("button", { name: "Send 2 to Claude Code" })).toBeDisabled();
+    await expect(panel(page).locator(".feedback-session-line")).toHaveText("to Claude Code hook · docs · not ready");
     // The note about its own folder alone can go.
     await panel(page).getByRole("checkbox", { name: "Select note 2" }).uncheck();
     await panel(page).getByRole("checkbox", { name: /Send the captured versions/ }).check();
