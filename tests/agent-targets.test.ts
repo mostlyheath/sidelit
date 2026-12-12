@@ -68,15 +68,19 @@ describe('one row for a local Claude Code process', () => {
   const found = (value: AgentTarget[]) => ({ status: 'fulfilled' as const, value });
   const list = (panes: AgentTarget[], hooks: AgentTarget[]) => listedTargets(found([]), found(panes), found(hooks)).targets;
 
-  it('keeps a remembered or explicit choice by the pane id while the hook is listed, even when busy', () => {
-    const other = { ...hook, id: 'other', localPid: 43 };
-    const targets = list([{ ...pane, projectRoot: '/repo/docs' }], [other, { ...hook, busy: true, why: 'Turn open' }]);
-    expect(targets.map(t => t.id)).toEqual(['other', 'hook']);
-    expect(chooseTarget(targets, '', '/repo')).toBe('');
-    expect(chooseTarget(targets, 'pane', '/repo')).toBe('hook');
-    expect(nextTarget('pane', true, targets, 'other', '/repo')).toBe('hook');
-    expect(targetBlocked('hook', targets[1])).toBe('Turn open');
-    expect(nextTarget('pane', true, list([], [hook]), '', '/repo')).toBe('pane');
+  it('leaves a pane out only behind a ready hook in the same folder, and never one the person chose or remembered', () => {
+    expect(list([pane], [hook]).map(t => t.id)).toEqual(['hook']);
+    // A hook that cannot take the request now leaves the pane, which may be idle and typeable.
+    for (const change of [{ busy: true }, { why: 'Turn open' }, { protocolProblem: 'older' as const }]) {
+      expect(list([pane], [{ ...hook, ...change }]).map(t => t.id)).toEqual(['hook', 'pane']);
+    }
+    // A reused process id in another folder is not the same Claude Code.
+    expect(list([{ ...pane, projectRoot: '/repo/docs' }], [hook]).map(t => t.id)).toEqual(['hook', 'pane']);
+    // A choice keeps its route: the pane stays listed and stays chosen.
+    const kept = listedTargets(found([]), found([pane]), found([hook]), ['pane']).targets;
+    expect(kept.map(t => t.id)).toEqual(['hook', 'pane']);
+    expect(nextTarget('pane', true, kept, '', '/repo')).toBe('pane');
+    expect(chooseTarget(kept, 'pane', '/repo')).toBe('pane');
     expect(chooseTarget(list([pane], [hook]), '', '/repo')).toBe('hook');
   });
 

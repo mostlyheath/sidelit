@@ -11,20 +11,14 @@ export function sameProject(a: string, b: string) {
   return short.every((part, index) => part === long[index]);
 }
 
-/** A pane hidden by its own hook is still the same choice. This alias lives for one listing only. */
-type ListedTarget = AgentTarget & { hiddenPaneId?: string };
-const hookForPane = (targets: ListedTarget[], id: string) => targets.find(t => t.hiddenPaneId === id)?.id;
-
 /**
  * What to preselect. A session the person used before for this project or page, if it is connected;
  * otherwise the single connected session for the same project. A note or request with no project root
  * gets no preselection, because a session from another project is not a guess to make for the person.
  */
-export function chooseTarget(targets: ListedTarget[], remembered: string, projectRoot?: string): string {
+export function chooseTarget(targets: AgentTarget[], remembered: string, projectRoot?: string): string {
   const connected = targets.filter(target => target.connected);
   if (connected.some(target => target.id === remembered)) return remembered;
-  const hook = hookForPane(connected, remembered);
-  if (hook) return hook;
   if (!projectRoot) return '';
   const same = connected.filter(target => sameProject(projectRoot, target.projectRoot));
   return same.length === 1 ? same[0].id : '';
@@ -34,34 +28,38 @@ export function chooseTarget(targets: ListedTarget[], remembered: string, projec
  * The destination after the list of sessions was read again. A choice the person made is never replaced by
  * another session: if theirs is gone it stays, shown as unavailable, and sending stays off until they choose.
  */
-export function nextTarget(current: string, chosenByPerson: boolean, targets: ListedTarget[], remembered: string, projectRoot?: string): string {
-  return chosenByPerson ? hookForPane(targets, current) ?? current : chooseTarget(targets, remembered, projectRoot);
+export function nextTarget(current: string, chosenByPerson: boolean, targets: AgentTarget[], remembered: string, projectRoot?: string): string {
+  return chosenByPerson ? current : chooseTarget(targets, remembered, projectRoot);
 }
 
 type Listed = PromiseSettledResult<AgentTarget[]>;
 const found = (listed: Listed) => listed.status === 'fulfilled' ? listed.value : [];
 
-/** Only one local hook and one local Claude Code pane with the same process id establish a match. */
-function preferHooks(hooks: AgentTarget[], panes: AgentTarget[]): ListedTarget[] {
+/**
+ * A Rex pane is left out only when a hook row stands for the same Claude Code and can take the request now: one local
+ * hook and one local Claude Code pane with the same process id and the same folder, the hook ready (no reason, not
+ * busy, no protocol problem). A pane the person chose or remembered is never left out, so no choice changes route.
+ */
+function preferHooks(hooks: AgentTarget[], panes: AgentTarget[], keep: readonly string[]): AgentTarget[] {
   const localPid = (t: AgentTarget) => !t.machine && t.connected && t.agent === 'claude' ? t.localPid : undefined;
   const hidden = new Set<AgentTarget>();
-  const sessions = hooks.map(hook => {
+  for (const hook of hooks) {
     const pid = localPid(hook);
-    if (hook.route !== 'claude' || !pid || pid <= 1 || !Number.isInteger(pid)) return hook;
-    if (hooks.filter(other => localPid(other) === pid).length !== 1) return hook;
+    if (hook.route !== 'claude' || !pid || pid <= 1 || !Number.isInteger(pid)) continue;
+    if (hook.why || hook.busy || hook.protocolProblem) continue;
+    if (hooks.filter(other => localPid(other) === pid).length !== 1) continue;
     const matches = panes.filter(pane => pane.route === 'pane' && localPid(pane) === pid);
-    if (matches.length !== 1) return hook;
+    if (matches.length !== 1 || matches[0].projectRoot !== hook.projectRoot || keep.includes(matches[0].id)) continue;
     hidden.add(matches[0]);
-    return { ...hook, hiddenPaneId: matches[0].id };
-  });
-  return [...sessions, ...panes.filter(pane => !hidden.has(pane))];
+  }
+  return [...hooks, ...panes.filter(pane => !hidden.has(pane))];
 }
 
 /** The composer's list from its three lookups. Why Pi could not be asked is the `error` only when nothing listed can
  * take the request: a session or pane that can is never hidden behind it, and a notice that is no destination never
  * hides it. */
-export function listedTargets(pi: Listed, panes: Listed, claude: Listed): { targets: ListedTarget[]; error?: unknown } {
-  const others = preferHooks(found(claude), found(panes));
+export function listedTargets(pi: Listed, panes: Listed, claude: Listed, keep: readonly string[] = []): { targets: AgentTarget[]; error?: unknown } {
+  const others = preferHooks(found(claude), found(panes), keep);
   if (pi.status === 'rejected' && !others.some(target => target.connected)) return { targets: others, error: pi.reason };
   return { targets: [...found(pi), ...others] };
 }

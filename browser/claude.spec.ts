@@ -223,17 +223,19 @@ test.describe("a hook appears for the chosen Claude Code pane", () => {
   const pane: AgentTarget = { ...CLAUDE, route: "pane", id: "pane-1", answers: false };
   test.use({ config: { ...BASE, panes: [pane] } });
 
-  test("Refresh keeps the same process selected and sends through its hook only", async ({ page, mock }) => {
+  test("Refresh keeps the pane the person chose, listed and chosen, so the route never changes under them", async ({ page }) => {
     await ask(page, "Explain", "The second paragraph explains");
     await picker(page).selectOption(pane.id);
     await page.evaluate(hook => { window.__mock.claude.push(hook); }, CLAUDE);
     await composer(page).getByRole("button", { name: "Refresh sessions" }).click();
-    await expect(picker(page)).toHaveValue(CLAUDE.id);
+    await expect(picker(page).locator("option")).toHaveCount(4);
+    await expect(picker(page)).toHaveValue(pane.id);
+  });
+
+  test("a new request lists that Claude Code once, through its hook, when the hook can take it", async ({ page }) => {
+    await page.evaluate(hook => { window.__mock.claude.push(hook); }, CLAUDE);
+    await ask(page, "Explain", "The second paragraph explains");
     await expect(picker(page).locator("option")).toHaveText(["Choose a session…", "pi · notes", "Claude Code hook · ready"]);
-    await expect(composer(page)).toContainText("Nothing is typed.");
-    await composer(page).getByRole("button", { name: "Send to Claude Code" }).click();
-    await mock.waitForCall("claude_send");
-    expect((await mock.calls("claude_send"))[0].args.targetId).toBe(CLAUDE.id);
   });
 });
 
