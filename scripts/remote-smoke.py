@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """The packaged app through a local stand-in for Rex to a real, private macOS host."""
+from contextlib import suppress
 import base64
 import json
 import os
@@ -82,6 +83,7 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-host-') as tmp:
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII='))
     (home / 'doc.md').write_text('# Live handoff\n')
 
+    stopped = None
     try:
         with isolated_app(BINARY):
             app = Window(env=env)
@@ -98,27 +100,40 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-host-') as tmp:
                         && document.body.innerText.includes("On smoke-mac · read only")
                 '''), app.body()
 
-            machines()
-            app.js('[...document.querySelectorAll(".remote-row strong")].find(b=>b.textContent==="smoke-mac").click()')
-            wait(lambda: app.js('return !!document.querySelector(\'.remote-waiting [aria-label="Open report.md"]\')'), app.body)
-            app.click('Open', '.remote-waiting')
-            reading('First report')
-            wait(lambda: app.js('''
-                const img=document.querySelector(".ProseMirror img[alt=Chart]");
-                return img?.complete && img.naturalWidth===1 && img.src.startsWith("data:image/png;")
-            '''), lambda: app.js('return document.querySelector(".ProseMirror").innerHTML.slice(0,1000)'))
-            report.write_text(report.read_text().replace('First report', 'Updated report'))
-            reading('Updated report')
-            sent = subprocess.run([opener, '--', 'doc.md'], cwd=home, env=host_env, capture_output=True, timeout=20)
-            assert sent.returncode == 0 and not sent.stderr, sent.stderr
-            reading('Live handoff')
-            machines()
-            app.js('document.querySelector(\'[aria-label="Forget smoke-mac"]\').click()')
-            wait(lambda: (folder / 'stopped').exists(), 'forward stopped on disconnect')
+            try:
+                machines()
+                app.js('[...document.querySelectorAll(".remote-row strong")].find(b=>b.textContent==="smoke-mac").click()')
+                wait(lambda: app.js('return !!document.querySelector(\'.remote-waiting [aria-label="Open report.md"]\')'), app.body)
+                app.click('Open', '.remote-waiting')
+                reading('First report')
+                wait(lambda: app.js('''
+                    const img=document.querySelector(".ProseMirror img[alt=Chart]");
+                    return img?.complete && img.naturalWidth===1 && img.src.startsWith("data:image/png;")
+                '''), lambda: app.js('return document.querySelector(".ProseMirror").innerHTML.slice(0,1000)'))
+                report.write_text(report.read_text().replace('First report', 'Updated report'))
+                reading('Updated report')
+                sent = subprocess.run([opener, '--', 'doc.md'], cwd=home, env=host_env, capture_output=True, timeout=20)
+                assert sent.returncode == 0 and not sent.stderr, sent.stderr
+                reading('Live handoff')
+                machines()
+                app.js('document.querySelector(\'[aria-label="Forget smoke-mac"]\').click()')
+                wait(lambda: (folder / 'stopped').exists(), 'forward stopped on disconnect')
+            finally:
+                # A failure may leave the machine dialog open on any screen. Keep the
+                # next app from asking the real Rex about the stand-in at startup.
+                with suppress(OSError, AssertionError):  # WebDriver may already be gone.
+                    app.js('''
+                        const key="remoteMachines", labels=JSON.parse(localStorage.getItem(key) || "[]");
+                        if(Array.isArray(labels) && labels.includes("smoke-mac"))
+                            localStorage.setItem(key, JSON.stringify(labels.filter(label=>label!=="smoke-mac")))
+                    ''')
             result = {'result': 'PASS', 'checks': ['machine listed', 'host started', 'waiting document',
                                                   'read only', 'image', 'refresh', 'live handoff', 'disconnect'],
                       **app.guard.check()}
     finally:
         if (folder / 'start').exists():
-            subprocess.run([HOST, 'stop'], env=host_env, capture_output=True, check=True, timeout=25)
+            # Report a failed stop only when the window checks themselves passed.
+            with suppress(OSError, subprocess.TimeoutExpired):
+                stopped = subprocess.run([HOST, 'stop'], env=host_env, capture_output=True, timeout=25)
+    assert stopped and stopped.returncode == 0, stopped
 print(json.dumps(result))
