@@ -989,7 +989,8 @@ export default function App() {
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
-    if (!restoredUnsent || (restoredUnsent.kind === "note" && !reviewState.ready)) return;
+    // Back in the composer only once startup finished, never behind the restore dialog. Until then Quit keeps it.
+    if (!initialized || !restoredUnsent || (restoredUnsent.kind === "note" && !reviewState.ready)) return;
     setRestoredUnsent(undefined);
     const { kind, message } = restoredUnsent;
     if (feedback) { say("A request from the last session was not restored, because another is open."); return; }
@@ -1002,7 +1003,7 @@ export default function App() {
     setFeedback(message); setReviewEditingId(kind === "note" ? message.id : undefined);
     setCandidate(null); setReviewAttachmentId(undefined); setFeedbackAnchor(undefined);
     setReviewOpen(false); setFeedbackOpen(true);
-  }, [restoredUnsent, reviewState.ready]);
+  }, [initialized, restoredUnsent, reviewState.ready]);
   useEffect(() => {
     let stopped = false;
     const off: (() => void)[] = [];

@@ -66,6 +66,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
   const busy = () => {
     if (dialogOpen.current) return "Finish the save dialog first.";
     if (documents.docs.some((d) => d.saving)) return "Wait for the save to finish.";
+    if (verdicts.snapshot().some((r) => r.state === "sending")) return "Wait for the verdict to be sent.";
     return going ? "Wait a moment." : "";
   };
   // The final checkpoint, as App's Quit writes it: without the drafts the person discarded. Only after startup

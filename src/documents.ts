@@ -211,7 +211,8 @@ export class Documents {
     if (isClipboard(path)) throw new Problem(CLIPBOARD_ONLY);
     if (isRemote(path)) throw new Problem(`${readOnlyOn(machineOf(path) ?? "another machine")}.`, "Use Save As to keep a copy on this Mac.");
     if (this.get(path)?.format === "text") throw new Problem(`${READ_ONLY_TEXT}.`, "Sidelit opens code and other text files for reading only.");
-    if (!this.get(path) || this.get(path)!.saving || this.deferredReads.has(path)) return false;
+    if (!this.get(path) || this.get(path)!.saving) return false;
+    if (this.deferredReads.has(path)) throw new Problem("Wait for the reload to finish.");
     // The rich editor's check can correct the draft, as an edit, before it is read for writing.
     checkDraft(path);
     const before = this.get(path)!;

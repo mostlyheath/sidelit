@@ -313,7 +313,7 @@ describe('Quit during startup restore', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('asks about a restored request when the disk read outlasts the Quit timeout', async () => {
+  it('keeps a restored request in the session when the disk read outlasts the Quit timeout', async () => {
     const session = (globalThis as any).__preset.restoreSession;
     session.documents[0].text = DISK;
     session.unsent = { kind: 'request', message: { id: 'request-1', source: 'sidelit', document: { path: '/work/notes.md', format: 'markdown', revision: 1 }, selection: { type: 'text', text: 'Some words.' }, instruction: 'Half writ', intent: 'edit' } };
@@ -322,8 +322,9 @@ describe('Quit during startup restore', () => {
     try {
       await run('quit');
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-      expect(document.body.textContent).toContain('Save this unsent request before quitting?');
-      expect(api.quit).not.toHaveBeenCalled();
+      // Never asked about, since it is not back in the composer yet: it stays in the final checkpoint.
+      expect(api.storeSession).toHaveBeenCalled();
+      expect(api.storeSession.mock.calls.at(-1)[0].unsent?.message.id).toBe('request-1');
     } finally { vi.useRealTimers(); }
   });
 
