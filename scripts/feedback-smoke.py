@@ -1,8 +1,8 @@
 """Read-only product UX probes against the disposable packaged test app."""
-import base64, json, os, subprocess, tempfile, time, urllib.request
+import base64, json, os, signal, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 
-from desktop_app import isolated_app
+from desktop_app import _pids, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +28,7 @@ def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
 
 report = {}
-with isolated_app(BINARY):
+with isolated_app(BINARY) as identifier:
     with tempfile.TemporaryDirectory(prefix='sidelit-ux-') as folder:
         folder = Path(folder).resolve()
         document = folder / 'reading.md'
@@ -48,6 +48,14 @@ with isolated_app(BINARY):
             wait(lambda: js('return document.querySelector(".feedback-panel")?.hidden === false'))
         wait(lambda: js('return !!document.querySelector(".ProseMirror p")'))
         req(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
+        # Keep history, but turn off session recovery so the next launch opens the document directly.
+        js('void window.__TAURI_INTERNALS__.invoke("plugin:event|emit",{event:"menu-action",payload:"session"})')
+        def dialog_click(text):
+            wait(lambda: js('const b=[...document.querySelectorAll("dialog[open] button")].find(b=>b.textContent===arguments[0]&&!b.disabled);if(!b)return false;b.click();return true', text), lambda: text + js('return document.body.innerText'))
+        dialog_click('Turn off and delete saved session')
+        wait(lambda: js('return document.querySelector("dialog[open]")?.textContent.includes("Recovery is off")'), 'recovery off')
+        dialog_click('Close')
+        wait(lambda: js('return !document.querySelector("dialog[open]")'), 'recovery dialog closed')
         report['markdownEditable'] = js('return document.querySelector(".ProseMirror").isContentEditable')
         assert not report['markdownEditable']
         js('const p=document.querySelector(".ProseMirror p");const r=document.createRange();r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);p.dispatchEvent(new MouseEvent("mouseup",{bubbles:true}))')
@@ -153,18 +161,22 @@ with isolated_app(BINARY):
         # the api object; the Requests store was built with copies of its other functions, so the status, change, and answer
         # reads are replaced on its own transport, found through React as the Monaco editor is in desktop-smoke.py.
         # Nothing here is a hook in the shipping app.
+        find_requests = '''
+          const el=document.querySelector('.app');let store;
+          for(let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];f&&!store;f=f.return)for(let h=f.memoizedState;h&&typeof h==='object'&&!store;h=h.next){const v=h.memoizedState,c=Array.isArray(v)?v[0]:v;if(c&&c.io&&typeof c.io.feedbackStatus==='function'&&typeof c.snapshot==='function')store=c}
+          if(!store)throw Error('Requests store not found');
+        '''
         js('''import(document.querySelector('script[type=module]').src).then(m=>{
           const api=Object.values(m).find(v=>v&&typeof v.sendFeedback==='function');
           window.__sent=[];window.__settled=false;
           api.agentTargets=async()=>[{id:'fixture-pi',label:'Fixture Pi',projectRoot:arguments[0],connected:true,busy:false}];
           api.sendFeedback=async(_target,message)=>{__sent.push(message);if(__sent.length===2)throw Error('Fixture lost receipt');return {id:message.id,status:'received',delivery:'queued'}};
-          const el=document.querySelector('.app');let store;
-          for(let f=el[Object.keys(el).find(k=>k.startsWith('__reactFiber$'))];f&&!store;f=f.return)for(let h=f.memoizedState;h&&typeof h==='object'&&!store;h=h.next){const v=h.memoizedState,c=Array.isArray(v)?v[0]:v;if(c&&c.io&&typeof c.io.feedbackStatus==='function'&&typeof c.snapshot==='function')store=c}
-          if(!store)throw Error('Requests store not found');
+        ''' + find_requests + '''
           const path=arguments[1];
           store.io.feedbackStatus=async(_target,id)=>({id,status:__settled?'settled':'received',delivery:__settled?'consumed':'queued'});
           store.io.requestChanges=async()=>({files:[{path,status:'modified'}],incomplete:false});
-          store.io.agentAnswer=async()=>({state:'none'});
+          store.io.agentAnswer=async(_target,id)=>id===__sent[0].id
+            ? {state:'answered',text:'The passage introduces the second section.'} : {state:'none'};
           window.__requestsFixture=true;
         })''', str(folder), str(document))
         wait(lambda: js('return window.__requestsFixture'))
@@ -220,6 +232,57 @@ with isolated_app(BINARY):
         report['historyPreservesUnsentDraft'] = True
         report['backgroundReceiptsAndUncertainDelivery'] = True
         report['expiredRequestSnapshotKeepsReviewMarks'] = True
+
+        # Leave one turn going as well as an answered Explain. Neither may resume after restart.
+        answer = 'The passage introduces the second section.'
+        wait(lambda: js('return document.querySelector(".request-history .request-answer-text")?.textContent') == answer, 'Explain answered')
+        js('window.__settled=false;[...document.querySelectorAll(".feedback-panel button")].find(b=>b.textContent==="Send to Pi").click()')
+        wait(lambda: js('return __sent.length') == 3, 'third request sent')
+        ids = js('return __sent.map(m=>m.id)')
+        history = Path.home() / 'Library/Application Support' / identifier / 'history/requests.json'
+        def saved():
+            entries = {item['id']: item for item in json.loads(history.read_text())['entries']}
+            return (set(entries) == set(ids) and entries[ids[0]].get('answer', {}).get('text') == answer
+                    and entries[ids[2]]['state'] == 'waiting')
+        wait(saved, 'answers and the unfinished turn on disk')
+        for pid in _pids(BINARY.resolve()):
+            os.kill(pid, signal.SIGTERM)
+        wait(lambda: not _pids(BINARY.resolve()), 'test app stopped')
+        launch(document)
+        wait(lambda: req('/status')['ready'], 'restarted WebDriver')
+        session = req('/session', {'capabilities': {}})['sessionId']
+        wait(lambda: js('return !!document.querySelector(".ProseMirror p")'), 'document reopened')
+        # The restarted store has real transports. Count every follow-up during inspection
+        # and at least two ticks of its own polling loop, including a turn closed mid-flight.
+        js(find_requests + '''
+          window.__restored=store;
+          window.__calls=[];
+          for(const key of ["feedbackStatus","agentAnswer","requestChanges","sendFeedback"]){
+            const send=store.io[key];
+            if(typeof send!=="function")throw Error("Missing "+key);
+            store.io[key]=(...args)=>{__calls.push(key);return send(...args)}
+          }
+        ''')
+        wait(lambda: js('return __restored.snapshot().length===3 && __restored.snapshot().every(r=>r.restored && !r.target.connected)'), 'restored store')
+        assert sorted(js('return __restored.snapshot().map(r=>r.context.id)')) == sorted(ids)
+        js('if(!document.querySelector(".sidebar"))document.querySelector(".sidebar-toggle").click()')
+        wait(lambda: js('const b=[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent==="Requests");if(!b)return false;b.click();return true'), 'Requests after restart')
+        wait(lambda: len(statuses()) == 3, 'three restored requests')
+        assert statuses().count('Turn ended, not checked') == 2 and 'Closed before it ended' in statuses(), statuses()
+        js('document.querySelectorAll(".request-history summary").forEach(s=>s.click())')
+        wait(lambda: js('''
+            const row=[...document.querySelectorAll(".request-history li")].find(li=>li.querySelector("strong")?.textContent==="Explain");
+            return row?.innerText.includes("This passage deserves a closer explanation.")
+                && row.querySelector(".request-answer-text")?.innerText===arguments[0]
+        ''', answer), 'restored Explain with its quote and answer')
+        assert not js('return [...document.querySelectorAll(".request-history li button")].some(b=>b.textContent!=="Copy")')
+        ticks = js('return __restored.ticks')
+        wait(lambda: js('return __restored.ticks') >= ticks + 2, 'two follow ticks')
+        calls = js('return __calls')
+        assert calls == [], calls
+        report['historyRestoresAnswer'] = True
+        report['restoredRequestsFollowed'] = len(calls)
+        report['result'] = 'PASS'
         report.update(guard.check())
 (OUT / 'probe.json').write_text(json.dumps(report, indent=2))
 print(json.dumps(report, indent=2))
