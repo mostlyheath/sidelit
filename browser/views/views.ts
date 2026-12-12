@@ -434,7 +434,7 @@ export const VIEWS: View[] = [
   { name: "selection actions", go: select },
   ...["Matches", "Moved", "Changed", "Closed"].map((state): View => ({
     name: "Show me " + state,
-    config: { open: [IDEAS, PLAN] },
+    config: { open: [PLAN, IDEAS] },
     go: async (page, mock) => {
       await select(page);
       await selectionActions(page).getByText("Show me…").click();
