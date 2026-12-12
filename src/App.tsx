@@ -662,6 +662,8 @@ export default function App() {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
       documents.open(file, source ? "source" : "rendered");
+      // Already in front: its pointer or walkthrough applies now. Nothing else about the view changes.
+      if (quiet && !server.current && activeRef.current === file.path) return;
       if (quiet) { background(); return; }
       if (source) documents.setMode(file.path, "source");
       activeRef.current = file.path;

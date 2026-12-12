@@ -57,6 +57,14 @@ test("a walkthrough waits for its tab and keeps appended stops", async ({ page, 
   await expect(tabButton(page, "plan.md")).toHaveAttribute("aria-current", "page");
 });
 
+test("a walkthrough for the tab already in front starts at once, with no mark", async ({ page, mock }) => {
+  await mock.queue([{ ...arrival, path: PLAN, stops: [{ find: "summary", note: "Look here." }] }]);
+  await expect(page.getByText("Look here.")).toBeVisible();
+  const tab = tabButton(page, "plan.md");
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  await expect(tab.getByRole("img", { name: "New arrival" })).toHaveCount(0);
+});
+
 test("a review waits on its own tab", async ({ page, mock }) => {
   await mock.queue([{ ...arrival, review: { id: "waiting" } }]);
   const tab = tabButton(page, "ideas.md");
