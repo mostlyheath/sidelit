@@ -537,7 +537,8 @@ export default function App() {
   // The unsaved changes as they are when a request leaves, not as last shown.
   const draftNow = () => feedbackDoc ? draft.now(documents.get(feedbackDoc.path)?.text) : undefined;
   // Neither a clipboard page nor a document on another machine has a project on this Mac.
-  const projectRoot = clipboard || (doc && isRemote(doc.path)) ? undefined
+  // A dev-server page opened over a clipboard tab takes the workspace, as it would with no tab.
+  const projectRoot = clipboard ? (serverUrl ? workspace || undefined : undefined) : doc && isRemote(doc.path) ? undefined
     : (!doc || !workspace || doc.path.startsWith(workspace + '/') ? workspace : '') || doc?.path.split("/").slice(0, -1).join("/") || undefined;
   const captureFeedback = (selection: SelectionContext, intent: FeedbackIntent): FeedbackMessage => {
     const document = serverUrl
