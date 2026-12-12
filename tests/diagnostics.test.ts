@@ -33,6 +33,9 @@ describe('what an error entry keeps', () => {
     expect(scrub('failure tax.md', sources)).toBe('failure …');
     expect(scrub('cannot read q4.mdx, tax.md: or a.md.bak', sources)).toBe('cannot read …, …: or …');
     expect(scrub('tax and q4 stay as words; xtax.md and tax.mdx are other names', sources)).toBe('tax and q4 stay as words; xtax.md and tax.mdx are other names');
+    expect(scrub('failed on .ab.md; then tax.md tax.md', ['/x/.ab.md', ...sources])).toBe('failed on …; then … …');
+    // A name is learned from a path only, never from document text such as 3/4.5.
+    expect(scrub('version 4.5 failed', ['3/4.5', 'see /docs/4.5 later'])).toBe('version 4.5 failed');
     expect(report(new Error('failure tax.md'), 'reading', [doc('/Users/someone/tax.md', 'hi\n')]).message).toBe('failure …');
   });
 
