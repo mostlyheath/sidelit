@@ -112,6 +112,7 @@ fn write_all(dir: &Path) {
         .append("rust", "panic", "panic", "later", &[])
         .unwrap();
     frame::remember(&data.join("frame-color"), FRAME);
+    frame::cache(&data.join(frame::CACHE), &sample_frame()).unwrap();
     // What setup remembers, and an installed package.
     integrations::remember(&home, Some(Path::new(PI_FOLDER))).unwrap();
     integrations::remember_rex(&home, Some(Path::new(REX_FOLDER))).unwrap();
@@ -272,6 +273,17 @@ fn check_frame(dir: &Path) -> Result<Outcome, String> {
     }
     expect(frame::read(&path).as_deref() == Some(FRAME), "the color")
 }
+fn sample_frame() -> frame::Frame {
+    frame::Frame::new(frame::Mode::System, FRAME.into(), "#191c26".into()).unwrap()
+}
+fn check_appearance(dir: &Path) -> Result<Outcome, String> {
+    match frame::cached(&data(dir).join(frame::CACHE)) {
+        frame::Cache::Missing => Ok(Outcome::Absent),
+        frame::Cache::Newer(_) => Ok(Outcome::Newer),
+        frame::Cache::Ready(frame) => expect(frame == sample_frame(), "the launch frame"),
+        frame::Cache::Unreadable => Err("unreadable launch frame".into()),
+    }
+}
 fn check_pi_folder(dir: &Path) -> Result<Outcome, String> {
     if !present(&integrations::for_compat::remembered_file(&home(dir))) {
         return Ok(Outcome::Absent);
@@ -329,6 +341,7 @@ const CHECKS: [Check; 12] = [
     ("update-channel", check_channel),
     ("error-log", check_log),
     ("frame-color", check_frame),
+    (frame::CACHE, check_appearance),
     ("pi-agent-folder", check_pi_folder),
     ("rex-folder", check_rex_folder),
     ("ssh-machines", check_ssh),

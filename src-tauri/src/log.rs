@@ -425,12 +425,15 @@ pub async fn diagnostics(
             .await
             .map_err(|e| e.to_string())?
     };
-    let newer = newer_data(
+    let mut newer = newer_data(
         notes,
         history,
         recovery.0.lock().unwrap_or_else(|e| e.into_inner()).newer(),
         baselines.newer(),
     );
+    if let Some(version) = crate::frame::newer(&app) {
+        newer["frame"] = json!(version);
+    }
     if !newer.as_object().is_some_and(|o| o.is_empty()) {
         value["newer"] = newer;
     }
