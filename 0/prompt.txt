@@ -1,0 +1,64 @@
+# Brief: requests to Codex in any terminal, through its hooks (SID-39)
+
+You work in the git worktree `/home/heath/code/sidelit/.claude/worktrees/codex` (branch `sid-39-codex`, from `main`). Read `AGENTS.md` first, all of it, and especially invariants 20, 21, 23 and 24. Invariant 24 is how requests reach Claude Code through its hooks. This feature is to Codex what that one is to Claude Code. Those rules come before anything here.
+
+Context: Sidelit 1.0.0 releases on Monday morning, 2026-12-14, and the owner picked this feature for it. Today, Codex gets a request only typed into a Rex pane (`panes.rs`). Claude Code gets one in any terminal on this Mac, or on another machine, through its hooks (`claude_link.rs`, `claude_sessions.rs`, `claude.rs`, `hooks.rs`, `host/src/claude.rs`), with a receipt and its answer. The goal: the same for Codex, for someone with one Mac and Codex in any terminal. The deadline for a reviewed, mergeable branch is **Sunday 2026-12-13, 12:00 Central (18:00 UTC)**.
+
+## Step 1: find out whether Codex's hooks can do it (report before building)
+
+Earlier notes (`VERIFICATION.md`, "Codex: nothing shipped") say Codex's hooks (developers.openai.com/codex/hooks) have `Stop` with `last_assistant_message`, and that a `Stop` hook can continue the turn with a reason. Hooks must be trusted by hash. Codex here is `codex-cli 0.177.3`. Find out, from its documentation, `codex --help`, its config reference, and a real run:
+
+1. Is there a way for a hook, or anything a hook starts, to put a new prompt into a Codex session that is idle and waiting for the person? Claude Code's way is a `SessionStart` or `Stop` hook running in the background (`async` plus `asyncRewake`), which wakes the session by exiting 2 with the prompt.
+2. If not, does a `Stop` hook that holds the turn open and continues it with the request as its reason work as a delivery? What does the person see in the terminal, and can they still type?
+3. Is there `UserPromptSubmit` (or similar) for a receipt, and does `Stop` give the answer and an id that ties it to a request?
+4. Is there anything else, such as `codex queue` or an app-server socket, that sends a message to a running session safely, with no typing?
+5. How are hooks configured and trusted? Where is the config, what is the format, and what does trust by hash mean for setup?
+
+A real run: you may run the real `codex` with the person's normal login, in a scratch folder under `/tmp`, with hooks given only through command-line config overrides (`-c …`) or a temporary config that leaves `~/.codex` unchanged. Never edit, copy, or print anything in `~/.codex`, and never print credentials. If a real run needs `~/.codex` to change, stop and say so in the report.
+
+**Write your findings to `docs/codex-hooks-findings.md` in the worktree and commit it.** Then decide:
+
+- **If a safe delivery exists:** build it (Step 2).
+- **If not:** stop after the findings. Say plainly what is missing. A route that types into a terminal is not acceptable outside a Rex pane (invariant 20).
+
+## Step 2: build it, if Step 1 found a way (this Mac only)
+
+Mirror the Claude Code hook route as closely as Codex allows, reusing code rather than copying it where the shapes allow. Keep this Mac only for 1.0: no host side, and a remote document refuses it (say so in the docs).
+
+- **Setup:** opt-in only, by name (`sidelit setup --codex-requests [--remove]`, and a Codex requests row in Tools → Set Up Agents…). It edits Codex's config as carefully as `hooks.rs` edits Claude Code's `settings.json`: only its own entries, every other byte kept where it can, temporary file and rename, refusing a file it cannot read safely. Never in a `desktop-test` build. Never with ordinary setup or Update.
+- **The hook command:** `sidelit hook codex`. Its private folder and files follow invariant 24's rules. It does nothing in a non-interactive or sub-agent session, if Codex has such a thing.
+- **Every refusal and bound from invariant 24 applies:**
+  - the prompt is the request's own;
+  - at most 48 KiB, refused, never cut;
+  - no control characters;
+  - no markers Codex itself treats specially;
+  - one send per request id, never sent twice;
+  - "taken" is never said to be "not sent".
+- **The window:**
+  - Codex sessions whose folder holds the document appear in the picker, as Claude Code's do, named "Codex · Codex hook".
+  - The answer to Explain or Review is shown as Claude Code's is (invariant 21), with the agent named Codex.
+  - A Notes batch only if it fits within the deadline. Otherwise leave it out, and the Notes picker does not list Codex.
+- **Copy:** fixed sentences only. Say only what the hooks showed.
+
+## Tests and docs
+
+- Rust unit tests in the style of `claude/tests.rs`: run the real waiter in a thread, with a stand-in process where Codex would be.
+- Browser specs: mock the commands in `browser/mock.ts`.
+- If the hook's input and output have shapes Sidelit relies on, add them to `COMPATIBILITY.md`, as Claude Code's are.
+- `docs/requests.md`, `docs/user-guide.md`, the README's "Works with" table (Codex row), and one `AGENTS.md` Layout bullet and invariant wording, in the file's style.
+- `VERIFICATION.md`: what a real Codex run showed.
+
+Run before you report: `pnpm check`, `pnpm test`, `pnpm test:browser`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` for `src-tauri`. Run the host's checks too if you touch shared files (`host/`'s fmt, clippy and test). All must pass. Commit with clear messages. Do not push and do not open a PR.
+
+## Never
+
+Never touch `~/.claude`, `~/.codex` (read-only use of the normal login by running `codex` is allowed, as above), `~/.pi`, `/tmp/sidelit-claude-*`, ssh, tailscale, Rex, or the real Sidelit host on this machine. Don't edit other worktrees.
+
+## Report
+
+Your last message:
+- Step 1's answers, one line each;
+- what you built, or why you stopped;
+- how a real Codex run behaved;
+- the checks, with their results;
+- anything unsure.
