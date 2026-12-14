@@ -81,7 +81,8 @@ WINDOW = []
 
 
 def visit(args, cwd='.'):
-    if not WINDOW:
+    # --then adds a stop to the walkthrough under way and leaves the person where they are.
+    if not WINDOW or '--then' in map(str, args):
         return
     paths = [str(a) for a in args if not str(a).startswith('--')]
     if not paths:
