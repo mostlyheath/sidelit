@@ -795,10 +795,10 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         subprocess.run(git + ['commit', '-q', '-m', 'fixture'], cwd=folder, check=True)
         untouched.write_text('# Committed\n\nChanged after the commit.\n')
         (folder / 'Fresh.md').write_text('# Fresh\n')
-        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].at(-1).textContent') == 'Changed 2', 'changed documents counted', 30)
+        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent.startsWith("Changed"))?.textContent') == 'Changed 2', 'changed documents counted', 30)
         wait(lambda: js('return [...document.querySelectorAll(".tree-row")].find(r=>r.textContent.startsWith("Untouched.md"))?.querySelector(".git-mark")?.textContent') == 'M', 'tree marks a changed document')
         assert js('return [...document.querySelectorAll(".tree-row")].find(r=>r.textContent.startsWith("Fresh.md"))?.querySelector(".git-mark")?.textContent') == 'A'
-        js('[...document.querySelectorAll(".sidebar-views button")].at(-1).click()')
+        js('[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent.startsWith("Changed")).click()')
         wait(lambda: js('return [...document.querySelectorAll(".sidebar .tree-row")].length') == 2, 'changed list')
         screenshot('git-changed.png')
         js('[...document.querySelectorAll(".sidebar .tree-row")].find(r=>r.textContent.startsWith("Untouched.md")).click()')
