@@ -1,5 +1,25 @@
 # Verification
 
+## The packaged smoke scripts against 1.0.0 (2026-12-14 morning Central)
+
+All seven passed on slarti (Apple M2 Pro, macOS 27.2.1) against a `desktop-test` bundle of this branch, which reports `Sidelit 1.0.0`: `hook-smoke.py`, `claude-smoke.py`, `remote-smoke.py` (with the real 1.0.0 host), `feedback-smoke.py`, `desktop-smoke.py`, `review-smoke.py`, and `companion-smoke.py` (with the real Pi). The focus guard was on for each.
+
+The first runs failed only where the scripts predated changes since 0.12.32, never on the app: a document handed over now waits in a background tab while another is in front (quiet arrivals), the changes bar says "since this request was sent", the Reading view follows Changed in the sidebar, and the welcome tile follows the window's theme. After a handoff the scripts now visit its tab as a person would (`visit` in `scripts/desktop_app.py`), except for a `--then` stop, which leaves the person where they are. Not run again: `updater-smoke.py` (last on 0.12.30) and `upgrade-smoke.py` (0.9.1 and 0.10.0 to 0.12.32, 2026-12-12).
+
+## The owner's checks on their own Mac, before 1.0 (2026-12-11 evening Central)
+
+Done by the owner on zaphod, their own Mac, with the released 0.12.32 and then the nightly `0.12.33-nightly.20261212`, built from the same app code. These are the parts the smoke scripts above leave out.
+
+- **The arrival notification.** With Sidelit open behind another app, a document handed over from a Linux machine's host made one notification. The window stayed behind, and the document waited in a tab.
+- **Print to PDF.** A sample report with an alert, a table, inline and block math, a Mermaid diagram, code, a local image, and a web image printed through File → Print… → Save as PDF. Everything was drawn in the PDF.
+- **Export as HTML.** The same report, exported through the native Save dialog and opened in Safari, drew as it does in Sidelit.
+- **Links from a document on another machine, through a real Rex connection.** Four links opened: one in the same folder, one in another folder, a text file in a hidden folder, and a web page. The second and third each asked first in the native confirmation.
+- **A request to Claude Code on another machine, through its hook.** An Explain was sent to Claude Code running in a Rex tab on that machine. The hook took it, the turn ran, and the answer came back beside the passage. The owner could not tell the listed sessions apart, and a request meant for the bb thread they were in went to another session. The first part of the fix, folders and turn times in the picker, is in 1.0 (SID-122).
+- **Switching to Nightly.** Settings → Updates → Nightly → Check for Updates… installed the nightly over 0.12.32.
+- **The Dock icon** in light and dark.
+
+Not checked by hand: a Claude Code session on the Mac itself, SSH machines, and printing to paper.
+
 ## Requests through Codex hooks (SID-39, 2026-12-12 UTC)
 
 Stopped at the [delivery check](docs/codex-hooks-findings.md). Real Codex CLI 0.177.3 on Linux, with a temporary home, test hooks and a loopback stand-in for the model. An asynchronous `Stop` exiting 2 left the terminal idle. A synchronous one held for three seconds let the person type a draft and continued under the same turn id, with no second `UserPromptSubmit`. A regular new turn did give the submission and `Stop` the same ids and the latter the answer.

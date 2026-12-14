@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 
-from desktop_app import choose_theme, isolated_app
+from desktop_app import WINDOW, choose_theme, isolated_app, visit
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,7 +48,9 @@ def launch(*args, cwd=ROOT):
     start = time.monotonic()
     result = subprocess.run([str(BINARY), *map(str, args)], cwd=cwd, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
-    return round(time.monotonic() - start, 3)
+    elapsed = round(time.monotonic() - start, 3)
+    visit(args, cwd)
+    return elapsed
 
 
 with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sidelit-desktop-') as tmp:
@@ -72,6 +74,7 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
 
     def js(script, *args):
         return request(f'/session/{session}/execute/sync', {'script': script, 'args': list(args)})
+    WINDOW[:] = [js]
 
     # Use the real Monaco transaction API without exporting test hooks in the app.
     def source_editor():
@@ -122,14 +125,14 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
             expected = js('const pair=JSON.parse(localStorage.appearance);return matchMedia("(prefers-color-scheme: dark)").matches ? pair.dark : pair.light')
         wait(lambda: js('return document.documentElement.dataset.theme') == expected, 'theme ' + value)
 
-    wait(lambda: js('const img=document.querySelector(".empty-mark img");return img?.complete && img.naturalWidth > 0'), 'welcome icon')
-    assert js('const source=document.querySelector(".empty-mark source"),img=document.querySelector(".empty-mark img");return img.currentSrc===new URL(matchMedia(source.media).matches?source.srcset:img.src,location.href).href'), 'welcome icon follows system appearance'
-    for media, theme in [('not all', 'light'), ('all', 'dark')]:
+    # The welcome tile follows the window's theme, light or dark, not the system's.
+    icons = {}
+    for theme in ['light', 'dark']:
         set_theme(theme)
-        js('document.querySelector(".empty-mark source").media=arguments[0]', media)
-        wait(lambda: js('const source=document.querySelector(".empty-mark source"),img=document.querySelector(".empty-mark img");return img.complete && img.naturalWidth > 0 && img.currentSrc===new URL(arguments[0]==="dark"?source.srcset:img.src,location.href).href', theme), 'welcome ' + theme + ' icon')
+        wait(lambda: js('const img=document.querySelector("img.empty-mark");return img?.complete && img.naturalWidth > 0'), 'welcome ' + theme + ' icon')
+        icons[theme] = js('return document.querySelector("img.empty-mark").currentSrc')
         screenshot('welcome-icon-' + theme + '.png')
-    js('document.querySelector(".empty-mark source").media="(prefers-color-scheme: dark)"')
+    assert icons['light'] != icons['dark'], 'welcome icon follows the theme'
     launch(file)
     wait(lambda: js('return document.querySelector(".ProseMirror h1")?.textContent') == 'Original', 'rendered editor')
     ready_seconds = round(time.monotonic() - started, 3)
@@ -792,10 +795,10 @@ with isolated_app(BINARY) as identifier, tempfile.TemporaryDirectory(prefix='sid
         subprocess.run(git + ['commit', '-q', '-m', 'fixture'], cwd=folder, check=True)
         untouched.write_text('# Committed\n\nChanged after the commit.\n')
         (folder / 'Fresh.md').write_text('# Fresh\n')
-        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].at(-1).textContent') == 'Changed 2', 'changed documents counted', 30)
+        wait(lambda: js('return [...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent.startsWith("Changed"))?.textContent') == 'Changed 2', 'changed documents counted', 30)
         wait(lambda: js('return [...document.querySelectorAll(".tree-row")].find(r=>r.textContent.startsWith("Untouched.md"))?.querySelector(".git-mark")?.textContent') == 'M', 'tree marks a changed document')
         assert js('return [...document.querySelectorAll(".tree-row")].find(r=>r.textContent.startsWith("Fresh.md"))?.querySelector(".git-mark")?.textContent') == 'A'
-        js('[...document.querySelectorAll(".sidebar-views button")].at(-1).click()')
+        js('[...document.querySelectorAll(".sidebar-views button")].find(b=>b.textContent.startsWith("Changed")).click()')
         wait(lambda: js('return [...document.querySelectorAll(".sidebar .tree-row")].length') == 2, 'changed list')
         screenshot('git-changed.png')
         js('[...document.querySelectorAll(".sidebar .tree-row")].find(r=>r.textContent.startsWith("Untouched.md")).click()')

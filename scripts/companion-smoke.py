@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.request
 
-from desktop_app import choose_theme, isolated_app
+from desktop_app import WINDOW, visit, choose_theme, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +42,7 @@ def wait(check, description, timeout=20):
 
 def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
+    visit([path])
 
 # Test instrumentation lives in the fixture, never in production preview code.
 PROBE = '''
@@ -96,6 +97,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             request(f'/session/{session}/timeouts', {'script': 5000})
             def js(script, *args):
                 return request(f'/session/{session}/execute/sync', {'script': script, 'args': list(args)})
+            WINDOW[:] = [js]
             def click(text, scope=None):
                 assert js('const scope=arguments[1]?document.querySelector(arguments[1]):document.querySelector("dialog[open]")||document;const b=[...scope.querySelectorAll("button")].find(b=>b.textContent.trim()===arguments[0]);if(b){b.click();return true}return false', text, scope), text
             def body():
@@ -185,7 +187,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
             # After a real edit, the request leads to what changed.
             js('document.querySelector(".request-file").click()')
-            wait(lambda: 'during this request' in js('return document.querySelector(".changes-bar")?.innerText||""'), 'a listed document opens with only this request marked')
+            wait(lambda: 'since this request was sent' in js('return document.querySelector(".changes-bar")?.innerText||""'), 'a listed document opens with only this request marked')
             capture('companion-changes.png')
             js('document.querySelector(".changes-bar .menu-trigger").click()')
             js('[...document.querySelectorAll(".menu-popup [role=menuitem]")].find(b=>b.textContent.trim()==="Compare").click()')
