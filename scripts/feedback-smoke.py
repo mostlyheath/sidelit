@@ -2,7 +2,7 @@
 import base64, json, os, signal, subprocess, tempfile, time, urllib.request
 from pathlib import Path
 
-from desktop_app import choose_theme, _pids, isolated_app
+from desktop_app import WINDOW, visit, choose_theme, _pids, isolated_app
 from focus_guard import FocusGuard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +26,7 @@ def wait(fn, what=''):
 
 def launch(path):
     subprocess.run([str(BINARY), str(path)], check=True, capture_output=True, timeout=20)
+    visit([path])
 
 report = {}
 with isolated_app(BINARY) as identifier:
@@ -41,6 +42,7 @@ with isolated_app(BINARY) as identifier:
         session = req('/session', {'capabilities': {}})['sessionId']
         def js(script, *args):
             return req(f'/session/{session}/execute/sync', {'script': script, 'args': list(args)})
+        WINDOW[:] = [js]
         def input_text(value):
             js('const el=document.querySelector(".feedback-panel textarea");Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,arguments[0]);el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}))', value)
         def feedback():

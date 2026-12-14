@@ -73,3 +73,32 @@ def isolated_app(binary, *, fresh=True):
                 time.sleep(.1)
                 pids = list(set(pids).intersection(_pids(binary)))
         assert not pids, f'Test app did not stop: {pids}'
+
+
+# The window's script runner, once a script has a WebDriver session. A document an agent hands over waits in a
+# background tab while another is in front, so after a handoff the scripts visit its tab, as a person would.
+WINDOW = []
+
+
+def visit(args, cwd='.'):
+    if not WINDOW:
+        return
+    paths = [str(a) for a in args if not str(a).startswith('--')]
+    if not paths:
+        return
+    path = (Path(cwd) / paths[-1]).resolve()
+    if not path.is_file():
+        return
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            if WINDOW[0]('''
+                const b=[...document.querySelectorAll(".tabs .tab > button:first-child")].find(b=>b.title===arguments[0]);
+                if(!b)return false;
+                if(!b.closest(".tab").classList.contains("active"))b.click();
+                return true
+            ''', str(path)):
+                return
+        except Exception:  # The window may be restarting; the script's own checks say what went wrong.
+            return
+        time.sleep(.1)

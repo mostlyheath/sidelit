@@ -114,6 +114,12 @@ with tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-host-') as tmp:
                 reading('Updated report')
                 sent = subprocess.run([opener, '--', 'doc.md'], cwd=home, env=host_env, capture_output=True, timeout=20)
                 assert sent.returncode == 0 and not sent.stderr, sent.stderr
+                # A handoff waits in a background tab while another document is in front; visit it.
+                wait(lambda: app.js('''
+                    const t=[...document.querySelectorAll(".tabs .tab > button:first-child")]
+                        .find(b=>b.querySelector("span")?.textContent==="doc.md");
+                    if(t)t.click();return !!t
+                '''), app.body)
                 reading('Live handoff')
                 machines()
                 app.js('document.querySelector(\'[aria-label="Forget smoke-mac"]\').click()')
