@@ -187,7 +187,7 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(prefix='sidelit-companion
             request(f'/session/{session}/window/rect', {'width': 1180, 'height': 820})
             # After a real edit, the request leads to what changed.
             js('document.querySelector(".request-file").click()')
-            wait(lambda: 'during this request' in js('return document.querySelector(".changes-bar")?.innerText||""'), 'a listed document opens with only this request marked')
+            wait(lambda: 'since this request was sent' in js('return document.querySelector(".changes-bar")?.innerText||""'), 'a listed document opens with only this request marked')
             capture('companion-changes.png')
             js('document.querySelector(".changes-bar .menu-trigger").click()')
             js('[...document.querySelectorAll(".menu-popup [role=menuitem]")].find(b=>b.textContent.trim()==="Compare").click()')
