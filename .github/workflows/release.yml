@@ -42,6 +42,7 @@ jobs:
           - **Pick up where you left off.** Each document opens again at the place you were reading, in Read, Edit, or Source.
           - **The Reading list.** A view in the sidebar shows what agents handed you that you have not read, and which documents changed since you last read them.
           - **Show me.** Select a claim in a report, then the lines it rests on in another open file, and Sidelit draws those lines under the claim. If they move or change while both are open, it says so.
+          - **Back and Forward** (⌃⌘← and ⌃⌘→, or the Go menu). Follow a link, an outline jump, a search result, or a footnote, then go back to exactly where you were reading, across tabs.
           - **Read Markdown from Clipboard** (⌘K or the File menu). Copy an agent's answer from the terminal and read it as a page. The tab is temporary and read only, and nothing about it is saved.
           - **System, Light, or Dark.** Choose a light theme and a dark theme, and let System switch between them with macOS.
           - **Quieter arrivals.** A document an agent hands over waits in a background tab while you are reading something else, unless no tab is open.
