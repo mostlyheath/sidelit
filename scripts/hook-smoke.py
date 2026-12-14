@@ -40,19 +40,23 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-pl
                  'tool_name': 'ExitPlanMode', 'tool_input': tool_input}
         return hook(event, folder, HOME=str(folder), TMPDIR=str(folder))
 
-    def ready(title):
+    def ready(title, tab):
+        # A review arrives on its own tab, in the background while another is in front; visit it as a person would.
         wait(lambda: app.js('''
+            const t=[...document.querySelectorAll(".tabs .tab:not(.active) > button:first-child")]
+                .find(b=>b.querySelector("span")?.textContent===arguments[1]);
+            if(t)t.click();
             return document.querySelector(".verdict-words")?.textContent==="Claude Code is waiting for your review."
                 && document.querySelector(".ProseMirror h1")?.textContent===arguments[0]
-        ''', title), app.body)
+        ''', title, tab), app.body)
 
     with review(named) as child:
-        ready('Steps')
+        ready('Steps', 'steps.md')
         app.click('Approve', '.verdict-bar')
         check(child, {'behavior': 'allow', 'updatedInput': named})
 
     with review({'plan': '# Another plan\n'}) as child:
-        ready('Another plan')
+        ready('Another plan', 'plan.md')
         staged, = (folder / 'Library/Caches/Sidelit/plans').glob('plan-*/plan.md')
         assert staged.read_text() == '# Another plan\n' and staged.stat().st_mode & 0o077 == 0
         assert staged.parent.stat().st_mode & 0o077 == 0
@@ -64,12 +68,12 @@ with isolated_app(BINARY), tempfile.TemporaryDirectory(dir='/tmp', prefix='sl-pl
         assert not staged.parent.exists()
 
     with review(named) as child:
-        ready('Steps')
+        ready('Steps', 'steps.md')
         app.click('Dismiss', '.verdict-bar')
         check(child, error=DISMISSED)
 
     with review(named) as child:
-        ready('Steps')
+        ready('Steps', 'steps.md')
         # Hold the reader through the click. The app stays at Sending until the hook acknowledges.
         child.send_signal(signal.SIGSTOP)
         assert os.WIFSTOPPED(os.waitpid(child.pid, os.WUNTRACED)[1])
