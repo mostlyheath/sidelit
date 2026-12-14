@@ -93,12 +93,14 @@ def visit(args, cwd='.'):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         try:
-            if WINDOW[0]('''
-                const b=[...document.querySelectorAll(".tabs .tab > button:first-child")].find(b=>b.title===arguments[0]);
-                if(!b)return false;
-                if(!b.closest(".tab").classList.contains("active"))b.click();
-                return true
-            ''', str(path)):
+            # A tab carries the name the disk keeps, which on a Mac may differ in case from the one written.
+            titles = WINDOW[0]('return [...document.querySelectorAll(".tabs .tab > button:first-child")].map(b=>b.title)')
+            title = next((t for t in titles if os.path.exists(t) and os.path.samefile(t, path)), None)
+            if title is not None:
+                WINDOW[0]('''
+                    const b=[...document.querySelectorAll(".tabs .tab > button:first-child")].find(b=>b.title===arguments[0]);
+                    if(b&&!b.closest(".tab").classList.contains("active"))b.click()
+                ''', title)
                 return
         except Exception:  # The window may be restarting; the script's own checks say what went wrong.
             return
