@@ -1,0 +1,11 @@
+new bug here -- when i'm editing a markdown doc and insert `---` all the text above it gets selected. video for evidence.[Attached file "Screen Recording 2026-12-15 at 5.03.33 PM.mov": /home/heath/.bb/thread-storage/thr_e5xws7piki/Attachments/Screen-Recording-2026-12-15-at-5.03.33-PM.mov]
+
+---
+
+ok we also need to fix links. writing pure markdown links doesn't work and when i paste a link the url link marking continues with the rest of the word after it. 
+
+link pasting in edit mode should just be plain paste, i should be able to highlight text and press cmd+k to open a small menu that let's me put in the URL for those specific words, and plain markdown links like `[this](https://example.com)` should just work
+
+---
+
+ok let's get this into a minor release (i.e. 1.0.1) these are legit bug fixes.
