@@ -118,6 +118,7 @@ export const COMMANDS: Command[] = [
   c("tab-close", "Close the focused tab (Backspace too)", "", [plain("Delete")], { where: "On a tab" }),
   c("bold", "Bold", "", [cmd("b")], { where: "In rendered text" }),
   c("italic", "Italic", "", [cmd("i")], { where: "In rendered text" }),
+  c("edit-link", "Add or edit a link", "", [cmd("k")], { where: "With text selected in Edit" }),
   c("find-source", "Find in Source", "", [cmd("f")], { where: "In Source" }),
   c("replace-source", "Replace in Source", "", [{ key: "f", cmd: true, alt: true }], { where: "In Source" }),
   // No menu item, so someone with one Mac sees nothing of other machines; the key handler takes it while the switcher is drawn.

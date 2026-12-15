@@ -374,6 +374,7 @@ export default function App() {
   const quitting = useRef(false);
   const modalBusy = useRef(false);
   const history = useRef<EditorHistory | null>(null);
+  const editLink = useRef<(() => boolean) | null>(null);
   const push = useCallback((message: Message) => setMessages(old => [...old.slice(-19), { ...message, id: ++messageId.current }]), []);
   // A failure: a sentence, what to do next, and the system's text under Details.
   const report = useCallback((e: unknown, doing?: string) => push(explainError(e, doing)), [push]);
@@ -1415,8 +1416,8 @@ export default function App() {
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine, clipboard,
   });
-  const actionRef = useRef((action: string) => {});
-  actionRef.current = (action) => {
+  const actionRef = useRef((action: string, source?: "toolbar") => {});
+  actionRef.current = (action, source) => {
     if (action === "quit") { void quit(); return; }
     if (action === "undo" || action === "redo") {
       if (locked || !initialized) return;
@@ -1457,7 +1458,12 @@ export default function App() {
     if (action === "new") void newFile();
     if (action === "save-as") void copy(false);
     if (action === "export-html" || action === "print") void exportPage(action);
-    if (action === "palette") { paletteFrom.current = document.activeElement; setPalette(true); }
+    if (action === "palette") {
+      // macOS can deliver ⌘K through the native menu before the webview sees a key.
+      if (source !== "toolbar" && editLink.current?.()) { setSelection(null); return; }
+      paletteFrom.current = document.activeElement;
+      setPalette(true);
+    }
     if (action === "quick") setQuick("names");
     if (action === "search") setQuick("contents");
     if (action === "session") setSessionDialog(true);
@@ -1836,7 +1842,7 @@ export default function App() {
         onSaveFocus={() => { savedFromButton.current = true; }}
         onSaveBlur={() => { savedFromButton.current = false; }}
         onSave={() => void save()}
-        onPalette={() => actionRef.current("palette")}
+        onPalette={() => actionRef.current("palette", "toolbar")}
         modes={!!doc && !serverUrl}
         shownMode={shownMode}
         readWhy={whyOff("mode-read", facts)}
@@ -2076,6 +2082,7 @@ export default function App() {
                   onChange={(text) => typeInto(doc.path, text)}
                   onError={report}
                   history={history}
+                  editLink={editLink}
                   inspect={inspect}
                   onTextSelection={clipboard ? undefined : captureSelection}
                   onElementInspect={clipboard ? undefined : openFeedback}

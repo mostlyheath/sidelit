@@ -31,60 +31,16 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          **Sidelit 1.0: the place to read what your coding agents write.**
+          ## Markdown editing fixes in 1.0.1
 
-          Agents write plans, reports, and reviews as Markdown. Sidelit opens them beside your terminal as pages, with tables, diagrams, math, and code drawn in place. An agent can take you to the passage that matters. You can answer it on the page, and when it changes the file, you see what changed.
+          - Typing `---` on a new line at the end of a document puts the cursor below the divider and leaves the text above it unselected.
+          - Pasting a URL in **Edit** inserts plain text. When you type after a link, the new words stay outside it.
+          - Type `[this](https://example.com)` to turn **this** into a link as you close the parenthesis. You can paste the address between the parentheses.
+          - Select words in **Edit** and press **⌘K** to add or edit a link. Return applies it and Escape cancels. With no selection, **⌘K** opens the command palette as usual.
 
-          1.0 comes with a promise: from here, every 1.x release keeps what you and your agents rely on working.
+          If you already have Sidelit, choose **Check for Updates…** in the Sidelit menu.
 
-          **New since 0.12.32:**
-
-          - **Pick up where you left off.** Each document opens again at the place you were reading, in Read, Edit, or Source.
-          - **The Reading list.** A view in the sidebar shows what agents handed you that you have not read, and which documents changed since you last read them.
-          - **Show me.** Select a claim in a report, then the lines it rests on in another open file, and Sidelit draws those lines under the claim. If they move or change while both are open, it says so.
-          - **Back and Forward** (⌃⌘← and ⌃⌘→, or the Go menu). Follow a link, an outline jump, a search result, or a footnote, then go back to exactly where you were reading, across tabs.
-          - **Read Markdown from Clipboard** (⌘K or the File menu). Copy an agent's answer from the terminal and read it as a page. The tab is temporary and read only, and nothing about it is saved.
-          - **System, Light, or Dark.** Choose a light theme and a dark theme, and let System switch between them with macOS.
-          - **Quieter arrivals.** A document an agent hands over waits in a background tab while you are reading something else, unless no tab is open.
-          - **Approve means this version.** A review can be approved only if the document is still exactly what was handed over. Once you write notes, Send back with notes is the main button.
-          - **Clearer session names.** Each Claude Code session in the picker shows its folder and when its last turn started, and a Rex pane running the same Claude Code is listed once.
-          - **A new icon.**
-          - **Fixes from a review before 1.0.** Seven reviewers combed the app the weekend before release. Among the fixes: Quit during a restore no longer replaces the saved session, an Undo made while saving is kept, Dismiss after a slow send can no longer pass as approval, a request that may already be with an agent cannot be sent again by a shortcut, and a saved font shows from the first moment.
-
-          **What 1.x promises** ([Compatibility](https://github.com/mostlyheath/sidelit/blob/main/COMPATIBILITY.md) has the detail):
-
-          1. **Your files.** Sidelit never writes a file you did not save. It never overwrites a version it has not shown you, and never drops a draft because of something that happened outside it.
-          2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added.
-          3. **The agent link.** Any 1.x app works with any 1.x agent extension, or says plainly which one to update.
-          4. **Saved data.** Notes, review marks, recovery data, and preferences written by any 1.x are read by every later 1.x. Data from a newer version is left untouched and reported.
-          5. **The bridge script.** A copy of `sidelit.js` in a project keeps working through 1.x, or the app says it is out of date.
-          6. **Updates.** Every 1.x can reach the latest 1.x from inside the app.
-          7. **What it runs on.** Apple Silicon Macs with macOS 15 or later. The Sidelit host runs on Linux, x86_64 and arm64.
-
-          The look, the menus and keys, and the wording sent to an agent are not promised and may still improve.
-
-          **What is in it**, built over the 0.x releases:
-
-          - **An agent takes you to the passage.** `sidelit --find … --note …` opens a document at up to twenty stops the agent chose. Sidelit never takes over your screen: if you are in another app, the document waits in a tab and a notification says so.
-          - **You answer on the page.** Select a passage and choose Explain, Review, or Change. The request goes to Pi or Claude Code with the passage attached, and the answer comes back beside it. Notes collect several passages into one batch. Requests and answers are still there after a restart.
-          - **An agent can wait for your verdict.** `sidelit review plan.md` blocks until you Approve or Send back with notes. Claude Code's plans can open this way by themselves, if you turn it on.
-          - **You see what changed.** Passages an agent changed are marked until you mark them reviewed, and you can revert one alone.
-          - **Documents on another machine.** Install the Sidelit host there with one line. Reports, code, and text files open on your Mac, read only, through Rex or plain SSH, and requests go to Pi or Claude Code on that machine.
-          - **Pages drawn properly.** GitHub alerts, footnotes, Mermaid diagrams (open one larger), math, highlighted code, safe raw HTML, SVG, and HTML and MDX in a sandbox. Export as HTML and Print give a page that runs nothing and loads nothing.
-          - **Your edits stay yours.** Read, Edit on the drawn page, or Source for the exact text. Nothing is written until you press Save, every save checks the file first, and drafts come back after a crash.
-          - **Settings** (⌘,) holds System, Light, or Dark and the two themes, text size, reading width, your choice of interface, reading, and code fonts from the Mac's own, and the update channel.
-
-          **Updates from here.** Stable, the default, gets 1.x releases. Nightly (Settings → Updates) gets the latest work the day after it lands, before it is in a release, and may have problems.
-
-          **How 1.0 was checked.** Every pull request runs the full test suites on Linux, including the browser suite with its view checks, and a check against the previous release in both directions. Before release, every packaged smoke script passed on a Mac (Apple M2 Pro, macOS 27.2.1) against this code: opening, editing, saving, conflicts and recovery after the app is killed; requests, receipts, answers, and Notes; reviews; the Pi companion with the real Pi; Claude Code's plan and request hooks; remote reading through a real Sidelit host; request history across a restart; and Export and Print. Apps built from 0.9.1 and from 0.10.0 left notes, marks, and preferences that 1.0 read unchanged.
-
-          **Known in 1.0:**
-
-          - The smoke scripts on a Mac stand in for some things. These were checked by hand on a Mac instead: the arrival notification, Print to PDF, the native write of an exported page, links from a document on another machine through a real Rex connection with its native confirmation, and a request to Claude Code on another machine through its hook. Not checked on a Mac: a Claude Code session on the Mac itself, SSH machines, and printing to paper.
-          - In a large document, the work after a pause in typing takes longer than its budget on a Mac (about 180 ms for 256 KiB). A key press and opening the document are within budget.
-          - Documents on another machine are read only. Saving there, a second window, and pasting an image are after 1.0.
-
-          Updating from 0.12: nothing to do. Your notes, marks, preferences, and request history are kept. If you use the Sidelit host on another machine, run its install line there again, then `sidelit-host stop`; Sidelit starts the new one the next time it connects.
+          The optional [Sidelit host for Linux](https://github.com/mostlyheath/sidelit/blob/v1.0.1/docs/user-guide.md#install-the-host) is unchanged apart from its version. The host archives are unsigned. The install script checks their SHA-256 checksums.
 
           NOTES
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

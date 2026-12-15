@@ -30,6 +30,8 @@ What the toolbar, sidebar, tabs, menus, and View settings do.
 
 ### The command palette and the Show switches
 
+With words selected in **Edit**, Cmd/Ctrl+K and **View → Command Palette…** open the link field for those words. Click **Search commands** in the toolbar to open the palette while keeping the selection.
+
 **View → Command Palette…** (Cmd/Ctrl+K) opens one text field over a list of the actions in the menus (not Command Palette itself). In an HTML, MDX, or server preview the key does not reach the app while the page has focus; use the menu or the toolbar field. Each row shows the action, the menu it is in, and its key. Type words from the name or the menu, in any order, to narrow the list. Up and Down move. Return runs the highlighted row. An action that would do nothing right now, such as Next Match with a single match, the last stop's Next, or Switch Between Read and Source on a page kept in Source, is greyed with its reason. Esc closes the palette and puts the cursor back where it was. It works in Read, Edit, and Source, and a request or Notes panel that is open stays as it was. It does not search documents; Quick Open does that.
 
 An action that does not apply is listed dimmed, with the reason under it. Choosing it does nothing.

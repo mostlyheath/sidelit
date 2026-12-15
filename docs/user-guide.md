@@ -88,6 +88,7 @@ Back in the report, click the file name to fold or unfold the excerpt. Sidelit k
 ## Edit and save
 
 - **Edit** changes the rendered page. **Source** shows the exact text. Frontmatter, raw HTML, comments, math, alert markers, and footnotes stay unchanged when you edit around them.
+- To add a link in **Edit**, select the words, press ⌘K, enter the address, and press Return. Escape cancels. You can also type `[this](https://example.com)`. Pasting an address alone inserts plain text. With no text selected, ⌘K opens the command palette.
 - A rich edit can rewrite list markers, whitespace, tables, and fences. Use Source when you need exact syntax.
 - The **Save** button shows when there is something to save, or when the file changed on disk. Cmd/Ctrl+S on a clean document does nothing to the file.
 - Sidelit re-reads the file before every save and never overwrites a change it has not shown you.
@@ -237,7 +238,7 @@ You do not start the host. When Sidelit connects and finds none running, it star
 To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted: run `sidelit-host stop`, and Sidelit starts the new one when it reconnects. To install one version, put it after `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 1.0.0
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 1.0.1
 ```
 
 To remove the host, delete its folder and the two links:

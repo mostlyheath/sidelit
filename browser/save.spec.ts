@@ -58,6 +58,24 @@ test("two empty lines typed at the end are saved, though one alone writes nothin
   expect(await mock.disk(PLAN)).toBe(PLAN_TEXT.replace(last, `${last} Done.\n\n<br />`));
 });
 
+test("typing --- at the end leaves the caret below the divider", async ({ page, mock }) => {
+  const last = "The last paragraph is a short summary.";
+  await typeAtEnd(page, editor(page).getByText(last), " Done.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("---");
+  const below = editor(page).locator("hr + p");
+  await expect(below).toHaveCount(1);
+  expect(await below.evaluate((p) => {
+    const selection = getSelection();
+    return selection?.isCollapsed && p.contains(selection.anchorNode);
+  })).toBe(true);
+  await page.keyboard.type("Next section");
+  await expect(below).toHaveText("Next section");
+  await page.keyboard.press("Control+s");
+  await expect(unsaved(page)).toHaveCount(0);
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT.trimEnd() + " Done.\n\n***\n\nNext section\n");
+});
+
 test("an edit made while Save is in flight stays dirty", async ({ page, mock }) => {
   await typeAtEnd(page, editor(page).getByText(FIRST), " One.");
   await mock.hold("save_document");

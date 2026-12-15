@@ -6,7 +6,8 @@ import { Crepe } from "@milkdown/crepe";
 import { editorStateOptionsCtx, editorViewCtx, parserCtx, prosePluginsCtx, schemaCtx, serializerCtx } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { $prose } from "@milkdown/kit/utils";
-import { EditorState, Plugin, TextSelection } from "@milkdown/kit/prose/state";
+import { customInputRulesKey } from "@milkdown/kit/prose";
+import { EditorState, NodeSelection, Plugin, TextSelection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
@@ -26,6 +27,7 @@ import { claimJump, claimReveal, type Jump } from "./jump";
 import { displayMath, findInlineMath, mathSources, MAX_MATH_PER_DOCUMENT, MAX_MATH_SOURCE } from "./math";
 import { findInDocument } from "./find";
 import { editAddsUnsafeLink } from "./links";
+import { configureLinks, linkEdits, linkSelection, typedLink } from "./edit-links";
 import { isRemote, machineOf } from "./remote-id";
 import { blockWriter, checkBeforeWrite, type BlockWriter } from "./markdown-blocks";
 import { logError } from "./error-log";
@@ -171,6 +173,7 @@ export default function Rich({
   onChange,
   onError,
   history,
+  editLink,
   inspect = false,
   onTextSelection,
   onElementInspect,
@@ -198,6 +201,7 @@ export default function Rich({
   onChange: (text: string) => void;
   onError: (e: unknown) => void;
   history: Ref<EditorHistory>;
+  editLink?: Ref<() => boolean>;
   inspect?: boolean;
   onTextSelection?: (selection: SelectionContext | null) => void;
   onElementInspect?: (selection: SelectionContext) => void;
@@ -295,6 +299,7 @@ export default function Rich({
     });
     return () => { cancelAnimationFrame(frame); cleanup?.(); };
   }, [attachment, reveal, text, ready]);
+  useImperativeHandle(editLink, () => () => canEdit.current && !!instance.current?.editor.action(linkSelection), []);
   useImperativeHandle(history, () => (action) => {
     if (!canEdit.current) return;
     instance.current?.editor.action((ctx) => {
@@ -376,6 +381,7 @@ export default function Rich({
       },
     });
     crepe.setReadonly(!canEdit.current);
+    crepe.editor.config(configureLinks).use(typedLink).use(linkEdits);
     crepe.editor.use(keepGithubSyntax);
     crepe.editor.use(
       $prose(
@@ -389,6 +395,14 @@ export default function Rich({
               // even in a read-only page; only Crepe's automatic paragraph, which never reaches the draft, passes.
               if (!canEdit.current && !trailingParagraph(tr.before, tr.doc)) return false;
               return !editAddsUnsafeLink(tr.before, tr.doc);
+            },
+            // At the end, typing --- selects the divider before Crepe adds its trailing paragraph.
+            // WebKit highlights everything above it. Move into that paragraph only for the input rule.
+            appendTransaction(transactions, _before, state) {
+              const { selection } = state;
+              if (!(selection instanceof NodeSelection) || selection.node.type.name !== "hr") return;
+              if (selection.$to.nodeAfter?.type.name !== "paragraph" || !transactions.some((tr) => tr.getMeta(customInputRulesKey))) return;
+              return state.tr.setSelection(TextSelection.create(state.doc, selection.to + 1)).scrollIntoView();
             },
             view: (initial) => {
               // Returning to the loaded document must restore its original Markdown bytes.
