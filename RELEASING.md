@@ -2,12 +2,35 @@
 
 Users install the DMG from [GitHub Releases](https://github.com/mostlyheath/sidelit/releases/latest). The repository and downloads are public. Users do not need build tools or a GitHub account.
 
+## What ships where
+
+Start with one question. **Does someone using Stable today need this fix before the next feature release?** If so, consider a patch. Otherwise, let people try the change in Nightly first.
+
+| Channel | What belongs there | When to ship |
+| --- | --- | --- |
+| Nightly | Everything merged to `main`, including fixes, new features, changes to familiar controls, and performance work. | The scheduled build picks up changes daily. Use it to check real documents and workflows and gather feedback. |
+| Stable patch, e.g. `1.0.2` | Focused fixes for problems in the current Stable release. | Ship promptly for data loss, security issues, crashes, or broken everyday tasks. Group smaller fixes when they can wait. |
+| Stable minor, e.g. `1.1.0` | New capabilities and broader changes to how people use Sidelit, along with fixes ready to ship. | After people have tried the changed workflows in Nightly, outstanding regressions are resolved, and the changes are documented. |
+
+For example, **1.0.1** fixed dividers selecting earlier text and links spreading into the next words. Both interrupted ordinary editing. The ⌘K shortcut exposed the existing link editor for selected text. A second window or a new way to send requests to an agent would go through Nightly toward a minor release. A bug confined to Nightly gets fixed there.
+
+### Before choosing Stable
+
+- Review the whole diff from the last Stable tag. Every change in the chosen commit ships together. Keep unfinished experiments off `main` if they are unsafe even for Nightly users.
+- For a patch, reproduce the problem on Stable, cover it with a regression test where practical, and verify the fix. A focused fix can ship without waiting for the next nightly. Give a broad or uncertain fix time in Nightly even if it corrects a bug.
+- For a minor release, record what was tried in Nightly and what changed as a result. A passing build alone cannot tell us whether a new interaction works well.
+- Check the [1.x compatibility promises](COMPATIBILITY.md) on both channels. A change that breaks a promise needs a major release. Run the relevant checks and describe the user-visible changes in the Stable release notes.
+
+If `main` contains work that still needs testing, cut an urgent patch from the latest Stable tag. Apply just the fix and its tests, update the versions and release notes, and publish from the matching version tag. Bring the fix and version bump back to `main` so future nightly builds sort above the patch.
+
+The nightly version number controls update ordering. For example, `1.0.2-nightly.20261216` can contain work intended for `1.1.0`. Publishing Stable always takes a separate release decision.
+
 ## Publish a version
 
 1. Set the same `MAJOR.MINOR.PATCH` version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `host/Cargo.toml`. Each release needs a new version.
 2. Run `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo check --manifest-path host/Cargo.toml` to update the package versions in both `Cargo.lock` files. Keep every lockfile committed.
-3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit and push to `main`.
-4. Open **Actions → Release macOS → Run workflow**, select **main**, and run it. A pushed matching version tag also starts the workflow.
+3. Update the release notes in `.github/workflows/release.yml`, run the checks, then commit on the chosen branch. For a release from `main`, push to `main`.
+4. Push the matching version tag on the checked commit to start the workflow. For a release from the current tip of `main`, you can instead open **Actions → Release macOS → Run workflow**, select **main**, and run it.
 5. Wait for the notes, both builds, and publishing to pass. The build runs on the maintainer's release Mac, so that Mac must be on and its runner online (**Settings → Actions → Runners**). The Sidelit host for Linux builds beside it on GitHub's runners. The publish job runs on a GitHub runner: it uploads all assets to a draft release, then publishes it as the latest release. If only the host build or the publish job fails, choose **Re-run failed jobs** within a day; the built files are kept that long and the Mac build is not built or notarized again.
 6. Check the release, as in [After a release](#after-a-release).
 
