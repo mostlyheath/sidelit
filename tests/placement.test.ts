@@ -17,6 +17,22 @@ describe('selection actions placement', () => {
     const at = placeActions(rect, size, bounds);
     expect(at.side).toBe('below'); expect(at.top).toBe(128); expect(overlaps(at, rect)).toBe(false);
   });
+  it('uses the other side when the formatting toolbar flips', () => {
+    const rect = { x: 300, y: 400, width: 200, height: 20 };
+    const toolbar = { x: 280, y: 346, width: 240, height: 44 };
+    expect(placeActions(rect, size, bounds, toolbar).side).toBe('below');
+    expect(placeActions(rect, size, bounds, { ...toolbar, y: 430 }).side).toBe('above');
+  });
+  it('stacks the menus inside the pane at the top and bottom edges', () => {
+    const rect = { x: 300, y: 100, width: 200, height: 20 };
+    const toolbar = { x: 280, y: 130, width: 240, height: 44 };
+    const nearTop = placeActions(rect, size, bounds, toolbar);
+    expect(nearTop.top).toBeGreaterThan(toolbar.y + toolbar.height);
+    expect(nearTop.top + size.height).toBeLessThanOrEqual(bounds.bottom);
+    const nearBottom = placeActions({ ...rect, y: 740 }, size, bounds, { ...toolbar, y: 686 });
+    expect(nearBottom.top + size.height).toBeLessThan(686);
+    expect(nearBottom.top).toBeGreaterThanOrEqual(bounds.top);
+  });
   it('stays inside the window sideways', () => {
     expect(placeActions({ x: 1150, y: 400, width: 10, height: 20 }, size, bounds).left).toBe(1168 - 230);
     expect(placeActions({ x: -50, y: 400, width: 10, height: 20 }, size, bounds).left).toBe(12);

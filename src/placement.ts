@@ -1,17 +1,27 @@
 export interface Box { x: number; y: number; width: number; height: number }
 export interface Bounds { top: number; bottom: number; left: number; right: number }
 
-// Where the selection actions go: above the selection when there is room, below it when there is not,
-// and never over it. Pure, so it can be checked without a layout engine.
-export function placeActions(rect: Box | undefined, size: { width: number; height: number }, bounds: Bounds, gap = 8): { left: number; top: number; side: 'above' | 'below' } {
+// Prefer a free edge of the selection. Near the pane edges the two menus may need to stack.
+export function placeActions(rect: Box | undefined, size: { width: number; height: number }, bounds: Bounds, toolbar?: Box): { left: number; top: number; side: 'above' | 'below' } {
+  const gap = 8;
   const r = rect ?? { x: bounds.left, y: bounds.top, width: 0, height: 0 };
   const left = Math.max(bounds.left, Math.min(bounds.right - size.width, r.x));
   const above = r.y - size.height - gap, below = r.y + r.height + gap;
-  if (above >= bounds.top) return { left, top: above, side: 'above' };
-  if (below + size.height <= bounds.bottom) return { left, top: below, side: 'below' };
-  // A selection that fills the pane has no free edge. Go below the end of the selection, held inside the pane's
-  // bottom edge: that covers the last lines, not the first, which are what the person was reading from.
-  return { left, top: Math.max(bounds.top, Math.min(below, bounds.bottom - size.height)), side: 'below' };
+  const bottom = bounds.bottom - size.height;
+  const fits = (y: number) => y >= bounds.top && y <= bottom;
+  const clear = (y: number) => !toolbar || left >= toolbar.x + toolbar.width + gap || left + size.width + gap <= toolbar.x ||
+    y >= toolbar.y + toolbar.height + gap || y + size.height + gap <= toolbar.y;
+  if (fits(above) && clear(above)) return { left, top: above, side: 'above' };
+  if (fits(below) && clear(below)) return { left, top: below, side: 'below' };
+  if (toolbar) {
+    const over = toolbar.y - size.height - gap, under = toolbar.y + toolbar.height + gap;
+    if (over <= above && fits(over)) return { left, top: over, side: 'above' };
+    if (under >= below && fits(under)) return { left, top: under, side: 'below' };
+  }
+  // A selection filling the pane has no free edge. Preserve the first lines when possible.
+  const top = Math.max(bounds.top, Math.min(below, bottom));
+  if (toolbar && !clear(top)) return { left, top: Math.max(bounds.top, toolbar.y - size.height - gap), side: 'above' };
+  return { left, top, side: 'below' };
 }
 
 /** The pane that owns a selection: the smallest one holding its centre, else `fallback`, inset so the actions never touch an edge. */

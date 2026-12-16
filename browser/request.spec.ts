@@ -1,4 +1,4 @@
-import { PI, PLAN, dragSelect, editor, expect, test, toolbar } from "./fixtures";
+import { PI, PLAN, dragSelect, editor, expect, modeButton, test, toolbar } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const composer = (page: Page) => page.getByRole("region", { name: "Sidelit request" });
@@ -15,6 +15,32 @@ async function selectSecondParagraph(page: Page) {
 test("selecting text offers Explain, Review, and Change", async ({ page }) => {
   await selectSecondParagraph(page);
   await expect(actions(page).getByRole("button")).toHaveText(["Explain", "Review", "Change", "Show me…"]);
+});
+
+test("Edit keeps formatting and request actions clear of each other and the selection", async ({ page }) => {
+  await modeButton(page, "Edit").click();
+  const quote = await selectSecondParagraph(page);
+  const formatting = page.locator(".rich-editor .milkdown-toolbar");
+  await expect(formatting).toBeVisible();
+  await expect.poll(async () => {
+    const tools = (await formatting.boundingBox())!;
+    const ask = (await actions(page).boundingBox())!;
+    const text = await page.evaluate(() => window.getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON());
+    return tools.y + tools.height <= text.top && ask.y >= text.bottom;
+  }).toBe(true);
+  await actions(page).getByRole("button", { name: "Explain" }).click();
+  await composer(page).getByText("Attached context").click();
+  await expect(composer(page).locator(".feedback-excerpt")).toHaveText(quote);
+});
+
+test("formatting a word from the toolbar works in a narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 480 });
+  await modeButton(page, "Edit").click();
+  const paragraph = editor(page).getByText("The second paragraph explains");
+  await paragraph.dblclick({ position: { x: 12, y: 10 } });
+  await expect(actions(page)).toBeVisible();
+  await page.locator(".milkdown-toolbar").getByRole("button", { name: "Bold" }).click();
+  await expect(paragraph.locator("strong")).toHaveText("The");
 });
 
 for (const intent of ["Explain", "Review", "Change"] as const) {
