@@ -17,6 +17,25 @@ test("selecting text offers Explain, Review, and Change", async ({ page }) => {
   await expect(actions(page).getByRole("button")).toHaveText(["Explain", "Review", "Change", "Show me…"]);
 });
 
+for (const mode of ["Read", "Edit"] as const) {
+  test(`${mode} dismisses selection actions on a click inside the highlight`, async ({ page }) => {
+    if (mode === "Edit") await modeButton(page, mode).click();
+    await selectSecondParagraph(page);
+    await editor(page).getByText("The second paragraph explains").click({ position: { x: 40, y: 12 } });
+    await expect.poll(() => page.evaluate(() => window.getSelection()!.isCollapsed)).toBe(true);
+    await expect(actions(page)).toHaveCount(0);
+    await expect(toolbar(page).getByRole("button", { name: "Request" })).toHaveAttribute("title", /^Request about this document/);
+  });
+}
+
+test("Edit dismisses selection actions when an arrow key collapses the selection", async ({ page }) => {
+  await modeButton(page, "Edit").click();
+  await selectSecondParagraph(page);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => page.evaluate(() => window.getSelection()!.isCollapsed)).toBe(true);
+  await expect(actions(page)).toHaveCount(0);
+});
+
 test("Edit keeps formatting and request actions clear of each other and the selection", async ({ page }) => {
   await modeButton(page, "Edit").click();
   const quote = await selectSecondParagraph(page);

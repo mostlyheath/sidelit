@@ -522,7 +522,7 @@ export default function App() {
     const live = doc && documents.get(doc.path);
     return live && changes.now(scope ? live.disk.text : live.text);
   };
-  const findable = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
+  const richMarkdown = doc?.format === "markdown" && mode === "rendered" && !comparison && !serverUrl;
   const outlined = useSettled(doc && !serverUrl && sidebarView === "outline" ? [doc.path, docAs] : undefined, doc?.text ?? "", typingIn(doc),
     (text) => headings(text, docAs!));
   const outline = outlined.value ?? NO_HEADINGS;
@@ -572,6 +572,16 @@ export default function App() {
     if (selected && feedbackAttempt && (serverUrl || doc?.format !== "text")) setFeedbackOpen(false);
     setSelection(selected);
   };
+  // Clicking inside a highlight can collapse it after mouseup. The palette uses the
+  // captured passage even while its input has focus. Source and previews own their selections.
+  useLayoutEffect(() => {
+    if (!richMarkdown || selection?.type !== "text" || palette) return;
+    const clearCollapsed = () => {
+      if (window.getSelection()?.isCollapsed) captureSelection(null);
+    };
+    document.addEventListener("selectionchange", clearCollapsed);
+    return () => document.removeEventListener("selectionchange", clearCollapsed);
+  }, [richMarkdown, selection, palette]);
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
     // A request about a document on another machine goes to a session there, only once one there can take it.
     if (!serverUrl && (clipboard || doc?.format === "text")) return;
@@ -1662,6 +1672,7 @@ export default function App() {
   };
   // What the bar above the document can show, and which of them its Previous and Next step.
   const changesShown = !!(doc && reviewBase && changeSet && !doc.pending && !comparison && !serverUrl);
+  const findable = richMarkdown;
   const findShown = !!(find.open && findable);
   const barActive: BarKind[] = [...(walk ? ["walk" as const] : []), ...(changesShown ? ["changes" as const] : []), ...(findShown ? ["find" as const] : [])];
   const barKind = pickKind(barActive, barSelected);

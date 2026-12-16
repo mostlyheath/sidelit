@@ -31,16 +31,14 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          ## Markdown editing fixes in 1.0.1
+          ## Markdown selection fixes in 1.0.3
 
-          - Typing `---` on a new line at the end of a document puts the cursor below the divider and leaves the text above it unselected.
-          - Pasting a URL in **Edit** inserts plain text. When you type after a link, the new words stay outside it.
-          - Type `[this](https://example.com)` to turn **this** into a link as you close the parenthesis. You can paste the address between the parentheses.
-          - Select words in **Edit** and press **⌘K** to add or edit a link. Return applies it and Escape cancels. With no selection, **⌘K** opens the command palette as usual.
+          - In **Read** and **Edit**, clicking inside highlighted text now dismisses the **Explain**, **Review**, and **Change** menu when the selection clears. You no longer need to press Escape.
+          - In **Edit**, the selection menu leaves the formatting toolbar uncovered, even near the top or bottom of the document pane.
 
           If you already have Sidelit, choose **Check for Updates…** in the Sidelit menu.
 
-          The optional [Sidelit host for Linux](https://github.com/mostlyheath/sidelit/blob/v1.0.1/docs/user-guide.md#install-the-host) is unchanged apart from its version. The host archives are unsigned. The install script checks their SHA-256 checksums.
+          The optional [Sidelit host for Linux](https://github.com/mostlyheath/sidelit/blob/v1.0.3/docs/user-guide.md#install-the-host) is unchanged apart from its version. The host archives are unsigned. The install script checks their SHA-256 checksums.
 
           NOTES
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
