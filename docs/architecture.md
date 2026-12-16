@@ -1,0 +1,333 @@
+# Sidelit architecture
+
+Paths start at the repository root. Use the [safety invariants](safety-invariants.md) for the rules each feature must preserve and the [development guide](development.md#checks) for verification commands.
+
+- [Files and document state](#files-and-document-state)
+- [Editors and rendering](#editors-and-rendering)
+- [Window and preferences](#window-and-preferences)
+- [Requests and reviews](#requests-and-reviews)
+- [CLI and integrations](#cli-and-integrations)
+- [Host and remote documents](#host-and-remote-documents)
+- [Testing and releases](#testing-and-releases)
+
+## Files and document state
+
+### Document buffers and formats
+
+`src/documents.ts`: canonical buffers, baseline snapshots, revisions, pending external versions. `src/open-documents.ts` holds the one store, outside App, so it outlives App. `src/formats.ts`: a document's kind by its name: Markdown, HTML, MDX, or `text`, any other file, shown only in Source and read only (`readOnly` in `documents.ts`, `textWhy` in `availability.ts`); `tests/text-files.test.ts`, `browser/text.spec.ts`.
+
+A remote identity's kind follows its name the same way (SID-100): a code or text file from another machine is `text` (`tests/remote-text.test.ts`, `browser/remote-text.spec.ts`).
+
+### Atomic saves and canonical paths
+
+`src-tauri/src/files.rs`: UTF-8 snapshots, SHA-256, optimistic atomic saves. `read_canonical` and `Place` open a granted canonical path one name at a time from `/` with `openat`, refusing a symlink at every step (`open_beneath`, which the host's `paths.rs` shares); `read_bytes` is for the app's own files only.
+
+### Grants and watchers
+
+`src-tauri/src/service.rs`: path grants, dialogs, directory watchers, narrow commands. Every read after a grant check (documents, images, preview assets, Check Links, search, request captures) goes through `files::read_canonical` or `files::save`.
+
+### Search and checkpoints
+
+`src-tauri/src/search.rs`, `recovery.rs`: bounded workspace file-name and content search and private, validated recovery checkpoints.
+
+### Closing and recovery
+
+`src/closing.ts`, `recovery.ts`: live close approvals and serialized, coalesced checkpoints.
+
+### Reading places and reading list
+
+`src-tauri/src/reading.rs`, `src/reading.ts`: reading places (SID-112), one private versioned file, `reading/places.json` in the app’s data folder (500 local documents, 5 MiB, newest first, never text, a newer file left alone), written after a pause and at Quit. Read and Edit keep the top block and a fraction into it, Source a line and a fraction, with Monaco’s own view state first on a tab switch. Two seconds in front keep the time and SHA-256 of the text on screen. A remote place lives in memory only.
+
+`src/ReadingList.tsx`: the sidebar’s Reading view (SID-113), handoffs still unread (the command’s `handed` in `service.rs`, a host’s, and the machines’ lists of documents waiting), known changes and earlier reads. `reading_changes` checks the grant in memory before any look at a closed file, `open_reading` takes only an index into Rust’s startup list, asks in a native dialog before a new grant, and opens by the saved canonical name. `tests/reading*.test.ts`, `browser/reading*.spec.ts`, `tests/fixtures/compat/reading-1`.
+
+### Clipboard pages
+
+`src/clipboard-page.ts`, `src-tauri/src/clipboard.rs`: **Read Markdown from Clipboard** opens plain text in a read-only `clipboard://N` tab. It has no file or grant. Closing it drops the page. No recovery, reading place, baseline, notes, requests, or evidence.
+
+### Git status
+
+`src-tauri/src/git.rs`: read-only document status and committed text through libgit2, never the `git` command, whose repository config can run programs.
+
+## Editors and rendering
+
+### Rich text and source editors
+
+`src/Rich.tsx`: Crepe transactions; `Source.tsx`: lazy Monaco, local worker, model lifecycle; `source-languages.ts`: the bundled Monaco grammars it highlights by, each loaded the first time a file needs it. `markdown-blocks.ts`: a transaction's Markdown written block by block, kept by node, and checked against a full write before Save; `tests/markdown-blocks*.test.ts` hold it to a full write through random real-editor transactions.
+
+`src/edit-links.ts` handles plain URL paste, typed Markdown links and the link field. With eligible text selected in Edit, ⌘K opens the field for that selection. Otherwise it opens the command palette. See `browser/edit-links.spec.ts`.
+
+### Fidelity, size limits and diagrams
+
+`src/fidelity.ts`: frontmatter preservation and the gate at rich-editor entry, which holds back only what Crepe would lose, and the size limits: past `EDIT_LIMIT` a document opens in Source, Read draws it on request, and Edit is off; past `READ_LIMIT` Read is off too. Read never changes the document (`Rich.tsx` refuses the transaction). In Source past `EDIT_LIMIT`, marks and the outline read lines (`readAs` in `documents.ts`). `tests/crepe-roundtrip.test.ts` holds real Crepe to that; update both together.
+
+`mermaid-block.ts` draws bounded Pele diagrams in Crepe code blocks, and `preview-mermaid.tsx` does so in MDX, without links or images. `mermaid-options.ts` holds the limit, checked on the source before drawing, since a drawing cannot be stopped once it starts. `copied.ts`: what Copy on a code block shows once the code is on the clipboard, drawn by `style.css` from `data-copied` on the button (`browser/copy.spec.ts`).
+
+`DiagramView.tsx`, `diagram-zoom.ts`: **Expand** on a drawn diagram opens a copy of its drawing over the window to zoom and pan; the button is fixed words `mermaid-block.ts` puts after a drawing, and Rich copies the drawing from the page node by node (`browser/diagram.spec.ts`).
+
+### Changes, navigation and reading decorations
+
+`src/changes.ts`, `ChangesBar.tsx`: block-level changes against `Document.review`, marked by decorations in `Rich.tsx` and `Source.tsx`, and the unsaved-changes text attached to requests. `settled.ts`: the changes, the outline, and that text wait for a pause in typing; an action asks `now` for them, never the drawn value. Revert this and Mark reviewed act only when the changes now are the list the bar shows; otherwise they draw the current list and do nothing, so a person acts only on what was shown.
+
+`RequestChanges.tsx` lists what differs when Pi finishes. `headings.ts`, `jump.ts`: outline, anchors, and `--find` pointers; `links.ts`, `ToolDialogs.tsx`: Check Links, Compare with Commit, and the rich editor's unsafe-link filter; `walk.ts`, `WalkBar.tsx`: agent walkthroughs. `find.ts`, `FindBar.tsx`: Find in the rich editor.
+
+`selection-paint.ts`: the rich editor's selection drawn over its text alone, through the CSS Custom Highlight API where it is there, because WebKit's own fill runs out to the pane's edges beside and between blocks; the native selection stays, with a clear fill (`browser/read.spec.ts`). `math.ts`, `math-render.ts`: KaTeX drawn over text while reading.
+
+`github-draw.ts`: GitHub alerts (a word and an icon for the marker) and footnote numbers drawn over the text while reading, as decorations built from fixed strings; `github-syntax.ts` has Crepe's writer keep alert markers and an unmatched `[^x]` bare, and the gate hold back a source that escaped one (`tests/crepe-roundtrip.test.ts`).
+
+`html-allow.ts`, `html-draw.ts`: the allowed part of raw HTML drawn over its source while reading: bare inline pairs such as `<kbd>` by decorations, `<details>` around Markdown blocks as a disclosure whose state the reader holds, and a block complete in itself from its DOMPurify-sanitized, rechecked, rebuilt copy as a widget (`tests/html-*.test.ts`, `browser/html.spec.ts`, `tests/html-cases.ts`).
+
+### Export and print
+
+`src/export-draw.tsx`, `export-page.ts`, `export-style.ts`, `export.css`: File → Export as HTML… and Print…. `export-draw.tsx` draws the draft in an unseen, read-only `Rich` copy (its `copy` prop), waits for its images and math, and draws code and diagrams from the document's code blocks; `export-page.ts` builds the page from that drawing with its own tables of elements and attributes, sanitizes it with DOMPurify, and checks it again (`checkExport`); `export-style.ts` is the light theme, the fonts, and KaTeX's stylesheet with its fonts inside.
+
+`service.rs`'s `export_html` writes the file where the native Save dialog chose, and `print_page` prints the window, which shows only `#sidelit-print` in print (`tests/export-page.test.ts`, `browser/export.spec.ts`).
+
+## Window and preferences
+
+### Application state and editor history
+
+`src/App.tsx`: tabs, workspace, document views, and all state. `Toolbar.tsx`, `Sidebar.tsx`, `StatusFooter.tsx`, `Welcome.tsx`, and `Dialogs.tsx` (every dialog and prompt) take props and callbacks; `key-handler.ts` is the keydown hook, `Icon.tsx` the shared icons. The one `panel-slot` stays in `App.tsx`.
+
+`tests/app-mount.test.tsx` mounts the app on a mocked backend and holds the editors and composer to one mount through appearance, sidebar, and toolbar changes; a test file that mounts the whole app imports it once in a `beforeAll`, so the first test is not timed for loading it. `tests/setup/mutation-observer.ts` runs before every unit test file and has happy-dom's MutationObserver hold its listeners, which a garbage collection otherwise silences.
+
+Route native Undo/Redo to the active editor, not WebKit's undo manager; disk reloads clear editor history. A tab switch keeps it (SID-50): `Rich.tsx` leaves the page, its ProseMirror history (carried to the new editor's schema by `kept-history.ts`), and the page it loaded as, beside the text it showed; `Source.tsx` leaves the Monaco model. Each is used only when the draft is exactly that text on return, else the editor starts fresh.
+
+Closing the tab drops them (`disposeRich`, `disposeSource`, which also clears the model's text so Monaco cannot give its undo steps to a reopened file). Memory only, at most 12 rich editors keep one, and returning is no edit (`changing`), so it never reaches the draft.
+
+### Panel layout
+
+`src/layout.ts`: whether the composer and Notes are a column beside the document or float over it, and when a narrow window closes the sidebar. They render into one slot in `App.tsx`, so crossing the width never remounts them.
+
+### Menus and keyboard actions
+
+`src-tauri/src/menu.rs`, `src/shortcuts.ts`, `availability.ts`, `roving.ts`: the native menus as data, one table of actions and keys that the key handler, Help, and the user guide share (`tests/menu-table.test.ts` holds it to the Rust menu), why an action is off, and one-Tab-stop lists for the tree and tabs.
+
+### Show switches and command palette
+
+`src/shown.ts`, `command-list.ts`, `CommandPalette.tsx`: the six named Show switches (off by default, one bounded key in localStorage, one reader and one writer), what the ⌘K palette lists from the action table with each action's `whyOff` reason, and the palette itself. It runs entries through `actionRef` in `App.tsx`, the same path as a menu click or key, after it closes. A switch changes only what is drawn.
+
+### Context menus and Finder
+
+`src/Menu.tsx`, `Sidebar.tsx`, `service.rs`'s `reveal_in_finder`: Reveal in Finder (SID-104), the one item of the menu a right-click or Shift-F10 opens on a row of Files or Changed. `ContextMenu` is `Menu`'s popup, roles, and keys opened at a point; the browser's own menu is held back on those rows only.
+
+Rust refuses a remote identity, checks the grant and canonical identity (`reveal_target`, tested apart from the reveal), and hands the canonical path to the opener plugin from Rust, so the window has no opener permission; a `desktop-test` build stops after the checks, and another system than macOS gets a sentence. Its refusals name no file (`browser/reveal.spec.ts`).
+
+### Settings
+
+`src/SettingsDialog.tsx`: Sidelit → Settings… (⌘,, SID-29), one window of four sections along the top (SID-109: General, Appearance with System, Light, Dark, both theme selects, reading width, Blinking caret and the six Show switches, Fonts with Text size, Updates with Check for Updates…), each section short enough never to scroll and one panel below, all four in the layout so the dialog keeps the tallest section's size, each control calling the setter its menu item runs, in `App.tsx`, the one writer of the saved value, the open section remembered in memory only and General on the first open (`browser/settings.spec.ts`), and a change from the menu while it is open shows in it (`Surface.settings` in `availability.ts` keeps those preference actions live behind it).
+
+Recovery's choice stays in Session & Recovery, which Settings opens, so turning it off keeps its one button.
+
+### Appearance and themes
+
+`src/appearance.ts`: bounded font-size settings and the independent mode, light theme, and dark theme. `resolvedTheme` derives the current theme. `readAppearance` migrates `themePreference` in memory and honors an older app's change. Only a deliberate choice calls `saveAppearance` for the versioned `appearance` and old key through `windowStore`. Unknown theme ids are kept, and a newer record leaves both keys alone. `src/fonts.ts`: saved interface, reading, and code fonts checked against this run's list (SID-110).
+
+`style.css` owns every color, one block of roles per theme; `src/themes.ts` reads those blocks for the isolated preview, and `tests/palette.test.ts` holds each theme to the contrast bands. Fonts and OFL notices are bundled offline. The three Stillwater themes take their values from Stillwater's `palette.js`: `src/stillwater/` is a copy of its export, and `node scripts/stillwater-roles.ts ../stillwater` refreshes the copy and the blocks (`tests/stillwater-roles.test.ts`).
+
+`DESIGN.md` has the build order; the shared design language is in the Stillwater repository.
+
+### Fonts
+
+`src-tauri/src/fonts.rs` lists selectable macOS font families and those with a fixed-pitch regular face for Settings. Other platforms and `desktop-test` builds return empty lists.
+
+### Window frame
+
+`src-tauri/src/frame.rs`: the window's own background, which the transparent title bar shows. The app sends the theme's frame color for `frame-color` and the mode and both chrome colors for the private `frame-appearance.json` cache (version 1). At launch System uses the current macOS appearance. A newer cache is left alone and the old color used. `tests/frame-color.test.ts` holds the first-launch color to `style.css`.
+
+### Error handling and diagnostics
+
+`src/Contained.tsx`, `ErrorScreen.tsx`: a part of the window that fails alone shows a message in its place; when App fails, the error screen lists unsaved drafts with Save, Save a copy, Copy Diagnostics, and Reload Window. `src/error-log.ts`, `src-tauri/src/log.rs`: the bounded, private error log, window errors, and the panic hook. `src/diagnostics.ts`, `src-tauri/src/clipboard.rs`: Help → Copy Diagnostics, through the native pasteboard on macOS. `tests/error-screen.test.tsx` makes parts fail by mocking their modules.
+
+## Requests and reviews
+
+### Selections, previews and delivery
+
+`src/inspection.ts`, `selection-dom.ts`, `SelectionActions.tsx`, `FeedbackComposer.tsx`: bounded selection snapshots, verified highlights, Explain/Review/Change and in-memory request drafts. `review.ts` / `ReviewPanel.tsx` collect saved review notes and export them as Markdown; `prompt.ts` copies a request as the same prompt Pi receives (kept identical to `extensions/pi-sidelit/protocol.ts` by `tests/prompt.test.ts`); `src-tauri/src/review.rs` owns bounded private storage.
+
+Batch IDs, targets, and payloads are saved before delivery; restored captures require acknowledgment. `Preview.tsx` hosts isolated HTML/MDX, including the MDX source-and-render split, and opt-in dev-server inspection; `agents.rs` and `extensions/pi-sidelit/` own local delivery.
+
+### Review baselines and request snapshots
+
+`src-tauri/src/baselines.rs`, `src/baselines.ts`: saved review baselines, so marks outlast a closed tab or restart. `src-tauri/src/requests.rs`: project documents as they stood when a request went out, in memory only.
+
+### Evidence
+
+`src/evidence.ts`, `EvidenceBar.tsx`, `evidence-draw.ts`: Show me (SID-114), a passage in Read paired with lines of another open tab on this Mac. `evidence.ts` finds the lines and matches them only once, `useEvidence` keeps the pairs until their report closes and reads only open documents, and `Rich` draws each excerpt as a widget under its verified quote or, when the passage changed, apart at the end. Never in a draft, a request, or a saved file (`tests/evidence.test.ts`, `browser/evidence.spec.ts`).
+
+### Agent answers
+
+`src/RequestAnswer.tsx`, `AnswerText.tsx`, `answerLine`/`answerStatus` in `request-view.ts`, `Requests.answer` in `requests.ts`: Pi's answer to an Explain or Review under its request, in the composer and the Requests tab, drawn from its Markdown by `AnswerText.tsx` with a fixed list of elements (`tests/answer-text.test.tsx`).
+
+The extension keeps it (`answer` on the Pi link, `answers: true` in the registration), `agents.rs`'s `agent_answer` asks a session here, and `remote/pi.rs`'s `pi_answer` asks through the host (`piAnswer`, `piAnswers` in `hello`, `host/src/pi.rs`); `tests/pi-bridge.test.ts`, `browser/answer.spec.ts`.
+
+### Request history
+
+`src-tauri/src/history.rs`, `src/request-history.ts`: the request history kept across a restart (SID-45). `history.rs` is one private file, `history/requests.json` in the app's data folder (folder 0700, file 0600, temporary file and rename, opened without following a link), with a `version`; Rust bounds it on write and on read (100 requests, 64 KiB an answer, every other string, 4 MiB, the oldest going first), drops an entry it cannot read rather than the file, and refuses to write beside a file it cannot read or a newer Sidelit's.
+
+An entry is what the Requests tab shows: the person's words, the quote and its context, the document (a remote identity too), the target's label, route, agent and machine, the time, the last state it reached, and an Explain or Review's answer with its flags; never the unsaved changes attached (only that there were), the captures of `requests.rs`, a review's verdict, or an unsent draft.
+
+`request-history.ts` is pure (`toSaved`, `fromSaved`, the fixed sentences); `Requests` in `requests.ts` loads it once at startup, writes it after a pause (`HISTORY_DELAY_MS`) only when what is kept changed, and a request only once its delivery has an outcome (before that it may be no more than a draft), once more on Quit and update (`flush`; a failed write is said and does not stop the exit), and clears it (`clear`, behind **Clear History…** in the Requests tab and the action table's `clear-history`, which asks once; a request whose turn is going, and the one the composer holds, stay in the list and are never kept, marked `forgotten`; a file Rust could not read is cleared too, and a newer Sidelit's, or one larger than this version writes, never).
+
+A request read back (`restored` on `SentRequest`) is from before the restart: Rust's memory of what it sent is gone, so it is never followed, checked, asked for an answer, retried, sent again, revealed, or given What changed; its answer is drawn as any is. `tests/request-history.test.ts`, `browser/history.spec.ts`, `history.rs`'s tests, `tests/fixtures/compat/history-1`.
+
+### Review verdicts
+
+`src-tauri/src/verdicts.rs`, `src/verdicts.ts`, `VerdictBar.tsx`: `sidelit review` (SID-101), an agent waiting for the person's one verdict on a Markdown document. On a Mac the command makes a private folder and socket in the temporary folder and passes it with the request; `verdicts.rs` checks it is private and the command's, connects, and takes its closing as the review withdrawn. Through a host it is `reviewRequest` behind the `reviews` capability (`remote/link.rs`, `host/src/reviews.rs`, `docs/host-protocol.md`, "Reviews").
+
+Rust issues each review id, keeps at most 20, replaces one of the same document, assembles the verdict's text from the window's notes (quote and words only), and enforces every bound; `verdicts.ts` is the window's store outside App, `VerdictBar.tsx` the bar in its own slot (`bars.ts`) and the notes in the panel slot. `browser/review.spec.ts`; the host's end-to-end test drives the real command against a stand-in app.
+
+## CLI and integrations
+
+### Command line and file handoff
+
+`src-tauri/src/cli.rs`, `main.rs`: CLI parsing, nonblocking handoff receipts, single instance, macOS file-open events. `cli.rs` also parses `sidelit review` and holds its output and its no-verdict sentences, for both crates.
+
+### Arrival notifications
+
+`src-tauri/src/arrivals.rs`, `arrivals/mac.rs`: one macOS notification per burst of documents an agent hands over (the `sidelit` command, a host's `openRequest`, a machine connecting with new documents waiting) while the window is not focused. Pure decision and fixed words (a count and a machine label, never a file name, path, or text); posting through UserNotifications only from an app bundle and never in a `desktop-test` build.
+
+The window's switch, **Sidelit → Notify When a Document Arrives** (on by default, `notifyArrivals` in `windowStore`), reaches Rust through `set_notify`; a burst waits for it.
+
+A document that arrives while the window is on screen but not focused leaves it there (`held`, judged before the request is queued; `enqueue_then` and `Sink::queue` take `forward`), and the window comes forward as before whenever no notification can say so: the switch off or unknown, macOS refusing, the window hidden or minimized, or a notification that was not posted after all.
+
+### Integration discovery
+
+`src-tauri/src/integrations.rs`: embedded Pi/skill setup, read-only diagnostics, build identity. Preserve custom installations; never type into a terminal during setup. Setup links the skill for Claude Code where `~/.claude` exists, and `--agent-dir` names the agent folder of a Pi that does not use `~/.pi/agent`, which setup remembers in `integrations/pi-agent-folder` (private, one path; `--agent-dir default` forgets it).
+
+`agent_folder` decides the folder for setup, doctor, the dialog, and Copy Diagnostics: `--agent-dir`, `PI_CODING_AGENT_DIR`, the remembered folder if it still exists, `~/.pi/agent`.
+
+### Setup dialogs
+
+`src-tauri/src/setup.rs`, `src/SetupDialogs.tsx`, `src/setup-notice.ts`: set-up from inside the app. Sidelit → Install Command Line Tool… links `~/.local/bin/sidelit` to the running app, replacing only a link to another Sidelit app the person was shown, never in a `desktop-test` build; Tools → Set Up Agents… shows each place setup writes in `integrations.rs`'s words, installs what is missing or older, and chooses Pi's agent folder in a native dialog in Rust. The window passes no path.
+
+The footer says once per version when something setup installed is from an older Sidelit, and the welcome page offers both until one is used or dismissed (one bounded localStorage key each, read and written only in `setup-notice.ts`).
+
+### Agent skill
+
+`skills/sidelit/SKILL.md`: portable agent instructions for opening documents and safe external edits.
+
+### Review hooks and Pi tool
+
+`src-tauri/src/hooks.rs`: agent hooks that run a review by themselves (SID-101), shared by both crates through `#[path]`. `sidelit hook claude-code` (and `sidelit-host hook claude-code`) is Claude Code's `PermissionRequest` hook for `ExitPlanMode`: it reads the bounded input, reviews the plan file Claude Code names or a private staged copy in the cache folder, and prints allow or deny or nothing.
+
+Setup of the hook, opt-in only (`sidelit setup --claude-hook [--remove]`, `sidelit-host setup --claude-hook`, the Claude Code plans row in Set Up Agents, `integrations.rs`'s `set_hook`), edits Claude Code's `settings.json` by splicing text found with its own JSON scanner, checks the result parses to exactly the expected value, and writes by temporary file and rename.
+
+Pi's `sidelit_review` tool is in `extensions/pi-sidelit/index.ts` (`tests/pi-review-tool.test.ts`); the host's `the_plan_hook_decides_only_for_the_persons_verdict` drives the real hook against a stand-in app. Codex has no hook: its hooks have no plan event (see `VERIFICATION.md`).
+
+### Claude Code requests
+
+`src-tauri/src/claude_link.rs`, `claude.rs`: requests to a Claude Code session running on this Mac, in any terminal, through its hooks (SID-40).
+
+`claude_link.rs` is the hook's side, shared by both crates through `#[path]`: `hooks.rs`'s `command` hands it `SessionStart`, `Stop`, `UserPromptSubmit`, `StopFailure`, and `SessionEnd`; on `SessionStart` and `Stop` it runs in the background (`async`, `asyncRewake`) as a waiter with a private socket and an entry in its folder (`sidelit-claude` in the person's own temporary folder on macOS, from `confstr`, `/tmp/sidelit-claude-UID` elsewhere), and the others record ids and states in the session's turns file.
+
+`claude_sessions.rs` lists the sessions whose folder holds the document, sends one request by the id it listed, follows it, and asks for the answer; it is shared by both crates through `#[path]` too (with `agent_types.rs`, the shapes of a target, a receipt, and an answer), so the host does on its machine exactly what the app does on a Mac. `claude.rs` is the app's: its commands, the grants, and the Notes batch over that.
+
+A debug build takes the hook's folder from `SIDELIT_TEST_CLAUDE_FOLDER`, so a test that runs the real binary never joins the person's own sessions; a release build reads only the real one. Setup is its own choice (`sidelit setup --claude-requests [--remove]`, the Claude Code requests row in Set Up Agents, `integrations.rs`'s `set_requests`), through `hooks.rs`'s settings editing (`Switch::Requests`). `claude/tests.rs` runs the real waiter in a thread; `browser/claude.spec.ts`; `VERIFICATION.md` has the runs against real Claude Code.
+
+For Claude Code on another machine, see `host/src/claude.rs` and `remote/claude.rs` below.
+
+## Host and remote documents
+
+### Host process, installation and shared Rust modules
+
+`host/`: the Sidelit host, a headless process that serves a machine's documents to the app ("host" is the process, "machine" the computer; Rex calls machines hosts). Its own crate with its own `Cargo.lock` and no Tauri, GTK, or WebKit, built static for Linux and kept portable to macOS.
+
+One binary: `sidelit-host serve` serves Markdown under a root, and to a client that lists `textFiles` in its `hello` any other UTF-8 file there but HTML, MDX, and the known stores of keys (`paths.rs`'s `served` and `secret`, a second line, not the boundary; `docs/host-protocol.md`, "Code and text files") (with `--detach`, in the background, `host/src/detach.rs`: it takes `host.lock` in the socket folder for its life, refuses only a host that answers `listening`, opens the port, ignores SIGHUP and forks before any thread, and returns only once the child has `setsid`, bound the socket, and put its standard streams on `/dev/null`; `doctor` gives its pid from the socket's `status`, and `sidelit-host stop` ends the one process listening on the socket, by its peer's pid, never by name), and the images it names (`image`, base64 in one line), read only, over loopback with a token or over standard input and output, and passes the app's request about a document it serves to a Pi session of the same user on its machine whose project holds it (`host/src/pi.rs`: `piSessions`, `piSend`, `piStatus`; the `piRequests` capability in `hello`), never writing a document; started through a link named `sidelit`, it is the machine's command for agents and hands a document to the connected app over a private Unix socket.
+
+`host/src/waiting.rs`: the one state a host keeps, the list of documents waiting (requests no app took), in `$XDG_STATE_HOME/sidelit/waiting.json`; the rule for it is in `docs/host-protocol.md`, "What a host keeps". It compiles `files.rs`, `cli.rs`, and `pi_link.rs` (the Pi registry and socket rules the app's `agents.rs` uses too) from `src-tauri/src` with `#[path]`, so a change there must build in both crates. `docs/host-protocol.md` is the protocol.
+
+`host/src/setup.rs`: `sidelit-host setup` installs the skill for Codex and Pi (`~/.agents/skills`), when `~/.claude` exists Claude Code (`~/.claude/skills`), and when Pi's agent folder exists (decided as `agent_folder` decides it) the Pi extension, with `integrations.rs`'s rules, copied and held identical by a test (change both together), and `sidelit-host doctor` is read only.
+
+`scripts/install-host.sh`: the release's one-command install (never sudo, never a profile edit, never a `sidelit` it did not link), tested by `scripts/test-install-host.py`; `.github/workflows/host-build.yml` builds the static Linux releases, in CI and for each release.
+
+### Tailnet devices
+
+`host/src/tailnet.rs`, `host/src/tailscaled.rs`: the host's opt-in listener on the machine's own Tailscale addresses (SID-35), the first step toward a client with no Rex, such as a phone.
+
+`tailscaled.rs` speaks the LocalAPI by hand over its Unix socket (status for the machine's own user and tailnet addresses, whois for each peer), with the pure rules (which addresses count, who may connect) apart from the asking; `tailnet.rs` is the state file (`tailnet.json` beside `waiting.json`), the pairing code, the device gate `protocol::serve_gated` takes in place of the loopback token, the listener, and `setup --tailnet`, `pair`, `devices`, `unpair`.
+
+A debug build reads `SIDELIT_TEST_TAILSCALED` and `SIDELIT_TEST_TAILNET_BIND` so `host/tests/host.rs` can run the real binary against a stand-in `tailscaled`; a release build reads neither. No Sidelit app uses it yet; `docs/host-protocol.md`, "Devices on the tailnet".
+
+### Remote client and transports
+
+`src-tauri/src/remote/`: documents on another machine, read only, through the Sidelit host there, and requests about them to Claude Code there through its hooks (`claude.rs`: the sessions a host with `claudeRequests` lists for an open remote Markdown document, one request sent once by the target id Rust listed with the prompt checked against it, each of the host's codes said in fixed words and an unknown one taken as possibly sent, status and answer bounded again, in memory only; `claude/tests.rs` runs a scripted host, and the real host with the real waiter) and to Pi there (`pi.rs`: the sessions a host lists for an open remote document, one request sent with the document named by its path there, receipts, and what changed among the documents open from that machine, in memory only; a request about a remote document is refused by every local delivery path, and a local one by these).
+
+`rex.rs` finds and runs the `rex` command (Rex puts it on PATH only in its own terminals, so a `sidelit` run that opens something or prints its version notes `REX_BIN_DIR` in `integrations/rex-folder` for an app started from Finder: private, one path, read only from an owned file in an owned private folder, and never written by `doctor`, `sessions`, or `setup`; machines it lists, the host found with `sidelit-host listening` in the app's own session, labeled exactly `sidelit-link` (a session named `Sidelit` from before is never used or changed), and started when none answers with `serve --detach`, so no tab is left, falling back to `serve` in the pane only for a host that exits 2 for the flag, and the app never stops a host; the port forward under a script that stops it when the app goes); `ssh.rs` is the same three steps over `ssh` for a machine the person added (the destination checks, `Store` for `integrations/ssh-machines`: private, versioned, at most 16, never read or written in a `desktop-test` build, a newer Sidelit's left alone; the fixed commands; and one `ssh -W` child whose standard input and output are one end of a `UnixStream::pair()` that `link.rs` takes once as its connection, `Local::Pipe`, so there is no socket file, no port, and no wrapper script: the child reads end of file and ends when the app does, and a failed connection says why from the child's bounded standard error, `Reach::explain`; `ssh/tests.rs` runs a stand-in `ssh`, asserts every argument, and in one test the real host); `link.rs` is the protocol client, which reconnects, re-arms watches, and asks for each machine's documents waiting; `mod.rs` holds the `remote://MACHINE/PATH` identities, the grants, the lists, and the commands, `remote_image` among them, which judges an image's bytes itself, and `remote_linked`, which grants the code or text file a link in an open Markdown document there leads to, under the same folder rule (`Grants::readable`: Markdown by its own grant or its folder's, a code or text file only by its own, a page never).
+
+`docs/development.md` describes the commands and events.
+
+### Remote documents in the window
+
+`src/remote-id.ts`, `remote.ts`, `RemoteDialog.tsx`: the window's side of documents on another machine.
+
+`remote-id.ts` is pure (identities, state words, links resolved against a remote document, a link to a code or text file being Rust's to open through `remoteLinked`, the remembered machines); `remote.ts` the `Machines` store of states, remembered labels (one bounded localStorage key, `remoteMachines`), and documents whose host was replaced; `RemoteDialog.tsx` File → Open on Another Machine, with each machine's documents waiting and Add a Machine over SSH… (Rust asks the one question; `browser/remote-ssh.spec.ts`); the footer's notice says how many wait (`browser/waiting.spec.ts`).
+
+A remote document is an ordinary `Documents` entry, read only: `api.ts` refuses a remote identity in every local command (and a local path in `remoteImage`), and `documents.ts`, `recovery.ts`, `baselines.ts`, `availability.ts`, and `App.tsx` keep it from edits, Save, checkpoints, saved baselines, notes, and requests to this Mac's Pi; a code or text file there is kept from all of those and from every request, and no Pi session or pane there is asked about it.
+
+A request about it goes only to a Pi session on its machine (`remoteAgentTargets`, `remoteSend`) or a Claude Code session there through its hook (`remoteClaudeTargets`, `remoteClaudeSend`, followed by `remoteClaudeStatus`, where `Unfollowed`'s `later` in `messages.ts` means ask again and change nothing), once one there can take it; `requests.ts` routes by the target's `machine`.
+
+A session there that can take one is never hidden behind why Pi there could not be asked: the reason stands beside it, in the footer (`sessionsThere` and `listedTargets` in `agent-targets.ts`). When nothing there can, the composer names `sidelit-host setup --claude-requests` (`claudeThere` in `remote-id.ts`). `browser/remote.spec.ts`, `browser/remote-pi.spec.ts`, and `browser/remote-claude.spec.ts` fail on any local call with one; `tests/remote-claude.test.ts`.
+
+### Machine switcher
+
+`src/machine-list.ts`, `MachineSwitcher.tsx`, `MachineFiles.tsx`: the machine switcher at the top of the sidebar (SID-102).
+
+`machine-list.ts` is pure: each machine's row in words, the counts, and `remoteMachineLooks` (a tint per remembered machine and Sidebar shows, a key of its own beside `remoteMachines`, kept in `Machines`); the switcher and its menu replace the heading only once a machine is remembered or connected (`switcherShown`), so with one Mac the heading is as before and nothing calls Rex; `MachineFiles.tsx` lists what waits from the chosen machine, what is open from it, and the folder granted there (`Machines.folders`, in memory only), with `RemoteDialog.tsx`'s rows; a machine away keeps its last list greyed (`Machines.away`, from the `away` mark `remote/mod.rs` puts on the list it sends when a link drops).
+
+This Mac's folder tree is drawn by `Sidebar.tsx` in one place under them, hidden while another machine is shown, so it is never mounted again by a switch. Records keyed by a machine's label are read with `own` and kept with no prototype (`byLabel`, `remote-id.ts`). The sidebar follows the active document. Its key, Control-M, has no menu item (`control` in `shortcuts.ts`) and is taken only while the switcher is drawn; `browser/machines.spec.ts`.
+
+### Remote reviews
+
+`host/src/reviews.rs`: the host's side of `sidelit review`: one waiting command and the app's answer, nothing kept.
+
+### Claude Code on the host
+
+`host/src/claude.rs`: requests to a Claude Code session on the host's machine, through its hooks (SID-107): `claudeSessions`, `claudeSend`, `claudeStatus`, and `claudeAnswer` behind the `claudeRequests` capability in `hello` (`docs/host-protocol.md`, "Requests to Claude Code").
+
+It is `claude_sessions.rs` with the host standing where the app stands on a Mac: the document checked as a read is (`Root::opened_here`), the prompt checked again, every refusal a code from one table of the shared sentences (a test fails on a sentence without one), and what it sent kept in memory only. `sidelit-host hook claude-code` is the same hook as the app's, and `sidelit-host setup --claude-requests [--remove]` its switch (`host/src/setup.rs`, with `hooks.rs`'s settings editing); `doctor` says whether it is on.
+
+`host/src/claude/tests.rs`; `host/tests/host.rs` runs the real binary as the hook and as the host.
+
+### Rex panes
+
+`src-tauri/src/panes.rs`, `panes/screen.rs`: requests typed into Claude Code or Codex in a Rex pane, on this Mac or, through `rex --server`, on a remote document's machine. Rust lists the panes whose folder holds the document, names each by an id from its own listing, and builds every `rex` argument; the window passes only that id and the request, and the prompt is checked against the request. `screen.rs` reads each agent's input box from the pane's screen.
+
+`panes/tests.rs` runs a stand-in `rex`; `docs/requests.md`, "The Rex pane route", has the rules for the person.
+
+## Testing and releases
+
+### Desktop isolation
+
+`src-tauri/src/test_window.rs`, `scripts/focus_guard.py`: `desktop-test` builds run unseen and never take focus; the guard fails a run that does. `SIDELIT_TEST_VISIBLE=1` shows the window, and takes focus.
+
+### Browser tests and view checks
+
+`browser/`: Playwright specs for the main flows on the real frontend in headless Chromium. `mock.ts` is the mocked backend: a fake disk, every call recorded, replies that can be held. `drift.spec.ts` fails on a command in `src/api.ts` that is neither mocked nor listed in `NOT_MOCKED`. `views.spec.ts` runs the machine checks of "Checking a view" on every view in `views/views.ts`; a finding fails unless `views/known.ts` lists it, and a listed one that stops occurring fails too. `view-checks.spec.ts` shows each check catching a fault.
+
+`pnpm test:views` runs the other two view configurations in a separate CI job. No test hooks in the app. `scripts/webkit-shot.py`, `webkit-init.mjs`: a picture of the real frontend in WebKitGTK on a headless Linux machine, with the specs' mocked backend, for what Chromium draws differently; for looking, not a test (`docs/development.md`).
+
+### Performance
+
+`bench/`, `browser/*.perf.ts`, `src-tauri/examples/folder-bench.rs`: benchmarks; `docs/performance.md` has the budgets and recorded numbers, and `tests/performance.test.ts` holds them loosely (scaling, and wide misses only).
+
+### Compatibility tests
+
+`scripts/compat.py`, `src-tauri/src/compat.rs`, `host/src/compat.rs`: the `compat` CI job checks this version against the previous release's tag, both ways (SID-25): each release's real writers write every saved format and the other's real readers read it (these test modules do nothing unless their variables are set), the Pi extension and the preview bridge each against the other's messages, and the app's tests of the real host against the previous release's host. A new saved format needs a writer, a reader, and a check there.
+
+A part the previous release cannot join is printed as skipped; `docs/development.md` has the options.
+
+### Versioned formats and command output
+
+`COMPATIBILITY.md`: the promises, the command's flags, exit codes, and `--json` shapes, every saved and exchanged format with its version, and which app and extension versions work together. `src-tauri/src/documented.rs` (tests only, shared with the host's tests) holds the shapes and codes to the page: a test runs the real commands and fails when either changes without it. `tests/fixtures/compat/0.12/` is what 0.12 wrote and sent, made by its own code, and its Pi extension and `sidelit.js`; readers are tested against them.
+
+`src/storage.ts` is the one reader and writer of the window's localStorage, and leaves a newer version's alone; `src/bridge.ts` the preview bridge's format; `ProtocolNotice.tsx` what the composer and Notes say when a session's extension speaks no protocol this app can use.
+
+### Updates and channels
+
+`src-tauri/src/updates.rs`: signed updater commands and the update channels (SID-108): Stable (the default) and Nightly, each with its feed fixed in this code (Stable is `tauri.conf.json`'s endpoint today; Nightly is `releases/download/nightly/latest.json`) and the window sending only the channel's word.
+
+The choice is kept by Rust in `updates/channel.json` in the app's data folder, one private file (0600 in a 0700 folder, written by temporary file and rename, never following a link): versioned JSON `{"version":1,"channel":"stable"|"nightly"}`, absent means Stable, a newer version's file is left alone and read as Stable, and the window says so in Settings; commands `get_update_channel` and `set_update_channel`, and `check_update` takes the channel's word.
+
+A nightly is versioned like `1.0.1-nightly.20261212`, which sorts between 1.0.0 and 1.0.1, so updates never go backwards; on Stable with a nightly installed, a check that finds nothing newer says so instead of "up to date". Only a `desktop-test` build may take an endpoint from config, so `scripts/updater-smoke.py` can point both channels at its own local feed; a release build takes an endpoint from nowhere but the code.
+
+`src-tauri/examples/update-manifest.rs` verifies release signatures and versions; `.github/workflows/release.yml` publishes installers and the update feed.
