@@ -1,0 +1,35 @@
+was this a nightly release or a regular release?
+
+---
+
+ok. we need to probably outline what goes in a nightly release and what goes in a stable release, no!
+
+---
+
+ok push RELEASING.md
+
+---
+
+then i'd like a review of AGENTS.md of this project. it seems to be way too big
+
+---
+
+go ahead and make those changes please
+
+---
+
+another issue
+
+---
+
+commit to another minor, cut a nightly
+
+---
+
+ok another bug :P 
+
+when i highlight text and then click to remove the higlight the review/explain/change menu is still there and i have to hit escape to clear it
+
+---
+
+commit and tag 1.0.3
