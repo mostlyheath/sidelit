@@ -49,7 +49,7 @@ Decided (SID-59, 2026-12-11): the whole promise is the seven above; a few plain-
 
 ### Rules these steps change
 
-Each is rewritten in `AGENTS.md` by the step that changes it, with tests, and not before.
+Update the [safety invariants](docs/safety-invariants.md), their [summaries](AGENTS.md#safety-invariants) and their tests in the step that changes each rule.
 
 - Invariant 6 named Pele and KaTeX as the only renderers of document content in the privileged webview. Drawing a safe part of raw HTML added a third; rewritten by SID-47.
 - Invariant 12 said recovery is opt-in. Recovery on by default, with the unsent request in the checkpoint; rewritten by SID-30.
@@ -177,7 +177,7 @@ Released on 2026-12-14 (see [How 1.0 was reached](#how-10-was-reached)).
 - An iPhone and iPad app (SID-98). The host's opt-in tailnet listener, built in 0.12.26, is its first step.
 - Requests about a code or text file on another machine, which is read only and takes no request today (invariant 7).
 - The work after a pause in typing in a large document, within budget on a Mac (SID-111).
-- The Nightly channel in use: from 1.0, the latest work goes there first, a day after it lands, before it is in a Stable release.
+- New capabilities and broader changes go through Nightly first. Focused fixes for problems affecting Stable users can ship directly in a patch. See [What ships where](RELEASING.md#what-ships-where).
 
 ## Design rebuild
 

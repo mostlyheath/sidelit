@@ -378,7 +378,7 @@ Step 0 records the decisions. Step 1 is the change every later step stands on. T
   - `pnpm check` and `pnpm test` pass, and the three `cargo` checks when Rust changed.
   - A new state has a test where one can be written, and a new fidelity or security case always has one.
   - Every new control has a visible focus state, an accessible name that contains its visible label, a keyboard path, and hover text when disabled.
-  - The safety invariants in `AGENTS.md` hold. Appearance changes still do not remount an editor or change a document.
+  - The [safety invariants](docs/safety-invariants.md#10-appearance) hold. Appearance changes still do not remount an editor or change a document.
   - **The packaged app was built on a Mac and looked at**, in a wide window and at 720×480, in Stillwater Deep and Stillwater Light, with a pointer and with the keyboard. `VERIFICATION.md` says what was seen and what was not. Tests and browser captures do not replace this.
   - `docs/user-guide.md` and this page match the app.
 - A step whose code has landed but has not been looked at on a Mac says so in its heading. It is not Built until it has been.

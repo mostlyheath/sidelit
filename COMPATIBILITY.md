@@ -7,7 +7,7 @@ The command's `--json` shapes and exit codes below are held by tests: `integrati
 ## The seven promises
 
 1. **Your files.** Sidelit never writes a file you did not save, never overwrites a version it has not shown you, and never drops a draft because of something that happened outside it.
-   - True now: Save re-reads the file and compares the hash it last showed you, and refuses a conflict ([safety invariants](AGENTS.md#safety-invariants) 1 to 5). A dirty draft survives every external change.
+   - True now: Save re-reads the file and compares the hash it last showed you, and refuses a conflict ([safety invariants](docs/safety-invariants.md#1-document-integrity) 1 to 5). A dirty draft survives every external change.
    - Not yet: nothing is known to be missing.
 2. **The command.** Every flag, exit code, and `--json` shape of `sidelit` keeps working through 1.x. New ones may be added. *From 1.0.*
    - True now: every `--json` output carries `schemaVersion: 1`, and the shapes and codes in [The command](#the-command) are held by tests.

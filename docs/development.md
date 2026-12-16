@@ -195,7 +195,7 @@ rex session kill SESSION
 
 With `SIDELIT_PANE_REAL_EXPECT=refused` it types nothing and passes only if the send is refused: run it while the pane shows a question, such as Claude Code's folder-trust question or Codex's update notice, or with something typed in its input.
 
-The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See [AGENTS.md](../AGENTS.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
+The first implementation used a packaged editor shell, then connected file navigation, saves, refresh/conflicts, CLI requests, and desktop checks. There were no stack substitutions. Crepe's optional block-image feature is disabled because it stores image size in Markdown alt text. A standard Milkdown image node with a scoped local-image view preserves alt text and titles instead. See the [architecture guide](architecture.md) for source locations, the [safety invariants](safety-invariants.md) for change rules and [VERIFICATION.md](../VERIFICATION.md) for results.
 
 ## Checks
 
@@ -226,7 +226,7 @@ The saved files are written and read by `src-tauri/src/compat.rs` and `host/src/
 
 ```sh
 pnpm exec playwright install chromium   # once, or after a Playwright upgrade
-pnpm test:browser                       # the flows, and the view checks pull requests run
+pnpm test:browser                       # flows and views in Deep at 1280 and Light at 720
 pnpm test:browser browser/save.spec.ts  # one spec
 pnpm test:browser -g "Save Merged"      # tests whose names match
 pnpm test:browser --headed              # watch it; needs a display
@@ -248,7 +248,7 @@ If another checkout is running the suite on the same host, the two would share o
 
 ```sh
 pnpm test:browser -g "Notes · Deep 1280"   # one view in one setting
-pnpm test:views                             # the settings pull requests skip: Deep at 720, Light at 1280
+pnpm test:views                             # views in Deep at 720 and Light at 1280
 ```
 
 Every pull request runs each view in Deep at 1280 and Light at 720; `pnpm test:views`, a second CI job, runs the other two. The checks, in `browser/views/checks.ts`, measure what is drawn; `browser/views/probe.ts` is the part that runs in the page. Each returns findings that name the element, what was measured, and what was expected:
@@ -268,6 +268,8 @@ To add a view, add an entry to `VIEWS`: a name, the mock config it starts from o
 `browser/views/known.ts` lists the real violations the checks find today, each with the views it occurs in and why it is there. A finding not on the list fails the test, and so does an entry that no longer occurs in a view and setting it names, so the list cannot go stale: when a fix lands, its entry comes out in the same change. To see every finding without judging them, set `VIEW_CHECKS_RECORD=findings.jsonl`. Do not add an entry to quiet a check that measures the wrong thing; fix the check.
 
 `browser/view-checks.spec.ts` shows each check failing when its rule is broken: it puts a fault into a view (a 13px label, a 7px gap, text too dim, a control shown only on hover, one Tab cannot reach, a second sentence, a late element, a spinning one) and asserts that the check names it.
+
+### Desktop smoke tests
 
 For packaged WKWebView automation, use an isolated test bundle. Run the smoke scripts one at a time; they share WebDriver port 4445. The desktop test deliberately kills and restarts its app to check recovery. Every script except the updater's rejects a running test app. Each stops its own app when it finishes. Stop an app left by an earlier run before trying again. A fresh profile (`fresh_profile` in `scripts/desktop_app.py`) clears only the test bundle's `recovery` and `history` folders so an old checkpoint cannot block the window with a restore prompt. Feedback, review, and updater turn recovery off for their restarts. Desktop checks recovery itself.
 

@@ -1,6 +1,6 @@
 # Requests to Codex through hooks (SID-39)
 
-**Stop at Step 1 for 1.0.** With `codex-cli 0.177.3` a request can reach an idle Codex without typing. A new request can also run **after the person quits the terminal UI**, even on a fresh connection that first asks whether the thread is loaded and idle. A hook cannot tell Sidelit that the person is still at that session. That rules out delivery under [invariant 24](../AGENTS.md#safety-invariants). Invariant 20 confines typing to the existing Rex pane route.
+**Stop at Step 1 for 1.0.** With `codex-cli 0.177.3` a request can reach an idle Codex without typing. A new request can also run **after the person quits the terminal UI**, even on a fresh connection that first asks whether the thread is loaded and idle. A hook cannot tell Sidelit that the person is still at that session. That rules out delivery under [invariant 24](safety-invariants.md#24-claude-code-requests). [Invariant 20](safety-invariants.md#20-rex-panes) confines typing to the existing Rex pane route.
 
 ## What ran
 
