@@ -296,7 +296,7 @@ jobs:
         if: always() && steps.nightly_version.outcome == 'success'
         run: git apply --reverse "$RUNNER_TEMP/nightly-version.diff"
 
-  # The Sidelit host for Linux and its install script, built on GitHub's runners beside the Mac
+  # The Sidelit host for Linux and macOS and its install script, built on GitHub's runners beside the Mac
   # build. The same workflow runs in CI on every pull request. It has no secrets.
   host:
     if: github.repository == 'mostlyheath/sidelit' && github.event_name != 'pull_request'
@@ -340,9 +340,9 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
           cd "$RUNNER_TEMP/host-assets"
-          cat host-x86_64.sha256 host-arm64.sha256 > host-sums
+          cat host-linux-x86_64.sha256 host-linux-arm64.sha256 host-macos-arm64.sha256 > host-sums
           sha256sum --check --strict host-sums
-          expected="install-host.sh sidelit-host-$VERSION-linux-arm64.tar.gz sidelit-host-$VERSION-linux-x86_64.tar.gz"
+          expected="install-host.sh sidelit-host-$VERSION-linux-arm64.tar.gz sidelit-host-$VERSION-linux-x86_64.tar.gz sidelit-host-$VERSION-macos-arm64.tar.gz"
           listed=$(awk '{print $2}' host-sums | sort | tr '\n' ' ')
           arrived=$(ls | grep -v -e '^host-' | sort | tr '\n' ' ')
           test "$listed" = "$expected " || { echo "::error::The host build listed $listed"; exit 1; }

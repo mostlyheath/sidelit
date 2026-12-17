@@ -1,6 +1,7 @@
 name: Sidelit host build
 
-# The static Linux builds of the Sidelit host and the install script, as a release publishes them.
+# The Sidelit host's builds (static for Linux, and for Apple Silicon Macs) and the install script, as a
+# release publishes them.
 # CI calls this on every pull request and the release workflow calls it for a release, so the
 # release path runs before a release does. It needs no secrets and writes nothing but its artifacts.
 on:
@@ -20,18 +21,28 @@ jobs:
   build:
     env:
       NIGHTLY_VERSION: ${{ inputs.nightly_version }}
+      # The app's floor (tauri.conf.json's minimumSystemVersion); ignored off macOS.
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
     strategy:
       fail-fast: true
       matrix:
         include:
-          - arch: x86_64
+          - os: linux
+            arch: x86_64
             target: x86_64-unknown-linux-musl
             runner: ubuntu-latest
             describe: x86-64
-          - arch: arm64
+          - os: linux
+            arch: arm64
             target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
             describe: ARM aarch64
+          # GitHub's runner, not the release Mac: this build needs no signing keys.
+          - os: macos
+            arch: arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+            describe: Mach-O 64-bit executable arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:
@@ -65,9 +76,9 @@ jobs:
       - name: Check the install script
         env:
           TARGET: ${{ matrix.target }}
-          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.os }}-${{ matrix.arch }}
         run: |
-          if [ "$ARCH" = x86_64 ]; then
+          if [ "$PLATFORM" = linux-x86_64 ]; then
             shellcheck --shell=sh scripts/install-host.sh
           fi
           python3 scripts/test-install-host.py --binary "host/target/$TARGET/release/sidelit-host"
@@ -101,6 +112,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           DESCRIBE: ${{ matrix.describe }}
+          OS: ${{ matrix.os }}
         run: |
           bin="$PWD/host/target/$TARGET/release/sidelit-host"
           version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
@@ -108,7 +120,13 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::The tag is not v$version."; exit 1; }
           fi
           file "$bin" | tee /dev/stderr | grep -q "$DESCRIBE"
-          file "$bin" | grep -Eq 'statically linked|static-pie linked'
+          if [ "$OS" = linux ]; then
+            file "$bin" | grep -Eq 'statically linked|static-pie linked'
+          else
+            # Only the system's own libraries, and the same floor as the app.
+            otool -L "$bin" | tee /dev/stderr | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' && { echo "::error::The host links a library macOS does not ship."; exit 1; }
+            otool -l "$bin" | grep -A3 LC_BUILD_VERSION | tee /dev/stderr | grep -Eq "minos $MACOSX_DEPLOYMENT_TARGET\$"
+          fi
           test "$("$bin" --version)" = "Sidelit $version host"
           mkdir -p "$RUNNER_TEMP/names"
           ln -s "$bin" "$RUNNER_TEMP/names/sidelit"
@@ -119,25 +137,35 @@ jobs:
       - name: Pack
         env:
           TARGET: ${{ matrix.target }}
-          ARCH: ${{ matrix.arch }}
+          OS: ${{ matrix.os }}
+          PLATFORM: ${{ matrix.os }}-${{ matrix.arch }}
         run: |
           version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
           out="$RUNNER_TEMP/host-assets"
           mkdir -p "$out"
-          archive="sidelit-host-$version-linux-$ARCH.tar.gz"
-          tar --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "host/target/$TARGET/release" sidelit-host
+          archive="sidelit-host-$version-$PLATFORM.tar.gz"
+          if [ "$OS" = linux ]; then
+            tar --owner=0 --group=0 --numeric-owner -czf "$out/$archive" -C "host/target/$TARGET/release" sidelit-host
+          else
+            # macOS's bsdtar: no AppleDouble or extended attributes beside the one file.
+            COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --numeric-owner --no-mac-metadata --no-xattrs -czf "$out/$archive" -C "host/target/$TARGET/release" sidelit-host
+          fi
           test "$(tar -tzf "$out/$archive")" = sidelit-host
           # One build carries the install script, so the release lists it once.
-          if [ "$ARCH" = x86_64 ]; then
+          if [ "$PLATFORM" = linux-x86_64 ]; then
             cp scripts/install-host.sh "$out/"
           fi
           cd "$out"
-          sha256sum -- * > "host-$ARCH.sha256"
-          cat "host-$ARCH.sha256"
+          if command -v sha256sum > /dev/null; then
+            sha256sum -- * > "host-$PLATFORM.sha256"
+          else
+            shasum -a 256 -- * > "host-$PLATFORM.sha256"
+          fi
+          cat "host-$PLATFORM.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: host-${{ matrix.arch }}
+          name: host-${{ matrix.os }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/host-assets/
           if-no-files-found: error
           retention-days: 1

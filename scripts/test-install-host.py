@@ -26,9 +26,13 @@ SCRIPT = REPO / "scripts" / "install-host.sh"
 # dash is sh on Debian and Ubuntu; busybox sh, where present, stands in for Alpine's.
 SHELLS = {name: [shutil.which(cmd[0]), *cmd[1:]] for name, cmd in
           {"dash": ["dash"], "bash": ["bash"], "busybox sh": ["busybox", "sh"]}.items() if shutil.which(cmd[0])}
-TOOLS = ["sh", "dash", "bash", "uname", "curl", "wget", "sha256sum", "tar", "gzip", "mktemp", "ln",
+# macOS has shasum but no sha256sum.
+TOOLS = ["sh", "dash", "bash", "uname", "curl", "wget", "sha256sum", "shasum", "tar", "gzip", "mktemp", "ln",
          "mv", "cmp", "readlink", "cut", "mkdir", "rm", "chmod", "cat", "touch", "printf"]
-ARCH = {"x86_64": "x86_64", "aarch64": "arm64"}[os.uname().machine]
+SYSTEM = {"Linux": "linux", "Darwin": "macos"}[os.uname().sysname]
+ARCH = {"x86_64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}[os.uname().machine]
+# Every host archive a release lists; the script must pick only this machine's.
+PLATFORMS = ["linux-x86_64", "linux-arm64", "macos-arm64"]
 
 FAKE = """#!/bin/sh
 case "$1" in
@@ -74,15 +78,17 @@ def archive_bytes(binary: bytes) -> bytes:
     return out.getvalue()
 
 
-def release(root: Path, version: str, binary: bytes | None = None, latest=False, bad_sum=False):
-    name = f"sidelit-host-{version}-linux-{ARCH}.tar.gz"
+def release(root: Path, version: str, binary: bytes | None = None, latest=False, bad_sum=False,
+            platform=f"{SYSTEM}-{ARCH}"):
+    name = f"sidelit-host-{version}-{platform}.tar.gz"
     data = archive_bytes(binary if binary is not None else FAKE.format(version=version).encode())
     digest = hashlib.sha256(data).hexdigest()
     if bad_sum:
         digest = "0" * 64
-    other = "x86_64" if ARCH == "arm64" else "arm64"
-    sums = (f"{'1' * 64}  Sidelit_{version}_aarch64.dmg\n{digest}  {name}\n"
-            f"{'2' * 64}  sidelit-host-{version}-linux-{other}.tar.gz\n")
+    sums = f"{'1' * 64}  Sidelit_{version}_aarch64.dmg\n"
+    for n, platform in enumerate(PLATFORMS, 2):
+        listed = f"sidelit-host-{version}-{platform}.tar.gz"
+        sums += f"{digest}  {name}\n" if listed == name else f"{str(n) * 64}  {listed}\n"
     dirs = [root / "download" / f"v{version}"] + ([root / "latest" / "download"] if latest else [])
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)
@@ -200,15 +206,31 @@ def main():
             # replace them there.
             standalone = shell.startswith("busybox")
             case("an unsupported system changes nothing")
-            for system in () if standalone else (("Darwin", "arm64"), ("Linux", "armv7l"), ("FreeBSD", "amd64")):
+            for system in () if standalone else (("Darwin", "x86_64"), ("Linux", "armv7l"), ("FreeBSD", "amd64")):
                 other = place / f"other-{system[0]}-{system[1]}"
                 other.mkdir()
                 (other / "home").mkdir()
                 count = len(server.requests)
                 result = run(shell, other / "home", server, toolbox(other, uname=system))
-                check(result.returncode == 1 and "Linux on x86_64 and arm64 only" in result.stderr, f"{shell} {system}")
+                check(result.returncode == 1 and "Linux on x86_64 and arm64, and for macOS on Apple Silicon" in result.stderr, f"{shell} {system}")
                 check(files(other / "home") == [] and len(server.requests) == count, f"{shell} {system} touched something")
             print("  skipped under busybox sh" if standalone else "  " + result.stderr.strip())
+
+            case("a Mac installs the macOS archive")
+            if standalone or SYSTEM == "macos":
+                print("  skipped under busybox sh" if standalone else "  the good install above was one")
+            else:
+                mac_root = place / "mac-releases"
+                release(mac_root, "0.12.0", latest=True, platform="macos-arm64")
+                mac_server = Server(mac_root)
+                mac = place / "mac"
+                (mac / "home").mkdir(parents=True)
+                result = run(shell, mac / "home", mac_server, toolbox(mac, uname=("Darwin", "arm64")))
+                check(result.returncode == 0, f"{shell} mac install exit {result.returncode}: {result.stderr}")
+                check(mac_server.requests == ["/latest/download/SHA256SUMS.txt",
+                                              "/download/v0.12.0/sidelit-host-0.12.0-macos-arm64.tar.gz"],
+                      f"{shell} mac downloads {mac_server.requests}")
+                check(os.readlink(mac / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"), f"{shell} mac link")
 
             case("an existing sidelit that is not ours stops it")
             for kind in ("file", "link"):
@@ -225,15 +247,28 @@ def main():
                 check(files(foreign) == [".local", ".local/bin", ".local/bin/sidelit"], f"{shell} foreign {kind} left {files(foreign)}")
                 check(len(server.requests) == count, f"{shell} foreign {kind} downloaded")
                 check(mine.is_symlink() == (kind == "link"), f"{shell} foreign {kind} kept")
+                check(("app's" in result.stderr) == (SYSTEM == "macos"), f"{shell} foreign {kind} app note")
                 print("  " + result.stderr.strip())
+                if not standalone and SYSTEM != "macos":
+                    mac = place / f"foreign-{kind}-mac"
+                    (mac / "home").mkdir(parents=True)
+                    shutil.copytree(foreign / ".local", mac / "home/.local", symlinks=True)
+                    result = run(shell, mac / "home", server, toolbox(mac, uname=("Darwin", "arm64")))
+                    check(result.returncode == 1 and "this Mac does not need the host" in result.stderr,
+                          f"{shell} foreign {kind} app note on a Mac")
+                    check(len(server.requests) == count, f"{shell} foreign {kind} on a Mac downloaded")
 
             case("wget when there is no curl")
-            plain = place / "wget"
-            plain.mkdir()
-            (plain / "home").mkdir()
-            result = run(shell, plain / "home", server, toolbox(plain, leave_out=("curl",)))
-            check(result.returncode == 0, f"{shell} wget exit {result.returncode}: {result.stderr}")
-            check(os.readlink(plain / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"), f"{shell} wget link")
+            # A Mac has no wget unless someone installed one; busybox brings its own.
+            if standalone or shutil.which("wget"):
+                plain = place / "wget"
+                plain.mkdir()
+                (plain / "home").mkdir()
+                result = run(shell, plain / "home", server, toolbox(plain, leave_out=("curl",)))
+                check(result.returncode == 0, f"{shell} wget exit {result.returncode}: {result.stderr}")
+                check(os.readlink(plain / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"), f"{shell} wget link")
+            else:
+                print("  no wget here")
             if not standalone:
                 neither = place / "neither"
                 neither.mkdir()

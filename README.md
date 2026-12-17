@@ -107,7 +107,7 @@ That is enough to read and edit. Each further step is optional, and is done from
 
 ## Status
 
-Sidelit is at 1.0. It runs on Apple Silicon Macs; the host for other machines runs on Linux. [Compatibility](COMPATIBILITY.md) says what every 1.x release keeps working, and the [roadmap](ROADMAP.md) says what comes after 1.0. It is a native Tauri app written in Rust, with no Electron and no Node runtime.
+Sidelit is at 1.0. It runs on Apple Silicon Macs; the host for other machines runs on Linux and on Apple Silicon Macs. [Compatibility](COMPATIBILITY.md) says what every 1.x release keeps working, and the [roadmap](ROADMAP.md) says what comes after 1.0. It is a native Tauri app written in Rust, with no Electron and no Node runtime.
 
 ## Read more
 

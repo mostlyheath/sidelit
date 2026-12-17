@@ -1,9 +1,9 @@
 ---
 name: sidelit
-description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file, or a code or text file to read, to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
+description: Use Sidelit to open Markdown, HTML, or MDX for human review beside a terminal agent, or help connect visual feedback to an existing Pi session in Rex. Also for a Linux machine or a Mac with only the Sidelit host installed, where `sidelit -- report.md` hands a Markdown file, or a code or text file to read, to the person's Sidelit app on their Mac. Covers CLI handoff, `sidelit review` (hand a Markdown plan over and wait for the person's one verdict), preview limitations, and safe external edits. Not a guide to changing Sidelit's application code.
 license: MIT
 metadata:
-  compatibility: macOS with Sidelit installed, or Linux (x86_64 or arm64) with the Sidelit host installed, where `sidelit --version` prints the word host. Other platforms are not yet verified.
+  compatibility: macOS with Sidelit installed, or Linux (x86_64 or arm64) or an Apple Silicon Mac with the Sidelit host installed, where `sidelit --version` prints the word host. Other platforms are not yet verified.
 ---
 
 # Sidelit
