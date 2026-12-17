@@ -1,0 +1,1 @@
+right now the install script that we have `curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh` is only built for linux x86. can we build one for macos? i have a macos remote (slarti) that i'd like to have sidelit on

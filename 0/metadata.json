@@ -1,0 +1,55 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MA1XQ52BK5R6XJ6EZPPXYX57",
+  "session_id": "3fd59662-35a8-4ced-94e4-04eabc057a22",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-17T11:55:38.598923695Z",
+  "branch": "mac-host",
+  "checkpoints_count": 1,
+  "files_touched": [
+    ".github/workflows/host-build.yml",
+    ".github/workflows/release-build.yml",
+    "COMPATIBILITY.md",
+    "README.md",
+    "RELEASING.md",
+    "docs/architecture.md",
+    "docs/development.md",
+    "docs/install-and-how-it-works.md",
+    "docs/user-guide.md",
+    "scripts/install-host.sh",
+    "scripts/test-install-host.py",
+    "skills/sidelit/SKILL.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "0ee29152fcc5",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 52,
+    "cache_creation_tokens": 112216,
+    "cache_read_tokens": 2359238,
+    "output_tokens": 27472,
+    "api_call_count": 26
+  },
+  "session_token_usage": {
+    "input_tokens": 52,
+    "cache_creation_tokens": 112216,
+    "cache_read_tokens": 2359238,
+    "output_tokens": 27472,
+    "api_call_count": 26
+  },
+  "redaction": {
+    "replacements": 3,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 2,
+      "key_context": 1,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
