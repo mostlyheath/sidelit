@@ -221,13 +221,13 @@ In this version you can read those documents but not edit or save them. Markdown
 
 ### Install the host
 
-Install it on the other machine, as your own user. It runs on Linux on x86_64 or arm64:
+Install it on the other machine, as your own user. It runs on Linux on x86_64 or arm64, and on Apple Silicon Macs with macOS 15 or later:
 
 ```sh
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 ```
 
-The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use.
+The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use; on a Mac it usually is not. A Mac that has the Sidelit app does not need the host: the app's own `sidelit` is already in `~/.local/bin`, so the script stops there and says so.
 
 It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub release, over HTTPS. The host is not signed yet, so this catches a damaged download, not a changed release.
 

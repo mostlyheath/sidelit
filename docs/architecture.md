@@ -230,7 +230,7 @@ For Claude Code on another machine, see `host/src/claude.rs` and `remote/claude.
 
 ### Host process, installation and shared Rust modules
 
-`host/`: the Sidelit host, a headless process that serves a machine's documents to the app ("host" is the process, "machine" the computer; Rex calls machines hosts). Its own crate with its own `Cargo.lock` and no Tauri, GTK, or WebKit, built static for Linux and kept portable to macOS.
+`host/`: the Sidelit host, a headless process that serves a machine's documents to the app ("host" is the process, "machine" the computer; Rex calls machines hosts). Its own crate with its own `Cargo.lock` and no Tauri, GTK, or WebKit, built static for Linux, and for Apple Silicon Macs.
 
 One binary: `sidelit-host serve` serves Markdown under a root, and to a client that lists `textFiles` in its `hello` any other UTF-8 file there but HTML, MDX, and the known stores of keys (`paths.rs`'s `served` and `secret`, a second line, not the boundary; `docs/host-protocol.md`, "Code and text files") (with `--detach`, in the background, `host/src/detach.rs`: it takes `host.lock` in the socket folder for its life, refuses only a host that answers `listening`, opens the port, ignores SIGHUP and forks before any thread, and returns only once the child has `setsid`, bound the socket, and put its standard streams on `/dev/null`; `doctor` gives its pid from the socket's `status`, and `sidelit-host stop` ends the one process listening on the socket, by its peer's pid, never by name), and the images it names (`image`, base64 in one line), read only, over loopback with a token or over standard input and output, and passes the app's request about a document it serves to a Pi session of the same user on its machine whose project holds it (`host/src/pi.rs`: `piSessions`, `piSend`, `piStatus`; the `piRequests` capability in `hello`), never writing a document; started through a link named `sidelit`, it is the machine's command for agents and hands a document to the connected app over a private Unix socket.
 
@@ -238,7 +238,7 @@ One binary: `sidelit-host serve` serves Markdown under a root, and to a client t
 
 `host/src/setup.rs`: `sidelit-host setup` installs the skill for Codex and Pi (`~/.agents/skills`), when `~/.claude` exists Claude Code (`~/.claude/skills`), and when Pi's agent folder exists (decided as `agent_folder` decides it) the Pi extension, with `integrations.rs`'s rules, copied and held identical by a test (change both together), and `sidelit-host doctor` is read only.
 
-`scripts/install-host.sh`: the release's one-command install (never sudo, never a profile edit, never a `sidelit` it did not link), tested by `scripts/test-install-host.py`; `.github/workflows/host-build.yml` builds the static Linux releases, in CI and for each release.
+`scripts/install-host.sh`: the release's one-command install (never sudo, never a profile edit, never a `sidelit` it did not link), tested by `scripts/test-install-host.py`; `.github/workflows/host-build.yml` builds the static Linux releases and the Apple Silicon one, in CI and for each release.
 
 ### Tailnet devices
 

@@ -91,7 +91,7 @@ python3 scripts/test-install-host.py --binary host/target/x86_64-unknown-linux-m
 shellcheck --shell=sh scripts/install-host.sh
 ```
 
-With `--binary`, one more case installs that real binary and checks that its setup installed the skill. CI runs all three on x86_64 and arm64 (`.github/workflows/host-build.yml`).
+With `--binary`, one more case installs that real binary and checks that its setup installed the skill. CI runs all three on Linux x86_64, and the two tests on Linux arm64 and on an Apple Silicon Mac (`.github/workflows/host-build.yml`).
 
 On a Linux desktop, run `pnpm desktop`, or package with `pnpm tauri build --bundles deb,appimage` instead of the macOS `app,dmg` targets. The Linux app itself and its desktop integration have **not** been verified.
 

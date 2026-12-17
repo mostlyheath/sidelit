@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the Sidelit host for this user on a Linux machine:
+# Installs the Sidelit host for this user on a Linux machine or an Apple Silicon Mac:
 #
 #   curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 #
@@ -45,9 +45,10 @@ sidelit_install_host() (
 	system=$(uname -s)
 	machine=$(uname -m)
 	case "$system/$machine" in
-	Linux/x86_64 | Linux/amd64) arch=x86_64 ;;
-	Linux/aarch64 | Linux/arm64) arch=arm64 ;;
-	*) fail "the Sidelit host is built for Linux on x86_64 and arm64 only; this is $system on $machine. On a Mac, the Sidelit app has its own sidelit command." ;;
+	Linux/x86_64 | Linux/amd64) os=linux arch=x86_64 described="Linux on x86_64" ;;
+	Linux/aarch64 | Linux/arm64) os=linux arch=arm64 described="Linux on arm64" ;;
+	Darwin/arm64) os=macos arch=arm64 described="macOS on Apple Silicon" ;;
+	*) fail "the Sidelit host is built for Linux on x86_64 and arm64, and for macOS on Apple Silicon; this is $system on $machine." ;;
 	esac
 
 	case "${HOME:-}" in
@@ -96,12 +97,14 @@ sidelit_install_host() (
 		*) return 1 ;;
 		esac
 	}
+	app_note=
+	[ "$os" = macos ] && app_note=" If the Sidelit app is installed on this Mac, that sidelit is the app's, and this Mac does not need the host."
 	for name in sidelit-host sidelit; do
 		link="$bin/$name"
 		if [ -L "$link" ]; then
-			ours "$link" || fail "$link is a link to $(readlink "$link"), which this script did not make. Nothing was changed. Move it aside yourself if you want this installation, then run this again."
+			ours "$link" || fail "$link is a link to $(readlink "$link"), which this script did not make. Nothing was changed. Move it aside yourself if you want this installation, then run this again.$app_note"
 		elif [ -e "$link" ]; then
-			fail "$link already exists and is not a link this script made. Nothing was changed. Move it aside yourself if you want this installation, then run this again."
+			fail "$link already exists and is not a link this script made. Nothing was changed. Move it aside yourself if you want this installation, then run this again.$app_note"
 		fi
 	done
 
@@ -134,22 +137,22 @@ sidelit_install_host() (
 	fetch "$release/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || fail "could not download SHA256SUMS.txt from $release"
 
 	# Lines read "HASH  NAME". The release names the version in the archive's name.
-	pattern="sidelit-host-*-linux-$arch.tar.gz"
+	pattern="sidelit-host-*-$os-$arch.tar.gz"
 	archive=
 	while read -r sum name; do
 		name=${name#\*}
 		# shellcheck disable=SC2254
 		case "$name" in
 		$pattern)
-			[ -z "$archive" ] || fail "the release lists more than one host archive for $arch"
+			[ -z "$archive" ] || fail "the release lists more than one host archive for $described"
 			archive=$name
 			expected=$sum
 			;;
 		esac
 	done <"$work/SHA256SUMS.txt"
-	[ -n "$archive" ] || fail "the release at $release has no Sidelit host for Linux on $arch"
+	[ -n "$archive" ] || fail "the release at $release has no Sidelit host for $described"
 	version=${archive#sidelit-host-}
-	version=${version%-linux-"$arch".tar.gz}
+	version=${version%-"$os"-"$arch".tar.gz}
 	case "$version" in
 	*[!0-9.]* | *..* | .* | *.) fail "the release names an archive with an unexpected version" ;;
 	esac

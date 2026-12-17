@@ -14,7 +14,7 @@ Two words are used carefully here. A **machine** is a computer. The **host** is 
 | `sidelit`, the command | Your Mac, and any machine with the host | How an agent, or you in a terminal, opens a document in the app. |
 | The **agent skill** | Wherever an agent runs | Tells an agent how to use the command and how to edit a file you may have open. |
 | The **Pi extension** | Your Mac, inside Pi | Lets the app send Explain, Review, and Change requests to a Pi session. |
-| `sidelit-host`, the host | Another machine, such as a Linux server | Serves that machine's Markdown to the app on your Mac, read only, and passes the app's requests about it to a Pi session of yours there. |
+| `sidelit-host`, the host | Another machine, such as a Linux server or a second Mac | Serves that machine's Markdown to the app on your Mac, read only, and passes the app's requests about it to a Pi session of yours there. |
 | **Rex** | Your Mac and the other machine | The connection between them. Sidelit opens no network port of its own. |
 
 You need only the app to read and edit documents on your Mac. Each other piece adds one thing, and you can stop after any step.
@@ -88,7 +88,7 @@ ln -s "$HOME/.agents/skills/sidelit" "/path/to/that/.pi/agent/skills/sidelit"
 
 Skip this step and the next if your documents are all on your Mac.
 
-On the other machine, as your own user (Linux, x86_64 or arm64):
+On the other machine, as your own user (Linux on x86_64 or arm64, or an Apple Silicon Mac with macOS 15 or later):
 
 ```sh
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
