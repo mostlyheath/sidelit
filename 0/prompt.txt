@@ -1,0 +1,47 @@
+[bb system]
+
+@thread:thr_5i6999be99 completed:
+
+Reviewed `6800b78` on `mac-host` (PR #106). **I found two substantive correctness issues and three smaller ones.** All three host build jobs passed in [CI](https://github.com/mostlyheath/sidelit/actions/runs/50047035067).
+
+### Ranked findings
+
+1. **Medium — macOS directory listings can escape the held root.**  
+   [host/src/paths.rs:414–417](host/src/paths.rs#L414)  
+   The non-Linux implementation of `read_folder` discards the validated directory descriptor and reopens the pathname. If the served root is renamed and another directory takes its place, the host lists the replacement directory while document reads still use the original root. A directory swap between validation and listing can also expose names outside the root. Document contents remain protected by `open_beneath`.
+
+   **Fix:** Enumerate the validated directory descriptor using `fdopendir`/`readdir` on macOS. Add a regression test that replaces the root after `Root::new`.
+
+2. **Medium — the dependency check silently accepts failed inspection.**  
+   [.github/workflows/host-build.yml:127](.github/workflows/host-build.yml#L127)  
+   The `otool -L` pipeline is the left side of `&&`, so Bash exempts it from `errexit`. Both a clean dependency list and a failed inspection can produce a nonzero pipeline status and continue. I reproduced this under `bash -eo pipefail` with a stub returning exit 3 and another returning empty output. Both passed when the subsequent deployment-target check succeeded.
+
+   **Fix:** Capture `otool -L` output in a standalone assignment, require at least one dependency, then validate the captured paths with `awk` or `grep`.
+
+3. **Low — Apple Silicon Macs running a Rosetta shell are rejected.**  
+   [scripts/install-host.sh:45–51](scripts/install-host.sh#L45)  
+   A translated shell can report `Darwin/x86_64` on Apple Silicon. The installer rejects the machine even though it can run the native host.
+
+   **Fix:** For `Darwin/x86_64`, check `sysctl -in sysctl.proc_translated` before rejecting it. Keep native Intel Macs unsupported. [Apple documents this detection mechanism](https://developer.apple.com/documentation/apple-silicon/about-the-rosetta-translation-environment).
+
+4. **Low — the installer gives incorrect advice about an existing app.**  
+   [scripts/install-host.sh:101–107](scripts/install-host.sh#L101) · [docs/user-guide.md:230](docs/user-guide.md#L230)  
+   The message says a Mac with the app does not need the host. That is incorrect when the Mac is itself serving documents to another Mac. Both [SSH](src-tauri/src/remote/ssh.rs#L38) and [Rex](src-tauri/src/remote/rex.rs#L33) explicitly invoke `sidelit-host`. The message also appears for unrelated files and `sidelit-host` collisions.
+
+   **Fix:** Explain the command-name conflict and distinguish local app use from remote hosting. Preserve the existing refusal to overwrite foreign links.
+
+5. **Low — two installation instructions remain Linux-specific.**  
+   [docs/user-guide.md:241–251](docs/user-guide.md#L241) · [docs/install-and-how-it-works.md:285](docs/install-and-how-it-works.md#L285)  
+   The pinned `1.0.1` example cannot work on macOS because that release shipped only Linux hosts. The documented skill storage path is also wrong on macOS, where [setup.rs:107–112](host/src/setup.rs#L107) selects `~/Library/Application Support/Sidelit/integrations`.
+
+   **Fix:** Use a version that ships the Mac archive or qualify the example, and document both storage locations.
+
+### Checks that passed
+
+- **Installer portability:** No additional shell or utility bugs found. Linux CI passed dash, Bash and BusyBox sh.
+- **macOS packaging:** The [macos-15 job](https://github.com/mostlyheath/sidelit/actions/runs/50047035067/job/154283604483) passed the exact bsdtar flags, reported `minos 15.0`, listed only system libraries and uploaded `host-macos-arm64`.
+- **Python harness:** The Mac runner passed dash, Bash, temporary paths under `/var/folders`, and the real-binary setup case, including both skill links.
+- **Publishing and nightly:** Archive names, checksum filenames, artifact selection and version propagation match. I checked the expected file lists for stable and nightly versions.
+- **Remote compatibility:** I found no further Linux-only assumptions blocking SSH or Rex connections. The tailnet listener remains intentionally Linux-only.
+
+I reviewed the existing CI logs and performed read-only local checks. I did not run a release or a live Mac-to-Mac connection. No files changed, committed or pushed.
