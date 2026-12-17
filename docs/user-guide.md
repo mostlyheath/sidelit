@@ -227,7 +227,7 @@ Install it on the other machine, as your own user. It runs on Linux on x86_64 or
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 ```
 
-The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use; on a Mac it usually is not. A Mac that has the Sidelit app does not need the host: the app's own `sidelit` is already in `~/.local/bin`, so the script stops there and says so.
+The script prints each thing it does. It installs the host in `~/.local/share/sidelit/host/VERSION`, links `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` to it, and runs `sidelit-host setup`, which installs the agent skill in `~/.agents/skills/sidelit`, where Codex and Pi find it, and, if Claude Code is set up there (`~/.claude` exists), links it in `~/.claude/skills/sidelit` too. A skill of your own already in either place is kept. It never uses sudo or changes your shell profile. If a `sidelit` or `sidelit-host` it did not make is already in `~/.local/bin`, it says so and stops without changing anything. If `~/.local/bin` is not on your PATH, it prints the full paths to use; on a Mac it usually is not. On a Mac that has the Sidelit app, the app reads that Mac's own documents without a host, and its `sidelit` command is already in `~/.local/bin`, so the script stops there and says so.
 
 It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub release, over HTTPS. The host is not signed yet, so this catches a damaged download, not a changed release.
 
@@ -235,7 +235,7 @@ It checks the download's SHA-256 against `SHA256SUMS.txt` from the same GitHub r
 
 You do not start the host. When Sidelit connects and finds none running, it starts one in the background, so no tab for it appears in Rex: it briefly opens a tab to start it, which goes as soon as the host is running. Sidelit's own session there is named `sidelit-link`; it holds the port forward while you are connected, and you can leave it alone. The host keeps running after you disconnect or quit Sidelit, so it can keep documents an agent hands over while your Mac is away, until the machine restarts or you stop it. `sidelit-host doctor` says that it runs in the background and gives its process id; `sidelit-host stop` stops it, and Sidelit starts it again the next time it connects. A host from Sidelit 0.12.18 or earlier cannot run in the background, so Sidelit still starts one of those in a `sidelit-host` tab, as before, until you update the host on that machine.
 
-To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted: run `sidelit-host stop`, and Sidelit starts the new one when it reconnects. To install one version, put it after `sh -s --`:
+To update, run the same line again. The new version is installed beside the old one and the links switch to it. A host that is already running keeps the old version until it is restarted: run `sidelit-host stop`, and Sidelit starts the new one when it reconnects. To install one version, put it after `sh -s --` (on a Mac, a version after 1.0.3: earlier releases have no Mac host):
 
 ```sh
 curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh -s -- 1.0.1
@@ -248,7 +248,7 @@ rm -r ~/.local/share/sidelit/host
 rm ~/.local/bin/sidelit-host ~/.local/bin/sidelit
 ```
 
-If setup installed the skill (doctor says `current` for it), remove its links too; its files are in `~/.local/share/sidelit/integrations`:
+If setup installed the skill (doctor says `current` for it), remove its links too; its files are in `~/.local/share/sidelit/integrations`, or on a Mac in `~/Library/Application Support/Sidelit/integrations`:
 
 ```sh
 rm ~/.agents/skills/sidelit ~/.claude/skills/sidelit
