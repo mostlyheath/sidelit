@@ -96,7 +96,7 @@ def release(root: Path, version: str, binary: bytes | None = None, latest=False,
         (d / "SHA256SUMS.txt").write_text(sums)
 
 
-def toolbox(place: Path, leave_out=(), uname=None) -> str:
+def toolbox(place: Path, leave_out=(), uname=None, translated=False) -> str:
     tools = place / "tools"
     tools.mkdir()
     for tool in TOOLS:
@@ -106,6 +106,10 @@ def toolbox(place: Path, leave_out=(), uname=None) -> str:
     if uname:
         (tools / "uname").write_text(f"#!/bin/sh\ncase \"$1\" in -s) echo {uname[0]} ;; -m) echo {uname[1]} ;; esac\n")
         (tools / "uname").chmod(0o755)
+    if translated:
+        # sysctl as macOS answers it for a process under Rosetta.
+        (tools / "sysctl").write_text('#!/bin/sh\n[ "$*" = "-in sysctl.proc_translated" ] && echo 1\n')
+        (tools / "sysctl").chmod(0o755)
     return str(tools)
 
 
@@ -223,14 +227,19 @@ def main():
                 mac_root = place / "mac-releases"
                 release(mac_root, "0.12.0", latest=True, platform="macos-arm64")
                 mac_server = Server(mac_root)
-                mac = place / "mac"
-                (mac / "home").mkdir(parents=True)
-                result = run(shell, mac / "home", mac_server, toolbox(mac, uname=("Darwin", "arm64")))
-                check(result.returncode == 0, f"{shell} mac install exit {result.returncode}: {result.stderr}")
-                check(mac_server.requests == ["/latest/download/SHA256SUMS.txt",
-                                              "/download/v0.12.0/sidelit-host-0.12.0-macos-arm64.tar.gz"],
-                      f"{shell} mac downloads {mac_server.requests}")
-                check(os.readlink(mac / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"), f"{shell} mac link")
+                # Natively, and from a shell under Rosetta, which says x86_64.
+                for label, machine, translated in (("mac", "arm64", False), ("rosetta", "x86_64", True)):
+                    mac = place / label
+                    (mac / "home").mkdir(parents=True)
+                    mac_server.requests.clear()
+                    result = run(shell, mac / "home", mac_server,
+                                 toolbox(mac, uname=("Darwin", machine), translated=translated))
+                    check(result.returncode == 0, f"{shell} {label} install exit {result.returncode}: {result.stderr}")
+                    check(mac_server.requests == ["/latest/download/SHA256SUMS.txt",
+                                                  "/download/v0.12.0/sidelit-host-0.12.0-macos-arm64.tar.gz"],
+                          f"{shell} {label} downloads {mac_server.requests}")
+                    check(os.readlink(mac / "home/.local/bin/sidelit").endswith("/0.12.0/sidelit-host"),
+                          f"{shell} {label} link")
 
             case("an existing sidelit that is not ours stops it")
             for kind in ("file", "link"):
@@ -254,7 +263,7 @@ def main():
                     (mac / "home").mkdir(parents=True)
                     shutil.copytree(foreign / ".local", mac / "home/.local", symlinks=True)
                     result = run(shell, mac / "home", server, toolbox(mac, uname=("Darwin", "arm64")))
-                    check(result.returncode == 1 and "this Mac does not need the host" in result.stderr,
+                    check(result.returncode == 1 and "probably the app's own sidelit command" in result.stderr,
                           f"{shell} foreign {kind} app note on a Mac")
                     check(len(server.requests) == count, f"{shell} foreign {kind} on a Mac downloaded")
 

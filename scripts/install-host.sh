@@ -44,6 +44,10 @@ sidelit_install_host() (
 
 	system=$(uname -s)
 	machine=$(uname -m)
+	# A shell under Rosetta says x86_64 on an Apple Silicon Mac, which runs the arm64 host.
+	if [ "$system/$machine" = Darwin/x86_64 ] && [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+		machine=arm64
+	fi
 	case "$system/$machine" in
 	Linux/x86_64 | Linux/amd64) os=linux arch=x86_64 described="Linux on x86_64" ;;
 	Linux/aarch64 | Linux/arm64) os=linux arch=arm64 described="Linux on arm64" ;;
@@ -97,10 +101,12 @@ sidelit_install_host() (
 		*) return 1 ;;
 		esac
 	}
-	app_note=
-	[ "$os" = macos ] && app_note=" If the Sidelit app is installed on this Mac, that sidelit is the app's, and this Mac does not need the host."
 	for name in sidelit-host sidelit; do
 		link="$bin/$name"
+		app_note=
+		if [ "$os/$name" = macos/sidelit ]; then
+			app_note=" On a Mac with the Sidelit app, that is probably the app's own sidelit command. The app reads this Mac's documents without a host; the host is for serving them to Sidelit on another Mac, and it cannot share the sidelit name with the app."
+		fi
 		if [ -L "$link" ]; then
 			ours "$link" || fail "$link is a link to $(readlink "$link"), which this script did not make. Nothing was changed. Move it aside yourself if you want this installation, then run this again.$app_note"
 		elif [ -e "$link" ]; then

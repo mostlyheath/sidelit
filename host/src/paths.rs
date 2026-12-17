@@ -1,6 +1,8 @@
 use crate::files::{self, Snapshot, MAX_BYTES};
 use std::{
+    ffi::{CStr, OsStr, OsString},
     fs, io,
+    os::unix::{ffi::OsStrExt, io::AsRawFd},
     path::{Path, PathBuf},
 };
 
@@ -247,24 +249,20 @@ impl Root {
         let handle = self.open_beneath(&dir, true).map_err(denied)?;
         let mut entries = Vec::new();
         let mut truncated = false;
-        let read = read_folder(&handle, &dir).map_err(denied)?;
-        for (seen, entry) in read.enumerate() {
+        let read = Folder::open(&handle).map_err(denied)?;
+        for (seen, (name, kind)) in read.enumerate() {
             if seen == MAX_SCAN {
                 truncated = true;
                 break;
             }
-            let Ok(entry) = entry else { continue };
             // JSON carries only Unicode names; others are left out.
-            let Ok(name) = entry.file_name().into_string() else {
+            let Ok(name) = name.into_string() else {
                 continue;
             };
             if name.starts_with('.') {
                 continue;
             }
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let folder = if kind.is_symlink() {
+            let folder = if kind == Kind::Link {
                 match fs::canonicalize(dir.join(&name)) {
                     Ok(target) if self.inside(&target) && target.is_dir() => true,
                     Ok(target)
@@ -274,9 +272,9 @@ impl Root {
                     }
                     _ => continue,
                 }
-            } else if kind.is_dir() {
+            } else if kind == Kind::Folder {
                 true
-            } else if kind.is_file() && files::markdown(Path::new(&name)) {
+            } else if kind == Kind::File && files::markdown(Path::new(&name)) {
                 false
             } else {
                 continue;
@@ -403,17 +401,87 @@ pub fn image_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-// Lists the folder already opened, not whatever its path names by now.
-#[cfg(target_os = "linux")]
-fn read_folder(handle: &fs::File, _: &Path) -> io::Result<fs::ReadDir> {
-    use std::os::unix::io::AsRawFd;
-    fs::read_dir(format!("/proc/self/fd/{}", handle.as_raw_fd()))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Folder,
+    File,
+    Link,
+    Other,
 }
 
-// Elsewhere the path is listed after `open_beneath` has checked it; only names can race.
-#[cfg(not(target_os = "linux"))]
-fn read_folder(_: &fs::File, dir: &Path) -> io::Result<fs::ReadDir> {
-    fs::read_dir(dir)
+/// The names in the folder already opened, not whatever its path names by now, on Linux and macOS alike:
+/// `fdopendir` on a duplicate of the handle, and a name's kind from its entry or `fstatat` on that same
+/// descriptor, never from a path. A read error ends the listing.
+struct Folder(*mut libc::DIR);
+
+impl Folder {
+    fn open(handle: &fs::File) -> io::Result<Folder> {
+        let fd = unsafe { libc::fcntl(handle.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let stream = unsafe { libc::fdopendir(fd) };
+        if stream.is_null() {
+            let error = io::Error::last_os_error();
+            unsafe { libc::close(fd) };
+            return Err(error);
+        }
+        // The duplicate shares the handle's offset; start from the first entry whatever it is.
+        unsafe { libc::rewinddir(stream) };
+        Ok(Folder(stream))
+    }
+
+    fn kind_of(&self, name: &CStr) -> Kind {
+        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+        let done = unsafe {
+            libc::fstatat(
+                libc::dirfd(self.0),
+                name.as_ptr(),
+                &mut stat,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if done != 0 {
+            return Kind::Other;
+        }
+        match stat.st_mode & libc::S_IFMT {
+            libc::S_IFDIR => Kind::Folder,
+            libc::S_IFREG => Kind::File,
+            libc::S_IFLNK => Kind::Link,
+            _ => Kind::Other,
+        }
+    }
+}
+
+impl Iterator for Folder {
+    type Item = (OsString, Kind);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let entry = unsafe { libc::readdir(self.0) };
+            if entry.is_null() {
+                return None;
+            }
+            let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            let kind = match unsafe { (*entry).d_type } {
+                libc::DT_DIR => Kind::Folder,
+                libc::DT_REG => Kind::File,
+                libc::DT_LNK => Kind::Link,
+                libc::DT_UNKNOWN => self.kind_of(name),
+                _ => Kind::Other,
+            };
+            return Some((OsStr::from_bytes(name.to_bytes()).to_os_string(), kind));
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        unsafe { libc::closedir(self.0) };
+    }
 }
 
 #[cfg(test)]
@@ -510,6 +578,26 @@ mod tests {
             .collect();
         assert_eq!(names, ["notes.md", "src"]);
         assert!(root.list(&dir.join("src")).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_listing_reads_the_root_it_holds_not_a_folder_put_in_its_place() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("served");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("kept.md"), "# K").unwrap();
+        let root = Root::new(&dir).unwrap();
+        fs::rename(&dir, home.path().join("moved")).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("other.md"), "# O").unwrap();
+        let names: Vec<String> = root
+            .list(&root.0.clone())
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["kept.md"]);
     }
 
     #[test]

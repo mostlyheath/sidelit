@@ -124,8 +124,15 @@ jobs:
             file "$bin" | grep -Eq 'statically linked|static-pie linked'
           else
             # Only the system's own libraries, and the same floor as the app.
-            otool -L "$bin" | tee /dev/stderr | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)' && { echo "::error::The host links a library macOS does not ship."; exit 1; }
-            otool -l "$bin" | grep -A3 LC_BUILD_VERSION | tee /dev/stderr | grep -Eq "minos $MACOSX_DEPLOYMENT_TARGET\$"
+            # Captured first, so a failing otool fails the step.
+            libraries=$(otool -L "$bin" | tail -n +2 | awk '{print $1}')
+            printf '%s\n' "$libraries"
+            test -n "$libraries"
+            outside=$(printf '%s\n' "$libraries" | grep -Ev '^(/usr/lib/|/System/Library/)' || true)
+            test -z "$outside" || { echo "::error::The host links $outside, which macOS does not ship."; exit 1; }
+            build=$(otool -l "$bin" | grep -A3 LC_BUILD_VERSION)
+            printf '%s\n' "$build"
+            printf '%s\n' "$build" | grep -Eq "minos $MACOSX_DEPLOYMENT_TARGET\$"
           fi
           test "$("$bin" --version)" = "Sidelit $version host"
           mkdir -p "$RUNNER_TEMP/names"

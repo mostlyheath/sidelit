@@ -282,9 +282,9 @@ On the other machine:
 | What | Where |
 | --- | --- |
 | The host | `~/.local/share/sidelit/host/VERSION/`, linked from `~/.local/bin/sidelit-host` and `~/.local/bin/sidelit` |
-| The skill | `~/.local/share/sidelit/integrations`, linked from `~/.agents/skills/sidelit` and `~/.claude/skills/sidelit` |
+| The skill | `~/.local/share/sidelit/integrations` (on a Mac, `~/Library/Application Support/Sidelit/integrations`), linked from `~/.agents/skills/sidelit` and `~/.claude/skills/sidelit` |
 | Documents waiting | `~/.local/state/sidelit/waiting.json`, readable only by you |
-| The command's socket | `$XDG_RUNTIME_DIR/sidelit/host.sock`, readable only by you |
+| The command's socket | `$XDG_RUNTIME_DIR/sidelit/host.sock` (on a Mac, `sidelit-UID/host.sock` in your temporary folder), readable only by you |
 
 The host keeps no log and writes nothing about your documents to its output.
 
