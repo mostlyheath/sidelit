@@ -36,19 +36,53 @@
     "api_call_count": 61
   },
   "redaction": {
-    "replacements": 16,
+    "replacements": 17,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 0,
       "credentialed_uri": 0,
-      "entropy": 14,
+      "entropy": 15,
       "key_context": 2,
       "provider_token": 0,
       "shell_stdin": 0
     }
   },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01WXJtVEB1DiaF5YPMbCijTi",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "rex"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "417a0ae1fb22",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 711,
+        "end": 712,
+        "entry_ids": [
+          "5d52a29f-fe8f-442a-95a2-9b517fe6bf9e"
+        ],
+        "tool_use_id": "toolu_01WXJtVEB1DiaF5YPMbCijTi"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01WXJtVEB1DiaF5YPMbCijTi"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: rex",
+        "default_collapsed": true
+      }
+    }
+  ],
   "session_metrics": {
     "turn_count": 1
   }
