@@ -31,14 +31,14 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          ## Markdown selection fixes in 1.0.3
+          ## The Sidelit host on a Mac in 1.0.4
 
-          - In **Read** and **Edit**, clicking inside highlighted text now dismisses the **Explain**, **Review**, and **Change** menu when the selection clears. You no longer need to press Escape.
-          - In **Edit**, the selection menu leaves the formatting toolbar uncovered, even near the top or bottom of the document pane.
+          - The optional [Sidelit host](https://github.com/mostlyheath/sidelit/blob/v1.0.4/docs/user-guide.md#install-the-host) now runs on Apple Silicon Macs with macOS 15 or later, as well as on Linux. Run the same install line on the other Mac to read its documents from Sidelit on yours, over Rex or SSH.
+          - A host lists the folder it is serving even if another folder is moved into that folder's place while it runs.
 
-          If you already have Sidelit, choose **Check for Updates…** in the Sidelit menu.
+          The app is unchanged apart from its version. If you already have Sidelit, choose **Check for Updates…** in the Sidelit menu.
 
-          The optional [Sidelit host for Linux](https://github.com/mostlyheath/sidelit/blob/v1.0.3/docs/user-guide.md#install-the-host) is unchanged apart from its version. The host archives are unsigned. The install script checks their SHA-256 checksums.
+          The host archives are unsigned. The install script checks their SHA-256 checksums.
 
           NOTES
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
