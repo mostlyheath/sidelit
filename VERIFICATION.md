@@ -1,5 +1,11 @@
 # Verification
 
+## Markdown handoffs and Read (2026-12-20)
+
+- Reproduced a waiting remote document opening in the workspace when the tab in front closed. The [regression test](browser/scorro-direct.spec.ts) passed after routing that first visit through the same reader choice as clicking the tab.
+- On Linux, 94 distinct Chromium checks passed across the focused runs covering handoffs, remote documents, clipboard, recovery, Scorro on desktop and the Reading sidebar. The production frontend in WebKit at 390 and 1280 px opened the [Aliasing sample](samples/Aliasing.md) through a mocked host. It rendered inline math, requested the figure only on demand and returned from the read-only workspace through Read. The installed Mac app still needs a live host check.
+- TypeScript, production build and frontend tests passed (1,374 passed, five skipped). Desktop Rust formatting, check and remote tests passed (85 passed, one ignored). Host formatting and Clippy passed.
+
 ## Default reading and consecutive PDF turns (2026-12-20)
 
 - On Linux, checked a fresh preference store, saved opt-out, explicit Source, handoffs, reviews, returning to a dirty editor and a PDF opened over an existing Scorro session. Chromium used the real frontend and mocked native bridge. The 67 reader tests passed across the focused runs. The welcome view, setup and command coverage checks passed too.

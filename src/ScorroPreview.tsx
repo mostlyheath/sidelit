@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
+import { clipboardLink, isClipboard } from "./clipboard-page";
+import { isRemote, machineOf } from "./remote-id";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
 import { useQuestionIndex } from "./question-library";
@@ -35,18 +37,21 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, file, reading, direct, target, visit, onClose }: {
+export default function ScorroPreview({ doc, title, file, reading, direct, target, visit, onRemoteLink, onClose }: {
   reading: Reading;
   direct?: boolean;
   target?: ReadingTarget;
   visit: (path: string, target: ReadingTarget) => void;
+  onRemoteLink: (from: string, href: string) => Promise<void>;
   file: AnnotationFile;
   doc: Document;
   title: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const history = useMemo(() => reading.scorro(doc.path), [reading, doc.path]);
+  const clipboard = isClipboard(doc.path);
+  const machine = machineOf(doc.path);
+  const history = useMemo(() => clipboard ? undefined : reading.scorro(doc.path), [clipboard, reading, doc.path]);
   const [open, setOpen] = useState(false);
   const { status, memory, reason } = useSyncExternalStore(file.subscribe, file.snapshot);
   const [confirmDiscard, setConfirmDiscard] = useState<number>();
@@ -88,15 +93,18 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
     },
   };
   const back = target?.back;
-  const loadImage = useCallback((reference: string) => api.image(doc.path, reference), [doc.path]);
+  const loadImage = useCallback((reference: string) =>
+    (isRemote(doc.path) ? api.remoteImage : api.image)(doc.path, reference), [doc.path]);
   const close = () => {
     reading.rememberReader();
     dialog.current?.close();
     onClose();
   };
   const onLink = useCallback((href: string) => {
-    void api.link(doc.path, href).catch(() => setLinkFailed(true));
-  }, [doc.path]);
+    if (clipboard && !clipboardLink(href)) { setLinkFailed(true); return; }
+    const opening = isRemote(doc.path) ? onRemoteLink(doc.path, href) : api.link(clipboard ? null : doc.path, href);
+    void opening.catch(() => setLinkFailed(true));
+  }, [clipboard, doc.path, onRemoteLink]);
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -114,9 +122,9 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
     <div className="scorro-preview-body">
       <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
         <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
-          {open && (memory ? <Reader library={library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
-            title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
-            onClose={close} onLink={onLink} loadImage={loadImage} /> : <button onClick={close}>Cancel opening Scorro</button>)}
+          {open && (memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+            title={machine ? title + " · on " + machine + " · read only" : dirty(doc) && !changed ? title + " · Unsaved draft" : title}
+            onClose={close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : <button onClick={close}>Cancel opening Scorro</button>)}
         </Suspense>
       </Contained>
     </div>

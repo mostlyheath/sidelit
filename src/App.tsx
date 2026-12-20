@@ -125,7 +125,17 @@ const Source = lazy(async () => (sourceModule = await import("./Source")));
 const NATIVE_IDS = COMMANDS.filter((command) => command.menu).map((command) => command.id);
 const name = (path: string) => isClipboard(path) ? clipboardTitle(path) : path.split("/").pop() ?? path;
 const readerFile = ({ path, stagedPlan }: Pick<Opened, "path" | "stagedPlan">) =>
-  !stagedPlan && !isRemote(path) && !isClipboard(path) && formatForPath(path) === "markdown";
+  !stagedPlan && formatForPath(path) === "markdown";
+
+// A tab may have a pending destination even when it was opened in the background.
+// Let the workspace show Source, review controls, conflicts and directed jumps.
+function readingTab(doc: Document) {
+  const { arrival } = doc;
+  const review = verdicts.forDocument(doc.path);
+  return readerFile(doc) && (doc.mode === "rendered" || !!doc.editorPending) &&
+    !doc.pending && !arrival?.source && !arrival?.find && !arrival?.walk &&
+    !(review && reviewOpenFor(review));
+}
 
 export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
@@ -778,6 +788,12 @@ export default function App() {
     setServerUrl("");
     setCompare(null);
   }, [startScorro]);
+  const activateTab = (path: string) => {
+    const tab = documents.get(path);
+    const read = !!tab && openScorroRef.current && readingTab(tab);
+    visit(path);
+    activate(path, read);
+  };
   const open = useCallback(async (path: string, { source, background, turn, destination, preferReader, reveal }: {
     source?: boolean; background?: () => void; turn?: number;
     destination?: { anchor?: string; text?: string };
@@ -787,10 +803,9 @@ export default function App() {
     const show = (file: Opened) => {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
-      // Only a plain foreground open can use the preference. Existing tabs
-      // own their editor state, selection, pending arrivals and undo history.
-      const direct = !!(preferReader && openScorroRef.current && !quiet && !source &&
-        !documents.get(file.path) && readerFile(file));
+      // Background handoffs can defer the editor too, but never take focus.
+      // documents.open preserves an existing tab and its undo history.
+      const direct = !!(preferReader && openScorroRef.current && !source && readerFile(file));
       documents.open(file, source ? "source" : direct ? "reader" : "rendered");
       // A late stop still has a tab and a watch, but cannot take the current stop's place.
       if (turn !== undefined && turn !== navigation.current) return;
@@ -807,7 +822,7 @@ export default function App() {
       if ((destination?.anchor != null || reveal) && activeRef.current === file.path) closeScorro();
       if (destination) from = reading.capture(activeRef.current);
       if (source) documents.setMode(file.path, "source");
-      activate(file.path, direct);
+      activate(file.path, direct && readingTab(documents.get(file.path)!));
     };
     if (isRemote(path)) {
       const format = formatForPath(path);
@@ -837,11 +852,8 @@ export default function App() {
     try {
       const text = await api.readClipboard();
       if (!text) { say("The clipboard holds no text."); return; }
-      const path = documents.openClipboard(text);
-      activeRef.current = path;
-      setActive(path);
-      setServerUrl("");
-      setCompare(null);
+      const path = documents.openClipboard(text, openScorroRef.current);
+      activate(path, openScorroRef.current);
     } catch (error) {
       say(typeof error === "string" ? error : "Sidelit could not read the clipboard.");
     } finally { modalBusy.current = false; }
@@ -857,10 +869,11 @@ export default function App() {
       const explicit = !!target || (resume && !!reading.scorro(path).load());
       const existing = documents.get(path);
       if (existing) {
-        if (!target || readerFile(existing)) activate(path, explicit, target);
+        if (explicit && readerFile(existing)) activate(path, true, target);
+        else if (!target) activateTab(path);
         return;
       }
-      if (isRemote(path)) { await open(path); return; }
+      if (isRemote(path)) { await open(path, { preferReader: true }); return; }
       // Neither the library nor a saved position grants access. The slot
       // requires native approval and a current-session path requires a grant.
       const index = reading.index(path);
@@ -900,27 +913,34 @@ export default function App() {
   // A document on another machine that Rust has not granted yet: its native dialog names the machine and the path
   // and asks once. Declining opens nothing.
   const openChosen = async (id: string, destination?: { anchor?: string }) => {
-    try { await open(id, { destination }); return true; }
+    const options = { destination, preferReader: !destination?.anchor };
+    try { await open(id, options); return true; }
     catch (e) { if (!notGranted(e)) throw e; }
     const granted = await api.remoteChoose(id, false);
     if (!granted) return false;
-    await open(granted, { destination });
+    await open(granted, options);
     return true;
   };
   // A link in a document on another machine: Markdown on the same machine opens as a document there, a code or other
   // text file opens when Rust grants it (in this document's folder or one allowed there) and goes to its line, an
   // anchor goes to its heading, a web or mail address goes to the browser, and anything else is refused with a reason.
-  const followRemoteLink = (from: string, href: string) => {
+  const openRemoteLink = async (from: string, href: string) => {
     const link = remoteLink(from, href);
     if (link.kind === "anchor") pointToAnchor(from, link.anchor, reading.capture(from));
-    else if (link.kind === "web") void api.webLink(link.url).catch(report);
-    else if (link.kind === "refused") say(link.why);
-    else if (link.kind === "file") void api.remoteLinked(from, link.reference).then(async (id) => {
+    else if (link.kind === "web") await api.webLink(link.url);
+    else if (link.kind === "refused") throw new Problem(link.why);
+    else if (link.kind === "file") {
+      const id = await api.remoteLinked(from, link.reference);
       // Rust asked the person about a hidden file, and they said no.
       if (!id) return;
       await open(id, { destination: { anchor: link.anchor } });
-    }).catch((e) => { const refused = linkRefusal(rawText(e)); report(refused ? new Problem(refused) : e, `open that file on ${machineOf(from) ?? "that machine"}`); });
-    else void openChosen(link.id, { anchor: link.anchor }).catch(report);
+    } else await openChosen(link.id, { anchor: link.anchor });
+  };
+  const followRemoteLink = (from: string, href: string) => {
+    void openRemoteLink(from, href).catch(e => {
+      const refused = linkRefusal(rawText(e));
+      report(refused ? new Problem(refused) : e, `open that file on ${machineOf(from) ?? "that machine"}`);
+    });
   };
   const goToChange = useCallback((index: number) => {
     setChangeNav(old => ({ index, nonce: old.nonce + 1 }));
@@ -1085,14 +1105,17 @@ export default function App() {
   const restoreSession = async () => {
     const session: Session | null = await api.restoreSession();
     if (!session) return;
-    for (const saved of session.documents) documents.restore(saved);
+    for (const saved of session.documents) documents.restore(saved, openScorroRef.current && !session.unsent);
     // Quit can outlast its wait for the folder or disk. Keep the request with its drafts from this point.
     restoredUnsentRef.current = session.unsent;
     setRestoredUnsent(session.unsent);
     receivedSession.current = true;
     if (session.workspace) await root(session.workspace).catch(report);
-    setActive(session.active ?? documents.docs.at(-1)?.path ?? "");
+    const path = session.active ?? documents.docs.at(-1)?.path ?? "";
     await Promise.all(documents.docs.filter((d) => !isRemote(d.path) && !isClipboard(d.path)).map((d) => documents.refresh(d.path)));
+    // Restore the composer and any conflicts in front of the document.
+    if (session.unsent || quitting.current) setActive(path);
+    else activateTab(path);
     finishStartup(recovery.enabled);
   };
   useEffect(() => {
@@ -1169,7 +1192,8 @@ export default function App() {
                   await open(request.path, {
                     source: request.source,
                     reveal,
-                    preferReader: !reveal && !handoff && !request.append,
+                    // A native file link with an empty fragment has no jump to reveal.
+                    preferReader: !request.source && !request.review && !request.stops.length && !request.anchor && !request.append,
                     destination: request.anchor != null ? { anchor: request.anchor } : undefined,
                     background: request.chosen ? undefined : () => {
                       deferred = true;
@@ -1406,7 +1430,11 @@ export default function App() {
       richModule?.closeRich(d.path);
       forgetPreviewPosition(d.path);
       requestAnimationFrame(() => { if (!documents.get(d.path)) richModule?.disposeRich(d.path); });
-      setActive((current) => current === d.path ? documents.docs.at(-1)?.path ?? "" : current);
+      // A waiting handoff may get its first visit when the tab in front closes.
+      // Leave already visited tabs in the workspace the reader returned to.
+      const next = documents.docs.at(-1);
+      if (activeRef.current === d.path && next?.editorPending && !server.current) activateTab(next.path);
+      else setActive(current => current === d.path ? next?.path ?? "" : current);
       setCompare(null);
       if (isClipboard(d.path)) return;
       // Closing a document on another machine releases its watch there.
@@ -1738,8 +1766,14 @@ export default function App() {
   };
   // Read, from the button or the key. The fidelity gate can keep the file in Source;
   // then nothing changed, and an open comparison stays.
+  const readInScorro = !!doc && openScorro && readerFile(doc) && !comparison && !serverUrl;
   const showRead = () => {
-    if (!doc || reason || sizeOff(doc, "read")) return;
+    if (!doc) return;
+    if (readInScorro) {
+      startScorro(doc.path, rememberReadSelection(doc));
+      return;
+    }
+    if (reason || sizeOff(doc, "read")) return;
     if (mode === "rendered") setEditing(false);
     else {
       documents.setMode(doc.path, "rendered", true);
@@ -1787,7 +1821,7 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
-    clipboard, stagedPlan: doc?.stagedPlan, comparing: !!comparison, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
+    clipboard, readInScorro, stagedPlan: doc?.stagedPlan, comparing: !!comparison, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
   // A confirmed link or a file chosen outside the window can replace the active tab while reading.
   // Native dialog close would restore focus to the old tab, or nowhere if that editor has gone.
@@ -2026,7 +2060,7 @@ export default function App() {
             files={machineFilesShown ? { list: <MachineFiles machine={shownMachine} shows={remote.looks.shows} remote={remote} reviews={waitingReviews}
               docs={docs} active={active} tints={remote.looks.tints} report={report}
               onTake={async (machine, entry) => { await api.remoteTake(machine, entry.id); }}
-              onActivate={(path) => { setActive(path); setServerUrl(''); setCompare(null); }}
+              onActivate={activateTab}
               onOpen={async (id) => { if (!(await openChosen(id))) throw new Problem("Nothing was opened.", "Sidelit was not allowed to read it."); }}
               onUngranted={(machine) => machines.ungranted(machine)} />,
               hideLocal: !!shownMachine, localLabel: shownMachine ? undefined : workspace ? name(workspace) : "No folder open" } : undefined}
@@ -2055,12 +2089,7 @@ export default function App() {
                     onKeyDown={(e) => {
                       if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void close(d); }
                     }}
-                    onClick={() => {
-                      visit(d.path);
-                      setActive(d.path);
-                      setServerUrl('');
-                      setCompare(null);
-                    }}
+                    onClick={() => activateTab(d.path)}
                   >
                     <Icon type="file" />
                     <span>{name(d.path)}</span>
@@ -2358,6 +2387,7 @@ export default function App() {
       {pdf && <PdfTrial key={`pdf-${pdf.key}`} preparation={pdfPreparation} file={pdf.file} onClose={() => setPdf(undefined)} />}
       {scorro && scorroSession && <ScorroPreview key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
         direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
+        onRemoteLink={openRemoteLink}
         title={name(scorro.path)} onClose={() => {
           const restored = scorroSession.restore?.(scorro);
           if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);

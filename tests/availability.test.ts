@@ -30,15 +30,19 @@ const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable:
 const none = { dialog: false, panel: false, busy: false };
 
 describe('Open Scorro Reader', () => {
-  it('is a separate read-only preview for local Markdown, even beyond the editor limits', () => {
+  it('reads local and remote Markdown even beyond the editor limits', () => {
     const large = { ...open, mode: 'source' as const, length: 600 * 1024 };
     expect(why('scorro', large)).toBeUndefined();
     expect(why('mode-read', large)).toBeTruthy();
     expect(why('mode-edit', large)).toBeTruthy();
+    expect(why('mode-read', { ...large, readInScorro: true })).toBeUndefined();
+    expect(why('mode-read', { ...large, readInScorro: true, remote: 'arthur' })).toBeUndefined();
+    expect(why('scorro', { ...open, remote: 'arthur' })).toBeUndefined();
+    expect(why('scorro', { ...open, clipboard: true })).toBeUndefined();
     expect(why('scorro', { ...open, editing: true })).toBeUndefined();
     for (const unavailable of [
       { doc: false }, { format: 'mdx' }, { format: 'html' }, { format: 'text' }, { comparing: true },
-      { clipboard: true }, { stagedPlan: true }, { remote: 'arthur' }, { serverUrl: true },
+      { stagedPlan: true }, { serverUrl: true },
     ]) expect(why('scorro', { ...open, ...unavailable })).toBeTruthy();
   });
 });

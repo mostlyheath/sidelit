@@ -9,7 +9,7 @@ import { Contents } from "../src/scorro/Contents";
 let root: Root;
 function saved(doc: ScorroDocument, block: number) {
   const item = captureBookmark(doc, { block, fraction: .4 })!;
-  return { bookmarks: locateBookmarks(doc, [item]), goBookmark: vi.fn(), removeBookmark: vi.fn(), durable: true };
+  return { bookmarks: locateBookmarks(doc, [item]), goBookmark: vi.fn(), removeBookmark: vi.fn(), lifetime: "saved" as const };
 }
 function mount() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

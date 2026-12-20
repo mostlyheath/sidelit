@@ -85,7 +85,7 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Find in Source | In Source | Cmd/Ctrl+F |
 | Replace in Source | In Source | Cmd/Ctrl+Alt+F |
 
-New local Markdown tabs open in Scorro by default. Change this in **Settings → General**. From an editor tab, choose **View → Open Scorro Reader** or search for “Scorro” in the command palette. The reader shows the current draft. Use **Close reader** to return to the original view. **Esc** dismisses any open reader controls first, then closes the reader. The shortcuts for Read, Edit and Source keep their usual behavior outside the reader.
+Markdown opens in Scorro by default, including plain host and CLI handoffs. **Read** (⌘1) opens the current Markdown buffer in Scorro. To use the classic reader, turn off **Settings → General → Use Scorro for Markdown Reading**. From an editor tab, choose **View → Open Scorro Reader** or search for “Scorro” in the command palette. The reader shows the current draft. Use **Close reader** to return to the original view. **Esc** dismisses any open reader controls first, then closes the reader. Edit and Source keep their usual behavior outside the reader.
 
 Over a document, the back and forward buttons on a mouse also run **Back** and **Forward**.
 

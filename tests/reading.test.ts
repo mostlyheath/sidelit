@@ -125,6 +125,11 @@ it("flushes the live Scorro pane on Quit independently of editor views and respe
   await reading.seen(path, "disk text", () => true);
   await reading.flush(true);
   expect(history.load()).toBeUndefined();
-  reading.scorro(remote).save(saved);
-  expect(reading.has(remote)).toBe(false);
+  const remotePage = "remote://arthur/home/paper.md";
+  reading.scorro(remotePage).save(saved);
+  expect(reading.scorro(remotePage).load()).toEqual(saved);
+  await reading.flush(true);
+  expect(storeReading.mock.calls.flatMap(([places]) => places).some(p => p.path === remotePage)).toBe(false);
+  await reading.forget(remotePage);
+  expect(reading.scorro(remotePage).load()).toBeUndefined();
 });

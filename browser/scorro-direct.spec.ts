@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { Place } from "../src/reading";
 import { BASE, IDEAS, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabButton, test, typeAtEnd } from "./fixtures";
@@ -12,7 +13,7 @@ const modules = (page: Page) => page.evaluate(() => performance.getEntriesByType
 test("opt in without remounting the editor, then start in Scorro without either editor", async ({ page, mock }) => {
   const original = await editor(page).elementHandle();
   await mock.emit("menu-action", "settings");
-  const setting = page.getByRole("checkbox", { name: "Open Local Markdown Files in Scorro Reader" });
+  const setting = page.getByRole("checkbox", { name: "Use Scorro for Markdown Reading" });
   await expect(setting).not.toBeChecked();
   await setting.check();
   await page.keyboard.press("Escape");
@@ -50,7 +51,7 @@ test.describe("direct Scorro opens", () => {
     await page.keyboard.press("Escape");
     await expect(editor(page)).toContainText("The first paragraph");
     await mock.emit("menu-action", "settings");
-    const setting = page.getByRole("checkbox", { name: "Open Local Markdown Files in Scorro Reader" });
+    const setting = page.getByRole("checkbox", { name: "Use Scorro for Markdown Reading" });
     await expect(setting).toBeChecked();
     await setting.uncheck();
     await page.keyboard.press("Escape");
@@ -81,12 +82,24 @@ test.describe("direct Scorro opens", () => {
     expect(await mock.documentWrites()).toEqual([]);
   });
 
-  test("a remote page stays in its usual read-only view", async ({ page, mock }) => {
-    await mock.fromHost("arthur", [{ ...arrival, path: "remote://arthur/home/me/notes.md" }]);
-    await expect(editor(page)).toContainText("Notes on arthur");
+  test("a handoff from arthur opens Scorro without loading an editor or touching local files", async ({ page, mock }) => {
+    const path = "remote://arthur/home/me/notes.md";
+    await mock.fromHost("arthur", [{ ...arrival, path }]);
+    await ready(page);
+    await expect(reader(page)).toContainText("Notes on arthur");
+    await expect(reader(page)).toContainText("on arthur · read only");
+    expect(await modules(page)).toEqual([]);
+    await reader(page).getByRole("button", { name: "Bookmark this passage" }).click();
+    await page.keyboard.press("Escape");
     await expect(modeButton(page, "Edit")).toBeDisabled();
-    await expect(reader(page)).toHaveCount(0);
-    expect(await mock.calls("load_annotations")).toEqual([]);
+    await modeButton(page, "Read").click();
+    await ready(page);
+    await expect(reader(page).getByRole("button", { name: "Remove bookmark" })).toBeVisible();
+    await reader(page).getByRole("button", { name: "Contents", exact: true }).click();
+    await expect(reader(page)).toContainText("Bookmarks last until you close the document tab.");
+    for (const cmd of ["load_annotations", "store_annotations", "reading_questions", "open_document", "store_reading"])
+      expect(await mock.calls(cmd)).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
   });
 
   test("a failed worker still leaves Escape and the normal editor available", async ({ page, mock }) => {
@@ -113,7 +126,12 @@ test.describe("direct Scorro opens", () => {
     expect(await modules(page)).toEqual([]);
     await reader(page).getByRole("button", { name: "Close reader" }).click();
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("New edition");
-    await expect(modeButton(page, "Read")).toBeDisabled();
+    await expect(modeButton(page, "Edit")).toBeDisabled();
+    await modeButton(page, "Read").click();
+    await ready(page);
+    await expect(reader(page)).toContainText("New edition");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("New edition");
     expect(await mock.documentWrites()).toEqual([]);
     expect(await mock.disk(PLAN)).toBe(updated);
   });
@@ -131,28 +149,32 @@ test.describe("direct Scorro opens", () => {
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("Guide");
     await expect(reader(page)).toHaveCount(0);
     await tabButton(page, "plan.md").click();
-    await expect(editor(page)).toContainText("The first paragraph");
+    await expect(reader(page)).toContainText("The first paragraph");
+    await page.keyboard.press("Escape");
     await tabButton(page, "ideas.md").click();
-    await expect(editor(page)).toContainText("A list of things");
+    await expect(reader(page)).toContainText("A list of things");
     expect(await mock.documentWrites()).toEqual([]);
   });
 
-  test("foreground handoffs, reviews, explicit pointers and Source take precedence", async ({ page, mock }) => {
+  test("plain CLI handoffs use Scorro while reviews, explicit pointers and Source take precedence", async ({ page, mock }) => {
     await mock.queue([{ ...arrival, handed: true }]);
-    await expect(editor(page)).toContainText("The first paragraph");
+    await ready(page);
+    await expect(reader(page)).toContainText("The first paragraph");
     await mock.queue([{ ...arrival, chosen: true, path: IDEAS, stops: [{ find: "things", note: "Start here" }] }]);
     await expect(page.getByText("Start here")).toBeVisible();
     await mock.queue([{ ...arrival, chosen: true, path: ROOT + "/docs/guide.md", source: true }]);
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("Guide");
     await mock.queue([{ ...arrival, chosen: true, review: { id: "waiting" } }]);
     await expect(page.getByRole("region", { name: "Review bar" })).toBeVisible();
-    expect(await mock.calls("load_annotations")).toEqual([]);
+    expect((await mock.calls("load_annotations")).map(call => call.args.path)).toEqual([PLAN]);
     expect(await mock.calls("verdict_send")).toEqual([]);
     expect(await mock.documentWrites()).toEqual([]);
   });
 
   test("a fresh tab from Files goes to Scorro and the prior draft retains Undo", async ({ page, mock }) => {
     await mock.queue([{ ...arrival, handed: true }]);
+    await ready(page);
+    await page.keyboard.press("Escape");
     await expect(editor(page)).toBeVisible();
     await modeButton(page, "Edit").click();
     await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Unsaved.");
@@ -161,6 +183,8 @@ test.describe("direct Scorro opens", () => {
     await expect(reader(page)).toContainText("A list of things");
     await page.keyboard.press("Escape");
     await tabButton(page, "plan.md").click();
+    await expect(reader(page)).toContainText("Unsaved.");
+    await page.keyboard.press("Escape");
     await expect(editor(page)).toContainText("Unsaved.");
     await modeButton(page, "Edit").click();
     await editor(page).focus();
@@ -210,6 +234,111 @@ test.describe("Reading list", () => {
     await expect(reader(page)).toContainText("The first paragraph");
     expect(await mock.calls("open_document")).toEqual([]);
     expect(await modules(page)).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});
+
+test.describe("the remote Aliasing sample", () => {
+  const root = "remote://arthur/home/me/samples";
+  const path = root + "/Aliasing.md";
+  const svg = readFileSync(new URL("../samples/assets/aliasing.svg", import.meta.url));
+  const sample = readFileSync(new URL("../samples/Aliasing.md", import.meta.url), "utf8");
+  test.use({ editorFirst: false, config: { ...config, remote: {
+    files: { [path]: sample, [root + "/other.md"]: "# Other paper\n\n[Read waves](Aliasing.md)\n\n[Web](https://example.org/)" },
+    images: { [root + "/assets/aliasing.svg"]: "data:image/svg+xml;base64," + svg.toString("base64") },
+  } } });
+
+  test("closing the current tab reveals a waiting remote handoff in Scorro", async ({ page, mock }) => {
+    await mock.queue([{ ...arrival, source: true }]);
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("The first paragraph");
+    await mock.fromHost("arthur", [{ ...arrival, path }]);
+    await expect(tabButton(page, "Aliasing.md")).toBeVisible();
+    await expect(reader(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Close plan.md" }).click();
+    await ready(page);
+    await expect(reader(page)).toContainText("Two waves, one recording");
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("Scorro draws inline math and fetches a figure only from its original host on request", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [{ ...arrival, path }]);
+    await ready(page);
+    const article = reader(page).locator("article");
+    await expect(article.getByRole("heading", { name: "Two waves, one recording" })).toBeVisible();
+    await expect(article.locator(".scorro-math:not(.scorro-display)[data-tex^='2'] .katex")).toBeVisible();
+    await expect(article.locator(".scorro-math[data-tex='1/8'] .katex")).toHaveCount(1);
+    expect(await mock.calls("remote_image")).toEqual([]);
+    await article.getByRole("button", { name: "Show figure" }).click();
+    await expect(article.getByRole("button", { name: "Expand figure" })).toBeVisible();
+    expect((await mock.calls("remote_image")).map(c => c.args)).toEqual([{ document: path, reference: "assets/aliasing.svg" }]);
+    expect(await mock.calls("image_data")).toEqual([]);
+    expect(await mock.calls("load_annotations")).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("remote links use the web and remote grants, never a local path", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [{ ...arrival, path: root + "/other.md" }]);
+    await ready(page);
+    await reader(page).getByText("Web", { exact: true }).click();
+    await reader(page).getByRole("button", { name: "Open link" }).click();
+    await mock.waitForCall("open_web_link");
+    await reader(page).getByText("Read waves", { exact: true }).click();
+    await reader(page).getByRole("button", { name: "Open link" }).click();
+    await expect(reader(page)).toContainText("Two waves, one recording");
+    expect(await mock.calls("open_link")).toEqual([]);
+    expect(await mock.calls("open_document")).toEqual([]);
+  });
+});
+
+test.describe("restoring the reading workspace", () => {
+  test.use({ editorFirst: false, config: { ...config, recovery: "on" } });
+  test("restored Read tabs use Scorro and explicit Source stays in Source", async ({ page, mock }) => {
+    await mock.queue([arrival]);
+    await ready(page);
+    await mock.waitForCall("save_session");
+    const restore = async () => {
+      await page.reload();
+      await page.getByRole("button", { name: "Restore session" }).click({ force: true });
+      await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+    };
+    await restore();
+    await ready(page);
+    expect(await modules(page)).toEqual([]);
+    await expect(reader(page)).toContainText("The first paragraph");
+    await page.keyboard.press("Escape");
+    await modeButton(page, "Source").click();
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("# Plan");
+    await expect.poll(async () => JSON.stringify((await mock.calls("save_session")).at(-1)?.args)).toContain('"mode":"source"');
+    await restore();
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("# Plan");
+    await expect(reader(page)).toHaveCount(0);
+    await mock.emit("menu-action", "mode-read");
+    await ready(page);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});
+
+test.describe("read-only and directed arrivals", () => {
+  test.use({ editorFirst: false, config: { ...config, clipboard: "# Clipboard test\n\n![Private](local.svg)" } });
+  test("clipboard Markdown reads without file access or a private record", async ({ page, mock }) => {
+    await mock.emit("menu-action", "clipboard");
+    await ready(page);
+    await expect(reader(page)).toContainText("Clipboard test");
+    await expect(reader(page).getByRole("button", { name: "Show figure" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(modeButton(page, "Edit")).toBeDisabled();
+    for (const cmd of ["image_data", "remote_image", "load_annotations", "store_annotations", "open_document"])
+      expect(await mock.calls(cmd)).toEqual([]);
+  });
+  test("a deferred walkthrough keeps its instructions when the tab is chosen", async ({ page, mock }) => {
+    await mock.queue([arrival]);
+    await ready(page);
+    await mock.queue([{ ...arrival, path: IDEAS, handed: true, stops: [{ find: "things", note: "Start with the list" }] }]);
+    await expect(page.locator(".tab")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await tabButton(page, "ideas.md").click();
+    await expect(page.getByText("Start with the list")).toBeVisible();
+    await expect(reader(page)).toHaveCount(0);
     expect(await mock.documentWrites()).toEqual([]);
   });
 });

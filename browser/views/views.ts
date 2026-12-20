@@ -365,7 +365,7 @@ export const VIEWS: View[] = [
       { path: PLAN, updated: 2, handed: 2 },
       { path: "/elsewhere/notes.md", updated: 1, seen: { at: 1, hash: "before" } },
     ] },
-    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByText("Unread")).toBeVisible(); },
+    go: async (page, mock) => { await sidebarView(page, mock, "Reading"); await expect(sidebar(page).getByRole("heading", { name: "Unread" })).toBeVisible(); },
   },
   {
     name: "sidebar Reading, empty",

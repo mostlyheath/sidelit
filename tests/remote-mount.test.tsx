@@ -65,6 +65,8 @@ const settle = async () => {
   for (let i = 0; i < 8; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };
 async function boot(source: boolean) {
+  // This suite exercises the mounted editors behind the reader.
+  store.set('openMarkdownInScorro', 'false');
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   stubs.__mounts = { rich: 0, richGone: 0, source: 0, sourceGone: 0 };
   stubs.__events = {};

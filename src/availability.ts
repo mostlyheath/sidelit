@@ -82,6 +82,7 @@ export interface Facts {
   remote?: string;
   clipboard?: boolean;
   stagedPlan?: boolean;
+  readInScorro?: boolean;
   comparing?: boolean;
   // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
   remoteRequest?: string;
@@ -181,7 +182,7 @@ export function why(id: string, f: Facts): string | undefined {
       return f.selectionWhy;
     case "mode-toggle":
       if (!f.doc) return OPEN_FIRST;
-      return f.mode === "source" && f.format === "markdown" && !f.serverUrl ? f.reason ?? tooLarge(f, "read") : undefined;
+      return f.mode === "source" && f.format === "markdown" && !f.serverUrl && !f.readInScorro ? f.reason ?? tooLarge(f, "read") : undefined;
     case "mode-source":
       return document;
     case "save-as":
@@ -191,10 +192,10 @@ export function why(id: string, f: Facts): string | undefined {
     case "links":
       return document;
     case "mode-read":
-      return document ?? f.reason ?? tooLarge(f, "read");
+      return document ?? (f.readInScorro ? undefined : f.reason ?? tooLarge(f, "read"));
     case "scorro":
       if (document) return document;
-      if (f.format !== "markdown" || f.clipboard || f.remote || f.stagedPlan) return "Open a local Markdown file first";
+      if (f.format !== "markdown" || f.stagedPlan) return "Open a Markdown document first";
       if (f.comparing) return "Close the comparison first";
       return undefined;
     case "export-html":

@@ -132,7 +132,8 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     return q.kind === "thought" ? "Thought" : q.answer || q.linkedAnswer ? "Answered" : "Open question";
   }
   const occupied = !!(draft || notes.length || highlights.length);
-  const lifetime = memory ? "Private to this Mac. Changes and drafts save automatically." : "Kept until you switch files or close this page.";
+  const lifetime = memory?.temporary ? "Kept on this Mac until you close the document tab." :
+    memory ? "Private to this Mac. Changes and drafts save automatically." : "Kept until you switch files or close this page.";
 
   // Normal navigation dismisses the margin. On arrival from the reading list
   // keep the note open, even when the original passage now needs review.
@@ -280,7 +281,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     if (action === "highlight") {
       if (!highlighted(passage)) {
         setHighlights([...highlights, passage]);
-        setRecent({ message: memory ? "Highlighted" : "Highlighted for this page", undo: () => setHighlights(highlights) });
+        setRecent({ message: memory?.temporary ? "Highlighted for this tab" : memory ? "Highlighted" : "Highlighted for this page", undo: () => setHighlights(highlights) });
       }
       return;
     }

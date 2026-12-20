@@ -35,7 +35,7 @@ export function useArrivals(active: string, pointTo: (path: string, target: { te
   }, [setWalk]);
   const defer = useCallback((request: OpenRequest) => {
     if (isWalk(request)) start(request, true);
-    documents.update(request.path, { arrival: { find: isWalk(request) ? undefined : request.stops[0]?.find, source: request.source } });
+    documents.update(request.path, { arrival: { find: isWalk(request) ? undefined : request.stops[0]?.find, source: request.source, walk: isWalk(request) } });
     announce({ path: request.path });
   }, [start]);
   const forget = useCallback((path: string) => {

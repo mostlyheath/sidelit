@@ -27,7 +27,7 @@ export interface Document {
   pending?: { snapshot: Snapshot | null; error: string | null; conflict?: boolean };
   saving: boolean;
   notice: string;
-  arrival?: { find?: string; source: boolean };
+  arrival?: { find?: string; source: boolean; walk?: boolean };
 }
 export const dirty = (doc: Document) => doc.text !== doc.disk.text;
 /** A read-only tab shows only what was read. It has no draft or saved baseline. */
@@ -82,9 +82,9 @@ export class Documents {
     this.emit();
   }
   private clipboardCount = 0;
-  openClipboard(text: string) {
+  openClipboard(text: string, reader = false) {
     const path = clipboardId(++this.clipboardCount);
-    this.open({ path, parent: "", snapshot: { text, hash: "" } });
+    this.open({ path, parent: "", snapshot: { text, hash: "" } }, reader ? "reader" : "rendered");
     return path;
   }
   open(file: Opened, mode: Mode | "reader" = "rendered") {
@@ -111,11 +111,12 @@ export class Documents {
     const doc = this.get(path);
     if (doc) this.update(path, { ...rendering(path, doc.text, mode, read), editorPending: undefined });
   }
-  restore(saved: SavedDocument) {
+  restore(saved: SavedDocument, reader = false) {
     if (this.get(saved.path) || isClipboard(saved.path) || isRemote(saved.path) || formatForPath(saved.path) === "text") return;
-    this.open({ path: saved.path, parent: "", snapshot: saved.disk }, "source");
+    const defer = reader && saved.mode === "rendered" && formatForPath(saved.path) === "markdown";
+    this.open({ path: saved.path, parent: "", snapshot: saved.disk }, defer ? "reader" : "source");
     this.edit(saved.path, saved.text);
-    this.setMode(saved.path, saved.mode);
+    if (!defer) this.setMode(saved.path, saved.mode);
     this.update(saved.path, { notice: "Restored session" });
   }
   edit(path: string, text: string) {

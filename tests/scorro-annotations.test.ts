@@ -12,6 +12,23 @@ const data = { version: 1 as const, highlights: [passage], notes: [question] };
 const initial = { id, token: "old", data };
 const path = "/local/notes.md";
 
+test.each(["remote://arthur/home/me/notes.md", "clipboard://1"])("%s keeps marks for this tab only", async identity => {
+  const backend = { loadAnnotations: vi.fn(), storeAnnotations: vi.fn() };
+  const file = new AnnotationFile(identity, backend);
+  const memory = file.snapshot().memory!;
+  expect(memory.temporary).toBe(true);
+  memory.update!({ highlights: [passage], notes: [], draft: question });
+  memory.saveBookmarks!([{ passage, offset: 0 }]);
+  await file.flush();
+  expect(file.snapshot().memory).toMatchObject({ highlights: [passage], draft: question, bookmarks: [{ passage }] });
+  expect(file.dirty).toBe(false);
+  const reopened = new AnnotationFile(identity, backend);
+  expect(reopened.snapshot().memory).toMatchObject({ highlights: [], notes: [] });
+  expect(reopened.snapshot().memory?.id).not.toBe(memory.id);
+  expect(backend.loadAnnotations).not.toHaveBeenCalled();
+  expect(backend.storeAnnotations).not.toHaveBeenCalled();
+});
+
 function open(load: LoadedAnnotations = initial) {
   const backend = {
     loadAnnotations: vi.fn(async () => load),

@@ -36,6 +36,7 @@ export interface LoadedAnnotations {
 // scroll history is separate so forgetting it never removes an explicit mark.
 export interface ReadingMemory extends Annotations {
   id: string;
+  temporary?: boolean;
   bookmarks?: ReadingBookmark[];
   saveBookmarks?: (bookmarks: ReadingBookmark[]) => void;
   update?: (values: Annotations) => void;

@@ -12,7 +12,7 @@ interface Props extends ReadingState {
   bookmarks: readonly BookmarkLocation[];
   removeBookmark: (item: ReadingBookmark) => void;
   goBookmark: (spot: Place) => void;
-  durable: boolean;
+  lifetime: "tab" | "page" | "saved";
   marks?: ReactNode;
   go: (block: number) => void;
 }
@@ -28,7 +28,7 @@ function sectionAt(headings: readonly ScorroHeading[], block: number) {
   return start - 1;
 }
 
-export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, goBookmark, durable, marks, go }: Props) {
+export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, goBookmark, lifetime, marks, go }: Props) {
   const outline = useRef<HTMLDivElement>(null);
   const opened = useRef<Props["doc"]>(undefined);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -108,8 +108,9 @@ export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, g
             }}><Icon name="close" /></button>
         </div>;
       })}
-      {!durable && <p>Bookmarks last until you switch files or close this page.</p>}
-    </section>, [doc, bookmarks, ready, goBookmark, removeBookmark, durable]);
+      {lifetime === "page" && <p>Bookmarks last until you switch files or close this page.</p>}
+      {lifetime === "tab" && <p>Bookmarks last until you close the document tab.</p>}
+    </section>, [doc, bookmarks, ready, goBookmark, removeBookmark, lifetime]);
 
   return <nav id={id} aria-label="Contents" className="sc-sidebar">
     <h2 tabIndex={-1}>Contents</h2>

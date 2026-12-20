@@ -94,7 +94,7 @@ export default function SettingsDialog({
           <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
         </label>
         <label className="settings-check">
-          <input type="checkbox" checked={openScorro} onChange={(e) => onOpenScorro(e.target.checked)} />Open Local Markdown Files in Scorro Reader
+          <input type="checkbox" checked={openScorro} onChange={(e) => onOpenScorro(e.target.checked)} />Use Scorro for Markdown Reading
         </label>
         <div className="settings-row">
           <span>{recovery.newer ? RECOVERY_LEFT_ALONE : recovery.enabled ? "Recovery is on." : "Recovery is off."}</span>

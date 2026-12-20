@@ -1,4 +1,6 @@
 import { api } from "./api";
+import { isClipboard } from "./clipboard-page";
+import { isRemote } from "./remote-id";
 import { Problem } from "./messages";
 import type { AnnotationData, Annotations, ReadingMemory, ReadingQuestions } from "./scorro/memory";
 
@@ -24,6 +26,17 @@ export class AnnotationFile {
   readonly session = crypto.randomUUID();
 
   constructor(private path: string, private backend: Backend) {
+    // These tabs have no local file identity. Keep their marks across reader
+    // visits, without opening a native record or sending marks to the host.
+    if (isRemote(path) || isClipboard(path)) {
+      const memory: ReadingMemory = {
+        id: this.session, temporary: true, highlights: [], notes: [],
+        update: values => { Object.assign(memory, values); },
+        saveBookmarks: bookmarks => { memory.bookmarks = bookmarks; },
+      };
+      this.state = { status: "ready", memory };
+      return;
+    }
     void this.load();
   }
 

@@ -271,7 +271,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
     </header>
     <div className="sc-main">
       {sidebar && <Contents id={sidebarId} doc={doc} stage={stage} current={current} bookmarks={bookmarks} go={go}
-        durable={!!memory?.saveBookmarks} removeBookmark={remove} goBookmark={goBookmark}
+        lifetime={memory?.temporary ? "tab" : memory?.saveBookmarks ? "saved" : "page"} removeBookmark={remove} goBookmark={goBookmark}
         marks={<div ref={setMarksHost} />} />}
       <div className="sc-scroll" ref={view} tabIndex={0} role="region" aria-label="Reading pane"
         onClick={e => {

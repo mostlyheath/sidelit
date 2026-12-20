@@ -130,7 +130,8 @@ export class Reading {
     return {
       load: () => this.places.get(path)?.scorro,
       save: scorro => {
-        if (this.forgotten.has(path) || isRemote(path) || isClipboard(path)) return;
+        // Like the other remote positions, these stay in memory. flush filters them out.
+        if (this.forgotten.has(path) || isClipboard(path)) return;
         if (!scorro && !this.places.get(path)?.scorro) return;
         this.update(path, { scorro });
       },
