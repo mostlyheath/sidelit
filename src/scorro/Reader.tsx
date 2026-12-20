@@ -6,6 +6,7 @@ import type { ReadingMemory, QuestionLibrary } from "./memory";
 import type { ReaderHistory } from "../reading";
 import { capturePlace, followPlace, restorePlace, type ReturnPlace } from "./resume";
 import { useBookmarks } from "./bookmarks";
+import { ReadingTools, type ReadingWorkspace } from "../ReadingTools";
 import { Contents } from "./Contents";
 import { Icon } from "./Icon";
 import { useTables } from "./Tables";
@@ -20,11 +21,13 @@ import "./reader.css";
 export interface ReaderProps {
   input: ScorroInput;
   title: string;
+  detail?: string;
   onClose?: () => void;
   onLink?: (href: string) => void;
   loadImage?: (reference: string) => Promise<LocalImage>;
   bundledFigure?: BundledFigure;
   tools?: ReactNode;
+  workspace?: ReadingWorkspace;
   memory?: ReadingMemory;
   library?: QuestionLibrary;
   onReady?: (revision: string) => void;
@@ -42,7 +45,7 @@ export function Reader(props: ReaderProps) {
     prefs={prefs} setPrefs={setPrefs} notice={notice} />;
 }
 
-function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigure, tools, memory, library, onReady, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
+function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, onReady, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
   prefs: Preferences;
   notice?: string;
   setPrefs: (prefs: Preferences) => void;
@@ -68,6 +71,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
   const [marksHost, setMarksHost] = useState<HTMLDivElement | null>(null);
   const { id, revision, text } = input;
+  const label = detail ? title + " · " + detail : title;
   const resume = useRef(prefs.resume);
   useLayoutEffect(() => { resume.current = prefs.resume; }, [prefs.resume]);
   const [missing, setMissing] = useState(false);
@@ -148,6 +152,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
   };
   const toggleSidebar = () => {
     beforeReflow.current = capture();
+    if (!sidebar && workspace?.sidebar) workspace.action("sidebar");
     setSidebar(!sidebar);
     setPanel(undefined);
   };
@@ -171,7 +176,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
   useLayoutEffect(() => { view.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
     if (text.length > SCORRO_LIMIT) {
-      setReading({ stage: "failed", error: "This file exceeds Scorro’s trial limit of 4,194,304 UTF-16 code units." });
+      setReading({ stage: "failed", error: "This file is too large for Reading View. Open Source to read it." });
       return;
     }
     const pane = view.current!;
@@ -233,8 +238,22 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
     if (panel) closePanel();
     else if (sidebar) { toggleSidebar(); contents.current?.focus(); }
     else if (focus) toggleFocus();
+    else if (workspace?.sidebar) workspace.action("sidebar");
     else onClose?.();
   }
+  const onPaper = workspace?.onPaper;
+  useLayoutEffect(() => { onPaper?.(prefs.theme); }, [onPaper, prefs.theme]);
+  const findCommand = workspace?.find;
+  useLayoutEffect(() => {
+    if (!findCommand || !ready) return;
+    findCommand.current = () => {
+      if (compact) setSidebar(false);
+      setFocus(false);
+      setPanel("find");
+      root.current?.querySelector<HTMLInputElement>(".sc-find input")?.select();
+    };
+    return () => { findCommand.current = null; };
+  }, [findCommand, ready, compact]);
   const last = past.at(-1);
   const action = marked ? "Remove bookmark" : "Bookmark this passage";
 
@@ -252,13 +271,22 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
       }
     }}>
     <header className="sc-top">
+      {workspace && <button title="Library" aria-label="Library" aria-expanded={workspace.sidebar}
+        onClick={() => {
+          beforeReflow.current = capture();
+          setPanel(undefined);
+          setSidebar(false);
+          workspace.action("sidebar");
+        }}><Icon name="library" /></button>}
       <button ref={contents} title="Contents" aria-label="Contents" aria-controls={sidebarId} aria-expanded={sidebar}
         onClick={toggleSidebar}><Icon name="contents" /></button>
       {tools}
       {past.length > 0 && <button title="Back" aria-label="Back" onClick={() => jump(past.at(-1)!, "back")}><Icon name="back" /></button>}
       {future.length > 0 && <button title="Forward" aria-label="Forward" onClick={() => jump(future.at(-1)!, "forward")}><Icon name="forward" /></button>}
       <div className="sc-questions" ref={setSummaryHost} />
-      <div className="sc-title" title={title}>{title}</div>
+      <div className="sc-title" title={label}>
+        <span>{title}</span>{detail && <><span className="sc-divider"> · </span><span className="sc-detail">{detail}</span></>}
+      </div>
       <button ref={search} title="Find in document" aria-label="Find in document" disabled={!ready}
         aria-expanded={panel === "find"} onClick={() => show("find")}><Icon name="find" /></button>
       <button className="sc-aa" ref={settings} title="Reading settings" aria-label="Reading settings"
@@ -266,6 +294,10 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
       <button title={action} aria-label={action} disabled={!ready || !doc?.root.children.length || !!memory && !memory.saveBookmarks}
         aria-pressed={marked} onClick={() => toggle(capture())}><Icon name="bookmark" /></button>
       <button title="Focus mode" aria-label="Focus mode" onClick={toggleFocus}><Icon name="focus" /></button>
+      {workspace && <>
+        <ReadingTools workspace={workspace} />
+        <button title="Close document" aria-label="Close document" onClick={workspace.close}><Icon name="close" /></button>
+      </>}
       {onClose && <button title="Close reader" aria-label="Close reader" onClick={onClose}><Icon name="close" /></button>}
       <div ref={progress} hidden={!prefs.progress} className="sc-progress" />
     </header>
@@ -280,8 +312,10 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigur
           else if (compact && sidebar) toggleSidebar();
           else if (focus) toggleFocus();
         }}>
-        <article aria-label={title} ref={page} className="scorro-page" />
-        {stage === "failed" && <p role="alert" className="sc-message">{reading.error}</p>}
+        <article aria-label={label} ref={page} className="scorro-page" />
+        {stage === "failed" && <p role="alert" className="sc-message">{reading.error}
+          {workspace && <button onClick={() => workspace.action("mode-source")}>Open Source</button>}
+        </p>}
         {ready && !doc?.root.children.length && <p className="sc-message">This document is empty.</p>}
       </div>
       {!ready && stage !== "failed" && <div className="sc-load" role="status">

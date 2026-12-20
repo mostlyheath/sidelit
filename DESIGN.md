@@ -150,7 +150,9 @@ components:
 
 **The first thing to judge is a page with no marks on it.** Read three paragraphs before touching a setting. Can you settle into the text? Can you find the next section, inspect a citation and pick up the sentence you left?
 
-This guide specifies the proposed reader. [Scorro](docs/document-engine.md) provides the page, typography and passage locations. Sidelit decides how to present questions, navigation and saved reading preferences. The [desktop conventions](#desktop-conventions) still govern the existing app. The three images come from interactive design studies with an adapted technical passage. They show intent. The actual report, ordinary files and real devices determine whether the defaults work.
+Sidelit owns the reading experience, from typography and navigation to annotations and the window itself. [Scorro](docs/document-engine.md) supplies the Markdown page and passage locations.
+
+A single document has one toolbar and no tab strip. Library opens the workspace sidebar. Contents opens the current document’s outline and marks. When a second document arrives, show both tabs. Escape dismisses a control or exits focus mode. Closing the last document returns to Home. Match the surrounding controls to the reader’s chosen paper. The [desktop conventions](#desktop-conventions) still govern the existing app. The three images come from interactive design studies with an adapted technical passage. They show intent. The actual report, ordinary files and real devices determine whether the defaults work.
 
 ## The page
 

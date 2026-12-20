@@ -6,7 +6,7 @@ const report = "# Field notes\n\n" + paragraph + "\n\n" +
   Array.from({ length: 35 }, (_, i) => "## Stop " + i + "\n\nResearch station " + i + ".\n\n").join("");
 test.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: report } } });
 
-const reader = (page: Page) => page.getByRole("dialog", { name: "Scorro Reader" });
+const reader = (page: Page) => page.getByRole("dialog", { name: "Reading View" });
 const button = (page: Page, name: string) => reader(page).getByRole("button", { name, exact: true });
 const saved = (page: Page) => reader(page).getByRole("region", { name: "Bookmarks" });
 

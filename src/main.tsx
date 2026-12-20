@@ -25,6 +25,8 @@ import "@milkdown/crepe/theme/common/diff.css";
 import "@milkdown/crepe/theme/common/ai.css";
 import "@milkdown/crepe/theme/frame.css";
 import "./style.css";
+import "@sidelit/scorro/page.css";
+import "./reading-workspace.css";
 watchWindow();
 drawSelection();
 createRoot(document.getElementById("root")!).render(<Recoverable><App /></Recoverable>);

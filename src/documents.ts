@@ -106,6 +106,12 @@ export class Documents {
     ];
     this.emit();
   }
+  // The reader owns the buffer until an explicit editor choice. Source is a
+  // safe deferred mode: the rich fidelity gate runs only when entering Edit.
+  enterReader(path: string) {
+    const doc = this.get(path);
+    if (doc && !doc.editorPending) this.update(path, { mode: "source", editorPending: true });
+  }
   // `read`: from Read, which may draw a document too large to edit.
   setMode(path: string, mode: Mode, read = false) {
     const doc = this.get(path);

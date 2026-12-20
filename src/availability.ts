@@ -52,6 +52,7 @@ export function historyReachable(s: Surface, notes: boolean): boolean {
 }
 
 export interface Facts {
+  pdf?: boolean;
   doc: boolean;
   serverUrl: boolean;
   format?: string;
@@ -185,8 +186,9 @@ export function why(id: string, f: Facts): string | undefined {
       return f.mode === "source" && f.format === "markdown" && !f.serverUrl && !f.readInScorro ? f.reason ?? tooLarge(f, "read") : undefined;
     case "mode-source":
       return document;
-    case "save-as":
     case "close":
+      return f.pdf || f.doc ? undefined : OPEN_FIRST;
+    case "save-as":
       return f.doc ? undefined : OPEN_FIRST;
     case "compare":
     case "links":

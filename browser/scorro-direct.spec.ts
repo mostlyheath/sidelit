@@ -5,15 +5,20 @@ import { BASE, IDEAS, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabButt
 
 const config = { ...BASE, open: [] };
 const arrival = { path: PLAN, directory: false, source: false, stops: [], append: false };
-const reader = (page: Page) => page.getByRole("dialog", { name: "Scorro Reader" });
-const ready = (page: Page) => expect(page.locator("dialog .scorro-reader")).toHaveAttribute("data-state", "ready");
+const reader = (page: Page) => page.getByRole("region", { name: "Reading view" });
+const ready = (page: Page) => expect(page.locator(".reading-document .scorro-reader")).toHaveAttribute("data-state", "ready");
+const actions = (page: Page) => reader(page).getByRole("button", { name: "Document actions" }).click();
+async function choose(page: Page, label: string) {
+  await actions(page);
+  await reader(page).getByRole("button", { name: label, exact: true }).click();
+}
 const modules = (page: Page) => page.evaluate(() => performance.getEntriesByType("resource")
   .map(entry => new URL(entry.name).pathname).filter(path => /\/src\/(Rich|Source)\.tsx$/.test(path)));
 
 test("opt in without remounting the editor, then start in Scorro without either editor", async ({ page, mock }) => {
   const original = await editor(page).elementHandle();
   await mock.emit("menu-action", "settings");
-  const setting = page.getByRole("checkbox", { name: "Use Scorro for Markdown Reading" });
+  const setting = page.getByRole("checkbox", { name: "Open Markdown in Reading View" });
   await expect(setting).not.toBeChecked();
   await setting.check();
   await page.keyboard.press("Escape");
@@ -25,11 +30,9 @@ test("opt in without remounting the editor, then start in Scorro without either 
   expect(await modules(page)).toEqual([]);
   await mock.emit("menu-action", "save");
   await mock.emit("menu-action", "mode-edit");
-  await expect(reader(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(tabButton(page, "plan.md")).toBeFocused();
+  await expect(reader(page)).toHaveCount(0);
   await expect(editor(page)).toContainText("The first paragraph");
-  await expect(modeButton(page, "Read")).toHaveAttribute("aria-pressed", "true");
+  await expect(modeButton(page, "Edit")).toHaveAttribute("aria-pressed", "true");
   expect(await mock.documentWrites()).toEqual([]);
   expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
   await mock.emit("menu-action", "settings");
@@ -49,9 +52,9 @@ test.describe("direct Scorro opens", () => {
     await ready(page);
     expect(await modules(page)).toEqual([]);
     await page.keyboard.press("Escape");
-    await expect(editor(page)).toContainText("The first paragraph");
-    await mock.emit("menu-action", "settings");
-    const setting = page.getByRole("checkbox", { name: "Use Scorro for Markdown Reading" });
+    await expect(reader(page)).toBeVisible();
+    await choose(page, "Settings…");
+    const setting = page.getByRole("checkbox", { name: "Open Markdown in Reading View" });
     await expect(setting).toBeChecked();
     await setting.uncheck();
     await page.keyboard.press("Escape");
@@ -60,6 +63,60 @@ test.describe("direct Scorro opens", () => {
     await mock.queue([{ ...arrival, chosen: true }]);
     await expect(editor(page)).toContainText("The first paragraph");
     await expect(reader(page)).toHaveCount(0);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("the reader is the document, Escape dismisses layers and Close returns home", async ({ page, mock }) => {
+    await mock.queue([arrival]);
+    await ready(page);
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await expect(page.locator(".tabs, .toolbar")).toHaveCount(0);
+    const pane = reader(page).getByRole("region", { name: "Reading pane" });
+    const original = await pane.elementHandle();
+    await page.getByRole("button", { name: "Library", exact: true }).click();
+    await expect(page.getByRole("complementary", { name: "Document sidebar" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".sidebar")).toHaveCount(0);
+    await page.keyboard.press("Control+f");
+    await expect(reader(page).locator(".sc-find input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await expect(page.locator("dialog[open]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await reader(page).getByRole("button", { name: "Focus mode" }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+    await reader(page).getByRole("button", { name: "Close document" }).click();
+    await expect(page.getByRole("heading", { name: "Sidelit" })).toBeVisible();
+    await expect(reader(page)).toHaveCount(0);
+    expect(await modules(page)).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("Close from Reading View checks the dirty draft and Cancel stays on the same page", async ({ page, mock }) => {
+    await mock.queue([arrival]);
+    await ready(page);
+    await choose(page, "Edit");
+    await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Still here.");
+    await modeButton(page, "Read").click();
+    await ready(page);
+    await expect(reader(page)).toContainText("Still here.");
+    await actions(page);
+    await expect(reader(page).getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await reader(page).getByRole("button", { name: "Close document" }).click();
+    await expect(page.getByText("Save changes to plan.md?")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Save changes to plan.md?")).toHaveCount(0);
+    await expect(reader(page)).toContainText("Still here.");
+    await expect(page.locator(".rich-editor, .monaco-editor")).toHaveCount(0);
+    await choose(page, "Edit");
+    await expect(editor(page)).toContainText("Still here.");
+    await editor(page).focus();
+    await page.keyboard.press("Control+z");
+    await expect(editor(page)).not.toContainText("Still here.");
     expect(await mock.documentWrites()).toEqual([]);
   });
 
@@ -72,7 +129,7 @@ test.describe("direct Scorro opens", () => {
     await expect(reader(page)).toContainText("A list of things");
     await expect(reader(page).getByRole("region", { name: "Reading pane" })).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(editor(page)).toContainText("A list of things");
+    await expect(reader(page)).toContainText("A list of things");
     await mock.emit("menu-action", "search");
     const search = page.getByRole("dialog", { name: "Search in Files" });
     await search.getByRole("combobox").fill("first paragraph");
@@ -90,8 +147,11 @@ test.describe("direct Scorro opens", () => {
     await expect(reader(page)).toContainText("on arthur · read only");
     expect(await modules(page)).toEqual([]);
     await reader(page).getByRole("button", { name: "Bookmark this passage" }).click();
+    await actions(page);
+    await expect(reader(page).getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+    await expect(reader(page).getByRole("button", { name: /^Saved?$/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(modeButton(page, "Edit")).toBeDisabled();
+    await choose(page, "Source");
     await modeButton(page, "Read").click();
     await ready(page);
     await expect(reader(page).getByRole("button", { name: "Remove bookmark" })).toBeVisible();
@@ -102,7 +162,7 @@ test.describe("direct Scorro opens", () => {
     expect(await mock.documentWrites()).toEqual([]);
   });
 
-  test("a failed worker still leaves Escape and the normal editor available", async ({ page, mock }) => {
+  test("a failed worker offers the unmodified source", async ({ page, mock }) => {
     await page.evaluate(() => {
       window.Worker = new Proxy(window.Worker, {
         construct() { throw new DOMException("Test worker unavailable", "SecurityError"); },
@@ -111,12 +171,12 @@ test.describe("direct Scorro opens", () => {
     await mock.queue([arrival]);
     await expect(reader(page).getByRole("alert")).toContainText("The source is unchanged.");
     expect(await modules(page)).toEqual([]);
-    await page.keyboard.press("Escape");
-    await expect(editor(page)).toContainText("The first paragraph");
+    await reader(page).getByRole("button", { name: "Open Source" }).click();
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("The first paragraph");
     expect(await mock.documentWrites()).toEqual([]);
   });
 
-  test("the latest disk revision passes through the normal fidelity gate on exit", async ({ page, mock }) => {
+  test("the latest disk revision passes through the normal fidelity gate on Edit", async ({ page, mock }) => {
     await mock.queue([{ ...arrival, chosen: true }]);
     await ready(page);
     const updated = "# New edition\r\n\r\n```js title=example\r\nconst answer = 42;\r\n```\r\n";
@@ -124,13 +184,13 @@ test.describe("direct Scorro opens", () => {
     await expect(reader(page).getByRole("button", { name: "Read updated version" })).toBeVisible();
     await expect(reader(page)).toContainText("The first paragraph");
     expect(await modules(page)).toEqual([]);
-    await reader(page).getByRole("button", { name: "Close reader" }).click();
+    await choose(page, "Edit");
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("New edition");
     await expect(modeButton(page, "Edit")).toBeDisabled();
     await modeButton(page, "Read").click();
     await ready(page);
     await expect(reader(page)).toContainText("New edition");
-    await page.keyboard.press("Escape");
+    await choose(page, "Source");
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("New edition");
     expect(await mock.documentWrites()).toEqual([]);
     expect(await mock.disk(PLAN)).toBe(updated);
@@ -174,9 +234,8 @@ test.describe("direct Scorro opens", () => {
   test("a fresh tab from Files goes to Scorro and the prior draft retains Undo", async ({ page, mock }) => {
     await mock.queue([{ ...arrival, handed: true }]);
     await ready(page);
-    await page.keyboard.press("Escape");
+    await choose(page, "Edit");
     await expect(editor(page)).toBeVisible();
-    await modeButton(page, "Edit").click();
     await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Unsaved.");
     await page.locator(".tree-row").filter({ hasText: "ideas.md" }).click();
     await ready(page);
@@ -184,9 +243,8 @@ test.describe("direct Scorro opens", () => {
     await page.keyboard.press("Escape");
     await tabButton(page, "plan.md").click();
     await expect(reader(page)).toContainText("Unsaved.");
-    await page.keyboard.press("Escape");
+    await choose(page, "Edit");
     await expect(editor(page)).toContainText("Unsaved.");
-    await modeButton(page, "Edit").click();
     await editor(page).focus();
     await page.keyboard.press("Control+z");
     await expect(editor(page)).not.toContainText("Unsaved.");
@@ -223,8 +281,20 @@ test.describe("Reading list", () => {
   const path = "/outside/approved.md";
   test.use({ editorFirst: false, config: { ...config, files: { ...config.files, [path]: PLAN_TEXT }, approveReading: true,
     reading: [{ path, updated: 1, seen: { at: 1, hash: "old" } }] } });
+  test("recent documents wait for native approval before a single tab opens", async ({ page, mock }) => {
+    await mock.hold("open_reading");
+    await page.getByRole("button", { name: /approved.md/ }).click();
+    await mock.waitForCall("open_reading");
+    expect(await mock.calls("load_annotations")).toEqual([]);
+    await mock.release("open_reading");
+    await ready(page);
+    await expect(page.locator(".tabs, .toolbar")).toHaveCount(0);
+    expect(await modules(page)).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
   test("an ordinary Reading row honors the preference only after approval", async ({ page, mock }) => {
     await mock.hold("open_reading");
+    await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Reading", exact: true }).click();
     await page.locator(".tree-row").filter({ hasText: "approved.md" }).click();
     await mock.waitForCall("open_reading");
@@ -305,8 +375,7 @@ test.describe("restoring the reading workspace", () => {
     await ready(page);
     expect(await modules(page)).toEqual([]);
     await expect(reader(page)).toContainText("The first paragraph");
-    await page.keyboard.press("Escape");
-    await modeButton(page, "Source").click();
+    await choose(page, "Source");
     await expect(page.locator(".monaco-editor .view-lines")).toContainText("# Plan");
     await expect.poll(async () => JSON.stringify((await mock.calls("save_session")).at(-1)?.args)).toContain('"mode":"source"');
     await restore();
@@ -325,8 +394,9 @@ test.describe("read-only and directed arrivals", () => {
     await ready(page);
     await expect(reader(page)).toContainText("Clipboard test");
     await expect(reader(page).getByRole("button", { name: "Show figure" })).toHaveCount(0);
+    await actions(page);
+    await expect(reader(page).getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
-    await expect(modeButton(page, "Edit")).toBeDisabled();
     for (const cmd of ["image_data", "remote_image", "load_annotations", "store_annotations", "open_document"])
       expect(await mock.calls(cmd)).toEqual([]);
   });

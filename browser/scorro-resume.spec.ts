@@ -5,7 +5,7 @@ import { BASE, IDEAS, PLAN, editor, expect, tabButton, test, type Mock } from ".
 const text = "# Notebook\n\n" + Array.from({ length: 42 }, (_, i) =>
   "## Study " + i + "\n\nFindings from experiment " + i + ".\n\n").join("");
 const config = { ...BASE, persistReading: true, files: { ...BASE.files, [PLAN]: text } };
-const reader = (page: Page) => page.getByRole("dialog", { name: "Scorro Reader" });
+const reader = (page: Page) => page.getByRole("dialog", { name: "Reading View" });
 const button = (page: Page, name: string) => reader(page).getByRole("button", { name, exact: true });
 const pane = (page: Page) => reader(page).getByRole("region", { name: "Reading pane" });
 const list = (page: Page) => page.getByRole("region", { name: "New since you read it" });
@@ -187,7 +187,7 @@ test.describe("Reading list", () => {
     await button(page, "Close reader").click();
     await page.getByRole("button", { name: "Close plan.md" }).click();
     await page.getByRole("button", { name: "Reading", exact: true }).click();
-    const resume = list(page).getByRole("button", { name: "Resume plan.md in Scorro Reader" });
+    const resume = list(page).getByRole("button", { name: "Resume plan.md in Reading View" });
     const row = list(page).locator(".tree-row").filter({ hasText: "plan.md" });
     await row.press("ArrowRight");
     await expect(resume).toBeFocused();
@@ -214,7 +214,7 @@ test.describe("declined restoration", () => {
     scorro: { revision: "disk:old", block: 3, offset: 0 } }] } });
   test("declining native approval never opens a reader or requests private data", async ({ page, mock }) => {
     await page.getByRole("button", { name: "Reading", exact: true }).click();
-    await list(page).getByRole("button", { name: "Resume private.md in Scorro Reader" }).click();
+    await list(page).getByRole("button", { name: "Resume private.md in Reading View" }).click();
     await mock.waitForCall("open_reading");
     await expect(tabButton(page, "private.md")).toHaveCount(0);
     await expect(reader(page)).toHaveCount(0);

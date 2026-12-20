@@ -1,4 +1,5 @@
 const paths = {
+  library: "M4 4v16M8 4v16M12 6v14M15 5l5 15",
   contents: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2 M9 4v16 M5.6 8h.7m-.7 3h.7m-.7 3h.7",
   focus: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
   close: "m6 6 12 12M6 18 18 6",

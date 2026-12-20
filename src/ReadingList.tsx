@@ -120,7 +120,7 @@ export default function ReadingList({ onPdf, remote, waiting, places, docs, refr
           <span className="tree-two"><span className="tree-name">{name}</span><span className="tree-detail">{detail}</span></span>
         </button>
         {resume.has(path) && !row.waiting && <button className="reading-resume" tabIndex={-1}
-          aria-label={"Resume " + name + " in Scorro Reader"} title="Resume in Scorro Reader"
+          aria-label={"Resume " + name + " in Reading View"} title="Resume in Reading View"
           onClick={() => onOpen(row, true)}>Resume</button>}
         <button className="reading-forget" tabIndex={-1} aria-label={"Forget " + name} title="Forget this document"
           onClick={() => onForget(row)}><Icon type="close" /></button>

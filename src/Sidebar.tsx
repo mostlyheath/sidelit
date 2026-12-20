@@ -155,7 +155,7 @@ function Folder({
 
 // The sidebar and its resize handle, as two siblings. The caller decides whether they are shown.
 export default function Sidebar({
-  reading, asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
+  reading, readingView, asideRef, width, setWidth, workspace, nothingOpen, view, setView, gitFiles, requestCount, requests,
   docPath, hasDoc, serverUrl, outline, onPickHeading, details, requestsNote, onRequestsNoted, onInspect, report,
   onReveal, onClearHistory, onOpenChange, onOpenChanged, active, refresh, open, gitMarks, documentMarks, switcher, files, changedHere = true,
 }: {
@@ -165,6 +165,7 @@ export default function Sidebar({
   setWidth: (width: number) => void;
   workspace: string;
   nothingOpen: boolean;
+  readingView?: boolean;
   view: SidebarView;
   setView: (view: SidebarView) => void;
   gitFiles: GitFile[];
@@ -242,7 +243,7 @@ export default function Sidebar({
         {!nothingOpen && <div className="sidebar-views" role="group" aria-label="Sidebar view">
           <div className="views-line">
           <button aria-pressed={drawn === "files"} onClick={() => setView("files")}>Files</button>
-          <button aria-pressed={drawn === "outline"} onClick={() => setView("outline")}>Outline</button>
+          {!readingView && <button aria-pressed={drawn === "outline"} onClick={() => setView("outline")}>Outline</button>}
           {changedHere && <button aria-pressed={drawn === "changed"} onClick={() => setView("changed")}>Changed{gitFiles.length ? ` ${gitFiles.length}` : ""}</button>}
           </div>
           <div className="views-line">

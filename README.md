@@ -10,9 +10,13 @@ Open a paper, plan or report on your Mac. Read equations and diagrams in place, 
 
 The pictures on this page are Sidelit's real interface drawn over a sample report, not a recording of an agent.
 
-## Try Scorro in Sidelit Nightly
+## Reading in Sidelit
 
-In **Settings → Updates**, choose **Nightly**, then **Sidelit → Check for Updates…**. After installing the [Nightly update](https://github.com/mostlyheath/sidelit/releases/tag/nightly), open a Markdown document on this Mac or through a connected Sidelit host. It starts in Scorro. Escape returns to the workspace. Choose **Read** to reopen the reader. To use the classic view, turn off **Settings → General → Use Scorro for Markdown Reading**. Remote documents stay read-only and their marks last until the tab closes. Use **File → Open…** to read an original local PDF up to 64 MiB. Nightly is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
+Open a Markdown document on this Mac or through a connected Sidelit host. Remote documents stay read-only and their marks last until the tab closes. Use **File → Open…** to read an original local PDF up to 64 MiB.
+
+In the workspace under development, a document opens directly in Reading View. Use **Library** for files and recent reading, **Contents** for sections and marks, and **…** for Edit, Source and commands. Escape dismisses controls or leaves focus mode. **×** closes the document. Closing the last tab returns to Home. A PDF tab remembers page and zoom while open. For the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
+
+To try the latest published build, choose **Nightly** in **Settings → Updates**, then **Sidelit → Check for Updates…**. [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly) is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
 
 [Scorro](packages/engine) is an experimental MIT-licensed Markdown engine. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
 

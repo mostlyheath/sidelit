@@ -61,7 +61,8 @@ import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
-import ScorroPreview, { rememberReadSelection } from "./ScorroPreview";
+import { loadPreferences, papers } from "./scorro/preferences";
+import ReadingView, { rememberReadSelection } from "./ReadingView";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts, requestTexts } from "./held";
@@ -137,26 +138,36 @@ function readingTab(doc: Document) {
     !(review && reviewOpenFor(review));
 }
 
+interface PdfTab {
+  id: string;
+  file: PdfFile;
+  position: { page: number; level?: number };
+}
+
 export default function App() {
   const docs = useSyncExternalStore(documents.subscribe, documents.snapshot);
   const [active, setActive] = useState("");
   const tabStrip = useRef<HTMLElement>(null);
-  useTabStrip(tabStrip, active, docs.length > 0, docs.map(d => d.path).join('\n'));
-  useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', docs.length > 0);
+  const [pdfTabs, setPdfTabs] = useState<PdfTab[]>([]);
+  const activePdf = pdfTabs.find(tab => tab.id === active);
   const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null);
   const [workspace, setWorkspace] = useState("");
   // The sidebar as the person left it, and whether a narrow window closed it for them.
   const [winWidth, setWinWidth] = useState(() => innerWidth);
+  const [openScorro, setOpenScorro] = useState(() => windowStore.getItem(OPEN_SCORRO_KEY) !== "false");
+  // A preference change must not restart the native request queue.
+  const openScorroRef = useRef(openScorro);
+  openScorroRef.current = openScorro;
+  const readerFind = useRef<(() => void) | null>(null);
+  const [paper, setPaper] = useState(() => loadPreferences().prefs.theme);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [sidebarState, setSidebarState] = useState(() => initialSidebar(innerWidth));
-  const sidebar = sidebarShown(sidebarState);
-  const toggleSidebar = () => setSidebarState(sidebarToggled);
   useEffect(() => {
     const resized = () => { setWinWidth(innerWidth); setSidebarState(state => sidebarResized(state, innerWidth)); };
     addEventListener("resize", resized);
     return () => removeEventListener("resize", resized);
   }, []);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-  useRoving(sidebarElement, '.tree-row, .reading-resume, .reading-forget', treeStep, '[aria-current="page"], .selected', sidebar);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
   const [messages, setMessages] = useState<Queued[]>([]);
@@ -385,10 +396,6 @@ export default function App() {
     pdfPreparation.prepare();
     picker.click();
   };
-  const [openScorro, setOpenScorro] = useState(() => windowStore.getItem(OPEN_SCORRO_KEY) !== "false");
-  // A preference change must not restart the native request queue.
-  const openScorroRef = useRef(openScorro);
-  openScorroRef.current = openScorro;
   // Whether the editors' caret blinks (Settings → Appearance, SID-109); off, both draw it solid.
   const [caretBlink, setCaretBlink] = useState(() => savedCaretBlink(windowStore.getItem(CARET_KEY)));
   // The Show switches change only what is drawn; `shown` is read where each one applies.
@@ -400,13 +407,27 @@ export default function App() {
   type ReadSelection = ReturnType<typeof rememberReadSelection>;
   type FromPalette = { focus: Element | null; restore: ReadSelection };
   const [palette, setPalette] = useState<FromPalette | false>(false);
-  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection; file: AnnotationFile; target?: ReadingTarget; key: number }>();
+  const [scorroSession, setScorroSession] = useState<{ inline: boolean; path: string; restore: ReadSelection; file: AnnotationFile; target?: ReadingTarget; key: number }>();
   const readerVisit = useRef(0);
   const startScorro = useCallback((path: string, restore: ReadSelection, target?: ReadingTarget) => {
-    const session = { path, restore, file: annotations.open(path), target, key: ++readerVisit.current };
+    const inline = openScorroRef.current;
+    if (inline) documents.enterReader(path);
+    const session = { inline, path, restore, file: annotations.open(path), target, key: ++readerVisit.current };
     setScorroSession(old => old?.path === path ? { ...session, restore: old.restore } : session);
   }, []);
   const scorroPath = scorroSession?.path;
+  const inReader = !!scorroSession?.inline && scorroPath === active && !serverUrl;
+  const home = openScorro && !active && !serverUrl;
+  const readingWindow = inReader || home || (!!activePdf && !serverUrl);
+  const showTabs = docs.length + pdfTabs.length > (readingWindow ? 1 : 0);
+  useTabStrip(tabStrip, active, showTabs, [...docs.map(d => d.path), ...pdfTabs.map(t => t.id)].join("\n"));
+  useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', showTabs);
+  const sidebar = readingWindow ? libraryOpen : sidebarShown(sidebarState);
+  const toggleSidebar = () => {
+    if (readingWindow) setLibraryOpen(value => !value);
+    else setSidebarState(sidebarToggled);
+  };
+  useRoving(sidebarElement, '.tree-row, .reading-resume, .reading-forget', treeStep, '[aria-current="page"], .selected', sidebar);
   const closeScorro = useCallback(() => {
     readerVisit.current++;
     setScorroSession(undefined);
@@ -783,6 +804,7 @@ export default function App() {
       const restore = path === activeRef.current ? rememberReadSelection(doc) : undefined;
       startScorro(path, restore, target);
     }
+    if (innerWidth <= 720) setLibraryOpen(false);
     activeRef.current = path;
     setActive(path);
     setServerUrl("");
@@ -790,9 +812,25 @@ export default function App() {
   }, [startScorro]);
   const activateTab = (path: string) => {
     const tab = documents.get(path);
+    if (inReader && path === active && !tab?.arrival) {
+      if (winWidth <= 720) setLibraryOpen(false);
+      return;
+    }
     const read = !!tab && openScorroRef.current && readingTab(tab);
     visit(path);
     activate(path, read);
+  };
+  const openPdfTab = useCallback((file: PdfFile, key: number) => {
+    if (!openScorroRef.current) { setPdf({ file, key }); return; }
+    // No file paths or PDF bytes enter document drafts or session recovery.
+    const id = "pdf:" + key;
+    setPdfTabs(old => [...old, { id, file, position: { page: 1 } }]);
+    activate(id, false);
+  }, [activate]);
+  const closePdfTab = (id: string) => {
+    const remaining = pdfTabs.filter(tab => tab.id !== id);
+    setPdfTabs(remaining);
+    if (activeRef.current === id) activateTab(remaining.at(-1)?.id ?? documents.docs.at(-1)?.path ?? "");
   };
   const open = useCallback(async (path: string, { source, background, turn, destination, preferReader, reveal }: {
     source?: boolean; background?: () => void; turn?: number;
@@ -1160,7 +1198,10 @@ export default function App() {
             if (request.review && !verdicts.get(request.review.id)) continue;
             try {
               if (request.directory && isRemote(request.path)) throw new Problem("A folder on another machine cannot be opened as the workspace.");
-              if (request.directory) await root(request.path);
+              if (request.directory) {
+                await root(request.path);
+                if (request.chosen) { setLibraryOpen(true); setSidebarView("files"); }
+              }
               else {
                 // A review is waiting in its own bar, here or through a host, and is no handoff to read later.
                 const handoff = !request.review && (request.handed || !!request.machine);
@@ -1178,8 +1219,14 @@ export default function App() {
                       const bytes = await api.openPdf(request.path);
                       if (!stopped && !quitting.current && key === pdfVisit.current) {
                         // Let PDF.js transfer the IPC buffer without a Blob copy and re-read.
-                        const file = { name: name(request.path), size: bytes.byteLength, arrayBuffer: async () => bytes };
-                        setPdf({ file, key });
+                        let first: ArrayBuffer | undefined = bytes;
+                        const path = request.path;
+                        openPdfTab({ name: name(path), size: bytes.byteLength, arrayBuffer: async () => {
+                          // PDF.js consumes the buffer. Revisit through the same native grant.
+                          const buffer = first;
+                          first = undefined;
+                          return buffer ?? api.openPdf(path);
+                        } }, key);
                       }
                     } catch {
                       if (key === pdfVisit.current) {
@@ -1280,7 +1327,7 @@ export default function App() {
   const showMachine = (machine: string | undefined, waiting = false) => {
     setSidebarMachine(machine);
     setSidebarView("files");
-    if (!sidebar) setSidebarState(sidebarToggled);
+    if (!sidebar) toggleSidebar();
     if (waiting) setToWaiting(true);
   };
   useEffect(() => {
@@ -1288,7 +1335,7 @@ export default function App() {
     setToWaiting(false);
     sidebarElement.querySelector<HTMLElement>(".machine-waiting .tree-row")?.focus();
   }, [toWaiting, sidebarElement]);
-  const openMachineMenu = () => { if (!sidebar) setSidebarState(sidebarToggled); setMachineMenu(true); };
+  const openMachineMenu = () => { if (!sidebar) toggleSidebar(); setMachineMenu(true); };
   const forgetMachine = (machine: string) => {
     machines.forget(machine);
     void api.remoteDisconnect(machine).catch(report);
@@ -1366,7 +1413,8 @@ export default function App() {
     }
   };
   const chooseClose = (d: Document) => {
-    setActive(d.path);
+    if (d.path !== activeRef.current && d.editorPending) activateTab(d.path);
+    else setActive(d.path);
     setCompare(null);
     return ask(`Save changes to ${name(d.path)}?`,
       "Your unsaved changes will be lost if you discard this draft.", ["Discard", "Cancel", "Save"]);
@@ -1433,7 +1481,8 @@ export default function App() {
       // A waiting handoff may get its first visit when the tab in front closes.
       // Leave already visited tabs in the workspace the reader returned to.
       const next = documents.docs.at(-1);
-      if (activeRef.current === d.path && next?.editorPending && !server.current) activateTab(next.path);
+      if (activeRef.current === d.path && !next && pdfTabs.length) activateTab(pdfTabs[pdfTabs.length - 1].id);
+      else if (activeRef.current === d.path && next && !server.current && (next.editorPending || inReader)) activateTab(next.path);
       else setActive(current => current === d.path ? next?.path ?? "" : current);
       setCompare(null);
       if (isClipboard(d.path)) return;
@@ -1453,7 +1502,7 @@ export default function App() {
     setLocked(true);
     setQuick(false);
     setPalette(false);
-    closeScorro();
+    if (!inReader) closeScorro();
     setSessionDialog(false);
     setSettingsDialog(false);
     let exiting = false;
@@ -1552,7 +1601,7 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram || scorroPath || pdf), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram || (scorroPath && !inReader) || pdf), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine, clipboard,
   });
@@ -1609,8 +1658,9 @@ export default function App() {
     if (action === "settings") setSettingsDialog(true);
     if (action === "updates") void checkUpdates(true);
     if (action === "command-line" || action === "agents") setSetupDialog(action);
+    if (action === "close" && activePdf) closePdfTab(activePdf.id);
     if (action === "close" && doc) void close(doc);
-    if (action === "save") void save();
+    if (action === "save" && (!inReader || (doc && dirty(doc)))) void save();
     if (action === "open" || action === "folder")
       void api.choose(action === "folder").catch(report);
     if (action === "clipboard") void openClipboard();
@@ -1632,11 +1682,11 @@ export default function App() {
     if (action === "mode-edit") showEdit();
     if (action === "mode-source") showSource();
     if (action === "mode-toggle") toggleMode();
-    if (action === "scorro" && doc) {
+    if (action === "scorro" && doc && !inReader) {
       const restore = typeof source === "object" ? source.restore : rememberReadSelection(doc);
       startScorro(doc.path, restore);
     }
-    if (action === "find") openFind();
+    if (action === "find") { if (inReader) readerFind.current?.(); else openFind(); }
     if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
     if (action === "change-next" || action === "change-prev") { setBarSelected("changes"); stepChange(action === "change-next" ? 1 : -1); }
     if (action === "stop-next" || action === "stop-prev") { setBarSelected("walk"); stepThroughWalk(action === "stop-next" ? 1 : -1); }
@@ -1690,8 +1740,8 @@ export default function App() {
       const file = await api.copy(null, "");
       if (!file) return;
       documents.open(file);
-      setActive(file.path);
-      setCompare(null);
+      if (openScorroRef.current && readerFile(file)) editEntry.current.arm(file.path);
+      activate(file.path, false);
       if (!workspaceRef.current) await root(file.parent);
     } catch (e) { report(e); }
     finally { modalBusy.current = false; }
@@ -1702,9 +1752,8 @@ export default function App() {
     try {
       const file = await api.copy(null, notesMarkdown(notes), "Notes.md");
       if (!file) return;
-      documents.open(file);
-      setActive(file.path);
-      setCompare(null);
+      documents.open(file, openScorroRef.current && readerFile(file) ? "reader" : "rendered");
+      activateTab(file.path);
       setReviewOpen(false);
     } catch (e) { report(e); }
     finally { modalBusy.current = false; }
@@ -1721,9 +1770,8 @@ export default function App() {
         // other machine stays as it is; the copy is a new local document that does not follow it.
         const file = await api.copy(null, doc.text, name(doc.path));
         if (!file) return;
-        documents.open(file, doc.mode);
-        setActive(file.path);
-        setCompare(null);
+        documents.open(file, inReader && readerFile(file) ? "reader" : doc.mode);
+        activate(file.path, inReader);
         say("Saved a copy on this Mac.", `It does not follow changes on ${machineOf(doc.path)}.`);
         return;
       }
@@ -1731,9 +1779,8 @@ export default function App() {
       const now = documents.get(doc.path) ?? doc;
       const file = await api.copy(now.path, now.text);
       if (!file) return;
-      documents.open(file, doc.mode);
-      setActive(file.path);
-      setCompare(null);
+      documents.open(file, inReader && readerFile(file) ? "reader" : doc.mode);
+      activate(file.path, inReader);
       if (resolveConflict) {
         if (documents.get(doc.path)?.revision === now.revision)
           await documents.refresh(doc.path, true);
@@ -1770,6 +1817,8 @@ export default function App() {
   const showRead = () => {
     if (!doc) return;
     if (readInScorro) {
+      if (inReader) return;
+      setEditing(false);
       startScorro(doc.path, rememberReadSelection(doc));
       return;
     }
@@ -1784,6 +1833,7 @@ export default function App() {
   };
   const showEdit = () => {
     if (!doc || readOnly(doc) || (!editing && sizeOff(doc, "edit"))) return;
+    if (inReader) closeScorro();
     if (mode === "rendered") setEditing(true);
     else {
       editEntry.current.arm(doc.path);
@@ -1795,6 +1845,7 @@ export default function App() {
   };
   const showSource = () => {
     if (!doc) return;
+    if (inReader) closeScorro();
     documents.setMode(doc.path, "source");
     setCompare(null);
   };
@@ -1806,8 +1857,8 @@ export default function App() {
   };
   const toggleMode = () => {
     if (!doc) return;
-    if (mode === "source") showRead();
-    else { documents.setMode(doc.path, "source"); setCompare(null); }
+    if (mode === "source" && !inReader) showRead();
+    else showSource();
   };
   // What the bar above the document can show, and which of them its Previous and Next step.
   const changesShown = !!(doc && reviewBase && changeSet && !doc.pending && !comparison && !serverUrl);
@@ -1817,8 +1868,8 @@ export default function App() {
   const barKind = pickKind(barActive, barSelected);
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
-    canBack: trail.canBack, canForward: trail.canForward,
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
+    pdf: !!activePdf, canBack: trail.canBack, canForward: trail.canForward,
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: inReader || !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
     clipboard, readInScorro, stagedPlan: doc?.stagedPlan, comparing: !!comparison, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
@@ -1855,7 +1906,7 @@ export default function App() {
     });
     return () => cancelAnimationFrame(frame);
   }, [reviewing]);
-  const shownMode = shownChoice(mode, editing, comparison?.kind);
+  const shownMode = inReader ? "read" : shownChoice(mode, editing, comparison?.kind);
   // Saved reading places are available before a folder is open.
   const nothingOpen = !workspace && !doc && !serverUrl;
   // This Mac and every other machine, each with its state in words and what waits there, for the switcher and the palette.
@@ -1972,14 +2023,35 @@ export default function App() {
   const documentBar = barKind && barParts
     ? <DocumentBar active={barActive} selected={barKind} onSelect={setBarSelected} step={barParts.step} body={barParts.body} actions={barParts.actions} />
     : null;
-  const footerBar = status.visible ? (
+  const footerBar = status.visible && (!readingWindow || !!updateNotice || !!waitingFooter || !!setupFooter || !!recoveryFooter ||
+    !!doc?.notice || (remoteFooter && !remoteFooter.connected)) ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
       checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter} recovery={recoveryFooter}
       onInstall={(version) => void installOfferedUpdate(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
+  const readerView = scorro && scorroSession && (
+    <ReadingView key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
+      workspace={inReader ? {
+        sidebar, onPaper: setPaper, editWhy: whyOff("mode-edit", facts),
+        canSave: dirty(scorro) && !scorro.saving && !whyOff("save", facts),
+        canSaveAs: !whyOff("save-as", facts),
+        action: id => actionRef.current(id, "toolbar"), find: readerFind, close: () => void close(scorro),
+      } : undefined}
+      direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
+      onRemoteLink={openRemoteLink}
+      title={name(scorro.path)} onClose={() => {
+        if (inReader) { showSource(); return; }
+        const restored = scorroSession.restore?.(scorro);
+        if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
+        closeScorro();
+        if (scorro.editorPending) tabStrip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+      }} />
+  );
   return (
-    <div className="app" inert={locked || !initialized}>
-      <Contained name="The toolbar" note="Save is in the File menu." className="contained-bar">
+    <div className="app" style={readingWindow ? {
+      "--page-bg": papers[paper][1], "--page-ink": papers[paper][2],
+    } as React.CSSProperties : undefined} data-paper={readingWindow ? paper : undefined} data-reading={inReader || undefined} data-home={home || undefined} inert={locked || !initialized}>
+      {!readingWindow && <Contained name="The toolbar" note="Save is in the File menu." className="contained-bar">
       <Toolbar
         bar={bar}
         sidebar={sidebar}
@@ -2016,8 +2088,14 @@ export default function App() {
         serverUrl={serverUrl}
         onCloseServer={() => setServerUrl("")}
       />
-      </Contained>
-      <div className="layout">
+      </Contained>}
+      <div className="layout" onKeyDown={event => {
+        if (event.key !== "Escape" || !readingWindow || !sidebar || event.defaultPrevented) return;
+        if (event.target instanceof Element && event.target.closest(".sidebar, .home-bar, .pdf-reader")) {
+          setLibraryOpen(false);
+          event.currentTarget.querySelector<HTMLButtonElement>('button[aria-label="Library"]')?.focus();
+        }
+      }}>
         {sidebar && (
           <Contained name="The sidebar" className="contained-bar">
           <Sidebar
@@ -2025,12 +2103,13 @@ export default function App() {
             width={width}
             setWidth={setWidth}
             workspace={workspace}
-            nothingOpen={nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
+            nothingOpen={!home && nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
             reading={<Contained name="The reading list"><ReadingList onPdf={choosePdf} places={places} docs={docs} refresh={refresh}
               remote={remote} waiting={waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)))}
               active={active} workspace={workspace} onOpen={openReading}
               onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} beforeCheck={() => reading.flush()} /></Contained>}
-            view={sidebarView}
+            view={readingWindow && sidebarView === "outline" ? "files" : sidebarView}
+            readingView={readingWindow}
             setView={setSidebarView}
             gitFiles={gitFiles}
             requestCount={requestHistory.length}
@@ -2068,14 +2147,17 @@ export default function App() {
           />
           </Contained>
         )}
-        <main className="main" onMouseUpCapture={event => {
+        <main className="main" onClickCapture={event => {
+          if (!readingWindow || !sidebar || winWidth > 720 || !(event.target instanceof Element)) return;
+          if (!event.target.closest('button[aria-label="Library"], button[aria-label="Contents"]')) setLibraryOpen(false);
+        }} onMouseUpCapture={event => {
           if ((event.button !== 3 && event.button !== 4) ||
             !(event.target as Element).closest(".rich-editor, .source-editor, .preview-shell")) return;
           event.preventDefault();
           event.stopPropagation();
           actionRef.current(event.button === 3 ? "back" : "forward");
         }}>
-          {docs.length > 0 && (
+          {showTabs && (
             <nav className="tabs" aria-label="Open documents" ref={tabStrip}>
               {docs.map((d) => (
                 <div
@@ -2109,11 +2191,26 @@ export default function App() {
                   </button>
                 </div>
               ))}
+              {pdfTabs.map(tab => <div key={tab.id} className={`tab${active === tab.id ? " active" : ""}`}>
+                <button title={tab.file.name} aria-current={active === tab.id ? "page" : undefined}
+                  onClick={() => activate(tab.id, false)}
+                  onKeyDown={e => {
+                    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); closePdfTab(tab.id); }
+                  }}>
+                  <Icon type="file" /><span>{tab.file.name}</span>
+                </button>
+                <button className="tab-close" tabIndex={-1} aria-label={`Close ${tab.file.name}`}
+                  onClick={() => closePdfTab(tab.id)}><Icon type="close" /></button>
+              </div>)}
             </nav>
           )}
           <Contained name="The document view" note={doc ? "Your draft is kept, and Save still works." : undefined}
             resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
-          {doc?.editorPending ? null : doc ? (
+          {activePdf && !serverUrl ? (
+            <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file}
+              workspace={{ position: activePdf.position, sidebar, toggleSidebar, open: () => actionRef.current("open") }}
+              onClose={() => closePdfTab(activePdf.id)} />
+          ) : inReader && readerView ? readerView : doc?.editorPending ? null : doc ? (
             <>
               {comparison ? (
                 <>
@@ -2302,7 +2399,8 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <Welcome onPdf={choosePdf} report={report} dark={dark} onNew={() => void newFile()} offer={welcomeOffer ? {
+            <Welcome home={home ? { sidebar, toggleSidebar, places, open: path => void openReading(path, true),
+              palette: () => actionRef.current("palette", "toolbar") } : undefined} onPdf={choosePdf} report={report} dark={home ? paper === "deep" || paper === "dusk" : dark} onNew={() => void newFile()} offer={welcomeOffer ? {
               onCommandLine: () => { offered(); setSetupDialog("command-line"); },
               onAgents: () => { offered(); setSetupDialog("agents"); },
               onDismiss: offered,
@@ -2380,20 +2478,12 @@ export default function App() {
       <input ref={pdfPicker} hidden type="file" accept=".pdf,application/pdf" aria-label="Choose a PDF"
         onChange={event => {
           const file = event.target.files?.[0];
-          if (file) setPdf({ file, key: ++pdfVisit.current });
+          if (file) openPdfTab(file, ++pdfVisit.current);
           else pdfPreparation.cancel();
           event.target.value = "";
         }} />
       {pdf && <PdfTrial key={`pdf-${pdf.key}`} preparation={pdfPreparation} file={pdf.file} onClose={() => setPdf(undefined)} />}
-      {scorro && scorroSession && <ScorroPreview key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
-        direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
-        onRemoteLink={openRemoteLink}
-        title={name(scorro.path)} onClose={() => {
-          const restored = scorroSession.restore?.(scorro);
-          if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
-          closeScorro();
-          if (scorro.editorPending) tabStrip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
-        }} />}
+      {!inReader && readerView}
       {diagram && <Contained name="The diagram" note="The document is not affected.">
         <DiagramView drawing={diagram.drawing} from={diagram.from} onClose={() => setDiagram(undefined)} />
       </Contained>}

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { LAST_REFERENCE, scorroReport } from "../bench/scorro-report";
 import { BASE, IDEAS, PLAN, PLAN_TEXT, ROOT, dragSelect, editor, expect, modeButton, tabButton, test, typeAtEnd, type Mock } from "./fixtures";
 
-const reader = (page: Page) => page.getByRole("dialog", { name: "Scorro Reader" });
+const reader = (page: Page) => page.getByRole("dialog", { name: "Reading View" });
 const article = (page: Page) => reader(page).locator(".scorro-page");
 
 async function openFromMenu(page: Page, mock: Mock) {
@@ -15,8 +15,8 @@ async function openFromMenu(page: Page, mock: Mock) {
 test("the palette opens a read-only page and Escape returns to the same editor without a write", async ({ page, mock }) => {
   const original = await editor(page).elementHandle();
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("Scorro");
-  await page.getByRole("dialog").getByText("Open Scorro Reader").click();
+  await page.keyboard.type("Reading View");
+  await page.getByRole("dialog").getByText("Open Reading View").click();
   await expect(article(page)).toContainText("The first paragraph says");
   await expect(article(page).locator("[contenteditable=true]")).toHaveCount(0);
   // showModal keeps the background mounted but inert, including programmatic focus.
@@ -73,7 +73,7 @@ for (const command of ["menu", "palette"]) {
     if (command === "menu") await openFromMenu(page, mock);
     else {
       await page.keyboard.press("Control+k");
-      await page.keyboard.type("Scorro");
+      await page.keyboard.type("Reading View");
       await page.keyboard.press("Enter");
     }
     await article(page).getByText("The second paragraph").click();

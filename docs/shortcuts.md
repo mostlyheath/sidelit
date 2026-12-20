@@ -33,7 +33,7 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Edit | View | Cmd/Ctrl+2 |
 | Source | View | Cmd/Ctrl+3 |
 | Switch Between Read and Source | View | Cmd/Ctrl+Backslash |
-| Open Scorro Reader | View | None |
+| Open Reading View | View | None |
 | Find in Document… | View | Cmd/Ctrl+F |
 | Find Next | View | Cmd/Ctrl+G |
 | Find Previous | View | Cmd/Ctrl+Shift+G |
@@ -85,7 +85,7 @@ Every action is in a native menu, with its key where it has one. **Show me…** 
 | Find in Source | In Source | Cmd/Ctrl+F |
 | Replace in Source | In Source | Cmd/Ctrl+Alt+F |
 
-Markdown opens in Scorro by default, including plain host and CLI handoffs. **Read** (⌘1) opens the current Markdown buffer in Scorro. To use the classic reader, turn off **Settings → General → Use Scorro for Markdown Reading**. From an editor tab, choose **View → Open Scorro Reader** or search for “Scorro” in the command palette. The reader shows the current draft. Use **Close reader** to return to the original view. **Esc** dismisses any open reader controls first, then closes the reader. Edit and Source keep their usual behavior outside the reader.
+In Reading View, **⌘1** reads your current Markdown draft, **⌘2** edits eligible local Markdown and **⌘3** opens Source. **⌘F** opens Find, **⌘K** searches commands and **⇧⌘E** toggles the Library sidebar. Escape dismisses the active control or leaves focus mode. The document stays open until you close it with **×** or **⌘W**. Turn off **Settings → General → Open Markdown in Reading View** for the classic workspace. There, **Open Reading View** opens a temporary preview over the editor.
 
 Over a document, the back and forward buttons on a mouse also run **Back** and **Forward**.
 

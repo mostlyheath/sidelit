@@ -288,8 +288,16 @@ export type PdfInput = {
   bytes?: Promise<ArrayBuffer>;
 };
 
-export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export interface PdfWorkspace {
+  position: { page: number; level?: number };
+  sidebar: boolean;
+  toggleSidebar: () => void;
+  open: () => void;
+}
+
+export default function PdfReader({ file, onClose, claim, workspace }: { file: PdfFile; workspace?: PdfWorkspace; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
+  const frame = useRef<HTMLElement>(null);
+  const position = workspace?.position;
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
   const [number, setNumber] = useState(1);
@@ -303,9 +311,13 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
   }
 
   useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
+    const element = frame.current!;
+    if (!(element instanceof HTMLDialogElement)) {
+      element.focus({ preventScroll: true });
+      return;
+    }
+    element.showModal();
+    return () => element.close();
   }, []);
 
   useLayoutEffect(() => {
@@ -333,7 +345,7 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
     setDoc(undefined);
     setError(undefined);
     setNumber(1);
-    setLevel(fit);
+    setLevel(position?.level ?? fit);
     setEditing(undefined);
     async function open() {
       if (!bytes) {
@@ -360,7 +372,9 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
       const pdf = await loading.promise;
       if (!active) return;
       // PDF.js caches the promise. Start it before React lays out the toolbar.
-      void pdf.getPage(1).catch(() => {});
+      const first = Math.min(position?.page ?? 1, pdf.numPages);
+      void pdf.getPage(first).catch(() => {});
+      setNumber(first);
       setDoc(pdf);
     }
     void open().catch(reason => {
@@ -369,9 +383,13 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
       dispose();
     });
     return dispose;
-  }, [file, claim, frames]);
+  }, [file, claim, frames, position]);
+  useLayoutEffect(() => {
+    if (position && doc) { position.page = number; position.level = level; }
+  }, [position, doc, number, level]);
 
-  return <dialog className="pdf-reader" aria-label="PDF reader" ref={dialog}
+  const Frame = workspace ? "section" : "dialog";
+  return <Frame className="pdf-reader" aria-label="PDF reader" ref={element => { frame.current = element; }} tabIndex={workspace ? -1 : undefined}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onKeyDown={event => {
       event.stopPropagation();
@@ -383,6 +401,10 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
       }
     }}>
     <header>
+      {workspace && <div className="pdf-tools">
+        <button aria-label="Library" title="Library" aria-expanded={workspace.sidebar} onClick={workspace.toggleSidebar}><Icon name="library" /></button>
+        <button aria-label="Open document" title="Open document" onClick={workspace.open}><Icon name="open" /></button>
+      </div>}
       <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>
       <strong>{file.name}</strong>
       {doc && <>
@@ -391,7 +413,7 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
           <input aria-label="Page number" inputMode="numeric" value={editing ?? number}
             onFocus={event => event.currentTarget.select()} onChange={event => setEditing(event.currentTarget.value)}
             onBlur={() => go(editing?.trim() ? Number(editing) : number)}
-            onKeyDown={event => { if (event.key === "Enter") dialog.current?.focus({ preventScroll: true }); }} />
+            onKeyDown={event => { if (event.key === "Enter") frame.current?.focus({ preventScroll: true }); }} />
           <span>of {total}</span>
           <button aria-label="Next page" title="Next page" disabled={number >= total} onClick={() => go(number + 1)}><Icon name="forward" /></button>
         </div>
@@ -407,5 +429,5 @@ export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onC
     </header>
     {doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
       <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}</p>}
-  </dialog>;
+  </Frame>;
 }

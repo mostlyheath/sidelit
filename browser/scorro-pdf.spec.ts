@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { BASE, ROOT, test, expect, editor } from "./fixtures";
+import { BASE, ROOT, test, expect, editor, tabButton, modeButton, typeAtEnd } from "./fixtures";
 
 // An original short PDF. Distinct colors catch stale pixels even when
 // the text and the page number have already advanced.
@@ -57,16 +57,57 @@ test.describe("native PDF opens", () => {
 
   test.describe("a fresh window", () => {
     test.use({ editorFirst: false });
-    test("closing a PDF returns to the original Scorro session", async ({ page, mock }) => {
-      const reader = page.locator("dialog .scorro-reader");
-      await expect(reader).toHaveAttribute("data-state", "ready");
-      const original = await reader.elementHandle();
+    test("a PDF tab between Read and Edit keeps the unsaved draft and its Undo history", async ({ page, mock }) => {
+      const reader = page.locator(".reading-document .scorro-reader");
+      const edit = async () => {
+        await reader.getByRole("button", { name: "Document actions" }).click();
+        await reader.getByRole("button", { name: "Edit", exact: true }).click();
+      };
+      await edit();
+      await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Still here.");
+      await modeButton(page, "Read").click();
+      await expect(reader).toContainText("Still here.");
       await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
-      await expectPage(page.getByRole("dialog", { name: "PDF reader" }), "Introduction", "blue");
+      const pdf = page.getByRole("region", { name: "PDF reader" });
+      await expectPage(pdf, "Introduction", "blue");
+      await pdf.getByRole("button", { name: "Close PDF" }).click();
+      await expect(reader).toContainText("Still here.");
+      await edit();
+      await expect(editor(page)).toContainText("Still here.");
+      await editor(page).focus();
+      await page.keyboard.press("Control+z");
+      await expect(editor(page)).not.toContainText("Still here.");
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
+    test("PDF and Markdown tabs switch without an editor, preserve page and zoom and close independently", async ({ page, mock }) => {
+      const reader = page.locator(".reading-document .scorro-reader");
+      await expect(reader).toHaveAttribute("data-state", "ready");
+      const request = { path, directory: false, source: false, chosen: true, stops: [], append: false };
+      await mock.queue([request]);
+      const pdf = page.getByRole("region", { name: "PDF reader" });
+      await expectPage(pdf, "Introduction", "blue");
+      await pdf.getByRole("button", { name: "Next page" }).click();
+      await expectPage(pdf, "Second timeline", "green");
+      await pdf.getByRole("button", { name: "Zoom in" }).click();
+      const zoom = pdf.getByRole("button", { name: "Fit to width" });
+      await expect(zoom).not.toHaveText("Fit width");
+      const level = await zoom.innerText();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("dialog", { name: "PDF reader" })).toHaveCount(0);
-      await expect(page.getByRole("dialog", { name: "Scorro Reader" })).toBeVisible();
-      expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+      await expect(pdf).toBeVisible();
+      await tabButton(page, "plan.md").click();
+      await expect(reader).toHaveAttribute("data-state", "ready");
+      await expect(pdf).toHaveCount(0);
+      await tabButton(page, "figure.PDF").click();
+      await expectPage(pdf, "Second timeline", "green");
+      await expect(zoom).toHaveText(level);
+      await mock.queue([{ ...request, path: second }]);
+      await expectPage(pdf, "Replacement", "red");
+      await mock.emit("menu-action", "close");
+      await expectPage(pdf, "Second timeline", "green");
+      await pdf.getByRole("button", { name: "Close PDF" }).click();
+      await expect(reader).toHaveAttribute("data-state", "ready");
+      await expect(page.locator(".tabs, .rich-editor, .monaco-editor")).toHaveCount(0);
       expect(await mock.documentWrites()).toEqual([]);
     });
   });

@@ -10,7 +10,7 @@ type State = { status: "loading"; memory?: undefined; reason?: undefined } |
 
 const empty = (): AnnotationData => ({ version: 1, notes: [], highlights: [] });
 const unsaved = () => new Problem("Reading annotations couldn’t be saved.",
-  "Open Scorro Reader to retry or discard your unsaved annotation changes.");
+  "Open Reading View to retry or discard your unsaved annotation changes.");
 
 // One writer per open local document. Close and Quit drain the same queue,
 // even after the reader has unmounted. No path or document text in the record.

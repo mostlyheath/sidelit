@@ -45,7 +45,7 @@ Develop both in this MIT-licensed repository. Keep a second consumer in the play
 
 ## Stack
 
-Today Sidelit uses Tauri 2, Rust, React, TypeScript, Vite, Crepe for rendered Markdown and Monaco for source. Keep the existing editors, file service, recovery, review and isolated previews. Use Scorro for Markdown reading by default, including documents from connected machines. Let readers return to the editor with Escape and choose editor-first opening in Settings. Open local PDFs in their original layout. Scorro starts with TypeScript, existing parsers and browser layout. Measure before replacing a parser or choosing another runtime.
+Today Sidelit uses Tauri 2, Rust, React, TypeScript, Vite, Crepe for rendered Markdown and Monaco for source. Keep the existing editors, file service, recovery, review and isolated previews. Use Scorro for Markdown reading by default, including documents from connected machines. Sidelit owns the reading interface. Use the same tab strip for Markdown and local PDFs in their original layout. Keep the page in place when controls close. Enter Edit or Source explicitly. Keep editor-first opening available in Settings. Scorro starts with TypeScript, existing parsers and browser layout. Measure before replacing a parser or choosing another runtime.
 
 ## Constraints
 

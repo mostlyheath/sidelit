@@ -36,7 +36,7 @@ for (const chapters of [64, 420]) {
                 editor = elapsed;
                 window.__mock.emit("menu-action", "scorro");
               }
-              const article = document.querySelector("dialog .scorro-page");
+              const article = document.querySelector(".scorro-page");
               if (article && article.childElementCount > 1) {
                 first ||= elapsed;
                 if (article.closest('[data-state="ready"]')) return resolve({ first, ready: elapsed, editor });
@@ -45,7 +45,7 @@ for (const chapters of [64, 420]) {
             }
             requestAnimationFrame(check);
           }), { path, direct });
-          await expect(page.locator("dialog article p[data-block]").last()).toHaveText(LAST_REFERENCE);
+          await expect(page.locator(".scorro-page p[data-block]").last()).toHaveText(LAST_REFERENCE);
           observations.push({ direct, ...timing });
         } finally { await page.close(); }
       }

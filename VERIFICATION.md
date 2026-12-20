@@ -1,5 +1,17 @@
 # Verification
 
+## Reading workspace (2026-12-20)
+
+- On Linux, 84 distinct Chromium tests passed across the focused runs. [Markdown](browser/scorro-direct.spec.ts) and [PDF](browser/scorro-pdf.spec.ts) cover closing the last tab, Escape, local and remote files, native approval for recent documents, PDF page and zoom, and Edit → Read → PDF → Edit with Undo intact.
+- In WebKit at 390 and 1280 px, the production frontend and mocked host opened [Aliasing.md](samples/Aliasing.md), rendered math, loaded the figure only on request and switched to Source and back. Closing the document returned to Home. The compact header fit the filename and remote status. The installed Mac app and a live host still need a check.
+- TypeScript, production build, frontend tests (1,374 passed, five skipped), desktop Rust formatting, check and tests (398 passed, four ignored, plus four updater tests) passed.
+- The [entry benchmark](browser/scorro-direct.perf.ts) used the production frontend in Chromium and a mocked native bridge. These are medians in milliseconds from the open request, alternating five fresh windows per path per generated report. Editor first mounts the editor and then opens Reading View. First blocks measures DOM availability, not screen paint. Neither measure includes launching the application.
+
+| Report | Direct first blocks | Editor first, first blocks | Direct ready | Editor first, ready |
+| --- | ---: | ---: | ---: | ---: |
+| 64 chapters, 137,305 bytes | 269 | 1,510 | 363 | 1,561 |
+| 420 chapters, 900,799 bytes | 276 | 895 | 466 | 1,131 |
+
 ## Markdown handoffs and Read (2026-12-20)
 
 - Reproduced a waiting remote document opening in the workspace when the tab in front closed. The [regression test](browser/scorro-direct.spec.ts) passed after routing that first visit through the same reader choice as clicking the tab.

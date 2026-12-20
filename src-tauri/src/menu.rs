@@ -109,7 +109,7 @@ pub const MENUS: &[Top] = &[
                 "Switch Between Read and Source",
                 Some("CmdOrCtrl+\\"),
             ),
-            item("scorro", "Open Scorro Reader", None),
+            item("scorro", "Open Reading View", None),
             Entry::Separator,
             item("find", "Find in Document…", Some("CmdOrCtrl+F")),
             item("find-next", "Find Next", Some("CmdOrCtrl+G")),

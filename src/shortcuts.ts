@@ -71,7 +71,7 @@ export const COMMANDS: Command[] = [
   c("mode-edit", "Edit", "View", [cmd("2")]),
   c("mode-source", "Source", "View", [cmd("3")]),
   c("mode-toggle", "Switch Between Read and Source", "View", [cmd("\\")]),
-  c("scorro", "Open Scorro Reader", "View"),
+  c("scorro", "Open Reading View", "View"),
   c("find", "Find in Document…", "View", [cmd("f")], { soft: true }),
   c("find-next", "Find Next", "View", [cmd("g")], { soft: true }),
   c("find-prev", "Find Previous", "View", [cmd("g", { shift: true })], { soft: true }),

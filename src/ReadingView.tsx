@@ -3,6 +3,7 @@ import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import { clipboardLink, isClipboard } from "./clipboard-page";
 import { isRemote, machineOf } from "./remote-id";
+import type { ReadingWorkspace } from "./ReadingTools";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
 import { useQuestionIndex } from "./question-library";
@@ -35,9 +36,10 @@ export function rememberReadSelection({ path, revision }: Document) {
   };
 }
 
-/** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
+/** The desktop reading surface. Only the editor-first preference uses the optional preview dialog.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, file, reading, direct, target, visit, onRemoteLink, onClose }: {
+export default function ReadingView({ doc, title, file, reading, direct, target, visit, onRemoteLink, onClose, workspace }: {
+  workspace?: ReadingWorkspace;
   reading: Reading;
   direct?: boolean;
   target?: ReadingTarget;
@@ -49,6 +51,7 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(false);
   const clipboard = isClipboard(doc.path);
   const machine = machineOf(doc.path);
   const history = useMemo(() => clipboard ? undefined : reading.scorro(doc.path), [clipboard, reading, doc.path]);
@@ -79,9 +82,9 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
       const source = index?.documents.find(d => d.path === path);
       if (changed || !source?.token || path === doc.path || evidence.id !== memory?.id || !reading.has(path)) return false;
       // An explicit link needs a return destination even on a quick visit.
-      await reading.seen(doc.path, input.text, () => !!dialog.current?.open && !changed);
+      await reading.seen(doc.path, input.text, () => mounted.current && !changed);
       await reading.flush();
-      if (!dialog.current?.open || !reading.has(path) || !reading.has(doc.path)) return false;
+      if (!mounted.current || !reading.has(path) || !reading.has(doc.path)) return false;
       const token = await annotations.link(path, source.id, source.token, noteId, evidence);
       if (!token) return false;
       return async () => !!(await annotations.link(path, source.id, token, noteId, null));
@@ -107,24 +110,27 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
   }, [clipboard, doc.path, onRemoteLink]);
 
   useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
+    mounted.current = true;
+    const element = dialog.current;
+    element?.showModal();
     // Fetch the parser in parallel with the lazy reader and its styles.
     prepareParser();
     void loadReader().catch(() => {});
     // On a warm open the cached reader would otherwise try to focus its pane while the dialog is hidden.
     setOpen(true);
-    return () => { reading.rememberReader(); element.close(); };
+    return () => { mounted.current = false; reading.rememberReader(); element?.close(); };
   }, [reading]);
 
-  return <dialog ref={dialog} className="scorro-preview" aria-label="Scorro Reader"
-    onCancel={(event) => { event.preventDefault(); close(); }}>
+  const opening = workspace
+    ? <div className="reading-opening"><span role="status">Opening…</span><button onClick={close}>Open Source</button></div>
+    : <button onClick={close}>Cancel opening reader</button>;
+  const contents = <>
     <div className="scorro-preview-body">
-      <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
-        <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
+      <Contained name="Reading view" note="You can open Source from the View menu." resetKey={input.revision}>
+        <Suspense fallback={opening}>
           {open && (memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
-            title={machine ? title + " · on " + machine + " · read only" : dirty(doc) && !changed ? title + " · Unsaved draft" : title}
-            onClose={close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : <button onClick={close}>Cancel opening Scorro</button>)}
+            title={title} detail={machine ? "on " + machine + " · read only" : dirty(doc) && !changed ? "Unsaved draft" : undefined}
+            workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening)}
         </Suspense>
       </Contained>
     </div>
@@ -162,7 +168,7 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
         setInput(snapshot());
       }}>Read updated version</button>
     </div>}
-    {doc.pending && <div className="scorro-preview-notice" role="status">
+    {!workspace && doc.pending && <div className="scorro-preview-notice" role="status">
       {doc.pending.snapshot ? "The file changed on disk." : "The file is unavailable."}
       <button onClick={close}>Return to document</button>
     </div>}
@@ -170,5 +176,11 @@ export default function ScorroPreview({ doc, title, file, reading, direct, targe
       Sidelit couldn’t open the link.
       <button onClick={() => setLinkFailed(false)}>Dismiss</button>
     </div>}
+  </>;
+  if (workspace) return <section className="reading-document" aria-label="Reading view">{contents}</section>;
+  // Only an explicit preview from the classic workspace returns to the editor.
+  return <dialog ref={dialog} className="scorro-preview" aria-label="Reading View"
+    onCancel={(event) => { event.preventDefault(); close(); }}>
+    {contents}
   </dialog>;
 }

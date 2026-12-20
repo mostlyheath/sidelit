@@ -1,4 +1,4 @@
-import type { PdfFile, PdfInput } from "./scorro/PdfReader";
+import type { PdfFile, PdfInput, PdfWorkspace } from "./scorro/PdfReader";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
 type Reader = typeof import("./scorro/PdfReader").default;
@@ -66,7 +66,7 @@ function read(file: PdfFile) {
   return file.size <= 64 * 1024 * 1024 ? file.arrayBuffer() : undefined;
 }
 
-export default class PdfTrial extends Component<{ preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {
+export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {
   state: State = { failed: false };
   private pending?: PdfInput & { file: PdfFile };
 
@@ -110,7 +110,7 @@ export default class PdfTrial extends Component<{ preparation: PdfPreparation; f
   render(): ReactNode {
     const { file, onClose } = this.props;
     const PdfReader = this.state.reader;
-    if (!this.state.failed && PdfReader) return <PdfReader file={file} onClose={onClose} claim={this.claim} />;
+    if (!this.state.failed && PdfReader) return <PdfReader workspace={this.props.workspace} file={file} onClose={onClose} claim={this.claim} />;
     return <button className="pdf-cancel" onClick={onClose} style={{
       position: "fixed", zIndex: 100, top: 12, left: "50%", transform: "translateX(-50%)",
     }}>{this.state.failed ? "Couldn’t open PDF · Dismiss" : "Cancel opening PDF"}</button>;

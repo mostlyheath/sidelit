@@ -3,7 +3,7 @@ import type { AnnotationData } from "../src/scorro/memory";
 import { expect, test, PLAN, PLAN_TEXT, type Mock } from "./fixtures";
 
 async function read(page: Page, mock: Mock) {
-  const reader = page.getByRole("dialog", { name: "Scorro Reader" });
+  const reader = page.getByRole("dialog", { name: "Reading View" });
   const article = reader.locator(".scorro-page");
   const button = (name: string) => reader.getByRole("button", { name, exact: true });
   const record = () => page.evaluate(path => window.__mock.annotations[path] as unknown as AnnotationData, PLAN);

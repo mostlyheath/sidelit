@@ -106,7 +106,7 @@ desktop.describe("inside the desktop reader", () => {
   desktop.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: report } } });
   desktop("Escape and native cancel dismiss only the table", async ({ page, mock }) => {
     await mock.emit("menu-action", "scorro");
-    const reader = page.getByRole("dialog", { name: "Scorro Reader" });
+    const reader = page.getByRole("dialog", { name: "Reading View" });
     const expand = reader.getByRole("button", { name: "Expand table" });
     await expand.click();
     await page.keyboard.press("Escape");

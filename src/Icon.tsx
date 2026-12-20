@@ -1,4 +1,6 @@
 const paths = {
+  edit: "M4 16L16 4q1-1 2 0l2 2q1 1 0 2L8 20l-5 1zM14 6l4 4",
+  settings: "M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M7 4v4h4V4zM13 10v4h4v-4zM8 16v4h4v-4z",
   folder: "M3 6h6l2 2h10v11H3z",
   file: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
   sidebar: "M3 4h18v16H3z M9 4v16",
