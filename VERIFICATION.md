@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro section delivery and drawing (2026-12-19)
+
+- The TypeScript check, production frontend and playground builds passed on Linux. Vitest passed 1,309 tests with five skipped. All 31 Scorro Chromium cases passed, including native search near the end of a long report.
+- The streamed tree matched the whole-file parse on all three generated reports and four local reports, including node positions. Worker tests cover invalidating pending blocks after a false definition in a fence.
+- The [paired comparisons](docs/performance.md#scorro-and-markdown-it) completed 72 renderer opens and 24 playground opens. The optimized parser and stress benchmarks also passed. A separate stress run recorded a 99 ms gap. Native macOS and phone performance remain unmeasured.
+
 ## Scorro frame investigation (2026-12-19)
 
 - The type check, frontend builds, optimized parser benchmark and both sizes of the [reader benchmark](docs/performance.md#investigating-frame-gaps) passed on Linux. Vitest passed 1,308 tests with five skipped. All 30 Scorro Chromium browser cases passed together.

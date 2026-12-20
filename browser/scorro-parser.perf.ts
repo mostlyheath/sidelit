@@ -63,6 +63,7 @@ test("Scorro parser worker on the public report without drawing the article", as
         worker.onerror = worker.onmessageerror = () => reject(new Error("Scorro parser worker failed"));
         worker.onmessage = ({ data }: MessageEvent<ParseReply>) => {
           // Deserialize but discard each batch. No retained model, layout, math or diagram work.
+          if (data.type === "reset") blocks = 0;
           if (data.type === "blocks") blocks += data.children.length;
           if (data.type === "pause") worker.postMessage({ type: "resume" } satisfies ParseRequest);
           if (data.type === "complete") resolve({ blocks, end: data.root.position?.end.offset, ms: performance.now() - start });

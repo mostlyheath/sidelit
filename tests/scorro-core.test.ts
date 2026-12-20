@@ -101,6 +101,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     "~~~\n" + "b".repeat(106_000) + "\n~~~\n\n# Last\n\n[later]: /ok\n\n[^end]: Definition\n");
   // Exercise both sides of the worker protocol while keeping this test DOM-free.
   const bursts: number[] = [];
+  const replies: ParseReply["type"][] = [];
   let outstanding = 0;
   const worker = {
     onmessage: null as null | ((event: { data: unknown }) => void),
@@ -116,6 +117,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   const scope = {
     onmessage: null as null | ((event: { data: unknown }) => void),
     postMessage(data: ParseReply) {
+      replies.push(data.type);
       if (data.type === "blocks") outstanding++;
       worker.onmessage?.({ data: structuredClone(data) });
     },
@@ -138,5 +140,20 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(full.headings.map(h => h.title)).toEqual(["First", "Last"]);
     expect(findMatches(full, "Definition").matches).toHaveLength(1);
     expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(replies).not.toContain("reset");
+
+    // A definition inside a code fence looks like a global label during
+    // the initial scan. Earlier sections have already crossed the worker
+    // boundary by the time the parser knows it must start over.
+    replies.length = 0;
+    const invalid = input("# First\n\n[unresolved][fake]\n\n" +
+      ("x".repeat(17_000) + "\n\n## Next\n\n").repeat(8) +
+      "~~~\n[fake]: /inside-code\n~~~\n");
+    const retried = await loadDocument(invalid, new AbortController().signal, preview);
+    expect(replies.slice(0, 6)).toEqual(["preview", "blocks", "blocks", "blocks", "blocks", "pause"]);
+    expect(replies.filter(type => type === "reset")).toHaveLength(1);
+    expect(replies.at(-1)).toBe("complete");
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(retried).toStrictEqual(parseDocument(invalid));
   } finally { vi.unstubAllGlobals(); }
 });

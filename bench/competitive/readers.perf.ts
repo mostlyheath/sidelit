@@ -1,0 +1,64 @@
+import { chromium, test } from "@playwright/test";
+import { readFile, writeFile } from "node:fs/promises";
+import { cpus, loadavg, platform, release } from "node:os";
+import { scorroReport } from "../scorro-report";
+import { createHash } from "node:crypto";
+import { READ_LIMIT } from "../../src/fidelity";
+
+const cases = [80, 420, 1280];
+const names = ["scorro", "remark", "markdown-it", "crepe"];
+const pair = process.env.READER_PAIR === "1";
+const output = "test-results/reader-comparison/" + (pair ? "pair.json" : "results.json");
+
+test("same Markdown through independent production renderers", async ({baseURL}) => {
+  const smoke = process.env.READER_SMOKE === "1";
+  const data = {
+    started: new Date(), platform: platform(), kernel: release(), cpu: cpus()[0].model, cores: cpus().length,
+    chromium: "", samples: [] as Record<string, unknown>[],
+    fixtures: cases.map(n => {
+      const text = scorroReport(n);
+      return {chapters: n, bytes: Buffer.byteLength(text), sha256: createHash("sha256").update(text).digest("hex"),
+        crepeEligible: text.length <= READ_LIMIT};
+    }),
+  };
+  const rounds = pair ? 4 : names.length;
+  for (let round = 0; round < (smoke ? 1 : rounds); round++) {
+    for (const chapters of smoke ? [80] : cases) {
+      const eligible = data.fixtures.find(f => f.chapters === chapters)!.crepeEligible;
+      const order = pair ? ["scorro", "markdown-it"] : names.filter(n => n !== "crepe" || eligible);
+      if (!pair && round >= order.length) continue;
+      const rotation = round % order.length;
+      for (const name of order.slice(rotation).concat(order.slice(0, rotation))) {
+        const browser = await chromium.launch();
+        try {
+          data.chromium = browser.version();
+          const page = await browser.newPage({viewport: {width: 1280, height: 860}});
+          const errors: Error[] = [];
+          page.on("pageerror", error => errors.push(error));
+          await page.goto(baseURL + "/?name=" + name + "&chapters=" + chapters);
+          await page.waitForFunction(() => !!window.measure, null, { timeout: 10000 });
+          const cdp = await browser.newBrowserCDPSession();
+          async function memory() {
+            if (platform() !== "linux") return null;
+            const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+            const stats = await Promise.all(processInfo.filter(p => p.type === "renderer").map(async p => {
+              const status = await readFile("/proc/" + p.id + "/status", "utf8");
+              return Number(status.match(/^VmHWM:\s+(\d+) kB/m)![1]) / 1024;
+            }));
+            return Math.max(...stats);
+          }
+          const priorPeak = await memory();
+          for (let i = 0; i < (smoke ? 2 : 3); i++) {
+            const load = loadavg()[0];
+            const result = await page.evaluate(() => window.measure!());
+            if (errors.length) throw errors[0];
+            const sample = {round, chapters, name, open: i + 1, load, priorPeak, peak: await memory(), ...result};
+            data.samples.push(sample);
+            console.log(JSON.stringify(sample));
+            await writeFile(output, JSON.stringify(data, null, 2) + "\n");
+          }
+        } finally { await browser.close(); }
+      }
+    }
+  }
+});

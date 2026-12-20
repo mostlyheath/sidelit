@@ -25,10 +25,19 @@ interface Labels {
 
 function parseBody(body: string, labels?: Labels) {
   const parser = unified().use(remarkParse).use(remarkGfm);
-  // GFM tries the email tokenizer at almost every word. A section without
-  // an @ cannot contain a literal email. Keep www and protocol autolinks,
-  // and never mutate the shared construct arrays used by the next parser.
-  if (labels && !body.includes("@")) parser.use(function () {
+  if (labels) parser.use(function () {
+    // A GFM delimiter row needs a pipe or an alignment marker, even in
+    // a single-column table. Avoid probing every line as a possible header.
+    if (!/\||:-|-:/.test(body)) {
+      for (const extension of this.data("micromarkExtensions") ?? []) {
+        const flow = extension.flow?.null;
+        if (Array.isArray(flow)) extension.flow = { ...extension.flow, null: flow.filter(entry => entry.name !== "table") };
+      }
+    }
+    // GFM tries the email tokenizer at almost every word. A section without
+    // an @ cannot contain a literal email. Don't mutate shared constructs.
+    if (body.includes("@")) return;
+    const hasUrl = /http|www/i.test(body);
     for (const extension of this.data("micromarkExtensions") ?? []) {
       if (!extension.text) continue;
       const copy = { ...extension.text };
@@ -36,11 +45,22 @@ function parseBody(body: string, labels?: Labels) {
         const code = Number(key);
         const entries = copy[code];
         if (!Array.isArray(entries)) continue;
-        const remaining = entries.filter(entry => entry.name !== "emailAutolink");
+        const remaining = entries.filter(entry => entry.name !== "emailAutolink" &&
+          (hasUrl || (entry.name !== "wwwAutolink" && entry.name !== "protocolAutolink")));
         if (remaining.length) copy[code] = remaining;
         else delete copy[code];
       }
       extension.text = copy;
+    }
+    // GFM also scans the decoded text for links. Entities can introduce
+    // the missing characters, so keep the second pass if any are possible.
+    if (!hasUrl && !body.includes("&")) {
+      for (const group of this.data("fromMarkdownExtensions") ?? []) {
+        if (!Array.isArray(group)) continue;
+        for (const extension of group) {
+          if (extension.enter?.literalAutolink) extension.transforms = [];
+        }
+      }
     }
   });
   if (labels && (labels.links.size || labels.notes.size)) {
@@ -109,7 +129,7 @@ function sameNames(expected: Set<string>, actual: Set<string>) {
 // Only a top-level ATX heading after a blank line can start a new section
 // here. Parse through the candidate's whole physical line. If a fence, math
 // block or HTML swallowed it, retry with a geometrically larger region.
-export function parseSections(text: string): Root | undefined {
+export function* sectionBlocks(text: string): Generator<Root["children"], Root | undefined> {
   const offset = bodyOffset(text);
   let lines = text.slice(0, offset).split("\n").length - 1;
   const next = /\n\r?\n(#{1,6}[ \t][^\r\n]*(?:\r\n?|\n|$))/g;
@@ -134,11 +154,9 @@ export function parseSections(text: string): Root | undefined {
       lines += heading.position.start.line - 1;
     }
     normalize(part, text, start, previousLines, actual);
-    if (!root) root = part;
-    else {
-      for (const child of part.children) root.children.push(child);
-      root.position!.end = part.position!.end;
-    }
+    if (!root) root = { ...part, children: [] };
+    else root.position!.end = part.position!.end;
+    yield part.children;
     if (!match) break;
     start = end;
     span = sectionSize;
@@ -146,11 +164,17 @@ export function parseSections(text: string): Root | undefined {
   if (sameNames(labels.links, actual.links) && sameNames(labels.notes, actual.notes)) return root;
 }
 
-/** Bound transient parser tokens on long, structured reports. Keep the
- * whole-file parser for small inputs and any uncertain split or name set. */
-export function parseReport(text: string): Root {
-  if (text.length < 128 * 1024) return parseTree(text);
-  return parseSections(text) ?? parseTree(text);
+// Only the return value commits the pending blocks. If a late definition
+// contradicts the hints, discard them before starting the whole-file parse.
+export function* reportBlocks(text: string): Generator<Root["children"] | null, Root> {
+  if (text.length >= 128 * 1024) {
+    const root = yield* sectionBlocks(text);
+    if (root) return root;
+    yield null;
+  }
+  const root = parseTree(text);
+  yield root.children;
+  return { ...root, children: [] };
 }
 
 function normalize(root: Root, text: string, offset: number, lines: number, actual?: Labels) {

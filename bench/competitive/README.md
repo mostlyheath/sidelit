@@ -1,0 +1,63 @@
+# Reading the same technical report
+
+The question is how soon someone can read the opening paragraph, then how well they can move through the rest of the report. This benchmark has two separate experiments.
+
+- **Renderers** start with the same Markdown string and a loaded module in a fresh Playwright Chromium process. Scorro, markdown-it and remark use the same viewport, article container, Plex typography and KaTeX HTML output. Sidelit's existing Read component uses its normal Crepe styles and fidelity gate. This isolates more of the rendering work.
+- **Applications** start with an already running program. Each driver uses that application's normal way of getting into a document or preview. Indexing, caches, editing, app chrome, renderer versions and window sizes differ. These are observations about workflows, unsuitable for calculating cross-app speed ratios.
+
+Use [the recorded results](results/README.md) and the raw samples in that folder together. None of these timings measure app launch, native macOS WebKit or a physical phone.
+
+## Input and checks
+
+The [Meridian generator](../scorro-report.ts) repeats short technical sections with late link definitions, footnotes, tables, math, emphasis and a code fence containing a false heading. It has unusually regular structure and many repeated formulas. This favors implementations that reuse equations or split on predictable headings. It says little about long unbroken sections, complex diagrams, images or arbitrary vaults.
+
+| Report | Chapters | UTF-8 bytes | Formula and table pairs |
+| --- | ---: | ---: | ---: |
+| Small | 80 | 171,569 | 4 |
+| Medium | 420 | 900,799 | 18 |
+| Large | 1,280 | 2,747,713 | 54 |
+
+Each renderer must show the opening paragraph onscreen, create the expected section headings, links, tables and equations, advance the scroll position and find “Hawthorn observatory archive, leaf 938” near the end. A failed assertion stops the run. This is a coverage check. Rendering can differ in other respects. Applications have separate checks because their DOM structures differ.
+
+## Reproduce
+
+Use the repository's pinned pnpm and Node 24 or newer on Linux. No desktop application or external Markdown is loaded by the renderer benchmark. Build tools and benchmark dependencies stay outside the shipping app.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm bench:readers
+pnpm scorro:build
+pnpm exec node bench/competitive/playground.mjs > test-results/reader-comparison/playground.jsonl
+pnpm exec node bench/competitive/fixtures.mjs test-results/reader-comparison/inputs
+```
+
+The first benchmark writes `test-results/reader-comparison/results.json`. Set `READER_SMOKE=1` for a quick check of the small fixture. For a complete repeat, follow the [Obsidian](obsidian.md), [VS Code](vscode.md) and [MarkText](marktext.md) notes on an isolated machine. Save the drivers' JSON lines as `obsidian.jsonl`, `vscode.jsonl` and `marktext.jsonl` beside the other two results. Use only the synthetic data. Run one job at a time.
+
+For the [follow-up comparison](../../docs/performance.md#scorro-and-markdown-it), run `READER_PAIR=1 pnpm bench:readers`. It writes `test-results/reader-comparison/pair.json` separately. Each report gets four rounds of Scorro and markdown-it in alternating order, with three opens per browser process. Print the medians and ranges with `pnpm exec node bench/competitive/summary.mjs --pair test-results/reader-comparison`.
+
+```sh
+pnpm exec node bench/competitive/summary.mjs test-results/reader-comparison
+# Alternatively summarize the checked-in samples.
+pnpm exec node bench/competitive/summary.mjs
+```
+
+To compare two playground builds, save the first optimized `dist-playground` directory outside the build target. Build the second with `pnpm scorro:build`, then run the following with the path to the saved directory. This alternates the order of the two builds over four rounds on the large report. Each turn uses a fresh Chromium process and measures the first file open and two reopens.
+
+```sh
+SCORRO_BASELINE=test-results/before pnpm exec node bench/competitive/playground.mjs > test-results/playground-pair.jsonl
+```
+
+## Measurement boundaries
+
+**Renderer harness.** Vite produces a separate optimized bundle. Each eligible renderer gets one turn in each position of a rotating order per size. Each turn launches a new browser and opens the same document three times. First opens include fresh renderer caches and any work deferred until a file is opened. Reopens reuse the tab, clear the previous surface and retain normal module caches. They do not include closing the previous document. The OS file cache is not flushed.
+
+Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conventional pipelines use synchronous rendering and one HTML insertion. The benchmark strips frontmatter on both. Markdown-it uses footnotes and the VS Code math plugin. The unified pipeline uses remark-parse, GFM, remark-math, remark-rehype, rehype-katex and rehype-stringify. These are specific configurations, not limits on the libraries. The Markdown is generated locally and never supplied by a URL or file picker in this harness. Crepe mounts the real read-only `Rich` component after `sourceReason`. The two bigger reports are outside the existing Read limit and have no Crepe timings.
+
+**First prose** is elapsed time until an animation callback observes the first paragraph with visible geometry. It includes any forced layout for that check. It estimates the opportunity to read, not the time pixels reached a display. Scorro can show provisional text. Footnotes and links may still be incomplete. **Complete DOM** includes a rendering opportunity after the final append in the renderer harness. Scorro still defers offscreen layout. The measurement does not require every glyph to have been painted.
+
+**Scroll** reports the largest gap between animation callbacks during a scripted scroll. The renderer harness requests 48 steps of 180 CSS pixels and checks displacement. Background scheduling and software rendering affect the result. **Find** in the renderer harness uses Chromium's text search, centers the matching paragraph and checks the selected range after two frames. This forces layout in deferred regions. Application Find uses the actual reader controls where available.
+
+**Peak MiB** is the highest single Chromium renderer's lifetime resident high-water mark from Linux `/proc`. The renderer harness samples it after the Find check. It includes earlier work in that process, including browser initialization, and excludes other processes. It cannot measure total app RAM, retained JS heap, or the incremental cost of a file. Peak values for reopens are cumulative. See the individual app notes for sampling boundaries.
+
+**Scorro playground.** The optimized browser playground starts on the included example. The clock starts on the file input's change event after Playwright transfers the bytes and before the app decodes them. A new file name forces a new session. Completion here is the first frame observing the ready reader. We check the final reference and section, table and equation counts before scrolling. Find times input in the open search box to the first frame with the last reference in the viewport. The three sizes rotate across three rounds with a fresh browser per size per round. Renderer memory is sampled on readiness.

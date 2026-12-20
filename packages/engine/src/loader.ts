@@ -4,6 +4,7 @@ import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput }
 export type ParseRequest = { text: string; preview: boolean } | { type: "resume" };
 export type ParseReply =
   | { type: "pause" }
+  | { type: "reset" }
   | { type: "preview"; root: Root }
   | { type: "blocks"; children: Root["children"] }
   | { type: "complete"; root: Root }
@@ -40,6 +41,9 @@ export async function loadDocument(
           case "preview":
             freezeTree(data.root);
             onPreview?.(assemble(input, data.root, true));
+            break;
+          case "reset":
+            children.length = 0;
             break;
           case "blocks":
             for (const node of data.children) {

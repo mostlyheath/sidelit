@@ -124,6 +124,8 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 
 ## Scorro reading trial
 
+For the cross-reader comparison, see the [timing boundaries and reproduction instructions](../bench/competitive/README.md) and [recorded results](../bench/competitive/results/README.md). The comparisons below concern changes within Sidelit and Scorro.
+
 19 December 2026, local 1.0.4 working tree based on `c3a60de`, shared AMD EPYC-Milan Linux machine, 8 logical CPUs. These results describe experiments during development. Compare the two parsers by input and workload. The existing Read gate sends this material straight to Source.
 
 - `pnpm bench:scorro` exercises the existing gate and four uncached remark/GFM parses of a [generated technical report](../bench/scorro-report.ts). The 898,279-unit input exceeded the Read limit. The gate took 0.12 ms. Parsing separately yielded 3,845 blocks in 2,010 ms on the first run, with a warm median of 1,897 ms (1,814–2,030). Set `SCORRO_REPORT` to a local file for a private parser run. Never check a report into the repository.
@@ -222,3 +224,39 @@ We compared optimized builds without timeline tracing in Linux Chromium at 1280 
 Run `pnpm bench:scorro:reader` or `SCORRO_STRESS=1 pnpm bench:scorro:reader` for four opens in one tab. The report now prints the worst gap's offset and surrounding stages, counts gaps over the threshold and separately reports long main-thread tasks. The latter excludes Playwright's file transfer task, which begins before the change event. The stages describe the two endpoints. Use a trace to attribute intervening work. Scheduling, garbage collection, unusually large individual blocks and the non-deferred layout path can still cause stalls.
 
 In separate final checks with those commands, the largest gaps were 69 ms on the ordinary report and 60 ms on the stress report. Both occurred while the preview was visible. Neither check recorded an individual main-thread task of at least 50 ms during opening. Peak renderer RSS on the first and fourth opens was 245 and 337 MiB for the ordinary report, 375 and 621 MiB for the stress report.
+
+### Scorro and markdown-it
+
+19 December 2026, Linux Chromium 159, 1280 × 860, optimized builds on the same eight logical CPUs. All inputs come from the [Meridian generator](../bench/scorro-report.ts). Its repeated sections, equations and predictable headings suit Scorro's section parser and math cache. Measurements of other kinds of Markdown, native Mac WebKit and physical phones may differ.
+
+On the 11,691-block report, three diagnostic runs of the original playground spent 72 animation frames drawing after the worker finished. The updated reader retains the 7 ms construction budget and a limit of 160 direct children per paint. Grouping allows up to 640 blocks per paint when offscreen layout can be deferred. The worker skips GFM probes for tables or literal links only where the required syntax is absent. It transfers pending blocks section by section so that freezing them can overlap parsing. A mismatch in reference definitions discards those blocks before the whole-file retry.
+
+The first attempt at the renderer comparison caught a search miss. Chromium selected the correct text but its position moved below the viewport during deferred layout. The reader now prepares the final screen before the first jump. We restarted the comparison with the original visibility assertion and added a [browser test](../browser/scorro-reader.spec.ts).
+
+**Renderer comparison.** Run [the paired benchmark](../bench/competitive/README.md#reproduce) to repeat the [72 opens](../bench/competitive/results/pair.json). Four fresh Chromium processes per renderer and report, each with a first open and two reopens. Order alternated each round. The table shows first-open medians in milliseconds. Both renderers start from the same string with modules loaded. The first paragraph may be provisional. Complete DOM includes one rendering opportunity after the last append. Offscreen layout may remain deferred.
+
+| Generated input | Renderer | First paragraph | Complete DOM | Largest opening gap | Browser Find |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 172 kB | Scorro | 138 | 257 | 63 | 67 |
+| 172 kB | markdown-it | 127 | 134 | 127 | 33 |
+| 901 kB | Scorro | 149 | 606 | 81 | 377 |
+| 901 kB | markdown-it | 438 | 452 | 438 | 83 |
+| 2.75 MB | Scorro | 176 | 1,464 | 81 | 1,102 |
+| 2.75 MB | markdown-it | 1,239 | 1,257 | 1,239 | 225 |
+
+On the large input Scorro showed prose about a second earlier. Markdown-it finished about 0.2 seconds earlier. The full DOM ranges overlapped (1,400–1,587 and 1,222–1,588 ms). Markdown-it also showed the small report sooner. The sample is too small to rank renderers in general.
+
+Browser Find runs `window.find` and brings the final reference into view. It can force layout throughout Scorro's article. The largest renderer's median high-water mark measured after this operation was 444 MiB for Scorro and 527 MiB for markdown-it on the large first opens. Across the eight reopens per renderer the medians were 800 and 768 MiB, with Scorro reaching 935 MiB. This repeated-search memory cost deserves further investigation.
+
+**Before and after in the Scorro playground.** In a [separate 24-open experiment](../bench/competitive/results/playground-pair.jsonl), the saved optimized playground from `5d44082` and the updated build traded first position over four rounds. Each turn opened the 2.75 MB report three times in a fresh Chromium process, starting with the sample loaded. Each row gives medians for four first opens or eight reopens. All 12 matched opens reached the complete article sooner in the updated build.
+
+| Build | First paragraph, ms | Complete DOM, ms | Worst gap, ms | Built-in Find, ms | Peak MiB at ready |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous, first | 130 | 2,879 | 47 | 31 | 361 |
+| Updated, first | 172 | 1,577 | 44 | 19 | 318 |
+| Previous, reopen | 136 | 2,791 | 40 | 24 | 480 |
+| Updated, reopen | 131 | 1,407 | 39 | 20 | 457 |
+
+These timings include file decoding and stop at the first observed ready state. First-open completion fell 45% (2,568–2,941 ms before, 1,429–1,632 ms after). The preview took longer on the median first open (109–168 ms before, 124–179 ms after). The small sample and overlapping ranges make that difference uncertain. Built-in Find uses the immutable text model and lays out the destination. Its timer starts with the search field already open. Memory is the largest renderer's lifetime high-water mark sampled before this search.
+
+In a separate four-open stress run with Find and Back, the worst opening frame gap was 99 ms on the second open, including an 86 ms main-thread task. The earlier 7 ms construction budget does not bound work like assembling the model, garbage collection or browser layout. The optimized parser-only benchmark on the medium report took 629 ms with a peak of 56 MiB above baseline in one run.

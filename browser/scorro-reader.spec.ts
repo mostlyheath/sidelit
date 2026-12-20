@@ -111,6 +111,24 @@ test("the full report is searchable through its last reference, with one trip ba
   await expect(page.getByRole("heading", { name: "Meridian observations" })).toBeInViewport();
 });
 
+test("browser search can land on the final reference before the first reader jump", async ({ page }) => {
+  await choose(page, scorroReport());
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
+  const visible = await page.locator(".sc-scroll").evaluate(async (view, reference) => {
+    if (!window.find(reference)) return false;
+    const range = getSelection()!.getRangeAt(0);
+    range.startContainer.parentElement!.scrollIntoView({ block: "center" });
+    const viewport = view.getBoundingClientRect();
+    for (let i = 0; i < 6; i++) {
+      await new Promise(requestAnimationFrame);
+      const r = range.getBoundingClientRect();
+      if (!r.height || r.bottom <= viewport.top || r.top >= viewport.bottom) return false;
+    }
+    return range.toString() === reference;
+  }, LAST_REFERENCE);
+  expect(visible).toBe(true);
+});
+
 for (const width of [390, 1280]) {
   test("long reports keep distant jumps and native selection stable at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

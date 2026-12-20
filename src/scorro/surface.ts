@@ -130,8 +130,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const first = index === 0;
         const fragment = document.createDocumentFragment();
         const until = performance.now() + 7;
-        // Insertion time alone excludes style and layout for the appended DOM.
-        const limit = index + 160;
+        // Only the grouped offscreen batches can defer style and layout.
+        // Keep the smaller cap for the visible opening and eager webviews.
+        const limit = index + 640;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
         while (index < doc.root.children.length) {
@@ -147,7 +148,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           }
           (group ?? fragment).append(block);
           if (group?.childElementCount === 24) group = undefined;
-          if (index >= firstScreen && (index >= limit || performance.now() >= until)) break;
+          if (index >= firstScreen && (index >= limit || fragment.childElementCount >= 160 || performance.now() >= until)) break;
         }
         if (deferred && !first) {
           for (const el of fragment.children) {
@@ -164,6 +165,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           if (firstScreen) reveal(view, page, old);
         } else page.append(fragment);
         const more = index < doc.root.children.length;
+        // End and browser search can jump straight to the last screen
+        // without going through the reader's own navigation controls.
+        if (!more && deferred) prepareDestination(page, index - 1);
         if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
         if (more) frame = requestAnimationFrame(paint);
       } catch { fail(); }

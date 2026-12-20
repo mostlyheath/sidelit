@@ -1,5 +1,20 @@
 import { expect, it } from "vitest";
-import { parseReport, parseSections, parseTree } from "../packages/engine/src/parse";
+import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
+
+type Root = ReturnType<typeof parseTree>;
+
+function collect(parts: Generator<Root["children"] | null, Root | undefined>) {
+  const children: Root["children"] = [];
+  for (;;) {
+    const part = parts.next();
+    if (part.done) return part.value && { ...part.value, children };
+    if (part.value === null) children.length = 0;
+    else for (const block of part.value) children.push(block);
+  }
+}
+
+const parseSections = (text: string) => collect(sectionBlocks(text));
+const parseReport = (text: string) => collect(reportBlocks(text));
 
 // Compare the complete mdast, including nested positions and the root's EOF.
 // An undefined result here would hide a regression behind whole-file fallback.
@@ -55,4 +70,24 @@ it("does not cut an unclosed fence or a single huge block to meet a size target"
     expect(parseSections(text)).toBeUndefined();
     expect(parseReport(text)).toStrictEqual(parseTree(text));
   }
+});
+
+it("keeps GFM literal links and tables after sections where those extensions are idle", () => {
+  const sections = [
+    "White horses with **heavy** hooves.\n\nTitle\n---",
+    "Email alice&#64;example.org or see &#104;ttps://example.org and &#119;ww.example.net.",
+    "MiXeD HtTpS://example.org, WWW.example.org and <mailto:reader@example.org>",
+    "One column\n:-\nleft",
+    "One column\n-:\nright",
+    "> | One | Two |\n> | --- | --- |\n> | A | B |",
+    "Words with w and h. ~~Gone~~ and [^one].",
+    "alice+tag@example.org and WWW.example.org",
+  ];
+  const text = sections.map((value, i) => "# Part " + i + "\n\n" + value + "\n\n" + filler)
+    .join("\n\n") + "\n\n[^one]: A footnote.\n";
+  const whole = parseTree(text);
+  expect(whole.children.filter(n => n.type === "table")).toHaveLength(2);
+  expect(whole.children.find(n => n.type === "blockquote")?.children[0].type).toBe("table");
+  expect(parseSections(text)).toStrictEqual(whole);
+  expect(parseTree(text)).toStrictEqual(whole);
 });
