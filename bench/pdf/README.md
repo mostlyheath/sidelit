@@ -32,7 +32,7 @@ unset PDF_BASELINE
 - `PDF_ROUNDS` defaults to three. Odd rounds run the baseline, reference and candidate in order when present. Even rounds reverse that order. Each combination starts in its own fresh Chromium on loopback.
 - `PDF_PAUSE_MS=600` gives the first page a 600 ms reading pause before Next. During the pause the driver records the largest animation frame gap. It also times an immediate turn on the second reopen, where the modules are warm and the new document has no prepared page. CI uses this mode. Omit the variable for the original sequence with no deliberate pause.
 - `PDF_RAPID=1` adds two sequences to the first reopen. From page 1 the driver clicks Next three times, then Previous twice to land on page 2. It then clicks Next twice to land on page 4. Each intermediate page number must update within a frame. Settle time runs from the last click to the requested raster and text, while total time includes the preceding clicks at one per animation frame. These sequences run independently of the second reopen’s immediate turn. CI exercises both sequences. Extra navigation can raise peak memory relative to earlier runs.
-- `PDF_PROFILE=1` adds diagnostic worker and file-read probes. Timestamps and byte counts restart at each file selection. Parser start records the return of the Worker constructor. Ready records the first PDF.js ready message observed by the page. Both include scheduling delay from the main thread. The optional renderer has separate timestamps. Keep probes off for the primary timing runs.
+- `PDF_PROFILE=1` adds diagnostic worker and file-read probes. Timestamps are relative to file selection. The desktop picker also records worker activity before selection as negative times. Parser start records the return of the Worker constructor. Ready records the first PDF.js ready message observed by the page. Both include scheduling delay from the main thread. The optional renderer has separate timestamps. Keep probes off for the primary timing runs.
 - `PDF_FIDELITY=1` requires a baseline. This separately checks for blank output and compares dimensions and SHA-256 of every canvas’s full RGBA buffer and every selectable text string at each step. It skips reopens and writes `fidelity.jsonl` and `fidelity.md`. Canvas readback affects scheduling and memory, so these runs supply no performance numbers. Pixel comparisons only cover the baseline and candidate in the same environment.
 
 ## What counts
@@ -81,4 +81,84 @@ pnpm exec node bench/pdf/summary.mjs
 PDF_PICKER_MS=350 PDF_WIDTHS=1280 PDF_CASES=brief,brotli,atlas,scans PDF_ROUNDS=1 PDF_FIDELITY=1 PDF_BASELINE=test-results/pdf/desktop3 pnpm exec node bench/pdf/run.mjs dist
 ```
 
-Setting PDF_PICKER_MS selects the desktop Welcome screen with the browser suite’s mocked bridge. The driver clicks Read PDF and waits the specified milliseconds before supplying the file. Zero skips the deliberate wait. The extra clock starts at the button click and includes automation overhead. The selection clock still starts at the file change event. This mode excludes the reference viewer and selection-relative startup probes. The optional brotli case encodes the short report’s drawing commands with BrotliDecode.
+Setting PDF_PICKER_MS selects the desktop Welcome screen with the browser suite’s mocked bridge. The driver clicks Read PDF and waits the specified milliseconds before supplying the file. Zero skips the deliberate wait. The extra clock starts at the button click and includes automation overhead. The selection clock still starts at the file change event. This mode excludes the reference viewer. The optional brotli case encodes the short report’s drawing commands with BrotliDecode.
+
+
+## First page
+
+Use the production desktop frontend at `dac7d10` in a separate output directory as the baseline. Set PDF_PAPER to the pinned local copy described above. Save the JSON lines after each run before starting the next one.
+
+```sh
+export PDF_BASELINE=test-results/pdf/desktop4 PDF_WIDTHS=1280 PDF_PICKER_MS=350
+PDF_CASES=brief,scans PDF_ROUNDS=5 pnpm exec node bench/pdf/run.mjs dist
+PDF_CASES=brief PDF_PROFILE=1 PDF_ROUNDS=2 pnpm exec node bench/pdf/run.mjs dist
+PDF_CASES=brief,brotli,atlas,scans PDF_ROUNDS=1 PDF_FIDELITY=1 pnpm exec node bench/pdf/run.mjs dist
+unset PDF_BASELINE PDF_WIDTHS PDF_PICKER_MS
+```
+
+The diagnostic pass observes messages in the browser driver. Page request is the first GetPage, drawing request is GetOperatorList and text request is GetTextContent. The drawing worker receives InitializeGraphics and then drawing commands in AppendOperatorList messages. Frame returned is the first RenderFrame message. Attached requires a completed canvas inside the page. Ready still requires the selectable text checks. The probes omit message contents and do not run in the product.
+
+## Embedded fonts
+
+Set `PDF_PAPER` to the same pinned public paper. Run the following separately from viewer timings.
+
+```sh
+PDF_ROUNDS=10 pnpm exec node bench/pdf/fonts.mjs
+```
+
+Each sample creates a fresh page and PDF.js parser worker in one Chromium browser. It requests only the first page’s text, with no raster, page 2 preparation or drawing worker. The timer starts after PDF.js resolves page 1. The font time includes Type 1 construction. Both are part of text extraction and should never be added together. The probe times synchronous constructors and excludes downloading, worker startup, file reads, digest computation and most browser UI work.
+
+Stock and trial alternate order. The trial uses integer multiplication in two places in the pinned Type 1 reader, in memory only. It requires the exact PDF.js code fragments and the expected 13 font programs, 12 of them Type 1. Each run checks SHA-256 digests of the generated programs and the full text result including positions and styles against the first stock sample. It writes timings and hashes to `test-results/pdf/fonts.json`. The app, installed dependencies and source paper remain unchanged.
+
+In the viewer, `PDF_PROFILE=1` records the first and last font messages, message count and serialized font bytes. Counting stops at the next page request so page 2 preparation cannot inflate page 1 totals. These messages include metadata and system font references. Their elapsed span includes other worker activity. Use the isolated benchmark above for constructor time.
+
+### Font preparation experiment
+
+With PDF_PAPER set, run `PDF_FONT_WARMUP=1 pnpm exec node bench/pdf/fonts.mjs`. The trial opens an original [Type 1 sample](font-sample.ts) in the parser, extracts its alphabet and closes that document before starting the paper. It resets the counters and clears the probe’s font references between documents. The probe normalizes PDF.js document IDs in font names before comparing text and checks each generated font program byte for byte by digest. Preparation time is separate. Results go to `test-results/pdf/font-warmup.json`. Both isolated font trials use the upstream minified parser, independent of the app’s grayscale change.
+
+## Image decoding and rasterization
+
+Keep PDF_PAPER set. Use Linux with GNU patch. The experimental build uses Vite to bundle the readable parser and applies [the grayscale change](gray.patch) in memory. The optional control uses the same bundler with the original readable parser. Neither build modifies the app or installed PDF.js. Save results before each new run.
+
+```sh
+pnpm build
+pnpm exec node bench/pdf/gray.mjs
+pnpm exec node bench/pdf/gray.mjs --control
+export PDF_BASELINE=dist
+export PDF_PICKER_MS=350 PDF_CASES=scans PDF_WIDTHS=1280
+PDF_ROUNDS=4 pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
+PDF_ROUNDS=8 PDF_CASES=paper pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
+PDF_ROUNDS=2 PDF_PROFILE=1 PDF_RASTER=1 pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
+PDF_ROUNDS=1 PDF_CASES=brief,brotli,atlas,scans PDF_FIDELITY=1 pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
+PDF_PAPER= PDF_BASELINE=test-results/pdf/gray-control PDF_ROUNDS=3 PDF_PROFILE=1 PDF_RASTER=1 pnpm exec node bench/pdf/run.mjs test-results/pdf/gray
+unset PDF_PICKER_MS PDF_CASES PDF_WIDTHS PDF_BASELINE
+```
+
+PDF_RASTER instruments the built viewer in Playwright. Image creation times PDFImage.createImageData, including conversion and bitmap creation. Worker scaling times CanvasGraphics._scaleImage. Main canvas drawing times synchronous drawImage calls on the UI thread, which can include transferring a finished frame. The drawing worker does not run on files over 8 MiB. The parser worker still produces the bitmap. Totals sum elapsed calls with possible overlap and exclude deferred GPU work. Browser routing and probes can change timings. Keep them out of the primary comparison. The probes send only counts, dimensions and durations.
+
+## Opaque soft masks
+
+[SID-149](https://linear.app/steppe-ai/issue/SID-149/maintain-targeted-pdfjs-performance-improvements-upstream) tracks upstream maintenance. The [experimental patch](opaque.patch) checks every decoded mask sample before letting PDF.js pack RGB and opaque alpha together. It only applies to complete, unscaled 8-bit DeviceRGB images with a matching 8-bit mask and no matte or custom decoding. Both builds use the same Vite settings. The release worker stays unchanged.
+
+Set PDF_PAPER to the pinned public PDF described above. Save each run before the next replaces its output.
+
+```sh
+pnpm exec node bench/pdf/gray.mjs --opaque --control
+pnpm exec node bench/pdf/gray.mjs --opaque
+export PDF_BASELINE=test-results/pdf/opaque-control PDF_PICKER_MS=350 PDF_WIDTHS=1280 PDF_CASES=opaque,transparent
+PDF_ROUNDS=4 pnpm exec node bench/pdf/run.mjs test-results/pdf/opaque
+cp test-results/pdf/results.jsonl test-results/pdf/opaque.jsonl
+PDF_ROUNDS=2 PDF_PROFILE=1 PDF_RASTER=1 pnpm exec node bench/pdf/run.mjs test-results/pdf/opaque
+cp test-results/pdf/results.jsonl test-results/pdf/opaque-profile.jsonl
+PDF_ROUNDS=1 PDF_WIDTHS=1280,390 PDF_FIDELITY=1 pnpm exec node bench/pdf/run.mjs test-results/pdf/opaque
+pnpm exec node bench/pdf/summary.mjs test-results/pdf/opaque.jsonl
+pnpm exec node bench/pdf/summary.mjs test-results/pdf/opaque-profile.jsonl
+pnpm exec node bench/pdf/summary.mjs test-results/pdf/fidelity.jsonl
+unset PDF_BASELINE PDF_PICKER_MS PDF_WIDTHS PDF_CASES
+```
+
+The opaque fixture leaves three bytes after the last whole word on page one. The transparent fixture covers a ramp, a single zero at the end of an otherwise opaque mask, inverted decoding and resampling on pages one through four. Fidelity visits all four. The profile counts first-page shortcuts and pools initial opens with two reopens. Mask time includes decoding and checking or writing alpha. Image creation includes that interval and subsequent RGB conversion. Never add the two times together.
+
+## Upstream contribution
+
+The [Mozilla source patch, tests and reproduction guide](upstream/README.md) target a pinned PDF.js revision. The [comparisons](upstream/results.md) separate upstream image replay, browser bitmap creation and page rendering. These builds run independently of Sidelit.

@@ -1,0 +1,193 @@
+{
+  "hash": "ef648cd2f3f571bf5eb5ca5b5cff42de793dc3ddea95a6b754436e70abc6dc1b",
+  "chromium": "159.0.8154.6",
+  "digests": [
+    "089969265235c43cf58cc39ad874de8c352986a04360ca833e61fd08995e7636",
+    "ee11a5354be544f0fac52e782937019f648890ac0e7de7e484ea7b3c362efc7b",
+    "3960d35b1198927a2ade1b2ae3cbe0f74c501ba9c74af2f90b026370831d434b",
+    "fe2fc104313d8fef7c29376f3f74ddca25cab9194c28924e11819956a37a277a",
+    "c10cc2de464ac5276d88e753e085a4442362fed1e01cff85e8f5566b5ddace45",
+    "52bb2eb13fce1c794103eae3000b81cb953b7b2205dbd974ef9aab162e8e8ae3",
+    "b4cb1cc88ff5961c44d3b8e51e000ab49d6b64ea040df6b15eb5654daa376c44",
+    "4a1fec8561d775b521271fddde5618a5f09a4ac2480edf656cba0aa3120049dc",
+    "7c2c5a4cd6e325ae06dab254b862046801c250f59f158bbe8fedf8e480256516",
+    "3a28aa62a1aabafe8b814ec9ca7d0b5fe77d47b9fc91bc205670cbb50b9a07e1",
+    "694293b47c6c2a5be4718715657c770bcb784886842b19bd5d9ee3b5857534d3",
+    "7629bb6ec230b89763917117f62f1d54081561a918444d852e76bdc60026942e",
+    "ba94312af42698a4f7e21d8aa75dbf1ad39dd63e61bed57ab6ee9a7707ad5074"
+  ],
+  "textHash": "c91e7f0582e11484ef550cc9d699ab30786805e07d58ae91101863c11769941a",
+  "version": "6.5.438",
+  "samples": [
+    {
+      "round": 1,
+      "variant": "stock",
+      "textMs": 131.1,
+      "fontMs": 56,
+      "type1Ms": 26.4,
+      "type1": 12
+    },
+    {
+      "round": 1,
+      "variant": "trial",
+      "preparationMs": 25.3,
+      "textMs": 65,
+      "fontMs": 40,
+      "type1Ms": 30.4,
+      "type1": 12
+    },
+    {
+      "round": 2,
+      "variant": "trial",
+      "preparationMs": 31.5,
+      "textMs": 95.7,
+      "fontMs": 58.6,
+      "type1Ms": 46.3,
+      "type1": 12
+    },
+    {
+      "round": 2,
+      "variant": "stock",
+      "textMs": 94.2,
+      "fontMs": 54.3,
+      "type1Ms": 33.5,
+      "type1": 12
+    },
+    {
+      "round": 3,
+      "variant": "stock",
+      "textMs": 96.5,
+      "fontMs": 52.2,
+      "type1Ms": 36.9,
+      "type1": 12
+    },
+    {
+      "round": 3,
+      "variant": "trial",
+      "preparationMs": 27.8,
+      "textMs": 100.4,
+      "fontMs": 62.1,
+      "type1Ms": 50.8,
+      "type1": 12
+    },
+    {
+      "round": 4,
+      "variant": "trial",
+      "preparationMs": 23.1,
+      "textMs": 54.1,
+      "fontMs": 30.4,
+      "type1Ms": 20.3,
+      "type1": 12
+    },
+    {
+      "round": 4,
+      "variant": "stock",
+      "textMs": 88.5,
+      "fontMs": 46.8,
+      "type1Ms": 33.4,
+      "type1": 12
+    },
+    {
+      "round": 5,
+      "variant": "stock",
+      "textMs": 114.5,
+      "fontMs": 69.5,
+      "type1Ms": 33.3,
+      "type1": 12
+    },
+    {
+      "round": 5,
+      "variant": "trial",
+      "preparationMs": 33,
+      "textMs": 64.8,
+      "fontMs": 26.7,
+      "type1Ms": 17.4,
+      "type1": 12
+    },
+    {
+      "round": 6,
+      "variant": "trial",
+      "preparationMs": 26.1,
+      "textMs": 60.4,
+      "fontMs": 33.3,
+      "type1Ms": 24,
+      "type1": 12
+    },
+    {
+      "round": 6,
+      "variant": "stock",
+      "textMs": 74.2,
+      "fontMs": 33.4,
+      "type1Ms": 20.2,
+      "type1": 12
+    },
+    {
+      "round": 7,
+      "variant": "stock",
+      "textMs": 81.2,
+      "fontMs": 40.6,
+      "type1Ms": 27.2,
+      "type1": 12
+    },
+    {
+      "round": 7,
+      "variant": "trial",
+      "preparationMs": 35.1,
+      "textMs": 68.6,
+      "fontMs": 41,
+      "type1Ms": 31.4,
+      "type1": 12
+    },
+    {
+      "round": 8,
+      "variant": "trial",
+      "preparationMs": 26.5,
+      "textMs": 54.5,
+      "fontMs": 31.7,
+      "type1Ms": 20,
+      "type1": 12
+    },
+    {
+      "round": 8,
+      "variant": "stock",
+      "textMs": 85.5,
+      "fontMs": 45.4,
+      "type1Ms": 26.8,
+      "type1": 12
+    },
+    {
+      "round": 9,
+      "variant": "stock",
+      "textMs": 104.2,
+      "fontMs": 42.1,
+      "type1Ms": 27.2,
+      "type1": 12
+    },
+    {
+      "round": 9,
+      "variant": "trial",
+      "preparationMs": 25.1,
+      "textMs": 62.9,
+      "fontMs": 37.8,
+      "type1Ms": 25.4,
+      "type1": 12
+    },
+    {
+      "round": 10,
+      "variant": "trial",
+      "preparationMs": 29.5,
+      "textMs": 50.7,
+      "fontMs": 27.3,
+      "type1Ms": 17.9,
+      "type1": 12
+    },
+    {
+      "round": 10,
+      "variant": "stock",
+      "textMs": 86.6,
+      "fontMs": 45.8,
+      "type1Ms": 26.8,
+      "type1": 12
+    }
+  ]
+}

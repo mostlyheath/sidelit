@@ -2,14 +2,19 @@
 // Write real offsets and stream lengths, so repair of a malformed xref isn't part of opening.
 import { brotliCompressSync, deflateSync } from "node:zlib";
 
+// Only this published paper may be used in the local research-paper benchmarks.
+export const paperHash = "ef648cd2f3f571bf5eb5ca5b5cff42de793dc3ddea95a6b754436e70abc6dc1b";
+
 export const fixtures = {
   brotli: { pages: 4, points: 48, brotli: true },
   brief: { pages: 4, points: 48 },
   atlas: { pages: 320, points: 1500 },
+  opaque: { pages: 4, points: 48, mask: "opaque" },
+  transparent: { pages: 4, points: 48, mask: "transparent" },
   scans: { pages: 8, points: 48, raster: true },
 };
 
-export function report({ pages, points, raster, brotli }) {
+export function report({ pages, points, raster, brotli, mask }) {
   const objects = [null, null, null];
   const add = value => objects.push(Buffer.from(value));
   const stream = (body, attrs = "") => add(Buffer.concat([
@@ -20,7 +25,27 @@ export function report({ pages, points, raster, brotli }) {
   for (let p = 1; p <= pages; p++) {
     const commands = [`BT /F1 18 Tf 45 742 Td (Station log ${p}) Tj ET`];
     let image = "";
-    if (raster) {
+    if (mask) {
+      // The odd dimensions exercise the final three bytes after packed reads.
+      const width = p === 1 ? 1057 : 257, height = p === 1 ? 215 : 97;
+      const rgb = Buffer.alloc(width * height * 3);
+      for (let i = 0; i < width * height; i++) {
+        rgb[3 * i] = i % width % 187;
+        rgb[3 * i + 1] = Math.floor(i / width);
+        rgb[3 * i + 2] = 70;
+      }
+      const partial = mask === "transparent";
+      const maskWidth = partial && p === 4 ? 129 : width;
+      const alpha = Buffer.alloc(maskWidth * height, 255);
+      if (partial && p === 1) for (let i = 0; i < alpha.length; i++) alpha[i] = i % 256;
+      if (partial && p === 2) alpha[alpha.length - 1] = 0;
+      if (partial && p === 4) alpha.fill(64, 0, Math.floor(alpha.length / 2));
+      const attrs = `/Type /XObject /Subtype /Image /Height ${height} /BitsPerComponent 8 /Filter /FlateDecode`;
+      const smask = stream(deflateSync(alpha), `${attrs} /Width ${maskWidth} /ColorSpace /DeviceGray${partial && p === 3 ? " /Decode [1 0]" : ""}`);
+      const id = stream(deflateSync(rgb), `${attrs} /Width ${width} /ColorSpace /DeviceRGB /SMask ${smask} 0 R`);
+      image = `/XObject << /Chart ${id} 0 R >>`;
+      commands.push("q 514 0 0 194 43 310 cm /Chart Do Q");
+    } else if (raster) {
       const width = 2048, height = 3072;
       // Uncompressed grayscale to exercise local file transfer and image decoding separately.
       const data = Buffer.alloc(width * height, 249);

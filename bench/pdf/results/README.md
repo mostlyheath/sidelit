@@ -49,3 +49,26 @@ pnpm exec node bench/pdf/summary.mjs bench/pdf/results/turns-fidelity.jsonl
 ## Desktop picker
 
 [Timings](picker.jsonl) and [medians](picker.md) compare the third pass to starting PDF.js during file choice. The desktop production frontend ran against the mocked bridge with a 350 ms chooser wait. All 35 [canvas and text comparisons](picker-fidelity.jsonl) matched the third pass. The Brotli and Flate short reports also matched each other across all seven views. Fidelity sessions ran separately from the timing series.
+
+## First page rendering
+
+[Timings](first-page.jsonl) and [medians](first-page.md) use the desktop picker at `dac7d10` as the baseline. Five rounds alternate the order of the builds. The [profile](first-page-profile.md) comes from [eight additional instrumented sessions](first-page-profile.jsonl). Its two rounds show where the page spends time and are too small for comparing speeds. All 35 [canvas and selectable text checks](first-page-fidelity.jsonl) matched across the two builds.
+
+## Embedded fonts
+
+[Isolated samples](fonts.json) cover ten alternating pairs with no drawing or read-ahead. The [viewer profile](font-profile.md) and [raw messages summarized by action](font-profile.jsonl) use the first-page build above, a 350 ms simulated picker wait and two fresh sessions per document. The paper produced 13 first-page font messages in each open and reopen. The standard Helvetica report produced one.
+
+Two experiments used the same first-page build as the baseline. In these files “current” identifies the experimental build. Neither trial ships.
+
+- [Integer multiplication](font-arithmetic.jsonl) used the same Type 1 arithmetic trial as the isolated benchmark in a temporary build. Ten pairs stopped after the first selectable page and close.
+- [Early text](early-text.jsonl) requested the first page’s text stream as soon as its page promise resolved for documents up to 8 MiB. The text layer consumed that stream once, with cancellation on a different destination or close. Six pairs per file ran the full desktop workload.
+
+## Font warmup and grayscale images
+
+[Font preparation](font-warmup.json) covers ten isolated pairs. [Viewer warmup](font-warmup-viewer.jsonl) covers five pairs per document. The trial prepared the sample after viewer import during file choice and cancelled unfinished preparation on selection. It remains an experiment.
+
+The [grayscale timings](gray.jsonl) and [medians](gray.md) compare the previous first-page build to the patched Vite worker. [Image profile samples](gray-profile.jsonl) and [summary](gray-profile.md) came from eight separate sessions. All 35 [canvas and selectable text comparisons](gray-fidelity.jsonl) matched across the five documents.
+
+A [repeat on the paper](gray-paper.md) used [eight more pairs](gray-paper.jsonl). The patch is benchmark-only. [Matched worker builds](gray-control.md) use the same Vite configuration on both sides. The [six instrumented sessions](gray-control.jsonl) isolate the pixel conversion change from rebundling PDF.js.
+
+The [opaque mask timings](opaque.jsonl) and [medians](opaque.md) compare four matched pairs per document. The [profile](opaque-profile.md) uses [separate sessions](opaque-profile.jsonl) to count packed RGB conversions and measure mask processing within image creation. All 44 [fidelity comparisons](opaque-fidelity.jsonl) matched across two viewport widths.

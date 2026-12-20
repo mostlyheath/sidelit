@@ -1,5 +1,30 @@
 # Verification
 
+## Upstream PDF.js grayscale conversion (2026-12-20)
+
+- The [two-file patch](bench/pdf/upstream/devicegray.patch) passed git apply --check on a clean checkout of 89c957d. Both generic builds and all 11 upstream image benchmarks passed. The candidate passed gulp lint. The focused image, image_resizer, image_utils and colorspace suites passed in Chromium and WebKit, each with 64 passes including four new cases and five Firefox-only cases pending.
+- All 180 [browser comparisons](bench/pdf/upstream/results.md) matched on canvas dimensions, pixel digests and text item digests. The masked control still warrants independent timing. Full upstream regression and integration suites, Firefox and native macOS remain untested.
+
+## Opaque PDF soft masks (2026-12-20)
+
+- The [soft mask experiment](docs/performance.md#opaque-pdf-soft-masks) ran 24 timing, 12 profiling and 12 fidelity sessions with matched workers in Linux Chromium and the mocked desktop bridge. All 44 canvas and selectable text comparisons matched at 1280 and 390 px. A one-pixel change at the end of the mask changed the canvas digest at both widths. These are browser viewport tests. Native and physical phone performance remains unmeasured.
+- Regenerating the timing and profile summaries reproduced both reports and the previous grayscale profile byte for byte. The experiment leaves the shipped worker unchanged.
+
+## Font preparation and image conversion (2026-12-20)
+
+- The [font and raster experiments](docs/performance.md#font-warmup-and-grayscale-rasterization) covered 20 isolated font extractions, 20 viewer warmup sessions, 32 viewer timing sessions, 14 raster profiles and ten fidelity sessions. All 13 generated fonts and the normalized text digest matched. All 35 canvas and text comparisons matched. The experimental worker reproduced the previous WebKitGTK Figure 1 screenshot exactly.
+- Both workers passed all 19 Chromium PDF and playground tests including a ramp covering 256 gray values, inversion and soft masks. TypeScript and both production builds passed. Vitest passed 1,372 tests with five skipped. The isolated build script reproduced the experimental parser byte for byte. The final desktop and playground builds matched their pre-experiment outputs byte for byte. No native macOS or physical phone timings were collected.
+
+## Embedded font processing (2026-12-20)
+
+- The [font measurements](docs/performance.md#embedded-pdf-fonts) covered 20 isolated text extractions, 20 desktop opens for the arithmetic trial, 24 sessions for the text scheduling trial and four diagnostic sessions. All generated font digests and text digests matched in the isolated runs. All 12 diagnostic opens and reopens produced the expected first-page font counts.
+- Both experimental changes were removed. The desktop and playground production builds matched the preceding first-page builds byte for byte. No new native macOS or phone tests were run.
+
+## PDF first page rendering (2026-12-20)
+
+- The [first page comparison](docs/performance.md#pdf-first-page-rendering) used 30 timed desktop frontend sessions, eight diagnostic sessions and ten fidelity sessions against `dac7d10`. All 35 canvas and text checks matched. WebKitGTK reproduced the previous Figure 1 screenshot byte for byte after a simulated PDF drop.
+- TypeScript and both frontend builds passed. Vitest passed 1,372 tests and skipped five. All 18 Chromium PDF and playground checks passed, including cancellation, renderer startup failure and early release for large files. The desktop bridge was mocked. No native macOS or physical phone timings were collected.
+
 ## PDF initialization during file selection (2026-12-20)
 
 - The [desktop picker comparison](docs/performance.md#pdf-initialization-during-file-selection) covered 18 timed Chromium sessions and ten separate fidelity sessions. All 35 canvas and text checks matched. WebKitGTK opened the paper via a simulated drag and drop and produced a byte-identical screenshot of Figure 1.

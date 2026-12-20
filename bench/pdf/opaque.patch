@@ -1,0 +1,77 @@
+--- a/legacy/build/pdf.worker.mjs
++++ b/legacy/build/pdf.worker.mjs
+@@ -39484,5 +39484,5 @@
+     return output;
+   }
+-  async fillOpacity(rgbaBuf, width, height, actualHeight, image) {
++  async fillOpacity(rgbaBuf, width, height, actualHeight, image, skipOpaque = false) {
+     let apply;
+     if (this.smask) {
+@@ -39534,5 +39534,6 @@
+       };
+     }
+-    await apply(rgbaBuf, {
++    return apply(rgbaBuf, {
++      skipOpaque,
+       maxRows: actualHeight,
+       offset: 3,
+@@ -39697,5 +39698,5 @@
+     const actualHeight = 0 | imgArray.length / rowBytes * drawHeight / originalHeight;
+     const comps = this.getComponents(imgArray);
+-    let alpha01, maybeUndoPreblend;
++    let alpha01, maybeUndoPreblend, opaqueRGB;
+     let canvas, ctx, canvasImgData, data;
+     if (isOffscreenCanvasSupported && !mustBeResized) {
+@@ -39723,12 +39724,20 @@
+       alpha01 = 1;
+       maybeUndoPreblend = true;
+-      await this.fillOpacity(data, drawWidth, drawHeight, actualHeight, comps);
+-    }
+-    if (this.needsDecode) {
+-      this.decodeBuffer(comps);
+-    }
+-    this.colorSpace.fillRgb(data, originalWidth, originalHeight, drawWidth, drawHeight, actualHeight, bpc, comps, alpha01);
+-    if (maybeUndoPreblend) {
+-      this.undoPreblend(data, drawWidth, actualHeight);
++      const canPack = this.smask && !this.mask && !this.smask.matte &&
++        this.colorSpace.name === "DeviceRGB" && bpc === 8 && !this.needsDecode &&
++        originalWidth === drawWidth && originalHeight === drawHeight &&
++        actualHeight === drawHeight && comps.length === drawWidth * drawHeight * 3;
++      opaqueRGB = await this.fillOpacity(data, drawWidth, drawHeight, actualHeight, comps, canPack);
++    }
++    if (opaqueRGB) {
++      convertRGBToRGBA({ src: comps, dest: new Uint32Array(data.buffer), width: drawWidth, height: drawHeight });
++    } else {
++      if (this.needsDecode) {
++        this.decodeBuffer(comps);
++      }
++      this.colorSpace.fillRgb(data, originalWidth, originalHeight, drawWidth, drawHeight, actualHeight, bpc, comps, alpha01);
++      if (maybeUndoPreblend) {
++        this.undoPreblend(data, drawWidth, actualHeight);
++      }
+     }
+     if (isOffscreenCanvasSupported && !mustBeResized) {
+@@ -39747,4 +39756,5 @@
+   }
+   async fillGrayBuffer(buffer, {
++    skipOpaque = false,
+     destWidth,
+     destHeight,
+@@ -39781,4 +39791,17 @@
+         xScaled[i] = Math.floor(i * xRatio);
+       }
++    }
++    // Only the RGB caller can supply alpha itself. Check every sample, including
++    // the tail of an odd-sized image, before skipping the alpha writes.
++    if (skipOpaque && !invertOutput && !needsResampling && !this.needsDecode &&
++        bpc === 8 && rows === srcHeight && comps.length === srcWidth * srcHeight) {
++      let i = 0;
++      if (comps.byteOffset % 4 === 0) {
++        const words = new Uint32Array(comps.buffer, comps.byteOffset, Math.floor(comps.length / 4));
++        while (i < words.length && words[i] === 0xffffffff) i++;
++        i *= 4;
++      }
++      while (i < comps.length && comps[i] === 255) i++;
++      if (i === comps.length) return true;
+     }
+     const mask = invertOutput ? 0xff : 0;

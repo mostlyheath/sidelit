@@ -1,0 +1,8 @@
+stock PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  897.08  0.7891  14.1867  1.2619  1.3673  4.5042  5.0354  9.0468  ±4.29%      793
+candidate PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  3,066.32  0.2268  6.6717  0.4203  0.3829  2.8228  3.4307  5.6594  ±4.35%     2380
+candidate PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  2,808.16  0.2317  10.8409  0.4797  0.4060  3.3815  4.6340  6.7208  ±5.33%     2085
+stock PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  753.47  0.8003  17.8153  1.4794  1.4472  4.8742  8.1432  13.2505  ±5.13%      676
+stock PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  942.85  0.7853  7.4036  1.1597  1.2243  4.0025  4.4948  5.2336  ±3.04%      863
+candidate PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  2,554.64  0.2329  24.7700  0.6509  0.4806  6.7586  9.4289  18.6509  ±10.35%     1541
+candidate PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  2,680.09  0.2281  11.3234  0.4905  0.4270  3.5599  4.4217  6.0544  ±5.14%     2040
+stock PDFImage.createImageData: DeviceGray (issue7891_bc0.pdf)  922.18  0.7905  5.2607  1.1779  1.2929  3.8506  4.3438  5.0981  ±2.78%      849

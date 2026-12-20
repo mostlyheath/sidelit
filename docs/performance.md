@@ -479,3 +479,65 @@ The [desktop picker comparison](../bench/pdf/results/picker.md) uses the third p
 | Research paper | 405 → 284 | 775 → 676 | 346.5 → 219.5 |
 
 PDF.js still does its initialization work. The parser and viewer can now do that work while the user chooses a file. An isolated experiment delaying the Brotli dictionary saved about 2.5 ms on the median of 12 worker launches, too little to justify patching PDF.js. The picker approach spends CPU and imports the viewer even on cancellation. It can save less time on an immediate selection or when the host suspends JavaScript in the native dialog. The mocked bridge measures neither macOS dialog behavior nor phone performance.
+
+### PDF first page rendering
+
+The [paired desktop run](../bench/pdf/results/first-page.md) compares `dac7d10` against preparing the drawing worker during file choice and requesting page 1 as soon as the document opens. Each build has five cold opens and ten reopens per file in Chromium at 1280 px, with a simulated 350 ms picker delay. Compare medians within this run. The same paper on the same baseline already opened faster here than in the previous session.
+
+| Document | Selection to ready (ms) | Click to ready (ms) | Reopen from selection (ms) | Peak renderer RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Short report | 138 → 96 | 520 → 486 | 96.5 → 74 | 296 → 289 |
+| Scans | 264 → 253 | 658 → 651 | 207.5 → 216 | 409 → 410 |
+| Research paper | 211 → 215 | 592 → 596 | 203.5 → 202.5 | 333 → 333 |
+
+The short report opened faster in all five pairs. Neither the paper nor the scans show a consistent speedup. Large scans discard the speculative drawing worker once the file size is known. A separate main-thread drawing experiment on the paper increased first-page frame gaps from 34–38 ms to 61–65 ms in two pairs, so drawing stays in the worker on supported small files.
+
+The [instrumented run](../bench/pdf/results/first-page-profile.md) records first-page messages separately from the timing series. On the paper the new build requested graphics initialization at 69.5 ms and sent the first drawing commands at 192 ms. A CPU trace showed work translating embedded Type 1 fonts in the parser worker. That interval includes other page processing too. The next experiment should isolate font processing from image decoding with matched documents.
+
+### Embedded PDF fonts
+
+The [viewer profile](../bench/pdf/results/font-profile.md) counts font messages until the first request for a different page. Without this boundary the paper’s page 2 preparation can bring the Type 1 count to 15. The first page alone has 13 embedded font programs, 12 of them Type 1. The worker sent 162,968 bytes of serialized font data including metadata. Its first and last font messages arrived at median times of 95 and 159.5 ms after selection. Other work runs between those events.
+
+The [isolated benchmark](../bench/pdf/results/fonts.json) requests only page 1 text. In ten stock samples the median text time was 87.6 ms, including 39.7 ms constructing fonts and 25.15 ms inside Type 1 construction. All 13 generated font digests and the full text digest matched across all 20 samples. The integer multiplication trial took 46.05 ms constructing fonts. This small sample does not establish a reliable arithmetic improvement.
+
+| Experiment on the paper | Pairs | Selection to ready (ms) | Click to ready (ms) | Median largest opening frame gap (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| [Integer multiplication](../bench/pdf/results/font-arithmetic.jsonl) | 10 | 263 → 253.5 | 646 → 649.5 | 32 → 40.5 |
+| [Start text before layout](../bench/pdf/results/early-text.jsonl) | 6 | 262 → 259 | 677 → 661 | 41.5 → 52 |
+
+The experiments ran in Linux Chromium using the desktop frontend with the mocked bridge and a 350 ms chooser wait. Both used the preceding first-page build. Neither produced a consistent improvement in first-page readiness and responsiveness, so the reader retains stock PDF.js and the existing text scheduling.
+
+### Font warmup and grayscale rasterization
+
+A [follow-up experiment](../bench/pdf/results/font-warmup.json) processed an original, 10 KiB Type 1 sample and destroyed its document before opening the paper in the same parser. All 13 generated font programs matched the baseline, as did text and positions after normalizing document IDs. In ten pairs, median font construction fell from 46.3 to 35.6 ms. First-page text extraction fell from 91.4 to 63.9 ms. Preparing the sample itself took 27.2 ms. The [desktop test](../bench/pdf/results/font-warmup-viewer.jsonl) started preparation while the picker was open. The paper’s median selection-to-ready time rose from 260 to 293 ms in five pairs. The sample remains confined to the benchmark. No user document shares its parser with another document.
+
+The [grayscale comparison](../bench/pdf/results/gray.md) uses the preceding first-page build and four pairs per document. The candidate builds the patched worker with Vite, which also changes its minification. The uncompressed 48 MiB scan opened faster in all four pairs. The paper provides a check on the broader cost of changing the worker build. These small samples show mixed results outside scan decoding.
+
+| Document | Selection to ready (ms) | Reopen (ms) | Next (ms) | Jump to last (ms) | Worst frame gap (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Scans | 261 → 226 | 230.5 → 236 | 67.5 → 63 | 130.5 → 115 | 48 → 72 |
+| Research paper | 227 → 238 | 205.5 → 231 | 37.5 → 42 | 60.5 → 75.5 | 41 → 61 |
+
+The [image probes](../bench/pdf/results/gray-profile.md) measure image creation, worker scaling and main-thread drawImage calls separately. Including two reopens per session, median first-page scan image creation fell from 78.9 to 65.4 ms across six samples per build. Cold image creation alone went from 76.9 to 73.2 ms in two samples per build. Peak renderer memory on scans was nearly unchanged at 410.5 and 411 MiB. All measurements used Linux Chromium and a 350 ms simulated chooser wait at 1280 px.
+
+A [second paper comparison](../bench/pdf/results/gray-paper.md) over eight pairs confirmed the same 11 ms difference on first open (258.5 → 269.5 ms). Median reopen time rose from 241.5 to 280.5 ms. Click to ready was essentially flat (661.5 → 658 ms). The paper’s first page does not use the opaque grayscale fast path. The results compare the whole worker build and cannot attribute the difference to the pixel loop. The application retains the upstream worker. The [experimental patch](../bench/pdf/gray.patch) and [build script](../bench/pdf/gray.mjs) allow testing the change without modifying installed packages.
+
+The [matched Vite builds](../bench/pdf/results/gray-control.md) compare identical worker bundling with and without the grayscale patch. Across three scan sessions per build and their six reopens, image creation fell from a median 75 to 63.2 ms. The fast path writes a packed opaque pixel for each 8-bit grayscale sample, leaving masks, custom decode arrays, mismatched dimensions and truncated data on the normal path. The paper’s first image is RGB with a separate 1056 × 215 soft mask. All 227,040 mask samples were 255. This suggests measuring the cost of handling fully opaque masks separately before changing the renderer.
+
+### Opaque PDF soft masks
+
+The [experiment](../bench/pdf/README.md#opaque-soft-masks) skips separate alpha writes when the entire decoded soft mask is opaque. Both workers used the same Vite build settings. The [timing run](../bench/pdf/results/opaque.md) used four pairs per document in Linux Chromium at 1280 px with a simulated 350 ms chooser delay. Open starts at selection. The [separate profile](../bench/pdf/results/opaque-profile.md) pooled two opens and four reopens per build per document. Values are medians in milliseconds from control → candidate.
+
+| First page | Mask inside image creation | Image creation | Open | Reopen |
+| --- | ---: | ---: | ---: | ---: |
+| Opaque fixture | 3.9 → 2.2 | 15.4 → 12.4 | 91.5 → 93 | 83.5 → 77 |
+| Transparent fixture | 4.3 → 3.9 | 14.7 → 15.5 | 108.5 → 107 | 88.5 → 95.5 |
+| Research paper | 15 → 15.7 | 35.8 → 39.3 | 225 → 261 | 252.5 → 221.5 |
+
+The shortcut ran on all six profiled first-page renders of the paper and all six opaque fixture renders. It never ran on the transparency ramp. The worker still has to decode the mask and prove every sample is opaque. Only the synthetic opaque image showed a reduction in image creation time. The small sample and opposing open and reopen results leave the reader benefit unresolved. Keep the patch in the benchmark. [SID-149](https://linear.app/steppe-ai/issue/SID-149/maintain-targeted-pdfjs-performance-improvements-upstream) prioritizes reproducing grayscale conversion upstream.
+
+### Upstream PDF.js grayscale conversion
+
+The [source patch and reproduction steps](../bench/pdf/upstream/README.md) target Mozilla revision 89c957d. In the upstream issue7891_bc0.pdf benchmark the median of four process means went from 1.220 to 0.485 ms. This 60.2% reduction measures decoded image replay with a stub canvas. In Linux Chromium with real generic builds, a generated 2048 × 3072 scan took 111.0 → 79.9 ms to create as a bitmap and 175.2 → 152.9 ms to load and render from memory with a ready worker. These intervals come from separate runs.
+
+The [full comparison](../bench/pdf/upstream/results.md) gives mixed results for smaller pages. The masked RGB control bypasses the shortcut and had higher median render times in all three comparisons. Its isolated run split evenly across 32 pairs, with 132.0 → 136.8 ms medians. Check that result independently before adoption. The [draft PR](../bench/pdf/upstream/PR.md) is scoped to opaque 8-bit grayscale bitmaps. Sidelit still ships the unmodified dependency.
