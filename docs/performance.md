@@ -448,3 +448,34 @@ The paper’s worst action frame gap at 1280 px was 85 ms in this baseline and 4
 Preparation won every paused comparison. The second worker also reduced long frames on the paper. Its extra setup and transfers hurt some immediate turns and reopens. Warm paper opens rose from 300.5 to 385.5 ms at 1280 px. Scan peak RSS fell only 3 MiB at both widths, too small to claim a meaningful memory reduction. File size is a coarse proxy for decoded image cost. More samples on physical devices and a longer sequence of turns are needed to tune that policy.
 
 A [separate comparison with PDFSinglePageViewer](../bench/pdf/results/reference-paper.jsonl) used the same paper, pause and immediate-turn sequence. At 1280 px the prepared turn took 23 ms in Sidelit and 16 ms in the reference. At 390 px it took 19 and 25 ms. Immediate turns in Sidelit took 111 and 95 ms against 89 and 55 ms. The largest Sidelit gap in this run was 108 ms, on a 390 px cold open. A 79 ms gap also occurred during one reading pause at 1280 px. The worker reduces some stalls but occasional long frames remain.
+
+### PDF worker startup and rapid turns
+
+The [48-session comparison](../bench/pdf/results/turns.md) uses the second pass (`be8f076`) as its baseline. Each width and file has three fresh Chromium runs per build, with order reversed in round two. Next after a pause uses a 600 ms delay. Immediate Next uses the last reopen without a deliberate pause. On a separate reopen the driver visits pages 2, 3, 4, 3 and 2, one click per frame. It then moves from 2 through 3 to 4. The table reports median milliseconds from the last click until the requested page and text are ready.
+
+| Document | Width | Immediate Next | Reverse to page 2 | Forward to page 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Short report | 1280 | 57 → 54 | 55 → 18 | 61 → 39 |
+| Short report | 390 | 40 → 23 | 38 → 16 | 51 → 54 |
+| Vector report | 1280 | 96 → 69 | 93 → 18 | 73 → 96 |
+| Vector report | 390 | 86 → 40 | 137 → 19 | 130 → 104 |
+| Scans | 1280 | 124 → 106 | 60 → 17 | 194 → 174 |
+| Scans | 390 | 87 → 92 | 60 → 40 | 188 → 235 |
+| Research paper | 1280 | 128 → 53 | 143 → 59 | 210 → 202 |
+| Research paper | 390 | 136 → 55 | 104 → 21 | 105 → 158 |
+
+All eight reversal medians improved. The viewer can adopt a drawing before it finishes and recover it on a quick reversal. That advantage depends on the destination. Forward movement to an unprepared page had mixed results, including a regression from 105 to 158 ms on the narrow paper. The paper’s median cold open also rose from 444 to 469 ms at 1280 px and from 465 to 527 ms at 390 px. The worst narrow frame gap rose from 58 to 93 ms. These are small samples with substantial variation.
+
+The [startup profile](../bench/pdf/results/worker-startup.md) uses a separate instrumented run with two cold opens and four reopens per build and file. On the paper the parser worker launched at 2 ms instead of 15 ms, and the file read began at 3 ms instead of 91 ms. Parser readiness moved from 180.5 to 171.5 ms on cold open and from 127.5 to 132 ms on reopen. Starting those operations earlier helps overlap work. Worker initialization and the first draw still account for most of the wait.
+
+### PDF initialization during file selection
+
+The [desktop picker comparison](../bench/pdf/results/picker.md) uses the third pass as its baseline. The driver waits 350 ms in the picker on both builds. Medians below are milliseconds from three fresh Chromium sessions per build and file at 1280 px. Each session then reopens the file twice. The end-to-end clock starts at the Read PDF click and includes picker automation.
+
+| Document | Selection to ready | Click to ready | Reopen from selection |
+| --- | ---: | ---: | ---: |
+| Short report | 249 → 143 | 622 → 561 | 189 → 139.5 |
+| Scans | 408 → 244 | 808 → 645 | 262.5 → 258 |
+| Research paper | 405 → 284 | 775 → 676 | 346.5 → 219.5 |
+
+PDF.js still does its initialization work. The parser and viewer can now do that work while the user chooses a file. An isolated experiment delaying the Brotli dictionary saved about 2.5 ms on the median of 12 worker launches, too little to justify patching PDF.js. The picker approach spends CPU and imports the viewer even on cancellation. It can save less time on an immediate selection or when the host suspends JavaScript in the native dialog. The mocked bridge measures neither macOS dialog behavior nor phone performance.

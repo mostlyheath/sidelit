@@ -72,7 +72,7 @@ import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
 import StatusFooter, { CHECKING_UPDATES, NIGHTLY_ON_STABLE, type SetupFooter } from "./StatusFooter";
-import PdfTrial from "./PdfTrial";
+import PdfTrial, { usePdfPreparation } from "./PdfTrial";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
 import { useKeyHandler } from "./key-handler";
@@ -365,7 +365,14 @@ export default function App() {
   const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
   const [pdf, setPdf] = useState<File>();
   const pdfPicker = useRef<HTMLInputElement>(null);
-  const choosePdf = () => pdfPicker.current?.click();
+  const pdfPreparation = usePdfPreparation();
+  const choosePdf = () => {
+    const picker = pdfPicker.current;
+    if (!picker) return;
+    picker.addEventListener("cancel", pdfPreparation.cancel, { once: true });
+    pdfPreparation.prepare();
+    picker.click();
+  };
   const [openScorro, setOpenScorro] = useState(() => windowStore.getItem(OPEN_SCORRO_KEY) === "true");
   // A preference change must not restart the native request queue.
   const openScorroRef = useRef(openScorro);
@@ -2322,9 +2329,10 @@ export default function App() {
         onChange={event => {
           const file = event.target.files?.[0];
           if (file) setPdf(file);
+          else pdfPreparation.cancel();
           event.target.value = "";
         }} />
-      {pdf && <PdfTrial file={pdf} onClose={() => setPdf(undefined)} />}
+      {pdf && <PdfTrial preparation={pdfPreparation} file={pdf} onClose={() => setPdf(undefined)} />}
       {scorro && scorroSession && <ScorroPreview key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
         direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
         title={name(scorro.path)} onClose={() => {

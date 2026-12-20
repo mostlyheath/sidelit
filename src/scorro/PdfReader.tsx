@@ -15,32 +15,61 @@ const maxPixels = 10_000_000;
 // Copying large images to a second worker costs more memory and time on scans.
 const rendererLimit = 8 * 1024 * 1024;
 
-type Frame = { canvas: HTMLCanvasElement; layer: HTMLDivElement };
+type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement };
 
 // Two recent frames and one optional forward frame, each at most 10 MB RGBA.
 const cachePixels = 2_500_000;
 class Frames {
   private entries = new Map<string, Frame>();
   private source?: PDFPageProxy;
+  interrupted = false;
   // A cached back/forward trip needs no new decode. Keep the last drawn
   // page ready for zoom, and release its resources before drawing another.
   prepare(page: PDFPageProxy) {
     if (this.source !== page) this.source?.cleanup();
     this.source = page;
   }
-  private ahead?: { key: string; frame: Frame };
-  has(key: string) { return this.entries.has(key) || this.ahead?.key === key; }
-  offer(key: string, frame: Frame) {
-    if (frame.layer.childElementCount <= 1500) this.ahead = { key, frame };
-    else frame.canvas.width = 0;
+  get reversing() { return this.interrupted && !!this.ahead; }
+  resumeOnReturn(key: string, drawing: ReturnType<typeof paint>) {
+    if (!this.interrupted || this.source !== drawing.source) return false;
+    void this.hold(key, drawing);
+    return true;
+  }
+  private ahead?: { key: string; drawing: ReturnType<typeof paint> };
+  page(number: number) {
+    if (this.ahead?.drawing.source.pageNumber === number) return this.ahead.drawing.source;
+    for (const frame of this.entries.values()) if (frame.source.pageNumber === number) return frame.source;
+  }
+  private discardAhead() {
+    if (!this.ahead) return;
+    const { drawing } = this.ahead;
+    this.ahead = undefined;
+    drawing.cancel();
+    drawing.canvas.width = 0;
+  }
+  async startAhead(source: PDFPageProxy, size: ReturnType<typeof geometry>) {
+    if (this.entries.has(size.key) || this.ahead) return;
+    this.prepare(source);
+    await this.hold(size.key, paint(source, size));
+  }
+  private async hold(key: string, drawing: ReturnType<typeof paint>) {
+    this.ahead = { key, drawing };
+    try {
+      await drawing.raster;
+      if (await drawing.selection && drawing.layer.childElementCount <= 1500) return;
+    } catch { /* Only foreground failures should be visible. */ }
+    if (this.ahead?.drawing === drawing) this.discardAhead();
   }
   take(key: string) {
-    const frame = this.ahead?.key === key ? this.ahead.frame : this.entries.get(key);
-    if (this.ahead && this.ahead.frame !== frame) this.ahead.frame.canvas.width = 0;
-    this.ahead = undefined;
+    // Transfer ownership even if paint is still in progress. Only the new
+    // owner may cancel the drawing or attach its canvas and text.
+    const prepared = this.ahead?.key === key ? this.ahead.drawing : undefined;
+    if (prepared) this.ahead = undefined;
+    else this.discardAhead();
+    const frame = this.entries.get(key);
     this.entries.delete(key);
     while (this.entries.size > 1) this.evict();
-    return frame;
+    return { frame, prepared };
   }
   keep(key: string, frame: Frame) {
     if (frame.canvas.width * frame.canvas.height <= cachePixels && frame.layer.childElementCount <= 1500)
@@ -57,8 +86,7 @@ class Frames {
     frame.canvas.width = 0;
   }
   clear() {
-    if (this.ahead) this.ahead.frame.canvas.width = 0;
-    this.ahead = undefined;
+    this.discardAhead();
     this.source?.cleanup();
     this.source = undefined;
     while (this.entries.size) this.evict();
@@ -99,7 +127,7 @@ function paint(source: PDFPageProxy, { viewport, w, h, pixelWidth, pixelHeight }
     layer.style.height = (rotated ? w : h) + "px";
     selection = text.render().then(() => true, () => false);
   } catch { /* The raster is still useful without selectable text. */ }
-  return { canvas, layer, raster: task.promise, selection,
+  return { source, canvas, layer, raster: task.promise, selection,
     cancel() { task.cancel(); text?.cancel(); } };
 }
 
@@ -116,14 +144,24 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     setWidth(host.clientWidth);
     observer.observe(pane.current!);
-    doc.getPage(number).then(value => {
+    const known = frames.page(number);
+    let delay: number | undefined;
+    const load = () => doc.getPage(number).then(value => {
       if (!active) return;
       setPage(value);
     }, () => { if (active) setStatus("failed"); });
+    // While a prepared turn is unfinished, briefly defer uncached destinations
+    // so a reversal can reuse it. Ordinary forward turns have no delay.
+    if (known) setPage(known);
+    else if (frames.reversing) delay = window.setTimeout(load, 32);
+    else void load();
     return () => {
       active = false;
+      clearTimeout(delay);
       observer.disconnect();
-      frames.release(host.querySelector("canvas"));
+      const canvas = host.querySelector("canvas");
+      frames.interrupted = !canvas;
+      frames.release(canvas);
     };
   }, [doc, number, frames]);
 
@@ -132,7 +170,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
     const view = pane.current!;
     const host = paper.current!;
     let current: ReturnType<typeof paint> | undefined;
-    let ahead: ReturnType<typeof paint> | undefined;
+    let pendingKey: string | undefined;
     let timer: number | undefined;
     let active = true;
     async function draw(source: PDFPageProxy) {
@@ -148,7 +186,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       host.style.height = h + "px";
       view.scrollLeft = left * w - view.clientWidth / 2;
       view.scrollTop = top * h;
-      const cached = frames.take(key);
+      const { frame: cached, prepared } = frames.take(key);
       const previous = host.querySelector("canvas");
       if (cached) {
         host.replaceChildren(cached.canvas, cached.layer);
@@ -158,16 +196,18 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
         return;
       }
       frames.prepare(source);
-      const drawing = paint(source, size);
+      const drawing = prepared ?? paint(source, size);
       current = drawing;
+      if (prepared) pendingKey = key;
       const { canvas, layer } = drawing;
       await drawing.raster;
+      pendingKey = undefined;
       if (!active) return;
       host.replaceChildren(canvas, layer);
       frames.release(previous);
       setStatus("ready");
       if (!await drawing.selection) layer.remove();
-      else if (active) frames.keep(key, { canvas, layer });
+      else if (active) frames.keep(key, { source, canvas, layer });
     }
 
     async function prepareNext() {
@@ -175,29 +215,15 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       const next = await doc.getPage(number + 1);
       if (!active) return;
       const size = geometry(next, width, zoom);
-      if (size.pixelWidth * size.pixelHeight > cachePixels || frames.has(size.key)) return;
-      frames.prepare(next);
-      const drawing = paint(next, size);
-      ahead = drawing;
-      await drawing.raster;
-      if (!active) return;
-      if (await drawing.selection && active) {
-        frames.offer(size.key, { canvas: drawing.canvas, layer: drawing.layer });
-        ahead = undefined;
-      } else cancelAhead();
-    }
-    function cancelAhead() {
-      if (!ahead) return;
-      ahead.cancel();
-      ahead.canvas.width = 0;
-      ahead = undefined;
+      if (size.pixelWidth * size.pixelHeight <= cachePixels) await frames.startAhead(next, size);
     }
     void draw(page).then(() => {
-      // Wait out rapid turns. Never queue a chain of speculative pages.
+      // Start the first turn immediately. After navigation leave time for
+      // a zoom or reversal before releasing this page’s decoded resources.
       if (!active || zoom !== 1 || number >= doc.numPages || !view.isConnected) return;
-      timer = window.setTimeout(() => {
-        void prepareNext().catch(cancelAhead);
-      }, 200);
+      const start = () => { void prepareNext().catch(() => {}); };
+      if (number === 1) start();
+      else timer = window.setTimeout(start, 120);
     }, () => {
       if (!active) return;
       setStatus("failed");
@@ -208,7 +234,8 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
     return () => {
       active = false;
       clearTimeout(timer);
-      cancelAhead();
+      // A quick reversal can still use the unfinished forward frame.
+      if (current && pendingKey && frames.resumeOnReturn(pendingKey, current)) current = undefined;
       current?.cancel();
       host.querySelector(".pdf-text")?.remove();
       if (current && !current.canvas.isConnected) frames.release(current.canvas);
@@ -222,7 +249,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   </div>;
 }
 
-export default function PdfReader({ file, onClose, claim }: { file: File; onClose: () => void; claim: () => Worker }) {
+export default function PdfReader({ file, onClose, claim }: { file: File; onClose: () => void; claim: (file: File) => { port: Worker; bytes?: Promise<ArrayBuffer> } }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
@@ -245,7 +272,7 @@ export default function PdfReader({ file, onClose, claim }: { file: File; onClos
   useLayoutEffect(() => {
     let active = true;
     let loading: PDFDocumentLoadingTask | undefined;
-    const port = claim();
+    const { port, bytes } = claim(file);
     const worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
     function dispose() {
       if (!active) return;
@@ -269,12 +296,12 @@ export default function PdfReader({ file, onClose, claim }: { file: File; onClos
     setLevel(fit);
     setEditing(undefined);
     async function open() {
-      if (file.size > 64 * 1024 * 1024) {
+      if (!bytes) {
         setError("Choose a PDF of 64 MiB or less.");
         dispose();
         return;
       }
-      const data = await file.arrayBuffer();
+      const data = await bytes;
       if (!active) return;
       // Supply bytes only. No URL, auxiliary asset servers, forms or scripting.
       loading = getDocument({

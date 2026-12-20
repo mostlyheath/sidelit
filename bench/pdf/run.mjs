@@ -19,6 +19,10 @@ const builds = [
 const widths = (env.PDF_WIDTHS ?? "1280,390").split(",").map(Number);
 const inputs = (env.PDF_CASES ?? "brief,atlas,scans").split(",");
 if (inputs.includes("paper")) assert(env.PDF_PAPER, "Set PDF_PAPER to the pinned public paper.");
+const pickerMs = env.PDF_PICKER_MS === undefined ? undefined : Number(env.PDF_PICKER_MS);
+const desktop = pickerMs !== undefined;
+if (desktop) assert(!env.PDF_REFERENCE && !env.PDF_PROFILE && Number.isInteger(pickerMs) && pickerMs >= 0 && pickerMs <= 10000);
+const rapid = env.PDF_RAPID === "1";
 const pause = Number(env.PDF_PAUSE_MS ?? 0);
 assert(Number.isInteger(pause) && pause >= 0 && pause <= 10000);
 const fidelity = env.PDF_FIDELITY === "1";
@@ -48,8 +52,11 @@ function install({ reference, paper, profile }) {
   const get = selector => document.querySelector(selector);
   const button = label => get('button[aria-label="' + label + '"]');
   const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(performance.now())));
-  let change;
-  const phases = {};
+  let change, intent;
+  window.addEventListener("click", event => {
+    if (event.target.closest("button")?.textContent === "Read PDF…") intent = performance.now();
+  }, true);
+  let phases = {};
   function mark(label) { phases[label] ??= Math.round(performance.now() - change); }
   if (profile) {
     const read = Blob.prototype.arrayBuffer;
@@ -63,15 +70,18 @@ function install({ reference, paper, profile }) {
     window.Worker = class extends Worker {
       constructor(...args) {
         super(...args);
-        mark("worker");
+        const renderer = String(args[0]).includes("pdf.renderer");
+        mark(renderer ? "renderer" : "worker");
         this.addEventListener("message", ({ data }) => {
-          if (["ready", "GetDoc", "StartRenderPage"].includes(data?.action)) mark(data.action);
+          if (["ready", "GetDoc", "StartRenderPage", "RenderFrame"].includes(data?.action))
+            mark(renderer ? "renderer." + data.action : data.action);
         });
       }
     };
   }
   window.addEventListener("change", event => {
     if (event.target.type === "file") {
+      phases = {};
       change = performance.now();
       window.openTime = window.timePdf({ action: "open", number: 1 });
     }
@@ -82,7 +92,20 @@ function install({ reference, paper, profile }) {
   window.timePdf = async ({ action, number }) => {
     const previous = get(".pdf-page canvas");
     let time = performance.now();
-    if (action === "open" || action === "reopen") time = change;
+    let gap = 0;
+    const start = time;
+    const sequence = action === "burst" ? [[2, "Next"], [3, "Next"], [4, "Next"], [3, "Previous"]] :
+      action === "forward" ? [[3, "Next"]] : undefined;
+    if (sequence) {
+      for (const [target, direction] of sequence) {
+        button(direction + " page").click();
+        const now = await frame();
+        gap = Math.max(gap, now - time);
+        time = now;
+        if (get('[aria-label="Page number"]').value !== String(target)) throw Error("Missed rapid turn");
+      }
+      button(action === "burst" ? "Previous page" : "Next page").click();
+    } else if (action === "open" || action === "reopen") time = change;
     else if (action === "jump") {
       const input = get('[aria-label="Page number"]');
       input.focus();
@@ -91,7 +114,7 @@ function install({ reference, paper, profile }) {
       await Promise.resolve();
       input.blur();
     } else button(action).click();
-    let last = time, gap = 0, drawn;
+    let last = time, drawn;
     for (;;) {
       const now = await frame();
       const elapsed = now - time;
@@ -105,17 +128,18 @@ function install({ reference, paper, profile }) {
       if (reference ? dialog.dataset.painted !== "true" : canvas === previous) continue;
       drawn ??= elapsed;
       const layer = get(".pdf-text");
-      const marker = paper ? (number === 1 ? "Context" : number === 2 ? "Harness-driven" : "15") : "Record " + number + " complete";
+      const marker = paper ? (number === 1 ? "Context" : number === 2 ? "Harness-driven" : number === 4 ? "used the API." : "15") : "Record " + number + " complete";
       if (!layer?.textContent.includes(marker) || (reference && dialog.dataset.ready !== "true")) continue;
       const count = layer.querySelectorAll("span").length;
       // The public paper has no synthetic end markers. Wait for every text run.
-      if (paper && count < ({ 1: 93, 2: 167, 15: 113 })[number]) continue;
+      if (paper && count < ({ 1: 93, 2: 167, 4: 118, 15: 113 })[number]) continue;
       const next = await frame();
       gap = Math.max(gap, next - now);
       const pixels = canvas.width * canvas.height;
       if (!count || !pixels || (!reference && pixels > 10000000)) throw Error("Invalid PDF output");
-      const longest = Math.max(0, ...tasks.filter(t => t.startTime >= time).map(t => t.duration));
-      return { ...(profile && { phases: { ...phases } }), drawn: Math.round(drawn), ready: Math.round(elapsed), gap: Math.round(gap), longest, pixels, count };
+      const longest = Math.max(0, ...tasks.filter(t => t.startTime >= Math.min(start, time)).map(t => t.duration));
+      return { ...(intent != null && action === "open" && { picker: Math.round(change - intent), total: Math.round(now - intent) }),
+        ...(sequence && { total: Math.round(now - start) }), ...(profile && { phases: { ...phases } }), drawn: Math.round(drawn), ready: Math.round(elapsed), gap: Math.round(gap), longest, pixels, count };
     }
   };
   window.scrollPdf = async () => {
@@ -158,8 +182,14 @@ async function session(url, build, input, width, round) {
     page.on("request", req => {
       if (/^https?:/.test(req.url()) && !req.url().startsWith(url + "/")) errors.push("external request");
     });
+    if (desktop) {
+      const { installMock } = await import("../../browser/mock.ts");
+      await page.addInitScript(installMock, { root: "", files: {}, open: [], targets: [] });
+    }
     await page.goto(url);
-    if (!reference) await page.locator('.scorro-reader[data-state="ready"] .sc-figure-expand').waitFor();
+    const read = page.getByRole("button", { name: "Read PDF…", exact: true });
+    if (desktop) await read.waitFor();
+    else if (!reference) await page.locator('.scorro-reader[data-state="ready"] .sc-figure-expand').waitFor();
     await page.evaluate(() => document.fonts.ready);
     const pid = await rendererPid(page);
     const cdp = await page.context().newCDPSession(page);
@@ -173,8 +203,15 @@ async function session(url, build, input, width, round) {
     const initial = await sample();
     const times = {}, images = {};
     const measure = async (key, action, number) => {
-      if (action === "open" || action === "reopen")
-        await page.locator("input[type=file]").setInputFiles(input.path);
+      if (action === "open" || action === "reopen") {
+        if (desktop) {
+          const chooser = page.waitForEvent("filechooser");
+          await read.click();
+          const picker = await chooser;
+          if (pickerMs) await page.waitForTimeout(pickerMs);
+          await picker.setFiles(input.path);
+        } else await page.locator("input[type=file]").setInputFiles(input.path);
+      }
       times[key] = await page.evaluate(args => args.action === "open" || args.action === "reopen" ?
         window.openTime : window.timePdf(args), { action, number });
       if (fidelity) images[key] = await page.evaluate(fingerprint);
@@ -212,6 +249,10 @@ async function session(url, build, input, width, round) {
     const reopens = [];
     if (!fidelity) for (let i = 0; i < 2; i++) {
       await measure("reopen" + i, "reopen", 1);
+      if (rapid && i === 0) {
+        await measure("burst", "burst", 2);
+        await measure("forward", "forward", 4);
+      }
       // A fresh document on the last reopen exercises a turn with no reading pause.
       if (pause && i === 1) await measure("immediate", "Next page", 2);
       reopens.push(await sample());
@@ -224,7 +265,7 @@ async function session(url, build, input, width, round) {
     assert.deepEqual(errors, []);
     assert(collected.nodes < initial.nodes + 1000, "Retained PDF DOM");
     const { path, ...info } = input;
-    return { round, build, ...info, width, workers, pause, pauseGap, chromium: browser.version(), times, scrollGap,
+    return { round, build, ...(desktop && { pickerMs }), ...info, width, workers, pause, pauseGap, chromium: browser.version(), times, scrollGap,
       initial, first, last, reopens, closed, collected, ...(fidelity && { images }) };
   } finally { await browser.close(); }
 }

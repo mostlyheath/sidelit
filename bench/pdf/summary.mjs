@@ -9,9 +9,11 @@ const first = rows[0];
 const groups = new Map();
 const workloads = new Map();
 for (const row of rows) {
+  assert.equal(row.pickerMs, first.pickerMs);
   assert.equal(row.chromium, first.chromium);
   assert.equal(row.pause ?? 0, first.pause ?? 0);
   assert.equal(!!row.images, !!first.images);
+  assert.equal(!!row.times.burst, !!first.times.burst);
   const workload = [row.name, row.width].join(" | ");
   if (!workloads.has(workload)) workloads.set(workload, row.hash);
   assert.equal(workloads.get(workload), row.hash);
@@ -44,7 +46,17 @@ if (first.images) {
   assert(checked);
   out.push(checked + " matching canvas dimensions, RGBA digests and selectable text digests.");
 } else {
-  out.push("Medians in milliseconds per action. Open includes module and worker startup. Reopen pools two fresh documents per session.", "",
+  if (first.pickerMs != null) {
+    out.push("Desktop frontend with the mocked bridge. The driver waits " + first.pickerMs + " ms in the chooser. Open and reopen start at file selection.", "",
+      "| PDF | Width | Reader | Click to selection | Click to ready | Reopen click to ready |",
+      "|---|---:|---|---:|---:|---:|");
+    for (const [key, group] of ordered) {
+      out.push("| " + [key, median(group.map(r => r.times.open.picker)), median(group.map(r => r.times.open.total)),
+        median(group.flatMap(r => [r.times.reopen0.total, r.times.reopen1.total]))].join(" | ") + " |");
+    }
+    out.push("");
+  }
+  out.push("Medians in milliseconds per action. Reopen pools two fresh documents per session.", "",
     "| PDF | Width | Reader | Runs | Draw | Open | Reopen | Next | Immediate | Back | Return | Zoom | Fit | Jump |",
     "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
   for (const [key, group] of ordered) {
@@ -53,6 +65,28 @@ if (first.images) {
       median(group.flatMap(r => [r.times.reopen0.ready, r.times.reopen1.ready])),
       ...["next", "immediate", "back", "return", "zoom", "fit", "jump"].map(action => median(group.map(r => r.times[action]?.ready)))];
     out.push("| " + result.join(" | ") + " |");
+  }
+  if (first.times.burst) {
+    out.push("", "Rapid turns in ms. Settle starts at the last click. Total starts at the first click.", "",
+      "| PDF | Width | Reader | Reverse settle | Reverse total | Forward settle | Forward total |",
+      "|---|---:|---|---:|---:|---:|---:|");
+    for (const [key, group] of ordered) {
+      const values = ["burst", "forward"].flatMap(action =>
+        ["ready", "total"].map(field => median(group.map(r => r.times[action][field]))));
+      out.push("| " + [key, ...values].join(" | ") + " |");
+    }
+  }
+  if (first.times.open.phases) {
+    out.push("", "Startup phase medians from file selection in ms. Reopens pool two samples per session.", "",
+      "| PDF | Width | Reader | Attempt | Parser start | Parser ready | Read | Bytes ready | Renderer start | Renderer ready | First draw started |",
+      "|---|---:|---|---|---:|---:|---:|---:|---:|---:|---:|");
+    for (const [key, group] of ordered) for (const mode of ["open", "reopen"]) {
+      const phases = group.flatMap(r => mode === "open" ? [r.times.open.phases] :
+        [r.times.reopen0.phases, r.times.reopen1.phases]);
+      const values = ["worker", "ready", "read", "bytes", "renderer", "renderer.ready", "StartRenderPage"]
+        .map(field => median(phases.map(p => p[field])));
+      out.push("| " + [key, mode, ...values].join(" | ") + " |");
+    }
   }
   out.push("", "Median of each session’s largest gaps and long tasks in ms, then median renderer memory in MiB. Worst gap is the maximum across runs.", "",
     "| PDF | Width | Reader | Gap | Worst gap | Pause gap | Scroll gap | Long task | Start RSS | Peak | Peak − start | After GC − start |",

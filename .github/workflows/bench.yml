@@ -57,6 +57,7 @@ jobs:
         env:
           PDF_ROUNDS: "1"
           PDF_PAUSE_MS: "600"
+          PDF_RAPID: "1"
       - if: always() && hashFiles('test-results/pdf/report.md') != ''
         run: cat test-results/pdf/report.md >> "$GITHUB_STEP_SUMMARY"
       - if: always() && hashFiles('test-results/pdf/results.jsonl') != ''

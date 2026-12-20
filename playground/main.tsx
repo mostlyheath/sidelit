@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SCORRO_LIMIT } from "@sidelit/scorro";
 import { prepareParser } from "@sidelit/scorro/loader";
-import PdfTrial from "../src/PdfTrial";
+import PdfTrial, { usePdfPreparation } from "../src/PdfTrial";
 import { Reader } from "../src/scorro/Reader";
 import { Icon } from "../src/scorro/Icon";
 import waves from "../samples/Aliasing.md?raw";
@@ -29,6 +29,7 @@ function Playground() {
   const [doc, setDoc] = useState(() => samples.find(s => s.id === new URLSearchParams(location.search).get("sample")) ?? samples[0]);
   const [message, setMessage] = useState("");
   const [pdf, setPdf] = useState<File>();
+  const pdfPreparation = usePdfPreparation();
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const about = useRef<HTMLDialogElement>(null);
@@ -61,16 +62,23 @@ function Playground() {
   useEffect(() => {
     const over = (e: DragEvent) => {
       e.preventDefault();
-      if (!pdf && e.dataTransfer?.types.includes("Files")) setDragging(true);
+      if (pdf || !e.dataTransfer?.types.includes("Files")) return;
+      setDragging(true);
+      const items = e.dataTransfer.items;
+      if (items.length === 1 && items[0].kind === "file" && items[0].type === "application/pdf") {
+        pdfPreparation.prepare();
+      } else pdfPreparation.cancel();
     };
-    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false); };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) { setDragging(false); pdfPreparation.cancel(); } };
     const drop = (e: DragEvent) => {
       e.preventDefault();
       setDragging(false);
       if (!pdf && e.dataTransfer?.files.length) {
         about.current?.close();
-        void open(e.dataTransfer.files);
-      }
+        const files = e.dataTransfer.files;
+        if (files.length !== 1 || files[0].type !== "application/pdf") pdfPreparation.cancel();
+        void open(files);
+      } else pdfPreparation.cancel();
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
@@ -80,7 +88,7 @@ function Playground() {
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
     };
-  }, [pdf]);
+  }, [pdf, pdfPreparation]);
   const choose = () => { prepareParser(); input.current?.click(); };
   return <>
     <input hidden type="file" ref={input} aria-label="Choose Markdown file" accept=".pdf,application/pdf,.md,.markdown,.mdown,.txt,text/markdown,text/plain"
@@ -114,7 +122,7 @@ function Playground() {
           </section>
         </dialog>
       </>} />
-    {pdf && <PdfTrial file={pdf} onClose={() => setPdf(undefined)} />}
+    {pdf && <PdfTrial preparation={pdfPreparation} file={pdf} onClose={() => setPdf(undefined)} />}
     {dragging && <div role="status" className="pg-drop">Drop a Markdown file or PDF to read it here</div>}
     {message && <button role="alert" className="pg-alert" onClick={() => setMessage("")}>{message} ×</button>}
   </>;

@@ -1,5 +1,15 @@
 # Verification
 
+## PDF initialization during file selection (2026-12-20)
+
+- The [desktop picker comparison](docs/performance.md#pdf-initialization-during-file-selection) covered 18 timed Chromium sessions and ten separate fidelity sessions. All 35 canvas and text checks matched. WebKitGTK opened the paper via a simulated drag and drop and produced a byte-identical screenshot of Figure 1.
+- Both production builds and TypeScript passed. Vitest passed 1,372 tests and skipped five. All 16 Chromium PDF and playground tests passed, including picker cancellation, expiration, ownership transfer and drag exit. Native macOS picker timing remains unverified.
+
+## Worker startup and rapid navigation (2026-12-20)
+
+- The [third PDF pass](docs/performance.md#pdf-worker-startup-and-rapid-turns) compared 48 timing sessions, 12 separate instrumented sessions and 16 fidelity sessions with the previous production build at `be8f076`. All 56 canvas and text comparisons matched. The WebKitGTK screenshot of Figure 1 matched the previous capture byte for byte.
+- TypeScript and both production frontend builds passed. Vitest passed 1,372 tests and skipped five. Fourteen Chromium PDF and playground checks passed, including interrupted navigation, read failure and file size enforcement. The PDF flow also passed on the desktop production frontend with the mocked bridge. No native macOS or physical phone measurements were made.
+
 ## PDF page preparation (2026-12-20)
 
 - The [second pass](docs/performance.md#pdf-page-preparation-and-frame-gaps) covered 48 alternating baseline and candidate sessions, 12 sessions comparing the public paper with PDFSinglePageViewer, and 16 separate sessions for fidelity. All 56 comparisons matched. The Linux WebKitGTK capture of Figure 1 also matched the previous screenshot byte for byte.

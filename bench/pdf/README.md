@@ -31,7 +31,8 @@ unset PDF_BASELINE
 - `PDF_WIDTHS` defaults to `1280,390` for 1280 × 860 at DPR 1 and 390 × 844 at DPR 2. Both use desktop Chromium on the same CPU. This tests responsive layout and raster scale. Physical device and Safari tests are separate.
 - `PDF_ROUNDS` defaults to three. Odd rounds run the baseline, reference and candidate in order when present. Even rounds reverse that order. Each combination starts in its own fresh Chromium on loopback.
 - `PDF_PAUSE_MS=600` gives the first page a 600 ms reading pause before Next. During the pause the driver records the largest animation frame gap. It also times an immediate turn on the second reopen, where the modules are warm and the new document has no prepared page. CI uses this mode. Omit the variable for the original sequence with no deliberate pause.
-- `PDF_PROFILE=1` adds diagnostic worker and file-read probes. Use the first open for phase timestamps relative to file selection. The byte counter is cumulative. Keep these probes off in comparisons.
+- `PDF_RAPID=1` adds two sequences to the first reopen. From page 1 the driver clicks Next three times, then Previous twice to land on page 2. It then clicks Next twice to land on page 4. Each intermediate page number must update within a frame. Settle time runs from the last click to the requested raster and text, while total time includes the preceding clicks at one per animation frame. These sequences run independently of the second reopen’s immediate turn. CI exercises both sequences. Extra navigation can raise peak memory relative to earlier runs.
+- `PDF_PROFILE=1` adds diagnostic worker and file-read probes. Timestamps and byte counts restart at each file selection. Parser start records the return of the Worker constructor. Ready records the first PDF.js ready message observed by the page. Both include scheduling delay from the main thread. The optional renderer has separate timestamps. Keep probes off for the primary timing runs.
 - `PDF_FIDELITY=1` requires a baseline. This separately checks for blank output and compares dimensions and SHA-256 of every canvas’s full RGBA buffer and every selectable text string at each step. It skips reopens and writes `fidelity.jsonl` and `fidelity.md`. Canvas readback affects scheduling and memory, so these runs supply no performance numbers. Pixel comparisons only cover the baseline and candidate in the same environment.
 
 ## What counts
@@ -52,3 +53,32 @@ PDF_PAUSE_MS=600 PDF_BASELINE=test-results/pdf/pass1 PDF_FIDELITY=1 PDF_ROUNDS=1
 The [shared sampler](../renderer-memory.ts) identifies the renderer by a trace marker before timing. Linux VmHWM covers the renderer lifetime including initial load, workers and earlier peaks. Peak minus starting RSS is an estimate. It excludes other processes such as GPU and browser memory. Forced collection happens only after the last close. A live worker after close, excessive residual DOM growth after GC, a missing marker, a page error or an external HTTP request fails the run. Residual RSS alone cannot establish a leak.
 
 For each change check cold open, repeated visits, first visits, zoom, scroll, worst frame gaps and peak memory together. Recheck actual selection alignment and cancellation with `pnpm test:browser scorro-pdf`. Keep test instrumentation in the driver.
+
+## Startup and rapid navigation
+
+For the [third pass](results/turns.md), capture the starting production build from `be8f076` in a separate output directory before editing. Set `PDF_PAPER` as above to include the research paper. Use the same Chromium installation for both builds.
+
+```sh
+pnpm exec vite build --config vite.scorro.config.ts --outDir ../test-results/pdf/pass2
+# After making the change
+export PDF_BASELINE=test-results/pdf/pass2
+PDF_RAPID=1 PDF_PAUSE_MS=600 pnpm bench:pdf
+PDF_PROFILE=1 PDF_WIDTHS=1280 PDF_ROUNDS=2 PDF_CASES=brief,scans pnpm bench:pdf
+PDF_FIDELITY=1 PDF_PAUSE_MS=600 PDF_ROUNDS=1 pnpm bench:pdf
+unset PDF_BASELINE
+```
+
+Save each report before the next timing command overwrites it. Fidelity checks the original seven actions. The rapid sequences separately check page numbers, raster presence and text. The Chromium tests force a turn during an unfinished drawing and check which canvas actually reaches the reader.
+
+## Desktop picker
+
+Build the previous desktop frontend separately and point PDF_BASELINE at its static output. For a single build omit PDF_BASELINE. Use the same optional PDF_PAPER as above for the research paper.
+
+```sh
+pnpm build
+PDF_PICKER_MS=350 PDF_WIDTHS=1280 PDF_RAPID=1 PDF_CASES=brief,scans pnpm exec node bench/pdf/run.mjs dist
+pnpm exec node bench/pdf/summary.mjs
+PDF_PICKER_MS=350 PDF_WIDTHS=1280 PDF_CASES=brief,brotli,atlas,scans PDF_ROUNDS=1 PDF_FIDELITY=1 PDF_BASELINE=test-results/pdf/desktop3 pnpm exec node bench/pdf/run.mjs dist
+```
+
+Setting PDF_PICKER_MS selects the desktop Welcome screen with the browser suite’s mocked bridge. The driver clicks Read PDF and waits the specified milliseconds before supplying the file. Zero skips the deliberate wait. The extra clock starts at the button click and includes automation overhead. The selection clock still starts at the file change event. This mode excludes the reference viewer and selection-relative startup probes. The optional brotli case encodes the short report’s drawing commands with BrotliDecode.

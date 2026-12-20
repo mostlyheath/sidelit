@@ -33,3 +33,19 @@ pnpm exec node bench/pdf/summary.mjs bench/pdf/results/lookahead.jsonl
 pnpm exec node bench/pdf/summary.mjs bench/pdf/results/reference-paper.jsonl
 pnpm exec node bench/pdf/summary.mjs bench/pdf/results/prepared-fidelity.jsonl
 ```
+
+## Third pass
+
+[Paired timings](turns.md) and [raw samples](turns.jsonl) compare the production playground at `be8f076` with overlapping startup, early page preparation and reuse of unfinished drawings. The first reopen now includes a reversal and a forward burst. Compare memory within this run because the sequence exercises more pages than the prior experiment.
+
+The [startup profile](worker-startup.md) and its [samples](worker-startup.jsonl) separate file and worker events using driver-side probes. The [fidelity samples](turns-fidelity.jsonl) cover the original seven actions. These two experiments are separate from the timing comparison. See [reproduction instructions](../README.md#startup-and-rapid-navigation) and the [results by action](../../../docs/performance.md#pdf-worker-startup-and-rapid-turns).
+
+```sh
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/turns.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/worker-startup.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/turns-fidelity.jsonl
+```
+
+## Desktop picker
+
+[Timings](picker.jsonl) and [medians](picker.md) compare the third pass to starting PDF.js during file choice. The desktop production frontend ran against the mocked bridge with a 350 ms chooser wait. All 35 [canvas and text comparisons](picker-fidelity.jsonl) matched the third pass. The Brotli and Flate short reports also matched each other across all seven views. Fidelity sessions ran separately from the timing series.

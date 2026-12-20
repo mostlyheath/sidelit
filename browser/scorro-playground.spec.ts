@@ -27,3 +27,24 @@ for (const width of [320, 1280]) test("playground opens the video example, switc
   await expect(page.locator("article h1")).toHaveText("Private");
   expect(external).toEqual([]);
 });
+
+test("only dragging one identified PDF prepares the parser, and leaving releases it", async ({ page }) => {
+  await page.goto("/playground/");
+  await expect(page.locator("article h1")).toBeVisible();
+  const workers = () => page.workers().filter(w => w.url().includes("pdf.worker"));
+  const drag = (...types: string[]) => page.evaluate(types => {
+    const dataTransfer = new DataTransfer();
+    for (const type of types) dataTransfer.items.add(new File([], "unopened", { type }));
+    window.dispatchEvent(new DragEvent("dragover", { dataTransfer }));
+  }, types);
+  await drag("text/markdown");
+  await drag("application/pdf", "application/pdf");
+  expect(workers()).toHaveLength(0);
+  await drag("application/pdf");
+  await expect.poll(() => workers().length).toBe(1);
+  const worker = workers()[0];
+  await drag("application/pdf");
+  expect(workers()[0]).toBe(worker);
+  await page.evaluate(() => window.dispatchEvent(new DragEvent("dragleave")));
+  await expect.poll(() => workers().length).toBe(0);
+});

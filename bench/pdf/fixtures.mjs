@@ -1,14 +1,15 @@
 // A selectable heading, vector chart, distinct end marker and optional high-resolution scan.
 // Write real offsets and stream lengths, so repair of a malformed xref isn't part of opening.
-import { deflateSync } from "node:zlib";
+import { brotliCompressSync, deflateSync } from "node:zlib";
 
 export const fixtures = {
+  brotli: { pages: 4, points: 48, brotli: true },
   brief: { pages: 4, points: 48 },
   atlas: { pages: 320, points: 1500 },
   scans: { pages: 8, points: 48, raster: true },
 };
 
-export function report({ pages, points, raster }) {
+export function report({ pages, points, raster, brotli }) {
   const objects = [null, null, null];
   const add = value => objects.push(Buffer.from(value));
   const stream = (body, attrs = "") => add(Buffer.concat([
@@ -47,7 +48,9 @@ export function report({ pages, points, raster }) {
       commands.push(`${(46 + 505 * i / points).toFixed(2)} ${y} 1 1 re f`);
     }
     commands.push(`0 g BT /F1 12 Tf 45 36 Td (Record ${p} complete) Tj ET`);
-    const contents = stream(deflateSync(commands.join("\n")), "/Filter /FlateDecode");
+    const contents = brotli
+      ? stream(brotliCompressSync(commands.join("\n")), "/Filter /BrotliDecode")
+      : stream(deflateSync(commands.join("\n")), "/Filter /FlateDecode");
     const id = add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 780] /Resources << /Font << /F1 ${font} 0 R >> ${image} >> /Contents ${contents} 0 R >>`);
     kids.push(`${id} 0 R`);
   }

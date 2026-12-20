@@ -1,19 +1,22 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect, editor } from "./fixtures";
 
-// An original two-page PDF. Distinct colors catch stale pixels even when
+// An original short PDF. Distinct colors catch stale pixels even when
 // the text and the page number have already advanced.
 // Keep real research documents out of the fixture and the public build.
-function example(first = "Introduction", color = "0 0 0.8") {
+function example(first = "Introduction", color = "0 0 0.8", third = false) {
   const stream = (text: string, rgb: string) => {
     const draw = rgb + " rg 50 500 90 40 re f BT /F1 14 Tf 50 470 Td (" + text + ") Tj ET";
     return "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream";
   };
   const page = (content: number) => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 600] /Resources << /Font << /F1 5 0 R >> >> /Contents " + content + " 0 R >>";
   const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    third ? "<< /Type /Pages /Kids [3 0 R 4 0 R 8 0 R] /Count 3 >>" : "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
     page(6), page(7), "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(first, color), stream("Second timeline", "0 0.55 0.1"),
   ];
+  if (third) objects.push(page(9), stream("Third timeline", "0.8 0 0"));
+  const size = objects.length + 1;
   let source = "%PDF-1.4\n";
   const offsets = objects.map((value, i) => {
     const position = source.length;
@@ -21,7 +24,7 @@ function example(first = "Introduction", color = "0 0 0.8") {
     return String(position).padStart(10, "0") + " 00000 n \n";
   });
   const offset = source.length;
-  source += "xref\n0 8\n0000000000 65535 f \n" + offsets.join("") + "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n" + offset + "\n%%EOF\n";
+  source += "xref\n0 " + size + "\n0000000000 65535 f \n" + offsets.join("") + "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + offset + "\n%%EOF\n";
   return { name: "private.pdf", mimeType: "application/pdf", buffer: Buffer.from(source) };
 }
 
@@ -99,10 +102,10 @@ test("rapid page changes and a resize during zoom keep the last page and selecti
   await expectPage(dialog, "Introduction", "blue");
 });
 
-async function closeOnDraw(page: Page, draw: number) {
-  // The first drawing command can run off-thread. Close when PDF.js starts
+async function clickOnDraw(page: Page, draw: number, label = "Close PDF") {
+  // The first drawing command can run off-thread. Click when PDF.js starts
   // the page, before the raster can reach the document.
-  await page.evaluate(target => {
+  await page.evaluate(({ target, label }) => {
     let count = 0;
     const Original = window.Worker;
     window.Worker = class extends Original {
@@ -111,18 +114,18 @@ async function closeOnDraw(page: Page, draw: number) {
         this.addEventListener("message", event => {
           if (event.data?.action !== "StartRenderPage" || ++count !== target) return;
           window.Worker = Original;
-          document.querySelector<HTMLButtonElement>('.pdf-reader [aria-label="Close PDF"]')?.click();
+          document.querySelector<HTMLButtonElement>('.pdf-reader [aria-label="' + label + '"]')?.click();
         });
       }
     };
-  }, draw);
+  }, { target: draw, label });
 }
 
 test("closing during a PDF draw releases its worker and reopening the same name uses fresh bytes", async ({ page }) => {
   await page.goto("/playground/");
   const chooser = page.locator("input[type=file]");
   const dialog = page.getByRole("dialog", { name: "PDF reader" });
-  await closeOnDraw(page, 1);
+  await clickOnDraw(page, 1);
   const worker = page.waitForEvent("worker", item => item.url().includes("pdf.worker"));
   await chooser.setInputFiles(example());
   const previous = await worker;
@@ -194,9 +197,8 @@ test("cancelling while the PDF module loads terminates the early worker", async 
   await expect(page.locator("article h1")).toHaveText("Two waves, one recording");
 });
 
-test("reading ahead prepares only one detached page and reuses its raster on Next", async ({ page }) => {
-  await page.goto("/playground/");
-  const drawings = await page.evaluateHandle(() => {
+function trackDrawings(page: Page) {
+  return page.evaluateHandle(() => {
     const canvases: HTMLCanvasElement[] = [];
     const setAttribute = HTMLCanvasElement.prototype.setAttribute;
     HTMLCanvasElement.prototype.setAttribute = function (name, value) {
@@ -205,6 +207,11 @@ test("reading ahead prepares only one detached page and reuses its raster on Nex
     };
     return canvases;
   });
+}
+
+test("reading ahead prepares only one detached page and reuses its raster on Next", async ({ page }) => {
+  await page.goto("/playground/");
+  const drawings = await trackDrawings(page);
   await page.locator("input[type=file]").setInputFiles(example());
   const dialog = page.getByRole("dialog", { name: "PDF reader" });
   await expectPage(dialog, "Introduction", "blue");
@@ -225,10 +232,127 @@ test("reading ahead prepares only one detached page and reuses its raster on Nex
 
 test("closing during the next page render stops both PDF workers", async ({ page }) => {
   await page.goto("/playground/");
-  await closeOnDraw(page, 2);
+  await clickOnDraw(page, 2);
   const renderer = page.waitForEvent("worker", item => item.url().includes("pdf.renderer"));
   await page.locator("input[type=file]").setInputFiles(example());
   await renderer;
   await expect(page.getByRole("dialog", { name: "PDF reader" })).toHaveCount(0);
   await expect.poll(() => page.workers().filter(item => /pdf\.(worker|renderer)/.test(item.url()))).toHaveLength(0);
+});
+
+test("Next during preparation finishes the same canvas without starting a second draw", async ({ page }) => {
+  await page.goto("/playground/");
+  const drawings = await trackDrawings(page);
+  await clickOnDraw(page, 2, "Next page");
+  await page.locator("input[type=file]").setInputFiles(example());
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  await expectPage(dialog, "Second timeline", "green");
+  expect(await drawings.evaluate(list => list.length === 2 && list[1].isConnected)).toBe(true);
+  await page.keyboard.press("ArrowLeft");
+  await expectPage(dialog, "Introduction", "blue");
+});
+
+test("reversing across an unfinished turn recovers the original drawing", async ({ page }) => {
+  await page.goto("/playground/");
+  const drawings = await trackDrawings(page);
+  // React publishes the page number before painting. Reverse as soon as the
+  // third page mounts, without depending on a real-time rendering deadline.
+  const turns = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      const region = document.querySelector(".pdf-scroll")?.getAttribute("aria-label");
+      if (!region || seen.at(-1) === region) return;
+      seen.push(region);
+      if (seen.length === 2) document.querySelector<HTMLButtonElement>('[aria-label="Next page"]')?.click();
+      if (seen.length === 3) {
+        observer.disconnect();
+        document.querySelector<HTMLButtonElement>('[aria-label="Previous page"]')?.click();
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true });
+    return seen;
+  });
+  await clickOnDraw(page, 2, "Next page");
+  await page.locator("input[type=file]").setInputFiles(example("Introduction", "0 0 0.8", true));
+  await expectPage(page.getByRole("dialog", { name: "PDF reader" }), "Second timeline", "green");
+  expect(await turns.jsonValue()).toEqual(["Page 1", "Page 2", "Page 3"]);
+  expect(await drawings.evaluate(list => list[1].isConnected)).toBe(true);
+});
+
+test("the file read and parser start before viewer import, and a failed read stays private", async ({ page }) => {
+  await page.goto("/playground/");
+  let resume!: () => void;
+  const delayed = new Promise<void>(resolve => { resume = resolve; });
+  await page.route(/\/PdfReader(?:-[\w-]+)?\.(?:tsx|js)(?:\?.*)?$/, async route => {
+    await delayed;
+    await route.continue();
+  });
+  const reads = await page.evaluateHandle(() => {
+    const calls = { count: 0 };
+    File.prototype.arrayBuffer = async function () {
+      calls.count++;
+      throw new Error("private read failure");
+    };
+    return calls;
+  });
+  const worker = page.waitForEvent("worker", item => item.url().includes("pdf.worker"));
+  try {
+    await page.locator("input[type=file]").setInputFiles(example());
+    await worker;
+    expect(await reads.evaluate(r => r.count)).toBe(1);
+    await expect(page.getByRole("button", { name: "Cancel opening PDF" })).toBeVisible();
+  } finally {
+    resume();
+  }
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t open this PDF.");
+  expect(await reads.evaluate(r => r.count)).toBe(1);
+  await expect.poll(() => page.workers().filter(w => w.url().includes("pdf.worker"))).toHaveLength(0);
+});
+
+test("an oversized PDF never starts a file read", async ({ page }) => {
+  await page.goto("/playground/");
+  const reads = await page.evaluateHandle(() => {
+    const calls = { count: 0 };
+    Object.defineProperty(File.prototype, "size", { get: () => 64 * 1024 * 1024 + 1 });
+    File.prototype.arrayBuffer = async () => { calls.count++; return new ArrayBuffer(0); };
+    return calls;
+  });
+  await page.locator("input[type=file]").setInputFiles(example());
+  await expect(page.getByRole("alert")).toHaveText("Choose a PDF of 64 MiB or less.");
+  expect(await reads.evaluate(r => r.count)).toBe(0);
+});
+
+test("the PDF picker releases cancelled and expired workers and transfers a prepared worker once", async ({ page, mock }) => {
+  await editor(page).waitFor();
+  await page.getByRole("button", { name: "Reading", exact: true }).click();
+  const workers = () => page.workers().filter(w => w.url().includes("pdf.worker"));
+  const choose = async () => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Read PDF…", exact: true }).click();
+    await expect.poll(() => workers().length).toBe(1);
+    return chooser;
+  };
+  expect(workers()).toHaveLength(0);
+  await choose();
+  await page.getByLabel("Choose a PDF").dispatchEvent("cancel");
+  await expect.poll(() => workers().length).toBe(0);
+
+  await page.clock.install();
+  const slow = await choose();
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => workers().length).toBe(0);
+  await slow.setFiles(example());
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  await expectPage(dialog, "Introduction", "blue");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => workers().length).toBe(0);
+
+  const next = await choose();
+  const prepared = workers()[0];
+  await next.setFiles(example("New paper"));
+  await expectPage(dialog, "New paper", "blue");
+  await page.clock.fastForward(31_000);
+  expect(workers()[0]).toBe(prepared);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => workers().length).toBe(0);
 });
