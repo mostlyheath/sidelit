@@ -9,6 +9,26 @@ import "./pdf-reader.css";
 
 GlobalWorkerOptions.rendererSrc = rendererUrl;
 
+export function prepareRenderer() {
+  if (typeof OffscreenCanvas === "undefined" || !document.fonts) return;
+  try {
+    let port: Worker | undefined = new Worker(rendererUrl, { type: "module" });
+    // Failed preparation leaves PDF.js free to use its normal fallback.
+    function dispose() {
+      port?.terminate();
+      port = undefined;
+    }
+    port.onerror = dispose;
+    return {
+      dispose,
+      connect() {
+        if (port) port.onerror = null;
+        return port;
+      },
+    };
+  } catch { return undefined; }
+}
+
 const zoomLevels = [.5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const fit = zoomLevels.indexOf(1);
 const maxPixels = 10_000_000;
@@ -249,7 +269,13 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   </div>;
 }
 
-export default function PdfReader({ file, onClose, claim }: { file: File; onClose: () => void; claim: (file: File) => { port: Worker; bytes?: Promise<ArrayBuffer> } }) {
+export type PdfInput = {
+  port: Worker;
+  renderer?: ReturnType<typeof prepareRenderer>;
+  bytes?: Promise<ArrayBuffer>;
+};
+
+export default function PdfReader({ file, onClose, claim }: { file: File; onClose: () => void; claim: (file: File) => PdfInput }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
@@ -272,14 +298,15 @@ export default function PdfReader({ file, onClose, claim }: { file: File; onClos
   useLayoutEffect(() => {
     let active = true;
     let loading: PDFDocumentLoadingTask | undefined;
-    const { port, bytes } = claim(file);
+    const { port, bytes, renderer } = claim(file);
+    if (file.size > rendererLimit) renderer?.dispose();
     const worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
     function dispose() {
       if (!active) return;
       active = false;
       frames.clear();
       port.onerror = null;
-      const release = () => { worker.destroy(); port.terminate(); };
+      const release = () => { worker.destroy(); port.terminate(); renderer?.dispose(); };
       if (loading) void loading.destroy().then(release, release);
       else release();
     }
@@ -304,13 +331,24 @@ export default function PdfReader({ file, onClose, claim }: { file: File; onClos
       const data = await bytes;
       if (!active) return;
       // Supply bytes only. No URL, auxiliary asset servers, forms or scripting.
-      loading = getDocument({
-        worker, data, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
-        useWasm: false, disableWorkerRendering: file.size > rendererLimit, maxImageSize: 24_000_000,
-        canvasMaxAreaInBytes: maxPixels * 4,
-      });
+      // PDF.js takes a renderer port synchronously. Never share it with another document.
+      const prepared = renderer?.connect();
+      const ports = GlobalWorkerOptions.rendererPorts;
+      try {
+        if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
+        loading = getDocument({
+          worker, data, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
+          useWasm: false, disableWorkerRendering: file.size > rendererLimit, maxImageSize: 24_000_000,
+          canvasMaxAreaInBytes: maxPixels * 4,
+        });
+      } finally {
+        if (prepared) GlobalWorkerOptions.rendererPorts = ports;
+      }
       const pdf = await loading.promise;
-      if (active) setDoc(pdf);
+      if (!active) return;
+      // PDF.js caches the promise. Start it before React lays out the toolbar.
+      void pdf.getPage(1).catch(() => {});
+      setDoc(pdf);
     }
     void open().catch(reason => {
       if (active) setError(reason instanceof PasswordException ?

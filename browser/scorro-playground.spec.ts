@@ -31,7 +31,7 @@ for (const width of [320, 1280]) test("playground opens the video example, switc
 test("only dragging one identified PDF prepares the parser, and leaving releases it", async ({ page }) => {
   await page.goto("/playground/");
   await expect(page.locator("article h1")).toBeVisible();
-  const workers = () => page.workers().filter(w => w.url().includes("pdf.worker"));
+  const workers = () => page.workers().filter(w => /pdf\.(worker|renderer)/.test(w.url()));
   const drag = (...types: string[]) => page.evaluate(types => {
     const dataTransfer = new DataTransfer();
     for (const type of types) dataTransfer.items.add(new File([], "unopened", { type }));
@@ -41,10 +41,11 @@ test("only dragging one identified PDF prepares the parser, and leaving releases
   await drag("application/pdf", "application/pdf");
   expect(workers()).toHaveLength(0);
   await drag("application/pdf");
-  await expect.poll(() => workers().length).toBe(1);
-  const worker = workers()[0];
+  await expect.poll(() => workers().length).toBe(2);
+  const prepared = workers();
   await drag("application/pdf");
-  expect(workers()[0]).toBe(worker);
+  expect(workers()).toHaveLength(2);
+  for (const worker of prepared) expect(workers()).toContain(worker);
   await page.evaluate(() => window.dispatchEvent(new DragEvent("dragleave")));
   await expect.poll(() => workers().length).toBe(0);
 });

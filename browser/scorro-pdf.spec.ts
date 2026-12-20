@@ -16,6 +16,10 @@ function example(first = "Introduction", color = "0 0 0.8", third = false) {
     page(6), page(7), "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", stream(first, color), stream("Second timeline", "0 0.55 0.1"),
   ];
   if (third) objects.push(page(9), stream("Third timeline", "0.8 0 0"));
+  return pdfFile(objects);
+}
+
+function pdfFile(objects: string[]) {
   const size = objects.length + 1;
   let source = "%PDF-1.4\n";
   const offsets = objects.map((value, i) => {
@@ -25,7 +29,7 @@ function example(first = "Introduction", color = "0 0 0.8", third = false) {
   });
   const offset = source.length;
   source += "xref\n0 " + size + "\n0000000000 65535 f \n" + offsets.join("") + "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + offset + "\n%%EOF\n";
-  return { name: "private.pdf", mimeType: "application/pdf", buffer: Buffer.from(source) };
+  return { name: "private.pdf", mimeType: "application/pdf", buffer: Buffer.from(source, "latin1") };
 }
 
 async function expectPage(dialog: Locator, text: string, color: "red" | "green" | "blue") {
@@ -325,11 +329,11 @@ test("an oversized PDF never starts a file read", async ({ page }) => {
 test("the PDF picker releases cancelled and expired workers and transfers a prepared worker once", async ({ page, mock }) => {
   await editor(page).waitFor();
   await page.getByRole("button", { name: "Reading", exact: true }).click();
-  const workers = () => page.workers().filter(w => w.url().includes("pdf.worker"));
+  const workers = () => page.workers().filter(w => /pdf\.(worker|renderer)/.test(w.url()));
   const choose = async () => {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Read PDF…", exact: true }).click();
-    await expect.poll(() => workers().length).toBe(1);
+    await expect.poll(() => workers().length).toBe(2);
     return chooser;
   };
   expect(workers()).toHaveLength(0);
@@ -348,11 +352,100 @@ test("the PDF picker releases cancelled and expired workers and transfers a prep
   await expect.poll(() => workers().length).toBe(0);
 
   const next = await choose();
-  const prepared = workers()[0];
+  const prepared = workers();
   await next.setFiles(example("New paper"));
   await expectPage(dialog, "New paper", "blue");
   await page.clock.fastForward(31_000);
-  expect(workers()[0]).toBe(prepared);
+  expect(workers()).toHaveLength(2);
+  for (const worker of prepared) expect(workers()).toContain(worker);
   await page.keyboard.press("Escape");
   await expect.poll(() => workers().length).toBe(0);
+});
+
+test("a failed drawing worker during file choice falls back to normal startup", async ({ page, mock }) => {
+  await editor(page).waitFor();
+  await page.getByRole("button", { name: "Reading", exact: true }).click();
+  const trigger = await page.evaluateHandle(() => {
+    let prepared: Worker | undefined;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (String(url).includes("pdf.renderer")) prepared ??= this;
+      }
+    };
+    return () => prepared!.dispatchEvent(new Event("error"));
+  });
+  const chooser = page.waitForEvent("filechooser");
+  const drawing = () => page.workers().filter(w => w.url().includes("pdf.renderer"));
+  await page.getByRole("button", { name: "Read PDF…", exact: true }).click();
+  await expect.poll(() => drawing().length).toBe(1);
+  await trigger.evaluate(fail => fail());
+  await expect.poll(() => drawing().length).toBe(0);
+  await (await chooser).setFiles(example());
+  await expectPage(page.getByRole("dialog", { name: "PDF reader" }), "Introduction", "blue");
+  expect(drawing()).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => drawing().length).toBe(0);
+});
+
+test("selecting a large file releases the speculative renderer before the read finishes", async ({ page, mock }) => {
+  await editor(page).waitFor();
+  await page.getByRole("button", { name: "Reading", exact: true }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Read PDF…", exact: true }).click();
+  const workers = () => page.workers().filter(w => /pdf\.(worker|renderer)/.test(w.url()));
+  await expect.poll(() => workers().length).toBe(2);
+  const resume = await page.evaluateHandle(() => {
+    const read = File.prototype.arrayBuffer;
+    Object.defineProperty(File.prototype, "size", { get: () => 8 * 1024 * 1024 + 1 });
+    let done!: () => void;
+    const waiting = new Promise<void>(resolve => { done = resolve; });
+    File.prototype.arrayBuffer = async function () {
+      await waiting;
+      return read.call(this);
+    };
+    return done;
+  });
+  await (await chooser).setFiles(example());
+  await expect.poll(() => workers().length).toBe(1);
+  expect(workers()[0].url()).toContain("pdf.worker");
+  await resume.evaluate(finish => finish());
+  await expectPage(page.getByRole("dialog", { name: "PDF reader" }), "Introduction", "blue");
+  expect(workers()).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => workers().length).toBe(0);
+});
+
+test("grayscale scans preserve every shade, inverted decode and transparency", async ({ page }) => {
+  await page.setViewportSize({ width: 1056, height: 780 });
+  await page.goto("/playground/");
+  // Four device pixels per sample. Compare the center to avoid edge interpolation.
+  const shades = Array.from({ length: 256 }, (_, i) => i);
+  const ramp = String.fromCharCode(...shades);
+  const stream = (attrs: string, data: string) =>
+    `<< ${attrs} /Length ${data.length} >>\nstream\n${data}\nendstream`;
+  const image = (attrs = "", data = ramp) =>
+    stream("/Type /XObject /Subtype /Image /Width 256 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 " + attrs, data);
+  const input = pdfFile([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 256 96] /Resources << /XObject << /A 5 0 R /B 6 0 R /C 7 0 R >> >> /Contents 4 0 R >>",
+    stream("", "q 256 0 0 32 0 64 cm /A Do Q q 256 0 0 32 0 32 cm /B Do Q q 256 0 0 32 0 0 cm /C Do Q"),
+    image(), image("/Decode [1 0]"), image("/SMask 8 0 R", "\0".repeat(256)), image(),
+  ]);
+  await page.locator("input[type=file]").setInputFiles(input);
+  const rows = await page.locator(".pdf-page canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const ctx = canvas.getContext("2d")!;
+    return [1, 3, 5].map(row => {
+      const pixels = ctx.getImageData(0, canvas.height * row / 6, canvas.width, 1).data;
+      return Array.from({ length: 256 }, (_, i) => {
+        const offset = Math.floor((i + .5) * canvas.width / 256) * 4;
+        const [r, g, b, alpha] = pixels.subarray(offset, offset + 4);
+        return r === g && r === b && alpha === 255 ? r : -1;
+      });
+    });
+  });
+  expect(rows[0]).toEqual(shades);
+  expect(rows[1]).toEqual([...shades].reverse());
+  expect(rows[2]).toEqual([...shades].reverse());
 });

@@ -1,3 +1,4 @@
+import type { PdfInput } from "./scorro/PdfReader";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
 type Reader = typeof import("./scorro/PdfReader").default;
@@ -12,6 +13,7 @@ function startWorker() {
 // Only prepare code. A picker or drag can be abandoned without granting a file.
 class PdfPreparation {
   private worker?: Worker;
+  private renderer?: PdfInput["renderer"];
   private timer?: number;
 
   prepare() {
@@ -22,7 +24,9 @@ class PdfPreparation {
       const discard = () => { if (this.worker === worker) this.cancel(); };
       worker.onerror = discard;
       this.timer = window.setTimeout(discard, 30_000);
-      void import("./scorro/PdfReader").catch(discard);
+      void import("./scorro/PdfReader").then(({ prepareRenderer }) => {
+        if (this.worker === worker) this.renderer = prepareRenderer();
+      }, discard);
     } catch {
       // A failed speculative start can retry normally at selection.
       this.cancel();
@@ -34,10 +38,16 @@ class PdfPreparation {
     const worker = this.worker;
     this.worker = undefined;
     if (worker) worker.onerror = null;
-    return worker;
+    const renderer = this.renderer;
+    this.renderer = undefined;
+    return { worker, renderer };
   }
 
-  cancel = () => { this.take()?.terminate(); };
+  cancel = () => {
+    const { worker, renderer } = this.take();
+    worker?.terminate();
+    renderer?.dispose();
+  };
 }
 
 export function usePdfPreparation() {
@@ -58,15 +68,16 @@ function read(file: File) {
 
 export default class PdfTrial extends Component<{ preparation: PdfPreparation; file: File; onClose: () => void }, State> {
   state: State = { failed: false };
-  private pending?: { file: File; port: Worker; bytes?: Promise<ArrayBuffer> };
+  private pending?: PdfInput & { file: File };
 
   componentDidMount() {
     // Overlap parser startup, disk I/O and lazy viewer loading. Mount on import
     // since a Suspense fallback delayed the first page by another 300 ms.
     const { file } = this.props;
     try {
-      const port = this.props.preparation.take() ?? startWorker();
-      this.pending = { file, port };
+      const { worker, renderer } = this.props.preparation.take();
+      const port = worker ?? startWorker();
+      this.pending = { file, port, renderer };
       port.onerror = this.fail;
       this.pending.bytes = read(file);
       // The read may reject before the renderer claims it and handles the error.
@@ -82,6 +93,7 @@ export default class PdfTrial extends Component<{ preparation: PdfPreparation; f
   };
   private dispose() {
     this.pending?.port.terminate();
+    this.pending?.renderer?.dispose();
     this.pending = undefined;
   }
   componentWillUnmount() { this.dispose(); }
@@ -93,7 +105,7 @@ export default class PdfTrial extends Component<{ preparation: PdfPreparation; f
     this.pending = undefined;
     const port = pending?.port ?? startWorker();
     port.onerror = null;
-    return { port, bytes: pending?.file === file ? pending.bytes : read(file) };
+    return { port, renderer: pending?.renderer, bytes: pending?.file === file ? pending.bytes : read(file) };
   };
   render(): ReactNode {
     const { file, onClose } = this.props;
