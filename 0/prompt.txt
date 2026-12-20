@@ -1,0 +1,177 @@
+> The Entire checkpoint includes local paths and excerpts matching your research reports. I recommend removing this checkpoint’s public Git ref. That leaves the local copy, public source and Nightly intact. Deleting the ref may leave cached copies or direct links accessible, and Entire could push it again. May I remove this one remote ref?
+
+Remove this checkpoint’s public ref
+
+---
+
+i treid to install 1.0.5-nightly and got this `The signature verification failed`
+
+---
+
+> Which full version was offered in the install prompt? The date will tell me if your app held on to the previous Nightly’s signature.
+
+1.0.5-nightly.20261217
+
+---
+
+ok with "check for updates..." things worked. i'm on scorro reader now :)
+
+---
+
+ok hell yeah. these are metrics vs what?
+
+---
+
+yes. let's do competitive benchmarking. i'm going to tweet about scorro and sidelit now
+
+---
+
+ok let's continue. we have tokens left to burn! lol
+
+---
+
+commit. and then let’s start beating the shit out of markdown-it.  we can do this. you can do this. once we dominate, then we add beautiful ui around it.
+
+---
+
+go after those next targets. let’s go.
+
+---
+
+commit and continue.
+
+---
+
+yep. worker startup and first render overhead. let’s get it. you are crushing it
+
+---
+
+fuck yes. commit. 
+
+what’s next for this engine
+
+---
+
+let’s go 1, 2, and 3. ui after those three things are the best they can be
+
+---
+
+commit. and then one full engine pass absolutely.
+
+---
+
+commit and start building the reading experience
+
+---
+
+yes keep going. agree with durable private annotations. 
+
+commit before this work.
+
+---
+
+commit and continue. i’m going to sleep so pick a sizable chunk of work and do it. like a lot of work.
+
+---
+
+yes. technical reading fidelity. go :)
+
+---
+
+yes commit and cut another nightly. 
+
+i'd also like a demo video and a tweet to go along with it. probably good for a child thread
+
+---
+
+[bb system]
+
+@thread:thr_tvenpkeydf completed:
+
+**Ready to publish.** The 39.5-second demo follows two waves through a figure zoom, footnote preview, precise return to the second citation, and a personal highlight.
+
+- [MP4 video]( /home/heath/.bb/thread-storage/thr_tvenpkeydf/Sidelit-Nightly.mp4) · 4.1 MB
+- [Thumbnail]( /home/heath/.bb/thread-storage/thr_tvenpkeydf/Sidelit-Nightly.png)
+- [Tweet draft]( /home/heath/.bb/thread-storage/thr_tvenpkeydf/Sidelit-Nightly-tweet.txt)
+
+Recorded from the production frontend with the mocked bridge. Verified all 1,185 frames, phone-size legibility, H.264, yuv420p, faststart, 1080×1350 at 30 fps, and no audio.
+
+**Tweet draft**
+
+Two waves, one recording. Two citations, one footnote.
+
+My favorite bit in Sidelit Nightly is the trip back. It remembers which little ¹ I clicked, so I can pick up right where I left off.
+
+https://github.com/mostlyheath/sidelit/releases/tag/nightly
+
+Nothing published or uploaded. No tracked edits.
+
+---
+
+can we add a bit in there about it being fast as shit? lol
+
+---
+
+ok tweet out with the video. what's next for us to work on?
+
+---
+
+yes. 1, 3, then 2. let's go
+
+---
+
+i want ot make sure that we also track a tern plugin for sidelit. 
+
+so that's a bb plugin and a tern plugin.
+
+---
+
+can you open one of the research papers on that live on marvin in sidelit on zaphod... i want to test this out on a real document pls
+
+---
+
+ok that paper you opened, i found an issue... in scorro there this paragraph that seems like a figure? but fwiw it looks like it didn't work on the standard sidelit engine... is this is a pdf --> markdown issue? 
+
+is there a way for us to prio pdf readign?
+
+---
+
+ok if we have a PDF reader, i want it to go through the same perf testing and hill climbing as we did for the markdown reader
+
+---
+
+ok let's go do that hill climb! that's next right?
+
+---
+
+commit what we have now, and then continue working on worker startup and rapid navigation.
+
+---
+
+> My next target would be PDF.js initialization itself. That's where the remaining startup time lives.
+
+yes, go with this. let's go
+
+---
+
+ok i agree. commit and then work on first page rendering
+
+---
+
+ok. embedded font processing. let's get it
+
+---
+
+ok yeah image decoding and rasterization, but can we not improve the embedded font construction? is there really nothing there?
+
+---
+
+ok continue with your next move, and then let's make sure that we capture maintaining targeted PDF.js optimizations upstream.
+
+---
+
+reproduce that grayscale improvement directly against upstream PDF.js and get it ready for contribution.
+
+---
+
+submit/commit what we have. be sure to follow any ai guidelines for contributors.
