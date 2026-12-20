@@ -1,4 +1,4 @@
-import type { PdfInput } from "./scorro/PdfReader";
+import type { PdfFile, PdfInput } from "./scorro/PdfReader";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
 type Reader = typeof import("./scorro/PdfReader").default;
@@ -62,13 +62,13 @@ export function usePdfPreparation() {
   return preparation;
 }
 
-function read(file: File) {
+function read(file: PdfFile) {
   return file.size <= 64 * 1024 * 1024 ? file.arrayBuffer() : undefined;
 }
 
-export default class PdfTrial extends Component<{ preparation: PdfPreparation; file: File; onClose: () => void }, State> {
+export default class PdfTrial extends Component<{ preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {
   state: State = { failed: false };
-  private pending?: PdfInput & { file: File };
+  private pending?: PdfInput & { file: PdfFile };
 
   componentDidMount() {
     // Overlap parser startup, disk I/O and lazy viewer loading. Mount on import
@@ -100,7 +100,7 @@ export default class PdfTrial extends Component<{ preparation: PdfPreparation; f
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch() { this.dispose(); }
   // Each document owns the worker and transferred buffer exactly once.
-  private claim = (file: File) => {
+  private claim = (file: PdfFile) => {
     const pending = this.pending;
     this.pending = undefined;
     const port = pending?.port ?? startWorker();

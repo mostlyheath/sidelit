@@ -246,7 +246,7 @@ export const VIEWS: View[] = [
   {
     name: "welcome",
     config: { root: "", open: [] },
-    go: async (page) => { await expect(page.getByRole("heading", { name: "Open a Markdown, HTML, or MDX document." })).toBeVisible(); },
+    go: async (page) => { await expect(page.getByRole("heading", { name: "Open a Markdown, PDF, HTML, or MDX document." })).toBeVisible(); },
     empty: { region: "main.main" },
   },
   {

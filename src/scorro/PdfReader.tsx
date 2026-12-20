@@ -41,11 +41,11 @@ type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivEl
 // Two recent frames and one optional forward frame, each at most 10 MB RGBA.
 const cachePixels = 2_500_000;
 class Frames {
+  constructor(readonly continuous: boolean) {}
   private entries = new Map<string, Frame>();
   private source?: PDFPageProxy;
   interrupted = false;
-  // A cached back/forward trip needs no new decode. Keep the last drawn
-  // page ready for zoom, and release its resources before drawing another.
+  // Only one decoded page at a time, including speculative draws.
   prepare(page: PDFPageProxy) {
     if (this.source !== page) this.source?.cleanup();
     this.source = page;
@@ -198,6 +198,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
     const host = paper.current!;
     let current: ReturnType<typeof paint> | undefined;
     let pendingKey: string | undefined;
+    let forward = false;
     let timer: number | undefined;
     let active = true;
     async function draw(source: PDFPageProxy) {
@@ -225,7 +226,10 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       frames.prepare(source);
       const drawing = prepared ?? paint(source, size);
       current = drawing;
-      if (prepared) pendingKey = key;
+      if (prepared) {
+        forward = true;
+        pendingKey = key;
+      }
       await drawing.raster;
       pendingKey = undefined;
       if (!active) return;
@@ -245,11 +249,11 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       if (size.pixelWidth * size.pixelHeight <= cachePixels) await frames.startAhead(next, size);
     }
     void draw(page).then(() => {
-      // Start the first turn immediately. After navigation leave time for
-      // a zoom or reversal before releasing this page’s decoded resources.
+      // A prepared turn signals forward reading. Give jumps and reversals
+      // a pause so they don’t start a chain of unwanted renders.
       if (!active || zoom !== 1 || number >= doc.numPages || !view.isConnected) return;
       const start = () => { void prepareNext().catch(() => {}); };
-      if (number === 1) start();
+      if (number === 1 || (forward && frames.continuous)) start();
       else timer = window.setTimeout(start, 120);
     }, () => {
       if (!active) return;
@@ -276,20 +280,22 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   </div>;
 }
 
+export type PdfFile = Pick<File, "name" | "size" | "arrayBuffer">;
+
 export type PdfInput = {
   port: Worker;
   renderer?: ReturnType<typeof prepareRenderer>;
   bytes?: Promise<ArrayBuffer>;
 };
 
-export default function PdfReader({ file, onClose, claim }: { file: File; onClose: () => void; claim: (file: File) => PdfInput }) {
+export default function PdfReader({ file, onClose, claim }: { file: PdfFile; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
   const [number, setNumber] = useState(1);
   const [editing, setEditing] = useState<string>();
   const [level, setLevel] = useState(fit);
-  const [frames] = useState(() => new Frames());
+  const [frames] = useState(() => new Frames(file.size <= rendererLimit));
   const total = doc?.numPages ?? 0;
   function go(target: number) {
     setEditing(undefined);

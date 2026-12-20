@@ -120,15 +120,21 @@ export class Mock {
   }
 }
 
-export const test = base.extend<{ config: MockConfig; clock: boolean; mock: Mock }>({
+export const test = base.extend<{ config: MockConfig; editorFirst: boolean; clock: boolean; mock: Mock }>({
   config: [BASE, { option: true }],
+  // The editor fixture starts on Read. Reader tests exercise a fresh preference store.
+  editorFirst: [true, { option: true }],
   // Fake timers that run at real speed until a test moves them on (`page.clock.runFor`).
   clock: [false, { option: true }],
   // Automatic, so every test starts on the running app whether or not it asks for the mock.
-  mock: [async ({ page, config, clock }, use) => {
+  mock: [async ({ page, config, editorFirst, clock }, use) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => { errors.push(String(error)); });
     if (clock) await page.clock.install();
+    if (editorFirst) await page.addInitScript(() => {
+      if (window === window.top && localStorage.getItem("openMarkdownInScorro") === null)
+        localStorage.setItem("openMarkdownInScorro", "false");
+    });
     await page.addInitScript(installMock, config);
     // Published previews, served from the mock's memory. The frame's sandbox gives the page an opaque origin, as the app's own scheme does.
     await page.route(`${PREVIEW_ORIGIN}/**`, async (route) => {
@@ -140,7 +146,7 @@ export const test = base.extend<{ config: MockConfig; clock: boolean; mock: Mock
     // The app is inert until startup has drained the open requests.
     await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
     const last = config.open?.at(-1);
-    if (last) {
+    if (last && editorFirst) {
       await expect(tabButton(page, last.split("/").pop()!)).toBeVisible();
       if (/\.(md|markdown)$/.test(last)) await expect(editor(page)).toBeVisible();
     }

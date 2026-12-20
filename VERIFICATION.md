@@ -1,5 +1,11 @@
 # Verification
 
+## Default reading and consecutive PDF turns (2026-12-20)
+
+- On Linux, checked a fresh preference store, saved opt-out, explicit Source, handoffs, reviews, returning to a dirty editor and a PDF opened over an existing Scorro session. Chromium used the real frontend and mocked native bridge. The 67 reader tests passed across the focused runs. The welcome view, setup and command coverage checks passed too.
+- The TypeScript check, production build and frontend suite passed (1,372 passed, five skipped). Desktop Rust formatting, check and tests passed (398 passed, four ignored), plus the four updater tests. Host formatting, Clippy and 184 tests passed. The native PDF test covers exact grants, path privacy, size, format and symlink rejection.
+- [Forward turns](bench/pdf/results/forward.md) improved both 100-turn pairs with higher peak RSS and mixed zoom timings. [All 100 comparisons](bench/pdf/results/forward-fidelity.jsonl) matched for dimensions, pixels and selectable text at 390 and 1280 px. Native Finder, dialogs and installation still need a Mac.
+
 ## PDF zoom memory (2026-12-20)
 
 - The [one-page test](bench/pdf/results/zoom-memory.md) compared five zoom cycles at each width, with separate sampling before and after collection. A sixth cycle checked pixels at every scale after collection. In [two 100-turn pairs](bench/pdf/results/reclaim.md), weak references reduced peak Chromium renderer memory by 50–61 MiB and live memory after collection by 125–163 MiB. The application never triggers collection.
@@ -8,7 +14,7 @@
 
 ## PDF zoom and upstream results (2026-12-20)
 
-- [Published the PR comparison](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) after verifying the changed source blobs, two alternating [100-turn pairs](bench/pdf/upstream/pr22751.md) and all eight [page comparisons](bench/pdf/upstream/pr22751-fidelity.jsonl) at two scales.
+- The [upstream comparison](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) uses the issue attachment. For the local atlas, verified the changed source blobs, two alternating [100-turn pairs](bench/pdf/upstream/pr22751.md) and all eight [page comparisons](bench/pdf/upstream/pr22751-fidelity.jsonl) at two scales.
 - The [scheduling experiment](bench/pdf/upstream/replay.md) passed the focused upstream Jasmine case in Chromium, Firefox and WebKit, ESLint on the three touched files and four separate checks for scheduling, cancellation, output and fallback across Chromium and Firefox. Full upstream tests remain unrun. The experiment stays in the benchmark.
 - The [zoom test](bench/pdf/README.md#pdf-zoom) matched pixels for every measured engine and viewport at all four scales. It checked the return to the cached canvas on every cycle. The [seven-PDF comparison](bench/pdf/results/final-fidelity.jsonl) matched dimensions, RGBA and selectable text for 100 samples. Browser tests use the production frontend with a mock bridge for benchmarks and Vite for UI tests. No native Mac or physical phone measurements.
 - Type checking, Vite production build, 21 Chromium PDF and playground tests and 1,372 unit tests passed with five skipped. The unit suite used a workspace temporary directory after the system temporary volume hit a quota. The transfer rejection test verifies original pixels, bitmap release and reuse on a different page. The [100-turn trace](bench/pdf/results/pair.md) records higher live memory with similar peak and post-close usage.

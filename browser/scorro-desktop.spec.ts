@@ -16,7 +16,7 @@ test("the palette opens a read-only page and Escape returns to the same editor w
   const original = await editor(page).elementHandle();
   await page.keyboard.press("Control+k");
   await page.keyboard.type("Scorro");
-  await page.getByRole("dialog").getByText("Try Scorro Reader").click();
+  await page.getByRole("dialog").getByText("Open Scorro Reader").click();
   await expect(article(page)).toContainText("The first paragraph says");
   await expect(article(page).locator("[contenteditable=true]")).toHaveCount(0);
   // showModal keeps the background mounted but inert, including programmatic focus.

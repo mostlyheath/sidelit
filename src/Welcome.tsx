@@ -15,7 +15,7 @@ export default function Welcome({ report, onPdf, onNew, offer, dark }: { report:
     <section className="empty">
       {/* The chosen theme, not the system's appearance, picks the tile. */}
       <img className="empty-mark" aria-hidden="true" src={dark ? darkIcon : lightIcon} width="48" height="48" alt="" />
-      <h1>Open a Markdown, HTML, or MDX document.</h1>
+      <h1>Open a Markdown, PDF, HTML, or MDX document.</h1>
       <div className="empty-actions">
         <button
           className="primary"

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { test, expect, editor } from "./fixtures";
+import { BASE, ROOT, test, expect, editor } from "./fixtures";
 
 // An original short PDF. Distinct colors catch stale pixels even when
 // the text and the page number have already advanced.
@@ -46,6 +46,47 @@ async function expectPage(dialog: Locator, text: string, color: "red" | "green" 
     return "blank";
   })).toBe(color);
 }
+
+test.describe("native PDF opens", () => {
+  const path = ROOT + "/figure.PDF";
+  const second = ROOT + "/second.pdf";
+  test.use({ config: { ...BASE, files: {
+    ...BASE.files, [path]: example().buffer.toString("latin1"),
+    [second]: example("Replacement", "0.8 0 0").buffer.toString("latin1"),
+  } } });
+
+  test.describe("a fresh window", () => {
+    test.use({ editorFirst: false });
+    test("closing a PDF returns to the original Scorro session", async ({ page, mock }) => {
+      const reader = page.locator("dialog .scorro-reader");
+      await expect(reader).toHaveAttribute("data-state", "ready");
+      const original = await reader.elementHandle();
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      await expectPage(page.getByRole("dialog", { name: "PDF reader" }), "Introduction", "blue");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "PDF reader" })).toHaveCount(0);
+      await expect(page.getByRole("dialog", { name: "Scorro Reader" })).toBeVisible();
+      expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+  });
+
+  test("Open uses the PDF reader without registering an editor or replacing the current draft", async ({ page, mock }) => {
+    const original = await editor(page).elementHandle();
+    const request = { path, directory: false, source: false, chosen: true, stops: [], append: false };
+    await mock.queue([request]);
+    const dialog = page.getByRole("dialog", { name: "PDF reader" });
+    await expectPage(dialog, "Introduction", "blue");
+    await mock.queue([{ ...request, path: second }]);
+    await expectPage(dialog, "Replacement", "red");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+    expect((await mock.calls("open_pdf")).map(call => call.args)).toEqual([{ path }, { path: second }]);
+    expect(await mock.calls("open_document")).toHaveLength(1);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});
 
 test("read a PDF locally, zoom a vector figure and close back to the same editor", async ({ page, mock }) => {
   const original = await editor(page).elementHandle();
@@ -340,6 +381,25 @@ test("reading ahead prepares only one detached page and reuses its raster on Nex
   expect(await drawings.evaluate(list => list.length === 2 && list[1].isConnected)).toBe(true);
   await dialog.getByRole("button", { name: "Close PDF" }).click();
   await expect.poll(() => drawings.evaluate(list => list.every(c => !c.width))).toBe(true);
+});
+
+test("forward reading prepares another page without waiting for a pause", async ({ page }) => {
+  await page.goto("/playground/");
+  const drawings = await trackDrawings(page);
+  await page.locator("input[type=file]").setInputFiles(example("Introduction", "0 0 0.8", true));
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  await expectPage(dialog, "Introduction", "blue");
+  await expect.poll(() => drawings.evaluate(list => list.length)).toBe(2);
+  await page.clock.install({ time: new Date("2026-01-01T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T10:00:05Z"));
+  await dialog.getByRole("button", { name: "Next page" }).evaluate(el => (el as HTMLElement).click());
+  await expect.poll(() => drawings.evaluate(list =>
+    list.length === 3 && list[1].isConnected && !list[2].isConnected)).toBe(true);
+  await page.clock.resume();
+  await expectPage(dialog, "Second timeline", "green");
+  await dialog.getByRole("button", { name: "Next page" }).click();
+  await expectPage(dialog, "Third timeline", "red");
+  expect(await drawings.evaluate(list => list.length === 3 && list[2].isConnected)).toBe(true);
 });
 
 test("closing during the next page render stops both PDF workers", async ({ page }) => {

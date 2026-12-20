@@ -12,7 +12,7 @@ The pictures on this page are Sidelit's real interface drawn over a sample repor
 
 ## Try Scorro in Sidelit Nightly
 
-In **Settings → Updates**, choose **Nightly**, then **Sidelit → Check for Updates…**. After installing the [Nightly update](https://github.com/mostlyheath/sidelit/releases/tag/nightly), open a local Markdown file and choose **View → Try Scorro Reader**. Escape returns to the editor. Read remains the default. Nightly is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
+In **Settings → Updates**, choose **Nightly**, then **Sidelit → Check for Updates…**. After installing the [Nightly update](https://github.com/mostlyheath/sidelit/releases/tag/nightly), open a new local Markdown file. It starts in Scorro. Escape returns to the editor, and **View → Open Scorro Reader** shows your current draft. To start in the editor instead, turn off **Settings → General → Open Local Markdown Files in Scorro Reader**. Use **File → Open…** to read an original local PDF up to 64 MiB. Nightly is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
 
 [Scorro](packages/engine) is an experimental MIT-licensed Markdown engine. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
 

@@ -49,6 +49,14 @@
     "macOS": { "minimumSystemVersion": "15.0", "signingIdentity": "-" },
     "fileAssociations": [
       {
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "name": "PDF document",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/pdf"
+      },
+      {
         "ext": ["md", "markdown"],
         "name": "Markdown document",
         "role": "Editor",

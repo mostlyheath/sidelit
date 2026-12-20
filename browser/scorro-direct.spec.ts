@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Place } from "../src/reading";
 import { BASE, IDEAS, PLAN, PLAN_TEXT, ROOT, editor, expect, modeButton, tabButton, test, typeAtEnd } from "./fixtures";
 
-const config = { ...BASE, open: [], storage: { openMarkdownInScorro: "true" } };
+const config = { ...BASE, open: [] };
 const arrival = { path: PLAN, directory: false, source: false, stops: [], append: false };
 const reader = (page: Page) => page.getByRole("dialog", { name: "Scorro Reader" });
 const ready = (page: Page) => expect(page.locator("dialog .scorro-reader")).toHaveAttribute("data-state", "ready");
@@ -40,7 +40,27 @@ test("opt in without remounting the editor, then start in Scorro without either 
 });
 
 test.describe("direct Scorro opens", () => {
-  test.use({ config });
+  test.use({ config, editorFirst: false });
+
+  test("a fresh window reads a local Markdown file by default and remembers opting out", async ({ page, mock }) => {
+    expect(await page.evaluate(() => localStorage.getItem("openMarkdownInScorro"))).toBeNull();
+    await mock.queue([{ ...arrival, chosen: true }]);
+    await ready(page);
+    expect(await modules(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(editor(page)).toContainText("The first paragraph");
+    await mock.emit("menu-action", "settings");
+    const setting = page.getByRole("checkbox", { name: "Open Local Markdown Files in Scorro Reader" });
+    await expect(setting).toBeChecked();
+    await setting.uncheck();
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+    await mock.queue([{ ...arrival, chosen: true }]);
+    await expect(editor(page)).toContainText("The first paragraph");
+    await expect(reader(page)).toHaveCount(0);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
 
   test("Quick Open starts a reader, while a search result still reveals its line in Read", async ({ page, mock }) => {
     await page.keyboard.press("Control+p");
@@ -151,7 +171,7 @@ test.describe("direct Scorro opens", () => {
 });
 
 test.describe("reading time without an underlying editor", () => {
-  test.use({ config, clock: true });
+  test.use({ config, editorFirst: false, clock: true });
   test("only the displayed revision earns reading time", async ({ page, mock }) => {
     const lastSeen = async () => ((await mock.calls("store_reading")).at(-1)?.args.entries as Place[] | undefined)
       ?.find(p => p.path === PLAN)?.seen?.hash;
@@ -177,7 +197,7 @@ test.describe("reading time without an underlying editor", () => {
 
 test.describe("Reading list", () => {
   const path = "/outside/approved.md";
-  test.use({ config: { ...config, files: { ...config.files, [path]: PLAN_TEXT }, approveReading: true,
+  test.use({ editorFirst: false, config: { ...config, files: { ...config.files, [path]: PLAN_TEXT }, approveReading: true,
     reading: [{ path, updated: 1, seen: { at: 1, hash: "old" } }] } });
   test("an ordinary Reading row honors the preference only after approval", async ({ page, mock }) => {
     await mock.hold("open_reading");

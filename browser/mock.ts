@@ -467,6 +467,10 @@ export function installMock(cfg: MockConfig) {
     read_clipboard: () => state.clipboard,
     diagnostics: () => ({ version: "0.0.0", buildId: "browser", desktopTest: false, os: "linux", osVersion: null, arch: "x86_64", pi: null, skill: null, rex: false }),
     set_workspace: () => null,
+    open_pdf: ({ path }: { path: string }) => {
+      if (!disk[path]?.startsWith("%PDF-")) throw new Error("Could not read this PDF.");
+      return Uint8Array.from(disk[path], char => char.charCodeAt(0)).buffer;
+    },
     open_document: ({ path }: { path: string }) => {
       localRoots.add(parent(path));
       return { path, parent: parent(path), snapshot: snapshot(path) };
@@ -1004,8 +1008,10 @@ export function installMock(cfg: MockConfig) {
         throw `The browser mock has no handler for ${cmd}.`;
       }
       try {
-        call.result = await handler(args);
-        return call.result;
+        const result = await handler(args);
+        // A worker can detach the PDF buffer before Playwright reads the log.
+        call.result = result instanceof ArrayBuffer ? { byteLength: result.byteLength } : result;
+        return result;
       } catch (error) {
         call.error = String(error);
         throw error;

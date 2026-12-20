@@ -4,7 +4,7 @@
 
 [Product](../PRODUCT.md) · [Reader design](../DESIGN.md) · [Roadmap](../ROADMAP.md) · [Existing architecture](architecture.md)
 
-**Scorro is an open-source document engine for reading and annotating Markdown.** The optional Sidelit reader and a standalone browser playground use it.
+**Scorro is an open-source document engine for reading and annotating Markdown.** The Sidelit reader and a standalone browser playground use it.
 
 An application supplies Markdown and a revision identity. A person reads, selects a sentence and can find it again in a later revision. Scorro maps what the reader saw back to what the author wrote. The application decides whether to save that selection as a question, send it somewhere or do nothing.
 
@@ -74,7 +74,7 @@ A reader can confirm a new location without erasing the earlier evidence. If the
 | [Reading places](../src/reading.ts) and [Back](../src/back.ts) | Adapt existing place restoration and two-ended trips. Preserve the 1.x data reader |
 | [Show me](../src/evidence.ts) | Test the existing temporary evidence workflow alongside new durable links. Never silently convert one to the other |
 
-Start with an explicit read-only opt-in for local Markdown. Preserve Crepe, Monaco, live drafts, the existing fallback and print/export. Keep the [rendering rules](safety-invariants.md#6-rendering-and-export) in force. Show inert source for unsupported or unsafe markup. Keep HTML and MDX execution in the isolated sandbox. Route assets and navigation through existing approval checks. Extending the allowed rendering surface needs a matching safety rule and tests in the same change.
+Open new foreground local Markdown tabs in the read-only reader by default. Respect the editor-first preference. Preserve Crepe, Monaco, live drafts, the existing fallback and print/export. Keep the [rendering rules](safety-invariants.md#6-rendering-and-export) in force. Show inert source for unsupported or unsafe markup. Keep HTML and MDX execution in the isolated sandbox. Route assets and navigation through existing approval checks. Extending the allowed rendering surface needs a matching safety rule and tests in the same change.
 
 The app owns bounded private storage, migrations, deletion, backup and export. Keep reading questions separate from queued requests, recovery and review data. Test old and new readers, preserve unknown fields and leave newer formats intact with a clear notice. The [1.x compatibility contract](../COMPATIBILITY.md) starts when data ships, including Nightly. Use disposable fixtures while the format is unsettled.
 

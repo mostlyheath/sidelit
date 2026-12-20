@@ -29,7 +29,7 @@ describe('Export as HTML and Print', () => {
 const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: true, walk: true, changesShown: true, size: 16, checkingUpdate: false, target: true };
 const none = { dialog: false, panel: false, busy: false };
 
-describe('Try Scorro Reader', () => {
+describe('Open Scorro Reader', () => {
   it('is a separate read-only preview for local Markdown, even beyond the editor limits', () => {
     const large = { ...open, mode: 'source' as const, length: 600 * 1024 };
     expect(why('scorro', large)).toBeUndefined();

@@ -101,6 +101,7 @@ beforeAll(async () => { await import('../src/App'); }, 120_000);
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 async function boot() {
+  store.set('openMarkdownInScorro', 'false');
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   stubs.__mounts = { rich: 0, richGone: 0 };
   stubs.__events = {};

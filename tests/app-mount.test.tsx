@@ -71,6 +71,8 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => { await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : new Promise((resolve) => setTimeout(resolve, 0))); });
 };
 async function boot(source: boolean) {
+  // These tests exercise the editor mounts after the user opts out of direct reading.
+  store.set('openMarkdownInScorro', 'false');
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   stubs.__mounts = { rich: 0, richGone: 0, source: 0, sourceGone: 0, composer: 0, composerGone: 0 };
   stubs.__events = {};

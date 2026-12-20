@@ -330,7 +330,7 @@ test.describe("first run", () => {
     await expect(offer(page)).toHaveCount(0);
     await page.reload();
     await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
-    await expect(page.getByRole("heading", { name: "Open a Markdown, HTML, or MDX document." })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Open a Markdown, PDF, HTML, or MDX document." })).toBeVisible();
     await expect(offer(page)).toHaveCount(0);
   });
 

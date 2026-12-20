@@ -57,7 +57,7 @@ Treat the result as a memory improvement on a path-heavy synthetic workload. A s
 
 ## Mozilla PR #22751
 
-[Issue #22740](https://github.com/mozilla/pdf.js/issues/22740) already tracks per-path transfer overhead. [PR #22751](https://github.com/mozilla/pdf.js/pull/22751) by aksbhaskar packs the paths at flush time. It includes long paths and requests for the public operator list. The [posted results](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) cover the author's diff at 7168d9a applied to 89c957d. Both changed files matched the PR’s Git blob IDs after application. The original CAD workload in #22740 and this synthetic atlas have very different path counts.
+[Issue #22740](https://github.com/mozilla/pdf.js/issues/22740) already tracks per-path transfer overhead. [PR #22751](https://github.com/mozilla/pdf.js/pull/22751) by aksbhaskar packs the paths at flush time. It includes long paths and requests for the public operator list. The [upstream comment](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) uses the issue attachment. Our local atlas results cover the author's diff at 7168d9a applied to 89c957d. Both changed files matched the PR’s Git blob IDs after application. The original CAD workload in #22740 and this synthetic atlas have very different path counts.
 
 The [two pairs](pr22751.md) used 100 turns per session. Stock and patched ran in alternating order. The [fidelity comparison](pr22751-fidelity.jsonl) used the same eight pages at both scales. All pixel and text digests matched. The atlas page had the same 102,068 bytes of path data in two buffers instead of 3,002. The PR's zoom medians were mixed across the two runs.
 

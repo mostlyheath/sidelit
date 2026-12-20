@@ -64,7 +64,7 @@ A local SVG image reaches the page only as an `<img>`'s `data:` URL, never as ma
 
 Pele, KaTeX, and that drawing are the only renderers of document content in the privileged webview: Pele and KaTeX with links and images off and output sanitized with DOMPurify, and scripts blocked by the app CSP as a second line. Keep Crepe's Latex feature off: its parser rewrites `$` and `$$` on save.
 
-### Optional Scorro reader
+### Scorro reader
 
 Scorro reads a snapshot of local Markdown. Its DOM never feeds the serializer, export, print or a save. Leave authored HTML inert. Scorro initially displays only image alternatives. Render only bounded, sanitized math and diagrams. A desktop link requires an explicit action and goes through `open_link`. Discard work for a replaced revision. The partial preview cannot supply an annotation, link destination or figure reference. See `tests/scorro-render.test.ts`, `browser/scorro-technical.spec.ts` and `browser/scorro-desktop.spec.ts`.
 
@@ -85,6 +85,8 @@ Print shows that same checked page in the window, never a new drawing of the doc
 Math, alert titles, footnote numbers, drawn HTML, a disclosure's open state, change marks, Find, the drawn selection, and a diagram opened larger are decorations or reader state and never enter the document. The diagram opened larger is a copy, node by node, of the sanitized drawing on the page: nothing is parsed or drawn again for it. Project imports require an explicitly opened dev-server origin and opt-in inspection bridge. New fidelity and security cases need tests.
 
 ## 7. Path grants
+
+For native PDF opens, `open_pdf` requires an exact grant for the canonical local PDF. Use `files::read_canonical` with a 64 MiB limit and check the PDF header. Never accept a folder grant alone or register an editor for this snapshot. See `pdf_reads_require_an_exact_grant_and_leave_editor_state_untouched` in `service.rs`.
 
 Native selections, CLI requests, and confirmed links grant paths in Rust. Every custom filesystem command must enforce these grants and canonical identities, and read or write a file it checked only through `files.rs`'s opening of that canonical path, never by a path the system resolves again, so a folder swapped for a symlink after the check cannot lead outside. Capabilities do not enforce custom path scopes.
 

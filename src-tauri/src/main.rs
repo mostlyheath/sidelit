@@ -480,6 +480,7 @@ fn main() {
             service::ready,
             service::choose,
             service::open_document,
+            service::open_pdf,
             service::read_document,
             service::save_document,
             service::close_document,

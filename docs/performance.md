@@ -592,7 +592,7 @@ In [upstream PDF.js](../bench/pdf/upstream/paths.md) without the viewer, direct 
 
 ### PDF zoom and bitmap transfer
 
-[Mozilla PR #22751](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) already addresses the short path transfer cost. We [measured its diff](../bench/pdf/upstream/pr22751.md) on the same generic Chromium workload and shared the results upstream. Peak renderer memory fell by 68 and 73 MiB. Zoom took 4.7 ms longer in one pair and 0.1 ms less in the other.
+[Mozilla PR #22751](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) already addresses the short path transfer cost. We [measured its diff](../bench/pdf/upstream/pr22751.md) on the same generic Chromium workload. The upstream comment covers the original issue attachment. Peak renderer memory fell by 68 and 73 MiB. Zoom took 4.7 ms longer in one pair and 0.1 ms less in the other.
 
 [Moving the worker request ahead of the next animation frame](../bench/pdf/upstream/replay.md) gave inconsistent results. Transferring the completed bitmap instead of copying it to a 2D context had a larger effect. The [initial desktop test](../bench/pdf/results/reader-zoom.md) used stock PDF.js and a warm atlas page at 1280 px. Median click to replacement canvas with selectable text fell from 83.2 → 52.3 ms in Chromium, 133.5 → 94 ms in Firefox and 211 → 198 ms in WebKit. The [direct allocation experiment with the same change](../bench/pdf/results/direct-zoom.md) also beat its stock control at laptop width in all three browsers. At 390 px results were less consistent. WebKit rose from 126.5 → 142.5 ms, then fell from 133.5 → 129 ms on [repeat](../bench/pdf/results/reader-zoom-webkit-repeat.md). These Linux viewports do not establish performance on physical phones.
 
@@ -607,3 +607,11 @@ Clearing a bitmap and setting its canvas width to zero still left memory tied to
 [Two 100-turn pairs](../bench/pdf/results/reclaim.md) reversed build order between rounds. Chromium peak renderer RSS fell from 785 → 724 and 761 → 711 MiB. At fit after collection, live memory fell from 648 → 485 and 629 → 504 MiB. Zoom medians were 55 → 54.5 and 59 → 58.5 ms. Page turn medians moved in opposite directions and p95 rose in both pairs (92 → 94 and 94 → 111 ms). Neither comparison demonstrates faster page turns.
 
 With weak references, [zoom against the original 2D control](../bench/pdf/results/reclaim-zoom.md) took 84.9 → 66 ms in Chromium, 108.5 → 83.5 ms in Firefox and 174 → 139 ms in WebKit at 1280 px. At 390 px, Chromium and Firefox improved, but WebKit moved from 149 → 152 ms with 17 of 30 zooms faster. The narrow WebKit result remains mixed across runs.
+
+### Consecutive PDF turns
+
+At fit width on files up to 8 MiB, taking a prepared page starts the next one as soon as the current canvas and selectable text finish. Other turns retain the 120 ms delay after the first page. This keeps one speculative frame and cleans up the previous decoded page before preparing another.
+
+In [two alternating Chromium pairs](../bench/pdf/results/forward.md) on the generated vector atlas at 1280 px, each run covered 100 turns with a 350 ms pause before each group of ten. Median turn times fell from 67 to 41 ms and 70.5 to 57 ms. The 95th percentile fell from 105 to 79 ms and 114 to 96 ms. Worst turns fell from 146 to 130 ms and 163 to 150 ms. Peak renderer RSS rose by 16 and 19 MiB. Median zoom took 64.5 → 65 ms and 65 → 75.5 ms. These results apply to sustained forward reading on this fixture. Jumps, zoom and the first turn after a pause did not consistently improve.
+
+[Keeping two decoded pages](../bench/pdf/results/overlap.md) raised peak RSS by 39 and 32 MiB and left the second pair’s 95th percentile unchanged. We kept the single decoded page limit. The [fidelity run](../bench/pdf/results/forward-fidelity.jsonl) matched all 100 canvas sizes, pixel and selectable text digests at 390 and 1280 px.

@@ -354,6 +354,7 @@ export const api = {
   restartAfterUpdate: () => invoke<void>("restart_after_update"),
   ready: () => invoke<OpenRequest[]>("ready"),
   choose: (folder: boolean) => invoke<void>("choose", { folder }),
+  openPdf: (path: string) => onThisMac([path], () => invoke<ArrayBuffer>("open_pdf", { path })),
   open: (path: string) => onThisMac([path], () => invoke<Opened>("open_document", { path })),
   read: (path: string) => onThisMac([path], () => invoke<Snapshot>("read_document", { path })),
   save: (path: string, expected: string, text: string) =>

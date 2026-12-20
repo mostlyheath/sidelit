@@ -135,3 +135,15 @@ pnpm exec node bench/pdf/zoom-memory-summary.mjs
 pnpm exec node bench/pdf/zoom-summary.mjs bench/pdf/results/reclaim-zoom.jsonl
 pnpm exec node bench/pdf/summary.mjs bench/pdf/results/reclaim-fidelity.jsonl
 ```
+
+## Forward page preparation
+
+[Forward](forward.md) compares the production reader at 01caa42 to starting the next drawing immediately after a prepared turn on small files. [Overlap](overlap.md) is a separate experiment that additionally retained the previous decoded page until the next turn. Only the first change shipped. Both pairs alternate order. Compare each run to its own control. See [tradeoffs](../../../docs/performance.md#consecutive-pdf-turns).
+
+With the baseline and new playground builds in separate directories, reproduce with
+
+```sh
+PDF_BASELINE="$BASELINE" PDF_SUSTAINED=1 PDF_WIDTHS=1280 PDF_PICKER_MS=350 PDF_PAUSE_MS=350 PDF_ROUNDS=2 PDF_CASES=atlas pnpm exec node bench/pdf/run.mjs "$CURRENT"
+pnpm exec node bench/pdf/sustained-summary.mjs test-results/pdf/sustained.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/forward-fidelity.jsonl
+```

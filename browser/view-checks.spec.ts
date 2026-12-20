@@ -92,7 +92,7 @@ test("empty: the welcome page's terminal hint is exempt, and another block is na
   // The hint (`sidelit path/to/notes.md`) stays on the welcome page (SID-85), so the check exempts it by name
   // in itself, not in known.ts; anything else the view says is still named.
   await mock.emit("menu-action", "close");
-  await expect(page.getByRole("heading", { name: "Open a Markdown, HTML, or MDX document." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Open a Markdown, PDF, HTML, or MDX document." })).toBeVisible();
   await prepare(page);
   const view = VIEWS.find((v) => v.name === "welcome")!;
   expect(await checkEmpty(page, view.empty!.region, view.empty!.frame)).toEqual([]);

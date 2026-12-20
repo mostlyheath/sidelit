@@ -72,6 +72,7 @@ import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
 import StatusFooter, { CHECKING_UPDATES, NIGHTLY_ON_STABLE, type SetupFooter } from "./StatusFooter";
+import type { PdfFile } from "./scorro/PdfReader";
 import PdfTrial, { usePdfPreparation } from "./PdfTrial";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
@@ -363,7 +364,8 @@ export default function App() {
   const codeFont = fontStack(fonts.codeFont.choice, installed?.fixed, true);
   const [fullWidth, setFullWidth] = useState(() => savedFullWidth(windowStore.getItem(READING_WIDTH_KEY)));
   const [notify, setNotify] = useState(() => savedNotify(windowStore.getItem(NOTIFY_KEY)));
-  const [pdf, setPdf] = useState<File>();
+  const [pdf, setPdf] = useState<{ file: PdfFile; key: number }>();
+  const pdfVisit = useRef(0);
   const pdfPicker = useRef<HTMLInputElement>(null);
   const pdfPreparation = usePdfPreparation();
   const choosePdf = () => {
@@ -373,7 +375,7 @@ export default function App() {
     pdfPreparation.prepare();
     picker.click();
   };
-  const [openScorro, setOpenScorro] = useState(() => windowStore.getItem(OPEN_SCORRO_KEY) === "true");
+  const [openScorro, setOpenScorro] = useState(() => windowStore.getItem(OPEN_SCORRO_KEY) !== "false");
   // A preference change must not restart the native request queue.
   const openScorroRef = useRef(openScorro);
   openScorroRef.current = openScorro;
@@ -1143,6 +1145,27 @@ export default function App() {
                 let deferred = false;
                 try {
                   const reveal = !!(request.source || request.review || request.stops.length || request.anchor != null);
+                  // A selected PDF is a read-only snapshot. Keep it out of
+                  // the text editor, watches, session recovery and Reading.
+                  if (!reveal && !handoff && !request.append && !isRemote(request.path) &&
+                      (request.chosen || (!activeRef.current && !server.current)) && /\.pdf$/i.test(request.path)) {
+                    const key = ++pdfVisit.current;
+                    pdfPreparation.prepare();
+                    try {
+                      const bytes = await api.openPdf(request.path);
+                      if (!stopped && !quitting.current && key === pdfVisit.current) {
+                        // Let PDF.js transfer the IPC buffer without a Blob copy and re-read.
+                        const file = { name: name(request.path), size: bytes.byteLength, arrayBuffer: async () => bytes };
+                        setPdf({ file, key });
+                      }
+                    } catch {
+                      if (key === pdfVisit.current) {
+                        pdfPreparation.cancel();
+                        say("Couldn’t read this PDF. Choose a local PDF of 64 MiB or less.");
+                      }
+                    }
+                    continue;
+                  }
                   await open(request.path, {
                     source: request.source,
                     reveal,
@@ -2328,11 +2351,11 @@ export default function App() {
       <input ref={pdfPicker} hidden type="file" accept=".pdf,application/pdf" aria-label="Choose a PDF"
         onChange={event => {
           const file = event.target.files?.[0];
-          if (file) setPdf(file);
+          if (file) setPdf({ file, key: ++pdfVisit.current });
           else pdfPreparation.cancel();
           event.target.value = "";
         }} />
-      {pdf && <PdfTrial preparation={pdfPreparation} file={pdf} onClose={() => setPdf(undefined)} />}
+      {pdf && <PdfTrial key={`pdf-${pdf.key}`} preparation={pdfPreparation} file={pdf.file} onClose={() => setPdf(undefined)} />}
       {scorro && scorroSession && <ScorroPreview key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
         direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
         title={name(scorro.path)} onClose={() => {

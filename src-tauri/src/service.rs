@@ -301,7 +301,7 @@ pub async fn choose(app: AppHandle, folder: bool) -> Result<()> {
     let selected = if folder {
         dialog.blocking_pick_folder()
     } else {
-        // Any file: what is not Markdown, HTML, or MDX opens read only, and one that is not UTF-8 is refused.
+        // Local PDFs use a bounded binary read. Other files must be UTF-8.
         dialog.blocking_pick_file()
     };
     if let Some(path) = selected {
@@ -340,6 +340,33 @@ pub(crate) fn in_staged_plan(path: &Path) -> bool {
                 p.ends_with("Library/Caches/Sidelit/plans") || p.ends_with("sidelit/plans")
             })
     })
+}
+
+// Only the exact canonical file granted by a native open. A PDF does
+// not need an editor registration or a new grant for its parent folder.
+fn pdf_bytes(state: &Service, path: &Path) -> Result<Vec<u8>> {
+    const FAILED: &str = "Could not read this PDF.";
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        || !state.0.lock().unwrap().grants.contains(path)
+    {
+        return Err(FAILED.into());
+    }
+    let bytes = files::read_canonical(path, 64 * 1024 * 1024).map_err(|_| FAILED)?;
+    if !bytes[..bytes.len().min(1024)]
+        .windows(5)
+        .any(|s| s == b"%PDF-")
+    {
+        return Err(FAILED.into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn open_pdf(state: State<'_, Service>, path: PathBuf) -> Result<tauri::ipc::Response> {
+    pdf_bytes(&state, &path).map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -1215,6 +1242,36 @@ mod tests {
 
     use super::*;
     use std::fs;
+    #[test]
+    fn pdf_reads_require_an_exact_grant_and_leave_editor_state_untouched() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = files::canonical(temp.path()).unwrap();
+        let service = Service::default();
+        let path = folder.join("paper.PDF");
+        let content = b"%PDF-1.7\n%\xff\x00";
+        fs::write(&path, content).unwrap();
+        assert!(!pdf_bytes(&service, &path).unwrap_err().contains("paper"));
+        service.0.lock().unwrap().grants.insert(path.clone());
+        assert_eq!(pdf_bytes(&service, &path).unwrap(), content);
+        assert!(service.document(&path).is_err());
+        assert!(!service.covers(&folder));
+        let other = folder.join("other.md");
+        fs::write(&other, content).unwrap();
+        service.0.lock().unwrap().grants.insert(other.clone());
+        assert!(pdf_bytes(&service, &other).is_err());
+        fs::write(&path, "plain text").unwrap();
+        assert!(pdf_bytes(&service, &path).is_err());
+        let file = fs::File::create(&path).unwrap();
+        file.set_len(64 * 1024 * 1024 + 1).unwrap();
+        assert!(pdf_bytes(&service, &path).is_err());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&other, &path).unwrap();
+            assert!(pdf_bytes(&service, &path).is_err());
+        }
+    }
+
     #[test]
     fn annotation_identity_requires_the_current_open_canonical_markdown_path() {
         let temp = tempfile::tempdir().unwrap();
