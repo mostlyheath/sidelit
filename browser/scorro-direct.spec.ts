@@ -46,6 +46,34 @@ test("opt in without remounting the editor, then start in Scorro without either 
 test.describe("direct Scorro opens", () => {
   test.use({ config, editorFirst: false });
 
+  test("paper follows the reader into the title bar and Home, while Source uses the editor theme", async ({ page, mock }) => {
+    const frame = async () => (await mock.calls("set_frame_color")).at(-1)?.args.color;
+    await mock.queue([arrival]);
+    await ready(page);
+    const pane = await reader(page).locator(".sc-scroll").elementHandle();
+    await reader(page).getByRole("button", { name: "Reading settings" }).click();
+    for (const [name, color] of [["White", "#ffffff"], ["Deep", "#171a24"], ["Paper", "#faf8f2"], ["Dusk", "#272522"]]) {
+      await reader(page).getByRole("button", { name, exact: true }).click();
+      await expect.poll(frame).toBe(color);
+      await expect.poll(async () => (await mock.calls("remember_frame")).at(-1)?.args).toMatchObject({ light: color, dark: color });
+    }
+    await reader(page).getByRole("button", { name: "Close settings" }).click();
+    expect(await pane!.evaluate(node => node.isConnected)).toBe(true);
+    await choose(page, "Source");
+    await expect(page.locator(".monaco-editor").first()).toBeVisible();
+    const editorColor = await page.locator(".app").evaluate(node => getComputedStyle(node).getPropertyValue("--chrome").trim());
+    await expect.poll(frame).toBe(editorColor);
+    await modeButton(page, "Read").click();
+    await ready(page);
+    await reader(page).getByRole("button", { name: "Close document" }).click();
+    const open = page.getByRole("button", { name: "Open a document", exact: true });
+    await expect(open).toHaveCSS("background-color", "rgb(234, 224, 205)");
+    await open.hover();
+    await expect(open).toHaveCSS("color", "rgb(39, 37, 34)");
+    await expect.poll(frame).toBe("#272522");
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
   test("a fresh window reads a local Markdown file by default and remembers opting out", async ({ page, mock }) => {
     expect(await page.evaluate(() => localStorage.getItem("openMarkdownInScorro"))).toBeNull();
     await mock.queue([{ ...arrival, chosen: true }]);

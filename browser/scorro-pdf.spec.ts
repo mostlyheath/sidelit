@@ -658,3 +658,54 @@ test("grayscale scans preserve every shade, inverted decode and transparency", a
   expect(rows[1]).toEqual([...shades].reverse());
   expect(rows[2]).toEqual([...shades].reverse());
 });
+
+test.describe("PDFs handed over by connected Sidelit hosts", () => {
+  const a = "remote://arthur/home/me/paper.pdf";
+  const b = "remote://marvin/home/me/paper.pdf";
+  const arrival = (path: string) => ({ path, directory: false, source: false, stops: [], append: false });
+  const remote = { machines: ["arthur", "marvin"], files: {
+    [a]: example().buffer.toString("latin1"),
+    [b]: example("Other paper", "0.8 0 0").buffer.toString("latin1"),
+  } };
+  test.use({ editorFirst: false, config: { ...BASE, open: [], remote } });
+
+  test("one client keeps same-name papers separate and reads only the active tab", async ({ page, mock }) => {
+    const pdf = page.getByRole("region", { name: "PDF reader" });
+    await mock.fromHost("arthur", [arrival(a)]);
+    await expectPage(pdf, "Introduction", "blue");
+    await pdf.getByRole("button", { name: "Next page" }).click();
+    await expectPage(pdf, "Second timeline", "green");
+    await mock.fromHost("marvin", [arrival(b), arrival(b)]);
+    await expect(page.locator(".tabs .tab")).toHaveCount(2);
+    await expect(pdf).toContainText("on arthur");
+    expect(await mock.calls("remote_pdf")).toHaveLength(1);
+    await page.locator(".tabs .tab button").filter({ hasText: "on marvin" }).click();
+    await expectPage(pdf, "Other paper", "red");
+    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    await expectPage(pdf, "Second timeline", "green");
+    expect((await mock.calls("remote_pdf")).map(c => c.args.id)).toEqual([a, b, a]);
+    expect(await mock.calls("remote_open")).toEqual([]);
+    expect(await mock.localCallsWithRemote()).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("a failed host read can be retried without losing a Markdown tab", async ({ page, mock }) => {
+    await mock.queue([arrival(ROOT + "/plan.md")]);
+    const reader = page.locator(".reading-document .scorro-reader");
+    await expect(reader).toHaveAttribute("data-state", "ready");
+    const missing = "remote://arthur/home/me/retry.pdf";
+    await mock.fromHost("arthur", [arrival(missing)]);
+    const button = tabButton(page, "retry.pdf");
+    await expect(button).toBeVisible();
+    await expect(reader).toBeVisible();
+    await button.click();
+    const pdf = page.getByRole("region", { name: "PDF reader" });
+    await expect(pdf.getByRole("alert")).toBeVisible();
+    await mock.changeRemote(missing, remote.files[a]);
+    await pdf.getByRole("button", { name: "Retry" }).click();
+    await expectPage(pdf, "Introduction", "blue");
+    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    await expect(reader).toHaveAttribute("data-state", "ready");
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});

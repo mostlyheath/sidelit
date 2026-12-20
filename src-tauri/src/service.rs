@@ -346,19 +346,11 @@ pub(crate) fn in_staged_plan(path: &Path) -> bool {
 // not need an editor registration or a new grant for its parent folder.
 fn pdf_bytes(state: &Service, path: &Path) -> Result<Vec<u8>> {
     const FAILED: &str = "Could not read this PDF.";
-    if !path.is_absolute()
-        || !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-        || !state.0.lock().unwrap().grants.contains(path)
-    {
+    if !path.is_absolute() || !files::pdf(path) || !state.0.lock().unwrap().grants.contains(path) {
         return Err(FAILED.into());
     }
-    let bytes = files::read_canonical(path, 64 * 1024 * 1024).map_err(|_| FAILED)?;
-    if !bytes[..bytes.len().min(1024)]
-        .windows(5)
-        .any(|s| s == b"%PDF-")
-    {
+    let bytes = files::read_canonical(path, files::PDF_LIMIT).map_err(|_| FAILED)?;
+    if !files::pdf_header(&bytes) {
         return Err(FAILED.into());
     }
     Ok(bytes)

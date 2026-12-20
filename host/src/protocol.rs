@@ -220,6 +220,14 @@ pub fn same_token(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+fn accepts(path: &Path, text: bool, pdf: bool) -> bool {
+    if crate::files::pdf(path) {
+        pdf
+    } else {
+        text || crate::files::markdown(path)
+    }
+}
+
 struct App {
     conn: u64,
     hello: u64,
@@ -228,6 +236,7 @@ struct App {
     reviews: bool,
     /// It said `textFiles`: it takes an `openRequest` for a code or other text file.
     text: bool,
+    pdf: bool,
 }
 
 /// A review waiting for an answer: every client that queued it, the request as they were sent it (for a client that
@@ -295,7 +304,7 @@ impl Hub {
         self.sequence.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    fn join(&self, conn: u64, out: Outbox, reviews: bool, text: bool) {
+    fn join(&self, conn: u64, out: Outbox, reviews: bool, text: bool, pdf: bool) {
         let hello = self.next();
         self.apps.lock().unwrap().push(App {
             conn,
@@ -303,6 +312,7 @@ impl Hub {
             out: out.clone(),
             reviews,
             text,
+            pdf,
         });
         // A client that takes reviews is sent each one already waiting, as the others were.
         if reviews {
@@ -616,18 +626,15 @@ impl Hub {
         self.close_review(key, None, why);
     }
 
-    /// Sends an openRequest to the app whose `hello` came last, and waits briefly for its answer.
-    /// Nothing is kept here; the caller keeps a request no app took. One for a code or text file (`text`) goes to
-    /// the last of the apps that take them, and to none when no connected app does: an app from before them would
-    /// only refuse it.
-    pub fn open_request(&self, mut request: Map<String, Value>, text: bool) -> Delivery {
+    /// Wait briefly for the most recently connected app that can open this format.
+    pub fn open_request(&self, mut request: Map<String, Value>, path: &Path) -> Delivery {
         let chosen = {
             let apps = self.apps.lock().unwrap();
             if apps.is_empty() {
                 return Delivery::NotConnected;
             }
             apps.iter()
-                .filter(|app| app.text || !text)
+                .filter(|app| accepts(path, app.text, app.pdf))
                 .max_by_key(|app| app.hello)
                 .map(|app| (app.conn, app.out.clone()))
         };
@@ -726,6 +733,7 @@ pub fn serve_gated(
         watches: Watches::new(Arc::clone(&host.root), out.clone()),
         authenticated: Some(authenticated),
         text: false,
+        pdf: false,
         gate,
         paired: None,
     };
@@ -762,6 +770,7 @@ struct Session<'a, F: FnOnce()> {
     authenticated: Option<F>,
     /// The client said `textFiles` in its hello: it is served code and other text files too.
     text: bool,
+    pdf: bool,
     gate: Option<&'a dyn Gate>,
     /// The device a `pair` on this connection made: its next `hello` needs no token.
     paired: Option<Credential>,
@@ -831,6 +840,9 @@ impl<F: FnOnce()> Session<'_, F> {
             "open" => self.open(path),
             "read" => self.read(path, message.get("ifHash").and_then(Value::as_str)),
             "image" => self.image(path),
+            "pdfChunk" if self.pdf => {
+                self.pdf_chunk(path, message.get("offset").and_then(Value::as_u64))
+            }
             "list" => self.list(message.get("dir").and_then(Value::as_str)),
             "watch" => self.watch(path, message.get("ifHash").and_then(Value::as_str)),
             "unwatch" => self.unwatch(path),
@@ -925,9 +937,14 @@ impl<F: FnOnce()> Session<'_, F> {
                 .is_some_and(|list| list.iter().take(32).any(|c| c == name))
         };
         self.text = takes(TEXT_FILES);
-        self.host
-            .hub
-            .join(self.conn, self.out.clone(), takes(REVIEWS), self.text);
+        self.pdf = takes(crate::files::PDF_FILES);
+        self.host.hub.join(
+            self.conn,
+            self.out.clone(),
+            takes(REVIEWS),
+            self.text,
+            self.pdf,
+        );
         self.send(reply(
             id,
             object(json!({
@@ -936,7 +953,7 @@ impl<F: FnOnce()> Session<'_, F> {
                 "root": self.host.root.path().to_string_lossy(),
                 "machine": self.host.machine,
                 "maxBytes": MAX_BYTES,
-                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS, TEXT_FILES, claude::CAPABILITY],
+                "capabilities": [pi::CAPABILITY, pi::ANSWERS, REVIEWS, TEXT_FILES, claude::CAPABILITY, crate::files::PDF_FILES],
             })),
         ));
         true
@@ -1011,6 +1028,23 @@ impl<F: FnOnce()> Session<'_, F> {
         Ok(object(json!({"snapshot": snapshot})))
     }
 
+    fn pdf_chunk(
+        &self,
+        path: Option<PathBuf>,
+        offset: Option<u64>,
+    ) -> Result<Map<String, Value>, &'static str> {
+        let path = path.ok_or("bad_request")?;
+        let offset = offset.ok_or("bad_request")?;
+        let (size, revision, bytes) = self
+            .host
+            .root
+            .pdf_chunk(&path, offset, false)
+            .map_err(Code::as_str)?;
+        Ok(object(
+            json!({"path":path, "offset":offset, "size":size, "revision":revision, "data":base64(&bytes)}),
+        ))
+    }
+
     /// An image's bytes in base64, in one answer line: at most about 22 MiB for `maxBytes`.
     fn image(&self, path: Option<PathBuf>) -> Result<Map<String, Value>, &'static str> {
         let (path, kind, bytes) = self
@@ -1064,10 +1098,9 @@ impl<F: FnOnce()> Session<'_, F> {
         Ok(object(json!({"watching": false})))
     }
 
-    /// Whether this client is told of an entry: one for a code or text file is listed only for a client that takes
-    /// them, so a client from before them sees and takes exactly what it did.
+    /// Apply the same capabilities to waiting entries as to live requests.
     fn lists(&self, entry: &waiting::Entry) -> bool {
-        self.text || crate::files::markdown(Path::new(&entry.path))
+        accepts(Path::new(&entry.path), self.text, self.pdf)
     }
 
     /// The requests kept while no app took them, inside this host's root, newest first.
@@ -1189,11 +1222,14 @@ mod tests {
     #[test]
     fn open_requests_go_to_the_latest_hello_and_never_wait_long() {
         let hub = Hub::default();
-        assert_eq!(hub.open_request(Map::new(), false), Delivery::NotConnected);
+        assert_eq!(
+            hub.open_request(Map::new(), Path::new("/a.md")),
+            Delivery::NotConnected
+        );
         let first = Outbox::default();
         let second = Outbox::default();
-        hub.join(1, first.clone(), false, false);
-        hub.join(2, second.clone(), false, false);
+        hub.join(1, first.clone(), false, false, false);
+        hub.join(2, second.clone(), false, false, false);
         let next = |out: &Outbox| loop {
             if let Some(text) = out.0 .0.lock().unwrap().lines.pop_front() {
                 return text;
@@ -1201,7 +1237,7 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         };
         let answering = thread::scope(|scope| {
-            let waiting = scope.spawn(|| hub.open_request(Map::new(), false));
+            let waiting = scope.spawn(|| hub.open_request(Map::new(), Path::new("/a.md")));
             let sent: Value = serde_json::from_str(&next(&second)).unwrap();
             assert_eq!(sent["op"], "openRequest");
             // An answer from another connection is not this app's answer.
@@ -1213,12 +1249,15 @@ mod tests {
         hub.leave(2);
         let start = std::time::Instant::now();
         assert!(matches!(
-            hub.open_request(Map::new(), false),
+            hub.open_request(Map::new(), Path::new("/a.md")),
             Delivery::NoAnswer(_)
         ));
         assert!(start.elapsed() < ACK_WAIT + Duration::from_secs(1));
         hub.leave(1);
-        assert_eq!(hub.open_request(Map::new(), false), Delivery::NotConnected);
+        assert_eq!(
+            hub.open_request(Map::new(), Path::new("/a.md")),
+            Delivery::NotConnected
+        );
         drop(first);
     }
 
@@ -1226,9 +1265,9 @@ mod tests {
     fn a_late_queued_answer_is_never_lost_between_waiting_and_keeping() {
         let hub = Hub::default();
         let out = Outbox::default();
-        hub.join(1, out.clone(), false, false);
+        hub.join(1, out.clone(), false, false, false);
         let unanswered = |hub: &Hub| {
-            let Delivery::NoAnswer(sent) = hub.open_request(Map::new(), false) else {
+            let Delivery::NoAnswer(sent) = hub.open_request(Map::new(), Path::new("/a.md")) else {
                 panic!("expected no answer");
             };
             out.0 .0.lock().unwrap().lines.clear();

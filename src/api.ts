@@ -500,6 +500,7 @@ export const api = {
   remoteRoot: (machine: string) => invoke<string>("remote_root", { machine }),
   /** Asks the person in a native dialog; the identity it granted, or null if they declined. */
   remoteChoose: (id: string, folder: boolean) => withPaths([id], () => invoke<string | null>("remote_choose", { id, folder })),
+  remotePdf: (id: string) => withPaths([id], () => invoke<ArrayBuffer>("remote_pdf", { id })),
   remoteOpen: (id: string) => withPaths([id], () => invoke<Opened>("remote_open", { id })),
   /** Null when the document's hash is still `ifHash`. */
   remoteRead: (id: string, ifHash?: string) => withPaths([id], () => invoke<Snapshot | null>("remote_read", { id, ifHash: ifHash ?? null })),

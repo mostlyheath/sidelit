@@ -649,6 +649,11 @@ export function installMock(cfg: MockConfig) {
       remote.grants.push(id);
       return id;
     },
+    remote_pdf: ({ id }: { id: string }) => {
+      servedThere(id, machineOf(id));
+      if (!remote.grants.includes(id) || !/\.pdf$/i.test(id) || !(id in remote.disk)) throw "PDF unavailable.";
+      return Uint8Array.from(remote.disk[id], c => c.charCodeAt(0)).buffer;
+    },
     remote_open: ({ id }: { id: string }) => {
       machineOf(id);
       if (kindOf(id) === "page") throw NOT_SUPPORTED;

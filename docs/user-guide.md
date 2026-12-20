@@ -331,7 +331,13 @@ With only this Mac, nothing here changes: the sidebar's heading is your folder's
 
 The tint and the **Sidebar shows** choice are kept on this Mac, beside the list of machines you connected to. The folder there is remembered only until Sidelit quits.
 
-### What a document there does
+### Send an original PDF
+
+Connect Sidelit to each machine that holds your papers. On that machine run `sidelit -- paper.pdf` from the paper’s folder. Your client can receive papers from multiple machines at once. The tab shows which machine sent it. If you already have another document open, select the new tab to read it. Switching back to the tab reads the file again from the same machine and remembers your page and zoom.
+
+The limit is 64 MiB. Both the running host and the desktop need PDF support. The [host installer](install-and-how-it-works.md#update-and-remove) updates the bundled skill. Restart the host after upgrading so it serves the new version.
+
+### What a text document there does
 
 It opens in a normal tab that says **on** and the machine's name; the status footer, which shows for these documents, says it too. It opens in Read. Find, the outline, math, diagrams, appearance, zoom, and copying all work. Source shows the text, read only. Edit is off with the reason **On arthur: read only** (with the machine's name). Sidelit never writes a document there.
 

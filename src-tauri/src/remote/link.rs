@@ -457,13 +457,16 @@ struct Shared {
     pi_answers: bool,
     /// It lists `textFiles`: it serves code and other text files, and may hand one over.
     text_files: bool,
+    pdf_files: bool,
     /// It can pass a request to Claude Code on its machine.
     claude_requests: bool,
 }
 
-/// A path a host may name in an `openRequest` or on its list: Markdown from any host, a code or other text file only
-/// from one that lists `textFiles`, and never HTML or MDX.
-fn handed(path: &Path, text_files: bool) -> bool {
+/// Require a specific capability for a PDF even if the host also serves text.
+fn handed(path: &Path, text_files: bool, pdf_files: bool) -> bool {
+    if crate::files::pdf(path) {
+        return pdf_files;
+    }
     crate::files::markdown(path) || (text_files && crate::files::plain_text(path))
 }
 
@@ -480,6 +483,7 @@ pub fn asked(path: &Path, text_files: bool) -> bool {
 fn waiting_reply(
     reply: Result<Map<String, Value>, Delivery>,
     text_files: bool,
+    pdf_files: bool,
 ) -> Option<Vec<Waiting>> {
     let reply = match reply {
         Ok(reply) => reply,
@@ -495,7 +499,7 @@ fn waiting_reply(
             .filter_map(|entry| {
                 let id = entry.get("id")?.as_str().filter(|id| entry_ok(id))?;
                 let path = clean(entry.get("path")?.as_str()?)?;
-                if !handed(&path, text_files) {
+                if !handed(&path, text_files, pdf_files) {
                     return None;
                 }
                 Some(Waiting {
@@ -523,6 +527,7 @@ pub struct Pinned {
     pub pi_answers: bool,
     /// It serves code and other text files.
     pub text_files: bool,
+    pub pdf_files: bool,
     /// It can pass a request to a Claude Code session on its machine, through Claude Code's hooks.
     pub claude_requests: bool,
 }
@@ -634,6 +639,7 @@ impl Link {
             pi_requests: shared.pi_requests,
             pi_answers: shared.pi_answers,
             text_files: shared.text_files,
+            pdf_files: shared.pdf_files,
             claude_requests: shared.claude_requests,
         })
     }
@@ -690,16 +696,18 @@ impl Link {
     /// has since been replaced.
     fn refresh_waiting(&self) {
         let _order = self.listing.lock().unwrap();
-        let (conn, text_files) = {
+        let (conn, text_files, pdf_files) = {
             let shared = self.shared.lock().unwrap();
             let Some(conn) = shared.conn.clone() else {
                 return;
             };
-            (conn, shared.text_files)
+            (conn, shared.text_files, shared.pdf_files)
         };
-        let Some(entries) =
-            waiting_reply(conn.exchange("waiting", Map::new(), CALL_WAIT), text_files)
-        else {
+        let Some(entries) = waiting_reply(
+            conn.exchange("waiting", Map::new(), CALL_WAIT),
+            text_files,
+            pdf_files,
+        ) else {
             return;
         };
         let current = self
@@ -725,7 +733,7 @@ impl Link {
         };
         let mut taken = taken.clone();
         taken.insert("append".into(), json!(false));
-        open_request(&taken, pinned.text_files).ok_or_else(|| UNREADABLE.into())
+        open_request(&taken, pinned.text_files, pinned.pdf_files).ok_or_else(|| UNREADABLE.into())
     }
 
     pub fn dismiss(&self, entries: &[String]) -> Result<u64, String> {
@@ -842,7 +850,7 @@ impl Link {
         // `textFiles`: it takes a code or other text file too; a host serves and sends only Markdown to an app that
         // does not say so.
         let hello = json!({"v": PROTOCOL, "id": 1, "op": "hello", "token": endpoint.token,
-            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS, TEXT_FILES]});
+            "client": format!("Sidelit {}", env!("CARGO_PKG_VERSION")), "capabilities": [REVIEWS, TEXT_FILES, crate::files::PDF_FILES]});
         if !conn.write(&hello) {
             return Err(retry(LOST));
         }
@@ -880,6 +888,7 @@ impl Link {
         };
         let _ = conn.stream.set_read_timeout(None);
         let text_files = capabilities(&reply).any(|c| c == TEXT_FILES);
+        let pdf_files = capabilities(&reply).any(|c| c == crate::files::PDF_FILES);
         let claude_requests = capabilities(&reply).any(|c| c == super::CLAUDE_REQUESTS);
         let version = reply["version"].as_str().unwrap_or("").to_string();
         let host = host_identity(
@@ -916,11 +925,12 @@ impl Link {
             shared.pi_requests = capabilities(&reply).any(|c| c == super::PI_REQUESTS);
             shared.pi_answers = capabilities(&reply).any(|c| c == super::PI_ANSWERS);
             shared.text_files = text_files;
+            shared.pdf_files = pdf_files;
             shared.claude_requests = claude_requests;
             shared.conn = Some(Arc::clone(&conn));
             shared.root = Some(root);
         }
-        self.reader(Arc::clone(&conn), reader, text_files);
+        self.reader(Arc::clone(&conn), reader, text_files, pdf_files);
         // The list before the state: a window that hears `connected` and asks finds it here.
         self.refresh_waiting();
         self.set(
@@ -935,7 +945,13 @@ impl Link {
 
     /// Reads replies and events until the connection ends, on a thread of its own. `text_files`: this connection's
     /// host said it serves code and other text files, so an `openRequest` from it may name one.
-    fn reader(self: &Arc<Self>, conn: Arc<Conn>, mut reader: BufReader<Stream>, text_files: bool) {
+    fn reader(
+        self: &Arc<Self>,
+        conn: Arc<Conn>,
+        mut reader: BufReader<Stream>,
+        text_files: bool,
+        pdf_files: bool,
+    ) {
         let events = Arc::clone(&self.events);
         let machine = self.machine.clone();
         // The reader may outlive the link's supervisor, so it holds the link weakly.
@@ -1014,7 +1030,7 @@ impl Link {
                     Some("openRequest") => {
                         let id = message.get("id").cloned().unwrap_or(Value::Null);
                         let queued = !id.is_null()
-                            && open_request(&message, text_files)
+                            && open_request(&message, text_files, pdf_files)
                                 .is_some_and(|request| events.open_request(&machine, request));
                         let answer = if queued {
                             json!({"v": PROTOCOL, "id": id, "queued": true})
@@ -1190,11 +1206,14 @@ fn review_request(message: &Map<String, Value>) -> Option<ReviewRequest> {
     })
 }
 
-/// An openRequest as the host sent it, held to the app command's own limits. `text_files`: the host that sent it
-/// lists that capability; from any other, only Markdown is taken, as before.
-fn open_request(message: &Map<String, Value>, text_files: bool) -> Option<OpenRequest> {
+/// Hold each openRequest to the app command's limits and the negotiated formats.
+fn open_request(
+    message: &Map<String, Value>,
+    text_files: bool,
+    pdf_files: bool,
+) -> Option<OpenRequest> {
     let path = clean(message.get("path")?.as_str()?)?;
-    if !handed(&path, text_files) {
+    if !handed(&path, text_files, pdf_files) {
         return None;
     }
     let flag = |name: &str| match message.get(name) {
@@ -1229,6 +1248,9 @@ fn open_request(message: &Map<String, Value>, text_files: bool) -> Option<OpenRe
         }
     }
     let append = flag("append")?;
+    if crate::files::pdf(&path) && (append || flag("source")? || !stops.is_empty()) {
+        return None;
+    }
     if append && stops.is_empty() {
         return None;
     }

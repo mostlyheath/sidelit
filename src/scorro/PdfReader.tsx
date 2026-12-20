@@ -41,7 +41,7 @@ type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivEl
 // Two recent frames and one optional forward frame, each at most 10 MB RGBA.
 const cachePixels = 2_500_000;
 class Frames {
-  constructor(readonly continuous: boolean) {}
+  continuous = false;
   private entries = new Map<string, Frame>();
   private source?: PDFPageProxy;
   interrupted = false;
@@ -280,7 +280,8 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   </div>;
 }
 
-export type PdfFile = Pick<File, "name" | "size" | "arrayBuffer">;
+// A host sends a path first. Its size is known only when the native read completes.
+export type PdfFile = Pick<File, "name" | "arrayBuffer"> & { size?: number; machine?: string };
 
 export type PdfInput = {
   port: Worker;
@@ -303,7 +304,8 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
   const [number, setNumber] = useState(1);
   const [editing, setEditing] = useState<string>();
   const [level, setLevel] = useState(fit);
-  const [frames] = useState(() => new Frames(file.size <= rendererLimit));
+  const [frames] = useState(() => new Frames());
+  const [attempt, retry] = useState(0);
   const total = doc?.numPages ?? 0;
   function go(target: number) {
     setEditing(undefined);
@@ -324,7 +326,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     let active = true;
     let loading: PDFDocumentLoadingTask | undefined;
     const { port, bytes, renderer } = claim(file);
-    if (file.size > rendererLimit) renderer?.dispose();
+    if (file.size !== undefined && file.size > rendererLimit) renderer?.dispose();
     const worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
     function dispose() {
       if (!active) return;
@@ -348,22 +350,31 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     setLevel(position?.level ?? fit);
     setEditing(undefined);
     async function open() {
-      if (!bytes) {
+      let data: ArrayBuffer | undefined;
+      try {
+        data = await bytes;
+      } catch {
+        if (active) setError(file.machine ? `Couldn’t read this PDF from ${file.machine}. Check the connection and file.` : "Couldn’t open this PDF.");
+        dispose();
+        return;
+      }
+      if (!active) return;
+      if (!data || data.byteLength > 64 * 1024 * 1024) {
         setError("Choose a PDF of 64 MiB or less.");
         dispose();
         return;
       }
-      const data = await bytes;
-      if (!active) return;
+      frames.continuous = Math.max(file.size ?? 0, data.byteLength) <= rendererLimit;
+      if (!frames.continuous) renderer?.dispose();
       // Supply bytes only. No URL, auxiliary asset servers, forms or scripting.
       // PDF.js takes a renderer port synchronously. Never share it with another document.
-      const prepared = renderer?.connect();
+      const prepared = frames.continuous && renderer?.connect();
       const ports = GlobalWorkerOptions.rendererPorts;
       try {
         if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
         loading = getDocument({
           worker, data, CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
-          useWasm: false, disableWorkerRendering: file.size > rendererLimit, maxImageSize: 24_000_000,
+          useWasm: false, disableWorkerRendering: !frames.continuous, maxImageSize: 24_000_000,
           canvasMaxAreaInBytes: maxPixels * 4,
         });
       } finally {
@@ -383,7 +394,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
       dispose();
     });
     return dispose;
-  }, [file, claim, frames, position]);
+  }, [file, claim, frames, position, attempt]);
   useLayoutEffect(() => {
     if (position && doc) { position.page = number; position.level = level; }
   }, [position, doc, number, level]);
@@ -406,7 +417,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
         <button aria-label="Open document" title="Open document" onClick={workspace.open}><Icon name="open" /></button>
       </div>}
       <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>
-      <strong>{file.name}</strong>
+      <strong>{file.name}{file.machine && ` · on ${file.machine} · read only`}</strong>
       {doc && <>
         <div className="pdf-pages">
           <button aria-label="Previous page" title="Previous page" disabled={number <= 1} onClick={() => go(number - 1)}><Icon name="back" /></button>
@@ -428,6 +439,8 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
       </>}
     </header>
     {doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
-      <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}</p>}
+      <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}
+        {error && file.machine && <button onClick={() => retry(n => n + 1)}>Retry</button>}
+      </p>}
   </Frame>;
 }

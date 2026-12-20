@@ -79,6 +79,7 @@ Report C yielded 7,047 top-level blocks in about 2.14 seconds in a single local 
 
 | Build and device | Material and task | First interruption | Measurements | Decision or issue |
 | --- | --- | --- | --- | --- |
+| 1.0.5-nightly.20261220.4 · macOS | Send an original research PDF from another machine | The paper never appeared in Sidelit. The host only supported text handoffs. | [Two-host checks](../src-tauri/src/remote/tests.rs) and [PDF tabs](../browser/scorro-pdf.spec.ts) | Negotiate PDF support, then retest on the Mac with updated hosts. |
 | 1.0.5-nightly.20261220.3 · macOS | Close the remote sample after reading | Closing the preview exposed another rendering of the same page. | [Window checks](../browser/scorro-direct.spec.ts) | Put the reader in the tab. Close the document through normal draft checks. |
 | 1.0.5-nightly.20261220.2 · macOS | Open [Aliasing.md](../samples/Aliasing.md) from a remote host | The workspace opened instead of Scorro. Two inline formulas showed raw Markdown. | [Remote handoff tests](../browser/scorro-direct.spec.ts) | Use Scorro for ordinary Markdown handoffs. Check the inline phase and footnote fraction again on Mac. |
 | 1.0.4 working tree · Linux Chromium | Search the full synthetic report and return | Preview replacement cleared selections. Window resizing lost the passage. | [Benchmarks](performance.md#scorro-reading-trial) | Preserve verified endpoints and reflow relative to a block. Retest on Mac and phone. |

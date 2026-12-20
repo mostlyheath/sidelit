@@ -516,8 +516,12 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     };
     // A code or other text file is read here first, so one that is not UTF-8 text, or is too large, is said to the
     // agent that named it and never reaches the app or the list. Markdown is handed over unread, as before.
-    let text = !crate::files::markdown(&path);
-    if text {
+    let pdf = crate::files::pdf(&path);
+    if pdf {
+        if let Err(code) = host.root.pdf_chunk(&path, 0, true) {
+            return failed(code.as_str());
+        }
+    } else if !crate::files::markdown(&path) {
         if let Err(code) = host.root.snapshot(&path) {
             return failed(code.as_str());
         }
@@ -527,6 +531,9 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     };
     let source = message.get("source") == Some(&json!(true));
     let append = message.get("append") == Some(&json!(true));
+    if pdf && (source || append || stops.as_array().is_some_and(|list| !list.is_empty())) {
+        return failed("bad_request");
+    }
     let mut request = Map::new();
     request.insert("path".into(), json!(path.to_string_lossy()));
     request.insert("source".into(), json!(source));
@@ -534,10 +541,10 @@ fn answer(host: &Host, message: Map<String, Value>) -> Value {
     request.insert("append".into(), json!(append));
     // With no app to take it, or none that answered, the request is kept for the list a client
     // asks for when it connects. An app that refused it decided; that is not kept.
-    let (code, sent) = match host.hub.open_request(request, text) {
+    let (code, sent) = match host.hub.open_request(request, &path) {
         Delivery::Queued => return json!({"v": VERSION, "queued": true}),
         Delivery::Refused => return failed("refused"),
-        // An app is connected and it is from before code files: kept for it, the request would never be seen.
+        // None of the connected apps could see a waiting entry in this format.
         Delivery::TooOld => return failed("app_too_old"),
         Delivery::NotConnected => ("not_connected", None),
         Delivery::NoAnswer(sent) => ("no_answer", Some(sent)),

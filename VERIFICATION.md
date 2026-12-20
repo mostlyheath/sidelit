@@ -1,5 +1,11 @@
 # Verification
 
+## Remote PDF handoff (2026-12-20)
+
+- Two independent host processes each received a `sidelit -- paper.PDF` command and queued to one Rust client. [The tests](src-tauri/src/remote/tests.rs) compared every byte, including a three-chunk transfer, and checked grants before and after a waiting entry was taken. The [host suite](host/tests/host.rs) exercised client selection, incompatible clients, size, header and credential exclusions. The focused client suite also passed against a 1.0.0 host with PDF support absent.
+- Chromium passed 70 tests covering [PDFs](browser/scorro-pdf.spec.ts), [direct reading](browser/scorro-direct.spec.ts) and [agent setup](browser/setup.spec.ts). The browser used a mock bridge and synthetic PDFs. It checked page text and canvas pixels, a same-name tab on each server, a failed read followed by retry, and the reading paper color sent to the native frame. A real Mac with two updated servers still needs a dogfood pass.
+- On Linux, TypeScript, production build, frontend tests (1,374 passed, five skipped), both Rust formatting checks, desktop check and tests (406 passed including examples, four ignored), host Clippy and tests (185 passed) and [installer cases](scripts/test-install-host.py) passed. The installer tests used temporary homes and local release fixtures including invalid Nightly versions and checksums. The real test binary installed the bundled skill.
+
 ## Reading workspace (2026-12-20)
 
 - On Linux, 84 distinct Chromium tests passed across the focused runs. [Markdown](browser/scorro-direct.spec.ts) and [PDF](browser/scorro-pdf.spec.ts) cover closing the last tab, Escape, local and remote files, native approval for recent documents, PDF page and zoom, and Edit → Read → PDF → Edit with Undo intact.

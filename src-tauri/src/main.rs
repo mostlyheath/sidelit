@@ -560,6 +560,7 @@ fn main() {
             remote::remote_root,
             remote::remote_choose,
             remote::remote_open,
+            remote::remote_pdf,
             remote::remote_read,
             remote::remote_image,
             remote::remote_linked,

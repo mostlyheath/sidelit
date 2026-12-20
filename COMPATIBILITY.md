@@ -524,11 +524,13 @@ When setup, doctor, or sessions cannot run and `--json` was given, they print th
 
 On a machine with the Sidelit host, `sidelit` is a link to `sidelit-host` and opens a document in the connected app, read only: `sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH`, with the same flags and limits as on the Mac. `PATH` is a `.md` or `.markdown` file inside the host's root, or a code or other text file there: any other UTF-8 file up to 16 MiB that is not HTML or MDX and not in a known store of keys or credentials ([Code and text files](docs/host-protocol.md#code-and-text-files) has the list). With no app connected, the host keeps the request in its list of documents waiting. `setup`, `doctor`, `sessions`, a folder, and an HTML or MDX file are refused.
 
+For an original PDF use `sidelit -- paper.pdf` without text flags. The running host and desktop must both support [`pdfFiles`](docs/host-protocol.md#pdf-files) in protocol 1. A PDF up to 64 MiB opens read-only. Older running hosts can reject binary PDFs as invalid text. Updating the command alone leaves an already running host on its previous version.
+
 <!-- exit: sidelit on another machine -->
 | Code | When |
 | --- | --- |
 | 0 | The app queued the request, or the host kept it for when an app connects. |
-| 1 | Not opened or kept: no Sidelit host running, the app refused it, no answer, or, for a code or text file, every connected app is too old to open one. |
+| 1 | Not opened or kept: no Sidelit host running, the app refused it, no answer, or, for a PDF, code or text file, every connected app is too old to open one. |
 | 2 | An invalid request: among them a folder, an HTML or MDX file, a file that does not exist or is outside the host's root, a key or credentials file, and a code or text file that is not UTF-8 or is larger than 16 MiB. |
 
 The sentences for a code or text file, each after `sidelit: ` on standard error: the connected Sidelit app is too old to open code and text files from this machine; nothing was opened or kept (exit 1) · HTML and MDX files do not open from this machine; Markdown, code, and text files do · the Sidelit host does not serve keys, credentials, or .env files; nothing was opened · the file is not UTF-8 text; nothing was opened · the file is larger than 16 MiB; nothing was opened (each exit 2). In 0.12.20 and earlier every file but Markdown was refused with exit 2 and "only .md and .markdown files open from this machine for now"; that sentence is gone. These sentences may change; an agent relies on the exit code. Only the two endings of a kept request, `kept for when one connects` and `kept in case it was not opened`, are promised ([Also promised](#also-promised)).

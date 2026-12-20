@@ -81,7 +81,7 @@ fn open_requests_are_held_to_the_command_limits() {
         for (key, value) in fields.as_object().unwrap() {
             message[key] = value.clone();
         }
-        open_request(message.as_object().unwrap(), false)
+        open_request(message.as_object().unwrap(), false, false)
     };
     let plain = request(json!({})).unwrap();
     assert_eq!(plain.path, PathBuf::from("/home/me/a.md"));
@@ -113,7 +113,7 @@ fn a_code_file_is_taken_only_from_a_host_that_serves_them() {
     let request = |path: &str, text_files: bool| {
         let message = json!({"v": 1, "id": "h1", "op": "openRequest", "path": path,
             "stops": [{"find": "fn serve", "note": null}]});
-        open_request(message.as_object().unwrap(), text_files)
+        open_request(message.as_object().unwrap(), text_files, false)
     };
     for path in [
         "/home/me/src/server.rs",
@@ -145,7 +145,8 @@ fn a_code_file_is_taken_only_from_a_host_that_serves_them() {
             {"id": "b2", "path": "/home/me/src/server.rs", "at": 2, "stopCount": 1},
             {"id": "c3", "path": "/home/me/page.html", "at": 1, "stopCount": 0},
         ]});
-        let entries = waiting_reply(Ok(reply.as_object().unwrap().clone()), text_files).unwrap();
+        let entries =
+            waiting_reply(Ok(reply.as_object().unwrap().clone()), text_files, false).unwrap();
         entries
             .into_iter()
             .map(|entry| entry.id)
@@ -153,6 +154,19 @@ fn a_code_file_is_taken_only_from_a_host_that_serves_them() {
     };
     assert_eq!(list(false), ["a1"]);
     assert_eq!(list(true), ["a1", "b2"]);
+}
+
+#[test]
+fn a_pdf_needs_its_own_capability_and_cannot_start_a_walk() {
+    let mut request = json!({"path":"/home/me/paper.pdf","source":false,"append":false,"stops":[]});
+    let accepted = |r: &Value, pdf| open_request(r.as_object().unwrap(), true, pdf).is_some();
+    assert!(!accepted(&request, false));
+    assert!(accepted(&request, true));
+    request["source"] = json!(true);
+    assert!(!accepted(&request, true));
+    request["source"] = json!(false);
+    request["stops"] = json!([{"find":"a","note":null}]);
+    assert!(!accepted(&request, true));
 }
 
 #[test]

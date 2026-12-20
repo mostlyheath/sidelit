@@ -980,6 +980,76 @@ fn a_code_file_is_served_watched_and_refreshed_for_a_client_that_takes_them() {
 }
 
 #[test]
+fn pdfs_are_bounded_and_go_only_to_a_capable_app() {
+    let place = place();
+    let path = place.root.join("paper.pdf");
+    fs::write(&path, b"%PDF-1.7\n\xff").unwrap();
+    let path = canonical(&path);
+    let host = start_and(&place);
+    let kept = run(&place, &["--", "paper.pdf"]);
+    assert!(kept.status.success() && stderr(&kept).contains("kept"));
+    let mut text = Conn::hello_text(&host);
+    assert!(waiting(&mut text).is_empty());
+    assert_eq!(
+        text.code(json!({"op":"pdfChunk","path":path,"offset":0})),
+        "unknown_op"
+    );
+    let refused = run(&place, &["--", "paper.pdf"]);
+    assert!(!refused.status.success() && stderr(&refused).contains("update"));
+    let mut app = Conn::new(&host);
+    let hello = app
+        .call(json!({"op":"hello","token":host.token,"client":"test","capabilities":["pdfFiles"]}));
+    assert!(hello["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("pdfFiles")));
+    let entries = waiting(&mut app);
+    assert_eq!(paths(&entries), ["paper.pdf"]);
+    assert_eq!(
+        text.code(json!({"op":"take","entry":entries[0]["id"]})),
+        "not_found"
+    );
+    let _newer = Conn::hello_text(&host);
+    let command = spawn(&place, &["--", "paper.pdf"]);
+    let request = app.event(Duration::from_secs(5)).expect("openRequest");
+    assert_eq!(request["path"], json!(path));
+    app.send(&json!({"v":1, "id":request["id"], "queued":true}));
+    assert!(command.wait_with_output().unwrap().status.success());
+    assert_eq!(
+        app.code(json!({"op":"pdfChunk","path":path,"offset":1})),
+        "bad_request"
+    );
+    assert_eq!(
+        app.code(json!({"op":"pdfChunk","path":path,"offset":1048576})),
+        "bad_request"
+    );
+    assert!(!run(&place, &["--source", "--", "paper.pdf"])
+        .status
+        .success());
+    fs::write(&path, b"plain text").unwrap();
+    assert!(!run(&place, &["--", "paper.pdf"]).status.success());
+    assert_eq!(
+        app.code(json!({"op":"pdfChunk","path":path,"offset":0})),
+        "not_supported"
+    );
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(64 * 1024 * 1024 + 1)
+        .unwrap();
+    assert_eq!(
+        app.code(json!({"op":"pdfChunk","path":path,"offset":0})),
+        "too_large"
+    );
+    fs::create_dir(place.root.join(".ssh")).unwrap();
+    let hidden = place.root.join(".ssh/key.pdf");
+    fs::write(&hidden, b"%PDF-1.7").unwrap();
+    assert_eq!(
+        app.code(json!({"op":"pdfChunk","path":canonical(&hidden),"offset":0})),
+        "withheld"
+    );
+}
+
+#[test]
 fn a_code_file_goes_only_to_an_app_that_takes_them_and_waits_only_for_one() {
     let place = place();
     fs::create_dir(place.root.join("src")).unwrap();
@@ -2626,7 +2696,8 @@ impl OnStdio {
                 "piAnswers",
                 "reviews",
                 "textFiles",
-                "claudeRequests"
+                "claudeRequests",
+                "pdfFiles"
             ]),
             "{hello}"
         );

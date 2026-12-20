@@ -2,7 +2,7 @@ import { storageNewer, windowStore } from "../storage";
 
 export const papers = {
   paper: ["Paper", "#faf8f2", "#272824"],
-  white: ["White", "#fff", "#191d21"],
+  white: ["White", "#ffffff", "#191d21"],
   dusk: ["Dusk", "#272522", "#eae0cd"],
   deep: ["Deep", "#171a24", "#e0e3ef"],
 } as const;

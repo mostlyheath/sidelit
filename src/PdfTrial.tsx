@@ -63,7 +63,7 @@ export function usePdfPreparation() {
 }
 
 function read(file: PdfFile) {
-  return file.size <= 64 * 1024 * 1024 ? file.arrayBuffer() : undefined;
+  return file.size === undefined || file.size <= 64 * 1024 * 1024 ? file.arrayBuffer() : undefined;
 }
 
 export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {

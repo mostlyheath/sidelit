@@ -12,6 +12,7 @@
 mod claude;
 mod lines;
 mod link;
+mod pdf;
 mod pi;
 pub mod rex;
 pub mod ssh;
@@ -83,6 +84,7 @@ pub fn machine_ok(label: &str) -> bool {
 /// What Rust lets the window read on each machine, for this run of the app.
 #[derive(Default)]
 struct Grants {
+    pdfs: HashMap<String, HashSet<PathBuf>>,
     documents: HashMap<String, HashSet<PathBuf>>,
     folders: HashMap<String, HashSet<PathBuf>>,
     open: HashMap<String, HashSet<PathBuf>>,
@@ -355,10 +357,23 @@ impl Inner {
             return false;
         };
         // An agent on that machine asked for this document, so the window may open it.
+        let pdf = crate::files::pdf(&request.path);
         let new = {
             let mut grants = self.grants.lock().unwrap();
-            let new = !grants.readable(machine, &request.path);
-            if new && insert(&mut grants.documents, machine, &request.path).is_err() {
+            let new = if pdf {
+                !grants
+                    .pdfs
+                    .get(machine)
+                    .is_some_and(|set| set.contains(&request.path))
+            } else {
+                !grants.readable(machine, &request.path)
+            };
+            let map = if pdf {
+                &mut grants.pdfs
+            } else {
+                &mut grants.documents
+            };
+            if new && insert(map, machine, &request.path).is_err() {
                 return false;
             }
             new
@@ -378,7 +393,13 @@ impl Inner {
             forward,
         );
         if !queued && new {
-            if let Some(docs) = self.grants.lock().unwrap().documents.get_mut(machine) {
+            let mut grants = self.grants.lock().unwrap();
+            let map = if pdf {
+                &mut grants.pdfs
+            } else {
+                &mut grants.documents
+            };
+            if let Some(docs) = map.get_mut(machine) {
                 docs.remove(&request.path);
             }
         }
@@ -469,6 +490,7 @@ impl Events for Inner {
     fn replaced(&self, machine: &str) {
         let mut grants = self.grants.lock().unwrap();
         grants.documents.remove(machine);
+        grants.pdfs.remove(machine);
         grants.folders.remove(machine);
         grants.open.remove(machine);
     }
@@ -1543,6 +1565,12 @@ fn confirm(app: &AppHandle, question: String) -> bool {
         .title("Open from another machine")
         .buttons(MessageDialogButtons::OkCancel)
         .blocking_show()
+}
+
+#[tauri::command]
+pub async fn remote_pdf(remote: Managed<'_, Remote>, id: String) -> Result<tauri::ipc::Response> {
+    let inner = Arc::clone(&remote.0);
+    blocking(move || inner.pdf(&id).map(tauri::ipc::Response::new)).await
 }
 
 #[tauri::command]

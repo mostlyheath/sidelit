@@ -70,7 +70,7 @@ Scorro reads a snapshot of Markdown. Remote and clipboard tabs keep marks in mem
 
 Only **Show figure** in the desktop reader may resolve an eligible image. Take the reference from the original renderer element and matching document, never from a DOM attribute. Use `image_data` for local files and `remote_image` for remote files. Clipboard tabs cannot fetch images. See [direct reading tests](../browser/scorro-direct.spec.ts). Allow only image data URLs in an `img`, including in zoom. Discard late replies on replacement. Keep loaded bytes out of copied passages. Previews never request the source or clone its links. A larger table reuses the original grid. See [figure](../browser/scorro-figures.spec.ts), [reference](../browser/scorro-citations.spec.ts) and [table](../browser/scorro-tables.spec.ts) tests.
 
-The playground may draw the bundled sample plot from its own bytes. User-selected Markdown receives no file resolver. [PDF reading](../browser/scorro-pdf.spec.ts) takes only explicitly selected bytes, never a path or URL. Keep PDF scripting, interactive actions, attachments and remote resources disabled. Opening or closing a PDF must preserve the active editor and its draft.
+The playground may draw the bundled sample plot from its own bytes. User-selected Markdown receives no file resolver. [PDF reading](../browser/scorro-pdf.spec.ts) receives bytes only from a local selection or a granted host handoff. Never pass a path or URL to PDF.js. Keep PDF scripting, interactive actions, attachments and remote resources disabled. Opening or closing a PDF must preserve the active editor and its draft.
 
 ### Export and print
 
@@ -85,6 +85,8 @@ Print shows that same checked page in the window, never a new drawing of the doc
 Math, alert titles, footnote numbers, drawn HTML, a disclosure's open state, change marks, Find, the drawn selection, and a diagram opened larger are decorations or reader state and never enter the document. The diagram opened larger is a copy, node by node, of the sanitized drawing on the page: nothing is parsed or drawn again for it. Project imports require an explicitly opened dev-server origin and opt-in inspection bridge. New fidelity and security cases need tests.
 
 ## 7. Path grants
+
+For host PDFs, require `pdfFiles` on both ends and a separate, exact machine and path grant from the handoff or an explicit take. A folder grant, waiting list or text grant alone never authorizes PDF bytes. Discard incomplete, oversized or mixed revisions. Keep the remote file read-only. See `two_hosts_send_binary_pdfs_to_one_client` and `a_waiting_pdf_is_granted_only_when_taken` in [remote tests](../src-tauri/src/remote/tests.rs).
 
 For native PDF opens, `open_pdf` requires an exact grant for the canonical local PDF. Use `files::read_canonical` with a 64 MiB limit and check the PDF header. Never accept a folder grant alone or register an editor for this snapshot. See `pdf_reads_require_an_exact_grant_and_leave_editor_state_untouched` in `service.rs`.
 

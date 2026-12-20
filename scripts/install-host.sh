@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://github.com/mostlyheath/sidelit/releases/latest/download/install-host.sh | sh
 #
-# Give a version to install that one instead of the latest: `| sh -s -- 0.12.0`.
+# Pin a stable version with `| sh -s -- 0.12.0` or opt in to Nightly with `| sh -s -- nightly`.
 #
 # It downloads the archive and SHA256SUMS.txt from one GitHub release over HTTPS, checks the
 # SHA-256, and installs to ~/.local/share/sidelit/host/VERSION, linking ~/.local/bin/sidelit-host
@@ -14,7 +14,7 @@
 # running: that one keeps its old version until `sidelit-host stop`, and the script says so.
 #
 # SIDELIT_HOST_BASE_URL replaces https://github.com/mostlyheath/sidelit/releases, for a mirror or a
-# test. It must have the same layout: latest/download/FILE and download/vVERSION/FILE.
+# test. It uses latest/download/FILE, download/vVERSION/FILE and download/nightly/FILE.
 #
 # The body is one function, called on the last line, so a download cut short runs nothing. The
 # call ends with the word "end", which the function requires: a line cut after the function's name,
@@ -119,10 +119,11 @@ sidelit_install_host() (
 	v[0-9]*) wanted=${wanted#v} ;;
 	esac
 	case "$wanted" in
-	'' | [0-9]*.[0-9]*.[0-9]*) ;;
+	'' | nightly | [0-9]*.[0-9]*.[0-9]*) ;;
 	*) fail "a version looks like 0.12.0" ;;
 	esac
 	case "$wanted" in
+	nightly) command -v grep >/dev/null 2>&1 || fail "grep is required for nightly installs" ;;
 	*[!0-9.]* | *..* | *.*.*.*) fail "a version looks like 0.12.0" ;;
 	esac
 
@@ -134,7 +135,9 @@ sidelit_install_host() (
 	trap 'rm -rf "$work"' EXIT
 	trap 'exit 1' HUP INT TERM
 
-	if [ -n "$wanted" ]; then
+	if [ "$wanted" = nightly ]; then
+		release="$base/download/nightly"
+	elif [ -n "$wanted" ]; then
 		release="$base/download/v$wanted"
 	else
 		release="$base/latest/download"
@@ -159,19 +162,25 @@ sidelit_install_host() (
 	[ -n "$archive" ] || fail "the release at $release has no Sidelit host for $described"
 	version=${archive#sidelit-host-}
 	version=${version%-"$os"-"$arch".tar.gz}
-	case "$version" in
-	*[!0-9.]* | *..* | .* | *.) fail "the release names an archive with an unexpected version" ;;
-	esac
-	[ -z "$wanted" ] || [ "$version" = "$wanted" ] || fail "the release for $wanted lists a host archive for $version"
+	if [ "$wanted" = nightly ]; then
+		# Only the rolling tag carries prereleases. If it moves during the
+		# install, the exact filename and checksum must still agree.
+		printf '%s\n' "$version" | LC_ALL=C grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}(\.[0-9]+)?$' ||
+			fail "the nightly release names an archive with an unexpected version"
+	else
+		case "$version" in
+		*[!0-9.]* | *..* | .* | *.) fail "the release names an archive with an unexpected version" ;;
+		esac
+		[ -z "$wanted" ] || [ "$version" = "$wanted" ] || fail "the release for $wanted lists a host archive for $version"
+		release="$base/download/v$version"
+	fi
 	case "$expected" in
 	*[!0-9a-f]*) fail "SHA256SUMS.txt has a malformed checksum for $archive" ;;
 	esac
 	[ "${#expected}" -eq 64 ] || fail "SHA256SUMS.txt has a malformed checksum for $archive"
 
-	# Fetch the archive from its version's own release, so a release published meanwhile
-	# cannot pair one version's checksum with another's archive.
-	say "Downloading $base/download/v$version/$archive"
-	fetch "$base/download/v$version/$archive" "$work/$archive" || fail "could not download $archive"
+	say "Downloading $release/$archive"
+	fetch "$release/$archive" "$work/$archive" || fail "could not download $archive"
 	actual=$(sha256 "$work/$archive")
 	[ "$actual" = "$expected" ] || fail "the SHA-256 of $archive is $actual, but SHA256SUMS.txt says $expected. Nothing was installed."
 	say "Checked the SHA-256 of $archive against SHA256SUMS.txt from the same release"

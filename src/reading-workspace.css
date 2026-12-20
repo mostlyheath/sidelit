@@ -1,4 +1,5 @@
 /* Paper, tabs and library share one palette, independent of editor appearance. */
+.app[data-paper] { background: var(--page-bg); }
 .app[data-paper] > .layout {
   --paper: var(--page-bg);
   --chrome: var(--paper);
@@ -14,14 +15,13 @@
   --hover: color-mix(in srgb, var(--text) 6%, transparent);
   --selected: color-mix(in srgb, var(--accent) 12%, var(--paper));
   --row-selected: var(--selected);
-  --accent: #19665c;
+  --accent: #1a655e;
+  --faint: color-mix(in srgb, var(--text) 48%, var(--paper));
   color: var(--text);
   color-scheme: light;
 }
-.app:is([data-paper=deep],[data-paper=dusk]) > .layout {
-  --accent: #88d7ca;
-  color-scheme: dark;
-}
+.app[data-paper=dusk] > .layout { --accent: #a0d2bf; color-scheme: dark; }
+.app[data-paper=deep] > .layout { --accent: #83d8d1; color-scheme: dark; }
 .app[data-paper] .main { margin: 0; border-radius: 0; }
 .app[data-paper] .sidebar { padding-top: 10px; }
 .app[data-paper] .sidebar-views {
@@ -40,7 +40,7 @@
 .app[data-paper] .tabs {
   gap: 2px;
   padding: 5px 12px;
-  background: var(--sidebar);
+  background: var(--paper);
   border-bottom: 1px solid var(--rule);
 }
 .app[data-paper] .tab { border-radius: 6px; font-size: 13px; font-weight: 500; }
@@ -135,7 +135,7 @@
 .home-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .home-actions button { border-radius: 7px; padding: 12px 14px; display: flex; align-items: center; gap: 9px; }
 .home-actions button:hover, .recent-pages button:hover { background: var(--hover); }
-.home-actions button:first-child { background: var(--accent); color: var(--paper); font-weight: 500; }
+.app[data-home] .home-actions button:first-child { background: var(--text); color: var(--paper); }
 .home-actions button:first-child:hover { opacity: .9; }
 .recent-pages { margin-top: 42px; }
 .recent-pages h2 { color: var(--muted); margin: 0 0 12px; font-size: 14px; font-weight: 500; }
@@ -150,14 +150,14 @@
 }
 .recent-pages span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .recent-pages small { margin-left: auto; color: var(--muted); }
-.recent-pages svg { color: var(--accent); flex: none; }
+.recent-pages svg { color: var(--muted); flex: none; }
+.recent-pages button:hover svg { color: var(--accent); }
 .app[data-home] .setup-offer {
   margin: 0;
   padding: 12px 10px;
   border-top: 1px solid var(--rule);
 }
 .app[data-home] .home-actions button, .recent-pages button { font-size: 14px; }
-.app[data-home] .home-actions button:first-child { color: var(--paper); background: var(--accent); }
 .continue-reading { margin-top: 48px; }
 .continue-reading h2 { font-size: 14px; color: var(--muted); font-weight: 500; margin: 0; }
 .continue-reading button {

@@ -28,7 +28,7 @@ SHELLS = {name: [shutil.which(cmd[0]), *cmd[1:]] for name, cmd in
           {"dash": ["dash"], "bash": ["bash"], "busybox sh": ["busybox", "sh"]}.items() if shutil.which(cmd[0])}
 # macOS has shasum but no sha256sum.
 TOOLS = ["sh", "dash", "bash", "uname", "curl", "wget", "sha256sum", "shasum", "tar", "gzip", "mktemp", "ln",
-         "mv", "cmp", "readlink", "cut", "mkdir", "rm", "chmod", "cat", "touch", "printf"]
+         "mv", "cmp", "readlink", "cut", "grep", "mkdir", "rm", "chmod", "cat", "touch", "printf"]
 SYSTEM = {"Linux": "linux", "Darwin": "macos"}[os.uname().sysname]
 ARCH = {"x86_64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}[os.uname().machine]
 # Every host archive a release lists; the script must pick only this machine's.
@@ -195,6 +195,32 @@ def main():
             check(result.returncode == 1 and "could not download" in result.stderr, f"{shell} missing version")
             # Put the latest back for the cases below.
             release(root, "0.12.0", latest=True)
+
+            case("nightly is explicit and still checks the version and checksum before setup")
+            rolling = root / "download" / "nightly"
+
+            def publish_nightly(version, bad_sum=False):
+                release(root, version, bad_sum=bad_sum)
+                if rolling.exists():
+                    shutil.rmtree(rolling)
+                (root / "download" / f"v{version}").rename(rolling)
+
+            for nightly in ("1.0.5-nightly.20261220", "1.0.5-nightly.20261220.2"):
+                publish_nightly(nightly)
+                result = run(shell, home, server, path, ["nightly"])
+                check(result.returncode == 0, f"{shell} nightly: {result.stderr}")
+                check((home / f".setup-{nightly}").exists(), f"{shell} nightly setup ran")
+                check(os.readlink(bin_ / "sidelit") == str(versions / nightly / "sidelit-host"), f"{shell} nightly link")
+            pinned = os.readlink(bin_ / "sidelit")
+            for invalid in ("1.1.0", "1.0.5-nightly.20261220.extra", "1.0.5-nightly.20261221"):
+                publish_nightly(invalid, bad_sum=invalid.endswith("21"))
+                result = run(shell, home, server, path, ["nightly"])
+                check(result.returncode == 1, f"{shell} refused invalid nightly {invalid}")
+                check(os.readlink(bin_ / "sidelit") == pinned, f"{shell} invalid nightly kept link")
+                check(not (home / f".setup-{invalid}").exists(), f"{shell} invalid nightly skipped setup")
+            result = run(shell, home, server, path)
+            check(result.returncode == 0 and os.readlink(bin_ / "sidelit") == str(versions / "0.12.0/sidelit-host"),
+                  f"{shell} no arguments still installs Stable")
 
             case("a bad checksum installs nothing")
             fresh = place / "fresh"

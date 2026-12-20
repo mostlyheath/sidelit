@@ -55,7 +55,13 @@ Tauri uses the app version for `CFBundleShortVersionString` and, by default, `CF
 
 The publisher uploads the DMG, signed update archive, signature, manifest, host archives, install script, and checksums to a draft. Its notes identify an untested daily build and list commit subjects since the previous nightly, starting from the last reachable stable tag for the first build. After the uploads succeed, it moves only `nightly` to the built commit and replaces that prerelease. The repository must allow the publisher to move this tag and replace its release. If the final switch is interrupted, choose **Re-run failed jobs** within one day to finish it from the checked artifacts. The nightly feed can briefly return 404 during the switch.
 
-Nightlies are always prereleases and never GitHub's latest release. Nightly clients use the rolling tag, while stable clients and the published host install line use GitHub's latest stable release. Nightly host archives are available for direct download. The install script accepts numeric stable versions. [Nightly feed](https://github.com/mostlyheath/sidelit/releases/download/nightly/latest.json) · [Stable feed](https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json)
+Nightlies are always prereleases and never GitHub's latest release. Nightly clients use the rolling tag, while stable clients and the published host install line use GitHub's latest stable release. To test a host change on a server, use the installer from Nightly and opt in explicitly. It checks the version and checksum and runs `sidelit-host setup` to refresh the bundled skill. Running hosts keep the old executable until restarted. The usual install line still selects Stable.
+
+```sh
+curl -fsSL https://github.com/mostlyheath/sidelit/releases/download/nightly/install-host.sh | sh -s -- nightly
+```
+
+[Nightly feed](https://github.com/mostlyheath/sidelit/releases/download/nightly/latest.json) · [Stable feed](https://github.com/mostlyheath/sidelit/releases/latest/download/latest.json)
 
 ## Build and release checks
 

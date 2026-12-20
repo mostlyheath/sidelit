@@ -66,7 +66,7 @@ const WRITE_WAIT: Duration = Duration::from_secs(30);
 const START_WAIT: Duration = Duration::from_secs(2);
 
 const COMMAND_HELP: &str =
-    "Sidelit: opens a Markdown, code, or text file on this machine in a connected Sidelit app, read only.
+    "Sidelit: opens a Markdown, PDF, code, or text file on this machine in a connected Sidelit app, read only.
 
 Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
        sidelit review [--from NAME] [--timeout SECONDS] [--json] -- PATH
@@ -74,8 +74,9 @@ Usage: sidelit [--source] [--then] [--find TEXT [--note TEXT]]... -- PATH
        sidelit --version
 
 PATH is a file inside the Sidelit host's root, relative to your current directory: Markdown (.md,
-.markdown), or any other UTF-8 file up to 16 MiB, such as code, which opens as plain text. HTML and
-MDX do not open from this machine, and neither do keys, credentials, and .env files.
+.markdown), a PDF up to 64 MiB (without flags), or another UTF-8 file up to 16 MiB, such as code,
+which opens as plain text. HTML and MDX do not open from this machine, and neither do keys,
+credentials, and .env files.
 The command returns once the app has queued the request, not after anyone reads it.
 With no app connected, or none that answers, the running Sidelit host keeps the request and says
 so: the app lists it when it next connects, and nothing opens by itself. Each file is listed once.
@@ -253,8 +254,12 @@ fn command(args: &[String]) -> i32 {
         eprintln!("sidelit: the Sidelit host cannot open this file; nothing was opened");
         return USAGE;
     }
-    // A page is not opened as text: the app would draw a file of that name, and nothing from this machine is drawn
-    // but Markdown.
+    let pdf = files::pdf(&request.path);
+    if pdf && (request.source || request.append || !request.stops.is_empty()) {
+        eprintln!("sidelit: open a PDF without --source, --find or --then");
+        return USAGE;
+    }
+    // Remote HTML and MDX must never reach the page renderer.
     if !files::markdown(&request.path) && !files::plain_text(&request.path) {
         eprintln!("{PAGES}");
         return USAGE;
@@ -330,6 +335,20 @@ fn command(args: &[String]) -> i32 {
         }
         "withheld" => {
             eprintln!("{WITHHELD}");
+            USAGE
+        }
+        "app_too_old" if pdf => {
+            eprintln!("sidelit: update the connected Sidelit app to open remote PDFs. Nothing was opened or kept.");
+            NOT_OPENED
+        }
+        "not_text" if pdf => {
+            eprintln!("sidelit: update sidelit-host and restart it to open remote PDFs.");
+            NOT_OPENED
+        }
+        "too_large" if pdf => {
+            eprintln!(
+                "sidelit: PDFs must be at most 64 MiB. Older hosts may need an update and restart."
+            );
             USAGE
         }
         "not_text" => {

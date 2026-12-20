@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, THEMES } from '../src/appearance';
 import { themeRoles } from '../src/themes';
+import { papers } from '../src/scorro/preferences';
 
 const rust = readFileSync('src-tauri/src/frame.rs', 'utf8');
 const constant = (name: string) => rust.match(new RegExp(`const ${name}: &str = "(#[0-9a-f]{6})";`))?.[1];
@@ -15,11 +16,11 @@ describe('the window frame color', () => {
     expect(readFileSync('src/api.ts', 'utf8')).toContain('setFrameColor: (color: string) => invoke<void>("set_frame_color", { color }),');
     expect(rust).toMatch(/#\[tauri::command\]\npub async fn set_frame_color\(\s*app: AppHandle,\s*window: WebviewWindow,\s*color: String,?\s*\)/);
     expect(readFileSync('src-tauri/src/main.rs', 'utf8')).toContain('frame::set_frame_color,');
-    expect(readFileSync('src/App.tsx', 'utf8')).toContain('api.setFrameColor(themeRoles(resolved).chrome)');
   });
 
   it('is a color the native command accepts, in every theme', () => {
     for (const theme of THEMES) expect(themeRoles(theme).chrome, theme).toMatch(/^#[0-9a-f]{6}$/);
+    for (const [name, background] of Object.values(papers)) expect(background, name).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('shows through a transparent title bar with no title text', () => {

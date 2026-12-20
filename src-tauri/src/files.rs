@@ -12,6 +12,20 @@ use std::{
 };
 
 pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
+pub const PDF_LIMIT: u64 = 64 * 1024 * 1024;
+pub const PDF_CHUNK: usize = 1024 * 1024;
+pub const PDF_FILES: &str = "pdfFiles";
+
+pub fn pdf(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+pub fn pdf_header(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(1024)]
+        .windows(5)
+        .any(|s| s == b"%PDF-")
+}
 pub type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

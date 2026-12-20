@@ -166,6 +166,90 @@ fn remote_commands_refuse_local_paths_and_unlisted_machines() {
 }
 
 #[test]
+fn two_hosts_send_binary_pdfs_to_one_client() {
+    use super::link::{Endpoint, Failure};
+    struct Servers(Direct, Direct);
+    impl Reach for Servers {
+        fn reach(
+            &self,
+            machine: &str,
+            previous: Option<Endpoint>,
+        ) -> std::result::Result<Endpoint, Failure> {
+            match machine {
+                "arthur" => self.0.reach(machine, previous),
+                "marvin" => self.1.reach(machine, previous),
+                _ => panic!("unexpected host"),
+            }
+        }
+    }
+    let (a, b) = (place(), place());
+    let mut first = b"%PDF-1.6\n".to_vec();
+    first.resize(crate::files::PDF_CHUNK * 2 + 1, 0xff);
+    let second = b"%PDF-1.7\n\x80\x00";
+    let pa = a.root.join("paper.PDF");
+    let pb = b.root.join("paper.PDF");
+    fs::write(&pa, &first).unwrap();
+    fs::write(&pb, second).unwrap();
+    let (ha, hb) = (Host::start(&a), Host::start(&b));
+    let servers = Servers(Direct::to(&ha), Direct::to(&hb));
+    let (remote, window) = remote(Arc::new(servers), &["arthur", "marvin"]);
+    let r = &remote.0;
+    for machine in ["arthur", "marvin"] {
+        r.connect(machine).unwrap();
+        window.connected(machine);
+    }
+    // The compatibility suite also runs us against the last release.
+    if !r.link("arthur").unwrap().pinned().unwrap().pdf_files {
+        assert!(std::env::var_os("SIDELIT_COMPAT_HOST_BIN").is_some());
+        assert!(!a.hand_over(&["--", "paper.PDF"]).status.success());
+        assert!(window.queued.lock().unwrap().is_empty());
+        return;
+    }
+    let (one, two) = (id(&pa), identity("marvin", &pb));
+    choose(&remote, &id(&a.root), true);
+    assert_eq!(r.pdf(&one).unwrap_err(), NOT_GRANTED);
+    assert!(a.hand_over(&["--", "paper.PDF"]).status.success());
+    assert_eq!(r.pdf(&two).unwrap_err(), NOT_GRANTED);
+    assert!(b.hand_over(&["--", "paper.PDF"]).status.success());
+    assert_eq!(r.pdf(&two).unwrap(), second);
+    assert_eq!(r.pdf(&one).unwrap(), first);
+    assert_eq!(r.open(&one).unwrap_err(), NOT_GRANTED);
+    assert_eq!(r.pdf(&identity("marvin", &pa)).unwrap_err(), NOT_GRANTED);
+    let queued = window.queued.lock().unwrap();
+    assert_eq!(queued.len(), 2);
+    assert_eq!(queued[0].path, PathBuf::from(one));
+    assert_eq!(queued[1].path, PathBuf::from(two));
+}
+
+#[test]
+fn a_waiting_pdf_is_granted_only_when_taken() {
+    let place = place();
+    let path = place.root.join("paper.pdf");
+    fs::write(&path, b"%PDF-1.7").unwrap();
+    let host = Host::start(&place);
+    let kept = place.hand_over(&["--", "paper.pdf"]);
+    assert!(kept.status.success() && !kept.stderr.is_empty());
+    let (remote, window) = remote(Arc::new(Direct::to(&host)), &["arthur"]);
+    let r = &remote.0;
+    r.connect("arthur").unwrap();
+    window.connected("arthur");
+    if !r.link("arthur").unwrap().pinned().unwrap().pdf_files {
+        assert!(std::env::var_os("SIDELIT_COMPAT_HOST_BIN").is_some());
+        assert!(r.waiting_lists().iter().all(|list| list.entries.is_empty()));
+        assert_eq!(r.pdf(&id(&path)).unwrap_err(), NOT_GRANTED);
+        return;
+    }
+    let entry = &r.waiting_lists()[0].entries[0];
+    assert_eq!(r.pdf(&id(&path)).unwrap_err(), NOT_GRANTED);
+    assert_eq!(r.take("arthur", &entry.id).unwrap(), id(&path));
+    assert!(window.queued.lock().unwrap()[0].chosen);
+    assert_eq!(r.pdf(&id(&path)).unwrap(), b"%PDF-1.7");
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(place.root.join("a.md"), &path).unwrap();
+    assert!(r.pdf(&id(&path)).is_err());
+}
+
+#[test]
 fn an_open_request_is_queued_then_acknowledged() {
     let place = place();
     let (_host, _, remote, window) = connected(&place);

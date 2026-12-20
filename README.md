@@ -14,7 +14,7 @@ The pictures on this page are Sidelit's real interface drawn over a sample repor
 
 Open a Markdown document on this Mac or through a connected Sidelit host. Remote documents stay read-only and their marks last until the tab closes. Use **File → Open…** to read an original local PDF up to 64 MiB.
 
-In the workspace under development, a document opens directly in Reading View. Use **Library** for files and recent reading, **Contents** for sections and marks, and **…** for Edit, Source and commands. Escape dismisses controls or leaves focus mode. **×** closes the document. Closing the last tab returns to Home. A PDF tab remembers page and zoom while open. For the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
+In the workspace under development, a document opens directly in Reading View. A single client can receive PDFs from multiple connected Sidelit hosts. Run `sidelit -- paper.pdf` on the machine holding the paper. Both the client and the running host need [PDF support](docs/host-protocol.md#pdf-files). Use **Library** for files and recent reading, **Contents** for sections and marks, and **…** for Edit, Source and commands. Escape dismisses controls or leaves focus mode. **×** closes the document. Closing the last tab returns to Home. A PDF tab remembers page and zoom while open. For the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
 
 To try the latest published build, choose **Nightly** in **Settings → Updates**, then **Sidelit → Check for Updates…**. [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly) is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
 

@@ -66,7 +66,7 @@ The first message on a connection. Until a good `hello`, nothing else is answere
 
 ```json
 {"v":1,"id":1,"op":"hello","token":"…","client":"Sidelit 0.13.0"}
-{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles","claudeRequests"]}
+{"v":1,"id":1,"version":"0.13.0","protocols":[1],"root":"/home/me","machine":"arthur","maxBytes":16777216,"capabilities":["piRequests","piAnswers","reviews","textFiles","claudeRequests","pdfFiles"]}
 ```
 
 `version` is the host's own version and `machine` the machine's name. `capabilities` lists what the host can do beyond reading Markdown; `piRequests` is [Requests to Pi](#requests-to-pi), and `piAnswers` is `piAnswer` there, Pi's answer to an Explain or Review, `reviews` is [Reviews](#reviews), `textFiles` is [Code and text files](#code-and-text-files), and `claudeRequests` is [Requests to Claude Code](#requests-to-claude-code). The app lists what it can take in its own `hello` the same way: `"capabilities":["reviews","textFiles"]`; an app that lists nothing is sent no review, and one that does not list `textFiles` is served, sent, and listed Markdown only, exactly as before. A host from before them (0.12.7 and earlier) sends no `capabilities`, and the app takes that as none; one from 0.12.8 to 0.12.11 lists only `piRequests`, one up to 0.12.20 does not list `textFiles`, and one up to 0.12.21 does not list `claudeRequests`. With `--listen`, a missing or wrong token is answered with `denied` and the connection is closed. Tokens are compared in constant time. A connection that has not completed `hello` 10 seconds after it opened is closed, however it sends its bytes. The host serves at most 8 connections at once, and, with the tailnet listener, at most 8 more from it.
@@ -99,6 +99,20 @@ A client that lists `textFiles` in its `hello` is served, by `open`, `read`, and
 - **`piSessions` and `piSend` are unchanged**: a request goes only about Markdown; for any other path they answer `not_supported`. `reviewRequest` is for Markdown only too.
 
 The boundary is the app's, as it is for images. The host serves what is under its root to whoever holds the token, which is this user's own app. The app asks for a code or text file only when an agent on the machine handed it over (`openRequest`, or the person taking it from the list of documents waiting), or when a Markdown document it has open from this host links to it and the file is in that document's folder or below it, or in a folder the person allowed on that machine; it checks that before asking and again against the canonical path the host returns. When a part of that path below the folder that admits it begins with `.` (a hidden file, or one in a hidden folder), where the link points or where the host says it leads, the app asks the person in a native dialog naming the machine and the canonical path before it grants anything, and checks everything again after a yes; the parts of the document's own folder, or of a folder the person allowed, do not count. A folder the person allowed lets its Markdown be opened and listed, never a code file by itself, and the app's confirmation of a path the person typed or chose opens Markdown only. An app sends a host that does not list `textFiles` nothing about such a file, in `open`, `read`, or `watch`, also for one it opened from a newer host under the same label before, whose watch it does not arm again: it says the host is too old, and that the remedy is the install line and then `sidelit-host stop`, since a host that is running keeps its version. A client's capabilities are those of its first `hello`; a second `hello` is `bad_request` and changes nothing.
+
+### PDF files
+
+The host and client both advertise `pdfFiles` in protocol 1. Run `sidelit -- paper.pdf` on the server holding the file. The host checks the PDF header and size before sending an ordinary `openRequest` with a canonical path, no stops and both flags false. Each host independently selects the most recent eligible client. A text-only client cannot receive, list, take or dismiss a PDF. With no clients the request waits as usual. With only incompatible clients the command exits 1 and asks for an app update.
+
+A queue acknowledgement covers the request. When its tab becomes active the client fetches the original PDF from that host. The host accepts `pdfChunk` only after the client advertises `pdfFiles`.
+
+```json
+{"v":1,"op":"pdfChunk","id":8,"path":"/home/me/paper.pdf","offset":0}
+```
+
+A success reply includes `v`, `id`, the exact `path` and byte `offset`, total byte `size`, a `revision` string and standard Base64 `data`. Offsets start at zero and advance in 1 MiB steps. Every chunk is exactly 1 MiB except a shorter final chunk. The file must be a regular PDF under the served root with a case-insensitive `.pdf` extension, at most 64 MiB, subject to the same credential exclusions as code. The text limit stays at 16 MiB.
+
+The revision is an opaque 64-digit hex token derived from file identity, size and modification and change times. The host compares metadata before and after each read. The client pins one connection, checks the path, offset, size and revision throughout, verifies lengths and the PDF header, and discards incomplete or inconsistent results. Retry starts at zero. The host stores no open transfer or temporary file.
 
 ### read
 
@@ -161,7 +175,7 @@ Sent by the host to the client when an agent on the machine runs `sidelit`:
 
 `path` is canonical and inside the root. `stops`, `source`, and `append` mean what `--find`/`--note`, `--source`, and `--then` mean in the app's own command. The client answers `{"queued":true}` once it has queued the request; any other answer is a refusal. The host waits 3 seconds for the answer.
 
-When more than one client is connected, the request goes to the one whose `hello` came last: the most recently connected one is the one the person is most likely at.
+When more than one client is connected, the request goes to the compatible one whose `hello` came last: the most recently connected one is the one the person is most likely at.
 
 A request for a code or text file is sent only to a client that listed `textFiles`, the last of those to say `hello`. When clients are connected and none of them lists it, nothing is sent and nothing is kept: the command says the connected app is too old (below), since an app that cannot show the file would never list it either. An older client is therefore never sent a path it would refuse.
 

@@ -1209,6 +1209,18 @@ export default function App() {
                 let deferred = false;
                 try {
                   const reveal = !!(request.source || request.review || request.stops.length || request.anchor != null);
+                  if (request.machine && /\.pdf$/i.test(request.path)) {
+                    const { path, machine } = request;
+                    if (machineOf(path) !== machine || reveal || request.append) throw new Problem("Invalid PDF handoff.");
+                    // Keep the server in the identity. Fetch only on activation so a large
+                    // paper can't block the queue or interrupt a draft on another tab.
+                    const id = "pdf:" + path;
+                    const file = { name: name(path), machine, arrayBuffer: () => api.remotePdf(path) };
+                    setPdfTabs(old => old.some(tab => tab.id === id) ? old :
+                      [...old, { id, file, position: { page: 1 } }]);
+                    if (request.chosen || (!activeRef.current && !server.current)) activate(id, false);
+                    continue;
+                  }
                   // A selected PDF is a read-only snapshot. Keep it out of
                   // the text editor, watches, session recovery and Reading.
                   if (!reveal && !handoff && !request.append && !isRemote(request.path) &&
@@ -1364,11 +1376,16 @@ export default function App() {
       `${size}px`,
     );
   }, [resolved, size, uiFont, readingFont, codeFont, fullWidth, caretBlink]);
-  // The title bar shows the window's own background. Only that native color changes.
-  useEffect(() => { void api.setFrameColor(themeRoles(resolved).chrome).catch(() => {}); }, [resolved]);
+  // The transparent macOS title bar shows the native window background.
+  // Paper stays fixed across system appearance changes, including at launch.
+  const paperColor = readingWindow ? papers[paper][1] : undefined;
+  const frameColor = paperColor ?? themeRoles(resolved).chrome;
+  useEffect(() => { void api.setFrameColor(frameColor).catch(() => {}); }, [frameColor]);
   useEffect(() => {
-    if (!appearance.newer) void api.rememberFrame(appearance.mode, themeRoles(appearance.light).chrome, themeRoles(appearance.dark).chrome).catch(() => {});
-  }, [appearance.mode, appearance.light, appearance.dark, appearance.newer]);
+    if (!appearance.newer) void api.rememberFrame(appearance.mode,
+      paperColor ?? themeRoles(appearance.light).chrome,
+      paperColor ?? themeRoles(appearance.dark).chrome).catch(() => {});
+  }, [appearance.mode, appearance.light, appearance.dark, appearance.newer, paperColor]);
   useEffect(() => {
     windowStore.setItem("fontSize", String(size));
   }, [size]);
@@ -2049,7 +2066,7 @@ export default function App() {
   );
   return (
     <div className="app" style={readingWindow ? {
-      "--page-bg": papers[paper][1], "--page-ink": papers[paper][2],
+      "--page-bg": paperColor, "--page-ink": papers[paper][2],
     } as React.CSSProperties : undefined} data-paper={readingWindow ? paper : undefined} data-reading={inReader || undefined} data-home={home || undefined} inert={locked || !initialized}>
       {!readingWindow && <Contained name="The toolbar" note="Save is in the File menu." className="contained-bar">
       <Toolbar
@@ -2198,6 +2215,7 @@ export default function App() {
                     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); closePdfTab(tab.id); }
                   }}>
                   <Icon type="file" /><span>{tab.file.name}</span>
+                  {tab.file.machine && <span className="tab-machine">on {tab.file.machine}</span>}
                 </button>
                 <button className="tab-close" tabIndex={-1} aria-label={`Close ${tab.file.name}`}
                   onClick={() => closePdfTab(tab.id)}><Icon type="close" /></button>

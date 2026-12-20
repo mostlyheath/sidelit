@@ -144,6 +144,62 @@ impl Root {
         files::snapshot_of(self.bytes(path)?).map_err(|_| Code::NotText)
     }
 
+    // A handoff checks only the header. Each subsequent request reopens the
+    // exact path beneath the held root and refuses a changed file mid-read.
+    pub fn pdf_chunk(
+        &self,
+        path: &Path,
+        offset: u64,
+        header_only: bool,
+    ) -> Result<(u64, String, Vec<u8>), Code> {
+        use std::os::unix::fs::{FileExt, MetadataExt};
+        if !files::pdf(path) || self.document(path, true)? != path {
+            return Err(Code::NotSupported);
+        }
+        let file = self.open_beneath(path, false).map_err(denied)?;
+        let meta = file.metadata().map_err(denied)?;
+        if !meta.is_file() {
+            return Err(Code::NotSupported);
+        }
+        if meta.len() > files::PDF_LIMIT {
+            return Err(Code::TooLarge);
+        }
+        if offset >= meta.len() || !offset.is_multiple_of(files::PDF_CHUNK as u64) {
+            return Err(Code::BadRequest);
+        }
+        let revision = |m: &fs::Metadata| {
+            files::hash(
+                format!(
+                    "{}:{}:{}:{}:{}:{}:{}",
+                    m.dev(),
+                    m.ino(),
+                    m.len(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec()
+                )
+                .as_bytes(),
+            )
+        };
+        let before = revision(&meta);
+        let mut header = [0; 1024];
+        let prefix = &mut header[..1024.min(meta.len() as usize)];
+        file.read_exact_at(prefix, 0).map_err(denied)?;
+        if !files::pdf_header(prefix) {
+            return Err(Code::NotSupported);
+        }
+        let mut data = Vec::new();
+        if !header_only {
+            data.resize(files::PDF_CHUNK.min((meta.len() - offset) as usize), 0);
+            file.read_exact_at(&mut data, offset).map_err(denied)?;
+        }
+        if before != revision(&file.metadata().map_err(denied)?) {
+            return Err(Code::Denied);
+        }
+        Ok((meta.len(), before, data))
+    }
+
     fn bytes(&self, path: &Path) -> Result<Vec<u8>, Code> {
         let file = self
             .open_beneath(path, false)
