@@ -1,6 +1,13 @@
 import type { ScorroDocument, ScorroInput } from "@sidelit/scorro";
-import { loadDocument } from "@sidelit/scorro/loader";
+import { loadDocument, prepareParser } from "@sidelit/scorro/loader";
 import { createRenderer, installMathSelection } from "@sidelit/scorro/render";
+
+// The reader is lazy-loaded. Start the parser and local fonts for prose,
+// headings and emphasis while the surface mounts.
+prepareParser();
+for (const weight of [400, 500, 600]) {
+  void document.fonts?.load(`${weight} 20px "IBM Plex Serif"`).catch(() => {});
+}
 
 export interface Place { block: number; fraction: number }
 export type Stage = "loading" | "preview" | "drawing" | "ready" | "failed";
@@ -153,7 +160,6 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   };
   function show(doc: ScorroDocument) {
     if (session.signal.aborted) return;
-    const old = place(view, page);
     const firstScreen = page.childElementCount;
     cancelPaint();
     drawing = new AbortController();
@@ -162,7 +168,6 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     // Only defer when the browser can compensate during a continuous scroll.
     const deferred = !doc.partial && doc.root.children.length >= 512 && CSS.supports("overflow-anchor", "auto") &&
       CSS.supports("content-visibility", "auto") && CSS.supports("contain-intrinsic-block-size", "auto 1lh");
-    page.classList.toggle("sc-long", deferred);
     const renderer = createRenderer(doc, {
       container: page,
       signal,
@@ -174,18 +179,20 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     let index = 0;
     const ordered: HTMLElement[] = [];
     const direct = Math.max(firstScreen, 24);
+    let staging: DocumentFragment | undefined;
+    const deadline = performance.now() + 32;
     function paint() {
       if (signal.aborted) return;
       try {
-        const first = index === 0;
-        const fragment = document.createDocumentFragment();
+        const first = index === 0 || !!staging;
+        const fragment = staging ?? document.createDocumentFragment();
         const until = performance.now() + 7;
         // Only the grouped offscreen batches can defer style and layout.
         // Keep the smaller cap for the visible opening and eager webviews.
-        const limit = index + 1280;
+        const limit = first ? 1280 : index + 1280;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
-        let topLevel = 0, size = 0;
+        let topLevel = fragment.childElementCount, size = 0;
         while (index < doc.root.children.length) {
           const block = renderer.renderBlock(index++);
           if (deferred) ordered.push(block);
@@ -204,6 +211,15 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           else if (++size === 24) group = undefined;
           if (index >= firstScreen && (index >= limit || topLevel >= 160 || performance.now() >= until)) break;
         }
+        // With a preview already visible, avoid laying out a short opening
+        // twice when the first table or equation used the whole time slice.
+        if (first && deferred && firstScreen && topLevel < 160 && index < doc.root.children.length &&
+            index < limit && performance.now() < deadline) {
+          staging = fragment;
+          timer = window.setTimeout(paint, 0);
+          return;
+        }
+        staging = undefined;
         if (deferred) {
           for (const el of fragment.children) {
             if (el instanceof HTMLElement && el.classList.contains("sc-batch")) {
@@ -212,6 +228,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           }
         }
         if (first) {
+          // The reader could scroll or select text between slices.
+          const old = place(view, page);
+          page.classList.toggle("sc-long", deferred);
           const restoreSelection = firstScreen ? previewSelection(page, fragment) : undefined;
           page.replaceChildren(fragment);
           if (deferred) grouped.set(page, ordered);

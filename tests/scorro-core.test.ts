@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches } from "@sidelit/scorro";
-import { loadDocument, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
+import { loadDocument, prepareParser, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
 
 const input = (text: string) => ({ id: "report", revision: "disk:4", text });
 const parse = (text: string) => parseDocument(input(text));
@@ -74,6 +74,63 @@ describe("Scorro document model", () => {
 });
 
 describe("Scorro worker ownership", () => {
+  it("prepares one empty worker and hands it to exactly one revision", async () => {
+    class Parser {
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      onerror: ((event: Event) => void) | null = null;
+      constructor() { workers.push(this); }
+    }
+    const workers: Parser[] = [];
+    vi.stubGlobal("Worker", Parser);
+    vi.useFakeTimers();
+    try {
+      prepareParser();
+      prepareParser();
+      expect(workers).toHaveLength(1);
+      expect(workers[0].postMessage).not.toHaveBeenCalled();
+      const staleError = workers[0].onerror!;
+      const a = new AbortController(), b = new AbortController();
+      const first = loadDocument(input("first"), a.signal);
+      const second = loadDocument(input("second"), b.signal);
+      expect(workers).toHaveLength(2);
+      expect(workers[0].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "first", preview: false });
+      expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "second", preview: false });
+      prepareParser();
+      staleError(new Event("error"));
+      vi.advanceTimersByTime(15_000);
+      expect(workers[0].terminate).not.toHaveBeenCalled();
+      expect(workers[2].terminate).toHaveBeenCalledOnce();
+      a.abort();
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      expect(workers[1].terminate).not.toHaveBeenCalled();
+      b.abort();
+      await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retries normally after an unused worker fails to load", async () => {
+    const worker = { terminate: vi.fn(), onerror: null as null | ((event: Event) => void) };
+    const next = { terminate: vi.fn(), postMessage: vi.fn() };
+    const create = vi.fn().mockReturnValueOnce(worker).mockReturnValueOnce(next);
+    vi.stubGlobal("Worker", class { constructor() { return create(); } });
+    try {
+      prepareParser();
+      worker.onerror!(new Event("error"));
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      const abort = new AbortController();
+      const loading = loadDocument(input("retry"), abort.signal);
+      expect(next.postMessage).toHaveBeenCalledOnce();
+      abort.abort();
+      await expect(loading).rejects.toMatchObject({ name: "AbortError" });
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("terminates the worker when loading is superseded and drops late messages", async () => {
     const abort = new AbortController();
     const terminate = vi.fn(), preview = vi.fn();

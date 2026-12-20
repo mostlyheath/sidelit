@@ -1,3 +1,4 @@
+import { pipeline } from "./pipelines";
 import { scorroReport, LAST_REFERENCE } from "../scorro-report";
 import "@sidelit/scorro/page.css";
 import "../../src/scorro/reader.css";
@@ -44,7 +45,7 @@ async function setup(name: string): Promise<Open> {
       if (state.stage === "failed") failure = Error(state.error);
     }, () => {});
   }
-  const render = await (await import("./pipelines")).pipeline(name);
+  const render = await pipeline(name);
   return (text, ready) => {
     // Only generated inputs. Neither this benchmark page nor these adapters ship in the app.
     article.innerHTML = render(text);
@@ -54,12 +55,19 @@ async function setup(name: string): Promise<Open> {
 }
 
 const startPhrase = "The observatory logged each exposure";
-async function run(open: Open, chapters: number) {
+async function run(open: Open | undefined, chapters: number) {
   const text = scorroReport(chapters);
   getSelection()?.removeAllRanges();
   await frame();
   const start = performance.now();
+  // In the startup trial both renderers pay for their dynamic imports.
+  // Track setup separately so network waits aren't reported as frame stalls.
   let last = start, openGap = 0, first = 0, done = false;
+  if (!open) {
+    open = await setup(params.get("name")!);
+    last = performance.now();
+  }
+  const setupMs = last - start;
   const dispose = open(text, () => { done = true; });
   let observed = false;
   while (true) {
@@ -120,7 +128,7 @@ async function run(open: Open, chapters: number) {
   const rect = range.getBoundingClientRect();
   if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) throw Error("Reference not visible " + rect.top);
   const find = performance.now() - findStart;
-  return { first, complete, openGap, scrollGap, find, counts, dispose: () => {
+  return { first, complete, openGap, scrollGap, find, counts, setupMs, dispose: () => {
     selection.removeAllRanges();
     view.scrollTop = 0;
     dispose();
@@ -136,7 +144,8 @@ declare global {
 const params = new URLSearchParams(location.search);
 const chapters = Number(params.get("chapters"));
 if (![80, 420, 1280].includes(chapters)) throw Error("Unknown fixture");
-void setup(params.get("name")!).then(open => {
+const loaded = params.has("startup") ? Promise.resolve(undefined) : setup(params.get("name")!);
+void loaded.then(open => {
   let cleanup: (() => void) | undefined;
   window.measure = async () => {
     cleanup?.();

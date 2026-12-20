@@ -1,10 +1,10 @@
-import { frontmatter } from "../../src/fidelity";
+import { frontmatter } from "../../src/frontmatter";
 
 export async function pipeline(name: string) {
   if (name === "markdown-it") {
-    const { default: MarkdownIt } = await import("markdown-it");
-    const { default: footnote } = await import("markdown-it-footnote");
-    const { default: math } = await import("@vscode/markdown-it-katex");
+    const [{ default: MarkdownIt }, { default: footnote }, { default: math }] = await Promise.all([
+      import("markdown-it"), import("markdown-it-footnote"), import("@vscode/markdown-it-katex"),
+    ]);
     // The plugins expose CommonJS declarations but the parser imports its ESM declarations.
     const md = new MarkdownIt();
     type Plugin = (parser: typeof md) => void;

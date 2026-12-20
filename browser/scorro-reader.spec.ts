@@ -14,6 +14,20 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
 });
 
+test("the file chooser starts one parser and releases it after the selected file", async ({ page }) => {
+  const workers: string[] = [];
+  page.on("worker", worker => workers.push(worker.url()));
+  const [chooser, worker] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.waitForEvent("worker"),
+    button(page, "Open local file").click(),
+  ]);
+  await chooser.setFiles({ name: "one.md", mimeType: "text/markdown", buffer: Buffer.from("# One document") });
+  await expect(page.getByRole("heading", { name: "One document" })).toBeVisible();
+  await expect.poll(() => page.workers().includes(worker)).toBe(false);
+  expect(workers).toEqual([worker.url()]);
+});
+
 test("Contents is a sidebar, and typography changes preserve the reading place and article", async ({ page }) => {
   await choose(page, scorroReport(12));
   const article = page.locator("article");

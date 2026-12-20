@@ -102,6 +102,7 @@ You should see “Inputs & outputs”, a typeset subscript and a diagram with tw
 
 ## Integrating a reader
 
+- Optionally call `prepareParser()` from `@sidelit/scorro/loader` as you open a file picker or mount a reader. It starts one empty worker. The next valid load takes it, or it expires after 15 seconds. A worker that received text is never reused.
 - Use one abort controller per revision. Abort on replacement or unmount and guard against stale results. For a large report, mount blocks in batches. The optional third argument to `loadDocument` receives a provisional opening view. Replace it with the complete result. References, headings and even block boundaries can change between the two.
 - Prefer `loadDocument` for long reports. Its worker can parse verified sections separately to limit temporary Markdown tokens. For simple prose the worker sends source ranges and inline boundaries, which the loader expands against the original input. It still returns a complete immutable tree. Documents without suitable headings, long individual blocks and unusual reference definitions can still require whole-file parsing.
 - The root entry also exports synchronous `parseDocument`, which uses the whole-file parser. The input limit for both paths is `SCORRO_LIMIT` UTF-16 code units. Keep a source view available on failure.

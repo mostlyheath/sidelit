@@ -357,3 +357,33 @@ On the large report, median peak renderer memory at ready fell from 294 to 271 M
 **Short report repeat.** The 172 kB completion ranges overlapped in the three-size comparison. In a separate [12 additional pairs](../bench/competitive/results/compact/small-pair.json) of fresh browser processes with alternating order, Scorro completed sooner in just two pairs. The median was 198 ms (144–242) against 156 ms (123–204) for markdown-it. First prose was 73 ms against 149 ms. Both searched in 33 ms. The small completion lead in the first run did not hold up. Keep the two runs separate.
 
 **Worker and stress checks.** In one isolated worker run on the medium input, 3,744 of 3,843 blocks traveled as ranges. The last message arrived in 97 ms with a peak 21 MiB above baseline. The worker check discards the messages, so it excludes the new reconstruction step. Use the full reader timings for comparisons. In a separate four-open stress check with 11,691 blocks, the first open reached ready in 483 ms and the worst gap across the four opens was 49 ms. That run had no measured opening task over 50 ms. Some opens in the renderer comparison had longer frame gaps.
+
+### Worker startup and first layout
+
+19 December 2026. Scorro can start one empty worker as the reading surface or file chooser opens. The first valid load claims the worker, which is terminated after its single revision. Unused workers expire after 15 seconds. The reader also requests the three local Plex Serif weights used for prose, headings and emphasis. While a preview is visible, Scorro can build the replacement off the page over several short tasks. This avoids repeatedly laying out an incomplete opening after an expensive first equation.
+
+**Renderer comparison.** We ran the [loaded](../bench/competitive/results/startup/small-pair.json) and [startup](../bench/competitive/results/startup/startup.json) trials independently on a shared eight-core EPYC-Milan Linux host in Chromium 159 at 1280 × 860. Each used 12 alternating pairs of fresh browser processes and the same generated 171,569-byte technical report. Numbers are medians in milliseconds with observed completion ranges.
+
+| Clock starts | Renderer | First prose | Complete DOM (range) | Opening gap | Scroll gap | Browser Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Before renderer imports | Scorro | 109 | 201 (149–237) | 38 | 28 | 33 |
+| Before renderer imports | markdown-it | 212 | 221 (166–290) | 150 | 24 | 34 |
+| After renderer setup | Scorro | 32 | 126 (74–188) | 40 | 24 | 33 |
+| After renderer setup | markdown-it | 150 | 165 (135–271) | 150 | 26 | 33 |
+
+Scorro showed the first paragraph sooner in all 24 pairs. It finished the DOM sooner in 7 of 12 pairs including renderer setup and 12 of 12 after setup. The setup-inclusive completion ranges overlap considerably. Short reports with different syntax and physical devices need separate measurements.
+
+The loaded clock lets worker startup and font loading begin before timing. In the setup-inclusive run, renderer imports and initialization took a median of 44 ms for Scorro and 53 ms for markdown-it. Scorro’s worker can still be starting after initialization. The frame-gap clock starts after renderer setup in both trials. The common benchmark page, styles, generated input and browser launch are outside both clocks. The markdown-it adapter loads its plugins in parallel and uses the standalone frontmatter helper, avoiding an incidental import of remark. See the [reproduction steps](../bench/competitive/README.md#reproduce).
+
+Scorro’s first paragraph can be provisional. Complete DOM allows a rendering opportunity after the final append and still permits deferred layout. The content, scrolling and browser search checks are the same in both trials. These results describe this generated report and these configurations. They exclude desktop startup, native macOS WebKit and physical phones.
+
+**File selection.** In separate playground experiments, four pairs of fresh sessions per size alternated this build with `fe376a8`. Each session opened its file three times. One experiment [clicked Open local file](../bench/competitive/results/startup/chooser.jsonl) and supplied the file as soon as the chooser appeared. The other [set the input directly](../bench/competitive/results/startup/notes.jsonl). Both clocks start on the file change event and include decoding. Times exclude time in the chooser. Read across each row for the paired comparison.
+
+| Path | Chapters | First prose before → after | Ready before → after | Ready on reopen before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Open button | 32 | 100 → 70 | 138 → 98 | 117 → 69 |
+| Open button | 80 | 69 → 48 | 132 → 100 | 111 → 83 |
+| Direct input | 32 | 75 → 85 | 106 → 112 | 102 → 95 |
+| Direct input | 80 | 74 → 59 | 113 → 115 | 104 → 101 |
+
+The largest gains came when the picker gave the worker time to start. Direct input first-open completion was slightly slower in both sizes. In a separate four-open stress check on 11,691 blocks the first open reached ready in 544 ms, the longest frame gap was 55 ms and no opening main-thread task reached 50 ms.

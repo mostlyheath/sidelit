@@ -1,5 +1,10 @@
 # Verification
 
+## Scorro worker startup and first layout (2026-12-19)
+
+- Type checking, both production frontend builds and 33 Scorro Chromium tests passed on Linux. Vitest passed 1,319 tests with five skipped. New coverage checks that an unused parser receives no text, expires, recovers from failure and belongs to only one revision. Browser tests cover file selection, preview replacement and preserving a draft through a blocked worker and retry.
+- The [startup and loaded trials](docs/performance.md#worker-startup-and-first-layout) each completed 12 alternating pairs. Both summaries reproduced from the saved samples. The chooser and direct-input comparisons covered 96 additional playground opens. The optimized worker and four-open stress checks passed. Native Mac and physical phone timing remain unmeasured.
+
 ## Scorro compact prose messages (2026-12-19)
 
 - Type checking, the production frontend and playground builds, and all 32 Scorro Chromium cases passed on Linux. Vitest passed 1,317 tests with five skipped.

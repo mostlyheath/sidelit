@@ -9,6 +9,7 @@ import { scorroReport, LAST_REFERENCE } from "../scorro-report.ts";
 
 const sizes = { small: 80, medium: 420, large: 1280 };
 const notes = process.env.SCORRO_NOTES === "1";
+const chooser = notes && process.env.SCORRO_CHOOSER === "1";
 async function session(round, size, port, build) {
   const chapters = size === "note" ? 32 : sizes[size];
   const buffer = Buffer.from(scorroReport(chapters));
@@ -58,7 +59,16 @@ async function session(round, size, port, build) {
         }, {capture: true, once: true});
         return clock;
       }, name);
-      await page.locator("input[type=file]").setInputFiles({ name, mimeType: "text/markdown", buffer });
+      const file = { name, mimeType: "text/markdown", buffer };
+      if (chooser) {
+        // Exercise work triggered by the button. Supply the file as soon as
+        // the chooser opens, keeping the same clock from the change event.
+        const [picker] = await Promise.all([
+          page.waitForEvent("filechooser"),
+          page.getByRole("button", { name: "Open local file" }).click(),
+        ]);
+        await picker.setFiles(file);
+      } else await page.locator("input[type=file]").setInputFiles(file);
       await page.waitForFunction(c => c.ready > 0, clock);
       const result = await clock.jsonValue();
       await clock.dispose();
@@ -74,7 +84,7 @@ async function session(round, size, port, build) {
       const end = page.locator("article p[data-block]").last();
       assert.equal(await end.textContent(), LAST_REFERENCE);
       if (notes) {
-        console.log(JSON.stringify({ size, round, open, build, ...result, peak, load, browser: browser.version() }));
+        console.log(JSON.stringify({ size, round, open, build, chooser, ...result, peak, load, browser: browser.version() }));
         continue;
       }
       // A separate workload. Keep the ordinary scrolling and built-in Find

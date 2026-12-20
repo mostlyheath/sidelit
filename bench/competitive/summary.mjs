@@ -6,14 +6,16 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { scorroReport } from "../scorro-report.ts";
 
-const smallPair = process.argv[2] === "--small-pair";
+const startup = process.argv[2] === "--startup";
+const smallPair = startup || process.argv[2] === "--small-pair";
 const pair = smallPair || process.argv[2] === "--pair";
 const directory = process.argv[pair ? 3 : 2] ?? fileURLToPath(new URL("./results", import.meta.url));
 const read = path => readFileSync(join(directory, path), "utf8").trim();
 const lines = path => read(path).split("\n").map(s => JSON.parse(s));
 const sizes = ["small", "medium", "large"];
 const chapters = [80, 420, 1280];
-const { samples: renderers, fixtures } = JSON.parse(read(smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json"));
+const { samples: renderers, fixtures } = JSON.parse(read(startup ? "startup.json" :
+  smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json"));
 for (const n of chapters) {
   const expected = createHash("sha256").update(scorroReport(n)).digest("hex");
   assert.equal(fixtures.find(f => f.chapters === n)?.sha256, expected);
@@ -44,7 +46,8 @@ function row(size, label, samples, keys) {
 }
 const readers = pair ? ["scorro", "markdown-it"] : ["scorro", "markdown-it", "remark", "crepe"];
 for (const apps of pair ? [false] : [false, true]) for (const initial of smallPair ? [true] : [true, false]) {
-  console.log("\n### " + (apps ? "Applications" : "Renderer harness") + (initial ? " on first open" : " on reopen") + "\n");
+  console.log("\n### " + (apps ? "Applications" : "Renderer harness") + (initial ? " on first open" : " on reopen") +
+    (startup ? " including renderer setup" : "") + "\n");
   console.log("| Report | Reader | Opens | First prose | Complete DOM | Opening gap | Scroll gap | Find | Peak MiB |");
   console.log("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const [index,size] of sizes.entries()) {

@@ -7,9 +7,11 @@ import { READ_LIMIT } from "../../src/fidelity";
 
 const cases = [80, 420, 1280];
 const names = ["scorro", "remark", "markdown-it", "crepe"];
-const smallPair = process.env.READER_SMALL_PAIR === "1";
+const startup = process.env.READER_STARTUP === "1";
+const smallPair = startup || process.env.READER_SMALL_PAIR === "1";
 const pair = smallPair || process.env.READER_PAIR === "1";
-const output = "test-results/reader-comparison/" + (smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json");
+const output = "test-results/reader-comparison/" + (startup ? "startup.json" :
+  smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json");
 
 test("same Markdown through independent production renderers", async ({baseURL}) => {
   const smoke = !smallPair && process.env.READER_SMOKE === "1";
@@ -38,7 +40,7 @@ test("same Markdown through independent production renderers", async ({baseURL})
           const page = await browser.newPage({viewport: {width: 1280, height: 860}});
           const errors: Error[] = [];
           page.on("pageerror", error => errors.push(error));
-          await page.goto(baseURL + "/?name=" + name + "&chapters=" + chapters);
+          await page.goto(baseURL + "/?name=" + name + "&chapters=" + chapters + (startup ? "&startup" : ""));
           await page.waitForFunction(() => !!window.measure, null, { timeout: 10000 });
           const cdp = await browser.newBrowserCDPSession();
           async function memory() {

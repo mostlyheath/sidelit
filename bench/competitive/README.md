@@ -2,7 +2,7 @@
 
 The question is how soon someone can read the opening paragraph, then how well they can move through the rest of the report. This benchmark has two separate experiments.
 
-- **Renderers** start with the same Markdown string and a loaded module in a fresh Playwright Chromium process. Scorro, markdown-it and remark use the same viewport, article container, Plex typography and KaTeX HTML output. Sidelit's existing Read component uses its normal Crepe styles and fidelity gate. This isolates more of the rendering work.
+- **Renderers** normally start with the same Markdown string and a loaded module in a fresh Playwright Chromium process. Scorro, markdown-it and remark use the same viewport, article container, Plex typography and KaTeX HTML output. Sidelit's existing Read component uses its normal Crepe styles and fidelity gate. This isolates more of the rendering work.
 - **Applications** start with an already running program. Each driver uses that application's normal way of getting into a document or preview. Indexing, caches, editing, app chrome, renderer versions and window sizes differ. These are observations about workflows, unsuitable for calculating cross-app speed ratios.
 
 Use [the recorded results](results/README.md) and the raw samples in that folder together. None of these timings measure app launch, native macOS WebKit or a physical phone.
@@ -49,6 +49,13 @@ pnpm exec node bench/competitive/summary.mjs test-results/reader-comparison
 pnpm exec node bench/competitive/summary.mjs
 ```
 
+For the [startup comparison](../../docs/performance.md#worker-startup-and-first-layout), repeat those twelve pairs with the clock starting before the dynamic renderer imports. Scorro can start a blank parser worker and request reader fonts when the surface module loads. The loaded comparison allows that work to begin before timing. The startup comparison charges it to the open. Neither measures launching Chromium or loading the common harness and styles. The timestamp after renderer setup separates import time from frame gaps during the open. A worker can still be starting when setup returns.
+
+```sh
+READER_STARTUP=1 pnpm bench:readers
+pnpm exec node bench/competitive/summary.mjs --startup test-results/reader-comparison
+```
+
 To compare two playground builds, save the first optimized `dist-playground` directory outside the build target. Build the second with `pnpm scorro:build`, then run the following with the path to the saved directory. This alternates the order of the two builds over four rounds on the large report. Each turn uses a fresh Chromium process and measures the first file open and two reopens.
 
 ```sh
@@ -60,6 +67,8 @@ For a paired comparison of shorter documents, use `SCORRO_NOTES=1` with the base
 ```sh
 SCORRO_NOTES=1 SCORRO_BASELINE=test-results/before pnpm exec node bench/competitive/playground.mjs > test-results/notes.jsonl
 ```
+
+Add `SCORRO_CHOOSER=1` to the notes command to click the Open local file button first. Playwright supplies the file as soon as the chooser opens. Both versions start the clock on the file input change. The chooser trial allows the worker to start during the click and excludes the time spent choosing. The normal notes trial sets the input directly.
 
 For the separate [browser Find experiment](../../docs/performance.md#small-reports-and-browser-find), use the same pair of optimized playground builds. Each turn opens the large report once and waits five seconds after checking the content. The timer then measures Chromium’s `window.find`, centering the match and verifying its selection and position after two frames. It records the largest renderer’s lifetime RSS high-water mark at ready, after waiting and after search. The ordinary renderer comparison still searches immediately after scrolling.
 

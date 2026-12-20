@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import Contained from "./Contained";
 import { dirty, type Document } from "./documents";
@@ -52,6 +53,8 @@ export default function ScorroPreview({ doc, title, onClose }: {
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    // Fetch the parser in parallel with the lazy reader and its styles.
+    prepareParser();
     // On a warm open the cached reader would otherwise try to focus its pane while the dialog is hidden.
     setOpen(true);
     return () => element.close();

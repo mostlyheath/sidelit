@@ -11,6 +11,37 @@ export type ParseReply =
   | { type: "complete"; root: Root }
   | { type: "error"; reason: string };
 
+function createWorker() {
+  return new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+}
+
+let pending: { worker: Worker; timer: ReturnType<typeof setTimeout> } | undefined;
+
+/** Overlap module startup with opening the reader or choosing a file.
+ * An unused worker receives no input and expires if the user cancels. */
+export function prepareParser() {
+  if (pending) return;
+  let worker: Worker;
+  try { worker = createWorker(); }
+  catch { return; } // A normal open will retry and report any error.
+  function discard() {
+    if (pending?.worker !== worker) return;
+    clearTimeout(pending.timer);
+    pending = undefined;
+    worker.terminate();
+  }
+  pending = { worker, timer: setTimeout(discard, 15_000) };
+  worker.onerror = event => { event.preventDefault(); discard(); };
+}
+
+function takeWorker() {
+  if (!pending) return createWorker();
+  const { worker, timer } = pending;
+  pending = undefined;
+  clearTimeout(timer);
+  return worker;
+}
+
 /**
  * One worker per revision. Terminating it also cancels a synchronous parse inside
  * remark. No file identity leaves this closure, and no worker survives disposal.
@@ -23,7 +54,7 @@ export async function loadDocument(
   const abort = () => new DOMException("Reading was canceled.", "AbortError");
   if (signal.aborted) throw abort();
   const input = snapshot(source);
-  const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  const worker = takeWorker();
   const children: Root["children"] = [];
   let cancel: () => void;
   return new Promise<ScorroDocument>((resolve, reject) => {

@@ -120,17 +120,19 @@ test("a watcher update leaves the page alone until the reader chooses the newer 
 test("a blocked worker leaves the original draft available and the next open can retry", async ({ page, mock }) => {
   await modeButton(page, "Edit").click();
   await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Keep this draft.");
-  await page.evaluate(() => {
+  // Keep workers unavailable through both speculative startup and the actual load.
+  const restoreWorker = await page.evaluateHandle(() => {
     const original = window.Worker;
     window.Worker = new Proxy(original, {
       construct() {
-        window.Worker = original;
         throw new DOMException("Test worker unavailable", "SecurityError");
       },
     });
+    return () => { window.Worker = original; };
   });
   await mock.emit("menu-action", "scorro");
   await expect(reader(page).getByRole("alert")).toContainText("The source is unchanged.");
+  await restoreWorker.evaluate(restore => restore());
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeFocused();
   await expect(editor(page)).toContainText("Keep this draft.");
