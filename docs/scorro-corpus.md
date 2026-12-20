@@ -36,7 +36,11 @@ The [budget checks](../bench/corpus/report.ts) catch large regressions on shared
 
 These are headless Chromium runs. Native app launch, file picker time, WKWebView, phone interaction and GPU presentation need separate measurements.
 
-## Local run on 19 December 2026
+## Full engine pass on 19 December 2026
+
+All 24 opens passed in the [final run](../bench/corpus/engine-pass.json). Across the eight cases, median time to the first line ranged from 48 to 127 ms. Median full readiness ranged from 100 to 468 ms. The nine-level task lists had the largest median frame gap during opening at 85 ms and a 98 ms median longest task. The [paired trials](#paired-rendering-results) isolate the table and equation changes from ordinary run-to-run variance.
+
+## Initial corpus run on 19 December 2026
 
 The [raw samples](../bench/corpus/results.json) are from a shared AMD EPYC-Milan Linux host with Playwright Chromium 159.0.8154.6. The numbers below are medians in ms across three opens, except the individual ready times and peak renderer RSS in MiB.
 
@@ -51,6 +55,59 @@ The [raw samples](../bench/corpus/results.json) are from a shared AMD EPYC-Milan
 | prose | 229933 | 136 | 136 | 183 | 136 | 57 | 0 | 26 | 33 | 20 | 208 |
 | meridian | 171569 | 71 | 127 | 91 | 138 | 23 | 0 | 31 | 33 | 11 | 225 |
 
-The first exploratory run exposed the 89,935-byte table. Its opening paragraph took 690 ms, readiness 706 ms, the longest opening gap 287 ms, and peak renderer memory reached 437 MiB. With early preview, parsing for simple table rows and batched delivery and rendering, those measurements were 73 ms, 573 ms, 79 ms and 331 MiB. The entire table still takes over half a second. The benchmark now checks every row in order.
+The first exploratory run exposed the 89,935-byte table. Its opening paragraph took 690 ms, readiness 706 ms, the longest opening gap 287 ms, and peak renderer memory reached 437 MiB. With early preview, parsing for simple table rows and batched delivery and rendering, those measurements were 73 ms, 573 ms, 79 ms and 331 MiB. At this stage the entire table still took over half a second. The benchmark now checks every row in order.
 
 These figures compare the initial and final sequences of three opens on a shared host. We tried several batch sizes in between. Moving the preview threshold from 131,072 to 32,768 UTF-16 units also brought the nested lists’ first line from 314 ms in the previous trial to 77 ms here. Only the final run has retained raw samples. The harness also gained long-task observation and began checking the first line instead of the entire opening paragraph, which fits on a single line in this case. Use these as local observations. A controlled comparison would alternate builds with identical instrumentation.
+
+
+## Paired rendering results
+
+On the same host, compare the [individual measurements](../bench/corpus/graphics.json) for commit `8b6ab5a` and the subsequent changes to table and equation rendering. Each build opened each document three times in a new Chromium process, twice. We reversed build order in the second round. The medians below use all six opens per build. These documents are too short to trigger deferred layout.
+
+| Workload | Measurement | Before | After |
+|---|---|---:|---:|
+| 1,200 rows | First line | 81 ms | 73 ms |
+| 1,200 rows | Ready | 593 ms | 453 ms |
+| 1,200 rows | Worst frame gap per open | 108 ms | 44 ms |
+| 1,200 rows | Opens with a task of at least 50 ms | 6 of 6 | 1 of 6 |
+| 240 equations | First line | 111 ms | 106 ms |
+| 240 equations | Ready | 868 ms | 447 ms |
+| 240 equations | Worst frame gap per open | 37 ms | 34 ms |
+
+The table’s sequential station IDs grow wider as the reader appends rows. Accounting for the last row early avoided a late column resize in most runs. One updated open still recorded a 77 ms task. A wide intermediate row can still cause reflow. Equations in this fixture often share the same KaTeX layout with different numbers. The speedup depends on that repetition. [Renderer tests](../tests/scorro-render.test.ts) compare the resulting markup with fresh renders.
+
+To repeat the comparison, run the corpus command on each revision, then run `pnpm exec playwright test --config bench/corpus/playwright.config.ts -g 'equations|table'` on each built playground in alternating order. Save the JSON after each run. Keep the host, fixture hashes and Chromium version fixed.
+
+## Repeated opens and memory
+
+Run `pnpm bench:scorro:reopen` with local Linux Chromium and Node 24. The [reopen harness](../bench/corpus/reopen.mjs) uses the built playground, CDP and Linux process counters. To compare two saved builds, pass the current directory first and the baseline second. The comparison runs both orders, with a fresh Chromium process for each workload.
+
+```sh
+pnpm exec node bench/corpus/reopen.mjs test-results/pass-final test-results/pass-base
+```
+
+Both builds use the same [Meridian generator](../bench/scorro-report.ts). Consecutive opens alternate between the original 1,280-chapter report and a revised copy with a different file identity. All search paths must reach the expected final reference. Each session ends by replacing the report with a short note.
+
+| Workload | What happens |
+| --- | --- |
+| Switch | Open four reports, use Scorro Find, close Find and wait 800 ms before the next file. |
+| Native | Open four reports. Immediately use Chromium’s `window.find`, center the result and check it after two frames. |
+| Settled | Open one report, wait at least five seconds and repeat the native search. Track the largest interval between animation frames during the wait. |
+
+The process peak includes prior opens in that session, browser allocations, parsing and search. The `closed` sample is taken 250 ms after the note replaces the report. Only then does the harness request garbage collection. The `collected` sample checks for a substantial retained DOM or JS heap. An old report contributes around 75,000 DOM nodes. A small live set after collection does not guarantee that the operating system immediately recovers resident memory. Chromium controls collection during real use.
+
+The one-second delay postpones only speculative offscreen layout for large documents. The block tree, native text selection and both searches are available as soon as the document is ready. A fixed delay with unchanged batch sizing raised native search time after five seconds to 405–511 ms in two exploratory sessions. The reader now uses the time until the browser returns to idle to adjust the next batch, with a maximum of six groups.
+
+### Local comparison on 19 December 2026
+
+The [12 Chromium sessions](../bench/corpus/reopen.jsonl) compare `8b6ab5a` and the updated engine on the same Linux machine as the table measurements. The sequence was before, after, after, before. Both runs per build are shown because collection timing can change the peak substantially.
+
+| Workload | Previous peak MiB | Updated peak MiB | Previous native search | Updated native search |
+| --- | ---: | ---: | ---: | ---: |
+| Switch | 657, 657 | 486, 516 | — | — |
+| Native | 927, 924 | 768, 928 | median 1,118 ms | median 1,030 ms |
+| Settled | 413, 431 | 429, 431 | 266, 296 ms | 242, 306 ms |
+
+With Scorro Find and fast file changes, the updated reader avoided roughly 140–170 MiB of peak resident memory in these runs. Browser Find can force layout through the entire document immediately. Its highest peak stayed near 930 MiB. After five seconds of idle time, search results overlapped and the longest measured frame intervals during the wait were 40 and 35 ms before, 32 and 33 ms after.
+
+After replacing the report and collecting garbage, all sessions had 152 DOM nodes and 152–166 MiB of resident memory. The [embedding tests](../browser/scorro-embed.spec.ts) separately check that holding one detached paragraph cannot keep the original document object alive and that replacing a report cancels pending background layout. These measurements cover Chromium on Linux. Repeat on native devices before setting memory expectations for a phone or a Mac.

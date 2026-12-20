@@ -36,20 +36,44 @@ function measureWhenIdle(page: HTMLElement, doc: ScorroDocument, signal: AbortSi
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   if (typeof requestIdleCallback !== "function" || (memory !== undefined && memory <= 4) ||
       !matchMedia("(min-width: 760px) and (pointer: fine)").matches) return;
+  // A brief look at a large report should cost only the layout the reader
+  // actually needs. Give file switching and direct navigation a head start.
+  if (doc.input.text.length > 512 * 1024) {
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      startMeasuring(page, doc, signal);
+    }, 1000);
+    const cancel = () => clearTimeout(timer);
+    signal.addEventListener("abort", cancel, { once: true });
+  } else startMeasuring(page, doc, signal);
+}
+
+function startMeasuring(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
+  if (signal.aborted || document.hidden) return;
   const groups = page.querySelectorAll<HTMLElement>(".sc-batch");
   if (!groups.length) return;
-  let next = 0, idle = 0, frame = 0;
+  // A deadline signals spare time now, but layout runs in the next frame.
+  // Adjust the next batch using the time until the browser was idle again.
+  let next = 0, idle = 0, frame = 0, limit = 6;
   const blocks = doc.root.children;
+  function cancel() {
+    cancelIdleCallback(idle);
+    cancelAnimationFrame(frame);
+  }
   function measure(deadline: IdleDeadline) {
-    if (signal.aborted || document.hidden) return;
+    if (signal.aborted || document.hidden || (next === 0 && page.parentElement && page.parentElement.clientWidth < 560)) {
+      signal.removeEventListener("abort", cancel);
+      return;
+    }
     // Leave room for input and the next paint. A large table or code
     // block can take a frame on its own, so leave heavy groups deferred.
-    const count = Math.min(6, Math.floor(deadline.timeRemaining() / 2));
+    const count = deadline.timeRemaining() < 2 ? 0 : limit;
     if (!count) {
       idle = requestIdleCallback(measure);
       return;
     }
     frame = requestAnimationFrame(() => {
+      const startTime = performance.now();
       const first = next;
       for (; next < groups.length && next < first + count; next++) {
         const group = groups[next];
@@ -62,15 +86,16 @@ function measureWhenIdle(page: HTMLElement, doc: ScorroDocument, signal: AbortSi
       }
       idle = requestIdleCallback(deadline => {
         for (let i = first; i < next; i++) groups[i].classList.remove("sc-measuring");
+        const elapsed = performance.now() - startTime;
+        if (elapsed > 16) limit = Math.max(1, limit - 1);
+        else if (elapsed < 10) limit = Math.min(6, limit + 1);
         if (next < groups.length) measure(deadline);
+        else signal.removeEventListener("abort", cancel);
       });
     });
   }
   idle = requestIdleCallback(measure);
-  signal.addEventListener("abort", () => {
-    cancelIdleCallback(idle);
-    cancelAnimationFrame(frame);
-  }, { once: true });
+  signal.addEventListener("abort", cancel, { once: true });
 }
 
 function atLine(blocks: HTMLCollection, line: number) {
@@ -264,6 +289,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     // Only defer when the browser can compensate during a continuous scroll.
     const deferred = !doc.partial && doc.root.children.length >= 512 && CSS.supports("overflow-anchor", "auto") &&
       CSS.supports("content-visibility", "auto") && CSS.supports("contain-intrinsic-block-size", "auto 1lh");
+    const eagerMath = !deferred && doc.input.text.includes("$");
     const renderer = createRenderer(doc, {
       container: page,
       signal,
@@ -297,7 +323,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const limit = first ? 1280 : index + 1280;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
-        let topLevel = fragment.childElementCount, size = 0;
+        let topLevel = fragment.childElementCount, size = 0, equations = 0;
         while (index < doc.root.children.length) {
           // A table in the preview must be replaced in full for selection transfer.
           const block = renderer.renderBlock(index, index < firstScreen ? undefined : deferRows);
@@ -316,7 +342,12 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           (group ?? fragment).append(block);
           if (!group) topLevel++;
           else if (++size === 24) group = undefined;
-          if (appendRows || index >= firstScreen && (index >= limit || topLevel >= 160 || performance.now() >= until)) break;
+          // Cloning a sanitized expression is cheap. Laying out its glyphs
+          // still takes time when the browser cannot skip offscreen blocks.
+          if (eagerMath && block.childElementCount)
+            equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
+          if (appendRows || index >= firstScreen &&
+              (index >= limit || topLevel >= 160 || equations >= 15 || performance.now() >= until)) break;
         }
         // With a preview already visible, avoid laying out a short opening
         // twice when the first table or equation used the whole time slice.

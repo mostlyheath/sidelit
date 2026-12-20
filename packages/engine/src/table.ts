@@ -1,5 +1,23 @@
 import type { Root, TableRow, Text } from "mdast";
 
+// Only rows constructed by dataRow can safely travel as source ranges.
+// Read their positions after section offsets are rebased to the full input.
+const simpleRows = new WeakSet<TableRow>();
+export type ParsedRow = TableRow | { start: number; end: number; line: number };
+
+export function compactRow(row: TableRow): ParsedRow {
+  if (!simpleRows.has(row)) return row;
+  const { start, end } = row.position!;
+  return { start: start.offset!, end: end.offset!, line: start.line };
+}
+
+export function expandRow(input: string, row: ParsedRow): TableRow {
+  if ("type" in row) return row;
+  const result = dataRow(input.slice(row.start, row.end), row.start, row.line);
+  if (!result) throw new Error("Invalid table row");
+  return result;
+}
+
 // Restrict the shortcut to whole physical rows with explicit outer pipes,
 // no escapes, references, entities, code, math, HTML or literal autolinks.
 // Allow a single emphasis span around the entire cell.
@@ -55,6 +73,7 @@ export function parseDataTable(body: string, parse: (source: string) => Root): R
   for (let i = 3; i < lines.length - 1; i++) {
     const row = dataRow(lines[i], start, ++line);
     if (!row || row.children.length !== table.children[0].children.length) return;
+    simpleRows.add(row);
     table.children.push(row);
     start += lines[i].length;
     start += body[start] === "\r" ? 2 : 1;

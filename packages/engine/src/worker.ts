@@ -1,3 +1,4 @@
+import { compactRow } from "./table";
 import type { ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError } from "./parse";
@@ -63,7 +64,7 @@ function* deliver(text: string) {
         for (let i = 0; i < rows.length - 1; i++) {
           cells += rows[i].children.length;
           if (cells < 384) continue;
-          send({ type: "rows", rows: rows.slice(from, i + 1) });
+          send({ type: "rows", rows: rows.slice(from, i + 1).map(compactRow) });
           from = i + 1;
           cells = 0;
           if (++burst >= 2) {

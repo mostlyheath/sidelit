@@ -12,6 +12,7 @@
     "bench:scorro": "vitest run --config bench/vitest.config.ts bench/scorro.bench.ts",
     "bench:scorro:anchors": "vitest run --config bench/vitest.config.ts bench/scorro-anchors.bench.ts",
     "bench:scorro:corpus": "vitest run tests/scorro-corpus.test.ts && vite build --config vite.scorro.config.ts --outDir ../test-results/scorro-corpus/site && playwright test --config bench/corpus/playwright.config.ts",
+    "bench:scorro:reopen": "pnpm scorro:build && node bench/corpus/reopen.mjs",
     "bench:scorro:reader": "pnpm scorro:build && SCORRO_PREVIEW=1 pnpm bench:browser scorro.perf",
     "bench:scorro:parser": "pnpm scorro:build && SCORRO_PREVIEW=1 pnpm bench:browser scorro-parser.perf",
     "preview:bundle": "vite build --config vite.preview.config.ts",

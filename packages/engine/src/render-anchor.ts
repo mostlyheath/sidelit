@@ -4,9 +4,14 @@ import { childSeparator, type ScorroDocument } from "./document";
 import { activeRange } from "./render-selection";
 
 // A clone, stale preview or neighbouring reader must not supply an identity via data attributes.
-const mounted = new WeakMap<HTMLElement, { doc: ScorroDocument; block: number }>();
+// A host can keep a detached element or range after closing the reader.
+// A surviving element must not keep its whole Markdown revision alive.
+const mounted = new WeakMap<ScorroDocument, WeakMap<HTMLElement, number>>();
 export function registerBlock(el: HTMLElement, doc: ScorroDocument, block: number) {
-  if (!doc.partial) mounted.set(el, { doc, block });
+  if (doc.partial) return;
+  let blocks = mounted.get(doc);
+  if (!blocks) mounted.set(doc, blocks = new WeakMap());
+  blocks.set(el, block);
 }
 
 /** Verify the rendered block against the exact tree that produced it. Never guess by searching
@@ -27,8 +32,8 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
   }
   while (root.parentNode && root.parentNode !== page) root = root.parentNode;
   if (!(root instanceof HTMLElement)) return;
-  const id = mounted.get(root);
-  if (!id || id.doc !== doc) return;
+  const block = mounted.get(doc)?.get(root);
+  if (block === undefined) return;
 
   let offset = 0;
   let start = startContainer === page ? 0 : undefined;
@@ -85,8 +90,8 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
     }
     return true;
   }
-  if (!visit(doc.root.children[id.block], root)) return;
+  if (!visit(doc.root.children[block], root)) return;
   if (endContainer === page) end = offset;
   if (start === undefined || end === undefined) return;
-  return createAnchor(doc, { block: id.block, start, end });
+  return createAnchor(doc, { block, start, end });
 }

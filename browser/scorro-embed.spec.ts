@@ -143,3 +143,45 @@ test("Find reaches a specific cell in a wide table and a canceled append never l
   expect(data.partial).toBeLessThan(430);
   expect(data).toMatchObject({ revealed: true, visible: true, error: "AbortError", content: "New revision" });
 });
+
+test("a host retaining an old paragraph does not pin the closed revision", async ({ page }) => {
+  const harness = await embed(page);
+  const saved = await harness.evaluateHandle(async ({ a, host }) => {
+    const doc = await a.open({ id: "draft", revision: "1", text: "An old paragraph.\n\nA separate private passage." });
+    const saved = { revision: new WeakRef(doc), paragraph: host.querySelector("p")! };
+    a.close();
+    return saved;
+  });
+  const client = await page.context().newCDPSession(page);
+  try {
+    await expect.poll(async () => {
+      await client.send("HeapProfiler.collectGarbage");
+      return saved.evaluate(s => !!s.revision.deref());
+    }).toBe(false);
+    expect(await saved.evaluate(s => s.paragraph.textContent)).toBe("An old paragraph.");
+  } finally {
+    await saved.dispose();
+    await client.detach();
+  }
+});
+
+test("speculative layout waits on large reports and stops when the reader switches files", async ({ page }) => {
+  const harness = await embed(page);
+  const tasks = await harness.evaluateHandle(async ({ a }, text) => {
+    Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
+    const callbacks = new Map<number, IdleRequestCallback>();
+    let id = 0;
+    window.requestIdleCallback = fn => { callbacks.set(++id, fn); return id; };
+    window.cancelIdleCallback = key => { callbacks.delete(key); };
+    await a.open({ id: "report", revision: "1", text });
+    const scheduledOnReady = id;
+    a.close();
+    await a.open({ id: "other", revision: "2", text });
+    return { scheduledOnReady, scheduled: () => id, pending: () => callbacks.size };
+  }, scorroReport(300));
+  expect(await tasks.evaluate(t => t.scheduledOnReady)).toBe(0);
+  await expect.poll(() => tasks.evaluate(t => t.pending())).toBe(1);
+  expect(await tasks.evaluate(t => t.scheduled())).toBe(1);
+  await harness.evaluate(({ a }) => a.close());
+  expect(await tasks.evaluate(t => t.pending())).toBe(0);
+});

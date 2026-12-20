@@ -1,5 +1,12 @@
 # Verification
 
+## Scorro table, math and memory pass (2026-12-19)
+
+- Linux type checking and both production builds passed. Vitest passed 1,341 tests with five skipped. All 39 Scorro Chromium tests passed, including release of a closed revision with a live paragraph and cancellation of delayed layout.
+- All 24 [corpus opens](docs/scorro-corpus.md#full-engine-pass-on-19-december-2026) passed. [Paired measurements](docs/scorro-corpus.md#paired-rendering-results) compared six opens per build per workload against `8b6ab5a`. Table and equation fixture hashes matched the original corpus. Renderer tests compare numeric variants with independently sanitized output and cover copying during a partial table append.
+- The [reopen benchmark](docs/scorro-corpus.md#repeated-opens-and-memory) completed 12 sessions. Switching with Scorro Find used less peak memory in both rounds. Immediate native search still reached 928 MiB in one updated session. Only the final teardown check requested garbage collection.
+- The repacked archive passed strict NodeNext checks, DOM-free passage resolution and both Vite smoke tests with a warm offline cache. The starter built and rendered in Chromium at 390 and 1,280 CSS pixels. Vite still warns about large chunks including lazy-loaded Pele. Native Mac and physical phone checks remain open.
+
 ## Scorro reading corpus, passage matching and package (2026-12-19)
 
 - Linux type checking, the app and playground production builds, 1,338 Vitest tests and 37 Scorro Chromium tests passed. Five unit tests were skipped. The [embedding tests](browser/scorro-embed.spec.ts) cover independent readers, cancellation, failure recovery, links, reflow, a distant table cell and stale revision rejection.

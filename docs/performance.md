@@ -124,6 +124,8 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 
 ## Scorro reading trial
 
+See [paired table and equation results](scorro-corpus.md#paired-rendering-results) and [repeated opens and memory](scorro-corpus.md#repeated-opens-and-memory) for the latest engine trials. The older results below describe earlier builds.
+
 Run `pnpm bench:scorro:corpus` for the [eight-document reading corpus](scorro-corpus.md). It checks complete parser output and offsets, opening and scrolling delays, memory and search in a production playground. Run `pnpm bench:scorro:anchors` for [revision matching](scorro-anchors.md) on 512 passages. Both commands use shareable fixtures.
 
 For the cross-reader comparison, see the [timing boundaries and reproduction instructions](../bench/competitive/README.md) and [recorded results](../bench/competitive/results/README.md). The comparisons below concern changes within Sidelit and Scorro.

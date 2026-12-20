@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import katex from "katex";
+import DOMPurify from "dompurify";
 import { parseDocument } from "@sidelit/scorro";
 import { createRenderer, installMathSelection, selectionAnchor, type RendererOptions } from "@sidelit/scorro/render";
 
@@ -138,6 +139,44 @@ describe("Scorro semantic rendering", () => {
     } finally { render.mockRestore(); }
   });
 
+  it("reuses only sanitized numeric glyph layouts, preserving exact text, attributes and private copies", () => {
+    const values = ["x_{1}", "x_{22}", "x_{007}", "x_{91}"];
+    const doc = parseDocument({ id: "report", revision: "1", text: values.map(v => "$" + v + "$").join("\n\n") });
+    const renderer = createRenderer(doc);
+    const sanitize = vi.spyOn(DOMPurify, "sanitize");
+    try {
+      const first = renderer.renderBlock(0);
+      first.querySelector(".katex")!.textContent = "modified";
+      const results = values.slice(1).map((_, i) => renderer.renderBlock(i + 1));
+      expect(sanitize).toHaveBeenCalledOnce();
+      for (const [i, result] of results.entries()) {
+        const tex = values[i + 1];
+        const formula = result.querySelector<HTMLElement>(".scorro-math")!;
+        const standalone = createRenderer(doc).renderBlock(i + 1);
+        expect(formula.dataset.tex).toBe(tex);
+        expect(formula.getAttribute("aria-label")).toBe(tex);
+        expect(result.outerHTML).toBe(standalone.outerHTML);
+      }
+      expect(sanitize).toHaveBeenCalledTimes(values.length);
+    } finally { sanitize.mockRestore(); }
+  });
+
+  it("preserves changed KaTeX styles, operators and literal markup across numeric variants", () => {
+    const math = [
+      "x^{3}", "x_{3}", "x_{4}", "\\frac{22}{333}", "\\frac{1}{2}",
+      "\\rule{1em}{1em}", "\\rule{2em}{1em}", "\\text{001}", "\\text{7}",
+      "\\text{<b>1</b>}", "\\text{<b>2</b>}", "\\includegraphics{https://example.org/2}",
+      "\\sqrt{20}", "\\sqrt{42}", "\\color{red}{6}", "\\color{blue}{3}",
+    ];
+    const doc = parseDocument({ id: "report", revision: "1", text: math.map(v => "$" + v + "$").join("\n\n") });
+    const shared = createRenderer(doc);
+    for (const i of doc.root.children.keys()) {
+      const result = shared.renderBlock(i);
+      expect(result.outerHTML).toBe(createRenderer(doc).renderBlock(i).outerHTML);
+      expect(result.querySelector("img,[href],[src],b,script")).toBeNull();
+    }
+  });
+
   it("keeps authored HTML, images and unsafe schemes inert, including references and decoded controls", () => {
     const onLink = vi.fn();
     const { root } = page([
@@ -163,6 +202,35 @@ describe("Scorro generated drawings", () => {
     root.dispatchEvent(event);
     return setData;
   }
+
+  it("excludes a collapsed sizing row from copy and reveals the actual row in order", () => {
+    const text = "Read $x$.\n\n| ID | Detail |\n|---|---|\n" + "| East | Ready |\n".repeat(790);
+    const view = document.createElement("article");
+    document.body.append(view);
+    const renderer = createRenderer(parseDocument({ id: "trial", revision: "1", text: text + "| End | **Done** |" }));
+    let next!: () => boolean;
+    view.append(renderer.renderBlock(0), renderer.renderBlock(1, fn => { next = fn; }));
+    const last = view.querySelector<HTMLTableRowElement>("tr[inert]")!;
+    expect(last.style.visibility).toBe("collapse");
+    const uninstall = installMathSelection(view);
+    try {
+      document.getSelection()!.selectAllChildren(view);
+      expect(copy(view).mock.calls[0][1]).not.toContain("Done");
+      expect(next()).toBe(true);
+      expect(next()).toBe(false);
+      expect(view.querySelector("tbody tr:last-child")).toBe(last);
+      expect(view.querySelector("[inert]")).toBeNull();
+      expect(view.querySelectorAll("tbody tr")).toHaveLength(791);
+      document.getSelection()!.selectAllChildren(view);
+      expect(copy(view).mock.calls[0][1]).toMatch(/Ready\nEnd\tDone$/);
+    } finally { uninstall(); }
+
+    const links = createRenderer(parseDocument({ id: "trial", revision: "2", text: text + "| End | [link](/file) |" }),
+      { onLink: vi.fn() }).renderBlock(1, fn => { next = fn; });
+    expect(links.querySelector("a,[inert]")).toBeNull();
+    while (next()) { /* finish the table */ }
+    expect(links.querySelector("a")?.textContent).toBe("link");
+  });
 
   it("draws bounded equations and keeps unsupported operations visible without granting access", () => {
     const { root } = page(String.raw`Cost $500. Use $x_i$.

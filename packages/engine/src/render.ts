@@ -149,27 +149,55 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
     const grid = element("table");
     const head = grid.createTHead(), body = grid.createTBody();
     wrap.append(grid);
+    function makeRow(index: number) {
+      const row = node.children[index];
+      const tr = element("tr");
+      row.children.forEach((cell, col) => {
+        const td = element(index ? "td" : "th");
+        if (!index) td.scope = "col";
+        const align = node.align?.[col];
+        if (align) td.style.textAlign = align;
+        tr.append(children(td, cell));
+      });
+      return tr;
+    }
+
     let i = 0;
+    let probe: HTMLTableRowElement | undefined;
+    const last = node.children.length - 1;
     function append() {
+      const fragment = document.createDocumentFragment();
       let cells = 0;
-      while (i < node.children.length) {
-        const row = node.children[i];
-        const tr = (i ? body : head).insertRow();
-        row.children.forEach((cell, col) => {
-          const td = element(i ? "td" : "th");
-          if (!i) td.scope = "col";
-          const align = node.align?.[col];
-          if (align) td.style.textAlign = align;
-          tr.append(children(td, cell));
-        });
-        i++;
-        cells += row.children.length;
+      while (i < node.children.length && !(probe && i === last)) {
+        (i ? fragment : head).append(makeRow(i));
+        cells += node.children[i++].children.length;
         if (deferRows && cells >= 768) break;
+      }
+      body.insertBefore(fragment, probe ?? null);
+      if (probe && i === last) {
+        probe.removeAttribute("style");
+        probe.removeAttribute("inert");
+        probe = undefined;
+        i++;
       }
       return i < node.children.length;
     }
     if (append()) {
       grid.className = "scorro-large";
+      // The last row often holds the widest ID. Let native table layout
+      // size it before paint, keeping the actual row in order but collapsed
+      // until its turn. Avoid drawing interactive or expensive content early.
+      const row = node.children[last];
+      const span = row.position && row.position.end.offset! - row.position.start.offset!;
+      if (i < last && span && span <= 2048 && row.children.length <= 64 &&
+          row.children.every(cell => cell.children.every(child =>
+            child.type === "text" || ((child.type === "strong" || child.type === "emphasis") &&
+              child.children.every(token => token.type === "text"))))) {
+        probe = makeRow(last);
+        probe.style.visibility = "collapse";
+        probe.setAttribute("inert", "");
+        body.append(probe);
+      }
       deferRows!(append);
     }
     return wrap;

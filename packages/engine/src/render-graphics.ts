@@ -48,13 +48,54 @@ function drawing(markup: string, prefix: string) {
   return fragment;
 }
 
-function drawMath(tex: string, display: boolean) {
+interface MathCache {
+  remaining: number;
+  layouts: Map<string, Element>;
+}
+
+// KaTeX computes every layout, including styles and dimensions. When the
+// only differences are whole ASCII digit text nodes, clone the previously
+// sanitized layout and replace those digits as text, never as markup.
+function glyphLayout(html: string, display: boolean, cache?: MathCache) {
+  const selector = display ? ".katex-display" : ".katex";
+  const sanitize = () => drawing(html, "scorro-math-")?.querySelector(selector);
+  if (!cache || html.length > 16_384) return sanitize();
+  const digits: string[] = [];
+  const key = html.replace(/>([0-9]+)<\/span>/g, (_, value: string) => {
+    digits.push(value);
+    return ">0</span>";
+  });
+  if (!digits.length) return sanitize();
+  const known = cache.layouts.get(key);
+  if (!known && html.length + key.length > cache.remaining) return sanitize();
+  const glyphs = known ? known.cloneNode(true) as Element : sanitize();
+  if (!glyphs) return;
+  // Refuse reuse if sanitization changed the numeric text boundaries.
+  const walker = document.createTreeWalker(glyphs, NodeFilter.SHOW_TEXT);
+  let i = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!/^[0-9]+$/.test(node.data)) continue;
+    if (i >= digits.length) return known ? sanitize() : glyphs;
+    if (known) node.data = digits[i];
+    else if (digits[i] !== node.data) return glyphs;
+    i++;
+  }
+  if (i !== digits.length) return known ? sanitize() : glyphs;
+  if (!known) {
+    cache.remaining -= html.length + key.length;
+    cache.layouts.set(key, glyphs.cloneNode(true) as Element);
+  }
+  return glyphs;
+}
+
+function drawMath(tex: string, display: boolean, cache?: MathCache) {
   try {
     const html = katex.renderToString(tex, {
       displayMode: display, throwOnError: true, trust: false, strict: "ignore",
       maxExpand: 500, maxSize: 50, output: "html",
     });
-    const glyphs = drawing(html, "scorro-math-")?.querySelector(display ? ".katex-display" : ".katex");
+    const glyphs = glyphLayout(html, display, cache);
     if (!glyphs) return;
     const formula = document.createElement("span");
     formula.className = display ? "scorro-math scorro-display" : "scorro-math";
@@ -69,10 +110,11 @@ function drawMath(tex: string, display: boolean) {
   }
 }
 
-/** Count duplicates during the document index pass. Keep a bounded, private template
- * only for repeated expressions. A live selection must never change a future copy. */
+/** Exact expressions and numeric variants share a private template budget.
+ * A live selection must never change a future copy. */
 export function mathRenderer() {
-  let remaining = 256 * 1024;
+  const cache: MathCache = { remaining: 256 * 1024, layouts: new Map() };
+  const families = new Map<string, number>();
   const expressions = new Map<string, { repeated: boolean; draw: () => Node | undefined }>();
   return (tex: string, display: boolean) => {
     const key = (display ? "d" : "i") + tex;
@@ -81,18 +123,23 @@ export function mathRenderer() {
       known.repeated = true;
       return known.draw;
     }
+    // Only reserve a layout for short numeric variants seen in the index.
+    // The source pattern predicts reuse. Only generated markup can prove it.
+    const family = tex.length <= 512 && /[0-9]/.test(tex) ? key.replace(/[0-9]+/g, "0") : "";
+    if (family) families.set(family, (families.get(family) ?? 0) + 1);
     let template: HTMLElement | null | undefined;
     const entry = {
       repeated: false,
       draw(): Node | undefined {
         if (template !== undefined) return template?.cloneNode(true);
-        const result = drawMath(tex, display);
+        const variants = !entry.repeated && family && families.get(family)! > 1;
+        const result = drawMath(tex, display, variants ? cache : undefined);
         if (!result) {
           template = null;
           return;
         }
-        if (!entry.repeated || result.size > remaining) return result.formula;
-        remaining -= result.size;
+        if (!entry.repeated || result.size > cache.remaining) return result.formula;
+        cache.remaining -= result.size;
         template = result.formula;
         return template.cloneNode(true);
       },

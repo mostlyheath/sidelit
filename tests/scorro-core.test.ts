@@ -160,6 +160,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   const bursts: number[] = [];
   const replies: ParseReply["type"][] = [];
   const batches: number[] = [];
+  let compactRows = 0;
   let outstanding = 0;
   const worker = {
     onmessage: null as null | ((event: { data: unknown }) => void),
@@ -176,6 +177,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     onmessage: null as null | ((event: { data: unknown }) => void),
     postMessage(data: ParseReply) {
       replies.push(data.type);
+      if (data.type === "rows") compactRows += data.rows.filter(row => !("type" in row)).length;
       if (data.type === "blocks") {
         outstanding++;
         batches.push(data.children.length);
@@ -245,6 +247,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     const journal = input("# Summary\n\n" + table + "\n" + table + "\nTail.");
     const streamed = await loadDocument(journal, new AbortController().signal);
     expect(replies.filter(r => r === "rows")).toHaveLength(4);
+    expect(compactRows).toBeGreaterThan(0);
     expect(streamed).toStrictEqual(parseDocument(journal));
     const grid = streamed.root.children[1];
     if (grid.type !== "table") throw new Error("Missing table");

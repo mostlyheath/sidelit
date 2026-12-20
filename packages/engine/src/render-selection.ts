@@ -22,7 +22,8 @@ function copyText(range: Range, equations: HTMLElement[]) {
   if (first.contains(range.commonAncestorContainer)) return first.dataset.tex!;
   const fragment = range.cloneContents();
   if (fragment.childNodes.length === 1 && fragment.firstElementChild?.matches(formula)) return first.dataset.tex!;
-  for (const label of fragment.querySelectorAll(".scorro-reference")) label.remove();
+  // A collapsed sizing row contributes to layout before it is readable.
+  for (const hidden of fragment.querySelectorAll(".scorro-reference,tr[inert]")) hidden.remove();
   // cloneContents includes closed disclosures. Only copy diagram source if
   // the reader expanded it or the renderer showed the source as a fallback.
   for (const diagram of fragment.querySelectorAll(".scorro-diagram")) {
