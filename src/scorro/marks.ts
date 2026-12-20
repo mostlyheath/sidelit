@@ -2,12 +2,12 @@ import { useLayoutEffect, useMemo } from "react";
 import { resolveAnchors, type ScorroAnchor, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
 import { blocksOf } from "./surface";
 import { passageParts } from "./passage";
-import type { Question } from "./memory";
+import type { ReadingNote } from "./memory";
 
-export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: ScorroAnchor[], questions: Question[]) {
+export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: ScorroAnchor[], notes: ReadingNote[]) {
   const marks = useMemo(() => {
     const anchors = [...highlights];
-    for (const q of questions) {
+    for (const q of notes) {
       anchors.push(q.passage);
       if (q.answer) anchors.push(q.answer);
     }
@@ -24,7 +24,7 @@ export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: 
         located.set(anchor, { ...match, ...passageParts(doc, match, element) });
     });
     return located;
-  }, [article, doc, highlights, questions]);
+  }, [article, doc, highlights, notes]);
 
   useLayoutEffect(() => {
     if (!marks.size) return;
@@ -51,7 +51,7 @@ export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: 
       cleanup.push(() => { if (CSS.highlights.get(key) === paint) CSS.highlights.delete(key); });
     }
     register("scorro-highlights", fill);
-    register("scorro-questions", underline);
+    register("scorro-notes", underline);
     return () => cleanup.forEach(remove => remove());
   }, [article, highlights, marks]);
   return marks;

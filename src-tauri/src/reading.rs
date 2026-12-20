@@ -125,7 +125,7 @@ struct Record {
     entries: Vec<Entry>,
 }
 
-fn private(file: &File, mode: u32) -> Result<()> {
+pub(crate) fn private(file: &File, mode: u32) -> Result<()> {
     let m = file.metadata().map_err(|_| FAILED)?;
     if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o777 != mode {
         return Err(FAILED.into());
@@ -193,7 +193,7 @@ pub(crate) fn read(folder: &Path) -> Result<Loaded> {
     }
 }
 
-fn folder_for_write(folder: &Path) -> io::Result<File> {
+pub(crate) fn folder_for_write(folder: &Path) -> io::Result<File> {
     match files::open_canonical(folder, true) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let parent = folder_for_write(folder.parent().ok_or(io::ErrorKind::InvalidInput)?)?;

@@ -1,5 +1,12 @@
 # Verification
 
+## Private Scorro annotations (2026-12-19)
+
+- Type checking and both production builds passed on Linux. Vitest passed 1,357 tests with five skipped. The 55 Scorro and drift Chromium tests cover reopening an edited file with marks and linked answers, resuming a draft after Quit, retrying failed writes, resolving a conflict, deleting one record and selecting whole paragraphs by pointer, keyboard and touch.
+- The desktop and host crates passed formatting and Clippy checks. The desktop suite passed 392 tests with four ignored. The host passed 184 tests. Native cases cover owner-only storage, simultaneous writers, symlinks, version checks and refusal to overwrite damaged records.
+- All 24 [corpus opens](docs/scorro-corpus.md) passed in the production playground. Median time to first text ranged from 47 to 120 ms across eight inputs. The list fixture recorded a 90 ms long task. The playground timings exclude native annotation storage.
+- In a production frontend preview, the reader reopened with a thought, a linked answer and a highlighted equation. Chromium uses a mocked native bridge. The [reading trial](docs/reading-trial.md) still needs a packaged Mac restart and physical phone testing.
+
 ## Scorro reading interface (2026-12-19)
 
 - Type checking and both production builds passed. Vitest passed 1,352 tests with five skipped. All 45 Scorro Chromium tests passed on Linux. New cases cover returning to the same tab, clearing private marks on tab close, answering a question from a different paragraph, recovering a moved highlight, withholding a missing link and restoring appearance after a reload.

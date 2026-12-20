@@ -229,7 +229,7 @@ function ReadingSession({ input, title, onClose, onLink, tools, memory, occupied
         {stage === "loading" ? "Opening…" : stage === "preview" ? "Preview · Indexing full document…" : "Drawing remaining passages…"}
       </div>}
       {focus && <button className="sc-restore" aria-label="Exit focus mode" onClick={toggleFocus}><Icon name="close" /></button>}
-      {ready && doc && page.current && <Questions memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
+      {ready && doc && page.current && (!memory || memory.update) && <Questions memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
         doc={doc} article={page.current} go={go}
         visible={!focus && (!panel || panel === "margin") && !(compact && sidebar)}
         open={panel === "margin"} toggle={toggleMargin} />}

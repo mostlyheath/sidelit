@@ -1,0 +1,8 @@
+.scorro-reader .sc-paragraph-action {
+  position: absolute;
+  color: var(--sc-mute);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.scorro-reader .sc-paragraph-action[hidden] { display: none; }

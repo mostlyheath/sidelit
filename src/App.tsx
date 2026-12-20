@@ -58,7 +58,7 @@ import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Docu
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
-import type { ReadingMemory } from "./scorro/memory";
+import { annotations, type AnnotationFile } from "./annotations";
 import ScorroPreview, { rememberReadSelection } from "./ScorroPreview";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
@@ -368,21 +368,7 @@ export default function App() {
   type ReadSelection = ReturnType<typeof rememberReadSelection>;
   type FromPalette = { focus: Element | null; restore: ReadSelection };
   const [palette, setPalette] = useState<FromPalette | false>(false);
-  const readingTabs = useRef(new Map<string, ReadingMemory>());
-  useEffect(() => {
-    // Observe each tab close, including a close and reopen before React paints.
-    // Skip ordinary editor transactions, which leave the number of tabs alone.
-    let count = documents.snapshot().length;
-    return documents.subscribe(() => {
-      const previous = count;
-      count = documents.snapshot().length;
-      if (count >= previous) return;
-      for (const path of readingTabs.current.keys()) {
-        if (!documents.get(path)) readingTabs.current.delete(path);
-      }
-    });
-  }, []);
-  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection; memory: ReadingMemory }>();
+  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection; file: AnnotationFile }>();
   const scorroPath = scorroSession?.path;
   const closeScorro = useCallback(() => setScorroSession(undefined), []);
   const resolved = resolvedTheme(appearance, systemDark);
@@ -1307,6 +1293,7 @@ export default function App() {
     modalBusy.current = true;
     setLocked(true);
     try {
+      if (annotations.dirty(d.path)) await annotations.flush(d.path);
       const review = verdicts.forDocument(d.path);
       if (review?.state === "sending") throw new Problem("Wait for the verdict to finish sending before closing this tab.");
       const waitingHere = review && reviewOpenFor(review) ? [review] : [];
@@ -1328,12 +1315,14 @@ export default function App() {
       }
       if (!approvalsCurrent(documents, [approval])) throw new Problem("The draft changed. Try closing again.");
       if (!feedbackApprovalCurrent(about(), requestApproval, reviews)) throw new Problem("The request changed during confirmation. Try closing again.");
+      if (annotations.dirty(d.path)) throw new Problem("Reading annotations changed. Try closing again.");
       // Only an unsent draft goes with its tab; a request already sent keeps its status.
       if (requestApproval.state.message && !requestApproval.state.attempted) clearFeedback();
       if (review) verdicts.forget(review.id);
       forget(d.path);
       evidence.close(documents.get(d.path) ?? d);
       trail.drop(d.path);
+      annotations.forget(d.path);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       closeRich(d.path);
@@ -1365,6 +1354,7 @@ export default function App() {
     try {
       // A restore still reading its documents is waited for, but not for ever: past the bound, what is in the window
       // is asked about as it stands, and the saved session stays on disk.
+      if (annotations.dirty()) await annotations.flush();
       const running = restoring.current;
       if (running) await Promise.race([running.catch(() => {}), new Promise((resolve) => setTimeout(resolve, RESTORE_WAIT_MS))]);
       if (reviews.snapshot().busy) throw new Problem('Wait for review notes to finish saving or sending before quitting.');
@@ -1397,6 +1387,7 @@ export default function App() {
       await requests.flush().catch(() => {});
       const sendingVerdict = () => verdicts.snapshot().some(r => r.state === "sending");
       const checkQuit = (expected: WaitingReview[]) => {
+        if (annotations.dirty()) throw new Problem("Reading annotations changed during Quit. Try again.");
         if (!approvalsCurrent(documents, approvals, true)) throw new Problem("The session changed during Quit. Try again.");
         if (reviews.snapshot().busy) throw new Problem('Notes changed during Quit. Try again.');
         if (!feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)) throw new Problem('The request changed during Quit. Try again.');
@@ -1410,7 +1401,7 @@ export default function App() {
         await api.installUpdate(updateVersion);
         // Both installation and the last writes can outlive the approvals.
         const checkRestart = () => {
-          if (!approvalsCurrent(documents, approvals, true) || reviews.snapshot().busy || !feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)
+          if (annotations.dirty() || !approvalsCurrent(documents, approvals, true) || reviews.snapshot().busy || !feedbackApprovalCurrent(feedbackRef.current, requestApproval, reviews)
             || sendingVerdict() || verdicts.waiting().length) {
             throw new Problem(`Sidelit ${updateVersion} is installed and applies the next time Sidelit opens. Something changed while it installed, so Sidelit did not restart.`,
               "Choose Install & Restart again to be asked about what is unsaved now, or Quit.");
@@ -1537,9 +1528,7 @@ export default function App() {
     if (action === "mode-toggle") toggleMode();
     if (action === "scorro" && doc) {
       const restore = typeof source === "object" ? source.restore : rememberReadSelection(doc);
-      const memory = readingTabs.current.get(doc.path) ?? { id: crypto.randomUUID() };
-      readingTabs.current.set(doc.path, memory);
-      setScorroSession({ path: doc.path, restore, memory });
+      setScorroSession({ path: doc.path, restore, file: annotations.open(doc.path) });
     }
     if (action === "find") openFind();
     if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
@@ -2274,7 +2263,7 @@ export default function App() {
         }} /></Contained>, panelSlot)}
       {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
-      {scorro && scorroSession && <ScorroPreview memory={scorroSession.memory} doc={scorro} title={name(scorro.path)} onClose={() => {
+      {scorro && scorroSession && <ScorroPreview file={scorroSession.file} doc={scorro} title={name(scorro.path)} onClose={() => {
         const restored = scorroSession?.restore?.(scorro);
         if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
         closeScorro();

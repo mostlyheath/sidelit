@@ -4,6 +4,7 @@ import { api, type ErrorReport } from "./api";
 import type { Document } from "./documents";
 import { documents } from "./open-documents";
 import { heldNow } from "./held";
+import { annotations } from "./annotations";
 
 const MAX_MESSAGE = 300;
 const MAX_FRAMES = 20;
@@ -36,7 +37,7 @@ export function documentStrings(docs: readonly Document[]): string[] {
 /** Everything else the person wrote that the window holds: an unsent request or note edit, saved notes, sent requests. */
 export function heldStrings(): string[] {
   const { unsent, texts } = heldNow();
-  return [...(unsent ? [unsent.instruction, unsent.quote] : []), ...texts].filter(Boolean);
+  return [...(unsent ? [unsent.instruction, unsent.quote] : []), ...texts, ...annotations.texts()].filter(Boolean);
 }
 
 /** The file names among the sources' paths, such as `tax.md` or `.ab.md`: the last part of a source that is a path

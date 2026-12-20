@@ -132,6 +132,8 @@ Appearance updates must not remount editors, replace models, or write Markdown. 
 
 Close and Quit must revalidate live document revisions after awaits. App exit and update/restart also require live approvals for unsent requests and unsaved note edits; failed local note saves must stop exit. Never turn an attempted delivery into a new unsent note. Save Merged must use the explicitly reviewed disk hash, not the latest unseen version.
 
+Scorro annotations have a separate private writer. Drain it before closing its tab, quitting or restarting. On failure retain the latest changes and block exit until saved or explicitly discarded. Recheck pending writes after asynchronous decisions.
+
 ## 12. Recovery
 
 Recovery is on unless the person turned it off, and the footer says so once when it is on without their choice (`src/recovery-notice.ts`). Turning it off deletes the saved session and is remembered (`recovery.rs`: no file in the private folder means off; no folder means never chose). It is bounded, private, and separate from originals.
@@ -164,7 +166,9 @@ Saved baselines hold document text: keep them private and bounded, require an op
 
 ## 18. Error handling
 
-The error screen saves only through `Documents.save` or a native Save Copy. Reload and Quit ask before discarding a draft or the unsent request or note edit (held outside App in `held.ts`, written from an effect), check them again after the question, and refuse while the save dialog is open. With recovery on and startup finished, they first write a final checkpoint without the discarded drafts; a failed write stays on the screen once.
+The error screen saves documents only through `Documents.save` or a native Save Copy. Reload and Quit ask before discarding a draft or the unsent request or note edit (held outside App in `held.ts`, written from an effect), check them again after the question, and refuse while the save dialog is open. With recovery on and startup finished, they first write a final checkpoint without the discarded drafts; a failed write stays on the screen once.
+
+The error screen also drains the private annotation writer before reload or Quit. A failed save requires retry or an explicit discard decision. Include private notes and captured passages in error-log redaction.
 
 A new part of the window goes inside a `Contained` without a new key; a ref-attached effect inside one must follow a new element after Try again. Never send document, draft, selection, request, or note text, or a document's name or path, to the error log or Copy Diagnostics; the log stays bounded, private, local, and in a regular file. The Sidelit host follows the same rule on standard error and keeps no log.
 

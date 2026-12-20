@@ -284,6 +284,35 @@ describe('the error screen when App fails', () => {
     expect(api.quit).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps failed private annotations through a crash until Retry succeeds or discard is explicit', async () => {
+    const api = await crash();
+    const { annotations } = await import('../src/annotations');
+    const { heldStrings } = await import('../src/error-log');
+    api.loadAnnotations.mockResolvedValue({ id: 'author', token: null, data: null });
+    api.storeAnnotations.mockRejectedValueOnce('private cause').mockRejectedValueOnce('private cause');
+    const file = annotations.open(PATH);
+    await settle();
+    const { createAnchor, parseDocument } = await import('@sidelit/scorro');
+    const passage = createAnchor(parseDocument({ id: 'author', revision: '1', text: 'Private quote' }),
+      { block: 0, start: 0, end: 7 })!;
+    file.snapshot().memory!.update!({ highlights: [], notes: [{ kind: 'question', id: 'q1', text: ASKED, passage }] });
+    await settle();
+    expect(heldStrings()).toContain(ASKED);
+    await click(button('Save'));
+    await click(button('Reload Window'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(document.querySelector('.error-screen-status')!.textContent).toContain('annotations');
+    await click(button('Reload Window'));
+    expect(document.querySelector('.error-screen-confirm')!.textContent).toContain('unsaved reading annotations');
+    await click(button('Cancel'));
+    api.storeAnnotations.mockResolvedValueOnce('saved');
+    await click(button('Retry saving annotations'));
+    await click(button('Reload Window'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    annotations.forget(PATH);
+    expect(heldStrings()).not.toContain(ASKED);
+  });
+
   it('lists a draft that became unsaved after the failure, with its Save', async () => {
     await boot();
     stubs.__fail = 'app';

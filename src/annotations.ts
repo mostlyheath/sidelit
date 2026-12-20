@@ -1,0 +1,168 @@
+import { api } from "./api";
+import { Problem } from "./messages";
+import type { AnnotationData, Annotations, ReadingMemory } from "./scorro/memory";
+
+type Backend = Pick<typeof api, "loadAnnotations" | "storeAnnotations">;
+type State = { status: "loading"; memory?: undefined; reason?: undefined } |
+  { status: "ready" | "failed" | "unavailable" | "newer"; memory: ReadingMemory; reason?: string };
+
+const empty = (): Annotations => ({ notes: [], highlights: [] });
+const unsaved = () => new Problem("Reading annotations couldn’t be saved.",
+  "Open Scorro Reader to retry or discard your unsaved annotation changes.");
+
+// One writer per open local document. Close and Quit drain the same queue,
+// even after the reader has unmounted. No path or document text in the record.
+export class AnnotationFile {
+  private state: State = { status: "loading" };
+  private listeners = new Set<() => void>();
+  private token: string | null = null;
+  private timer?: ReturnType<typeof setTimeout>;
+  private writing?: Promise<void>;
+  private pending?: AnnotationData | null;
+  revision = 0;
+  readonly session = crypto.randomUUID();
+
+  constructor(private path: string, private backend: Backend) {
+    void this.load();
+  }
+
+  snapshot = () => this.state;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  private publish(state: State) {
+    this.state = state;
+    for (const listener of this.listeners) listener();
+  }
+
+  private async load() {
+    const fallback = { id: this.session, ...empty() };
+    try {
+      const { id, token, data, newer } = await this.backend.loadAnnotations(this.path);
+      if (newer) return this.publish({ status: "newer", memory: fallback });
+      if (!id?.trim() || id.length > 4096 || (data === null ? token !== null : !token)) throw new Error();
+      const saved = data === null ? null : (await import("./scorro/annotation-data")).decodeAnnotations(id, data);
+      if (saved === "newer") return this.publish({ status: "newer", memory: fallback });
+      if (saved === "invalid") throw new Error();
+      this.token = token;
+      const { highlights, notes, draft, ...extras } = saved ?? empty();
+      const memory: ReadingMemory = { id, highlights, notes, draft };
+      memory.update = values => {
+        if (memory !== this.state.memory) return;
+        const changed = memory.notes !== values.notes || memory.highlights !== values.highlights;
+        const persist = (q: Annotations["draft"]) => q?.text.trim() ? q : undefined;
+        const typed = persist(values.draft);
+        const draftChanged = persist(memory.draft) !== typed;
+        Object.assign(memory, values);
+        if (!changed && !draftChanged) return;
+        this.revision++;
+        this.pending = values.notes.length || values.highlights.length || typed
+          ? { ...extras, version: 1, highlights: values.highlights, notes: values.notes, draft: typed }
+          : null;
+        clearTimeout(this.timer);
+        if (changed || !typed) this.start();
+        else this.timer = setTimeout(() => this.start(), 350);
+      };
+      this.publish({ status: "ready", memory });
+    } catch {
+      this.publish({ status: "unavailable", memory: fallback });
+    }
+  }
+
+  get dirty() { return this.pending !== undefined || !!this.writing; }
+
+  private start() {
+    if (this.writing || this.pending === undefined || this.state.status !== "ready") return;
+    this.writing = this.drain().finally(() => {
+      this.writing = undefined;
+      if (this.pending !== undefined) this.start();
+    });
+  }
+
+  private async drain() {
+    while (this.pending !== undefined) {
+      const next = this.pending;
+      try {
+        this.token = await this.backend.storeAnnotations(this.path, this.token, next);
+      } catch (error) {
+        // Only expose known, content-free refusals from the native store.
+        const reason = error === "The saved annotations changed. They were left alone."
+          ? "Another copy changed. Reload it before making more changes."
+          : error === "These annotations exceed the limit for one document."
+            ? "Remove a mark or shorten a question, then retry." : undefined;
+        this.publish({ status: "failed", memory: this.state.memory!, reason });
+        return;
+      }
+      // A newer edit may have arrived while Rust synced this version.
+      if (this.pending === next) this.pending = undefined;
+    }
+  }
+
+  async flush() {
+    clearTimeout(this.timer);
+    this.start();
+    while (this.writing) await this.writing;
+    if (this.dirty) throw unsaved();
+  }
+
+  retry = () => {
+    if (this.state.status === "unavailable") {
+      this.publish({ status: "loading" });
+      void this.load();
+    } else if (this.state.status === "failed") {
+      this.publish({ status: "ready", memory: this.state.memory });
+      this.start();
+    }
+  };
+
+  // An acknowledged write may have reached disk before a later one failed.
+  // Re-read instead of guessing which snapshot to restore.
+  discard = (revision: number) => {
+    if (this.state.status !== "failed" || revision !== this.revision) return;
+    clearTimeout(this.timer);
+    this.pending = undefined;
+    this.publish({ status: "loading" });
+    void this.load();
+  };
+}
+
+const tabs = new Map<string, AnnotationFile>();
+export const annotations = {
+  open(path: string) {
+    const file = tabs.get(path) ?? new AnnotationFile(path, api);
+    tabs.set(path, file);
+    return file;
+  },
+  forget(path: string) { tabs.delete(path); },
+  dirty(path?: string) {
+    return path === undefined ? [...tabs.values()].some(file => file.dirty) : !!tabs.get(path)?.dirty;
+  },
+  async flush(path?: string) {
+    if (path !== undefined) await tabs.get(path)?.flush();
+    else {
+      const results = await Promise.allSettled([...tabs.values()].map(file => file.flush()));
+      if (results.some(result => result.status === "rejected")) throw unsaved();
+    }
+  },
+  retryFailed() {
+    for (const file of tabs.values()) if (file.snapshot().status === "failed") file.retry();
+  },
+  // Used by the error log's redaction pass only.
+  texts() {
+    const values: string[] = [];
+    for (const file of tabs.values()) {
+      const memory = file.snapshot().memory;
+      if (!memory) continue;
+      const marks = [...memory.highlights];
+      for (const q of [...memory.notes, memory.draft]) {
+        if (!q) continue;
+        values.push(q.text);
+        marks.push(q.passage);
+        if (q.answer) marks.push(q.answer);
+      }
+      for (const a of marks) values.push(a.quote, a.source, a.before, a.after, ...a.path);
+    }
+    return values;
+  },
+};

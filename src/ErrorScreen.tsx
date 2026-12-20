@@ -1,6 +1,7 @@
 import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { annotations } from "./annotations";
 import Btn from "./Btn";
 import { dirty } from "./documents";
 import { copyDiagnostics, copyPlain } from "./diagnostics";
@@ -37,6 +38,7 @@ interface Leaving {
   unsent?: string;
   // Reviews an agent waits for, which get no verdict.
   reviews: string[];
+  discardAnnotations: boolean;
 }
 
 const UNSENT_NAME = { request: "A request you had not sent", note: "An edit to a saved note you had not saved" } as const;
@@ -53,6 +55,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [unsentNote, setUnsentNote] = useState("");
   const [leaving, setLeaving] = useState<Leaving>();
+  const [annotationFailure, setAnnotationFailure] = useState(false);
   const [going, setGoing] = useState(false);
   const [status, setStatus] = useState("");
   const [recovery, setRecovery] = useState(false);
@@ -80,9 +83,20 @@ export function ErrorScreen({ error }: { error: unknown }) {
       && waiting.length === reviews.length && waiting.every((r) => reviews.includes(r.id))
       && current.every((d) => approved.some((a) => a.path === d.path && a.revision === d.revision));
   };
-  const go = async (kind: Leaving["kind"], approved: Leaving["approved"], unsentId: string | undefined, reviews: string[]) => {
+  const go = async (kind: Leaving["kind"], approved: Leaving["approved"], unsentId: string | undefined, reviews: string[], discardAnnotations = false) => {
     setGoing(true);
     try {
+      if (annotations.dirty() && !discardAnnotations) {
+        try {
+          annotations.retryFailed();
+          await annotations.flush();
+          setAnnotationFailure(false);
+        } catch {
+          setAnnotationFailure(true);
+          setStatus("Reading annotations couldn’t be saved. Retry or explicitly discard them before leaving.");
+          return;
+        }
+      }
       const place = heldNow();
       if (place.initialized && !checkpointFailed.current && (await api.recoveryStatus().then((s) => s.enabled, () => false))) {
         // The checkpoint leaves out what was approved for discarding, so it is written only while that still holds.
@@ -113,8 +127,9 @@ export function ErrorScreen({ error }: { error: unknown }) {
     const current = documents.docs.filter(dirty);
     const approved = current.map((d) => ({ path: d.path, revision: d.revision }));
     const reviews = verdicts.waiting().map((r) => r.id);
-    if (!current.length && !unsent && !reviews.length) { void go(kind, [], undefined, []); return; }
-    setLeaving({ kind, approved, unsent: unsent?.id, reviews });
+    const discardAnnotations = annotationFailure && annotations.dirty();
+    if (!current.length && !unsent && !reviews.length && !discardAnnotations) { void go(kind, [], undefined, []); return; }
+    setLeaving({ kind, approved, unsent: unsent?.id, reviews, discardAnnotations });
   };
   // Discarding is approved for what was asked about. A save or a change since then asks again.
   const discard = () => {
@@ -125,7 +140,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
     const same = unchanged(leaving.approved, leaving.unsent, leaving.reviews);
     setLeaving(undefined);
     if (!same) { setStatus("What is unsaved changed. Try again."); return; }
-    void go(leaving.kind, leaving.approved, leaving.unsent, leaving.reviews);
+    void go(leaving.kind, leaving.approved, leaving.unsent, leaving.reviews, leaving.discardAnnotations);
   };
   const copied = async () => {
     try { await copyDiagnostics(); setStatus("Diagnostics copied."); }
@@ -187,6 +202,7 @@ export function ErrorScreen({ error }: { error: unknown }) {
   const wait = dialog ? "Finish the save dialog first" : going ? "Wait a moment" : undefined;
   const parts = leaving ? [
     ...(leaving.approved.length ? [`unsaved changes to ${documentsWord(leaving.approved.length)}`] : []),
+    ...(leaving.discardAnnotations ? ["unsaved reading annotations"] : []),
     ...(leaving.unsent && unsent ? [UNSENT_PHRASE[unsent.kind]] : []),
   ] : [];
   const then = leaving?.kind === "quit" ? "quit" : "reload the window";
@@ -202,7 +218,16 @@ export function ErrorScreen({ error }: { error: unknown }) {
       <h1>Sidelit ran into an error and cannot go on in this window.</h1>
       <p>{rows.length ? "Your unsaved changes are still here. Save each document, or save a copy, before you reload."
         : unsent ? "What you had not saved is still here. Copy it before you reload."
+        : annotations.dirty() ? "Some reading annotations are still unsaved."
         : "Nothing was unsaved. Reload the window to go on."}</p>
+      {annotationFailure && !leaving && <Btn className="standard" why={wait} onClick={() => {
+        setGoing(true);
+        annotations.retryFailed();
+        void annotations.flush().then(() => {
+          setAnnotationFailure(false);
+          setStatus("Reading annotations saved.");
+        }, () => setStatus("Reading annotations couldn’t be saved.")).finally(() => setGoing(false));
+      }}>Retry saving annotations</Btn>}
       {(rows.length > 0 || unsent) && <ul className="error-screen-documents" aria-label="Unsaved work">
         {rows.map((d) => <li key={d.path}>
           <span className="error-screen-name" title={d.path}>{name(d.path)}</span>

@@ -83,6 +83,14 @@ impl Service {
             .cloned()
             .collect()
     }
+    pub(crate) fn annotation_id(&self, path: &Path) -> Result<String> {
+        const BLOCKED: &str = "Open a local Markdown file to use private annotations.";
+        let document = self.document(path).map_err(|_| BLOCKED)?;
+        if !files::markdown(&document) || in_staged_plan(&document) {
+            return Err(BLOCKED.into());
+        }
+        Ok(files::hash(document.as_os_str().as_encoded_bytes()))
+    }
     pub(crate) fn document(&self, path: &Path) -> Result<PathBuf> {
         let p = self.allowed(path)?;
         if p != path || !self.0.lock().unwrap().open.contains(&p) {
@@ -1207,6 +1215,44 @@ mod tests {
 
     use super::*;
     use std::fs;
+    #[test]
+    fn annotation_identity_requires_the_current_open_canonical_markdown_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = files::canonical(temp.path()).unwrap();
+        let service = Service::default();
+        let path = folder.join("private.md");
+        fs::write(&path, "# Original").unwrap();
+        assert!(!service
+            .annotation_id(&path)
+            .unwrap_err()
+            .contains("private.md"));
+        assert!(service
+            .annotation_id(Path::new("remote://host/private.md"))
+            .is_err());
+        service.0.lock().unwrap().grants.insert(path.clone());
+        assert!(service.annotation_id(&path).is_err());
+        register_document(&service, path.clone()).unwrap();
+        let id = service.annotation_id(&path).unwrap();
+        assert_eq!(id, files::hash(path.as_os_str().as_encoded_bytes()));
+        fs::write(&path, "New text").unwrap();
+        assert_eq!(service.annotation_id(&path).unwrap(), id);
+        service.0.lock().unwrap().open.remove(&path);
+        assert!(service.annotation_id(&path).is_err());
+        register_document(&service, path.clone()).unwrap();
+        let staged = folder.join("sidelit/plans/plan-sidelit-1/staged.md");
+        fs::create_dir_all(staged.parent().unwrap()).unwrap();
+        fs::write(&staged, "# Staged").unwrap();
+        register_document(&service, staged.clone()).unwrap();
+        assert!(service.annotation_id(&staged).is_err());
+        let other = folder.join("page.html");
+        fs::write(&other, "Other text").unwrap();
+        register_document(&service, other.clone()).unwrap();
+        assert!(service.annotation_id(&other).is_err());
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(service.annotation_id(&path).is_err());
+    }
+
     #[test]
     fn export_suggests_the_documents_name_and_writes_only_a_new_or_closed_html_file() {
         assert_eq!(exported_name("Report.md").as_deref(), Some("Report.html"));

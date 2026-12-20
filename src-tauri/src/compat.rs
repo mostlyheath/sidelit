@@ -7,7 +7,8 @@
 //! Folder layout (a later release may add names; a name a reader does not have is not in its report):
 //! `data/` is the app's data folder, `home/` the person's home folder.
 use crate::{
-    agents, baselines, files, frame, history, integrations, log, reading, recovery, review, updates,
+    agents, annotations, baselines, files, frame, history, integrations, log, reading, recovery,
+    review, updates,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -83,6 +84,14 @@ fn write_all(dir: &Path) {
         .checkpoint(&data.join("recovery/session.json"), session)
         .unwrap();
     reading::save(&data.join("reading"), vec![place()], |_| true).unwrap();
+    let id = files::hash(DOCUMENT.as_bytes());
+    annotations::store(
+        &data.join("annotations"),
+        &id,
+        None,
+        &annotations::example(&id),
+    )
+    .unwrap();
     // The request history: an answered request on another machine and one still waiting.
     let entries: Vec<history::Entry> = serde_json::from_value(json!([
         {"id":"req-1","intent":"explain","instruction":"Why this order?",
@@ -213,6 +222,28 @@ fn check_reading(dir: &Path) -> Result<Outcome, String> {
     expect(loaded.entries == [place()], "the reading places and hash")
 }
 
+fn check_annotations(dir: &Path) -> Result<Outcome, String> {
+    let folder = data(dir).join("annotations");
+    if !present(&folder) {
+        return Ok(Outcome::Absent);
+    }
+    let id = files::hash(DOCUMENT.as_bytes());
+    let loaded = annotations::load(&folder, &id)?;
+    if loaded.newer.is_some() {
+        return Ok(Outcome::Newer);
+    }
+    let data = loaded.data.ok_or("missing annotations")?;
+    expect(
+        data["highlights"][0]["quote"] == "x🍊"
+            && data["notes"][0]["answer"]["id"] == id
+            && data["notes"][1]["kind"] == "thought"
+            && data["notes"][1]["text"] == "A personal note."
+            && data["draft"]["kind"] == "thought"
+            && data["draft"]["text"] == "How",
+        "a highlight, answered question, thought and draft",
+    )
+}
+
 fn check_history(dir: &Path) -> Result<Outcome, String> {
     let path = data(dir).join("history/requests.json");
     if !present(&path) {
@@ -332,11 +363,12 @@ fn check_package(dir: &Path) -> Result<Outcome, String> {
     }
 }
 
-const CHECKS: [Check; 13] = [
+const CHECKS: [Check; 14] = [
     ("review-notes", check_notes),
     ("review-marks", check_baseline),
     ("recovery-checkpoint", check_recovery),
     ("reading-places", check_reading),
+    ("annotations", check_annotations),
     ("request-history", check_history),
     ("update-channel", check_channel),
     ("error-log", check_log),

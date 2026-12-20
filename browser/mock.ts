@@ -5,6 +5,7 @@ import type { AgentAnswer, AgentSetup, AgentTarget, ClaudeHook, RecoveryStatus, 
 import type { LinkTarget } from "../src/links";
 import type { ReviewRecord } from "../src/review";
 import type { Place } from "../src/reading";
+import type { AnnotationData } from "../src/scorro/memory";
 import type { SavedRequest } from "../src/request-history";
 
 export interface MockConfig {
@@ -149,6 +150,9 @@ export interface Call {
 export interface MockState {
   clipboard: string;
   disk: Record<string, string>;
+  /** The private annotation files are separate from the directory the app opened. */
+  annotations: Record<string, { version: number; [field: string]: unknown }>;
+  annotationWriteError: string | null;
   calls: Call[];
   /** Bytes that reached the fake disk through `save_document`, as files.rs would write them. */
   writes: { path: string; text: string }[];
@@ -232,6 +236,8 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
   const listedReading = [...(cfg.reading ?? [])];
+  const annotations: MockState["annotations"] = {};
+  const annotationToken = (path: string) => annotations[path] ? hash(JSON.stringify(annotations[path])) : null;
   const localRoots = new Set(cfg.root ? [cfg.root] : []);
   const covered = (path: string) => [...localRoots].some(folder => path.startsWith(folder + "/"));
   const remoteCfg = cfg.remote ?? {};
@@ -486,6 +492,19 @@ export function installMock(cfg: MockConfig) {
     load_baseline: ({ path }: { path: string }): Snapshot | null =>
       cfg.baselines?.[path] === undefined ? null : { text: cfg.baselines[path], hash: hash(cfg.baselines[path]) },
     store_baseline: () => null,
+    load_annotations: ({ path }: { path: string }) => {
+      const id = hash(path);
+      const data = annotations[path];
+      if (data?.version > 1) return { id, token: null, data: null, newer: data.version };
+      return { id, token: annotationToken(path), data: data ? structuredClone(data) : null };
+    },
+    store_annotations: ({ path, expected, data }: { path: string; expected: string | null; data: AnnotationData | null }) => {
+      if (state.annotationWriteError) throw state.annotationWriteError;
+      if (annotations[path]?.version > 1 || expected !== annotationToken(path)) throw "Annotations changed.";
+      if (data === null) delete annotations[path];
+      else annotations[path] = JSON.parse(JSON.stringify(data));
+      return annotationToken(path);
+    },
     request_changes: (): RequestReport => cfg.report ?? { files: [], incomplete: false },
     request_baseline: () => null,
     git_status: () => ({ files: cfg.git ?? [], incomplete: false }),
@@ -893,6 +912,7 @@ export function installMock(cfg: MockConfig) {
 
   const state: MockState = {
     clipboard: cfg.clipboard ?? "",
+    annotations, annotationWriteError: null,
     disk, calls: [], writes: [], unhandled: [], exports: [], settled: false, claude: cfg.claude ?? [], claudeTurn: { revision: "ended.1", final: true }, claudeAway: false, verdictError: null, previews: {}, handlers, hash, remote,
     changeRemote(id, text) {
       remote.disk[id] = text;

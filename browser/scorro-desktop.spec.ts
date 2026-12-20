@@ -235,9 +235,10 @@ test.describe("a report beyond both Crepe limits", () => {
   });
 });
 
-test("marks and a draft belong to one open tab and never write the Markdown", async ({ page, mock }) => {
+test("a highlight, question and answer survive reopening an edited file without writing Markdown", async ({ page, mock }) => {
   const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
   await openFromMenu(page, mock);
+  expect(await mock.calls("store_annotations")).toEqual([]);
   const first = article(page).getByText("The first paragraph");
   const second = article(page).getByText("The second paragraph");
   await first.evaluate(el => document.getSelection()!.selectAllChildren(el));
@@ -252,6 +253,12 @@ test("marks and a draft belong to one open tab and never write the Markdown", as
   await expect(input).toHaveValue("Who owns the outline?");
   await button("Keep question").click();
   await expect(second).toHaveClass(/question-mark/);
+  const notePaint = () => second.evaluate(el => {
+    const name = "scorro-notes";
+    const marked = [...CSS.highlights.get(name) ?? []].some(range => el.contains(range.startContainer));
+    return marked && getComputedStyle(el, `::highlight(${name})`).textDecorationLine;
+  });
+  await expect.poll(notePaint).toBe("underline");
   const markedText = () => page.evaluate(() => [...CSS.highlights.get("scorro-highlights") ?? []].map(String));
   await expect.poll(markedText).toEqual([await first.textContent()]);
   const last = article(page).getByText("The last paragraph");
@@ -272,13 +279,188 @@ test("marks and a draft belong to one open tab and never write the Markdown", as
   expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
   await page.getByRole("button", { name: "Close plan.md" }).click();
   await expect(editor(page)).toHaveCount(0);
+  // Document revisions start at zero again on open. Every original block has moved.
+  const changed = PLAN_TEXT.replace("# Plan", "# Plan\n\nAn introduction.");
+  await mock.changeOnDisk(PLAN, changed);
+  const writes = await mock.calls("store_annotations");
+  expect(writes.at(-1)?.args.data).toMatchObject({
+    version: 1, highlights: [{ quote: expect.stringContaining("The first paragraph") }],
+    notes: [{ id: expect.any(String), kind: "question", text: "Who owns the outline?", answer: { quote: expect.stringContaining("The last paragraph") } }],
+  });
+  expect(JSON.stringify(writes.at(-1)?.args.data)).not.toContain(PLAN);
+  await mock.queue([{ path: IDEAS, directory: false, source: false, append: false, stops: [] }]);
+  await expect(editor(page)).toContainText("A list of things");
+  await openFromMenu(page, mock);
+  await expect(button("Questions · 1")).toHaveCount(0);
+  await expect.poll(markedText).toEqual([]);
+  await button("Close reader").click();
+  await mock.queue([{ path: PLAN, directory: false, source: false, append: false, stops: [] }]);
+  await tabButton(page, "plan.md").click();
+  await expect(editor(page)).toContainText("An introduction.");
+  await openFromMenu(page, mock);
+  await expect.poll(markedText).toEqual([await first.textContent()]);
+  await expect(second).toHaveClass(/question-mark/);
+  await expect.poll(notePaint).toBe("underline");
+  await expect(last).toHaveClass(/question-mark/);
+  await button("Questions · 1").click();
+  await expect(button("Go to answer")).toContainText("The last paragraph");
+  expect(await mock.calls("store_annotations")).toHaveLength(writes.length);
+  await button("Remove").click();
+  await button("Contents").click();
+  await button("Remove highlight").click();
+  await expect.poll(async () => (await mock.calls("store_annotations")).at(-1)?.result).toBeNull();
+  expect(await page.evaluate(() => window.__mock.annotations)).toEqual({});
+  expect(await mock.disk(PLAN)).toBe(changed);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("a private thought survives tab close, returns to its passage and never asks for an answer", async ({ page, mock }) => {
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  const thought = "Start the outline with the intended audience.";
+  const first = article(page).getByText("The first paragraph");
+  await openFromMenu(page, mock);
+  await first.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Thought").click();
+  await reader(page).getByRole("textbox", { name: "Your thought" }).fill(thought);
+  await button("Keep thought").click();
+  await button("Close reader").click();
+  await page.getByRole("button", { name: "Close plan.md" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(path => window.__mock.annotations[path], PLAN)).toMatchObject({
+    notes: [{ kind: "thought", text: thought, passage: { quote: expect.stringContaining("The first paragraph") } }],
+  });
   await mock.queue([{ path: PLAN, directory: false, source: false, append: false, stops: [] }]);
   await expect(editor(page)).toContainText("The first paragraph");
   await openFromMenu(page, mock);
-  await expect(button("Questions · 1")).toHaveCount(0);
-  await button("Contents").click();
-  await expect(button("Remove highlight")).toHaveCount(0);
+  await page.setViewportSize({ width: 900, height: 340 });
+  await reader(page).locator(".sc-scroll").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(first).not.toBeInViewport();
+  await article(page).getByText("The last paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await expect(button("Thought")).toBeVisible();
+  await expect(button("This answers…")).toHaveCount(0);
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await button("Thoughts · 1").click();
+  await expect(reader(page).getByText(thought, { exact: true })).toBeVisible();
+  await button("Go to thought").click();
+  await expect(first).toBeInViewport();
+  await button("Thoughts · 1").click();
+  await button("Remove").click();
+  await expect.poll(async () => (await mock.calls("store_annotations")).at(-1)?.result).toBeNull();
+  expect(await page.evaluate(() => window.__mock.annotations)).toEqual({});
+  const otherCalls = (await mock.calls()).filter(c => !["store_annotations", "load_annotations"].includes(c.cmd));
+  expect(JSON.stringify(otherCalls)).not.toContain(thought);
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
   expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("Quit waits for edits made during a private draft save and the next session can resume", async ({ page, mock }) => {
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  await openFromMenu(page, mock);
+  await article(page).getByText("The second paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Question").click();
+  const input = reader(page).getByRole("textbox", { name: "Your question" });
+  await expect(input).toHaveValue("");
+  expect(await mock.calls("store_annotations")).toEqual([]);
+  await mock.hold("store_annotations");
+  await input.fill("Who?");
+  await mock.waitForCall("store_annotations");
+  const question = "Who should review the proposed outline?";
+  await input.fill(question);
+  await mock.emit("request-quit");
+  await expect(reader(page)).toHaveCount(0);
+  expect(await mock.calls("quit")).toEqual([]);
+  await mock.release("store_annotations");
+  await mock.waitForCall("quit");
+  const record = await page.evaluate(path => window.__mock.annotations[path], PLAN);
+  expect(record).toMatchObject({ draft: { kind: "question", text: question, passage: { quote: expect.stringContaining("The second paragraph") } } });
+  const otherCalls = (await mock.calls()).filter(c => c.cmd !== "store_annotations");
+  expect(JSON.stringify(otherCalls)).not.toContain(question);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(question);
+
+  // Recreate the window and hand the fresh native mock only its serialized annotation file.
+  await page.reload();
+  await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+  await expect(editor(page)).toBeVisible();
+  await page.evaluate(({ path, record }) => { window.__mock.annotations[path] = record; }, { path: PLAN, record });
+  await openFromMenu(page, mock);
+  await button("Resume question").click();
+  await expect(input).toHaveValue(question);
+  await expect(reader(page).locator("blockquote")).toContainText("The second paragraph");
+  expect(await mock.calls("store_annotations")).toEqual([]);
+  await button("Discard draft").click();
+  await expect.poll(async () => (await mock.calls("store_annotations")).at(-1)?.result).toBeNull();
+});
+
+test("an annotation write failure blocks tab close and Quit until Retry succeeds", async ({ page, mock }) => {
+  await page.evaluate(() => { window.__mock.annotationWriteError = "Private test failure"; });
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  await openFromMenu(page, mock);
+  await article(page).getByText("The first paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await expect(reader(page).getByRole("alert")).toContainText("Reading annotations couldn’t be saved.");
+  await button("Close reader").click();
+  await page.getByRole("button", { name: "Close plan.md" }).click();
+  await expect(page.locator(".messages-anchor")).toContainText(/annotation/i);
+  expect(await mock.calls("close_document")).toEqual([]);
+  await openFromMenu(page, mock);
+  await mock.emit("request-quit");
+  await expect(reader(page)).toHaveCount(0);
+  await expect(page.locator(".app")).not.toHaveAttribute("inert", "");
+  await openFromMenu(page, mock);
+  expect(await mock.calls("quit")).toEqual([]);
+  await page.evaluate(() => { window.__mock.annotationWriteError = null; });
+  await button("Retry").click();
+  await expect(button("Retry")).toHaveCount(0);
+  await mock.emit("request-quit");
+  await mock.waitForCall("quit");
+  expect(await page.evaluate(path => window.__mock.annotations[path], PLAN)).toMatchObject({
+    highlights: [{ quote: expect.stringContaining("The first paragraph") }],
+  });
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("discarding a conflicting annotation reloads the other writer’s marks", async ({ page, mock }) => {
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  await openFromMenu(page, mock);
+  const first = article(page).getByText("The first paragraph");
+  await first.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await expect.poll(async () => (await mock.calls("store_annotations"))[0]?.result).toBeTruthy();
+  const saved = await page.evaluate(path => {
+    const record = window.__mock.annotations[path];
+    const [passage] = record.highlights as unknown[];
+    record.notes = [{ id: "other", kind: "question", passage, text: "Who is this for?" }];
+    return record;
+  }, PLAN);
+  await article(page).getByText("The second paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await expect(reader(page).getByRole("alert")).toContainText("Reading annotations couldn’t be saved.");
+  await button("Discard changes…").click();
+  await button("Discard unsaved annotations").click();
+  await button("Questions · 1").click();
+  await expect(reader(page).locator(".question-entry")).toContainText("Who is this for?");
+  await button("Close questions").click();
+  await button("Contents").click();
+  await expect(button("Remove highlight")).toHaveCount(1);
+  await expect(reader(page).getByRole("navigation")).toContainText("The first paragraph");
+  expect(await page.evaluate(path => window.__mock.annotations[path], PLAN)).toEqual(saved);
+  expect(await mock.calls("store_annotations")).toHaveLength(2);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("newer annotations stay private and untouched while reading remains available", async ({ page, mock }) => {
+  const record = { version: 25, highlights: "Private future feedback" };
+  await page.evaluate(({ path, record }) => { window.__mock.annotations[path] = record; }, { path: PLAN, record });
+  await openFromMenu(page, mock);
+  await expect(reader(page).getByRole("alert")).toContainText("A newer version saved these annotations.");
+  await expect(reader(page)).not.toContainText(record.highlights);
+  await article(page).getByText("The first paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await expect(reader(page).getByRole("button", { name: /^(Highlight|Question|Thought)$/ })).toHaveCount(0);
+  await reader(page).getByRole("button", { name: "Close reader" }).click();
+  await mock.emit("request-quit");
+  await mock.waitForCall("quit");
+  expect(await mock.calls("store_annotations")).toEqual([]);
+  expect(await page.evaluate(path => window.__mock.annotations[path], PLAN)).toEqual(record);
 });
 
 test("a verified highlight follows its passage and a missing one keeps only its original quote", async ({ page, mock }) => {
@@ -324,4 +506,27 @@ test.describe("same revision resume", () => {
     await expect(button("Remove bookmark")).toBeVisible();
     await expect(button("Back")).toHaveCount(0);
   });
+});
+
+test("clearing all annotations requires confirmation and removes only this document’s record", async ({ page, mock }) => {
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  await openFromMenu(page, mock);
+  await article(page).getByText("The first paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await article(page).getByText("The last paragraph").evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Thought").click();
+  await reader(page).getByRole("textbox").fill("Private thought for later.");
+  await button("Keep thought").click();
+  await button("Contents").click();
+  await button("Clear annotations…").click();
+  await button("Cancel").click();
+  await expect(button("Thoughts · 1")).toBeVisible();
+  await expect(button("Remove highlight")).toBeVisible();
+  await button("Clear annotations…").click();
+  await button("Delete all").click();
+  await expect(button("Thoughts · 1")).toHaveCount(0);
+  await expect(button("Remove highlight")).toHaveCount(0);
+  await expect.poll(async () => (await mock.calls("store_annotations")).at(-1)?.result).toBeNull();
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
+  expect(await mock.documentWrites()).toEqual([]);
 });

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import Contained from "./Contained";
-import type { ReadingMemory } from "./scorro/memory";
+import type { AnnotationFile } from "./annotations";
 import { dirty, type Document } from "./documents";
 
-const Reader = lazy(() => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader })));
+const loadReader = () => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader }));
+const Reader = lazy(loadReader);
 
 // Read and Scorro share one DOM Selection. Remember the original endpoints, including direction.
 // Edit and Source own their selections and must not receive a programmatic selection change.
@@ -31,19 +32,26 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, memory, onClose }: {
-  memory: ReadingMemory;
+export default function ScorroPreview({ doc, title, file, onClose }: {
+  file: AnnotationFile;
   doc: Document;
   title: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const { id } = memory;
-  const snapshot = () => ({ id, revision: String(doc.revision), text: doc.text });
+  const { status, memory, reason } = useSyncExternalStore(file.subscribe, file.snapshot);
+  const [confirmDiscard, setConfirmDiscard] = useState<number>();
+  // Revision numbers restart on tab open. Only a saved snapshot can share a
+  // revision across sessions. Unsaved text gets a fresh namespace per tab.
+  const snapshot = () => ({
+    revision: dirty(doc) ? "draft:" + file.session + ":" + doc.revision : "disk:" + doc.disk.hash,
+    sequence: doc.revision,
+    text: doc.text,
+  });
   const [input, setInput] = useState(snapshot);
   const [linkFailed, setLinkFailed] = useState(false);
-  const changed = input.revision !== String(doc.revision);
+  const changed = input.sequence !== doc.revision;
   const close = () => {
     dialog.current?.close();
     onClose();
@@ -57,6 +65,7 @@ export default function ScorroPreview({ doc, title, memory, onClose }: {
     element.showModal();
     // Fetch the parser in parallel with the lazy reader and its styles.
     prepareParser();
+    void loadReader().catch(() => {});
     // On a warm open the cached reader would otherwise try to focus its pane while the dialog is hidden.
     setOpen(true);
     return () => element.close();
@@ -67,11 +76,30 @@ export default function ScorroPreview({ doc, title, memory, onClose }: {
     <div className="scorro-preview-body">
       <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
         <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
-          {open && <Reader memory={memory} input={input} title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
-            onClose={close} onLink={onLink} />}
+          {open && (memory ? <Reader memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+            title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
+            onClose={close} onLink={onLink} /> : <button onClick={close}>Cancel opening Scorro</button>)}
         </Suspense>
       </Contained>
     </div>
+    {status === "newer" && <div className="scorro-preview-notice" role="alert">
+      A newer version saved these annotations. They were left untouched.
+    </div>}
+    {status === "unavailable" && <div className="scorro-preview-notice" role="alert">
+      Reading annotations couldn’t be loaded. You can still read this document.
+      <button onClick={file.retry}>Retry</button>
+    </div>}
+    {status === "failed" && <div className="scorro-preview-notice" role="alert">
+      {confirmDiscard !== undefined ? <>
+        Discard unsaved annotations and reload the last saved copy?
+        <button onClick={() => setConfirmDiscard(undefined)}>Cancel</button>
+        <button onClick={() => { setConfirmDiscard(undefined); file.discard(confirmDiscard); }}>Discard unsaved annotations</button>
+      </> : <>
+        Reading annotations couldn’t be saved. {reason}
+        <button onClick={file.retry}>Retry</button>
+        <button onClick={() => setConfirmDiscard(file.revision)}>Discard changes…</button>
+      </>}
+    </div>}
     {changed && <div className="scorro-preview-notice" role="status">
       A newer version is available.
       <button onClick={() => setInput(snapshot())}>Read updated version</button>

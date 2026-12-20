@@ -1,5 +1,6 @@
 mod agent_types;
 mod agents;
+mod annotations;
 mod arrivals;
 mod baselines;
 mod claude;
@@ -470,6 +471,8 @@ fn main() {
             git::git_status,
             git::git_committed,
             git::git_references,
+            annotations::load_annotations,
+            annotations::store_annotations,
             baselines::load_baseline,
             baselines::store_baseline,
             requests::request_changes,

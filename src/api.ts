@@ -7,6 +7,7 @@ import { Problem, Refused, asRefused, asUnfollowed } from "./messages";
 import { isRemote, remotePath } from "./remote-id";
 import { promptFor } from "./prompt";
 import type { Place } from "./reading";
+import type { AnnotationData, LoadedAnnotations } from "./scorro/memory";
 import type { SavedRequest } from "./request-history";
 export type SavedBaseline = Snapshot | { newer: number };
 export interface Snapshot {
@@ -399,6 +400,9 @@ export const api = {
   loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
   openReading: (index: number) => invoke<Opened | null>("open_reading", { index }),
   readingChanges: () => invoke<string[]>("reading_changes"),
+  loadAnnotations: (path: string) => onThisMac([path], () => invoke<LoadedAnnotations>("load_annotations", { path })),
+  storeAnnotations: (path: string, expected: string | null, data: AnnotationData | null) =>
+    onThisMac([path], () => invoke<string | null>("store_annotations", { path, expected, data })),
   loadReading: () => invoke<{ entries: Place[]; newer?: number }>("load_reading"),
   storeReading: (entries: Place[]) => withPaths(entries.map(e => e.path), () => invoke<void>("store_reading", { entries })),
   // The request history kept across a restart (history.rs). A file from a newer Sidelit comes back empty with `newer`.
