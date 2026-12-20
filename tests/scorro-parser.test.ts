@@ -1,21 +1,21 @@
 import { expect, it } from "vitest";
 import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
-import { proseRun } from "../packages/engine/src/prose";
+import { expandBlock, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
 
 type Root = ReturnType<typeof parseTree>;
 
-function collect(parts: Generator<Root["children"] | null, Root | undefined>) {
+function collect(text: string, parts: Generator<ParsedBlock[] | null, Root | undefined>) {
   const children: Root["children"] = [];
   for (;;) {
     const part = parts.next();
     if (part.done) return part.value && { ...part.value, children };
     if (part.value === null) children.length = 0;
-    else for (const block of part.value) children.push(block);
+    else for (const block of part.value) children.push(expandBlock(text, block));
   }
 }
 
-const parseSections = (text: string) => collect(sectionBlocks(text));
-const parseReport = (text: string) => collect(reportBlocks(text));
+const parseSections = (text: string) => collect(text, sectionBlocks(text));
+const parseReport = (text: string) => collect(text, reportBlocks(text));
 
 // Compare the complete mdast, including nested positions and the root's EOF.
 // An undefined result here would hide a regression behind whole-file fallback.
@@ -52,6 +52,18 @@ it("streams structured notes below the preview threshold and verifies late defin
   expect(parseReport(fake)).toStrictEqual(parseTree(fake));
 });
 
+it("sends only source ranges for verified prose after a short opening", () => {
+  const text = ["# Start", "Lead.", "## Early *chapter*", "Résumé 😀 **bold** and [日本語][Mixed].",
+    "# End", filler, "[mixed]: /read"].join("\r\n\r\n");
+  const parts = reportBlocks(text);
+  expect(parts.next().value).toHaveLength(2);
+  const prose = parts.next();
+  if (prose.done || !prose.value) throw Error("Missing prose");
+  expect(prose.value.map(block => block.type)).toEqual(["prose", "prose"]);
+  expect(JSON.stringify(prose.value)).not.toMatch(/chapter|Résumé|bold|日本語|Mixed/);
+  expect(parseReport(text)).toStrictEqual(parseTree(text));
+});
+
 it.each(["\n", "\r\n"])("matches every offset and inline in a prose run with %j endings", newline => {
   const first = ["\uFEFF---\nname: Essay\n---\n# Start", filler].join("\n\n");
   const paragraphs = [
@@ -67,7 +79,7 @@ it.each(["\n", "\r\n"])("matches every offset and inline in a prose run with %j 
   const run = proseRun(text, start, text.slice(0, start).split("\n").length - 1, new Set(["NOTE-1", "REPLY"]), 16384);
   const whole = parseTree(text);
   expect(run?.end).toBe(text.indexOf("# End"));
-  expect(run?.children).toStrictEqual(whole.children.slice(2, 2 + paragraphs.length));
+  expect(run?.children.map(block => expandBlock(text, block))).toStrictEqual(whole.children.slice(2, 2 + paragraphs.length));
   expect(parseSections(text)).toStrictEqual(whole);
 });
 

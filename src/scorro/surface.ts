@@ -12,8 +12,8 @@ export interface ReadingState {
 
 const inset = 24;
 
-// The first paint has one direct child per block so provisional ranges can
-// transfer exactly. Later paints may group blocks without changing their IDs.
+// Keep preview blocks as direct children during replacement so ranges can
+// transfer exactly. Later blocks may be grouped without changing their IDs.
 const grouped = new WeakMap<HTMLElement, HTMLElement[]>();
 export function blocksOf(page: HTMLElement) {
   return grouped.get(page) ?? page.children;
@@ -138,11 +138,15 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   const session = new AbortController();
   const removeSelection = installMathSelection(page);
   let drawing: AbortController | undefined;
-  let frame = 0;
-  const fail = () => {
-    if (session.signal.aborted) return;
+  let frame = 0, timer = 0;
+  const cancelPaint = () => {
     drawing?.abort();
     cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  const fail = () => {
+    if (session.signal.aborted) return;
+    cancelPaint();
     page.replaceChildren();
     grouped.delete(page);
     status({ stage: "failed", error: "Scorro couldn’t display the complete document. The source is unchanged." });
@@ -151,8 +155,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     if (session.signal.aborted) return;
     const old = place(view, page);
     const firstScreen = page.childElementCount;
-    drawing?.abort();
-    cancelAnimationFrame(frame);
+    cancelPaint();
     drawing = new AbortController();
     const { signal } = drawing;
     // Scrolling up into unread paragraphs replaces estimates above the viewport.
@@ -170,6 +173,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     });
     let index = 0;
     const ordered: HTMLElement[] = [];
+    const direct = Math.max(firstScreen, 24);
     function paint() {
       if (signal.aborted) return;
       try {
@@ -181,22 +185,26 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const limit = index + 1280;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
+        let topLevel = 0, size = 0;
         while (index < doc.root.children.length) {
           const block = renderer.renderBlock(index++);
           if (deferred) ordered.push(block);
           // Each auto-visible subtree costs the browser an intersection check
           // on every paint. Start groups at paragraphs (no top margin) and
           // keep a hard limit on how much any one jump needs to lay out.
-          if (deferred && !first && block.tagName === "P" && (!group || group.childElementCount >= 16)) {
+          if (deferred && (!first || index > direct) && block.tagName === "P" && (!group || size >= 16)) {
             group = document.createElement("div");
             group.className = "sc-batch";
             fragment.append(group);
+            topLevel++;
+            size = 0;
           }
           (group ?? fragment).append(block);
-          if (group?.childElementCount === 24) group = undefined;
-          if (index >= firstScreen && (index >= limit || fragment.childElementCount >= 160 || performance.now() >= until)) break;
+          if (!group) topLevel++;
+          else if (++size === 24) group = undefined;
+          if (index >= firstScreen && (index >= limit || topLevel >= 160 || performance.now() >= until)) break;
         }
-        if (deferred && !first) {
+        if (deferred) {
           for (const el of fragment.children) {
             if (el instanceof HTMLElement && el.classList.contains("sc-batch")) {
               el.style.setProperty("--sc-blocks", String(el.childElementCount));
@@ -208,7 +216,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           page.replaceChildren(fragment);
           if (deferred) grouped.set(page, ordered);
           restoreSelection?.();
-          if (firstScreen) reveal(view, page, old);
+          if (firstScreen && (old.block || old.fraction)) reveal(view, page, old);
         } else page.append(fragment);
         const more = index < doc.root.children.length;
         // End and browser search can jump straight to the last screen
@@ -218,7 +226,12 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           measureWhenIdle(page, doc, signal);
         }
         if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
-        if (more) frame = requestAnimationFrame(paint);
+        if (more) {
+          // Offscreen batches need a task boundary for input, but don't
+          // have to wait for a full display interval between appends.
+          if (deferred) timer = window.setTimeout(paint, 0);
+          else frame = requestAnimationFrame(paint);
+        }
       } catch { fail(); }
     }
     paint();
@@ -226,8 +239,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   void loadDocument(input, session.signal, show).then(show).catch(fail);
   return () => {
     session.abort();
-    drawing?.abort();
-    cancelAnimationFrame(frame);
+    cancelPaint();
     page.classList.remove("sc-long");
     removeSelection();
     grouped.delete(page);

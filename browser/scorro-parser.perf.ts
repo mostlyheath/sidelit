@@ -58,15 +58,19 @@ test("Scorro parser worker on the public report without drawing the article", as
     const start = performance.now();
     const worker = new Worker(url, { type: "module" });
     try {
-      return await new Promise<{ blocks: number; end?: number; ms: number }>((resolve, reject) => {
-        let blocks = 0;
+      return await new Promise<{ blocks: number; compact: number; end?: number; ms: number }>((resolve, reject) => {
+        let blocks = 0, compact = 0;
         worker.onerror = worker.onmessageerror = () => reject(new Error("Scorro parser worker failed"));
         worker.onmessage = ({ data }: MessageEvent<ParseReply>) => {
-          // Deserialize but discard each batch. No retained model, layout, math or diagram work.
-          if (data.type === "reset") blocks = 0;
-          if (data.type === "blocks") blocks += data.children.length;
+          // Count the wire format only. The full reader benchmark includes
+          // reconstructing the prose nodes, freezing them and drawing them.
+          if (data.type === "reset") blocks = compact = 0;
+          if (data.type === "blocks") {
+            blocks += data.children.length;
+            for (const child of data.children) if (child.type === "prose") compact++;
+          }
           if (data.type === "pause") worker.postMessage({ type: "resume" } satisfies ParseRequest);
-          if (data.type === "complete") resolve({ blocks, end: data.root.position?.end.offset, ms: performance.now() - start });
+          if (data.type === "complete") resolve({ blocks, compact, end: data.root.position?.end.offset, ms: performance.now() - start });
           if (data.type === "error") reject(new Error(data.reason));
         };
         worker.postMessage({ text, preview: false } satisfies ParseRequest);
@@ -76,11 +80,14 @@ test("Scorro parser worker on the public report without drawing the article", as
   const after = await memory(pid);
   await input.dispose();
   expect(result.blocks).toBe(3843);
+  expect(result.compact).toBeGreaterThan(0);
+  expect(result.compact).toBeLessThan(result.blocks);
   expect(result.end).toBe(text.length);
   expect(await page.evaluate(() => document.body.childElementCount)).toBe(0);
 
   const mib = (kib: number) => (kib / 1024).toFixed(1);
   console.log(`Scorro worker · ${text.length} UTF-16 units · ${result.blocks} blocks · ${result.ms.toFixed(1)} ms from launch through final message, preview off`);
+  console.log(`${result.compact} compact prose blocks. Loader reconstruction excluded.`);
   console.log(`Renderer ${pid} MiB · baseline RSS ${mib(before.rss)}, prior VmHWM ${mib(before.peak)}, final VmHWM ${mib(after.peak)}, peak minus baseline RSS ${mib(after.peak - before.rss)}`);
   console.log("RSS covers the entire renderer, including worker startup and message copies. VmHWM includes earlier peaks. Other processes are excluded.");
 });

@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { scorroReport } from "../scorro-report.ts";
 
-const pair = process.argv[2] === "--pair";
+const smallPair = process.argv[2] === "--small-pair";
+const pair = smallPair || process.argv[2] === "--pair";
 const directory = process.argv[pair ? 3 : 2] ?? fileURLToPath(new URL("./results", import.meta.url));
 const read = path => readFileSync(join(directory, path), "utf8").trim();
 const lines = path => read(path).split("\n").map(s => JSON.parse(s));
 const sizes = ["small", "medium", "large"];
 const chapters = [80, 420, 1280];
-const { samples: renderers, fixtures } = JSON.parse(read(pair ? "pair.json" : "results.json"));
+const { samples: renderers, fixtures } = JSON.parse(read(smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json"));
 for (const n of chapters) {
   const expected = createHash("sha256").update(scorroReport(n)).digest("hex");
   assert.equal(fixtures.find(f => f.chapters === n)?.sha256, expected);
@@ -42,17 +43,18 @@ function row(size, label, samples, keys) {
   console.log("|", [size, label, samples.length, ...keys.map(k => statistics(samples.map(r => r[k])))].join(" | "), "|");
 }
 const readers = pair ? ["scorro", "markdown-it"] : ["scorro", "markdown-it", "remark", "crepe"];
-for (const apps of pair ? [false] : [false, true]) for (const initial of [true, false]) {
+for (const apps of pair ? [false] : [false, true]) for (const initial of smallPair ? [true] : [true, false]) {
   console.log("\n### " + (apps ? "Applications" : "Renderer harness") + (initial ? " on first open" : " on reopen") + "\n");
   console.log("| Report | Reader | Opens | First prose | Complete DOM | Opening gap | Scroll gap | Find | Peak MiB |");
   console.log("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const [index,size] of sizes.entries()) {
+    if (smallPair && index !== 0) continue;
     const series = apps ? applications : Object.fromEntries(readers.map(name =>
       [name, renderers.filter(r => r.chapters === chapters[index] && r.name === name)]));
     for (const [label, samples] of Object.entries(series)) {
       const selected = samples.filter(r => (!apps || r.size === size) && (r.open === 1) === initial);
       if (!apps) {
-        const sessions = pair || index === 0 ? 4 : label === "crepe" ? 0 : 3;
+        const sessions = smallPair ? 12 : pair || index === 0 ? 4 : label === "crepe" ? 0 : 3;
         assert.equal(selected.length, sessions * (initial ? 1 : 2), "Incomplete renderer series");
       } else if (initial) {
         assert.ok(selected.length > 0, "Missing first open for " + label + " " + size);
@@ -60,4 +62,14 @@ for (const apps of pair ? [false] : [false, true]) for (const initial of [true, 
       row(size, label, selected, ["first", apps ? "ready" : "complete", apps ? "gap" : "openGap", "scrollGap", "find", "peak"]);
     }
   }
+}
+if (smallPair) {
+  assert.equal(renderers.length, 24);
+  let faster = 0;
+  for (let round = 0; round < 12; round++) {
+    const [scorro, markdown] = readers.map(name => renderers.find(r => r.round === round && r.name === name));
+    assert.ok(scorro && markdown, "Incomplete pair");
+    if (scorro.complete < markdown.complete) faster++;
+  }
+  console.log("\nScorro finished sooner in " + faster + " of 12 paired first opens.");
 }

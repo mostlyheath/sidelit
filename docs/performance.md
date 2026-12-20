@@ -324,3 +324,36 @@ The worker now starts section parsing at 16,384 UTF-16 units. Previously the 32-
 | Peak after search | 466 MiB | 452 MiB |
 
 Peak is the lifetime high-water mark of the largest single renderer. The largest individual frame gap while waiting was 62 ms. Browser search after five seconds differs from browser search immediately after scrolling. Neither number measures the built-in Find action. In the separate four-open stress check the first built-in search took 31 ms and the median on reopens was 28 ms.
+
+### Compact prose messages
+
+19 December 2026. Scorro sends offsets for headings, plain text, simple emphasis and validated references in prose runs. The loader uses the original input to construct the full tree. The worker still checks definition hints across the file. It sends full nodes for complex Markdown. Short introductions can now end at the first verified heading. On long reports the preview starts with 1,024 UTF-16 units and retries at 16,384 if needed. On browsers with deferred layout, offscreen batches yield to the browser between tasks without waiting for a display interval every time.
+
+**Renderer comparison.** The [72 opens](../bench/competitive/results/compact/pair.json) follow the [same protocol](../bench/competitive/README.md#measurement-boundaries) on Linux Chromium 159, shared eight-core EPYC-Milan host, 1280 × 860. Each row gives medians over four first opens with modules loaded. Durations are milliseconds. Peak is the largest single renderer’s lifetime RSS high-water mark sampled after native search. Opening and scroll gaps are the longest frame intervals in each phase.
+
+| Report | Renderer | First prose | Complete DOM (range) | Opening gap | Scroll gap | Browser Find | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 kB | Scorro | 59 | 154 (122–179) | 38 | 31 | 33 | 155 |
+| 172 kB | markdown-it | 160 | 170 (156–182) | 160 | 26 | 33 | 168 |
+| 901 kB | Scorro | 79 | 300 (284–528) | 44 | 31 | 242 | 228 |
+| 901 kB | markdown-it | 487 | 496 (421–550) | 487 | 28 | 67 | 274 |
+| 2.75 MB | Scorro | 61 | 481 (469–716) | 53 | 29 | 934 | 387 |
+| 2.75 MB | markdown-it | 1,329 | 1,338 (1,271–1,405) | 1,329 | 24 | 219 | 528 |
+
+The opening paragraph can be provisional. Complete DOM includes the rendering opportunity after the last append. Scorro still defers offscreen layout. Native browser search immediately after scrolling forces that work and remains slower on both larger reports. We tried larger idle layout batches and saw less consistent scrolling. We kept the existing six-group limit. The regular prose and repeated formulas in these generated inputs favor Scorro. Results exclude startup, native WebKit and physical phones.
+
+**File picker.** The [short files](../bench/competitive/results/compact/notes.jsonl) and [large report](../bench/competitive/results/compact/playground.jsonl) compare this build with `3c8db7f`. Each input had four alternating pairs of fresh Chromium sessions with two reopens per session. Times include decoding. These are medians in milliseconds from the file input change to the first frame with the opening paragraph or the ready state. The large-report sessions also scrolled and used Sidelit's Find after each open.
+
+| Chapters | First prose before → after | Ready before → after | Ready on reopen before → after |
+| --- | ---: | ---: | ---: |
+| 32 | 94 → 82 | 121 → 99 | 106 → 106 |
+| 80 | 62 → 69 | 135 → 108 | 108 → 101 |
+| 1,280 | 94 → 98 | 666 → 479 | 631 → 449 |
+
+On the large report, median peak renderer memory at ready fell from 294 to 271 MiB on first opens. The median across reopens rose from 445 to 466 MiB. This is a process lifetime peak and includes earlier reads. On reopens the first paragraph took 127 ms, up from 92 ms. Median built-in Find took 28 ms on first opens and 23 ms on reopens. The first-open scroll gap rose from 25 to 33 ms.
+
+**Private reports.** Four local reports each had two pairs of first opens in fresh playground sessions, alternating order. Against `3c8db7f`, this build reached ready sooner in seven of eight pairs. The median percentage decrease across the pairs was 6.2%. Rendered block counts matched in each pair. These measurements compare Scorro builds only.
+
+**Short report repeat.** The 172 kB completion ranges overlapped in the three-size comparison. In a separate [12 additional pairs](../bench/competitive/results/compact/small-pair.json) of fresh browser processes with alternating order, Scorro completed sooner in just two pairs. The median was 198 ms (144–242) against 156 ms (123–204) for markdown-it. First prose was 73 ms against 149 ms. Both searched in 33 ms. The small completion lead in the first run did not hold up. Keep the two runs separate.
+
+**Worker and stress checks.** In one isolated worker run on the medium input, 3,744 of 3,843 blocks traveled as ranges. The last message arrived in 97 ms with a peak 21 MiB above baseline. The worker check discards the messages, so it excludes the new reconstruction step. Use the full reader timings for comparisons. In a separate four-open stress check with 11,691 blocks, the first open reached ready in 483 ms and the worst gap across the four opens was 49 ms. That run had no measured opening task over 50 ms. Some opens in the renderer comparison had longer frame gaps.

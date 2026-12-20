@@ -1,3 +1,4 @@
+import { expandBlock, type ParsedBlock } from "./prose";
 import type { Root } from "mdast";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
@@ -6,7 +7,7 @@ export type ParseReply =
   | { type: "pause" }
   | { type: "reset" }
   | { type: "preview"; root: Root }
-  | { type: "blocks"; children: Root["children"] }
+  | { type: "blocks"; children: ParsedBlock[] }
   | { type: "complete"; root: Root }
   | { type: "error"; reason: string };
 
@@ -46,7 +47,8 @@ export async function loadDocument(
             children.length = 0;
             break;
           case "blocks":
-            for (const node of data.children) {
+            for (const block of data.children) {
+              const node = expandBlock(input.text, block);
               freezeTree(node);
               children.push(node);
             }

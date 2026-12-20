@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+For the [compact prose results](../../../docs/performance.md#compact-prose-messages), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/compact`. Use `--small-pair` instead of `--pair` to summarize the [12 additional short report pairs](compact/small-pair.json). The [short files](compact/notes.jsonl) and [large report](compact/playground.jsonl) compare two versions of the Scorro playground.
+
 For the [small-file and browser search results](../../../docs/performance.md#small-reports-and-browser-find), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/idle`. The [paired notes](idle/notes.jsonl) and [five-second search trial](idle/search.jsonl) are separate playground experiments.
 
 For the earlier [prose parser results](../../../docs/performance.md#scorro-prose-parser), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/prose`.

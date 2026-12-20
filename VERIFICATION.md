@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro compact prose messages (2026-12-19)
+
+- Type checking, the production frontend and playground builds, and all 32 Scorro Chromium cases passed on Linux. Vitest passed 1,317 tests with five skipped.
+- Reconstructed trees matched whole-file parsing including source positions for eight generated sizes, four local reports and 5,760 varied paragraphs. Worker tests cover mixed messages, frozen positions and discarding pending prose after a false definition.
+- The [renderer and file-picker comparisons](docs/performance.md#compact-prose-messages) covered 72 renderer opens, 24 additional first opens of the short report and 72 playground opens. The additional pairs favored markdown-it on small-file completion. The optimized worker and reader stress checks passed. Mac and physical phone timing remains unmeasured.
+
 ## Scorro shorter reports and browser search (2026-12-19)
 
 - Type checking and both production frontend builds passed on Linux. Vitest passed 1,316 tests with five skipped. All 32 Scorro Chromium cases passed, including backward selection across preview replacement, idle layout limits and cancellation.

@@ -123,7 +123,9 @@ it("replaces a marked preview with the exact whole parse, including definitions 
         outstanding++;
         batches.push(data.children.length);
         const last = data.children.at(-1)!;
-        const span = last.position!.end.offset! - data.children[0].position!.start.offset!;
+        const first = data.children[0];
+        const span = (last.type === "prose" ? last.end : last.position!.end.offset!) -
+          (first.type === "prose" ? first.offset : first.position!.start.offset!);
         if (data.children.length > 1) expect(span).toBeLessThan(32 * 1024);
         expect(data.children.length).toBeLessThanOrEqual(128);
       }
@@ -178,5 +180,19 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(combined).toStrictEqual(parseDocument(adjacent));
     expect(batches[0]).toBeGreaterThan(2);
     expect(batches.length).toBeLessThan(9);
+
+    // A false label can invalidate compact prose after several messages.
+    // The retry must discard every reconstructed node before publishing.
+    const prose = "# Opening\n\n" +
+      "## Details\n\nRead [the report][later] and **compare**.\n\n".repeat(400) +
+      "# Appendix\n\n";
+    for (const tail of ["[later]: /real", "~~~\n[later]: /fake\n~~~"]) {
+      replies.length = 0;
+      const source = input(prose + tail);
+      const doc = await loadDocument(source, new AbortController().signal);
+      expect(replies.includes("reset")).toBe(tail.startsWith("~~~"));
+      expect(doc).toStrictEqual(parseDocument(source));
+      expect(Object.isFrozen(doc.root.children[2].position?.start)).toBe(true);
+    }
   } finally { vi.unstubAllGlobals(); }
 });

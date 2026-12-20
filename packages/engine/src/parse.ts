@@ -3,7 +3,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { proseRun } from "./prose";
+import { proseRun, type ParsedBlock } from "./prose";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export class ReadError extends Error {}
@@ -137,7 +137,7 @@ function sameNames(expected: Set<string>, actual: Set<string>) {
 // Only a top-level ATX heading after a blank line can start a new section
 // here. Parse through the candidate's whole physical line. If a fence, math
 // block or HTML swallowed it, retry with a geometrically larger region.
-export function* sectionBlocks(text: string): Generator<Root["children"], Root | undefined> {
+export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | undefined> {
   const offset = bodyOffset(text);
   let lines = text.slice(0, offset).split("\n").length - 1;
   const next = /\n\r?\n(#{1,6}[ \t][^\r\n]*(?:\r\n?|\n|$))/g;
@@ -148,7 +148,7 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
   // Check early for a run of prose after the opening or an interruption.
   // Use larger regions when consecutive sections require the full parser.
   const probeSize = 1024;
-  let start = offset, target = probeSize, span = target;
+  let start = offset, target = 0, span = target;
   for (;;) {
     if (root && span === target) {
       const prose = proseRun(text, start, lines, labels.links, sectionSize);
@@ -191,7 +191,7 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
 
 // Only the return value commits the pending blocks. If a late definition
 // contradicts the hints, discard them before starting the whole-file parse.
-export function* reportBlocks(text: string): Generator<Root["children"] | null, Root> {
+export function* reportBlocks(text: string): Generator<ParsedBlock[] | null, Root> {
   // Structured notes can benefit from section parsing even when they're
   // short enough to skip the separate opening preview.
   if (text.length >= sectionSize) {

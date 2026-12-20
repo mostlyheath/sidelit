@@ -36,6 +36,13 @@ The first benchmark writes `test-results/reader-comparison/results.json`. Set `R
 
 For the [follow-up comparison](../../docs/performance.md#scorro-and-markdown-it), run `READER_PAIR=1 pnpm bench:readers`. It writes `test-results/reader-comparison/pair.json` separately. Each report gets four rounds of Scorro and markdown-it in alternating order, with three opens per browser process. Print the medians and ranges with `pnpm exec node bench/competitive/summary.mjs --pair test-results/reader-comparison`.
 
+The [short report follow-up](../../docs/performance.md#compact-prose-messages) uses twelve additional alternating pairs at 80 chapters, with one open per fresh browser. This checks how often the smaller timing difference holds across pairs. It keeps the same content, scroll and search assertions. Summarize these samples separately from the three-size run.
+
+```sh
+READER_SMALL_PAIR=1 pnpm bench:readers
+pnpm exec node bench/competitive/summary.mjs --small-pair test-results/reader-comparison
+```
+
 ```sh
 pnpm exec node bench/competitive/summary.mjs test-results/reader-comparison
 # Alternatively summarize the checked-in samples.

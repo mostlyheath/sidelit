@@ -7,11 +7,12 @@ import { READ_LIMIT } from "../../src/fidelity";
 
 const cases = [80, 420, 1280];
 const names = ["scorro", "remark", "markdown-it", "crepe"];
-const pair = process.env.READER_PAIR === "1";
-const output = "test-results/reader-comparison/" + (pair ? "pair.json" : "results.json");
+const smallPair = process.env.READER_SMALL_PAIR === "1";
+const pair = smallPair || process.env.READER_PAIR === "1";
+const output = "test-results/reader-comparison/" + (smallPair ? "small-pair.json" : pair ? "pair.json" : "results.json");
 
 test("same Markdown through independent production renderers", async ({baseURL}) => {
-  const smoke = process.env.READER_SMOKE === "1";
+  const smoke = !smallPair && process.env.READER_SMOKE === "1";
   const data = {
     started: new Date(), platform: platform(), kernel: release(), cpu: cpus()[0].model, cores: cpus().length,
     chromium: "", samples: [] as Record<string, unknown>[],
@@ -21,9 +22,11 @@ test("same Markdown through independent production renderers", async ({baseURL})
         crepeEligible: text.length <= READ_LIMIT};
     }),
   };
-  const rounds = pair ? 4 : names.length;
+  // Repeat the closest comparison with fresh processes only. Keep these
+  // observations separate from the regular three-size run and its reopens.
+  const rounds = smallPair ? 12 : pair ? 4 : names.length;
   for (let round = 0; round < (smoke ? 1 : rounds); round++) {
-    for (const chapters of smoke ? [80] : cases) {
+    for (const chapters of smoke || smallPair ? [80] : cases) {
       const eligible = data.fixtures.find(f => f.chapters === chapters)!.crepeEligible;
       const order = pair ? ["scorro", "markdown-it"] : names.filter(n => n !== "crepe" || eligible);
       if (!pair && round >= order.length) continue;
@@ -48,7 +51,7 @@ test("same Markdown through independent production renderers", async ({baseURL})
             return Math.max(...stats);
           }
           const priorPeak = await memory();
-          for (let i = 0; i < (smoke ? 2 : 3); i++) {
+          for (let i = 0; i < (smallPair ? 1 : smoke ? 2 : 3); i++) {
             const load = loadavg()[0];
             const result = await page.evaluate(() => window.measure!());
             if (errors.length) throw errors[0];

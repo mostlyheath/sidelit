@@ -1,4 +1,4 @@
-import type { Root } from "mdast";
+import type { ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError } from "./parse";
 
@@ -8,12 +8,12 @@ function preview(text: string) {
   // Parse a prefix independently, then withhold the final (possibly incomplete)
   // block. The authoritative parse verifies definitions across the complete
   // document. Never reuse provisional nodes in that result.
-  for (const length of [2048, 16384]) {
+  for (const length of [1024, 16384]) {
     try {
       const root = parseTree(text.slice(0, length), true);
       root.children.pop();
       // A short prefix can end inside frontmatter or the first paragraph.
-      if (length === 2048 && root.children.length < 2) continue;
+      if (length === 1024 && root.children.length < 2) continue;
       if (root.children.length) send({ type: "preview", root });
       return;
     } catch {
@@ -28,7 +28,8 @@ function preview(text: string) {
 function* deliver(text: string) {
   const parts = reportBlocks(text);
   let burst = 0;
-  let batch: Root["children"] = [];
+  let batch: ParsedBlock[] = [];
+  let start = 0;
   for (;;) {
     const part = parts.next();
     if (part.done) {
@@ -44,8 +45,8 @@ function* deliver(text: string) {
     // A section boundary needn't trigger a clone or a round trip. Fill
     // batches across adjacent short sections, retaining both size limits.
     for (const block of part.value) {
-      if (batch.length && (batch.length >= 128 ||
-          block.position!.end.offset! - batch[0].position!.start.offset! >= 32 * 1024)) {
+      const end = block.type === "prose" ? block.end : block.position!.end.offset!;
+      if (batch.length && (batch.length >= 128 || end - start >= 32 * 1024)) {
         send({ type: "blocks", children: batch });
         batch = [];
         if (++burst === 4) {
@@ -53,6 +54,7 @@ function* deliver(text: string) {
           yield;
         }
       }
+      if (!batch.length) start = block.type === "prose" ? block.offset : block.position!.start.offset!;
       batch.push(block);
     }
   }
