@@ -12,7 +12,9 @@ Work in the existing repository. Develop Sidelit and Scorro, its open-source doc
 
 ## Current trial
 
-The [standalone playground](docs/reading-trial.md#try-it-from-source) and **View → Try Scorro Reader** now use the same workspace package. Both can preview and then read the full reports. Both have a numbered Contents sidebar, saved reading preferences, highlights, thoughts and **Question → This answers…**. The desktop trial keeps annotations, bookmarks and unfinished writing on this Mac across restarts. Use **Resume** from Reading to reopen the last passage. A changed note or answer can be compared with the original and reattached explicitly. The playground keeps them for the current file and page. Try moving a marked passage, then removing it. The original quote should remain available in either case. These changes are in development. The next decision depends on reading full reports on a Mac and a phone, including selection, long pauses, reflow, memory and returning to a passage. Keep the existing Read view as the default.
+**Prioritize original PDFs alongside Markdown.** [SID-148](https://linear.app/steppe-ai/issue/SID-148/read-original-research-pdfs-locally-with-intact-figures-equations-and) starts with [Figure 1 on page 2](https://arxiv.org/pdf/2611.34147#page=2). Extracting its text loses the spatial relationship between two timelines. Open the original document locally, zoom and select the labels. Verify this on Mac and phone before expanding the trial to continuous scrolling, search and durable page anchors. Test a scan and a two-column paper before claiming general coverage.
+
+The [public playground](https://mostlyheath.github.io/sidelit/) and **View → Try Scorro Reader** now use the same workspace package. Both can preview and then read the full reports. Both have a numbered Contents sidebar, saved reading preferences, highlights, thoughts and **Question → This answers…**. The desktop trial keeps annotations, bookmarks and unfinished writing on this Mac across restarts. Use **Resume** from Reading to reopen the last passage. A changed note or answer can be compared with the original and reattached explicitly. The playground keeps them for the current file and page. Try moving a marked passage, then removing it. The original quote should remain available in either case. These changes are in development. The next decision depends on reading full reports on a Mac and a phone, including selection, long pauses, reflow, memory and returning to a passage. Keep the existing Read view as the default. In development, opt into direct entry from **Settings → General**. Measure first text and full readiness separately.
 
 Try [Two waves, one recording](samples/Aliasing.md) at laptop and phone widths. The desktop trial opens its local plot on demand. Both readers preview the phase calculation, expand the table and return to the exact footnote marker. Check whether you can follow the argument without rereading the source paragraph.
 
@@ -43,13 +45,15 @@ The trial passes when a reader can come back a week later, explain which passage
 
 [SID-142](https://linear.app/steppe-ai/issue/SID-142/find-open-questions-across-local-files-and-carry-reading-data-with-you) covers discovery and portability. [SID-143](https://linear.app/steppe-ai/issue/SID-143/read-an-existing-obsidian-vault-without-rewriting-it) covers vault interoperability.
 
-Start from existing places, bookmarks and the Reading list. Find an unfinished document or a question across local files. Add deliberate import and export of private marks with round-trip tests. Work with an ordinary folder or an existing Obsidian vault. Resolve references conservatively and let the person choose when to write a linked note.
+The desktop trial now groups unfinished reading, changed documents and private questions in Reading. Test answering a question from another local Markdown file, closing both tabs and returning to either end. Check failure and Undo before extending the library. Find an unfinished document or a question across local files. Add deliberate import and export of private marks with round-trip tests. Work with an ordinary folder or an existing Obsidian vault. Resolve references conservatively and let the person choose when to write a linked note.
 
 The trial passes when someone can return to a question from a different document, move their material and recover its context without adopting a required storage service.
 
 ## 4. Optional agent conversations
 
 Track the provider contract in [SID-144](https://linear.app/steppe-ai/issue/SID-144/define-provider-capabilities-for-a-passage-discussion-with-explicit) and the bb route in [SID-122](https://linear.app/steppe-ai/issue/SID-122/send-a-passage-to-the-agent-thread-you-are-in-bb-threads-and-name).
+
+Track the installable [bb plugin (SID-146)](https://linear.app/steppe-ai/issue/SID-146/build-a-bb-plugin-for-sidelit) and [Tern plugin (SID-147)](https://linear.app/steppe-ai/issue/SID-147/build-a-tern-plugin-for-sidelit) separately. Start each with a user-chosen document, verify the handoff and keep both optional. Confirm Tern’s extension points before choosing its implementation.
 
 Design the interface around capabilities and verified destinations. Try bb as one adapter alongside existing routes. Attach several pieces of evidence to a question, inspect the exact outgoing context and bring a bounded reply back to its original revision. Try deeper research while reading continues. Keep receipt, completion of a turn, an answer and a review verdict distinct.
 

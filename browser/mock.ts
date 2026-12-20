@@ -241,6 +241,7 @@ export function installMock(cfg: MockConfig) {
   if (savedReading) cfg.reading = JSON.parse(savedReading);
   const listedReading = [...(cfg.reading ?? [])];
   const annotations: MockState["annotations"] = {};
+  const annotationId = (path: string) => hash(path).slice(1).split("-")[0].padStart(64, "0");
   const annotationToken = (path: string) => annotations[path] ? hash(JSON.stringify(annotations[path])) : null;
   const localRoots = new Set(cfg.root ? [cfg.root] : []);
   const covered = (path: string) => [...localRoots].some(folder => path.startsWith(folder + "/"));
@@ -497,14 +498,14 @@ export function installMock(cfg: MockConfig) {
       cfg.baselines?.[path] === undefined ? null : { text: cfg.baselines[path], hash: hash(cfg.baselines[path]) },
     store_baseline: () => null,
     load_annotations: ({ path }: { path: string }) => {
-      const id = hash(path);
+      const id = annotationId(path);
       const data = annotations[path];
-      if (data?.version > 1) return { id, token: null, data: null, newer: data.version };
+      if (data?.version > 2) return { id, token: null, data: null, newer: data.version };
       return { id, token: annotationToken(path), data: data ? structuredClone(data) : null };
     },
     store_annotations: ({ path, expected, data }: { path: string; expected: string | null; data: AnnotationData | null }) => {
       if (state.annotationWriteError) throw state.annotationWriteError;
-      if (annotations[path]?.version > 1 || expected !== annotationToken(path)) throw "Annotations changed.";
+      if (annotations[path]?.version > 2 || expected !== annotationToken(path)) throw "Annotations changed.";
       if (data === null) delete annotations[path];
       else annotations[path] = JSON.parse(JSON.stringify(data));
       return annotationToken(path);
@@ -565,6 +566,27 @@ export function installMock(cfg: MockConfig) {
     load_review: (): { record: ReviewRecord } => ({ record: cfg.review ?? { version: 1, notes: [] } }),
     store_review: () => null,
     quit: () => null,
+    reading_questions: () => ({
+      documents: (cfg.reading ?? []).filter(p => p.seen && !p.handed && p.path.startsWith("/") && /\.(md|markdown)$/i.test(p.path))
+        .map(({ path }) => ({
+          path, id: annotationId(path), token: annotationToken(path) ?? undefined,
+          questions: annotations[path]?.version <= 2 ? (annotations[path] as unknown as AnnotationData).notes
+            .filter(n => n.kind === "question").map(n => ({
+              id: n.id, text: n.text, answered: !!(n.answer || n.linkedAnswer), linkedId: n.linkedAnswer?.id,
+            })) : [],
+        })),
+      truncated: false,
+    }),
+    link_reading_answer: ({ id, token, noteId, evidence }: { id: string; token: string; noteId: string; evidence: import("@sidelit/scorro").ScorroAnchor | null }) => {
+      const path = cfg.reading?.find(p => p.seen && !p.handed && annotationId(p.path) === id)?.path;
+      if (!path || state.annotationWriteError || token !== annotationToken(path)) throw "Annotations changed.";
+      const data = annotations[path] as unknown as AnnotationData;
+      const q = data.notes.find(n => n.kind === "question" && n.id === noteId);
+      if (!q || q.answer || (!!q.linkedAnswer === !!evidence)) throw "Annotations changed.";
+      if (evidence) { data.version = 2; q.linkedAnswer = structuredClone(evidence); }
+      else delete q.linkedAnswer;
+      return annotationToken(path);
+    },
     reading_changes: () => (cfg.reading ?? []).filter(p => p.seen && covered(p.path) && p.path in disk && hash(disk[p.path]) !== p.seen.hash).map(p => p.path),
     open_reading: ({ index }: { index: number }) => {
       const path = listedReading[index]?.path;

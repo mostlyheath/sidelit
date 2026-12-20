@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Documents, dirty, comparisonStale, readAs, returnedToBaseline, type Transport } from "../src/documents";
 import { sourceReason, lineEndings, frontmatter, replaceBody } from "../src/fidelity";
 import * as fidelity from "../src/fidelity";
+import { sessionSnapshot } from "../src/recovery";
 import { documentKind } from "../src/marks";
 import type { Snapshot, SaveResult } from "../src/api";
 import { checkBeforeWrite } from "../src/markdown-blocks";
@@ -380,6 +381,32 @@ describe("review and recovery", () => {
     expect(store.get("/a.md")!.mode).toBe("source");
     store.setMode("/a.md", "rendered");
     expect(store.get("/a.md")!.mode).toBe("rendered");
+  });
+  it("defers the editor gate through reader opens and refreshes, then checks the current bytes", async () => {
+    const { store, disk } = setup();
+    const path = "/a.md";
+    store.remove(path);
+    const check = vi.spyOn(fidelity, "sourceReason");
+    try {
+      store.open({ path, parent: "/", snapshot: snap("# Original\r\n") }, "reader");
+      const text = "\uFEFF# Changed\r\n";
+      disk(text);
+      await store.refresh(path);
+      expect(store.get(path)).toMatchObject({ editorPending: true, text, revision: 1 });
+      expect(sessionSnapshot(store, "/", path).documents).toEqual([{ path, text, disk: snap(text), mode: "rendered" }]);
+      expect(check).not.toHaveBeenCalled();
+      store.setMode(path, "rendered");
+      expect(check).toHaveBeenCalledExactlyOnceWith(text);
+      expect(store.get(path)).toMatchObject({ mode: "source", reason: expect.stringContaining("byte-order"), text, revision: 1 });
+      expect(store.get(path)?.editorPending).toBeUndefined();
+    } finally { check.mockRestore(); }
+  });
+  it("never replaces an open draft or its mode with a new reader session", () => {
+    const { store } = setup();
+    store.edit("/a.md", "unsaved");
+    const original = store.get("/a.md");
+    store.open({ path: "/a.md", parent: "/", snapshot: snap("# Replacement") }, "reader");
+    expect(store.get("/a.md")).toBe(original);
   });
   it("does not run the Markdown parser for typing or unrelated updates", () => {
     const check = vi.spyOn(fidelity, "sourceReason");

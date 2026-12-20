@@ -1,37 +1,8 @@
 // SCORRO_PREVIEW=1 against the built playground. No private files or desktop bridge.
-import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { memory, rendererPid } from "../bench/renderer-memory";
+import { expect, test } from "@playwright/test";
 import type { ParseReply, ParseRequest } from "@sidelit/scorro/loader";
 import { scorroReport } from "../bench/scorro-report";
-
-// Chromium may keep spare renderers. Identify this page's PID with one named
-// event, then finish tracing before taking either memory or timing samples.
-async function rendererPid(page: Page) {
-  const cdp = await page.context().browser()!.newBrowserCDPSession();
-  const marker = "scorro-parser-baseline";
-  let pid = 0;
-  try {
-    cdp.on("Tracing.dataCollected", ({ value }) => {
-      for (const event of value) if (event.name === marker) pid = Number(event.pid);
-    });
-    await cdp.send("Tracing.start", { categories: "blink.user_timing", transferMode: "ReportEvents" });
-    await page.evaluate(name => { performance.mark(name); }, marker);
-    const done = new Promise<void>(resolve => cdp.once("Tracing.tracingComplete", () => resolve()));
-    await cdp.send("Tracing.end");
-    await done;
-    const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
-    if (!processInfo.some(p => p.id === pid && p.type === "renderer")) throw new Error("Could not identify the parser renderer");
-    return pid;
-  } finally { await cdp.detach(); }
-}
-
-async function memory(pid: number) {
-  const status = await readFile(`/proc/${pid}/status`, "utf8");
-  const rss = Number(status.match(/^VmRSS:\s+(\d+) kB/m)?.[1]);
-  const peak = Number(status.match(/^VmHWM:\s+(\d+) kB/m)?.[1]);
-  if (!rss || !peak) throw new Error("Renderer resident and peak memory unavailable");
-  return { rss, peak };
-}
 
 test("Scorro parser worker on the public report without drawing the article", async ({ browser, browserName, baseURL, page }) => {
   test.skip(process.env.SCORRO_PREVIEW !== "1" || browserName !== "chromium" || process.platform !== "linux",

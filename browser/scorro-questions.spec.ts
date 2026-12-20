@@ -9,7 +9,7 @@ async function select(passage: Locator) {
 for (const width of [390, 1280]) {
   test("keep a private question, answer it from a later passage and return at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 790 });
-    await page.goto("/playground/");
+    await page.goto("/playground/?sample=experts");
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const article = page.locator("article");
     const start = article.getByText("Imagine a model", { exact: false });
@@ -64,7 +64,7 @@ for (const width of [390, 1280]) {
 }
 
 test("return to selected words deep inside a long paragraph", async ({ page }) => {
-  await page.goto("/playground/");
+  await page.goto("/playground/?sample=experts");
   const text = "A long passage continues. ".repeat(450) + "**Selected words** " + "It continues. ".repeat(300);
   await page.locator("input[type=file]").setInputFiles({ name: "report.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
   const selected = page.locator("article strong", { hasText: "Selected words" });
@@ -81,7 +81,7 @@ test("return to selected words deep inside a long paragraph", async ({ page }) =
 });
 
 test("a question in an offscreen group returns to its exact block", async ({ page }) => {
-  await page.goto("/playground/");
+  await page.goto("/playground/?sample=experts");
   await page.locator("input[type=file]").setInputFiles({
     name: "observations.md", mimeType: "text/markdown", buffer: Buffer.from(scorroReport(98)),
   });

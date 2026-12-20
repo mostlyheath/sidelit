@@ -43,7 +43,7 @@ export function savePlace(doc: ScorroDocument, spot: Place, end: boolean, charac
     n.position.start.offset !== undefined && n.position.end.offset - n.position.start.offset === length &&
     fingerprint(doc, i) === key);
   return {
-    revision: doc.input.revision, block: spot.block,
+    revision: doc.input.revision, block: spot.block, total: doc.root.children.length,
     offset: Math.max(0, Math.min(1e6, Math.round(spot.fraction * 1e6))),
     ...(key && { fingerprint: key, unique: !!unique }),
     ...(end && { end: true }),

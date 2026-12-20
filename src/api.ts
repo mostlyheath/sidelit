@@ -7,7 +7,7 @@ import { Problem, Refused, asRefused, asUnfollowed } from "./messages";
 import { isRemote, remotePath } from "./remote-id";
 import { promptFor } from "./prompt";
 import type { Place } from "./reading";
-import type { AnnotationData, LoadedAnnotations } from "./scorro/memory";
+import type { AnnotationData, LoadedAnnotations, ReadingQuestions } from "./scorro/memory";
 import type { SavedRequest } from "./request-history";
 export type SavedBaseline = Snapshot | { newer: number };
 export interface Snapshot {
@@ -400,6 +400,9 @@ export const api = {
   loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
   openReading: (index: number) => invoke<Opened | null>("open_reading", { index }),
   readingChanges: () => invoke<string[]>("reading_changes"),
+  readingQuestions: () => invoke<ReadingQuestions>("reading_questions"),
+  linkReadingAnswer: (id: string, token: string, noteId: string, evidence: import("@sidelit/scorro").ScorroAnchor | null) =>
+    invoke<string>("link_reading_answer", { id, token, noteId, evidence }),
   loadAnnotations: (path: string) => onThisMac([path], () => invoke<LoadedAnnotations>("load_annotations", { path })),
   storeAnnotations: (path: string, expected: string | null, data: AnnotationData | null) =>
     onThisMac([path], () => invoke<string | null>("store_annotations", { path, expected, data })),

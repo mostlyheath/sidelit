@@ -55,7 +55,10 @@ test.describe("fresh launch without a folder", () => {
     await row(page, "earlier.md").click();
     await expect(tabButton(page, "earlier.md")).toBeVisible();
     await expect(row(page, "earlier.md")).toContainText("Changed");
+    // Allow React to reveal the lazy editor while the page clock is paused.
+    await page.clock.runFor(500);
     await expect(page.locator(".rich-editor .ProseMirror")).toBeVisible();
+    await expect(row(page, "earlier.md")).toContainText("Changed");
     await page.clock.runFor(2700);
     await expect(row(page, "earlier.md")).toContainText("Read on");
     await page.getByRole("button", { name: "Close earlier.md" }).click();

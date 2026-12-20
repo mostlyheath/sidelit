@@ -329,12 +329,14 @@ python3 scripts/webkit-shot.py http://127.0.0.1:5220/ out.png --init /tmp/init.j
 ```sh
 pnpm bench                  # change detection, the outline, stepping, the fidelity gate, Check Links
 pnpm bench:browser          # opening and typing in a 256 KiB document, 1 and 8 MiB in Source, Read on request, and the largest diagrams, in Chromium
+pnpm bench:pdf              # Linux Chromium, local PDFs, both widths, timings and memory
+pnpm bench:pdf:compare      # also run the PDF.js single-page reference
 pnpm bench:scorro:reader    # build the optimized playground, open a report four times, Find its last reference and go Back
 pnpm bench:scorro:parser    # Linux Chromium, isolated worker peak and time through the final batch
 cargo run --release --locked --manifest-path src-tauri/Cargo.toml --example folder-bench -- src-tauri/target
 ```
 
-The **Benchmarks** workflow (`.github/workflows/bench.yml`, triggered with `gh workflow run Benchmarks --ref main`) runs `pnpm bench`, `pnpm bench:browser` and the Rust folder benchmark on a hosted Apple Silicon runner and puts the tables in the run's summary. Run `pnpm bench:scorro:reader` locally to measure the optimized Scorro playground.
+The **Benchmarks** workflow (`.github/workflows/bench.yml`, triggered with `gh workflow run Benchmarks --ref main`) runs `pnpm bench`, `pnpm bench:browser` and the Rust folder benchmark on a hosted Apple Silicon runner and puts the tables in the run's summary. Run `pnpm bench:scorro:reader` locally to measure the optimized Scorro playground. The Linux job also checks the [PDF workloads](../bench/pdf/README.md) once and archives their measurements. Use Node 24+ for the Linux PDF benchmarks.
 
 `pnpm bench` runs `bench/*.bench.ts` in Vitest on a 256 KiB Markdown document that `bench/document.ts` generates the same way each time. It prints the median and the fastest of several runs. `pnpm bench:browser` runs `browser/*.perf.ts` with `playwright.perf.config.ts`: one test at a time, tracing off (it snapshots the page on every action), against the same mocked backend. `folder-bench` makes 50,000 documents in nested folders under the folder it is given, times listing, file-name search, content search, and opening a 256 KiB file through the real `search.rs` and `files.rs`, and removes the folder. Give it a folder on disk: on Linux the default temporary folder is often in memory.
 

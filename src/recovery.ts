@@ -34,7 +34,8 @@ export const RECOVERY_LEFT_ALONE = "Recovery data saved by a newer Sidelit was l
 
 export function sessionSnapshot(documents: Documents, workspace: string, active: string, approvals: CloseApproval[] = [], unsent?: SavedUnsent): Session {
   const discarded = new Set(approvals.filter((a) => a.discard).map((a) => a.path));
-  const saved = documents.docs.filter((d) => !discarded.has(d.path) && !readOnly(d)).map(({ path, text, disk, mode }) => ({ path, text, disk, mode }));
+  const saved = documents.docs.filter((d) => !discarded.has(d.path) && !readOnly(d))
+    .map(({ path, text, disk, mode, editorPending }) => ({ path, text, disk, mode: editorPending ? "rendered" as const : mode }));
   const kept = checkpointUnsent(unsent, saved.map((d) => d.path));
   return { documents: saved, workspace: workspace || null, active: saved.some((d) => d.path === active) ? active : saved.at(-1)?.path ?? null, ...(kept ? { unsent: kept } : {}) };
 }

@@ -391,3 +391,60 @@ Scorro’s first paragraph can be provisional. Complete DOM allows a rendering o
 | Direct input | 80 | 74 → 59 | 113 → 115 | 104 → 101 |
 
 The largest gains came when the picker gave the worker time to start. Direct input first-open completion was slightly slower in both sizes. In a separate four-open stress check on 11,691 blocks the first open reached ready in 544 ms, the longest frame gap was 55 ms and no opening main-thread task reached 50 ms.
+
+### Direct opening in Scorro
+
+The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.
+
+| Markdown bytes | Route | First Scorro blocks | Full Scorro DOM |
+| ---: | --- | ---: | ---: |
+| 137,305 | Via Read | 1,674 | 1,736 |
+| 137,305 | Direct | 281 | 377 |
+| 900,799 | Via Source | 1,001 | 1,220 |
+| 900,799 | Direct | 273 | 486 |
+
+These compare two paths to the same reader. They exclude app startup, native disk access and user reaction time. A browser frame observing blocks does not establish native paint latency. Recheck in the installed Mac app before using these as desktop performance claims.
+
+To reproduce, run `pnpm build` and `pnpm exec vite preview --host 127.0.0.1 --port 5274 --strictPort`. In another terminal use `BROWSER_PORT=5274 pnpm bench:browser scorro-direct`. Make sure the production server is running first so the runner reuses it.
+
+### PDF reading
+
+The [PDF benchmark](../bench/pdf/README.md) exercises the shared viewer in the production playground. It uses a fresh Linux Chromium for every width, file, build and round. Timings start at file selection in an open app and end on a frame with the requested canvas and selectable text. Each cell below is a median of three sessions in milliseconds on December 20, 2026.
+
+| File | CSS width | Original open | Current open | PDF.js reference open | Original back | Current back |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Short report | 1280 | 589 | 258 | 401 | 76 | 15 |
+| Short report | 390 | 616 | 272 | 346 | 51 | 15 |
+| 320-page vector report | 1280 | 642 | 351 | 438 | 88 | 12 |
+| 320-page vector report | 390 | 625 | 292 | 452 | 85 | 14 |
+| 48 MiB scans | 1280 | 699 | 486 | 481 | 141 | 4 |
+| 48 MiB scans | 390 | 781 | 421 | 546 | 143 | 7 |
+| Research paper | 1280 | 777 | 454 | 544 | 59 | 15 |
+| Research paper | 390 | 705 | 338 | 556 | 51 | 10 |
+
+The [raw measurements and changes](../bench/pdf/results/README.md) cover 96 timed sessions plus 16 sessions for fidelity. All 56 canvas and text comparisons matched the original. The app and the single-page reference both use PDF.js. These numbers measure viewer behavior on one Linux machine. The narrow viewport uses double-density rendering. App launch, network download, native macOS and real mobile hardware are outside this experiment.
+
+A practical first target is selectable text within 500 ms, a first turn within 100 ms, a return within 33 ms and no frame gaps above 50 ms. All eight median opens and returns met those targets. First visits to scan pages took 120 and 128 ms. The paper still produced a 101 ms gap. The [full tables](../bench/pdf/results/report.md) include warm reopens, individual navigation actions, scroll gaps, long tasks and memory.
+
+The reference prepares neighboring pages and reaches page 2 of the paper in 33 ms at laptop width against our 93 ms. Sidelit keeps just the most recent views. Its peak renderer memory for the same workload rose from 299 to 317 MiB with the cache. The reference peaked at 452 MiB. For scans those numbers were 392, 407 and 549 MiB. A useful next experiment is to prepare the next page within a fixed memory budget while measuring long frames during reading.
+
+### PDF page preparation and frame gaps
+
+A second [paired comparison](../bench/pdf/results/lookahead.md) used the first optimized viewer as its baseline. Both builds got the same 600 ms pause on page 1. The immediate turn came on the final reopen with warm modules and a fresh document. These timings cover page 2 only. All times are medians in milliseconds over three fresh Linux Chromium sessions per cell.
+
+| PDF | Width | After pause, before → now | Immediate, before → now | Peak renderer MiB, before → now |
+| --- | ---: | ---: | ---: | ---: |
+| Short report | 1280 | 49 → 17 | 37 → 54 | 286 → 304 |
+| Short report | 390 | 57 → 18 | 47 → 50 | 229 → 226 |
+| Vector report | 1280 | 92 → 19 | 81 → 77 | 316 → 309 |
+| Vector report | 390 | 90 → 18 | 87 → 68 | 258 → 253 |
+| Scans | 1280 | 118 → 15 | 120 → 105 | 407 → 404 |
+| Scans | 390 | 98 → 15 | 95 → 113 | 357 → 354 |
+| Research paper | 1280 | 114 → 23 | 85 → 109 | 330 → 332 |
+| Research paper | 390 | 104 → 23 | 76 → 116 | 272 → 270 |
+
+The paper’s worst action frame gap at 1280 px was 85 ms in this baseline and 44 ms after the change. The earlier 101 ms observation came from the first pass. Preparation added work during the reading pause. The median largest gap in that pause rose from 20 to 34 ms. The worst action gap across the new viewer’s entire corpus was 63 ms on the narrow vector report.
+
+Preparation won every paused comparison. The second worker also reduced long frames on the paper. Its extra setup and transfers hurt some immediate turns and reopens. Warm paper opens rose from 300.5 to 385.5 ms at 1280 px. Scan peak RSS fell only 3 MiB at both widths, too small to claim a meaningful memory reduction. File size is a coarse proxy for decoded image cost. More samples on physical devices and a longer sequence of turns are needed to tune that policy.
+
+A [separate comparison with PDFSinglePageViewer](../bench/pdf/results/reference-paper.jsonl) used the same paper, pause and immediate-turn sequence. At 1280 px the prepared turn took 23 ms in Sidelit and 16 ms in the reference. At 390 px it took 19 and 25 ms. Immediate turns in Sidelit took 111 and 95 ms against 89 and 55 ms. The largest Sidelit gap in this run was 108 ms, on a 390 px cold open. A 79 ms gap also occurred during one reading pause at 1280 px. The worker reduces some stalls but occasional long frames remain.

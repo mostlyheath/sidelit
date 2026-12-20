@@ -6,7 +6,8 @@ import { Icon } from "./Icon";
 import { useMarks } from "./marks";
 import { ParagraphAction } from "./ParagraphAction";
 import { MarginMarks } from "./MarginMarks";
-import type { ReadingNote, ReadingMemory } from "./memory";
+import type { QuestionLibrary, ReadingNote, ReadingMemory } from "./memory";
+import { blocksOf, prepareDestination, scrollToMatch } from "./surface";
 import "./questions.css";
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
   onPickPassage: () => void;
   go: (block: number) => void;
   memory?: ReadingMemory;
+  library?: QuestionLibrary;
   hasBookmarks?: boolean;
   margins: boolean;
   session?: RefObject<boolean>;
@@ -58,6 +60,29 @@ function Quote({ passage, compare }: { passage: ScorroAnchor; compare?: boolean 
   </blockquote>;
 }
 
+function OtherQuestions({ questions, linking, onLink }: {
+  questions: QuestionLibrary["questions"];
+  linking: boolean;
+  onLink: (path: string, id: string) => void;
+}) {
+  if (!questions.length) return null;
+  const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  // Only show the folder when two documents would otherwise look identical.
+  const paths = new Map<string, string | null>();
+  for (const { path } of questions) {
+    const label = name(path);
+    if (!paths.has(label)) paths.set(label, path);
+    else if (paths.get(label) !== path) paths.set(label, null);
+  }
+  return <div className="sc-other-questions">
+    <h3>Other documents</h3>
+    {questions.map(q => <button key={JSON.stringify([q.path, q.id])} className="question-choice"
+      disabled={linking} onClick={() => onLink(q.path, q.id)}>
+      <small>{paths.get(name(q.path)) ? name(q.path) : q.path}</small>{q.text}
+    </button>)}
+  </div>;
+}
+
 function ClearAnnotations({ onClear }: { onClear: () => void }) {
   const [confirm, setConfirm] = useState(false);
   return <div className="sc-clear-marks">
@@ -71,25 +96,32 @@ function ClearAnnotations({ onClear }: { onClear: () => void }) {
 
 // Keep the draft separate from the current selection. Dismissing the sheet or
 // selecting another sentence must never retarget an unfinished question.
-export const Questions = memo(function Questions({ doc, article, visible, open, toggle, onPickPassage, go, memory, hasBookmarks, margins, session, host, summaryHost }: Props) {
+export const Questions = memo(function Questions({ doc, article, visible, open, toggle, onPickPassage, go, memory, library, hasBookmarks, margins, session, host, summaryHost }: Props) {
   const [notes, setNotes] = useState<ReadingNote[]>(() => memory?.notes ?? []);
   const [highlights, setHighlights] = useState<ScorroAnchor[]>(() => memory?.highlights ?? []);
   const [selected, setSelected] = useState(false);
-  const [group, setGroup] = useState<string[]>();
+  useEffect(() => { if (selected) library?.prepare(); }, [selected, library]);
+  const initialQuestion = useRef(library?.target?.noteId);
+  const [group, setGroup] = useState<string[] | undefined>(() => {
+    const id = initialQuestion.current;
+    return id && notes.some(q => q.id === id) ? [id] : undefined;
+  });
   const [mode, setMode] = useState<"ask" | "answer" | "list" | "unsupported" | Repair>("list");
   const repair = typeof mode === "object" ? mode : undefined;
   const [draft, setDraft] = useState<ReadingNote | undefined>(() => memory?.draft);
   const [evidence, setEvidence] = useState<ScorroAnchor>();
+  const [linkState, setLinkState] = useState<"idle" | "linking" | "failed">("idle");
+  const linking = linkState === "linking";
   const actions = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLElement>(null);
-  const [recent, setRecent] = useState<{ message: string; undo: () => void }>();
+  const [recent, setRecent] = useState<{ message: string; undo?: () => void | Promise<boolean>; reopened?: ReadingNote }>();
   useEffect(() => {
     if (!recent) return;
     const timer = window.setTimeout(() => setRecent(undefined), 6000);
     return () => window.clearTimeout(timer);
   }, [recent]);
   const { marks, candidates, draftLocated } = useMarks(doc, article, highlights, notes, draft?.passage);
-  const pending = notes.filter(q => q.kind === "question" && !q.answer);
+  const pending = notes.filter(q => q.kind === "question" && !q.answer && !q.linkedAnswer);
   const localId = useRef(0);
   const collection = notes.some(q => q.kind === "thought")
     ? notes.some(q => q.kind === "question") ? "Notes" : "Thoughts"
@@ -97,10 +129,24 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
   const resume = draft?.kind === "thought" ? "Resume thought" : "Resume question";
   function noteStatus(q: ReadingNote) {
     if (!marks.has(q.passage) || (q.answer && !marks.has(q.answer))) return "Needs review";
-    return q.kind === "thought" ? "Thought" : q.answer ? "Answered" : "Open question";
+    return q.kind === "thought" ? "Thought" : q.answer || q.linkedAnswer ? "Answered" : "Open question";
   }
   const occupied = !!(draft || notes.length || highlights.length);
   const lifetime = memory ? "Private to this Mac. Changes and drafts save automatically." : "Kept until you switch files or close this page.";
+
+  // Normal navigation dismisses the margin. On arrival from the reading list
+  // keep the note open, even when the original passage now needs review.
+  useLayoutEffect(() => {
+    if (!initialQuestion.current || !sheet.current) return;
+    const question = notes.find(q => q.id === initialQuestion.current);
+    initialQuestion.current = undefined;
+    if (!question) return;
+    sheet.current.querySelector<HTMLElement>(".question-entry strong")?.focus({ preventScroll: true });
+    const mark = marks.get(question.passage);
+    if (!mark) return;
+    prepareDestination(article, mark.block);
+    scrollToMatch(article.parentElement!, mark.formulas[0] ?? blocksOf(article)[mark.block], mark.ranges[0]);
+  }, [article, marks, notes, open, visible]);
 
   // Dock beside the text only when the actual margin can hold a legible card.
   useLayoutEffect(() => {
@@ -239,6 +285,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       return;
     }
     if (action === "answer") {
+      setLinkState("idle");
       setEvidence(passage);
       setMode("answer");
     } else {
@@ -249,11 +296,44 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     toggle();
   }
   function answer(question: ReadingNote, passage?: ScorroAnchor) {
-    const next = { ...question, answer: passage };
+    const next = { ...question, answer: passage, linkedAnswer: undefined };
     setNotes(items => items.map(q => q === question ? next : q));
-    setRecent(passage ? { message: "Answered", undo: () => setNotes(notes) } : undefined);
+    setRecent({
+      message: passage ? "Answered" : "Question reopened",
+      reopened: passage ? undefined : next,
+      undo: () => setNotes(items => items.map(q => q === next ? question : q)),
+    });
     setEvidence(undefined);
     if (passage) toggle();
+  }
+
+  async function linkAnswer(path: string, id: string) {
+    if (!library || !evidence || linking) return;
+    const card = sheet.current;
+    setLinkState("linking");
+    const undo = await library.link(path, id, evidence).catch(() => false as const);
+    setLinkState(undo ? "idle" : "failed");
+    // Keep Undo available after dismissal without disturbing a newer action.
+    if (sheet.current !== card) {
+      if (!sheet.current) setRecent(current => current ?? (undo ?
+        { message: "Answer linked", undo } : { message: "Couldn’t link this answer." }));
+      return;
+    }
+    if (!undo) {
+      if (card) card.scrollTop = 0;
+      return;
+    }
+    setRecent({ message: "Answer linked", undo });
+    setEvidence(undefined);
+    toggle();
+  }
+
+  async function undoRecent() {
+    setRecent(undefined);
+    const result = recent?.undo?.();
+    if (result && !await result.catch(() => false)) {
+      setRecent(current => current ?? { message: "Couldn’t undo. Check the original question." });
+    }
   }
 
   function removeHighlight(h: ScorroAnchor) {
@@ -381,11 +461,11 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
         <button onClick={() => begin("question")}>Question</button>
         <button onClick={() => begin("thought")}>Thought</button>
       </>}
-      {!!pending.length && <button onClick={() => begin("answer")}>This answers…</button>}
+      {(pending.length > 0 || !!library?.questions.length) && <button disabled={linking} onClick={() => begin("answer")}>This answers…</button>}
     </div>}
     {!selected && recent && <div className="question-summary">
       <span role="status">{recent.message}</span>
-      <button onClick={() => { recent.undo(); setRecent(undefined); }}>Undo</button>
+      {recent.undo && <button onClick={undoRecent}>Undo</button>}
     </div>}
   </>;
   const thought = draft?.kind === "thought";
@@ -439,25 +519,31 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       </div>
     </form>}
     {mode === "answer" && evidence && <>
+      {linkState === "failed" && <p role="alert">Couldn’t link this answer. Check that the question is still open.</p>}
+      {linking && <p role="status">Linking answer…</p>}
       <Quote passage={evidence} />
-      {pending.map(q => <button key={q.id} className="question-choice" onClick={() => answer(q, evidence)}>
+      {pending.map(q => <button key={q.id} className="question-choice" disabled={linking} onClick={() => answer(q, evidence)}>
         <small>{q.passage.path.at(-1) || "Open question"}</small>{q.text}
       </button>)}
+      {library && <OtherQuestions questions={library.questions} linking={linking} onLink={linkAnswer} />}
     </>}
     {mode === "list" && shown.map(q => <div className="question-entry" key={q.id}>
       {!single && <small>{noteStatus(q)}</small>}
       <Quote passage={q.passage} />
-      <strong>{q.text}</strong>
+      <strong tabIndex={-1}>{q.text}</strong>
       {q.answer && (marks.has(q.answer) ?
         <button className="question-choice" aria-label="Go to answer" onClick={() => visit(q.answer!)}>
           <small>{q.answer.path.at(-1) || "Go to answer"} ↗</small>{q.answer.quote}
         </button> : <Quote passage={q.answer} />)}
+      {q.linkedAnswer && (library ?
+        <button className="question-choice" aria-label="Go to linked answer" onClick={() => library.visit(q.linkedAnswer!, q.id)}>
+          <small>Go to linked answer ↗</small>{q.linkedAnswer.quote}
+        </button> : <Quote passage={q.linkedAnswer} />)}
       <div className="question-row">
         {marks.has(q.passage) ? <button onClick={() => visit(q.passage)}>Go to {q.kind}</button> : repairButton(q.passage, q)}
-        {q.answer && <>
-          {repairButton(q.answer, q)}
-          <button onClick={() => answer(q)}>Reopen</button>
-        </>}
+        {q.answer && repairButton(q.answer, q)}
+        {(q.answer || q.linkedAnswer) && <button onClick={() => answer(q)}>Reopen</button>}
+        {recent?.reopened === q && <button onClick={undoRecent}>Undo</button>}
         <button onClick={() => {
           setNotes(notes.filter(item => item !== q));
           setRecent({ message: q.kind === "thought" ? "Thought removed" : "Question removed", undo: () => setNotes(notes) });

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { ReadingTarget } from "./scorro/memory";
+import { useQuestionIndex } from "./question-library";
 import { api } from "./api";
 import type { Document } from "./documents";
 import Icon from "./Icon";
@@ -48,7 +50,8 @@ export function readingRows(places: Place[], docs: Document[], changed: Set<stri
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-export default function ReadingList({ remote, waiting, places, docs, refresh, workspace, active, onOpen, onForget, onClear, beforeCheck }: {
+export default function ReadingList({ onPdf, remote, waiting, places, docs, refresh, workspace, active, onOpen, onForget, onClear, beforeCheck }: {
+  onPdf: () => void;
   remote: RemoteView;
   waiting: Waited[];
   places: Place[];
@@ -56,7 +59,7 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
   refresh: number;
   workspace: string;
   active: string;
-  onOpen: (row: Row, resume?: boolean) => void;
+  onOpen: (row: Row, resume?: boolean, target?: ReadingTarget) => void;
   onForget: (row: Row) => void;
   onClear: () => void;
   /** Writes what was just read, so the check of closed files is against it. */
@@ -84,18 +87,30 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
   }, [closed, refresh, workspace]);
 
   const rows = readingRows(places, docs, changed, remote, waiting);
-  if (!rows.length) return <div className="tree-empty">Documents you read or receive will appear here.</div>;
+  const listed = places.filter(p => p.seen && !p.handed && !isRemote(p.path) && formatForPath(p.path) === "markdown");
+  const index = useQuestionIndex(!!listed.length, JSON.stringify([workspace, refresh, listed.map(p => p.path)]), beforeCheck);
+  const eligible = new Map(listed.map(p => [p.path, p]));
+  const questions = index?.documents.flatMap(d => !eligible.has(d.path) ? [] :
+    d.questions.filter(q => !q.answered).map(q => ({ ...q, path: d.path }))) ?? [];
+  const [all, setAll] = useState(false);
+  const pdf = <button className="reading-clear" onClick={onPdf}>Read PDF…</button>;
+  if (!rows.length) return <><div className="tree-empty">Documents you read or receive will appear here.</div>{pdf}</>;
   const resume = new Set(places.filter(p => p.scorro && !isRemote(p.path) &&
     formatForPath(p.path) === "markdown").map(p => p.path));
   if (resume.size && !loadPreferences().prefs.resume) resume.clear();
-  return <section className="reading-list" aria-label="New since you read it">
-    <h3>New since you read it</h3>
-    <ul className="tree-list">{rows.map(row => {
+  const continuing = rows.find(r => r.state === "Read" && resume.has(r.path) && !eligible.get(r.path)?.scorro?.end);
+  const group = (label: string, entries: Row[]) => entries.length > 0 && <>
+    <h3>{label}</h3>
+    <ul className="tree-list">{entries.map(row => {
       const { path, state, at } = row;
       const name = path.split("/").pop();
       const selected = path === active;
       const machine = machineOf(path);
-      const detail = [state === "Read" ? "Read on " + date.format(at) : state, machine, row.away && "Not reachable"].filter(Boolean).join(" · ");
+      const saved = resume.has(path) && eligible.get(path)?.scorro;
+      const progress = saved && saved.total && state === "Read" &&
+        saved.revision === "disk:" + eligible.get(path)?.seen?.hash ? (saved.end ? "100%" :
+        Math.min(99, Math.round(100 * (saved.block + saved.offset / 1e6) / saved.total)) + "%") : undefined;
+      const detail = [progress, state === "Read" ? "Read on " + date.format(at) : state, machine, row.away && "Not reachable"].filter(Boolean).join(" · ");
       return <li key={path}>
         <button className={"tree-row machine-two-row" + (selected ? " selected" : "")} title={machine ? whereOn(path) : path} aria-disabled={row.away || undefined}
           aria-current={selected ? "page" : undefined} onClick={() => onOpen(row)}
@@ -111,6 +126,27 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
           onClick={() => onForget(row)}><Icon type="close" /></button>
       </li>;
     })}</ul>
+  </>;
+  const count = new Set(questions.map(q => q.path)).size;
+  return <section className="reading-list" aria-label="New since you read it">
+    {pdf}
+    {continuing && group("Continue reading", [continuing])}
+    {questions.length > 0 && <>
+      <h3>Unanswered questions</h3>
+      <p className="reading-count">{questions.length} across {count} {count === 1 ? "document" : "documents"}</p>
+      {questions.slice(0, all ? questions.length : 3).map(q => {
+        const row = rows.find(r => r.path === q.path);
+        return row && <button className="reading-question" key={JSON.stringify([q.path, q.id])} title={q.path}
+          onClick={() => onOpen(row, true, { noteId: q.id })}>
+          <span>{q.text}</span><small>{q.path.split("/").pop()}</small>
+        </button>;
+      })}
+      {questions.length > 3 && <button className="reading-clear" onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all questions"}</button>}
+    </>}
+    {index?.truncated && <p className="reading-count">Some questions couldn’t be loaded.</p>}
+    {group("Recently changed", rows.filter(r => r.state === "Changed"))}
+    {group("Unread", rows.filter(r => r.state === "Unread"))}
+    {group("Recently read", rows.filter(r => r !== continuing && r.state === "Read"))}
     <button className="reading-clear" onClick={onClear}>Clear List…</button>
   </section>;
 }

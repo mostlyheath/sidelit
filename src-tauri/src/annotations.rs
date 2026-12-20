@@ -1,5 +1,5 @@
-//! Scorro annotations are private to an open local document. The canonical name
-//! determines its identity, but never appears in a record or a file name.
+//! Scorro annotations are private to a local document. The canonical name
+//! determines identity but isn't stored here.
 use crate::{
     files::{self, Result},
     reading,
@@ -20,9 +20,15 @@ use std::{
 };
 use tauri::{AppHandle, Manager, State};
 
-const FORMAT: u64 = 1;
+// A v1 reader would mistake a linked question for an unanswered one.
+// Only the enclosing record changes format. Scorro anchors stay at v1.
+const FORMAT: u64 = 2;
+const ANCHOR_FORMAT: u64 = 1;
 const BYTES: u64 = 2 * 1024 * 1024;
 const MARKS: usize = 512;
+const SCAN_BYTES: u64 = 16 * 1024 * 1024;
+const QUESTION_BYTES: usize = 512 * 1024;
+const QUESTIONS: usize = 1024;
 const FAILED: &str = "Sidelit couldn’t use the private annotations.";
 const NEWER: &str = "A newer version saved these annotations. They were left alone.";
 const CONFLICT: &str = "The saved annotations changed. They were left alone.";
@@ -92,7 +98,7 @@ fn valid_anchor(value: &Value, id: &str) -> bool {
         length += r.end - r.start;
     }
     let before = units(a.before);
-    a.version == FORMAT
+    a.version == ANCHOR_FORMAT
         && a.id == id
         && !a.revision.trim().is_empty()
         && units(a.revision) <= 4096
@@ -117,18 +123,20 @@ fn valid_anchor(value: &Value, id: &str) -> bool {
 }
 
 fn newer(data: &Value) -> Option<u64> {
-    let version = |value: &Value| files::newer_format(value, "version", FORMAT);
-    if let Some(v) = version(data) {
+    if let Some(v) = files::newer_format(data, "version", FORMAT) {
         return Some(v);
     }
+    let version = |value: &Value| files::newer_format(value, "version", ANCHOR_FORMAT);
     let items = |key: &str| data[key].as_array().into_iter().flatten();
     items("highlights")
         .find_map(version)
         .or_else(|| items("bookmarks").find_map(|b| version(&b["passage"])))
         .or_else(|| {
-            items("notes")
-                .chain(data.get("draft"))
-                .find_map(|q| version(&q["passage"]).or_else(|| version(&q["answer"])))
+            items("notes").chain(data.get("draft")).find_map(|q| {
+                ["passage", "answer", "linkedAnswer"]
+                    .iter()
+                    .find_map(|key| version(&q[*key]))
+            })
         })
 }
 
@@ -146,7 +154,9 @@ fn validate(data: &Value, id: &str) -> Result<()> {
     if highlights.len() + notes.len() + bookmarks.len() + usize::from(draft.is_some()) > MARKS {
         return Err(FULL.into());
     }
-    if data["version"] != FORMAT || !highlights.iter().all(|h| valid_anchor(h, id)) {
+    if !matches!(data["version"].as_u64(), Some(1 | FORMAT))
+        || !highlights.iter().all(|h| valid_anchor(h, id))
+    {
         return Err(FAILED.into());
     }
     for bookmark in bookmarks {
@@ -166,14 +176,22 @@ fn validate(data: &Value, id: &str) -> Result<()> {
             Some("thought") => false,
             _ => return Err(FAILED.into()),
         };
+        let answer = q.get("answer");
+        let linked = q.get("linkedAnswer");
         if key.trim().is_empty()
             || units(key) > 128
             || !ids.insert(key)
             || units(text) > 2048
             || (!editing && text.trim().is_empty())
             || !valid_anchor(&q["passage"], id)
-            || q.get("answer")
-                .is_some_and(|a| editing || !question || !valid_anchor(a, id))
+            || ((editing || !question) && (answer.is_some() || linked.is_some()))
+            || (linked.is_some() && data["version"] != FORMAT)
+            || answer.is_some_and(|a| linked.is_some() || !valid_anchor(a, id))
+            || linked.is_some_and(|a| {
+                !a["id"].as_str().is_some_and(|target| {
+                    target != id && reading::lower_hex(target, 64) && valid_anchor(a, target)
+                })
+            })
         {
             return Err(FAILED.into());
         }
@@ -181,11 +199,11 @@ fn validate(data: &Value, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_in(dir: &File, id: &str) -> Result<Loaded> {
+fn open_record(dir: &File, id: &str) -> Result<Option<(File, u64)>> {
     reading::private(dir, 0o700).map_err(|_| FAILED)?;
     let file = match files::open_beneath(dir, Path::new(&format!("{id}.json")), false) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(empty(id)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(FAILED.into()),
     };
     reading::private(&file, 0o600).map_err(|_| FAILED)?;
@@ -193,7 +211,14 @@ fn read_in(dir: &File, id: &str) -> Result<Loaded> {
     if !meta.is_file() || meta.nlink() != 1 {
         return Err(FAILED.into());
     }
-    if meta.len() > BYTES {
+    Ok(Some((file, meta.len())))
+}
+
+fn read_in(dir: &File, id: &str) -> Result<Loaded> {
+    let Some((file, size)) = open_record(dir, id)? else {
+        return Ok(empty(id));
+    };
+    if size > BYTES {
         // A newer writer may have raised the limit. Probe only its version.
         #[derive(Deserialize)]
         struct Version {
@@ -263,6 +288,14 @@ pub(crate) fn store(
         return Ok(None);
     }
     validate(data, id)?;
+    if data["version"] == 1
+        && old
+            .data
+            .as_ref()
+            .is_some_and(|saved| saved["version"] == FORMAT)
+    {
+        return Err(FAILED.into());
+    }
     let body = serde_json::to_string(data).map_err(|_| FAILED)?;
     if body.len() as u64 > BYTES {
         return Err(FULL.into());
@@ -278,7 +311,156 @@ pub(crate) fn store(
     Ok(Some(token))
 }
 
-fn folder(app: &AppHandle) -> Result<PathBuf> {
+#[derive(Serialize)]
+pub(crate) struct Library {
+    documents: Vec<Document>,
+    truncated: bool,
+}
+
+#[derive(Serialize)]
+struct Document {
+    path: String,
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+    questions: Vec<Question>,
+}
+
+#[derive(Serialize)]
+struct Question {
+    id: String,
+    text: String,
+    answered: bool,
+    #[serde(rename = "linkedId", skip_serializing_if = "Option::is_none")]
+    linked_id: Option<String>,
+}
+
+// Only project finished questions. Never send anchors, drafts, unknown fields
+// or arbitrary files discovered in the annotations directory to the library.
+fn summaries(
+    dir: &File,
+    doc: &mut Document,
+    scan: &mut u64,
+    count: &mut usize,
+    bytes: &mut usize,
+) -> Result<()> {
+    let Some((file, size)) = open_record(dir, &doc.id)? else {
+        return Ok(());
+    };
+    // The full reader can probe oversized records for a newer version. A
+    // library scan skips them and charges even malformed files to its budget.
+    if size > BYTES || size > *scan {
+        return Err(FULL.into());
+    }
+    *scan -= size;
+    let body = files::read_file(&file, size).map_err(|_| FAILED)?;
+    let data: Value = serde_json::from_slice(&body).map_err(|_| FAILED)?;
+    validate(&data, &doc.id)?;
+    doc.token = Some(files::hash(&body));
+    for note in data["notes"].as_array().ok_or(FAILED)? {
+        if note["kind"] != "question" {
+            continue;
+        }
+        let id = note["id"].as_str().ok_or(FAILED)?;
+        let text = note["text"].as_str().ok_or(FAILED)?;
+        if *count == 0 || id.len() + text.len() > *bytes {
+            return Err(FULL.into());
+        }
+        *count -= 1;
+        *bytes -= id.len() + text.len();
+        let linked_id = note["linkedAnswer"]["id"].as_str().map(str::to_owned);
+        doc.questions.push(Question {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            answered: linked_id.is_some() || note.get("answer").is_some(),
+            linked_id,
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn questions(folder: &Path, paths: impl Iterator<Item = String>) -> Result<Library> {
+    // Keep the identity map complete even when some questions are unavailable.
+    // Paths come only from the bounded reading list. Never resolve or open them.
+    let mut library = Library {
+        documents: paths
+            .map(|path| Document {
+                id: files::hash(path.as_bytes()),
+                path,
+                token: None,
+                questions: vec![],
+            })
+            .collect(),
+        truncated: false,
+    };
+    let dir = match files::open_canonical(folder, true) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(library),
+        Err(_) => return Err(FAILED.into()),
+    };
+    reading::private(&dir, 0o700).map_err(|_| FAILED)?;
+    let (mut scan, mut count, mut bytes) = (SCAN_BYTES, QUESTIONS, QUESTION_BYTES);
+    for doc in &mut library.documents {
+        if summaries(&dir, doc, &mut scan, &mut count, &mut bytes).is_err() {
+            library.truncated = true;
+        }
+    }
+    Ok(library)
+}
+
+// A listed question can be answered while its document is closed. Change
+// only that one field, preserving unknown data and using the ordinary CAS.
+pub(crate) fn link_answer(
+    folder: &Path,
+    service: &Service,
+    id: &str,
+    token: &str,
+    note_id: &str,
+    evidence: Value,
+) -> Result<String> {
+    if !reading::lower_hex(id, 64) || !reading::lower_hex(token, 64) {
+        return Err(FAILED.into());
+    }
+    let old = load(folder, id)?;
+    if old.newer.is_some() {
+        return Err(NEWER.into());
+    }
+    if old.token.as_deref() != Some(token) {
+        return Err(CONFLICT.into());
+    }
+    let mut data = old.data.ok_or(CONFLICT)?;
+    let question = data["notes"]
+        .as_array_mut()
+        .ok_or(FAILED)?
+        .iter_mut()
+        .find(|q| q["id"] == note_id && q["kind"] == "question")
+        .ok_or(CONFLICT)?;
+    if evidence.is_null() {
+        question
+            .as_object_mut()
+            .ok_or(FAILED)?
+            .remove("linkedAnswer")
+            .ok_or(CONFLICT)?;
+    } else {
+        if question.get("answer").is_some() || question.get("linkedAnswer").is_some() {
+            return Err(CONFLICT.into());
+        }
+        let target = evidence["id"].as_str().ok_or(FAILED)?;
+        if !service.open_documents().iter().any(|path| {
+            files::markdown(path)
+                && !crate::service::in_staged_plan(path)
+                && service.covers(path)
+                && files::hash(path.as_os_str().as_encoded_bytes()) == target
+        }) {
+            return Err(FAILED.into());
+        }
+        question["linkedAnswer"] = evidence;
+        data["version"] = Value::from(FORMAT);
+    }
+    store(folder, id, Some(token), &data)?.ok_or_else(|| FAILED.into())
+}
+
+pub(crate) fn folder(app: &AppHandle) -> Result<PathBuf> {
     Ok(app
         .path()
         .app_local_data_dir()
@@ -341,6 +523,136 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().canonicalize().unwrap().join("annotations");
         (root, folder, files::hash(b"/repo/one.md"))
+    }
+
+    #[test]
+    fn legacy_annotations_stay_v1_on_ordinary_edits() {
+        let (_root, folder, id) = setup();
+        let mut data = example(&id);
+        assert_eq!(data["version"], 1);
+        let token = store(&folder, &id, None, &data).unwrap().unwrap();
+        data["notes"][0]["text"] = json!("Why now?");
+        store(&folder, &id, Some(&token), &data).unwrap();
+        assert_eq!(load(&folder, &id).unwrap().data, Some(data));
+    }
+
+    #[test]
+    fn linked_answers_require_another_document_and_a_finished_unanswered_question() {
+        let (_root, folder, id) = setup();
+        let mut record = example(&id);
+        record["version"] = json!(2);
+        let target = files::hash(b"/repo/other.md");
+        let mut answer = example(&target)["highlights"][0].clone();
+        answer["future"] = json!(true);
+        record["notes"][0]["linkedAnswer"] = answer.clone();
+        assert!(validate(&record, &id).is_err()); // Also has a local answer.
+        record["notes"][0].as_object_mut().unwrap().remove("answer");
+        let mut invalid_v1 = record.clone();
+        invalid_v1["version"] = json!(1);
+        assert!(store(&folder, &id, None, &invalid_v1).is_err());
+        let token = store(&folder, &id, None, &record).unwrap().unwrap();
+        assert_eq!(load(&folder, &id).unwrap().data.as_ref(), Some(&record));
+        assert_eq!(files::newer_format(&record, "version", 1), Some(2));
+        for field in ["/notes/1", "/draft"] {
+            let mut invalid = record.clone();
+            invalid["draft"]["kind"] = json!("question");
+            invalid.pointer_mut(field).unwrap()["linkedAnswer"] = answer.clone();
+            assert!(validate(&invalid, &id).is_err());
+        }
+        for invalid in [
+            json!(id),
+            json!(target.to_uppercase()),
+            json!(&target[..63]),
+            json!("/repo/other.md"),
+            Value::Null,
+        ] {
+            let mut bad = record.clone();
+            bad["notes"][0]["linkedAnswer"]["id"] = invalid;
+            assert!(validate(&bad, &id).is_err());
+        }
+        let mut bad = record.clone();
+        bad["notes"][0]["linkedAnswer"]["quote"] = json!("");
+        assert!(store(&folder, &id, Some(&token), &bad).is_err());
+        record["notes"][0]["linkedAnswer"]["version"] = json!(2);
+        let file = folder.join(format!("{id}.json"));
+        let raw = record.to_string();
+        fs::write(&file, &raw).unwrap();
+        assert_eq!(load(&folder, &id).unwrap().newer, Some(2));
+        assert_eq!(
+            store(&folder, &id, Some(&token), &Value::Null).unwrap_err(),
+            NEWER
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), raw);
+    }
+
+    #[test]
+    fn summaries_skip_unsafe_invalid_or_newer_records_but_keep_their_identities() {
+        let (_root, folder, id) = setup();
+        let safe = "/repo/one.md";
+        store(&folder, &id, None, &example(&id)).unwrap();
+        let paths = [
+            "/unsafe.md",
+            "/newer.md",
+            "/damaged.md",
+            "/exposed.md",
+            safe,
+        ];
+        for path in &paths[..4] {
+            let key = files::hash(path.as_bytes());
+            let mut record = example(&key);
+            store(&folder, &key, None, &record).unwrap();
+            let file = folder.join(format!("{key}.json"));
+            match *path {
+                "/unsafe.md" => {
+                    let target = folder.join("other");
+                    fs::rename(&file, &target).unwrap();
+                    symlink(target, file).unwrap();
+                }
+                "/newer.md" => {
+                    record["version"] = json!(3);
+                    fs::write(file, record.to_string()).unwrap();
+                }
+                "/damaged.md" => fs::write(file, "private text").unwrap(),
+                _ => fs::set_permissions(file, Permissions::from_mode(0o644)).unwrap(),
+            }
+        }
+        let library = questions(&folder, paths.into_iter().map(str::to_owned)).unwrap();
+        assert!(library.truncated);
+        assert_eq!(library.documents.len(), paths.len());
+        assert!(library.documents[..4]
+            .iter()
+            .all(|doc| doc.questions.is_empty()));
+        assert_eq!(library.documents[4].questions.len(), 1);
+    }
+
+    #[test]
+    fn summaries_charge_all_input_and_only_return_complete_questions() {
+        let (_root, folder, id) = setup();
+        let mut data = example(&id);
+        data["notes"][1]["kind"] = json!("question");
+        store(&folder, &id, None, &data).unwrap();
+        let dir = files::open_canonical(&folder, true).unwrap();
+        let size = fs::metadata(folder.join(format!("{id}.json")))
+            .unwrap()
+            .len();
+        for (mut scan, mut count, mut bytes, returned) in [
+            (size - 1, 2, 128, 0),
+            (size, 1, 128, 1),
+            (size, 2, "firstWhy?".len(), 1),
+        ] {
+            let mut doc = Document {
+                path: "/repo/one.md".into(),
+                id: id.clone(),
+                token: None,
+                questions: vec![],
+            };
+            assert!(summaries(&dir, &mut doc, &mut scan, &mut count, &mut bytes).is_err());
+            assert_eq!(doc.questions.len(), returned);
+            if returned > 0 {
+                assert_eq!(scan, 0);
+                assert_eq!(doc.questions[0].text, "Why?");
+            }
+        }
     }
 
     #[test]
@@ -478,6 +790,7 @@ mod tests {
             ("broken".into(), None),
             (example("another document").to_string(), None),
             (format!("{}{}", valid, " ".repeat(BYTES as usize)), None),
+            (json!({"version":3}).to_string(), Some(3)),
             (nested.to_string(), Some(3)),
             (bookmark.to_string(), Some(5)),
             (

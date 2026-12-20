@@ -30,7 +30,7 @@ let remembered: SectionName = "general";
 // App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
   appearance, onAppearance, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
-  channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
+  openScorro, onOpenScorro, channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
 }: {
   channel: UpdateChannel;
   // The choice a newer Sidelit saved, which this version left alone; null when the choice is this one's.
@@ -54,6 +54,8 @@ export default function SettingsDialog({
   onShown: (name: SwitchName, on: boolean) => void;
   notify: boolean;
   onNotify: (on: boolean) => void;
+  openScorro: boolean;
+  onOpenScorro: (on: boolean) => void;
   recovery: RecoveryStatus;
   // Closes Settings and opens Session & Recovery, which holds the choice and its question.
   onRecovery: () => void;
@@ -90,6 +92,9 @@ export default function SettingsDialog({
       <div role="tabpanel" className={panel(open === "general")} id={`${id}-panel-general`} aria-labelledby={`${id}-tab-general`}>
         <label className="settings-check">
           <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
+        </label>
+        <label className="settings-check">
+          <input type="checkbox" checked={openScorro} onChange={(e) => onOpenScorro(e.target.checked)} />Open Local Markdown Files in Scorro Reader
         </label>
         <div className="settings-row">
           <span>{recovery.newer ? RECOVERY_LEFT_ALONE : recovery.enabled ? "Recovery is on." : "Recovery is off."}</span>

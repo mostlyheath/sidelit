@@ -42,6 +42,7 @@ export const NOTIFY_KEY = "notifyArrivals";
 export function savedNotify(value: string | null): boolean {
   return value !== "false";
 }
+export const OPEN_SCORRO_KEY = "openMarkdownInScorro";
 export const DEFAULT_FONT_SIZE = 16;
 export const MIN_FONT_SIZE = 12;
 export const MAX_FONT_SIZE = 28;

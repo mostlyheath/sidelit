@@ -16,9 +16,11 @@ function control(label: string, className: string) {
   return button;
 }
 
-export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement | null, load?: (reference: string) => Promise<LocalImage>) {
+export interface BundledFigure { reference: string; image: LocalImage }
+
+export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement | null, load?: (reference: string) => Promise<LocalImage>, bundled?: BundledFigure) {
   useLayoutEffect(() => {
-    if (!doc || doc.partial || !article || !load) return;
+    if (!doc || doc.partial || !article || (!load && !bundled)) return;
     const session = new AbortController();
     const cleanup: (() => void)[] = [];
     const waiting = new Set<HTMLButtonElement>();
@@ -34,6 +36,8 @@ export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement
       const source = imageSource(doc, slot);
       if (!source) continue;
       const { reference, title } = source;
+      const asset = bundled?.reference === reference ? bundled.image : undefined;
+      if (!asset && !load) continue;
       const originalTitle = slot.title, originalLabel = slot.ariaLabel;
       const alt = slot.textContent!;
       const toggle = control("Show figure", "sc-figure-toggle");
@@ -64,8 +68,8 @@ export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement
       }
       const current = () => !session.signal.aborted && toggle.isConnected &&
         toggle.parentNode === slot && article.contains(slot);
-      toggle.onclick = async event => {
-        if (!event.isTrusted || !current()) return;
+      const show = async () => {
+        if (!current()) return;
         if (launch) return clear();
         if (toggle.hasAttribute("aria-busy")) return;
         if (busy || shown >= MAX_SHOWN) {
@@ -77,7 +81,7 @@ export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement
         toggle.setAttribute("aria-busy", "true");
         toggle.setAttribute("aria-label", "Loading…");
         try {
-          const { url, size } = await load(reference);
+          const { url, size } = asset ?? await load!(reference);
           if (!current()) return;
           if (typeof url !== "string" || !imageData.test(url)) throw new Error();
           image = new Image();
@@ -112,6 +116,9 @@ export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement
           resetWaiting();
         }
       };
+      toggle.onclick = event => { if (event.isTrusted) void show(); };
+      // Only caller-provided bytes can appear without a user gesture.
+      if (asset) void show();
       cleanup.push(() => {
         clear();
         toggle.onclick = null;
@@ -126,5 +133,5 @@ export function useFigures(doc: ScorroDocument | undefined, article: HTMLElement
       session.abort();
       for (const dispose of cleanup) dispose();
     };
-  }, [doc, article, load]);
+  }, [doc, article, load, bundled]);
 }

@@ -2567,3 +2567,32 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
   color: var(--text);
   font: var(--text-row)/1.5 var(--font-mono);
 }
+
+.reading-list .reading-count {
+  margin: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+.reading-list .reading-question {
+  display: block;
+  white-space: normal;
+  height: auto;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-2) var(--space-4);
+}
+.reading-question span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.reading-question small {
+  display: block;
+  font-size: var(--text-small);
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

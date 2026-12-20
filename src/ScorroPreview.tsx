@@ -2,8 +2,10 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState
 import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import Contained from "./Contained";
-import type { AnnotationFile } from "./annotations";
-import type { Reading } from "./reading";
+import { annotations, type AnnotationFile } from "./annotations";
+import { useQuestionIndex } from "./question-library";
+import type { QuestionLibrary, ReadingTarget } from "./scorro/memory";
+import { useReadingTime, type Reading } from "./reading";
 import { dirty, type Document } from "./documents";
 
 const loadReader = () => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader }));
@@ -33,8 +35,11 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, file, reading, onClose }: {
+export default function ScorroPreview({ doc, title, file, reading, direct, target, visit, onClose }: {
   reading: Reading;
+  direct?: boolean;
+  target?: ReadingTarget;
+  visit: (path: string, target: ReadingTarget) => void;
   file: AnnotationFile;
   doc: Document;
   title: string;
@@ -55,6 +60,34 @@ export default function ScorroPreview({ doc, title, file, reading, onClose }: {
   const [input, setInput] = useState(snapshot);
   const [linkFailed, setLinkFailed] = useState(false);
   const changed = input.sequence !== doc.revision;
+  const [ready, setReady] = useState<string>();
+  useReadingTime(reading, direct && ready === input.revision && !changed ? doc.path : undefined, input.text);
+  const [requested, setRequested] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const index = useQuestionIndex(requested || !!memory?.notes.some(q => q.linkedAnswer), doc.path, () => reading.flush());
+  const library: QuestionLibrary = {
+    target,
+    prepare: () => setRequested(true),
+    questions: index?.documents.flatMap(d => d.path === doc.path || !reading.has(d.path) ? [] :
+      d.questions.filter(q => !q.answered).map(q => ({ path: d.path, id: q.id, text: q.text }))) ?? [],
+    async link(path, noteId, evidence) {
+      const source = index?.documents.find(d => d.path === path);
+      if (changed || !source?.token || path === doc.path || evidence.id !== memory?.id || !reading.has(path)) return false;
+      // An explicit link needs a return destination even on a quick visit.
+      await reading.seen(doc.path, input.text, () => !!dialog.current?.open && !changed);
+      await reading.flush();
+      if (!dialog.current?.open || !reading.has(path) || !reading.has(doc.path)) return false;
+      const token = await annotations.link(path, source.id, source.token, noteId, evidence);
+      if (!token) return false;
+      return async () => !!(await annotations.link(path, source.id, token, noteId, null));
+    },
+    visit(passage, noteId) {
+      const dest = index?.documents.find(d => d.id === passage.id);
+      if (!dest || !reading.has(dest.path)) { setMissing(true); return; }
+      visit(dest.path, { passage, back: { path: doc.path, noteId } });
+    },
+  };
+  const back = target?.back;
   const loadImage = useCallback((reference: string) => api.image(doc.path, reference), [doc.path]);
   const close = () => {
     reading.rememberReader();
@@ -81,12 +114,19 @@ export default function ScorroPreview({ doc, title, file, reading, onClose }: {
     <div className="scorro-preview-body">
       <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
         <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
-          {open && (memory ? <Reader history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+          {open && (memory ? <Reader library={library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
             title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
             onClose={close} onLink={onLink} loadImage={loadImage} /> : <button onClick={close}>Cancel opening Scorro</button>)}
         </Suspense>
       </Contained>
     </div>
+    {back && <div className="scorro-preview-notice">
+      <button onClick={() => visit(back.path, { noteId: back.noteId })}>← Back to question</button>
+    </div>}
+    {missing && <div className="scorro-preview-notice" role="alert">
+      The linked document isn’t available in Reading. Open it and try again.
+      <button onClick={() => setMissing(false)}>Dismiss</button>
+    </div>}
     {status === "newer" && <div className="scorro-preview-notice" role="alert">
       A newer version saved these annotations. They were left untouched.
     </div>}

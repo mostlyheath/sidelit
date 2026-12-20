@@ -87,12 +87,13 @@ export function MarginMarks({ article, notes, marks, show }: Props) {
   return createPortal(groups.map(({ top, left, width, notes, answer }) => {
     const first = notes[0];
     const many = notes.length > 1;
+    const resolved = !!(first.answer || first.linkedAnswer);
     const kind = many ? notes.length + " notes" : answer ? "linked answer" : first.kind;
     return <button key={JSON.stringify([first.id, answer])} className="sc-pin"
-      style={{ top, left, width }} data-resolved={!many && !!first.answer || undefined}
+      style={{ top, left, width }} data-resolved={!many && resolved || undefined}
       aria-label={"Open " + kind + " in margin"} aria-description={first.text} title={first.text}
       onClick={() => show(notes)}>
-      <span aria-hidden="true">{many ? notes.length : first.kind === "thought" ? "✎" : first.answer ? "✓" : "?"}</span>
+      <span aria-hidden="true">{many ? notes.length : first.kind === "thought" ? "✎" : resolved ? "✓" : "?"}</span>
     </button>;
   }), pane);
 }

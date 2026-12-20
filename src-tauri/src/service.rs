@@ -330,7 +330,7 @@ pub struct Opened {
 
 // The hook removes the entire plan-* folder, including any copy saved beside the plan. Only its own
 // staged folders count, in a plans folder of Sidelit's cache, whatever cache folder the hook was given.
-fn in_staged_plan(path: &Path) -> bool {
+pub(crate) fn in_staged_plan(path: &Path) -> bool {
     path.ancestors().skip(1).any(|folder| {
         let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
             return false;

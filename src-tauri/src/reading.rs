@@ -1,7 +1,8 @@
 //! Reading places. Loading a record never asks the filesystem about a document.
 use crate::{
+    annotations,
     files::{self, Result},
-    service::Service,
+    service::{in_staged_plan, Service},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -51,6 +52,8 @@ struct Anchor {
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 struct ScorroPlace {
     block: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total: Option<u32>,
     offset: u32,
     revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,7 +66,7 @@ struct ScorroPlace {
     end: Option<bool>,
 }
 
-fn lower_hex(value: &str, width: usize) -> bool {
+pub(crate) fn lower_hex(value: &str, width: usize) -> bool {
     value.len() == width
         && value
             .bytes()
@@ -76,6 +79,7 @@ impl ScorroPlace {
         let id =
             |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         self.block <= LIMIT
+            && self.total.is_none_or(|n| self.block < n && n <= LIMIT)
             && self.character.is_none_or(|n| n <= LIMIT)
             && self.offset <= 1_000_000
             && self.revision.len() <= 128
@@ -359,6 +363,76 @@ pub async fn reading_changes(app: AppHandle) -> Result<Vec<String>> {
     .map_err(|_| FAILED)?
 }
 
+fn question_paths(reading: &Path) -> Result<impl Iterator<Item = String>> {
+    let loaded = read(reading)?;
+    if loaded.newer.is_some() {
+        return Err(NEWER.into());
+    }
+    Ok(loaded.entries.into_iter().filter_map(|entry| {
+        let path = Path::new(&entry.path);
+        (entry.seen.is_some()
+            && entry.handed.is_none()
+            && files::markdown(path)
+            && !in_staged_plan(path))
+        .then_some(entry.path)
+    }))
+}
+
+fn questions(reading: &Path, annotations: &Path) -> Result<annotations::Library> {
+    annotations::questions(annotations, question_paths(reading)?)
+}
+
+#[tauri::command]
+pub(crate) async fn reading_questions(app: AppHandle) -> Result<annotations::Library> {
+    tauri::async_runtime::spawn_blocking(move || {
+        questions(&folder(&app)?, &annotations::folder(&app)?)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
+fn link_answer(
+    reading: &Path,
+    annotations: &Path,
+    service: &Service,
+    id: &str,
+    token: &str,
+    note_id: &str,
+    evidence: serde_json::Value,
+) -> Result<String> {
+    if !question_paths(reading)?.any(|path| files::hash(path.as_bytes()) == id) {
+        return Err(FAILED.into());
+    }
+    annotations::link_answer(annotations, service, id, token, note_id, evidence)
+}
+
+#[tauri::command]
+pub(crate) async fn link_reading_answer(
+    app: AppHandle,
+    id: String,
+    token: String,
+    note_id: String,
+    evidence: serde_json::Value,
+) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep a concurrent Forget from removing the source between the
+        // membership check and the private annotation update.
+        let reading = app.state::<Reading>();
+        let _listed = reading.0.lock().unwrap_or_else(|e| e.into_inner());
+        link_answer(
+            &folder(&app)?,
+            &annotations::folder(&app)?,
+            &app.state::<Service>(),
+            &id,
+            &token,
+            &note_id,
+            evidence,
+        )
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +448,147 @@ mod tests {
 
     fn entry(i: u64) -> Entry {
         serde_json::from_value(json!({"path":format!("/notes/{i}.rs"),"updated":i,"seen":{"at":i,"hash":files::hash(b"draft")}})).unwrap()
+    }
+
+    #[test]
+    fn only_listed_seen_markdown_contributes_questions_without_opening_sources() {
+        let (_t, dir) = root();
+        let folder = dir.with_file_name("annotations");
+        let origin = "/missing/paper.md";
+        let target = "/missing/appendix.MARKDOWN";
+        let listed = |path: &str, updated| Entry {
+            path: path.to_owned(),
+            ..entry(updated)
+        };
+        let mut handed = listed("/missing/unread.md", 3);
+        handed.handed = Some(4);
+        let mut unseen = listed("/missing/unseen.md", 4);
+        unseen.seen = None;
+        save(
+            &dir,
+            vec![
+                listed(target, 1),
+                listed(origin, 2),
+                handed,
+                unseen,
+                listed("/missing/other.mdx", 5),
+                listed("/home/sidelit/plans/plan-sidelit-123/report.md", 6),
+                listed("remote://host/report.md", 7),
+            ],
+            |_| true,
+        )
+        .unwrap();
+        let initial = serde_json::to_value(questions(&dir, &folder).unwrap()).unwrap();
+        assert_eq!(initial["documents"].as_array().unwrap().len(), 2);
+        assert!(!folder.exists());
+
+        let id = files::hash(origin.as_bytes());
+        let other = files::hash(target.as_bytes());
+        let mut data = annotations::example(&id);
+        data["version"] = json!(2);
+        let mut linked = data["notes"][0].clone();
+        linked["id"] = json!("linked");
+        linked["text"] = json!("Elsewhere?");
+        let anchor = linked.as_object_mut().unwrap().remove("answer").unwrap();
+        linked["linkedAnswer"] = anchor;
+        linked["linkedAnswer"]["id"] = json!(other);
+        let mut open = linked.clone();
+        open["id"] = json!("open");
+        open["text"] = json!("Still open?");
+        open.as_object_mut().unwrap().remove("linkedAnswer");
+        data["notes"].as_array_mut().unwrap().extend([linked, open]);
+        data["draft"]["kind"] = json!("question");
+        let token = annotations::store(&folder, &id, None, &data)
+            .unwrap()
+            .unwrap();
+        let hidden = files::hash(b"/missing/forgotten.md");
+        annotations::store(&folder, &hidden, None, &annotations::example(&hidden)).unwrap();
+        assert_eq!(
+            serde_json::to_value(questions(&dir, &folder).unwrap()).unwrap(),
+            json!({
+                "documents":[
+                    {"path":origin,"id":id,"token":token,"questions":[
+                        {"id":"first","text":"Why?","answered":true},
+                        {"id":"linked","text":"Elsewhere?","answered":true,"linkedId":other},
+                        {"id":"open","text":"Still open?","answered":false}
+                    ]},
+                    {"path":target,"id":other,"questions":[]}
+                ],
+                "truncated":false
+            })
+        );
+        let file = dir.join("places.json");
+        let newer = r#"{"version":2,"entries":[]}"#;
+        fs::write(&file, newer).unwrap();
+        assert_eq!(questions(&dir, &folder).err().as_deref(), Some(NEWER));
+        assert_eq!(fs::read_to_string(file).unwrap(), newer);
+    }
+
+    #[test]
+    fn linking_only_mutates_the_listed_question_at_its_reviewed_token() {
+        let (_t, dir) = root();
+        let folder = dir.with_file_name("annotations");
+        let service = Service::default();
+        let source = "/absent/paper.md";
+        let id = files::hash(source.as_bytes());
+        let mut data = annotations::example(&id);
+        data["notes"][0].as_object_mut().unwrap().remove("answer");
+        data["notes"][0]["future"] = json!([1, 2]);
+        data["draft"]["kind"] = json!("question");
+        let token = annotations::store(&folder, &id, None, &data)
+            .unwrap()
+            .unwrap();
+        let target = dir.with_file_name("appendix.md");
+        let other = files::hash(target.as_os_str().as_encoded_bytes());
+        let answer = annotations::example(&other)["highlights"][0].clone();
+        let link = |expected: &str, note: &str, evidence| {
+            link_answer(&dir, &folder, &service, &id, expected, note, evidence)
+        };
+
+        save(
+            &dir,
+            vec![Entry {
+                path: source.into(),
+                ..entry(1)
+            }],
+            |_| true,
+        )
+        .unwrap();
+        // No target is open. The ID alone cannot authorize a new link.
+        assert!(link(&token, "first", answer.clone()).is_err());
+        fs::write(&target, "evidence").unwrap();
+        let listed = Reading(Mutex::new(vec![Some(target.to_str().unwrap().into())]));
+        crate::service::open_listed(&service, &listed, 0, |_| true)
+            .unwrap()
+            .unwrap();
+        assert!(!service.covers(Path::new(source)));
+        for invalid in ["aside", "next", "unknown"] {
+            assert!(link(&token, invalid, answer.clone()).is_err());
+        }
+        assert!(link(&token, "first", json!(null)).is_err());
+        let mut invalid = answer.clone();
+        invalid["quote"] = json!("");
+        assert!(link(&token, "first", invalid).is_err());
+        let linked = link(&token, "first", answer.clone()).unwrap();
+        let mut expected = data.clone();
+        expected["version"] = json!(2);
+        expected["notes"][0]["linkedAnswer"] = answer.clone();
+        assert_eq!(
+            annotations::load(&folder, &id).unwrap().data,
+            Some(expected)
+        );
+        assert!(!service.covers(Path::new(source)));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "evidence");
+        assert!(link(&token, "first", json!(null)).is_err());
+        assert!(link(&linked, "first", answer.clone()).is_err());
+        let undone = link(&linked, "first", json!(null)).unwrap();
+        assert_ne!(undone, token);
+        assert!(annotations::store(&folder, &id, Some(&undone), &data).is_err());
+        data["version"] = json!(2);
+        assert_eq!(undone, files::hash(data.to_string().as_bytes()));
+        save(&dir, vec![], |_| true).unwrap();
+        assert!(link(&undone, "first", answer).is_err());
+        assert_eq!(annotations::load(&folder, &id).unwrap().data, Some(data));
     }
 
     #[test]
@@ -526,7 +741,7 @@ mod tests {
             value["read"] = json!({"block":2,"offset":50});
             value["scorro"] = json!({
                 "revision":revision, "block":7, "offset":1000000, "character":4194304,
-                "fingerprint":"0123456789abcdef", "unique":true, "end":false
+                "fingerprint":"0123456789abcdef", "unique":true, "end":false, "total":10
             });
             let mut incoming = value.clone();
             incoming["scorro"]["quote"] = json!("private text");
@@ -553,8 +768,17 @@ mod tests {
         let minimal = json!({"revision":"disk:h1-4","block":0,"offset":0});
         let valid = |place| serde_json::from_value::<ScorroPlace>(place).is_ok_and(|s| s.valid());
         assert!(valid(minimal.clone()));
+        assert!(valid(
+            json!({"revision":"disk:h1","block":6,"offset":0,"total":7})
+        ));
+        assert!(!valid(
+            json!({"revision":"disk:h1","block":6,"offset":0,"total":6})
+        ));
         for (key, value) in [
             ("block", json!(4194305)),
+            ("total", json!(0)),
+            ("total", json!(4194305)),
+            ("total", json!(1.5)),
             ("offset", json!(-1)),
             ("offset", json!(1000001)),
             ("character", json!(4194305)),

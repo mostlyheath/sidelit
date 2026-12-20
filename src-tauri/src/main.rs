@@ -510,6 +510,8 @@ fn main() {
             reading::load_reading,
             reading::store_reading,
             reading::reading_changes,
+            reading::reading_questions,
+            reading::link_reading_answer,
             service::open_reading,
             history::load_history,
             history::store_history,

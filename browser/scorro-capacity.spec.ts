@@ -25,7 +25,7 @@ test("a full private record follows only unambiguous passages and mounts nearby 
       highlights: anchors.filter((_, i) => i % 4 === 2),
     };
     return items[481];
-  }, { path: PLAN, id: await mock.hash(PLAN), revision: "disk:" + await mock.hash(text) });
+  }, { path: PLAN, id: (await mock.hash(PLAN)).slice(1).split("-")[0].padStart(64, "0"), revision: "disk:" + await mock.hash(text) });
   await page.getByRole("complementary", { name: "Document sidebar" }).getByRole("button", { name: "plan.md" }).click();
   await expect(page.locator(".monaco-editor")).toBeVisible();
   await mock.emit("menu-action", "scorro");

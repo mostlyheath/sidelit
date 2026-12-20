@@ -16,9 +16,11 @@ In **Settings → Updates**, choose **Nightly**, then **Sidelit → Check for Up
 
 [Scorro](packages/engine) is an experimental MIT-licensed Markdown engine. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
 
-### Try the browser playground from source
+### Try the browser playground
 
-Run `pnpm install --frozen-lockfile` and `pnpm scorro`, then open [the local playground](http://127.0.0.1:5192/). Try the sample or choose a UTF-8 Markdown file. Select a sentence, leave a **Question**, then select a later passage and choose **This answers…**. The playground keeps questions only until you change files or close the page.
+[**Open Scorro in your browser**](https://mostlyheath.github.io/sidelit/). Start with the two waves, expand the plot and follow the second footnote back to its exact citation. Drop a local Markdown file or PDF anywhere on the page. File contents stay on your device. The PDF trial shows the original pages with zoom and text selection. Private marks are currently available for Markdown.
+
+Run `pnpm install --frozen-lockfile` and `pnpm scorro`, then open [the local playground](http://127.0.0.1:5192/). Choose a UTF-8 Markdown file or try **Why tokens travel** under the Scorro symbol. Select a sentence, leave a **Question**, then select a later passage and choose **This answers…**. The playground keeps questions only until you change files or close the page.
 
 ## What it does
 

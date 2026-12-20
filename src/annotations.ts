@@ -1,6 +1,6 @@
 import { api } from "./api";
 import { Problem } from "./messages";
-import type { AnnotationData, Annotations, ReadingMemory } from "./scorro/memory";
+import type { AnnotationData, Annotations, ReadingMemory, ReadingQuestions } from "./scorro/memory";
 
 type Backend = Pick<typeof api, "loadAnnotations" | "storeAnnotations">;
 type State = { status: "loading"; memory?: undefined; reason?: undefined } |
@@ -19,6 +19,7 @@ export class AnnotationFile {
   private timer?: ReturnType<typeof setTimeout>;
   private writing?: Promise<void>;
   private pending?: AnnotationData | null;
+  private questionsChanged = false;
   revision = 0;
   readonly session = crypto.randomUUID();
 
@@ -39,6 +40,8 @@ export class AnnotationFile {
   private async load() {
     const fallback = { id: this.session, ...empty() };
     try {
+      const linking = links.get(this.path);
+      if (linking) await linking.catch(() => {});
       const { id, token, data, newer } = await this.backend.loadAnnotations(this.path);
       if (newer) return this.publish({ status: "newer", memory: fallback });
       if (!id?.trim() || id.length > 4096 || (data === null ? token !== null : !token)) throw new Error();
@@ -67,6 +70,7 @@ export class AnnotationFile {
       };
       memory.update = values => {
         if (memory !== this.state.memory) return;
+        if (memory.notes !== values.notes) this.questionsChanged = true;
         const changed = memory.notes !== values.notes || memory.highlights !== values.highlights;
         const typed = persist(values.draft);
         const draftChanged = persist(memory.draft) !== typed;
@@ -105,7 +109,14 @@ export class AnnotationFile {
         return;
       }
       // A newer edit may have arrived while Rust synced this version.
-      if (this.pending === next) this.pending = undefined;
+      if (this.pending === next) {
+        this.pending = undefined;
+        // No library scan on a draft pause, bookmark or highlight.
+        if (this.questionsChanged) {
+          this.questionsChanged = false;
+          invalidateQuestions();
+        }
+      }
     }
   }
 
@@ -138,7 +149,32 @@ export class AnnotationFile {
 }
 
 const tabs = new Map<string, AnnotationFile>();
+const links = new Map<string, Promise<string>>();
+const subscribers = new Set<() => void>();
+const indexes = new Set<ReadingQuestions>();
+function invalidateQuestions() {
+  for (const listener of subscribers) listener();
+}
 export const annotations = {
+  watchQuestions(listener: () => void) {
+    subscribers.add(listener);
+    return () => { subscribers.delete(listener); };
+  },
+  redact(index: ReadingQuestions) {
+    indexes.add(index);
+    return () => { indexes.delete(index); };
+  },
+  // The other reader is unmounted. Evict its clean cache and make any
+  // concurrent reopen wait for the native compare-and-swap to settle.
+  async link(path: string, ...args: Parameters<typeof api.linkReadingAnswer>) {
+    if (tabs.get(path)?.dirty || links.has(path)) return;
+    tabs.delete(path);
+    const write = api.linkReadingAnswer(...args);
+    links.set(path, write);
+    try { return await write; }
+    catch { return; }
+    finally { links.delete(path); invalidateQuestions(); }
+  },
   open(path: string) {
     const file = tabs.get(path) ?? new AnnotationFile(path, api);
     tabs.set(path, file);
@@ -146,9 +182,11 @@ export const annotations = {
   },
   forget(path: string) { tabs.delete(path); },
   dirty(path?: string) {
+    if (path === undefined ? links.size : links.has(path)) return true;
     return path === undefined ? [...tabs.values()].some(file => file.dirty) : !!tabs.get(path)?.dirty;
   },
   async flush(path?: string) {
+    if (links.size) await Promise.allSettled(path === undefined ? [...links.values()] : [links.get(path)]);
     if (path !== undefined) await tabs.get(path)?.flush();
     else {
       const results = await Promise.allSettled([...tabs.values()].map(file => file.flush()));
@@ -161,6 +199,10 @@ export const annotations = {
   // Used by the error log's redaction pass only.
   texts() {
     const values: string[] = [];
+    for (const index of indexes) for (const doc of index.documents) {
+      values.push(doc.path, doc.id, doc.token ?? "");
+      for (const question of doc.questions) values.push(question.text, question.id, question.linkedId ?? "");
+    }
     for (const file of tabs.values()) {
       const memory = file.snapshot().memory;
       if (!memory) continue;
@@ -171,6 +213,7 @@ export const annotations = {
         values.push(q.text);
         marks.push(q.passage);
         if (q.answer) marks.push(q.answer);
+        if (q.linkedAnswer) marks.push(q.linkedAnswer);
       }
       for (const a of marks) values.push(a.quote, a.source, a.before, a.after, ...a.path);
     }

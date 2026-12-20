@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
-import { SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
+import { resolveAnchors, SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
 import { Appearance, useReadingPreferences, readingStyle, type Preferences } from "./Appearance";
 import { Questions } from "./Questions";
-import type { ReadingMemory } from "./memory";
+import type { ReadingMemory, QuestionLibrary } from "./memory";
 import type { ReaderHistory } from "../reading";
 import { capturePlace, followPlace, restorePlace, type ReturnPlace } from "./resume";
 import { useBookmarks } from "./bookmarks";
 import { Contents } from "./Contents";
 import { Icon } from "./Icon";
 import { useTables } from "./Tables";
-import { useFigures } from "./figures";
+import { useFigures, type BundledFigure } from "./figures";
 import type { LocalImage } from "../api";
 import { CitationReturn, ReferencePanel, type Citation, type Reference } from "./Reference";
-import { Find } from "./Find";
+import { Find, showMatch } from "./Find";
 import { mountPage, observePosition, prepareDestination, type Place, type ReadingState } from "./surface";
 import "@sidelit/scorro/page.css";
 import "./reader.css";
@@ -23,8 +23,11 @@ export interface ReaderProps {
   onClose?: () => void;
   onLink?: (href: string) => void;
   loadImage?: (reference: string) => Promise<LocalImage>;
+  bundledFigure?: BundledFigure;
   tools?: ReactNode;
   memory?: ReadingMemory;
+  library?: QuestionLibrary;
+  onReady?: (revision: string) => void;
   history?: ReaderHistory;
   occupied?: RefObject<boolean>;
 }
@@ -39,7 +42,7 @@ export function Reader(props: ReaderProps) {
     prefs={prefs} setPrefs={setPrefs} notice={notice} />;
 }
 
-function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memory, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
+function ReadingSession({ input, title, onClose, onLink, loadImage, bundledFigure, tools, memory, library, onReady, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
   prefs: Preferences;
   notice?: string;
   setPrefs: (prefs: Preferences) => void;
@@ -59,7 +62,8 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
   const [width, setWidth] = useState(0);
   const [smallPage, setSmallPage] = useState(false);
   const [focus, setFocus] = useState(false);
-  const [panel, setPanel] = useState<Panel>();
+  const target = library?.target;
+  const [panel, setPanel] = useState<Panel | undefined>(target?.noteId && memory?.notes.some(q => q.id === target.noteId) ? "margin" : undefined);
   const [ref, setRef] = useState<Reference>();
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
   const [marksHost, setMarksHost] = useState<HTMLDivElement | null>(null);
@@ -67,6 +71,17 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
   const resume = useRef(prefs.resume);
   useLayoutEffect(() => { resume.current = prefs.resume; }, [prefs.resume]);
   const [missing, setMissing] = useState(false);
+  useEffect(() => { if (ready) onReady?.(revision); }, [ready, revision, onReady]);
+  useLayoutEffect(() => {
+    if (!ready || !doc || !target) return;
+    if (target.noteId && !memory?.notes.some(q => q.id === target.noteId)) setMissing(true);
+    if (!target.passage) return;
+    const [result] = resolveAnchors(doc, [target.passage]);
+    if (!("match" in result)) { setMissing(true); return; }
+    const clear = showMatch(doc, page.current!, result.match);
+    const timer = setTimeout(clear, 6000);
+    return () => { clearTimeout(timer); clear(); };
+  }, [ready, doc, target, memory]);
   useEffect(() => {
     if (!missing) return;
     const timer = setTimeout(() => setMissing(false), 6500);
@@ -79,7 +94,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
   const compact = width < 680;
   const { bookmarks, marked, toggle, remove, notice: bookmarkNotice } = useBookmarks(ready ? doc : undefined, current, memory);
 
-  useFigures(ready ? doc : undefined, ready ? page.current : null, loadImage);
+  useFigures(ready ? doc : undefined, ready ? page.current : null, loadImage, bundledFigure);
   useTables(ready ? page.current : null);
 
   const capture = useCallback(() => capturePlace(view.current!, page.current!, ready ? doc : undefined), [doc, ready]);
@@ -172,7 +187,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
         pane.removeEventListener("scroll", interrupt);
         const selection = window.getSelection();
         if (selection && !selection.isCollapsed && article.contains(selection.anchorNode)) interrupted = true;
-        stop = followPlace(pane, article, state.doc, history, () => resume.current, interrupted, () => setMissing(true));
+        stop = followPlace(pane, article, state.doc, history, () => resume.current, interrupted || !!target, () => setMissing(true));
       }
       setReading(state);
     }, (href, label, block, origin) => {
@@ -184,7 +199,7 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
       stop?.();
       unmount();
     };
-  }, [id, revision, text, history]);
+  }, [id, revision, text, history, target]);
   useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
     setCurrent(spot.block);
     if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";
@@ -274,9 +289,9 @@ function ReadingSession({ input, title, onClose, onLink, loadImage, tools, memor
       </div>}
       {focus && <button className="sc-restore" aria-label="Exit focus mode" onClick={toggleFocus}><Icon name="close" /></button>}
       {!focus && (bookmarkNotice || missing) && <div className="sc-load sc-return-notice" role="status">
-        {bookmarkNotice ?? "This document changed. Your last passage couldn’t be located."}
+        {bookmarkNotice ?? (target ? "The saved passage couldn’t be verified in this document." : "This document changed. Your last passage couldn’t be located.")}
       </div>}
-      {ready && doc && page.current && (!memory || memory.update) && <Questions memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
+      {ready && doc && page.current && (!memory || memory.update) && <Questions library={library} memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
         hasBookmarks={bookmarks.length > 0} onPickPassage={pickPassage} margins={prefs.margins}
         doc={doc} article={page.current} go={go}
         visible={!focus && (!panel || panel === "margin") && !(compact && sidebar)}

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { findMatches, SCORRO_QUERY_LIMIT, type ScorroDocument } from "@sidelit/scorro";
+import { findMatches, SCORRO_QUERY_LIMIT, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
 import { Icon } from "./Icon";
 import { passageParts } from "./passage";
 import { blocksOf, prepareDestination, scrollToMatch } from "./surface";
@@ -20,6 +20,21 @@ function paintMatch(ranges: Range[]) {
   };
 }
 
+export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroMatch) {
+  const element = blocksOf(page)[match.block] as HTMLElement;
+  const { ranges, formulas } = passageParts(doc, match, element);
+  const mark = paintMatch(ranges);
+  for (const formula of formulas) formula.classList.add("sc-found");
+  if (!mark && !formulas.length) element.classList.add("sc-found");
+  prepareDestination(page, match.block);
+  scrollToMatch(page.parentElement!, formulas[0] ?? element, ranges[0]);
+  return () => {
+    mark?.();
+    element.classList.remove("sc-found");
+    for (const formula of formulas) formula.classList.remove("sc-found");
+  };
+}
+
 export function Find({ doc, page, remember, close }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -31,23 +46,11 @@ export function Find({ doc, page, remember, close }: Props) {
   }
   useLayoutEffect(() => {
     const match = matches[index];
-    const element = match && blocksOf(page.current!)[match.block] as HTMLElement | undefined;
-    if (!element) return;
-    const { ranges, formulas } = passageParts(doc, match, element);
-    const mark = paintMatch(ranges);
-    for (const formula of formulas) formula.classList.add("sc-found");
-    if (!mark && !formulas.length) element.classList.add("sc-found");
+    if (!match) return;
     // A Find session is one detour, including edits to the query and repeated Next.
     if (!advanced.current) remember();
-    prepareDestination(page.current!, match.block);
     advanced.current = true;
-    const view = page.current!.parentElement!;
-    scrollToMatch(view, formulas[0] ?? element, ranges[0]);
-    return () => {
-      mark?.();
-      element.classList.remove("sc-found");
-      for (const formula of formulas) formula.classList.remove("sc-found");
-    };
+    return showMatch(doc, page.current!, match);
   }, [doc, matches, index, page, remember]);
   return <section role="search" className="sc-panel sc-find">
     <input aria-label="Find in document" aria-invalid={tooLong} placeholder="Find in document" autoFocus type="text" value={query}

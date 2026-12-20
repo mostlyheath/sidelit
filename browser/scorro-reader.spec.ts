@@ -10,7 +10,7 @@ async function choose(page: Page, text: string, name = "report.md") {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/playground/");
+  await page.goto("/playground/?sample=experts");
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
 });
 

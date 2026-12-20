@@ -7,6 +7,7 @@ import { isRemote } from "./remote-id";
 export type View = "read" | "edit" | "source";
 export interface Anchor { block: number; offset: number }
 export interface ReaderPlace extends Anchor {
+  total?: number;
   revision: string;
   fingerprint?: string;
   unique?: boolean;
@@ -170,7 +171,8 @@ export class Reading {
     // Publish new private identifiers for the error log's redaction pass,
     // but keep small movements inside the same block off the React path.
     let notify = "seen" in change || "handed" in change || ("scorro" in change &&
-      (old?.scorro?.revision !== change.scorro?.revision || old?.scorro?.fingerprint !== change.scorro?.fingerprint));
+      (old?.scorro?.revision !== change.scorro?.revision || old?.scorro?.fingerprint !== change.scorro?.fingerprint ||
+       old?.scorro?.end !== change.scorro?.end || old?.scorro?.total !== change.scorro?.total));
     if (this.places.size > LIMIT) {
       const entries = [...this.places.values()].filter(p => isRemote(p.path) === isRemote(path));
       if (entries.length > LIMIT) {

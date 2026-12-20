@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-// Rich.tsx imports Crepe's common theme file by file, with src/crepe-toolbar.css in place of its toolbar.css.
+// main.tsx imports Crepe's common theme file by file, with src/crepe-toolbar.css in place of its toolbar.css.
 const resolve = createRequire(import.meta.url).resolve;
 const theme = (name: string) => readFileSync(resolve(`@milkdown/crepe/theme/common/${name}`), "utf8");
 const firstRule = (css: string) => css.slice(css.indexOf("{"), css.indexOf("}") + 1);
@@ -12,7 +12,7 @@ describe("Crepe's theme", () => {
   it("is imported in full and in Crepe's order, with the toolbar from crepe-toolbar.css", () => {
     const crepe = [...theme("style.css").matchAll(/@import '\.\/([\w-]+\.css)';/g)].map((m) => m[1]);
     expect(crepe).toContain("toolbar.css");
-    const rich = [...readFileSync("src/Rich.tsx", "utf8").matchAll(/^import "(@milkdown\/crepe\/theme\/common\/[\w-]+\.css|\.\/crepe-toolbar\.css)";$/gm)]
+    const rich = [...readFileSync("src/main.tsx", "utf8").matchAll(/^import "(@milkdown\/crepe\/theme\/common\/[\w-]+\.css|\.\/crepe-toolbar\.css)";$/gm)]
       .map((m) => m[1].replace("@milkdown/crepe/theme/common/", "").replace("./crepe-toolbar.css", "toolbar.css"));
     expect(rich).toEqual(crepe);
   });

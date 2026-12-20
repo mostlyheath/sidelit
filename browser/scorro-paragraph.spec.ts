@@ -4,7 +4,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const pane = (page: Page) => page.getByRole("region", { name: "Reading pane" });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/playground/");
+  await page.goto("/playground/?sample=experts");
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
   await page.evaluate(() => document.fonts.ready);
 });

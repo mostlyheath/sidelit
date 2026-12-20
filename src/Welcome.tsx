@@ -10,7 +10,7 @@ export interface SetupOffer {
 }
 
 // What the main area shows with no document and no server page.
-export default function Welcome({ report, onNew, offer, dark }: { report: (e: unknown, doing?: string) => void; onNew: () => void; offer?: SetupOffer; dark: boolean }) {
+export default function Welcome({ report, onPdf, onNew, offer, dark }: { report: (e: unknown, doing?: string) => void; onNew: () => void; onPdf?: () => void; offer?: SetupOffer; dark: boolean }) {
   return (
     <section className="empty">
       {/* The chosen theme, not the system's appearance, picks the tile. */}
@@ -26,6 +26,7 @@ export default function Welcome({ report, onNew, offer, dark }: { report: (e: un
         <button className="quiet" onClick={() => void api.choose(true).catch(report)}>
           Open Folder…
         </button>
+        {onPdf && <button className="quiet" onClick={onPdf}>Read PDF…</button>}
         <button className="quiet" onClick={onNew}>New Markdown file</button>
       </div>
       <div className="cli-hint">

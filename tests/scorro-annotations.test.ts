@@ -128,3 +128,17 @@ test("bookmarks, draft saves and clear annotations share a writer without erasin
   await file.flush();
   expect(storeAnnotations).toHaveBeenLastCalledWith(path, "new", null);
 });
+
+test("only a saved question may have one linked answer in a different document", () => {
+  const linkedAnswer = { ...passage, id: "ab".repeat(32) };
+  const linked = { ...question, linkedAnswer };
+  const valid = { ...data, version: 2 as const, notes: [linked] };
+  expect(decodeAnnotations(id, { ...data, notes: [linked] })).toBe("invalid");
+  expect(decodeAnnotations(id, { ...valid, version: 3 })).toBe("newer");
+  expect(decodeAnnotations(id, valid)).toBe(valid);
+  for (const invalid of [{ ...linked, answer: passage }, { ...linked, kind: "thought" },
+    { ...question, linkedAnswer: passage }, { ...question, linkedAnswer: { ...linkedAnswer, id: "/local/report.md" } }]) {
+    expect(decodeAnnotations(id, { ...valid, notes: [invalid] })).toBe("invalid");
+  }
+  expect(decodeAnnotations(id, { ...valid, notes: [], draft: linked })).toBe("invalid");
+});

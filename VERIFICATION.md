@@ -1,5 +1,24 @@
 # Verification
 
+## PDF page preparation (2026-12-20)
+
+- The [second pass](docs/performance.md#pdf-page-preparation-and-frame-gaps) covered 48 alternating baseline and candidate sessions, 12 sessions comparing the public paper with PDFSinglePageViewer, and 16 separate sessions for fidelity. All 56 comparisons matched. The Linux WebKitGTK capture of Figure 1 also matched the previous screenshot byte for byte.
+- TypeScript, both production builds and ten focused Chromium tests passed. Vitest passed 1,372 tests with five skipped. The new tests verify reuse of the detached next page and release of both workers when closing during its draw.
+- No physical Apple device was tested. Frame gaps over 100 ms remain possible on cold open.
+
+## PDF performance (2026-12-20)
+
+- [96 timed browser sessions](bench/pdf/results/README.md) and 16 separate fidelity sessions covered four documents at two widths. All 56 canvas and text comparisons matched. The PDF.js reference passed both viewport smoke tests. The Markdown parser benchmark passed with the shared memory sampler.
+- TypeScript, both production builds and 1,372 unit tests passed with five skipped. A concurrent desktop build reloaded the Vite playground during two browser checks. Both traces recorded a new document request within 13 ms of each other. Running the eight focused checks twice with the build finished gave 16 passes.
+- The optimized production playground displayed the two timelines in Figure 1 on page 2 with text in WebKitGTK. Native macOS and physical phone measurements remain open.
+
+## Reading library, direct opening and original PDFs (2026-12-20)
+
+- Linux TypeScript checks and both production builds passed. Vitest passed 1,372 tests with five skipped. Desktop Rust formatting, check, strict Clippy and 401 tests passed with four ignored.
+- All 116 selected Chromium checks passed across Scorro, Reading and bridge coverage. The production frontend also passed the three desktop library and PDF checks with the mocked native bridge. The [entry benchmark](docs/performance.md#direct-opening-in-scorro) records five runs per route and size.
+- The [public playground](https://mostlyheath.github.io/sidelit/) served the two-wave sample and loaded a 12,000-paragraph file locally in Chromium at 390 and 1,280 CSS pixels. Neither the remote image nor a relative reference matching the bundled plot triggered a request. The deployment contained the browser bundle and licenses only.
+- [Figure 1 on page 2](https://arxiv.org/pdf/2611.34147#page=2) showed both timelines in the public viewer at both widths. The locally served production build also drew the figure and exposed the labels to the text layer in WebKitGTK. A packaged macOS build, Safari and physical phones remain unverified.
+
 ## Technical reading (2026-12-20)
 
 - On Linux, TypeScript passed and Vitest passed 1,369 tests with five skipped. Both production builds and the isolated Scorro archive passed. The archive ran under strict NodeNext and in Chromium against both development and production servers. The desktop Rust formatting check, locked check and 395 tests passed with four ignored.

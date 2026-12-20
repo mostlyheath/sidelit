@@ -11,6 +11,7 @@ export interface ReadingNote {
   passage: ScorroAnchor;
   text: string;
   answer?: ScorroAnchor;
+  linkedAnswer?: ScorroAnchor;
 }
 
 export interface Annotations {
@@ -20,7 +21,7 @@ export interface Annotations {
 }
 
 export interface AnnotationData extends Annotations {
-  version: 1;
+  version: 1 | 2;
   bookmarks?: ReadingBookmark[];
 }
 
@@ -38,4 +39,28 @@ export interface ReadingMemory extends Annotations {
   bookmarks?: ReadingBookmark[];
   saveBookmarks?: (bookmarks: ReadingBookmark[]) => void;
   update?: (values: Annotations) => void;
+}
+
+export interface ReadingTarget {
+  noteId?: string;
+  passage?: ScorroAnchor;
+  back?: { path: string; noteId: string };
+}
+
+export interface ReadingQuestions {
+  documents: {
+    path: string;
+    token?: string;
+    id: string;
+    questions: { id: string; text: string; answered: boolean; linkedId?: string }[];
+  }[];
+  truncated: boolean;
+}
+
+export interface QuestionLibrary {
+  prepare: () => void;
+  target?: ReadingTarget;
+  questions: { path: string; id: string; text: string }[];
+  link: (path: string, id: string, evidence: ScorroAnchor) => Promise<false | (() => Promise<boolean>)>;
+  visit: (passage: ScorroAnchor, noteId: string) => void;
 }

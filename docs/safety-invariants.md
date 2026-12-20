@@ -70,6 +70,8 @@ Scorro reads a snapshot of local Markdown. Its DOM never feeds the serializer, e
 
 Only **Show figure** in the desktop reader may resolve an eligible image. Take the reference from the original renderer element and matching document, never from a DOM attribute. Route it through the local document’s existing `image_data` checks. Allow only image data URLs in an `img`, including in zoom. Discard late replies on replacement. Keep loaded bytes out of copied passages. Previews never request the source or clone its links. A larger table reuses the original grid. See [figure](../browser/scorro-figures.spec.ts), [reference](../browser/scorro-citations.spec.ts) and [table](../browser/scorro-tables.spec.ts) tests.
 
+The playground may draw the bundled sample plot from its own bytes. User-selected Markdown receives no file resolver. [PDF reading](../browser/scorro-pdf.spec.ts) takes only explicitly selected bytes, never a path or URL. Keep PDF scripting, interactive actions, attachments and remote resources disabled. Opening or closing a PDF must preserve the active editor and its draft.
+
 ### Export and print
 
 An exported page (`src/export-page.ts`) is a file that runs nothing and loads nothing: it is built from the drawn Read page, element by element, from that file's tables (no script, event handler, frame, object, embed, form, base, meta refresh, `<use>`, `<image>`, `foreignObject`, or SVG link; a style only of plain values, an SVG paint only `url(#id)`), then sanitized by DOMPurify with the same tables, then read again by `checkExport`, and nothing is written when any step fails.
@@ -87,6 +89,8 @@ Math, alert titles, footnote numbers, drawn HTML, a disclosure's open state, cha
 Native selections, CLI requests, and confirmed links grant paths in Rust. Every custom filesystem command must enforce these grants and canonical identities, and read or write a file it checked only through `files.rs`'s opening of that canonical path, never by a path the system resolves again, so a folder swapped for a symlink after the check cannot lead outside. Capabilities do not enforce custom path scopes.
 
 Any granted UTF-8 file opens; one that is not Markdown, HTML, or MDX is read only, refused by `Documents.save` and by `save_document`, and only ever text in Monaco.
+
+[Question discovery](../src-tauri/src/reading.rs) accepts no path from the window and grants no access. Limit discovery to eligible local Reading entries. Recheck membership and the private record token before linking a question, require an open granted document for new evidence and recheck the token for Undo. Opening a linked document still goes through normal grants. Never guess the location of a changed or ambiguous answer. See [cross-document tests](../browser/scorro-library.spec.ts).
 
 ### Remote grants
 

@@ -60,6 +60,7 @@
   font-weight: 500;
 }
 .question-summary { right: 14px; }
+.question-summary:not(:has(button)) { max-width: calc(100% - 28px); padding: 10px 14px 10px 2px; }
 .question-summary span { color: var(--sc-mute); margin-left: 10px; }
 .sc-questions i, .question-sheet header::before, .sc-pin span {
   display: inline-grid;
@@ -176,6 +177,14 @@
   font: 500 13px/1.4 var(--sc-sans);
   margin-bottom: 4px;
 }
+.sc-other-questions h3 {
+  color: var(--sc-mute);
+  font: 600 11px/1.5 var(--sc-sans);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  margin: 16px 0 8px;
+}
+.question-sheet [role=alert] { color: var(--sc-warm); font-size: 14px; }
 .question-row { display: flex; justify-content: space-between; flex-wrap: wrap; color: var(--sc-link); font-size: 14px; }
 .scorro-reader .question-row button { padding-inline: 3px; }
 .question-row span { color: var(--sc-mute); align-self: center; }

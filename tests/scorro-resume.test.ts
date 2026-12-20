@@ -9,7 +9,7 @@ const spot = { block: 1, fraction: 0.125 };
 const saved = savePlace(doc, spot, true, 7)!;
 
 test("a saved place has no prose and a new appendix never steals the original last page", () => {
-  expect(saved).toEqual({ block: 1, offset: 125000, character: 7, end: true,
+  expect(saved).toEqual({ block: 1, total: 3, offset: 125000, character: 7, end: true,
     revision: "disk:a", fingerprint: expect.stringMatching(/^[0-9a-f]{16}$/), unique: true });
   expect(locatePlace(doc, saved)).toEqual({ ...spot, character: 7, end: true });
   const changed = parse("Preface.\n\n" + report + "\n\nAppendix.", "disk:b");

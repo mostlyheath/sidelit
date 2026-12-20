@@ -14,6 +14,9 @@ export interface Document {
   disk: Snapshot;
   revision: number;
   mode: Mode;
+  // A new Scorro tab has no editor yet. Stay in Source until the first
+  // editor needs the fidelity check, including across disk refreshes.
+  editorPending?: boolean;
   reason?: string;
   // The version changes are marked against, kept until the person marks them reviewed.
   review?: Snapshot;
@@ -84,7 +87,7 @@ export class Documents {
     this.open({ path, parent: "", snapshot: { text, hash: "" } });
     return path;
   }
-  open(file: Opened, mode: Mode = "rendered") {
+  open(file: Opened, mode: Mode | "reader" = "rendered") {
     if (this.get(file.path)) return;
     this.docs = [
       ...this.docs,
@@ -95,7 +98,8 @@ export class Documents {
         text: file.snapshot.text,
         disk: file.snapshot,
         revision: 0,
-        ...rendering(file.path, file.snapshot.text, mode),
+        ...(mode === "reader" ? { mode: "source" as const, editorPending: true }
+          : rendering(file.path, file.snapshot.text, mode)),
         saving: false,
         notice: "",
       },
@@ -105,7 +109,7 @@ export class Documents {
   // `read`: from Read, which may draw a document too large to edit.
   setMode(path: string, mode: Mode, read = false) {
     const doc = this.get(path);
-    if (doc) this.update(path, rendering(path, doc.text, mode, read));
+    if (doc) this.update(path, { ...rendering(path, doc.text, mode, read), editorPending: undefined });
   }
   restore(saved: SavedDocument) {
     if (this.get(saved.path) || isClipboard(saved.path) || isRemote(saved.path) || formatForPath(saved.path) === "text") return;
