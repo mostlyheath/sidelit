@@ -1,5 +1,6 @@
 node_modules
 dist/
+dist-playground/
 public/preview-runtime/
 src-tauri/target/
 host/target/

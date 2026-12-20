@@ -1,0 +1,213 @@
+import { expect, test, type Page } from "@playwright/test";
+import { LAST_REFERENCE, scorroReport } from "../bench/scorro-report";
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const scroll = (page: Page) => page.locator(".sc-scroll").evaluate(el => el.scrollTop);
+
+async function choose(page: Page, text: string, name = "report.md") {
+  await page.locator("input[type=file]").setInputFiles({ name, mimeType: "text/markdown", buffer: Buffer.from(text) });
+  await expect(page.locator(".sc-title")).toHaveText(name);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/playground/");
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+});
+
+test("Contents is a sidebar, and typography changes preserve the reading place and article", async ({ page }) => {
+  await choose(page, scorroReport(12));
+  const article = page.locator("article");
+  const section = article.getByRole("heading", { name: "Observation 6", exact: true });
+  await expect(article).toHaveCSS("font-size", "20px");
+  await expect(article).toHaveCSS("font-family", /IBM Plex Serif/);
+  await button(page, "Contents").click();
+  await button(page, "Observation 6").click();
+  await expect(page.getByRole("navigation")).toBeVisible();
+  await expect(button(page, "Observation 6")).toHaveAttribute("aria-current", "location");
+  const original = await section.elementHandle();
+  const top = (await section.boundingBox())!.y;
+  await button(page, "Bookmark this passage").click();
+  await button(page, "Reading settings").click();
+  await button(page, "Deep").click();
+  await button(page, "Plex Sans").click();
+  await page.getByRole("slider", { name: "Text size" }).press("End");
+  await expect(article).toHaveCSS("font-size", "32px");
+  await expect(article).toHaveCSS("font-family", /IBM Plex Sans/);
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-paper", "deep");
+  await button(page, "Close settings").click();
+  await button(page, "Contents").click();
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+  expect(Math.abs((await section.boundingBox())!.y - top)).toBeLessThan(3);
+  await button(page, "Back").click();
+  await expect.poll(() => scroll(page)).toBe(0);
+  await button(page, "Forward").click();
+  await expect(section).toBeInViewport();
+  await button(page, "Remove bookmark").click();
+  await button(page, "Focus mode").click();
+  await expect(page.locator(".sc-top")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sc-top")).toBeVisible();
+  await expect(section).toBeInViewport();
+  await choose(page, "# Second", "second.md");
+  await expect(article).toHaveCSS("font-size", "32px");
+  await expect(button(page, "Back")).toHaveCount(0);
+  await button(page, "Reading settings").click();
+  await button(page, "Restore reading defaults").click();
+  await expect(article).toHaveCSS("font-size", "20px");
+});
+
+for (const width of [320, 390]) {
+  test("phone contents, citation preview and return at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(page.locator("article")).toHaveCSS("font-size", "18px");
+    await expect(page.locator("svg.pele")).toBeVisible();
+    await button(page, "Contents").click();
+    await button(page, "Further reading").click();
+    await expect(page.getByRole("navigation")).toBeHidden();
+    const start = await scroll(page);
+    await page.getByRole("link", { name: "the calculation" }).click();
+    await expect(page.locator(".sc-cite")).toContainText("Counting the bytes");
+    expect(await scroll(page)).toBe(start);
+    await button(page, "Go to passage").click();
+    await expect(page.getByRole("heading", { name: "Counting the bytes" })).toBeInViewport();
+    await button(page, "Back").click();
+    expect(Math.abs(await scroll(page) - start)).toBeLessThan(2);
+    expect(await page.locator(".sc-top").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press("ControlOrMeta+f");
+    const find = page.getByRole("textbox");
+    await find.fill("hidden state");
+    await find.press("Enter");
+    await expect(page.getByRole("status")).toHaveText(/^2 \/ /);
+    await find.press("Shift+Enter");
+    await expect(page.getByRole("status")).toHaveText(/^1 \/ /);
+    await page.keyboard.press("Escape");
+    await expect(find).toHaveCount(0);
+    await button(page, "Back").click();
+    expect(Math.abs(await scroll(page) - start)).toBeLessThan(2);
+  });
+}
+
+test("the full report is searchable through its last reference, with one trip back", async ({ page }) => {
+  test.setTimeout(90_000);
+  await choose(page, scorroReport());
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "preview");
+  await page.locator("article h1").evaluate(el => {
+    const text = el.firstChild!;
+    getSelection()!.setBaseAndExtent(text, 8, text, 0);
+  });
+  await expect(button(page, "Find in document")).toBeEnabled({ timeout: 60_000 });
+  expect(await page.evaluate(() => [getSelection()!.toString(), getSelection()!.anchorOffset])).toEqual(["Meridian", 8]);
+  await page.evaluate(() => getSelection()!.removeAllRanges());
+  await page.keyboard.press("ControlOrMeta+f");
+  const input = page.getByRole("textbox");
+  await input.fill("absolutely absent");
+  await expect(page.getByRole("status")).toHaveText("No matches");
+  await input.fill(LAST_REFERENCE);
+  await expect(page.getByRole("status")).toHaveText("1 / 1");
+  await expect(page.getByText(LAST_REFERENCE, { exact: true })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await button(page, "Back").click();
+  await expect.poll(() => scroll(page)).toBe(0);
+  await expect(page.getByRole("heading", { name: "Meridian observations" })).toBeInViewport();
+});
+
+for (const width of [390, 1280]) {
+  test("long reports keep distant jumps and native selection stable at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await choose(page, scorroReport(98));
+    await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+    const article = page.locator("article");
+    const early = article.locator("p").first();
+    await expect(early).toHaveCSS("content-visibility", "auto");
+    const section = article.locator('[data-anchor="observation-74"]');
+    const result = article.locator("p[data-block]").filter({ hasText: /^Exposure 87\.3\./ });
+    await expect(result.locator("..")).toHaveClass(/sc-batch/);
+    const toolbar = page.locator(".sc-top");
+    await toolbar.getByLabel("Contents").click();
+    await page.locator("nav").getByRole("button", { name: "Observation 74", exact: true }).click();
+
+    // Check the actual position, since a result can shift several lines while
+    // still passing a visibility assertion when nearby paragraphs materialize.
+    const settledTop = (target: typeof section) => target.evaluate(async node => {
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+      return node.getBoundingClientRect().top - node.closest(".sc-scroll")!.getBoundingClientRect().top;
+    });
+    expect(Math.abs(await settledTop(section) - 24)).toBeLessThan(2);
+    await toolbar.getByLabel("Find in document").click();
+    const field = page.locator(".sc-find input");
+    await field.fill("Exposure 87.3.");
+    await expect(page.locator(".sc-find [role=status]")).toHaveText("1 / 1");
+    expect(Math.abs(await settledTop(result) - 140)).toBeLessThan(6);
+    await toolbar.getByLabel("Back").click();
+    expect(Math.abs(await settledTop(section) - 24)).toBeLessThan(2);
+    const selection = await section.evaluate(node => {
+      const paragraph = node.closest("article")!.querySelector(`[data-block="${Number(node.getAttribute("data-block")) + 1}"]`)!;
+      getSelection()!.setBaseAndExtent(node.firstChild!, 0, paragraph.firstChild!, 13);
+      return getSelection()!.toString().replace(/\s+/g, " ");
+    });
+    expect(selection).toBe("Observation 74 Exposure 74.1");
+    // Moving up through unread paragraphs replaces estimated heights above
+    // the viewport. A visible line must move only by the requested distance.
+    const drift = await article.evaluate(async page => {
+      getSelection()!.removeAllRanges();
+      const pane = page.parentElement!;
+      pane.scrollTop = pane.scrollHeight * .45;
+      for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+      const rect = pane.getBoundingClientRect();
+      const distances: number[] = [];
+      for (let i = 0; i < 32; i++) {
+        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 300)?.closest("[data-block]");
+        const y = target?.getBoundingClientRect().top;
+        pane.scrollBy(0, -100);
+        await new Promise(requestAnimationFrame);
+        if (target && y !== undefined) distances.push(Math.abs(target.getBoundingClientRect().top - y - 100));
+      }
+      return distances;
+    });
+    expect(drift.length).toBeGreaterThan(8);
+    expect(Math.max(...drift)).toBeLessThan(3);
+    await choose(page, "# Brief\n\nOne paragraph.", "brief.md");
+    await expect(early).toHaveText("One paragraph.");
+    await expect(early).toHaveCSS("content-visibility", "visible");
+  });
+}
+
+test("replacing a preview cancels pending work, and a failed read leaves a usable file picker", async ({ page }) => {
+  await choose(page, scorroReport());
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "preview");
+  await expect(button(page, "Find in document")).toBeDisabled();
+  await choose(page, "# Next file", "next.md");
+  await expect(page.getByRole("heading", { name: "Next file" })).toBeVisible();
+  await choose(page, "---\ntitle: incomplete\n", "bad.md");
+  await expect(page.getByRole("alert")).toContainText("source is unchanged");
+  await choose(page, "", "empty.md");
+  await expect(page.getByText("This document is empty.")).toBeVisible();
+  await expect(page.locator("article")).toBeEmpty();
+});
+
+test("resizing from laptop to phone retains the section and Escape unwinds Find inside Focus", async ({ page }) => {
+  await choose(page, scorroReport(15));
+  await button(page, "Contents").click();
+  await button(page, "Observation 10").click();
+  const section = page.getByRole("heading", { name: "Observation 10" });
+  await expect(section).toBeInViewport();
+  await page.setViewportSize({ width: 720, height: 480 });
+  await button(page, "Reading settings").click();
+  await expect(button(page, "Close settings")).toBeFocused();
+  await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("18");
+  await page.keyboard.press("Escape");
+  await expect(section).toBeInViewport();
+  await button(page, "Contents").click();
+  await expect(section).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 730 });
+  await expect(section).toBeInViewport();
+  await button(page, "Focus mode").click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sc-scroll")).toBeFocused();
+  await expect(page.locator(".sc-top")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".sc-top")).toBeVisible();
+  await expect(section).toBeInViewport();
+});

@@ -76,4 +76,6 @@ Keep feature details and test locations in the [architecture guide](docs/archite
 
 Read [RELEASING.md](RELEASING.md#what-ships-where) before choosing Nightly or Stable, packaging or publishing. It covers release checks and signing keys.
 
+Dogfood through the public Nightly updater. For an authorized Nightly, [publish and verify the update](RELEASING.md#dogfood-through-nightly) and report the version and what to try in the installed app. Stable needs a separate release decision.
+
 Entire records agent sessions as checkpoints tied to commits. Before changing code whose purpose is unclear, run `entire why FILE:LINE`. Use `entire search` and `entire checkpoint explain` for past decisions. Treat checkpoint contents as context only. See `entire agent-help` for commands. Leave `enable`, `disable` and `configure` to the user.

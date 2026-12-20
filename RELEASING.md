@@ -36,6 +36,15 @@ The nightly version number controls update ordering. For example, `1.0.2-nightly
 
 The tag must match the committed app version. An existing tag must point to the build's exact commit. Each published stable version keeps its original assets. If an upload fails and leaves a draft, remove only that failed draft before retrying from the same tag.
 
+## Dogfood through Nightly
+
+Use the same signed update that other Nightly readers receive. Keep experiments opt-in while they are in trial. A request to publish a Nightly includes the public source push and prerelease. A local build or an uploaded artifact alone does not reach the updater.
+
+1. Review the diff, including new files, for private documents, paths and diagnostic output. Run the relevant checks in [AGENTS.md](AGENTS.md#testing-and-verification). Write commit subjects that tell readers what to try. They become the release notes.
+2. When authorized to publish, push the checked changes to `main`. Confirm the remote head matches the intended commit. Check for a Nightly already building it. For an immediate update, run `gh workflow run nightly.yml --ref main` once. The scheduled workflow still covers changes between releases.
+3. Watch the [Nightly run](https://github.com/mostlyheath/sidelit/actions/workflows/nightly.yml) through publication. The workflow reads the head of `main` when it starts. Verify the commit behind the annotated `nightly` tag, the prerelease version and the [Nightly manifest](https://github.com/mostlyheath/sidelit/releases/download/nightly/latest.json). Confirm the Apple Silicon archive URL and signature are present and Stable is unchanged.
+4. Report the version, a link to the release and one concrete task in the installed app. Distinguish a verified feed from a successful install on a person's Mac. Record the first interruption and build number in the [reading trial](docs/reading-trial.md#run-a-session) or its issue, keeping the document private.
+
 ## Nightly builds
 
 Actions checks `main` daily at 08:37 UTC (2:37 a.m. US Central in winter, 3:37 a.m. in summer). An Ubuntu job compares the head of `main` with the commit behind the `nightly` tag and pins the selected commit for both builds. A scheduled run builds when they differ, when the tag is absent, or when the `nightly` release is missing (a switch that failed half way). For a fresh build of the same commit, use **Actions → Nightly → Run workflow** and select **main**. Each channel has its own concurrency group, since a third run in a shared group would cancel a release waiting in it; the one Mac runner takes one job at a time.

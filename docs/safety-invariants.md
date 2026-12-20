@@ -64,6 +64,10 @@ A local SVG image reaches the page only as an `<img>`'s `data:` URL, never as ma
 
 Pele, KaTeX, and that drawing are the only renderers of document content in the privileged webview: Pele and KaTeX with links and images off and output sanitized with DOMPurify, and scripts blocked by the app CSP as a second line. Keep Crepe's Latex feature off: its parser rewrites `$` and `$$` on save.
 
+### Optional Scorro reader
+
+Scorro reads a snapshot of local Markdown. Its DOM never feeds the serializer, export, print or a save. Leave authored HTML inert and display image alternatives without fetching the destinations. Render only bounded, sanitized math and diagrams. A desktop link requires an explicit action and goes through `open_link`. Discard work for a replaced revision. The partial preview cannot supply an annotation or link destination. See `tests/scorro-render.test.ts`, `browser/scorro-technical.spec.ts` and `browser/scorro-desktop.spec.ts`.
+
 ### Export and print
 
 An exported page (`src/export-page.ts`) is a file that runs nothing and loads nothing: it is built from the drawn Read page, element by element, from that file's tables (no script, event handler, frame, object, embed, form, base, meta refresh, `<use>`, `<image>`, `foreignObject`, or SVG link; a style only of plain values, an SVG paint only `url(#id)`), then sanitized by DOMPurify with the same tables, then read again by `checkExport`, and nothing is written when any step fails.

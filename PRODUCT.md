@@ -2,29 +2,57 @@
 
 <!-- impeccable:product-schema 1 -->
 
-## Platform
-web
+**Sidelit is a place to read difficult things and remember how you came to understand them.** Open a report, find your way through it, and come back a week later to the passage, question and evidence that mattered.
 
-Desktop UI in Tauri's OS webview. macOS first; portable to Linux.
-
-## Stack
-Tauri 2 and Rust; React, TypeScript, Vite, Crepe, and lazy-loaded Monaco. No Electron or Node runtime.
+This is the product direction after 1.0.4. The [user guide](docs/user-guide.md) describes the released app. The [roadmap](ROADMAP.md) separates what ships today from what we want to try.
 
 ## Users and purpose
-Developers use Rex for terminals, Pi for agent work, and Neovim for general source editing. Sidelit renders Markdown, HTML, and MDX, captures bounded text/element context, and sends an Explain, Review, or Edit request to an existing Pi session. The core loop is read → select or inspect → request → read Pi's answer beside the passage, or follow up in Pi → refresh. It is not an IDE, terminal emulator, or chat harness.
 
-## Constraints
-Files are the source of truth. Explicit saves, safe conflict handling, offline local previews, native dialogs, and one application instance. Preserve Crepe and Monaco; isolate executable previews. Pi delivery is local-only, acknowledged, and uses its native follow-up queue, never terminal typing. Claude Code and Codex in a Rex pane are typed into through Rex, only while idle with nothing typed, and shown as typed, never as received or done. No cloud, agent chat, server process manager, or proprietary storage.
+Start with people who read long technical documents on laptops and phones. A developer reviewing a migration plan, a researcher checking a paper and someone learning an unfamiliar subject all have the same problem. They can get a lot of text very quickly. Understanding it takes sustained attention.
 
-Sidelit keeps one quick-request draft in memory; hiding it and switching tabs preserve it, but app exit does not. After Send, a new selection action starts a fresh request. The Requests sidebar shows up to 100 recent quick requests for the current document during this app session. Earlier requests keep their receipts, frozen retry payloads, and change reports; pending or uncertain deliveries are never evicted to make room. History is not saved across restarts. Save as note explicitly saves a note locally. One bounded list holds up to 20 notes across restarts, separate from document recovery. Selected notes from one project or live-page origin can be sent as one batch to an explicitly chosen Pi session. One batch delivery attempt is retained until the user removes it; there is no task history or automatic sending. Sidelit shows when Pi finishes its turn, which never means the request succeeded. Captured context remains tied to its original document and version: unsaved captures are labelled, changed file context needs explicit acknowledgment, and replacing an unsent draft's selection requires explicit consent. A delivery attempt is immutable, including retries. Pi's answer to an Explain or Review is shown under its request, read only and in memory only: one reply to one request, never a conversation, with no way to answer back from Sidelit; anything more happens in Pi or as a new request. Delivery, acceptance, a finished turn, or an answer is not completion.
+Reports written by agents are an especially good test. They can be long, heavily cited, confidently wrong and frequently revised. Someone opening a handwritten Markdown file with no account, network or AI configured deserves the same quality of reading.
 
-## Brand commitments
-Sidelit is a working name. The user requested Rex's native structure: blue-charcoal surfaces, quiet icons and soft tabs, without copying its terminal layout. The Fold icon now supplies amber and burnt-orange action accents. Minimal chrome, compact controls, subtle borders, clear focus, and maximum preview space. New installs use Stillwater Deep, System chooses between Stillwater Deep and Stillwater Light, and a saved theme is kept. The amber themes remain as Fold Dark and Fold Light. Rendered text uses IBM Plex Sans; monospace uses Inconsolata. HTML and dev servers retain their own page styles.
+## The reading we want to make possible
 
-## Plait and the shared design language
-Sidelit and [Plait](https://github.com/mostlyheath/plait) are two tools with one design language, kept in [Stillwater for apps](https://github.com/mostlyheath/stillwater/blob/main/APPS.md). Decided on 2026-12-03: Plait handles documents inside a thread (read, ask, see what changed, edit source). Sidelit is the place to write and preview beside any terminal: editing the rendered page, HTML, MDX, live pages, walkthroughs, and its own Pi delivery. Stillwater Deep and Stillwater Light become the default themes; the amber themes remain as choices. `DESIGN.md` holds the decisions and the build order.
+A reader gets to a sentence about a token being routed to eight experts. They wonder whether that means eight trips across the network. They leave the question beside the sentence and keep going.
+
+Several pages later a paragraph explains that two experts can share a machine. The reader selects it, chooses **This answers…** and picks their earlier question. The paragraph stays under their eye. Both ends now lead to the other. They can add a thought, reopen the question or just keep reading.
+
+Next week a revised report arrives. Sidelit can show which evidence changed and what the reader originally saw. If two paragraphs could be the original, the reader gets to choose. A missing sentence leaves a question worth revisiting.
+
+That is the first experience to prove. A reader who never annotates should still choose Sidelit for the page alone.
 
 ## Decisions
-The brief supplies the product and visual direction; no extra interview is needed. Rendered Markdown defaults to reading, with explicit Edit for local changes and Source when needed. Selection-adjacent Explain and Review ask Pi to answer without editing files; request Edit requires a change instruction. A compact contextual composer can be hidden and reopened; a persistent attachment highlight and Reveal selection reconnect it to the document only when the capture can be located safely. Show in Rex returns to a linked Pi session. Never choose an ambiguous agent target or label a bridge receipt as completed work. Retain appearance preferences without remounting editors.
 
-Approved additions: New File and Save As with native, no-clobber creation; workspace Quick Open; editable conflict comparison; review of the latest clean external change; frontmatter-preserving rendered editing; and local session recovery (opt-in until 0.12, then on unless turned off). Recovery stays separate from the original Markdown, requires fresh native folder approval, keeps only the latest checkpoint for seven days, and provides an off-and-delete control. Later approved: changes marked against the last reviewed version or the last commit, per-passage revert into the draft, optional attachment of unsaved changes to a request, a finished-turn status, agent pointers with `--find`, an outline with heading anchors, read-only Git status, math drawn while reading, saved review marks, a list of documents that changed during a request, agent walkthroughs, and Find in the rich editor. No version-history system, cloud service, or embedded agent runtime was added. Public GitHub releases supply signed app updates: check on startup and daily, install and restart only after user approval and safe draft handling. Document text and paths are not sent in update requests.
+- **The devil is in the defaults.** Give a new reader a finished page. Let them adjust the type, measure, spacing, colors, navigation and visible controls independently. Offer a way back to the defaults. Preserve existing choices.
+- **Keep the reader's place.** A citation, figure, search result, question or change is a detour with a way back. Opening a sidebar, resizing a window or receiving a new revision must respect what the person was reading.
+- **Give questions a life of their own.** A private question is useful even if nobody replies. Connecting evidence, asking another person or an agent, marking a question answered and approving a review are separate decisions.
+- **Work with ordinary files.** Open one document without importing a library. Keep personal marks separate from the source. Support a local folder and an existing Obsidian vault equally well. A reader can deliberately carry an insight into a linked note. Sidelit should never reorganize the vault behind their back.
+- **Keep the document central.** Conversations belong to passages. Offer an agent when the reader asks. Show the destination, material to be sent and what actually came back. A bb thread is one possible destination. Reading, annotating and connecting passages must work with no provider at all.
+- **Use it before it is finished.** Read real reports every week, including awkward documents nobody typeset for the demo. Record where someone stops, loses context or reaches for another app. Fix that friction before adding another control.
+
+## Platform
+
+Design for a mouse and keyboard on a laptop and a thumb on a phone from the first build. Use the space a tablet offers, including split view. Every core action works without a stylus, hover, a hardware keyboard or precise text selection.
+
+The first delivery is an optional reader in the existing Mac app plus a responsive browser playground. The playground lets us test phone layouts early. A native mobile app, offline handoff between devices and synchronization each need their own trials.
+
+## Scorro
+
+[Scorro](docs/document-engine.md) is the open-source document engine we’re building for Sidelit. It gives an application a readable page, a map back to the original text and a way to find a passage again after a revision. Sidelit is its first consumer. An independent developer should be able to embed the same page without adopting our desktop shell or agent integrations.
+
+Develop both in this MIT-licensed repository. Keep a second consumer in the playground from the start. Publish packages once both consumers teach us which interfaces are worth maintaining.
+
+## Stack
+
+Today Sidelit uses Tauri 2, Rust, React, TypeScript, Vite, Crepe for rendered Markdown and Monaco for source. Keep the existing editors, file service, recovery, review and isolated previews. Introduce the new read-only path alongside them. Scorro starts with TypeScript, existing parsers and browser layout. Measure before replacing a parser or choosing another runtime.
+
+## Constraints
+
+The [seven compatibility promises](COMPATIBILITY.md) and [safety invariants](docs/safety-invariants.md) apply in Nightly as well as Stable. Reading never writes the source. Preserve drafts and refuse unsafe saves. Remote documents remain read-only. Treat document content as untrusted. Keep private reading history out of logs, exports, agent requests and shared files unless the reader explicitly includes it.
+
+Sidelit already edits, reviews and hands work to other tools. Keep those jobs dependable. Leave terminal management, general-purpose chat, agent orchestration and vault administration to the tools people already use.
+
+## Brand commitments
+
+The page should feel like a carefully set technical book. IBM Plex Serif carries the prose, Plex Sans the interface and Inconsolata the code. Let the writing set the pace. Keep the interface quiet and make the way back obvious. The [design guide](DESIGN.md) defines the details.

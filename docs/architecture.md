@@ -124,7 +124,7 @@ Recovery's choice stays in Session & Recovery, which Settings opens, so turning 
 
 `style.css` owns every color, one block of roles per theme; `src/themes.ts` reads those blocks for the isolated preview, and `tests/palette.test.ts` holds each theme to the contrast bands. Fonts and OFL notices are bundled offline. The three Stillwater themes take their values from Stillwater's `palette.js`: `src/stillwater/` is a copy of its export, and `node scripts/stillwater-roles.ts ../stillwater` refreshes the copy and the blocks (`tests/stillwater-roles.test.ts`).
 
-`DESIGN.md` has the build order; the shared design language is in the Stillwater repository.
+The [design guide](../DESIGN.md) describes the desktop conventions and Scorro reading defaults. The [roadmap](../ROADMAP.md) separates the experimental reader from the shipping application.
 
 ### Fonts
 
@@ -331,3 +331,17 @@ The choice is kept by Rust in `updates/channel.json` in the app's data folder, o
 A nightly is versioned like `1.0.1-nightly.20261212`, which sorts between 1.0.0 and 1.0.1, so updates never go backwards; on Stable with a nightly installed, a check that finds nothing newer says so instead of "up to date". Only a `desktop-test` build may take an endpoint from config, so `scripts/updater-smoke.py` can point both channels at its own local feed; a release build takes an endpoint from nowhere but the code.
 
 `src-tauri/examples/update-manifest.rs` verifies release signatures and versions; `.github/workflows/release.yml` publishes installers and the update feed.
+
+## Scorro trial
+
+[Scorro](document-engine.md) lives in [packages/engine](../packages/engine/README.md). `src/ScorroPreview.tsx` opens the optional local Markdown view over the mounted editor. `src/availability.ts` excludes remote files, clipboard pages, staged plans and comparisons. The input is a snapshot of the current buffer, including unsaved text. Accepting an update replaces that snapshot. Existing save, export, recovery, request and review code still owns the document.
+
+Both consumers use `src/scorro/Reader.tsx`. The loader owns one worker per input and terminates it on cancellation. `src/scorro/surface.ts` replaces a provisional prefix with the full parse and appends DOM blocks in batches. Search and the outline wait for the complete DOM. Settings and Back operate on a block and a fraction of its height. Session bookmarks expire on replacement. The reader writes no new preference, annotation or reading-place format.
+
+For inputs of at least 131,072 UTF-16 units, the [worker parser](../packages/engine/src/parse.ts) looks for blank lines followed by column-one ATX headings starting 16,384 units into each section. It parses through the candidate and checks the final top-level heading at the exact offset. The heading belongs to the next section. Source positions are rebased against the original input. Link and footnote hints must match the entire set of parsed definitions before the worker sends any authoritative blocks. If verification fails, the worker discards that tree and uses the same whole-file parser as `parseDocument`. [Parity tests](../tests/scorro-parser.test.ts) compare full trees, including source positions.
+
+The worker waits for the loader to acknowledge each group of four block batches. Cancellation still terminates the worker. On supported browsers, documents with at least 512 blocks defer offscreen layout. The first paint preserves the preview's direct children for range transfer. Later paints can group up to 24 consecutive blocks into one layout region. Use `blocksOf(article)` for document indices. All blocks remain mounted for selection. Scroll tracking locates the visible group before measuring its children. Jumps lay out the destination and nearby predecessors first.
+
+The article handles link activation through one pair of listeners. Each renderer recognizes only the links it created. Contents finds the current heading by binary search and moves the location marker in place. See [frame measurements](performance.md#investigating-frame-gaps) and [navigation tests](../browser/scorro-reader.spec.ts).
+
+`playground/main.tsx` supplies a sample or text decoded from a chosen file. Its optional margin retains question drafts and verified passage pairs in memory. It has no Tauri bridge. For tests, see `tests/scorro-*.test.ts`, `browser/scorro-*.spec.ts` and the [reading trial](reading-trial.md).

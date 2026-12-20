@@ -1,0 +1,88 @@
+import type { Nodes } from "mdast";
+import { createAnchor, type ScorroAnchor } from "./anchors";
+import { childSeparator, type ScorroDocument } from "./document";
+import { activeRange } from "./render-selection";
+
+// A clone, stale preview or neighbouring reader must not supply an identity via data attributes.
+const mounted = new WeakMap<HTMLElement, { doc: ScorroDocument; block: number }>();
+export function registerBlock(el: HTMLElement, doc: ScorroDocument, block: number) {
+  if (!doc.partial) mounted.set(el, { doc, block });
+}
+
+/** Verify the rendered block against the exact tree that produced it. Never guess by searching
+ * the document for the selected text. A selection inside an equation captures that whole equation. */
+export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroAnchor | undefined {
+  if (doc.partial) return;
+  const range = activeRange(page);
+  if (!range) return;
+  const { startContainer, startOffset, endContainer, endOffset } = range;
+  let root = range.commonAncestorContainer;
+  if (root === page) {
+    if (startContainer !== page || endContainer !== page || endOffset !== startOffset + 1) return;
+    root = page.childNodes[startOffset];
+  }
+  while (root.parentNode && root.parentNode !== page) root = root.parentNode;
+  if (!(root instanceof HTMLElement)) return;
+  const id = mounted.get(root);
+  if (!id || id.doc !== doc) return;
+
+  let offset = 0;
+  let start = startContainer === page ? 0 : undefined;
+  let end: number | undefined;
+
+  // The renderer emits one direct child per AST child in ordinary prose. Reject unsupported
+  // structures instead of attempting to infer offsets from KaTeX glyphs or chrome.
+  function visit(node: Nodes, el: Node): boolean {
+    if (node.type === "math" || node.type === "inlineMath") {
+      if (!(el instanceof HTMLElement) || el.dataset.tex !== node.value) return false;
+      if (el.contains(startContainer)) start = offset;
+      offset += node.value.length;
+      if (el.contains(endContainer)) end = offset;
+      return true;
+    }
+    if (node.type === "break") {
+      offset++;
+      return el.nodeName === "BR";
+    }
+    if (node.type === "footnoteReference") {
+      // A generated superscript occupies no space in the quoted text, even
+      // when a drag starts or ends inside the number.
+      if (!(el instanceof HTMLElement) || !el.matches("sup.scorro-reference")) return false;
+      if (el.contains(startContainer)) start = offset;
+      if (el.contains(endContainer)) end = offset;
+      return true;
+    }
+    if (node.type === "definition") return !range!.intersectsNode(el);
+    if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
+      const value = node.value;
+      if (node.type === "code" && el.nodeName !== "PRE") return false;
+      if (el.textContent !== value) return false;
+      // Code has one or two wrappers. Element boundaries count children, text boundaries count UTF-16.
+      let leaf = el;
+      while (leaf.nodeType === Node.ELEMENT_NODE) {
+        if (leaf.childNodes.length !== 1) return false;
+        if (leaf === startContainer) start = offset + (startOffset ? value.length : 0);
+        if (leaf === endContainer) end = offset + (endOffset ? value.length : 0);
+        leaf = leaf.firstChild!;
+      }
+      if (leaf.nodeType !== Node.TEXT_NODE) return false;
+      if (leaf === startContainer) start = offset + startOffset;
+      if (leaf === endContainer) end = offset + endOffset;
+      offset += value.length;
+      return true;
+    }
+    if (!("children" in node) || node.children.length !== el.childNodes.length) return false;
+    const gap = childSeparator(node).length;
+    for (let i = 0; i <= node.children.length; i++) {
+      if (el === endContainer && i === endOffset) end = offset;
+      if (i && i < node.children.length) offset += gap;
+      if (el === startContainer && i === startOffset) start = offset;
+      if (i < node.children.length && !visit(node.children[i], el.childNodes[i])) return false;
+    }
+    return true;
+  }
+  if (!visit(doc.root.children[id.block], root)) return;
+  if (endContainer === page) end = offset;
+  if (start === undefined || end === undefined) return;
+  return createAnchor(doc, { block: id.block, start, end });
+}

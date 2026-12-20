@@ -1,0 +1,270 @@
+import type { Definition, Nodes, Parents, Table } from "mdast";
+import type { ScorroDocument } from "./core";
+import { diagramRenderer, mathRenderer } from "./render-graphics";
+import { registerBlock } from "./render-anchor";
+
+export { installMathSelection } from "./render-selection";
+export { selectionAnchor } from "./render-anchor";
+
+export interface RendererOptions {
+  signal?: AbortSignal;
+  /** Share link listeners across blocks. Abort or create a new renderer on this element to detach. */
+  container?: HTMLElement;
+  /** An explicit activation only. The consumer authorizes the destination and performs navigation. */
+  onLink?: (href: string, anchor: HTMLElement) => void;
+}
+
+export interface ScorroRenderer {
+  renderBlock(index: number): HTMLElement;
+  /** Resolve local destinations without mounting the entire document. Accepts a leading #. */
+  targetBlock(fragment: string): number | undefined;
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+// No href, src, id or HTML is copied from Markdown into the host page.
+function permitted(link: string) {
+  if (!link || link !== link.trim() || /[\u0000-\u001f\u007f\\]/.test(link) || link.startsWith("//")) return false;
+  return !/^[^/?#]*:/.test(link) || /^(https?:\/\/|mailto:)/i.test(link);
+}
+
+const bindings = new WeakMap<HTMLElement, () => void>();
+
+function linkRenderer({ container, signal, onLink }: RendererOptions) {
+  // Only original elements from this renderer can activate a destination. Never read it back from the DOM.
+  const urls = new WeakMap<Element, string>();
+  function activate(event: MouseEvent | KeyboardEvent) {
+    if (!onLink || signal?.aborted || event.defaultPrevented) return;
+    if (event instanceof KeyboardEvent) {
+      if (event.key !== "Enter" || event.repeat || event.isComposing) return;
+    } else if (event.button !== 0) return;
+    const boundary = container ?? event.currentTarget;
+    if (!(boundary instanceof HTMLElement) || !(event.target instanceof Node) || !boundary.contains(event.target)) return;
+    let el = event.target instanceof Element ? event.target : event.target.parentElement;
+    while (el) {
+      if (el !== boundary && el instanceof HTMLElement && bindings.has(el)) return;
+      if (el instanceof HTMLAnchorElement) {
+        const url = urls.get(el);
+        if (url) {
+          event.preventDefault();
+          onLink(url, el);
+        }
+        return;
+      }
+      if (el === boundary) return;
+      el = el.parentElement;
+    }
+  }
+
+  if (container && !signal?.aborted) {
+    bindings.get(container)?.();
+    const detach = () => {
+      container.removeEventListener("click", activate);
+      container.removeEventListener("keydown", activate);
+      signal?.removeEventListener("abort", detach);
+      bindings.delete(container);
+    };
+    bindings.set(container, detach);
+    signal?.addEventListener("abort", detach, { once: true });
+    if (onLink) {
+      container.addEventListener("click", activate);
+      container.addEventListener("keydown", activate);
+    }
+  }
+  return (url: string, title?: string | null) => {
+    if (!onLink || signal?.aborted || !permitted(url)) return element("span");
+    const a = element("a");
+    a.setAttribute("role", "link");
+    a.tabIndex = 0;
+    if (title) a.title = title;
+    urls.set(a, url);
+    if (!container) {
+      a.onclick = activate;
+      a.onkeydown = activate;
+    }
+    return a;
+  };
+}
+
+function destination(raw: string) {
+  const fragment = raw.replace(/^#/, "");
+  try { return decodeURIComponent(fragment).toLowerCase(); }
+  catch { return fragment.toLowerCase(); }
+}
+
+interface Footnote {
+  anchor: string;
+  number?: number;
+}
+
+export function createRenderer(doc: ScorroDocument, options: RendererOptions = {}): ScorroRenderer {
+  const blocks = doc.root.children;
+  const link = linkRenderer(options);
+  const drawDiagram = diagramRenderer(options.signal);
+  const headings = new Map(doc.headings.map(h => [h.block, h.id]));
+  const targets = new Map(doc.headings.map(h => [h.id.toLowerCase(), h.block]));
+  const definitions = new Map<string, Definition>();
+  const footnotes = new Map<string, Footnote>();
+  const references = new Set<string>();
+  const prepareMath = mathRenderer();
+  const equations = new Map<Nodes, () => Node | undefined>();
+
+  // References can precede their definitions, even in sections that have yet to be drawn.
+  function index(node: Nodes, block: number) {
+    if (node.type === "definition" && !definitions.has(node.identifier)) {
+      definitions.set(node.identifier, node);
+    } else if (node.type === "footnoteDefinition" && !footnotes.has(node.identifier)) {
+      let anchor = "fn-" + node.identifier.toLowerCase();
+      while (targets.has(anchor)) anchor += "-";
+      targets.set(anchor, block);
+      footnotes.set(node.identifier, { anchor });
+    } else if (node.type === "footnoteReference") {
+      references.add(node.identifier);
+    } else if ((node.type === "math" || node.type === "inlineMath") && node.value.length <= 4000 && equations.size < 500) {
+      equations.set(node, prepareMath(node.value, node.type === "math"));
+    }
+    if ("children" in node) for (const child of node.children) index(child, block);
+  }
+  blocks.forEach(index);
+  let number = 0;
+  for (const id of references) {
+    const note = footnotes.get(id);
+    if (note) note.number = ++number;
+  }
+
+  function children(parent: HTMLElement, node: Parents) {
+    for (const child of node.children) parent.append(draw(child));
+    return parent;
+  }
+
+  function table(node: Table) {
+    const wrap = element("div", "scorro-table");
+    const grid = element("table");
+    const head = grid.createTHead(), body = grid.createTBody();
+    node.children.forEach((row, i) => {
+      const tr = (i ? body : head).insertRow();
+      row.children.forEach((cell, col) => {
+        const td = element(i ? "td" : "th");
+        if (!i) td.scope = "col";
+        const align = node.align?.[col];
+        if (align) td.style.textAlign = align;
+        tr.append(children(td, cell));
+      });
+    });
+    wrap.append(grid);
+    return wrap;
+  }
+
+  function raw(node: Nodes) {
+    const from = node.position?.start.offset, to = node.position?.end.offset;
+    return from !== undefined && to !== undefined ? doc.input.text.slice(from, to) : "";
+  }
+
+  function draw(node: Nodes): HTMLElement | Text {
+    switch (node.type) {
+      case "text": return document.createTextNode(node.value);
+      case "heading": return children(element(`h${node.depth}`), node);
+      case "paragraph": return children(element("p"), node);
+      case "strong": return children(element("strong"), node);
+      case "emphasis": return children(element("em"), node);
+      case "delete": return children(element("del"), node);
+      case "blockquote": return children(element("blockquote"), node);
+      case "thematicBreak": return element("hr");
+      case "break": return element("br");
+      case "inlineCode": return element("code", undefined, node.value);
+      case "code": {
+        const pre = element("pre"), code = element("code", undefined, node.value);
+        if (node.lang) code.dataset.language = node.lang;
+        pre.append(code);
+        return node.lang?.toLowerCase() === "mermaid" ? drawDiagram(node.value, pre) : pre;
+      }
+      case "inlineMath":
+      case "math": {
+        const formula = equations.get(node)?.();
+        if (formula instanceof HTMLElement) return formula;
+        return element(node.type === "math" ? "pre" : "code", "scorro-source", raw(node));
+      }
+      case "link": return children(link(node.url, node.title), node);
+      case "linkReference": {
+        const target = definitions.get(node.identifier);
+        return target ? children(link(target.url, target.title), node) : document.createTextNode(raw(node));
+      }
+      case "definition": {
+        // A zero-height box still has a document position for block-based restoration.
+        const placeholder = element("div");
+        placeholder.setAttribute("aria-hidden", "true");
+        return placeholder;
+      }
+      case "image":
+      case "imageReference": {
+        const image = element("span", "scorro-image", node.alt || "Image");
+        image.setAttribute("role", "img");
+        image.setAttribute("aria-label", node.alt || "Image unavailable");
+        image.title = "Image not loaded";
+        return image;
+      }
+      case "list": {
+        if (!node.ordered) return children(element("ul"), node);
+        const ol = element("ol");
+        if (node.start != null) ol.start = node.start;
+        return children(ol, node);
+      }
+      case "listItem": {
+        const item = children(element("li"), node);
+        if (node.checked != null) {
+          const check = element("input", "scorro-task");
+          check.type = "checkbox";
+          check.checked = node.checked;
+          check.disabled = true;
+          const first = item.firstElementChild;
+          (first?.localName === "p" ? first : item).prepend(check);
+        }
+        return item;
+      }
+      case "table": return table(node);
+      case "footnoteReference": {
+        const note = footnotes.get(node.identifier);
+        if (!note) return document.createTextNode(raw(node));
+        const sup = element("sup", "scorro-reference");
+        const a = link("#" + encodeURIComponent(note.anchor));
+        a.textContent = String(note.number ?? node.identifier);
+        a.setAttribute("aria-label", "Footnote " + a.textContent);
+        sup.append(a);
+        return sup;
+      }
+      case "footnoteDefinition": {
+        const note = footnotes.get(node.identifier);
+        const aside = element("aside", "scorro-footnote");
+        aside.setAttribute("role", "doc-footnote");
+        if (note) {
+          aside.dataset.anchor = note.anchor;
+          aside.append(element("sup", "scorro-reference", String(note.number ?? node.identifier)));
+        }
+        return children(aside, node);
+      }
+      // Inline and block HTML are inert source. Never apply data.hName, data.hProperties or data.hChildren.
+      case "html": return element("code", "scorro-source", node.value);
+      default: return element("code", "scorro-source", raw(node));
+    }
+  }
+
+  return {
+    renderBlock(index) {
+      const block = blocks[index];
+      if (!block) throw new RangeError("No block at this position");
+      const drawn = draw(block);
+      const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
+      el.dataset.block = String(index);
+      registerBlock(el, doc, index);
+      const heading = headings.get(index);
+      if (heading !== undefined) el.dataset.anchor = heading;
+      return el;
+    },
+    targetBlock: fragment => targets.get(destination(fragment)),
+  };
+}

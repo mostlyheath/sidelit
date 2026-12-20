@@ -29,6 +29,20 @@ describe('Export as HTML and Print', () => {
 const open: Facts = { doc: true, serverUrl: false, format: 'markdown', findable: true, findOpen: true, walk: true, changesShown: true, size: 16, checkingUpdate: false, target: true };
 const none = { dialog: false, panel: false, busy: false };
 
+describe('Try Scorro Reader', () => {
+  it('is a separate read-only preview for local Markdown, even beyond the editor limits', () => {
+    const large = { ...open, mode: 'source' as const, length: 600 * 1024 };
+    expect(why('scorro', large)).toBeUndefined();
+    expect(why('mode-read', large)).toBeTruthy();
+    expect(why('mode-edit', large)).toBeTruthy();
+    expect(why('scorro', { ...open, editing: true })).toBeUndefined();
+    for (const unavailable of [
+      { doc: false }, { format: 'mdx' }, { format: 'html' }, { format: 'text' }, { comparing: true },
+      { clipboard: true }, { stagedPlan: true }, { remote: 'arthur' }, { serverUrl: true },
+    ]) expect(why('scorro', { ...open, ...unavailable })).toBeTruthy();
+  });
+});
+
 describe('a draft stays saveable', () => {
   it('saves, and switches Read and Source by key, while a dev-server preview is showing', () => {
     const preview = { ...open, serverUrl: true };

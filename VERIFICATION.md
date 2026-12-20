@@ -1,5 +1,32 @@
 # Verification
 
+## Scorro frame investigation (2026-12-19)
+
+- The type check, frontend builds, optimized parser benchmark and both sizes of the [reader benchmark](docs/performance.md#investigating-frame-gaps) passed on Linux. Vitest passed 1,308 tests with five skipped. All 30 Scorro Chromium browser cases passed together.
+- New checks cover worker acknowledgments and cancellation, copying formulas across layout groups, and returning to a question in a distant group. The offline HTML found the final reference in all 3,843 blocks. WebKitGTK held positions during Contents, Find and Back at 390 and 1280 px on its full-layout path. Native Mac and phone frame timing remains unmeasured.
+
+## Scorro Markdown worker (2026-12-19)
+
+- Type checking, the desktop frontend build, the playground build and both [optimized benchmarks](docs/performance.md#parser-peak-memory) passed on Linux. Vitest passed 1,307 tests with five skipped. The section parser matched the whole-file syntax trees and positions on the public fixture and four full local reports.
+- All 29 Scorro Chromium tests passed together. An earlier run timed out waiting for the desktop report to finish drawing. The large-file test now checks the first heading, completion and final reference separately. WebKitGTK also opened the public report and held distant Contents, Find and Back positions at 390 and 1280 px.
+- A fresh consumer installed the archive, passed strict TypeScript checking and ran development and production builds with browser requests restricted to the local server. The offline HTML rendered math and found the last reference in the 3,843-block report without a network connection. Physical phone and macOS measurements remain outstanding.
+
+## Scorro reader performance pass (2026-12-19)
+
+- The type check, both frontend builds and the [optimized Chromium benchmark](docs/performance.md#optimized-reader-comparison) passed. Vitest passed 1,296 tests with five skipped. The build still warns about large chunks.
+- All 29 Scorro Chromium tests passed across runs. One desktop readiness check timed out while drawing the large report on a repeat run. After narrowing the polling selector to the reader surface, all 11 desktop cases passed with the same timeout. Added coverage for long-distance jumps, upward scrolling and cross-block native selections at 390 and 1280 px.
+- WebKitGTK used full layout at both widths. Contents, Find, Back and continuous upward scrolling kept the target steady. The standalone HTML opened a local Markdown file and rendered math offline in Chromium. Native macOS and physical phone memory use remain unmeasured.
+
+## Scorro trial on the 1.0.4 working tree (2026-12-19)
+
+Headless Linux, based on `c3a60de`. This records development checks for the [reading trial](docs/reading-trial.md). The release version and default reader are unchanged.
+
+- The frozen pnpm install, type check, desktop frontend build and playground build passed. Vitest passed 1,291 tests with five skipped. Vite warned about large chunks, including the lazy diagram renderer.
+- All 568 cases in the Chromium project have a passing result across runs. The first run was interrupted after 525 passes and five failures. Three traces recorded a live App update. Two recorded an outdated optimized dependency while two Vite servers shared a cache. All 77 cases in the follow-up passed, including the five failures, every remaining case, all 27 Scorro checks and related palette tests. The playground now has its own dependency cache. Both servers loaded and reloaded together without changing the desktop cache.
+- The packaged TypeScript source installed into a fresh consumer outside this workspace. Strict type checking, a Vite build, local worker, fonts, math, diagram and teardown passed with external browser requests blocked in development and production.
+- Both Rust format checks, desktop check, host Clippy and Rust tests passed. There were 380 desktop tests and four example tests, plus 184 host tests. Four environment-specific tests were ignored.
+- The optimized frontend opened Scorro in Chromium and WebKitGTK under the desktop CSP. These checks used the mocked host. Native macOS, packaged desktop checks, physical phone interaction, VoiceOver and the extended views matrix remain unverified. See [performance](docs/performance.md#scorro-reading-trial) for the multi-open memory cost.
+
 ## The packaged smoke scripts against 1.0.0 (2026-12-14 morning Central)
 
 All seven passed on slarti (Apple M2 Pro, macOS 27.2.1) against a `desktop-test` bundle of this branch, which reports `Sidelit 1.0.0`: `hook-smoke.py`, `claude-smoke.py`, `remote-smoke.py` (with the real 1.0.0 host), `feedback-smoke.py`, `desktop-smoke.py`, `review-smoke.py`, and `companion-smoke.py` (with the real Pi). The focus guard was on for each.

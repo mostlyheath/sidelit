@@ -58,6 +58,7 @@ import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Docu
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
+import ScorroPreview, { rememberReadSelection } from "./ScorroPreview";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
 import { hold, messageTexts, requestTexts } from "./held";
@@ -362,9 +363,13 @@ export default function App() {
   // The Requests tab's note about this session shows the first time the tab opens, and not again until the app restarts.
   const requestsNoted = useRef(false);
   const noteRequests = useCallback(() => { requestsNoted.current = true; }, []);
-  const [palette, setPalette] = useState(false);
-  // Where focus was when the palette opened: it comes back there, and Undo and Redo act on it.
-  const paletteFrom = useRef<Element | null>(null);
+  // Undo and Redo target the original focus. Typing into the palette can replace the Read selection before Scorro opens.
+  type ReadSelection = ReturnType<typeof rememberReadSelection>;
+  type FromPalette = { focus: Element | null; restore: ReadSelection };
+  const [palette, setPalette] = useState<FromPalette | false>(false);
+  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection }>();
+  const scorroPath = scorroSession?.path;
+  const closeScorro = useCallback(() => setScorroSession(undefined), []);
   const resolved = resolvedTheme(appearance, systemDark);
   const dark = !isLightTheme(resolved);
   const changeSize = (delta: number) =>
@@ -575,13 +580,13 @@ export default function App() {
   // Clicking inside a highlight can collapse it after mouseup. The palette uses the
   // captured passage even while its input has focus. Source and previews own their selections.
   useLayoutEffect(() => {
-    if (!richMarkdown || selection?.type !== "text" || palette) return;
+    if (!richMarkdown || selection?.type !== "text" || palette || scorroPath) return;
     const clearCollapsed = () => {
       if (window.getSelection()?.isCollapsed) captureSelection(null);
     };
     document.addEventListener("selectionchange", clearCollapsed);
     return () => document.removeEventListener("selectionchange", clearCollapsed);
-  }, [richMarkdown, selection, palette]);
+  }, [richMarkdown, selection, palette, scorroPath]);
   const openFeedback = (selected: SelectionContext, intent: FeedbackIntent = 'edit') => {
     // A request about a document on another machine goes to a session there, only once one there can take it.
     if (!serverUrl && (clipboard || doc?.format === "text")) return;
@@ -744,6 +749,8 @@ export default function App() {
       // Already in front: its pointer or walkthrough applies now. Nothing else about the view changes.
       if (quiet && !server.current && activeRef.current === file.path) return;
       if (quiet) { background(); return; }
+      // A confirmed file link can point back to this very tab. Reveal its destination even then.
+      if (destination?.anchor != null && activeRef.current === file.path) closeScorro();
       if (destination) from = reading.capture(activeRef.current);
       if (source) documents.setMode(file.path, "source");
       activeRef.current = file.path;
@@ -772,7 +779,7 @@ export default function App() {
     if (from?.path === path) from = reading.capture(path);
     if (destination.anchor) pointToAnchor(path, destination.anchor, from);
     else if (destination.text || from) pointTo(path, { text: destination.text }, from);
-  }, [machines, report, applyStatus, navigation, reading, pointTo, pointToAnchor]);
+  }, [machines, report, applyStatus, navigation, reading, pointTo, pointToAnchor, closeScorro]);
   const openClipboard = async () => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
@@ -1335,6 +1342,7 @@ export default function App() {
     setLocked(true);
     setQuick(false);
     setPalette(false);
+    closeScorro();
     setSessionDialog(false);
     setSettingsDialog(false);
     let exiting = false;
@@ -1422,11 +1430,11 @@ export default function App() {
   };
   const quitRef = useRef(quit);
   quitRef.current = quit;
-  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
+  const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram || scorroPath), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
   const historyFacts = (dialog: boolean): HistoryFacts => ({
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, mode: doc?.mode, editing, comparison: comparison?.kind, notes: reviewOpen, dialog, remote: docMachine, clipboard,
   });
-  const actionRef = useRef((action: string, source?: "toolbar") => {});
+  const actionRef = useRef((action: string, source?: "toolbar" | FromPalette) => {});
   actionRef.current = (action, source) => {
     if (action === "quit") { void quit(); return; }
     if (action === "undo" || action === "redo") {
@@ -1471,8 +1479,7 @@ export default function App() {
     if (action === "palette") {
       // macOS can deliver ⌘K through the native menu before the webview sees a key.
       if (source !== "toolbar" && editLink.current?.()) { setSelection(null); return; }
-      paletteFrom.current = document.activeElement;
-      setPalette(true);
+      setPalette({ focus: document.activeElement, restore: doc && richMarkdown && !editing ? rememberReadSelection(doc) : undefined });
     }
     if (action === "quick") setQuick("names");
     if (action === "search") setQuick("contents");
@@ -1503,6 +1510,10 @@ export default function App() {
     if (action === "mode-edit") showEdit();
     if (action === "mode-source") showSource();
     if (action === "mode-toggle") toggleMode();
+    if (action === "scorro" && doc) {
+      const restore = typeof source === "object" ? source.restore : rememberReadSelection(doc);
+      setScorroSession({ path: doc.path, restore });
+    }
     if (action === "find") openFind();
     if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
     if (action === "change-next" || action === "change-prev") { setBarSelected("changes"); stepChange(action === "change-next" ? 1 : -1); }
@@ -1682,8 +1693,16 @@ export default function App() {
     doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: !!findable, findOpen: find.open,
     walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
-    clipboard, stagedPlan: doc?.stagedPlan, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
+    clipboard, stagedPlan: doc?.stagedPlan, comparing: !!comparison, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
+  // A confirmed link or a file chosen outside the window can replace the active tab while reading.
+  // Native dialog close would restore focus to the old tab, or nowhere if that editor has gone.
+  const scorro = doc && doc.path === scorroPath && !whyOff("scorro", facts) ? doc : undefined;
+  useLayoutEffect(() => {
+    if (!scorroPath || scorro) return;
+    closeScorro();
+    tabStrip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
+  }, [scorroPath, scorro, closeScorro]);
   const pairingAction = evidence.cancel && !serverUrl && (doc?.format === "markdown" || doc?.format === "text")
     ? "use-evidence" : findable && !editing ? "show-me" : undefined;
   const askSelection = (!!serverUrl || (!clipboard && doc?.format !== "text")) && (!docMachine || remoteReady);
@@ -2228,6 +2247,11 @@ export default function App() {
         }} /></Contained>, panelSlot)}
       {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
+      {scorro && <ScorroPreview doc={scorro} title={name(scorro.path)} onClose={() => {
+        const restored = scorroSession?.restore?.(scorro);
+        if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
+        closeScorro();
+      }} />}
       {diagram && <Contained name="The diagram" note="The document is not affected.">
         <DiagramView drawing={diagram.drawing} from={diagram.from} onClose={() => setDiagram(undefined)} />
       </Contained>}
@@ -2255,9 +2279,9 @@ export default function App() {
             const id = verdicts.addNote(verdict.id, quote);
             if (id) { setFeedbackOpen(false); setReviewOpen(false); setVerdictNotes({ focus: id }); }
           } : undefined} />}
-        paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(paletteFrom.current, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown)
+        paletteEntries={palette ? buildEntries((id) => whyOff(id, { ...facts, historyReason: (() => { const t = historyTarget(palette.focus, historyFacts(false)); return t.kind === "none" ? t.reason : undefined; })() }) ?? blockedReason(id, { ...surface, dialog: false }), shown)
           .concat(switcher ? machineEntries(machineList, shownMachine) : []) : undefined}
-        onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id), 0); }}
+        onPaletteRun={(id) => { setPalette(false); setTimeout(() => actionRef.current(id, palette || undefined), 0); }}
         onPaletteClose={() => setPalette(false)}
         quick={quick}
         workspace={workspace}

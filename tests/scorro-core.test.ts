@@ -1,0 +1,142 @@
+import { describe, expect, it, vi } from "vitest";
+import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches } from "@sidelit/scorro";
+import { loadDocument, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
+
+const input = (text: string) => ({ id: "report", revision: "disk:4", text });
+const parse = (text: string) => parseDocument(input(text));
+
+describe("Scorro document model", () => {
+  it("maps heading ranges to the original UTF-16 buffer including frontmatter and CRLF", () => {
+    const source = input("\uFEFF---\r\ntitle: 🗺\r\n...\r\n\r\n# An *observation* 😀\r\n\r\n✶ The end.");
+    const doc = parseDocument(source);
+    source.text = "a new draft";
+    expect(Object.isFrozen(doc.input)).toBe(true);
+    const title = doc.root.children[0];
+    expect(title.type).toBe("heading");
+    expect(doc.headings).toEqual([{ id: "an-observation-", title: "An observation 😀", depth: 1, block: 0 }]);
+    expect(title.position?.start.line).toBe(5);
+    expect(doc.input.text.slice(title.position?.start.offset, title.position?.end.offset)).toBe("# An *observation* 😀");
+    expect(doc.input.text.slice(doc.root.children[1].position?.start.offset)).toBe("✶ The end.");
+    expect(Object.isFrozen(title.position?.start)).toBe(true);
+    expect(Object.isFrozen(doc.root.children)).toBe(true);
+    expect(() => doc.root.children.shift()).toThrow();
+  });
+
+  it("omits metadata, headings inside fenced code and accidental duplicate slugs", () => {
+    const doc = parse("+++\ntitle = 'test'\n+++\n# A\n\n~~~\n# overlook\n~~~\n\nA\n===\n\n# A-1\n\n# A\n\n## Hé!\n");
+    expect(doc.headings.map(h => [h.block, h.id])).toEqual([
+      [0, "a"], [2, "a-1"], [3, "a-1-1"], [4, "a-2"], [5, "hé"],
+    ]);
+    expect(() => parse("---\ntitle: unpublished")).toThrow(/frontmatter/);
+    expect(parse("").root.children).toHaveLength(0);
+  });
+
+  it("guards prospective math openers without consuming a later equation or formatting", () => {
+    const doc = parse("Cost $500 and **$25**. Shell $HOME and $PATH. Math $x_i$ and \\$y\\$.\n\n$$a_b$$\n\n$$\nx+1\n$$");
+    const [p, single, multi] = doc.root.children;
+    if (p.type !== "paragraph") throw new Error("expected a paragraph");
+    expect(p.children.filter(node => node.type === "inlineMath")).toMatchObject([{ value: "x_i" }]);
+    expect(p.children.some(node => node.type === "strong")).toBe(true);
+    expect(blockText(doc, 0)).toBe("Cost $500 and $25. Shell $HOME and $PATH. Math x_i and $y$.");
+    expect(single).toMatchObject({ type: "math", value: "a_b" });
+    expect(multi).toMatchObject({ type: "math", value: "x+1" });
+    expect(parse("$$\nunfinished").root.children[0]).toMatchObject({ type: "code", value: "$$\nunfinished" });
+  });
+
+  it("finds literal terms across inline formatting in unmounted blocks and limits matches", () => {
+    const doc = parse("😀 **C**++ and [C++](https://example.org)[^note]\n\nA &amp; B\n\n[^note]: Revised C++");
+    expect(blockText(doc, 0)).toBe("😀 C++ and C++");
+    expect(findMatches(doc, "c++")).toEqual({
+      truncated: false, matches: [
+        { block: 0, start: 3, end: 6 }, { block: 0, start: 11, end: 14 }, { block: 2, start: 8, end: 11 },
+      ],
+    });
+    expect(findMatches(doc, "C++", 2)).toMatchObject({ truncated: true });
+    expect(findMatches(doc, "C++", 3)).toMatchObject({ truncated: false });
+    expect(findMatches(doc, "A & B").matches).toEqual([{ block: 1, start: 0, end: 5 }]);
+    expect(findMatches(doc, "example.org").matches).toEqual([]);
+    expect(findMatches(doc, "  ").matches).toEqual([]);
+  });
+
+  it("explicitly declines an oversize input before starting a worker", async () => {
+    const oversize = input("x".repeat(SCORRO_LIMIT + 1));
+    expect(() => parseDocument(oversize)).toThrow(/Source/);
+    await expect(loadDocument(oversize, new AbortController().signal)).rejects.toThrow(/Source/);
+  });
+
+  it("rejects oversized literal searches without compiling them or matching a truncated prefix", () => {
+    const full = ".".repeat(SCORRO_QUERY_LIMIT);
+    const doc = parse(full);
+    expect(findMatches(doc, full).matches).toEqual([{ block: 0, start: 0, end: full.length }]);
+    expect(findMatches(doc, full + ".")).toEqual({ matches: [], truncated: true, tooLong: true });
+    expect(findMatches(doc, full.repeat(100))).toEqual({ matches: [], truncated: true, tooLong: true });
+  });
+});
+
+describe("Scorro worker ownership", () => {
+  it("terminates the worker when loading is superseded and drops late messages", async () => {
+    const abort = new AbortController();
+    const terminate = vi.fn(), preview = vi.fn();
+    const worker = { postMessage: vi.fn(), terminate, onmessage: null as null | ((arg: { data: unknown }) => void) };
+    vi.stubGlobal("Worker", class { constructor() { return worker; } });
+    try {
+      const loading = loadDocument(input("never published"), abort.signal, preview);
+      const stale = worker.onmessage;
+      abort.abort();
+      stale?.({ data: { type: "pause" } });
+      stale?.({ data: { type: "preview", root: parse("stale").root } });
+      await expect(loading).rejects.toMatchObject({ name: "AbortError" });
+      expect(terminate).toHaveBeenCalledOnce();
+      expect(preview).not.toHaveBeenCalled();
+      expect(worker.onmessage).toBeNull();
+      await expect(loadDocument(input("next"), abort.signal)).rejects.toMatchObject({ name: "AbortError" });
+      expect(worker.postMessage).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+it("replaces a marked preview with the exact whole parse, including definitions outside the preview", async () => {
+  const file = input("---\ntitle: page\n---\n# First\n\nUse [a link][later] and [^end].\n\n~~~text\n" +
+    "a".repeat(30_000) + "\n# inside code\n~~~\n\n" + "A paragraph.\n\n".repeat(1100) +
+    "~~~\n" + "b".repeat(106_000) + "\n~~~\n\n# Last\n\n[later]: /ok\n\n[^end]: Definition\n");
+  // Exercise both sides of the worker protocol while keeping this test DOM-free.
+  const bursts: number[] = [];
+  let outstanding = 0;
+  const worker = {
+    onmessage: null as null | ((event: { data: unknown }) => void),
+    terminate: vi.fn(),
+    postMessage(data: ParseRequest) {
+      if ("type" in data && data.type === "resume") {
+        bursts.push(outstanding);
+        outstanding = 0;
+      }
+      scope.onmessage?.({ data });
+    },
+  };
+  const scope = {
+    onmessage: null as null | ((event: { data: unknown }) => void),
+    postMessage(data: ParseReply) {
+      if (data.type === "blocks") outstanding++;
+      worker.onmessage?.({ data: structuredClone(data) });
+    },
+  };
+  vi.stubGlobal("self", scope);
+  vi.stubGlobal("Worker", class { constructor() { return worker; } });
+  try {
+    await import("../packages/engine/src/worker");
+    const preview = vi.fn();
+    const full = await loadDocument(file, new AbortController().signal, preview);
+    expect(bursts).toEqual([4, 4]);
+    expect(outstanding).toBeGreaterThan(0);
+    expect(outstanding).toBeLessThanOrEqual(4);
+    expect(preview).toHaveBeenCalledOnce();
+    const first = preview.mock.calls[0][0];
+    expect(first.partial).toBe(true);
+    expect(first.root.children).toHaveLength(2);
+    expect(findMatches(first, "Definition").truncated).toBe(true);
+    expect(full).toEqual(parseDocument(file));
+    expect(full.headings.map(h => h.title)).toEqual(["First", "Last"]);
+    expect(findMatches(full, "Definition").matches).toHaveLength(1);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});

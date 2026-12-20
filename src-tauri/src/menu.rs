@@ -109,6 +109,7 @@ pub const MENUS: &[Top] = &[
                 "Switch Between Read and Source",
                 Some("CmdOrCtrl+\\"),
             ),
+            item("scorro", "Try Scorro Reader", None),
             Entry::Separator,
             item("find", "Find in Document…", Some("CmdOrCtrl+F")),
             item("find-next", "Find Next", Some("CmdOrCtrl+G")),
@@ -423,7 +424,7 @@ mod tests {
     fn the_window_state_decides_every_item() {
         let state = MenuState {
             checked: vec!["theme-dark".into(), "sidebar".into(), "save".into()],
-            disabled: vec!["find".into(), "compare".into()],
+            disabled: vec!["find".into(), "compare".into(), "scorro".into()],
         };
         let plan = plan(&state);
         let by = |id: &str| plan.iter().find(|u| u.id == id).unwrap();
@@ -433,6 +434,9 @@ mod tests {
         // Only check items carry a mark, whatever the window says.
         assert_eq!(by("save").checked, None);
         assert!(!by("find").enabled && !by("compare").enabled);
+        // The opt-in reader can be off without disabling Read or changing its check mark.
+        assert!(!by("scorro").enabled && by("mode-read").enabled);
+        assert_eq!(by("scorro").checked, None);
         assert!(by("undo").enabled && by("quit").enabled);
         assert_eq!(plan.len(), specs().len());
     }

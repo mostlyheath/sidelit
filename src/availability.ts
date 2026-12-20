@@ -82,6 +82,7 @@ export interface Facts {
   remote?: string;
   clipboard?: boolean;
   stagedPlan?: boolean;
+  comparing?: boolean;
   // Why a request about it cannot go to Pi on that machine yet; nothing when one can.
   remoteRequest?: string;
   // How many requests the history holds, listed in the Requests tab.
@@ -191,6 +192,11 @@ export function why(id: string, f: Facts): string | undefined {
       return document;
     case "mode-read":
       return document ?? f.reason ?? tooLarge(f, "read");
+    case "scorro":
+      if (document) return document;
+      if (f.format !== "markdown" || f.clipboard || f.remote || f.stagedPlan) return "Open a local Markdown file first";
+      if (f.comparing) return "Close the comparison first";
+      return undefined;
     case "export-html":
     case "print":
       if (document) return document;

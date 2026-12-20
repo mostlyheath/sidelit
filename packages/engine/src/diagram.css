@@ -1,0 +1,44 @@
+.scorro-diagram > button {
+  float: inline-end;
+  color: var(--sc-link);
+  margin-top: .25em;
+}
+.scorro-diagram summary { padding-block: .75em; }
+.scorro-diagram .scorro-zoom {
+  box-sizing: border-box;
+  width: 94vw;
+  height: 92vh;
+  height: 92dvh;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sc-paper);
+  color: var(--sc-ink);
+  border: 1px solid var(--sc-line);
+  border-radius: 12px;
+  font: 15px/1.4 var(--sc-sans);
+}
+.scorro-zoom[open] { display: flex; flex-direction: column; }
+.scorro-zoom::backdrop { background: rgb(10 14 15 / 55%); }
+.scorro-zoom > div:first-child {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-bottom: 1px solid var(--sc-line);
+}
+.scorro-zoom output { width: 4em; font-variant-numeric: tabular-nums; text-align: center; }
+.scorro-zoom button:last-child { margin-inline-start: auto; }
+.scorro-diagram button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sc-link);
+  font: inherit;
+  cursor: pointer;
+}
+.scorro-diagram button:disabled { opacity: .5; cursor: default; }
+.scorro-zoom [role=region] { flex: 1; overflow: auto; overscroll-behavior: contain; }
+.scorro-zoom [role=region]:focus-visible { outline: 2px solid var(--sc-link); outline-offset: -2px; }
+.scorro-zoom svg { display: block; max-width: none; max-height: none; }

@@ -121,3 +121,104 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 ## Tests
 
 `tests/performance.test.ts` runs in `pnpm test` and holds the budgets loosely, since timing on a shared machine is noisy. It fails when four times the input takes more than eight times as long (the fastest of three runs of each, taken in turns, and tried up to three times), which catches work that grows with the square of the input, and on a miss of five times a budget that is met today. It never fails on a small miss, or on a budget that is already missed. `browser/*.perf.ts` checks the same way for the small-document key press and the diagrams.
+
+## Scorro reading trial
+
+19 December 2026, local 1.0.4 working tree based on `c3a60de`, shared AMD EPYC-Milan Linux machine, 8 logical CPUs. These results describe experiments during development. Compare the two parsers by input and workload. The existing Read gate sends this material straight to Source.
+
+- `pnpm bench:scorro` exercises the existing gate and four uncached remark/GFM parses of a [generated technical report](../bench/scorro-report.ts). The 898,279-unit input exceeded the Read limit. The gate took 0.12 ms. Parsing separately yielded 3,845 blocks in 2,010 ms on the first run, with a warm median of 1,897 ms (1,814–2,030). Set `SCORRO_REPORT` to a local file for a private parser run. Never check a report into the repository.
+- `pnpm bench:scorro:reader` builds and serves the optimized playground. `pnpm bench:browser scorro` runs the same test against the dev server. Both use Chromium with the sample already open. The clock starts at the file change event and records the first frame observing text blocks, then the complete DOM with Find enabled. Scorro excludes frontmatter and draws 3,843 blocks. The largest frame interval includes scheduling and contention. It differs from the longest JavaScript task. Find starts at the input event with the field already open. Back starts at the click. Both stop when the requested text is in the viewport.
+- The browser benchmark uses only the generated report. It reports the largest single renderer's peak resident memory on Linux when available. That includes the demo, development client and prior iterations. It excludes memory held by other processes. A native memory profile and a device-specific budget remain open.
+
+### Original dev measurements
+
+On the generated report, the first selection of a file and three further opens in the same tab gave the following results. The sample was already open, so these are warm application timings. This earlier test used broad role and text queries across the article. The current benchmark scopes queries to avoid making Playwright traverse or measure offscreen text. Compare builds using the same harness.
+
+| Chromium, milliseconds | First file | Median of three reopens | Reopen range |
+| --- | ---: | ---: | ---: |
+| First frame with text blocks | 198 | 165 | 144–180 |
+| Complete article | 2,066 | 1,940 | 1,718–2,123 |
+| Longest frame interval | 53 | 40 | 38–44 |
+| Find final reference | 31 | 16 | 15–18 |
+| Back to the start | 17 | 10 | 10–10 |
+
+**Memory is still a concern.** The largest renderer's RSS high-water mark rose from 169 MiB with the demo to 417 MiB after the first report and 973 MiB after the fourth in the dev benchmark. In a separate optimized build, opening the same fixture four times without Find or Back peaked at 553 MiB. Switching to a one-heading file left 528 MiB resident. A diagnostic garbage collection via Chromium DevTools brought that down to 248 MiB, with 6 MiB in the page JS heap and 466 DOM nodes. Repeating the open, switch and collection ended at 242 MiB. These workloads differ. The latter check shows that many objects can be reclaimed, but the user still experiences the high peak. Never depend on forced collection in the app.
+
+### Larger local files
+
+In the optimized browser playground, the four [full local reports](reading-trial.md#local-baseline-from-19-december-2026) opened through their final blocks in fresh Chromium contexts. An early Report C run showed the first preview blocks at 164 ms and all 7,047 blocks at 4,849 ms. It also recorded a 152 ms main-thread task. The visible preview alone hid that stall.
+
+Limiting each frame to 160 new blocks as well as a 7 ms construction budget reduced the longest observed task on Report C to 101–122 ms in three follow-up runs. First blocks appeared in 103–142 ms. The full DOM took 4,850–6,726 ms. This still misses five seconds on some runs. These are observations under varying load on Linux. They do not measure app startup, a stable first paint, the Mac webview or phone memory pressure.
+
+Keep the existing gates and the explicit trial command. Next measure long individual blocks, the main-thread cost of attaching and styling DOM, late diagram layout and a first open on real devices. Search and Contents still wait for the full DOM. The worker still builds a complete tree, and the desktop keeps the original editor alive.
+
+### Optimized reader comparison
+
+The article shares two listeners across links. Repeated equations reuse sanitized templates within one renderer, with a budget of 262,144 markup characters. Contents moves the current marker without rebuilding the list, and Find reuses its expression across blocks. An early experiment with a separate document-wide tokenization pass increased work with little effect on peak memory. Both builds in this comparison used the whole-file parser.
+
+On browsers with native scroll anchoring and intrinsic size support, the reader defers offscreen layout from 512 blocks upward. It keeps all the text mounted. The browser remembers measured heights, and jumps lay out up to 24 preceding blocks before measuring the destination. This costs some time at a distant Find. Without anchoring, moving upward through unread paragraphs shifted visible lines by up to 147 px in Chromium and 144 px in WebKitGTK. The reader keeps full layout on browsers without that support. The Linux WebKitGTK build used here takes this fallback.
+
+**Report C, 7,047 blocks.** On the same Linux host, two optimized Chromium sessions per build each opened the report twice, scrolled to the end and switched to a tiny file. We reversed build order in the second pair. These measurements isolate the layout and renderer changes before the final upward scroll adjustment. The figures below are medians and ranges across the four opens per build, or the two sessions for memory.
+
+| Measurement | Previous reader | With deferred layout |
+| --- | ---: | ---: |
+| First blocks, ms | 169 (123–200) | 143 (96–177) |
+| Complete DOM, ms | 4,300 (4,075–4,664) | 3,347 (3,121–3,906) |
+| Longest frame interval, ms | 91 (77–136) | 76 (65–83) |
+| JS listeners after first open | 20,396 | 213 |
+| First open peak renderer RSS, MiB | 515 (514–515) | 400 (398–401) |
+| Two opens peak renderer RSS, MiB | 702 (701–703) | 542 (539–545) |
+| Resident after switching to a tiny file, MiB | 706 (705–707) | 504 (500–507) |
+
+After a diagnostic collection the two builds retained similar amounts of memory, 291–294 and 287–290 MiB respectively. This is a reduction in peak demand. The parser still needs a complete tree and four synthetic opens can still leave hundreds of MiB resident. Native Mac and phone memory profiles remain open.
+
+**Public report, 3,843 blocks.** One paired run of the optimized benchmark against the same two builds gave the following results. Time in milliseconds is shown as first open and median of three reopens.
+
+| Measurement | Previous reader | With deferred layout |
+| --- | ---: | ---: |
+| First blocks | 91 / 109 | 97 / 137 |
+| Complete DOM | 1,786 / 1,745 | 1,543 / 1,352 |
+| Longest frame interval | 40 / 52 | 32 / 37 |
+| Find final reference | 21 / 17 | 42 / 21 |
+| Back to the start | 11 / 10 | 12 / 13 |
+| Peak renderer RSS after first / fourth open, MiB | 334 / 499 | 309 / 463 |
+
+The improvement depends on the report. The public fixture has fewer links. Its opening preview and distant jumps were slower in this pair, while the complete document was ready sooner. Compare peak RSS within a workload. The older 973 MiB dev result used a different build and test harness.
+
+**Final scroll check.** With native anchoring enabled on the same Chromium host, the two Report C opens completed in 3,341 and 3,441 ms. The preview appeared in 113 and 117 ms. Peak renderer RSS reached 399 and 538 MiB. The longest frame was 111 ms on the second open, so visible stalls remain possible. The one-minute host load average at the start was 5.19. The public benchmark peaked at 308 and 452 MiB after one and four opens. Full DOM took 1,490 ms on the first open and a median 1,364 ms on reopens (1,284–1,456). Find took 34 ms on first use and a median 23 ms on reopens (23–44).
+
+### Parser peak memory
+
+Run `pnpm bench:scorro:parser` on Linux with Playwright Chromium. It builds the optimized playground, launches its real worker on a blank page with preview off and discards each deserialized batch. It checks the block count and final offset. CDP identifies the renderer process. The benchmark subtracts resident memory just before launch from that renderer's lifetime high-water mark in `/proc`. The result includes worker startup, message copies and potentially an earlier peak. It excludes other processes. No garbage collection is requested.
+
+On 19 December 2026 we compared the preceding optimized reader with the section parser in three fresh Chromium processes per build per report. The middle pair ran in reverse order. The one-minute load average at the start was 0.63. The local comparison used the same worker workload with private inputs kept outside the repository. Numbers are medians and ranges. Time runs from worker construction to receipt of the final message.
+
+| Report | Peak above baseline, MiB before | MiB after | Time before, ms | Time after, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Public fixture, 3,843 blocks | 141 (141–143) | 78 (78–78) | 971 (955–1,110) | 640 (621–689) |
+| Report C, 7,047 blocks | 239 (238–240) | 180 (180–181) | 2,332 (2,041–2,457) | 1,760 (1,657–1,862) |
+| Report D, 9,305 blocks | 276 (275–280) | 234 (231–238) | 2,292 (2,263–2,574) | 2,354 (2,214–2,374) |
+
+The worker releases intermediate tokens between verified sections. On sections without an @ sign it also skips GFM's literal email tokenizer. The complete tree still has to fit in memory. A 16,384-unit target controls where the parser starts looking for a heading. It places no hard cap on section size. A long fence or a document without suitable headings can still require a whole-file parse. An unexpected or missing definition can force a restart with the original parser. Direct synchronous `parseDocument` keeps the original behavior.
+
+With preview, rendering, Find and Back enabled, the public benchmark peaked at 246 MiB on the first open and 410 MiB by the fourth, compared with 308 and 452 MiB in the previous scroll check. The complete DOM took 1,289 ms initially and a median 1,387 ms on reopens (1,176–1,434). The longest observed frame was 141 ms. Median warm Find took 38 ms (29–40). Fewer parser allocations do not guarantee smoother drawing or faster navigation. Native Mac and phone memory pressure remain unmeasured.
+
+### Investigating frame gaps
+
+The 140.8 ms outlier above was a gap between animation callbacks on a reopen. That run saved only the maximum. Its precise cause is unknown. In 16 fresh opens of the same build, the largest gap was 73 ms. Separate Chromium timeline traces identified two repeatable costs.
+
+- When parsing finished, the browser sometimes processed many worker messages before the next frame. One 74 ms gap included 13 messages, with about 17 ms of garbage collection. Several shorter tasks can occupy a frame even when no single task exceeds 50 ms. The worker now pauses after four block batches until the loader has processed them.
+- In the 11,691-block stress case, one 126 ms gap included 51 ms of intersection checks. The browser was tracking thousands of offscreen elements during each append. After the opening screen, the reader now groups nearby blocks for deferred layout and measures only the visible group when locating a passage.
+
+We compared optimized builds without timeline tracing in Linux Chromium at 1280 × 860. Initial one-minute host load was 0.96. Each ordinary build ran three sessions of four opens, each stress build two sessions of two opens. We reversed build order in the middle pair. Each open included Find and Back. The interval measurements run from the file change event through the first callback observing the complete DOM. Columns show the median and range per open, followed by the total number of gaps of at least 50 ms across those opens.
+
+| Report and build | Worst gap per open, ms | Complete DOM, ms | Gaps ≥50 ms |
+| --- | ---: | ---: | ---: |
+| 3,843 blocks, before | 42 (27–68) | 1,113 (970–1,438) | 4 |
+| 3,843 blocks, after | 31 (20–57) | 1,036 (937–1,588) | 2 |
+| 11,691 blocks, before | 113 (86–120) | 4,875 (4,570–5,301) | 118 |
+| 11,691 blocks, after | 38 (36–43) | 2,699 (2,626–2,772) | 0 |
+
+Run `pnpm bench:scorro:reader` or `SCORRO_STRESS=1 pnpm bench:scorro:reader` for four opens in one tab. The report now prints the worst gap's offset and surrounding stages, counts gaps over the threshold and separately reports long main-thread tasks. The latter excludes Playwright's file transfer task, which begins before the change event. The stages describe the two endpoints. Use a trace to attribute intervening work. Scheduling, garbage collection, unusually large individual blocks and the non-deferred layout path can still cause stalls.
+
+In separate final checks with those commands, the largest gaps were 69 ms on the ordinary report and 60 ms on the stress report. Both occurred while the preview was visible. Neither check recorded an individual main-thread task of at least 50 ms during opening. Peak renderer RSS on the first and fourth opens was 245 and 337 MiB for the ordinary report, 375 and 621 MiB for the stress report.

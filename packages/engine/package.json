@@ -1,0 +1,27 @@
+{
+  "name": "@sidelit/scorro",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/core.ts",
+    "./loader": "./src/loader.ts",
+    "./render": "./src/render.ts",
+    "./page.css": "./src/page.css"
+  },
+  "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "5.3.0",
+    "@fontsource-variable/inconsolata": "5.3.0",
+    "@fontsource/ibm-plex-serif": "^5.2.0",
+    "@types/mdast": "4.0.4",
+    "dompurify": "3.4.17",
+    "katex": "0.18.2",
+    "micromark-util-decode-string": "2.0.1",
+    "pele": "1.9.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "6.0.0",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5"
+  }
+}

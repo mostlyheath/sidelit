@@ -1,0 +1,137 @@
+@import "@fontsource/ibm-plex-serif/latin-400.css";
+@import "@fontsource/ibm-plex-serif/latin-400-italic.css";
+@import "@fontsource/ibm-plex-serif/latin-500.css";
+@import "@fontsource/ibm-plex-serif/latin-600.css";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/ibm-plex-sans/wght-italic.css";
+@import "@fontsource-variable/inconsolata";
+
+/* Place .scorro on the reading surface. All colors and typography are local to that surface. */
+.scorro {
+  --sc-paper: #faf8f2;
+  --sc-ink: #272824;
+  --sc-mute: #676b63;
+  --sc-link: #1a655e;
+  --sc-line: #dcdad1;
+  --sc-soft: #eeede5;
+  --sc-panel: #fffefa;
+  --sc-mark: #f6e4ae;
+  --sc-warm: #99512f;
+  --sc-serif: "IBM Plex Serif", Georgia, serif;
+  --sc-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --sc-code: "Inconsolata Variable", monospace;
+  --sc-selection: color-mix(in srgb, var(--sc-link) 21%, var(--sc-paper));
+  color: var(--sc-ink);
+  background: var(--sc-paper);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+}
+.scorro[data-paper=white] {
+  --sc-paper: #fff;
+  --sc-ink: #191d21;
+  --sc-mute: #5b6570;
+  --sc-line: #dee2e5;
+  --sc-panel: #fff;
+  --sc-soft: #f2f4f7;
+}
+.scorro[data-paper=dusk] {
+  --sc-paper: #272522;
+  --sc-ink: #eae0cd;
+  --sc-link: #a0d2bf;
+  --sc-line: #4c473d;
+  --sc-panel: #34312c;
+  --sc-mute: #beb6a5;
+  --sc-soft: #38352e;
+  --sc-mark: #5c4b22;
+  --sc-warm: #ffc393;
+  color-scheme: dark;
+}
+.scorro[data-paper=deep] {
+  --sc-paper: #171a24;
+  --sc-ink: #e0e3ef;
+  --sc-line: #353848;
+  --sc-panel: #222633;
+  --sc-mute: #aab0c2;
+  --sc-link: #83d8d1;
+  --sc-soft: #282d3b;
+  --sc-mark: #51462e;
+  --sc-warm: #ffc18e;
+  color-scheme: dark;
+}
+.scorro-page {
+  --pele-bg: var(--sc-paper);
+  --pele-fg: var(--sc-ink);
+  --pele-surface: var(--sc-soft);
+  --pele-muted: var(--sc-mute);
+  --pele-line: var(--sc-link);
+  --pele-border: var(--sc-mute);
+  --pele-font: var(--sc-sans);
+  max-width: var(--sc-width, 33em);
+  margin-inline: auto;
+  font-family: var(--sc-prose, var(--sc-serif));
+  font-size: var(--sc-size, 20px);
+  font-weight: var(--sc-weight, 400);
+  line-height: var(--sc-leading, 1.63);
+  text-align: start;
+  font-kerning: normal;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.scorro-page ::selection, .scorro-page::selection {
+  background: var(--sc-selection);
+  color: var(--sc-ink);
+}
+.scorro-page :is(h1,h2,h3,h4,h5,h6) {
+  text-wrap: balance;
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: -.022em;
+  margin: 1.65em 0 .64em;
+}
+.scorro-page h1 { font-size: clamp(1.8em, 6.4vw, 2.45em); line-height: 1.12; letter-spacing: -.033em; margin-bottom: .54em; }
+.scorro-page h2 { font-size: 1.57em; }
+.scorro-page h3 { font-size: 1.23em; }
+.scorro-page :is(h4,h5,h6) { font: 600 1em/1.4 var(--sc-sans); letter-spacing: 0; }
+.scorro-page > :first-child { margin-top: 0; }
+.scorro-page p { margin: 0 0 var(--sc-gap, .89em); text-align: var(--sc-align, start); text-wrap: pretty; }
+.scorro-page strong { font-weight: 600; }
+.scorro-page :is(ol, ul) { padding-inline-start: 1.5em; margin: 0 0 1em; }
+.scorro-page li { margin: .22em 0; }
+.scorro-page li > p { margin-bottom: .28em; }
+.scorro-page li::marker { color: var(--sc-link); }
+.scorro-page li :is(ul,ol) { margin: .15em 0; }
+.scorro-page a { color: var(--sc-link); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .16em; }
+.scorro-page a:hover { text-decoration-thickness: 2px; }
+.scorro-page hr { border: 0; height: 1px; background: var(--sc-line); margin: 2em auto; }
+.scorro-page blockquote { margin: 1.4em 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--sc-link); }
+.scorro-page pre {
+  white-space: pre;
+  overflow: auto;
+  padding: .85em 1em;
+  background: var(--sc-soft);
+  font: .9em/1.52 var(--sc-code);
+  border-radius: 7px;
+  tab-size: 4;
+}
+.scorro-page code { font-family: var(--sc-code); }
+.scorro-page :not(pre) > code { padding: .05em .22em; border-radius: .18em; background: var(--sc-soft); font-size: .93em; }
+.scorro-table { overflow: auto; margin: 1.45em auto; }
+.scorro-page table { width: 100%; font: .88em/1.45 var(--sc-sans); font-variant-numeric: tabular-nums; border-collapse: collapse; overflow-wrap: normal; }
+.scorro-page :is(th,td) { padding: .64em .7em .64em 0; border-block: 1px solid var(--sc-line); min-width: 4em; }
+.scorro-page th { font-size: .91em; font-weight: 600; color: var(--sc-mute); }
+.scorro-page th:not([align]) { text-align: start; }
+.scorro-page .scorro-reference { font: 600 .68em/0 var(--sc-sans); vertical-align: super; padding-inline: .16em; }
+.scorro-reference a { text-decoration: none; }
+.scorro-page .scorro-footnote, .scorro-page .scorro-image { font: .85em/1.5 var(--sc-sans); color: var(--sc-mute); }
+.scorro-page .scorro-footnote { margin-top: 1em; border-top: 1px solid var(--sc-line); padding-top: .7em; }
+.scorro-image { overflow-wrap: anywhere; }
+.scorro-diagram { margin: 1.35em 0; font: .83em/1.45 var(--sc-sans); }
+.scorro-diagram > svg { display: block; max-width: 100%; height: auto; margin: auto; }
+.scorro-diagram summary { cursor: pointer; color: var(--sc-link); }
+.scorro-math { display: inline-block; max-width: 100%; }
+.scorro-math.scorro-display { display: block; width: max-content; margin: 1em auto; padding: .4em .65em; overflow: auto; border-radius: .22em; }
+.scorro-math .katex-display { margin: 0; }
+.scorro-math .katex { font-size: 1.1em; }
+.scorro-page .scorro-math.scorro-selected { background: var(--sc-selection); }
+.scorro-page .scorro-math::selection, .scorro-page .scorro-math ::selection { background: transparent; }

@@ -11,6 +11,6 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests", "browser", "bench", "playwright.config.ts", "playwright.perf.config.ts", "scripts/stillwater-roles.ts", "vite.config.ts", "vite.preview.config.ts"],
+  "include": ["src", "packages/engine/src", "playground", "vite.scorro.config.ts", "tests", "browser", "bench", "playwright.config.ts", "playwright.perf.config.ts", "scripts/stillwater-roles.ts", "vite.config.ts", "vite.preview.config.ts"],
   "exclude": ["tests/fixtures"]
 }

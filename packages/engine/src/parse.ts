@@ -1,0 +1,196 @@
+import type { Nodes, Root } from "mdast";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
+
+export class ReadError extends Error {}
+
+// Keep offsets against the original input rather than the body passed to remark.
+function bodyOffset(text: string) {
+  const bom = text.startsWith("\uFEFF") ? 1 : 0;
+  const start = /^(---|\+\+\+)[ \t]*\r?\n/.exec(text.slice(bom));
+  if (!start) return bom;
+  const close = start[1] === "---" ? /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/gm : /^\+\+\+[ \t]*(?:\r?\n|$)/gm;
+  close.lastIndex = bom + start[0].length;
+  if (!close.exec(text)) throw new ReadError("The frontmatter has no closing delimiter. Open in Source to check it.");
+  return close.lastIndex;
+}
+
+interface Labels {
+  links: Set<string>;
+  notes: Set<string>;
+}
+
+function parseBody(body: string, labels?: Labels) {
+  const parser = unified().use(remarkParse).use(remarkGfm);
+  // GFM tries the email tokenizer at almost every word. A section without
+  // an @ cannot contain a literal email. Keep www and protocol autolinks,
+  // and never mutate the shared construct arrays used by the next parser.
+  if (labels && !body.includes("@")) parser.use(function () {
+    for (const extension of this.data("micromarkExtensions") ?? []) {
+      if (!extension.text) continue;
+      const copy = { ...extension.text };
+      for (const key of Object.keys(copy)) {
+        const code = Number(key);
+        const entries = copy[code];
+        if (!Array.isArray(entries)) continue;
+        const remaining = entries.filter(entry => entry.name !== "emailAutolink");
+        if (remaining.length) copy[code] = remaining;
+        else delete copy[code];
+      }
+      extension.text = copy;
+    }
+  });
+  if (labels && (labels.links.size || labels.notes.size)) {
+    parser.use(function () {
+      // Each section has a verified ATX heading. Seed the same name tables
+      // micromark uses before it resolves inline references, leaving the
+      // heading and every reference to the ordinary Markdown tokenizers.
+      let seeded = false;
+      this.data("micromarkExtensions")!.push({ flow: {
+        35: { tokenize(_, _ok, nok) {
+          if (!seeded) {
+            seeded = true;
+            this.parser.defined.push(...labels.links);
+            (this.parser.gfmFootnotes ??= []).push(...labels.notes);
+          }
+          return nok;
+        } },
+      } });
+    });
+  }
+  if (!body.includes("$")) return parser.parse(body);
+  // Guard the opening token *before* parsing. Otherwise "$5 and $x$" consumes the
+  // valid opening dollar as the end of the price, and loses intervening Markdown.
+  const inline = /(?<![\\$\w])\$(?=[^\s\d$])[^$\r\n]{1,1000}?(?<=[^\s\\])\$(?![\w$])/y;
+  parser.use(remarkMath).use(function () {
+    for (const extension of this.data("micromarkExtensions") ?? []) {
+      const token = extension.text?.[36]; // $
+      if (!token || Array.isArray(token) || token.name !== "mathText") continue;
+      const original = token.tokenize;
+      token.tokenize = function (effects, ok, nok) {
+        inline.lastIndex = this.now().offset;
+        if (body[inline.lastIndex + 1] !== "$" && !inline.test(body)) return nok;
+        return original.call(this, effects, ok, nok);
+      };
+    }
+  });
+  return parser.parse(body);
+}
+
+export function parseTree(text: string): Root {
+  const offset = bodyOffset(text);
+  const lines = text.slice(0, offset).split("\n").length - 1;
+  return normalize(parseBody(text.slice(offset)), text, offset, lines);
+}
+
+const sectionSize = 16 * 1024;
+
+// A reference can depend on a definition anywhere in the file. Try simple
+// labels as hints only. No result escapes until all hints have been verified
+// against the parsed definitions (including those inside other blocks).
+function labelHints(body: string): Labels | undefined {
+  const links = new Set<string>(), notes = new Set<string>();
+  for (const match of body.matchAll(/^ {0,3}\[(\^?)([\w.-]+)\]:/gm)) {
+    (match[1] ? notes : links).add(match[2].toUpperCase());
+    if (notes.size + links.size > 1024) return;
+  }
+  return { links, notes };
+}
+
+function sameNames(expected: Set<string>, actual: Set<string>) {
+  if (expected.size !== actual.size) return false;
+  for (const name of expected) if (!actual.has(name)) return false;
+  return true;
+}
+
+// Only a top-level ATX heading after a blank line can start a new section
+// here. Parse through the candidate's whole physical line. If a fence, math
+// block or HTML swallowed it, retry with a geometrically larger region.
+export function parseSections(text: string): Root | undefined {
+  const offset = bodyOffset(text);
+  let lines = text.slice(0, offset).split("\n").length - 1;
+  const next = /\n\r?\n(#{1,6}[ \t][^\r\n]*(?:\r\n?|\n|$))/g;
+  const labels = labelHints(text.slice(offset));
+  if (!labels) return;
+  const actual: Labels = { links: new Set(), notes: new Set() };
+  let root: Root | undefined;
+  let start = offset, span = sectionSize;
+  for (;;) {
+    next.lastIndex = start + span;
+    const match = next.exec(text);
+    if (!match && !root) return;
+    const end = match ? next.lastIndex - match[1].length : text.length;
+    const part = parseBody(text.slice(start, match ? next.lastIndex : end), labels);
+    const previousLines = lines;
+    if (match) {
+      const heading = part.children.pop();
+      if (heading?.type !== "heading" || heading.position?.start.offset !== end - start || heading.position.start.column !== 1) {
+        span = 2 * (next.lastIndex - start);
+        continue;
+      }
+      lines += heading.position.start.line - 1;
+    }
+    normalize(part, text, start, previousLines, actual);
+    if (!root) root = part;
+    else {
+      for (const child of part.children) root.children.push(child);
+      root.position!.end = part.position!.end;
+    }
+    if (!match) break;
+    start = end;
+    span = sectionSize;
+  }
+  if (sameNames(labels.links, actual.links) && sameNames(labels.notes, actual.notes)) return root;
+}
+
+/** Bound transient parser tokens on long, structured reports. Keep the
+ * whole-file parser for small inputs and any uncertain split or name set. */
+export function parseReport(text: string): Root {
+  if (text.length < 128 * 1024) return parseTree(text);
+  return parseSections(text) ?? parseTree(text);
+}
+
+function normalize(root: Root, text: string, offset: number, lines: number, actual?: Labels) {
+  function visit(node: Nodes) {
+    if (node.type === "definition") actual?.links.add(node.identifier.toUpperCase());
+    if (node.type === "footnoteDefinition") actual?.notes.add(node.identifier.toUpperCase());
+    const position = node.position;
+    if (offset && position) {
+      for (const point of [position.start, position.end]) {
+        point.line += lines;
+        if (point.offset !== undefined) point.offset += offset;
+      }
+    }
+    // remark-math's custom HTML hints aren't part of the inert renderer contract.
+    if (node.type === "math" || node.type === "inlineMath") delete node.data;
+    if ("children" in node) {
+      node.children.forEach(visit);
+      // A single $$…$$ paragraph is a display equation in the Sidelit reader.
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i];
+        if (child.type === "paragraph" && child.children.length === 1 && child.children[0].type === "inlineMath" &&
+            text.startsWith("$$", child.position!.start.offset)) {
+          node.children[i] = { type: "math", value: child.children[0].value, position: child.position };
+        } else if (child.type === "math") {
+          const source = text.slice(child.position!.start.offset, child.position!.end.offset);
+          if (child.meta || !/\n[^\r\n$]*\${2,}[ \t]*$/.test(source)) {
+            node.children[i] = { type: "code", value: source, position: child.position };
+          }
+        }
+      }
+    }
+  }
+  visit(root);
+  return root;
+}
+
+/** Synchronous, DOM-free parse for tests, workers and small inputs. Use loadDocument in a browser. */
+export function parseDocument(source: ScorroInput): ScorroDocument {
+  const input = snapshot(source);
+  const root = parseTree(input.text);
+  freezeTree(root);
+  return assemble(input, root);
+}

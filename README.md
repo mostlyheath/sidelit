@@ -1,14 +1,24 @@
 # Sidelit
 
-**The place to read what your coding agents write.**
+**A quiet place to read technical Markdown.**
 
-Agents write plans, reports, and reviews as Markdown, and a terminal is a poor place to read them. Sidelit is a Mac app that sits beside your terminal and opens those files as pages: tables, diagrams, math, and code drawn in place. The agent can take you to the passage that matters. You can answer on the page. When the agent changes the file, you see what changed.
+Open a paper, plan or report on your Mac. Read equations and diagrams in place, follow evidence, edit the original Markdown and see what changed when a new version arrives. Your files stay where you keep them. Reading works offline with no agent configured. If you work with an agent, it can bring you to a passage and receive your reply.
 
 ![A report from an agent on another machine, open in Sidelit at the first of four stops the agent chose, with its note in a bar below the page.](docs/images/walkthrough.png)
 
 [**Download Sidelit for macOS**](https://github.com/mostlyheath/sidelit/releases/latest) · Apple Silicon, macOS 15 or later · signed and notarized · [Getting started](docs/getting-started.md)
 
 The pictures on this page are Sidelit's real interface drawn over a sample report, not a recording of an agent.
+
+## Try Scorro in Sidelit Nightly
+
+In **Settings → Updates**, choose **Nightly**, then **Sidelit → Check for Updates…**. After installing the [Nightly update](https://github.com/mostlyheath/sidelit/releases/tag/nightly), open a local Markdown file and choose **View → Try Scorro Reader**. Escape returns to the editor. Read remains the default. Nightly is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
+
+[Scorro](packages/engine) is an experimental MIT-licensed Markdown engine. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
+
+### Try the browser playground from source
+
+Run `pnpm install --frozen-lockfile` and `pnpm scorro`, then open [the local playground](http://127.0.0.1:5192/). Try the sample or choose a UTF-8 Markdown file. Select a sentence, leave a **Question**, then select a later passage and choose **This answers…**. The playground keeps questions only until you change files or close the page.
 
 ## What it does
 
@@ -117,6 +127,7 @@ Sidelit is at 1.0. It runs on Apple Silicon Macs; the host for other machines ru
 - [Menus and keys](docs/shortcuts.md) · [Limits](docs/limits.md) · [Safety](docs/safety.md)
 - [Compatibility](COMPATIBILITY.md): what keeps working across versions
 - [Development](docs/development.md) · [Verification](VERIFICATION.md) · [Release process](RELEASING.md) · [Roadmap](ROADMAP.md)
+- [Product direction](PRODUCT.md) · [Design studies](DESIGN.md) · [Scorro document engine](docs/document-engine.md)
 - [Agent skill](skills/sidelit/SKILL.md) · [Pi extension](extensions/pi-sidelit/README.md)
 
 [MIT licensed](LICENSE).
