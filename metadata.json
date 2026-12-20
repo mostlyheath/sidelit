@@ -1,0 +1,58 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAAJXZD58K62EAZ5RQXPRC6G",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "VERIFICATION.md",
+    "browser/scorro-direct.spec.ts",
+    "docs/reading-trial.md",
+    "src/App.tsx",
+    "src/ScorroPreview.tsx",
+    "src/annotations.ts",
+    "src/arrivals.ts",
+    "src/availability.ts",
+    "src/documents.ts",
+    "src/reading.ts",
+    "src/scorro/Contents.tsx",
+    "src/scorro/Questions.tsx",
+    "src/scorro/Reader.tsx",
+    "src/scorro/memory.ts",
+    "tests/availability.test.ts",
+    "tests/reading.test.ts",
+    "tests/remote-mount.test.tsx",
+    "tests/scorro-annotations.test.ts",
+    "tests/scorro-contents.test.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 229434,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 23530376,
+    "output_tokens": 39656,
+    "api_call_count": 165
+  },
+  "redaction": {
+    "replacements": 314,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 37,
+      "credentialed_uri": 0,
+      "entropy": 305,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
