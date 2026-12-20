@@ -238,6 +238,18 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(batches[0]).toBeGreaterThan(2);
     expect(batches.length).toBeLessThan(9);
 
+    // A single block may need several messages. Preserve every nested
+    // position and keep consecutive tables and following prose distinct.
+    replies.length = 0;
+    const table = "| Site | Status |\n| --- | --- |\n" + "| East pier | **Normal** |\n".repeat(450);
+    const journal = input("# Summary\n\n" + table + "\n" + table + "\nTail.");
+    const streamed = await loadDocument(journal, new AbortController().signal);
+    expect(replies.filter(r => r === "rows")).toHaveLength(4);
+    expect(streamed).toStrictEqual(parseDocument(journal));
+    const grid = streamed.root.children[1];
+    if (grid.type !== "table") throw new Error("Missing table");
+    expect(Object.isFrozen(grid.children[20].children[1].position?.end)).toBe(true);
+
     // A false label can invalidate compact prose after several messages.
     // The retry must discard every reconstructed node before publishing.
     const prose = "# Opening\n\n" +

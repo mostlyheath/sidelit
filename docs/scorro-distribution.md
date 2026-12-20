@@ -1,0 +1,41 @@
+# Verify the Scorro package
+
+Scorro is an experimental private workspace package. These commands build and test a local archive. They publish nothing and do not change the desktop app or its update channel.
+
+## Test a fresh archive
+
+Run from the repository root with the workspace dependencies and Playwright Chromium installed.
+
+```sh
+pnpm --dir packages/engine smoke
+```
+
+The command runs `pnpm pack`, creates an independent project in the system temporary directory and installs the archive with `pnpm install --offline --ignore-scripts`. It uses the workspace's versions of TypeScript and Vite. The pnpm store and registry metadata cache must already contain those tools and Scorro's dependencies. A fresh machine may need an initial connected install of the [example consumer](../packages/engine/README.md) to populate the cache.
+
+The [consumer](../packages/engine/scripts/consumer.ts) uses the public package imports with no workspace aliases or custom Vite plugins. The smoke test exercises each layer of the package.
+
+- A strict TypeScript build with NodeNext module resolution, including Markdown math types.
+- A DOM-free import, parse, anchor round trip and resolution of a moved passage from the ESM root in Node.
+- A Vite production build with a relative base and a Vite development server, both exercised in Chromium with requests restricted to the local server.
+- A separate parser worker and a lazy diagram renderer. Vite may warn about the size of the Pele chunk, which loads on demand.
+- Worker parsing of HTML entities, a search and reveal, Plex Serif and KaTeX fonts, a rendered Pele diagram and reader disposal.
+- The packaged license files and generated worker dependency notices.
+
+The temporary project is removed after the check. This tests local hosting with a warm pnpm cache. An air-gapped installation still needs a copy of the required dependencies. Other bundlers and browsers have separate compatibility requirements.
+
+## Keep and test an exact archive
+
+```sh
+out="$PWD/test-results/packaging"
+mkdir -p "$out"
+pnpm --dir packages/engine pack --pack-destination "$out"
+pnpm --dir packages/engine smoke "$out/sidelit-scorro-0.0.0.tgz"
+```
+
+Pass an absolute archive path because pnpm runs the script from `packages/engine`. The [package README](../packages/engine/README.md) covers embedding the reader in a new project.
+
+## What the build ships
+
+The workspace resolves TypeScript sources directly. The `prepack` script builds `dist/`, and pnpm applies `publishConfig.exports` to the packed manifest. Consumers receive ESM, declarations and styles for the root, `/reader`, `/loader`, `/render` and `/page.css` entry points. The parser worker is bundled with a DOM-free character decoder so a Vite consumer needs no special resolver settings. The host build processes the module worker URL, CSS imports, local font assets and lazy diagram import. Ship the complete host build output together.
+
+Scorro's MIT license is in `LICENSE`. The archive includes Plex, Inconsolata, KaTeX and Pele notices in `licenses/` and Vite's generated notices for bundled parser code in `dist/worker-licenses.md`. Include these alongside the host's own third-party notices when distributing the built application.

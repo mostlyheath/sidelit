@@ -85,9 +85,7 @@ export function Questions({ doc, article, visible, open, toggle, go }: MarginPro
   }
 
   function begin(action: "ask" | "answer") {
-    const node = document.getSelection()?.anchorNode;
-    const group = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>(".sc-batch");
-    const passage = selectionAnchor(group?.parentElement === article ? group : article, doc);
+    const passage = selectionAnchor(article, doc);
     if (passage) ranges.set(passage, document.getSelection()!.getRangeAt(0).cloneRange());
     if (passage && action === "ask") setDraft({ text: "", passage });
     if (action === "answer") setEvidence(passage);

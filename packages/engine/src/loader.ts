@@ -1,5 +1,5 @@
 import { expandBlock, type ParsedBlock } from "./prose";
-import type { Root } from "mdast";
+import type { Root, TableRow } from "mdast";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export type ParseRequest = { text: string; preview: boolean } | { type: "resume" };
@@ -7,6 +7,7 @@ export type ParseReply =
   | { type: "pause" }
   | { type: "reset" }
   | { type: "preview"; root: Root }
+  | { type: "rows"; rows: TableRow[] }
   | { type: "blocks"; children: ParsedBlock[] }
   | { type: "complete"; root: Root }
   | { type: "error"; reason: string };
@@ -56,6 +57,7 @@ export async function loadDocument(
   const input = snapshot(source);
   const worker = takeWorker();
   const children: Root["children"] = [];
+  let rows: TableRow[] = [];
   let cancel: () => void;
   return new Promise<ScorroDocument>((resolve, reject) => {
     cancel = () => reject(abort());
@@ -75,11 +77,22 @@ export async function loadDocument(
             onPreview?.(assemble(input, data.root, true));
             break;
           case "reset":
-            children.length = 0;
+            children.length = rows.length = 0;
+            break;
+          case "rows":
+            for (const row of data.rows) {
+              freezeTree(row);
+              rows.push(row);
+            }
             break;
           case "blocks":
             for (const block of data.children) {
               const node = expandBlock(input.text, block);
+              if (rows.length) {
+                if (node.type !== "table") return fail();
+                node.children = rows.concat(node.children);
+                rows = [];
+              }
               freezeTree(node);
               children.push(node);
             }
@@ -88,6 +101,7 @@ export async function loadDocument(
             worker.postMessage({ type: "resume" } satisfies ParseRequest);
             break;
           case "complete":
+            if (rows.length) return fail();
             freezeTree(data.root);
             resolve(assemble(input, { ...data.root, children }));
             break;

@@ -15,7 +15,9 @@ export interface RendererOptions {
 }
 
 export interface ScorroRenderer {
-  renderBlock(index: number): HTMLElement;
+  /** Without a scheduler the block is complete on return. A scheduled slice
+   * returns true while there are more rows to append to the same table. */
+  renderBlock(index: number, deferRows?: (append: () => boolean) => void): HTMLElement;
   /** Resolve local destinations without mounting the entire document. Accepts a leading #. */
   targetBlock(fragment: string): number | undefined;
 }
@@ -142,21 +144,34 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
     return parent;
   }
 
-  function table(node: Table) {
+  function table(node: Table, deferRows?: (append: () => boolean) => void) {
     const wrap = element("div", "scorro-table");
     const grid = element("table");
     const head = grid.createTHead(), body = grid.createTBody();
-    node.children.forEach((row, i) => {
-      const tr = (i ? body : head).insertRow();
-      row.children.forEach((cell, col) => {
-        const td = element(i ? "td" : "th");
-        if (!i) td.scope = "col";
-        const align = node.align?.[col];
-        if (align) td.style.textAlign = align;
-        tr.append(children(td, cell));
-      });
-    });
     wrap.append(grid);
+    let i = 0;
+    function append() {
+      let cells = 0;
+      while (i < node.children.length) {
+        const row = node.children[i];
+        const tr = (i ? body : head).insertRow();
+        row.children.forEach((cell, col) => {
+          const td = element(i ? "td" : "th");
+          if (!i) td.scope = "col";
+          const align = node.align?.[col];
+          if (align) td.style.textAlign = align;
+          tr.append(children(td, cell));
+        });
+        i++;
+        cells += row.children.length;
+        if (deferRows && cells >= 768) break;
+      }
+      return i < node.children.length;
+    }
+    if (append()) {
+      grid.className = "scorro-large";
+      deferRows!(append);
+    }
     return wrap;
   }
 
@@ -254,10 +269,10 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
   }
 
   return {
-    renderBlock(index) {
+    renderBlock(index, deferRows) {
       const block = blocks[index];
       if (!block) throw new RangeError("No block at this position");
-      const drawn = draw(block);
+      const drawn = block.type === "table" ? table(block, deferRows) : draw(block);
       const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
       el.dataset.block = String(index);
       registerBlock(el, doc, index);

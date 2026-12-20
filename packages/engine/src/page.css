@@ -119,6 +119,11 @@
 .scorro-table { overflow: auto; margin: 1.45em auto; }
 .scorro-page table { width: 100%; font: .88em/1.45 var(--sc-sans); font-variant-numeric: tabular-nums; border-collapse: collapse; overflow-wrap: normal; }
 .scorro-page :is(th,td) { padding: .64em .7em .64em 0; border-block: 1px solid var(--sc-line); min-width: 4em; }
+/* Collapsed borders force the browser to reconsider the entire grid on
+   every append. Draw each shared edge once as a large table grows. */
+.scorro-page table.scorro-large { border-collapse: separate; border-spacing: 0; }
+.scorro-page .scorro-large :is(th,td) { border-top: 0; }
+.scorro-page .scorro-large th { border-top: 1px solid var(--sc-line); }
 .scorro-page th { font-size: .91em; font-weight: 600; color: var(--sc-mute); }
 .scorro-page th:not([align]) { text-align: start; }
 .scorro-page .scorro-reference { font: 600 .68em/0 var(--sc-sans); vertical-align: super; padding-inline: .16em; }
@@ -135,3 +140,38 @@
 .scorro-math .katex { font-size: 1.1em; }
 .scorro-page .scorro-math.scorro-selected { background: var(--sc-selection); }
 .scorro-page .scorro-math::selection, .scorro-page .scorro-math ::selection { background: transparent; }
+
+/* The framework-independent reader owns its scroll area. */
+.scorro.sc-embed {
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container: prose / inline-size;
+  overflow-anchor: none;
+}
+.sc-embed > .scorro-page { width: 85%; padding: clamp(38px, 5.3cqw, 76px) 0 max(100px, 24vh); }
+.sc-embed > .scorro-page:empty { padding: 0; }
+@container prose (max-width: 559px) {
+  .sc-embed > .scorro-page { width: 88%; font-size: var(--sc-size, 18px); }
+  .sc-embed > .scorro-page table { font-size: min(.9em, 4.2cqw); }
+}
+
+/* Keep every paragraph in the document for selection, links and accessibility.
+   Only the offscreen line layout is deferred. Remember actual sizes after reading. */
+:where(.scorro) .sc-scroll:has(> .sc-long), .scorro.sc-scroll:has(> .sc-long) { overflow-anchor: auto; }
+@supports (contain-intrinsic-block-size: auto 1lh) {
+  .scorro-page > .sc-batch { display: flow-root; }
+  .scorro-page > .sc-batch.sc-measuring:not(.sc-arrival) { contain: content; overflow-clip-margin: 1em; }
+  .scorro-page.sc-long > :is(p, ul, ol, pre, blockquote, .scorro-table, .sc-batch):not(.sc-arrival, .sc-measuring) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(4lh * var(--sc-blocks, 1));
+    overflow-clip-margin: 1em;
+  }
+  @container prose (max-width: 559px) {
+    .scorro-page.sc-long > :is(p, ul, ol, blockquote, .sc-batch):not(.sc-arrival) {
+      contain-intrinsic-block-size: auto calc(7lh * var(--sc-blocks, 1));
+    }
+  }
+}

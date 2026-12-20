@@ -17,6 +17,10 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
   if (!range) return;
   const { startContainer, startOffset, endContainer, endOffset } = range;
   let root = range.commonAncestorContainer;
+  // Large documents group offscreen blocks. Only accept direct wrappers
+  // from this page, then apply the same mounted-block identity check.
+  const group = (root instanceof Element ? root : root.parentElement)?.closest<HTMLElement>(".sc-batch");
+  if (group?.parentElement === page) page = group;
   if (root === page) {
     if (startContainer !== page || endContainer !== page || endOffset !== startOffset + 1) return;
     root = page.childNodes[startOffset];

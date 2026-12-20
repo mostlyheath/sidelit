@@ -198,21 +198,3 @@
   .sc-panel.sc-settings { top: auto; bottom: 10px; }
   .sc-find button { min-width: 36px; }
 }
-
-/* Keep every paragraph in the document for selection, links and accessibility.
-   Only the offscreen line layout is deferred. Remember actual sizes after reading. */
-.sc-scroll:has(> .sc-long) { overflow-anchor: auto; }
-@supports (contain-intrinsic-block-size: auto 1lh) {
-  .sc-batch { display: flow-root; }
-  .sc-batch.sc-measuring:not(.sc-arrival) { contain: content; overflow-clip-margin: 1em; }
-  .scorro-page.sc-long > :is(p, ul, ol, pre, blockquote, .scorro-table, .sc-batch):not(.sc-arrival, .sc-measuring) {
-    content-visibility: auto;
-    contain-intrinsic-block-size: auto calc(4lh * var(--sc-blocks, 1));
-    overflow-clip-margin: 1em;
-  }
-  @container prose (max-width: 559px) {
-    .scorro-page.sc-long > :is(p, ul, ol, blockquote, .sc-batch):not(.sc-arrival) {
-      contain-intrinsic-block-size: auto calc(7lh * var(--sc-blocks, 1));
-    }
-  }
-}

@@ -43,7 +43,7 @@ it("restarts at the next verified heading after a short interruption in prose", 
 it("streams structured notes below the preview threshold and verifies late definitions", () => {
   const note = ["# Begin", "Opening. ".repeat(150), "## Reading", "Read [a letter][late].",
     "## Archive", filler, "[late]: /letter"].join("\n\n");
-  expect(note.length).toBeLessThan(128 * 1024);
+  expect(note.length).toBeLessThan(32 * 1024);
   const parts = reportBlocks(note);
   expect(parts.next().value).toHaveLength(2);
   expect(parts.next().value).toHaveLength(2);
@@ -176,3 +176,21 @@ it("keeps GFM literal links and tables after sections where those extensions are
   expect(parseSections(text)).toStrictEqual(whole);
   expect(parseTree(text)).toStrictEqual(whole);
 });
+
+it("keeps exact GFM table positions with mixed newlines, emphasis, narrow cells and non-Latin text", () => {
+  const header = "| H | B | C |\r\n|---|:--|--:|\n";
+  const rows = Array.from({ length: 350 }, (_, i) =>
+    `| ${i} m/s |**Été**|  *北*  |` + (i % 2 ? "\r\n" : "\n")).join("");
+  for (const [prefix, suffix] of [
+    ["---\ntitle: Data\n---\n# Measurements\r\n\r\n", "\r\n## End\n"],
+    ["", ""],
+    ["~~~\n", "\n~~~\n"], ["<pre>\n", "\n</pre>\n"],
+  ]) {
+    const text = prefix + header + rows + suffix;
+    expect(parseTree(text, true)).toStrictEqual(parseTree(text));
+  }
+  for (const special of ["www.example.com", "a\\|b", "[a][id]", "$x$", "  ", "*x**", "&#97;"]) {
+    const text = header + rows + "| 34 | " + special + " | 35 |\n\n[id]: /late\n";
+    expect(parseTree(text, true)).toStrictEqual(parseTree(text));
+  }
+}, 15000);

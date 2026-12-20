@@ -10,13 +10,11 @@ An application supplies Markdown and a revision identity. A person reads, select
 
 ## What runs today
 
-The [package guide](../packages/engine/README.md) walks through a clean Vite consumer. The private archive exposes TypeScript source and CSS. The core entry point supplies immutable Markdown, an outline, literal search, original source ranges and experimental anchors. The loader parses off the UI thread. The renderer creates inert DOM and verifies native selections. [Reader](../src/scorro/Reader.tsx) handles the controls, navigation and appearance in both applications. [Questions](../playground/Questions.tsx) is a playground experiment.
+The [package guide](../packages/engine/README.md) opens a document in a plain browser element with `createReader`. The [archive check](scorro-distribution.md) installs compiled ESM, declarations, styles and a parser worker in an isolated project. The root entry point works without a DOM. The browser entry point owns loading, selection, appearance, search and navigation within the host. The same layout code drives the [React reader](../src/scorro/Reader.tsx) in Sidelit and the playground.
 
-See the [reading trial](reading-trial.md) for commands, limits and test results. The sections below describe the intended boundary. Durable storage, image loading, a public embedding API, cross-revision repair UI and cross-device continuation remain open.
+The [reading corpus](scorro-corpus.md) tests fidelity and responsiveness. [Passage anchors](scorro-anchors.md) support validation, inspection and batch resolution. [Questions](../playground/Questions.tsx) is a playground experiment. Durable storage, image loading, cross-revision repair controls and cross-device continuation remain open. See the [reading trial](reading-trial.md) for device checks.
 
-## Build the smallest useful public boundary
-
-Start in the existing pnpm repository with a private workspace package under `packages/engine` and a tiny independent browser consumer. Keep the desktop app where it is. Reuse the package through its entry points in both places. Keep relative imports into the app out of the package. The playground should be able to run offline with a local sample and no Tauri mocks.
+## Package boundaries
 
 | Boundary | Responsibility | Evidence that it works |
 | --- | --- | --- |

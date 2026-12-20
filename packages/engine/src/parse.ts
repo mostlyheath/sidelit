@@ -3,6 +3,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { parseDataTable } from "./table";
 import { proseRun, type ParsedBlock } from "./prose";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
@@ -33,6 +34,14 @@ function mayHaveLiteral(node: Nodes): boolean {
 }
 
 function parseBody(body: string, labels?: Labels) {
+  if (labels && body.length >= 8192 && body.includes("|")) {
+    const root = parseDataTable(body, masked => parseMarkdown(masked, labels));
+    if (root) return root;
+  }
+  return parseMarkdown(body, labels);
+}
+
+function parseMarkdown(body: string, labels?: Labels) {
   const parser = unified().use(remarkParse).use(remarkGfm);
   if (labels) parser.use(function () {
     // A GFM delimiter row needs a pipe or an alignment marker, even in

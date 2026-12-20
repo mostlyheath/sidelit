@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { findMatches, SCORRO_QUERY_LIMIT, type ScorroDocument } from "@sidelit/scorro";
 import { Icon } from "./Icon";
-import { blocksOf, prepareDestination } from "./surface";
+import { blocksOf, matchRange, prepareDestination, scrollToMatch } from "./surface";
 
 interface Props {
   doc: ScorroDocument;
@@ -10,27 +10,13 @@ interface Props {
   close: () => void;
 }
 
-// Where text runs differ from the Markdown (math, lists, footnotes), mark the whole block.
-function paintMatch(element: HTMLElement, start: number, end: number, needle: string) {
-  if (typeof Highlight === "undefined" || !CSS.highlights ||
-    element.textContent?.slice(start, end).toLowerCase() !== needle.toLowerCase()) return;
-  const nodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  const range = new Range();
-  let offset = 0;
-  while (nodes.nextNode()) {
-    const text = nodes.currentNode as Text;
-    const next = offset + text.length;
-    if (start >= offset && start < next) range.setStart(text, start - offset);
-    if (end <= next) {
-      range.setEnd(text, end - offset);
-      const highlight = new Highlight(range);
-      CSS.highlights.set("scorro-found", highlight);
-      return { range, dispose: () => {
-        if (CSS.highlights.get("scorro-found") === highlight) CSS.highlights.delete("scorro-found");
-      } };
-    }
-    offset = next;
-  }
+function paintMatch(range?: Range) {
+  if (!range || typeof Highlight === "undefined" || !CSS.highlights) return;
+  const highlight = new Highlight(range);
+  CSS.highlights.set("scorro-found", highlight);
+  return () => {
+    if (CSS.highlights.get("scorro-found") === highlight) CSS.highlights.delete("scorro-found");
+  };
 }
 
 export function Find({ doc, page, remember, close }: Props) {
@@ -46,17 +32,17 @@ export function Find({ doc, page, remember, close }: Props) {
     const match = matches[index];
     const element = match && blocksOf(page.current!)[match.block] as HTMLElement | undefined;
     if (!element) return;
-    const mark = paintMatch(element, match.start, match.end, query.trim());
+    const range = matchRange(doc, match, element);
+    const mark = paintMatch(range);
     if (!mark) element.classList.add("sc-found");
     // A Find session is one detour, including edits to the query and repeated Next.
     if (!advanced.current) remember();
     prepareDestination(page.current!, match.block);
     advanced.current = true;
     const view = page.current!.parentElement!;
-    const box = (mark?.range ?? element).getBoundingClientRect();
-    view.scrollTop += box.top - view.getBoundingClientRect().top - Math.min(140, view.clientHeight / 3);
-    return () => { mark?.dispose(); element.classList.remove("sc-found"); };
-  }, [matches, index, query, page, remember]);
+    scrollToMatch(view, element, range);
+    return () => { mark?.(); element.classList.remove("sc-found"); };
+  }, [doc, matches, index, page, remember]);
   return <section role="search" className="sc-panel sc-find">
     <input aria-label="Find in document" aria-invalid={tooLong} placeholder="Find in document" autoFocus type="text" value={query}
       onChange={e => { setQuery(e.currentTarget.value); setIndex(0); }}

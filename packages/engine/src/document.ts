@@ -70,7 +70,10 @@ export function blockText(doc: ScorroDocument, block: number): string {
 
 export function freezeTree(node: Nodes) {
   if ("children" in node) {
-    node.children.forEach(freezeTree);
+    // Loader table chunks arrive already frozen, including all descendants.
+    if (node.type === "table") {
+      for (const row of node.children) if (!Object.isFrozen(row)) freezeTree(row);
+    } else node.children.forEach(freezeTree);
     Object.freeze(node.children);
   }
   if (node.type === "table" && node.align) Object.freeze(node.align);

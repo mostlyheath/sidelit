@@ -44,15 +44,34 @@ function* deliver(text: string) {
     }
     // A section boundary needn't trigger a clone or a round trip. Fill
     // batches across adjacent short sections, retaining both size limits.
-    for (const block of part.value) {
+    for (let block of part.value) {
       const end = block.type === "prose" ? block.end : block.position!.end.offset!;
-      if (batch.length && (batch.length >= 128 || end - start >= 32 * 1024)) {
+      const largeTable = block.type === "table" && block.children.length > 1 && end - block.position!.start.offset! >= 8192;
+      if (batch.length && (largeTable || batch.length >= 128 || end - start >= 32 * 1024)) {
         send({ type: "blocks", children: batch });
         batch = [];
         if (++burst === 4) {
           burst = 0;
           yield;
         }
+      }
+      // A single GFM table can exceed the normal batch budget many times
+      // over. Send complete rows ahead of the block to bound clone pauses.
+      if (largeTable && block.type === "table") {
+        let from = 0, cells = 0;
+        const rows = block.children;
+        for (let i = 0; i < rows.length - 1; i++) {
+          cells += rows[i].children.length;
+          if (cells < 384) continue;
+          send({ type: "rows", rows: rows.slice(from, i + 1) });
+          from = i + 1;
+          cells = 0;
+          if (++burst >= 2) {
+            burst = 0;
+            yield;
+          }
+        }
+        if (from) block = { ...block, children: rows.slice(from) };
       }
       if (!batch.length) start = block.type === "prose" ? block.offset : block.position!.start.offset!;
       batch.push(block);
@@ -64,7 +83,9 @@ let work: Generator<void> | undefined;
 self.onmessage = ({ data }: MessageEvent<ParseRequest>) => {
   try {
     if ("text" in data) {
-      if (data.preview && data.text.length > 128 * 1024) preview(data.text);
+      // Tens of kilobytes of tables or nested lists can require hundreds
+      // of milliseconds to parse. Give the opening prose a head start.
+      if (data.preview && data.text.length > 32 * 1024) preview(data.text);
       work = deliver(data.text);
     }
     if (work && !work.next().done) send({ type: "pause" });

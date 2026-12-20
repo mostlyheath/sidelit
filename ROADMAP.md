@@ -14,6 +14,8 @@ Work in the existing repository. Develop Sidelit and Scorro, its open-source doc
 
 The [standalone playground](docs/reading-trial.md#try-it-from-source) and **View → Try Scorro Reader** now use the same workspace package. Both can preview and then read the full reports. The playground also has a temporary Question → This answers… interaction. These changes are in development. The next decision depends on reading full reports on a Mac and a phone, including selection, long pauses, reflow, memory and returning to a passage. Keep the existing Read view as the default.
 
+Before the next interface pass, keep three engine checks green. The [reading corpus](docs/scorro-corpus.md) covers responsiveness and source fidelity. [Passage testing](docs/scorro-anchors.md) verifies which selections survive an edit and which need review. The [standalone archive check](docs/scorro-distribution.md) exercises the reader outside Sidelit. The measured reference platform is Linux Chromium. Native WebKit and physical phone trials remain open.
+
 ## 1. The page
 
 | Linear | Build | First useful result |

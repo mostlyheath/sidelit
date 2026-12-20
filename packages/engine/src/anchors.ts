@@ -1,6 +1,7 @@
 import type { Nodes } from "mdast";
 import { decodeString } from "micromark-util-decode-string";
-import { blockText, childSeparator, plainText, type ScorroDocument, type ScorroMatch } from "./document";
+import { searchBlocks } from "./anchor-search";
+import { blockText, childSeparator, plainText, SCORRO_LIMIT, type ScorroDocument, type ScorroMatch } from "./document";
 
 export interface SourceRange {
   /** Half-open UTF-16 offsets in the original input, including frontmatter. */
@@ -81,6 +82,7 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
 /** Return only verified spans. Hidden syntax between text runs stays outside the selection. */
 export function sourceRanges(doc: ScorroDocument, match: ScorroMatch): SourceRange[] | undefined {
   const { block, start, end } = match;
+  if (!Number.isInteger(block) || block < 0 || block >= doc.root.children.length) return;
   const text = blockText(doc, block);
   if (doc.partial || !boundary(text, start) || !boundary(text, end) || end <= start) return;
   const ranges: SourceRange[] = [];
@@ -106,94 +108,298 @@ export function sourceRanges(doc: ScorroDocument, match: ScorroMatch): SourceRan
   return visit(doc.root.children[block]) && ranges.length ? ranges : undefined;
 }
 
-/** Capture a selection from one block. No coordinates from screen layout are persisted. */
-export function createAnchor(doc: ScorroDocument, selection: ScorroMatch): ScorroAnchor | undefined {
-  const { block, start, end } = selection;
+export type AnchorReadResult =
+  | { status: "ok"; anchor: ScorroAnchor }
+  | { status: "unsupported"; version: number }
+  | { status: "invalid" };
+
+function validOffset(n: number) {
+  return Number.isInteger(n) && n >= 0 && n <= SCORRO_LIMIT;
+}
+
+function identity(s: string) {
+  return typeof s === "string" && s.length <= 4096 && !!s.trim();
+}
+
+function valid(a: ScorroAnchor): boolean {
+  if (!identity(a.id) || !identity(a.revision) ||
+      typeof a.kind !== "string" || !a.kind || a.kind.length > 64 ||
+      typeof a.quote !== "string" || a.quote.length > MAX_QUOTE || !a.quote.trim() ||
+      typeof a.before !== "string" || a.before.length > CONTEXT ||
+      typeof a.after !== "string" || a.after.length > CONTEXT ||
+      typeof a.source !== "string" || a.source.length > 2 * MAX_QUOTE ||
+      typeof a.repeated !== "boolean" ||
+      !Array.isArray(a.path) || a.path.length > 6 ||
+      !Array.isArray(a.ranges) || !a.ranges.length || a.ranges.length > 256) return false;
+  for (const s of a.path) if (typeof s !== "string" || s.length > 160) return false;
+  const m = a.match;
+  if (!m || !validOffset(m.block) || !validOffset(m.start) || !validOffset(m.end) ||
+      m.end - m.start !== a.quote.length || a.before.length > m.start ||
+      (a.before.length !== m.start && a.before.length < CONTEXT - 1)) return false;
+  let last = 0, length = 0;
+  for (const r of a.ranges) {
+    if (!r || !validOffset(r.start) || !validOffset(r.end) || r.start < last || r.start >= r.end) return false;
+    last = r.end;
+    length += r.end - r.start;
+  }
+  return length === a.source.length;
+}
+
+function freezeAnchor(a: ScorroAnchor): ScorroAnchor {
+  const { block, start, end } = a.match;
+  return Object.freeze({
+    version: 1, id: a.id, revision: a.revision, kind: a.kind,
+    path: Object.freeze([...a.path]), match: Object.freeze({ block, start, end }),
+    ranges: Object.freeze(a.ranges.map(({ start, end }) => Object.freeze({ start, end }))),
+    quote: a.quote, source: a.source, repeated: a.repeated, before: a.before, after: a.after,
+  });
+}
+
+function checkAnchor(value: unknown): AnchorReadResult {
+  if (!value || typeof value !== "object" || !("version" in value) ||
+      typeof value.version !== "number" || !Number.isSafeInteger(value.version) || value.version < 1) {
+    return { status: "invalid" };
+  }
+  if (value.version !== 1) return { status: "unsupported", version: value.version };
+  const a = value as ScorroAnchor;
+  return valid(a) ? { status: "ok", anchor: a } : { status: "invalid" };
+}
+
+/** Decode a parsed JSON value. Keep the original record for round trips and future versions. */
+export function readAnchor(value: unknown): AnchorReadResult {
+  const result = checkAnchor(value);
+  return result.status === "ok" ? { status: "ok", anchor: freezeAnchor(result.anchor) } : result;
+}
+
+// Clip context on scalar boundaries without extending the storage bound.
+function clip(text: string, start: number, end: number) {
+  return text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+}
+
+// Parent links avoid rescanning every preceding sibling for each annotation.
+const parents = new WeakMap<ScorroDocument, Int32Array>();
+function headingPath(doc: ScorroDocument, block: number): string[] {
+  let parent = parents.get(doc);
+  if (!parent) {
+    parent = new Int32Array(doc.headings.length);
+    for (let i = 0; i < doc.headings.length; i++) {
+      let p = i - 1;
+      while (p >= 0 && doc.headings[p].depth >= doc.headings[i].depth) p = parent[p];
+      parent[i] = p;
+    }
+    parents.set(doc, parent);
+  }
+  let lo = 0, hi = doc.headings.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (doc.headings[mid].block <= block) lo = mid + 1;
+    else hi = mid;
+  }
+  const path: string[] = [];
+  for (let i = lo - 1; i >= 0; i = parent[i]) {
+    const h = doc.headings[i];
+    if (h.title) path.unshift(clip(h.title, 0, 160));
+  }
+  return path;
+}
+
+function evidence(doc: ScorroDocument, match: ScorroMatch) {
+  const { block, start, end } = match;
   if (end - start > MAX_QUOTE) return;
-  const ranges = sourceRanges(doc, selection);
+  const ranges = sourceRanges(doc, match);
   if (!ranges || ranges.length > 256) return;
   const text = blockText(doc, block), quote = text.slice(start, end);
   if (!quote.trim()) return;
   const source = ranges.map(r => doc.input.text.slice(r.start, r.end)).join("");
   if (source.length > 2 * MAX_QUOTE) return;
-  const path: string[] = [];
-  for (const h of doc.headings) {
-    if (h.block > block) break;
-    path.length = h.depth - 1;
-    path.push(h.title.slice(0, 160));
-  }
-  // If the selected copy disappears later, a surviving duplicate is not
-  // evidence that the reader meant to annotate the surviving copy.
+  return {
+    kind: doc.root.children[block].type, path: headingPath(doc, block),
+    match, ranges, quote, source,
+    before: clip(text, Math.max(0, start - CONTEXT), start),
+    after: clip(text, end, end + CONTEXT),
+  };
+}
+
+/** Capture a selection from one block. No coordinates from screen layout are persisted. */
+export function createAnchor(doc: ScorroDocument, selection: ScorroMatch): ScorroAnchor | undefined {
+  const { id, revision } = doc.input;
+  if (!identity(id) || !identity(revision)) return;
+  const located = evidence(doc, selection);
+  if (!located) return;
+  // Losing the selected copy must never transfer a note to a surviving copy.
   const repeated = doc.root.children.some((_, i) => {
     const text = blockText(doc, i);
-    const found = text.indexOf(quote);
-    return found >= 0 && (i !== block || found !== start || text.indexOf(quote, start + 1) >= 0);
+    const found = text.indexOf(located.quote);
+    return found >= 0 && (i !== selection.block || found !== selection.start ||
+      text.indexOf(located.quote, found + 1) >= 0);
   });
-  return Object.freeze({
-    version: 1, id: doc.input.id, revision: doc.input.revision,
-    kind: doc.root.children[block].type,
-    path: Object.freeze(path.filter(Boolean)),
-    match: Object.freeze({ block, start, end }),
-    ranges: Object.freeze(ranges.map(r => Object.freeze(r))),
-    quote, source, repeated,
-    before: text.slice(Math.max(0, start - CONTEXT), start),
-    after: text.slice(end, end + CONTEXT),
-  });
+  return freezeAnchor({ ...located, id, revision, version: 1, repeated });
 }
 
-// Offer a changed passage only for review. Use the exact surrounding text when
-// present, or matching edges for an entire quoted paragraph with an edited middle.
-function changed(text: string, a: ScorroAnchor, block: number): ScorroMatch | undefined {
-  const whole = !a.before && !a.after;
-  const edge = Math.min(20, Math.floor(a.quote.length / 3));
-  const left = whole ? a.quote.slice(0, edge) : a.before;
-  const right = whole ? a.quote.slice(-edge) : a.after;
-  if (left.length + right.length < 12) return;
-  const at = text.indexOf(left);
-  if (at < 0 || (left && at !== text.lastIndexOf(left))) return;
-  const start = at + left.length;
-  const end = right ? text.indexOf(right, start) : text.length;
-  if (end <= start || end - start > MAX_QUOTE || (right && end !== text.lastIndexOf(right))) return;
-  return whole ? { block, start: at, end: end + right.length } : { block, start, end };
+export type AnchorReason =
+  | "invalid" | "version" | "document" | "partial" | "not-found" | "unmapped"
+  | "repeated" | "multiple" | "range" | "quote" | "context" | "source" | "kind" | "heading";
+
+export interface AnchorInspection {
+  readonly resolution: Resolution;
+  readonly reasons: readonly AnchorReason[];
+  /** At most two source-verified coordinates, in document order. */
+  readonly candidates: readonly ScorroMatch[];
 }
 
-/** Same-revision offsets are authoritative only after evidence verification.
- * Across revisions even an exact quote cannot break a tie by document order. */
-export function resolveAnchor(doc: ScorroDocument | undefined, a: ScorroAnchor): Resolution {
-  if (a.version !== 1) return { status: "unsupported" };
-  if (!doc || doc.partial || a.id !== doc.input.id) return { status: "unavailable" };
-  const same = doc.input.revision === a.revision;
-  let match: ScorroMatch | undefined, candidate: ScorroMatch | undefined;
-  if (!a.quote || a.quote.length > MAX_QUOTE) return { status: "missing" };
-  if (same) match = a.match;
-  else {
-    for (let block = 0; block < doc.root.children.length; block++) {
-      const text = blockText(doc, block);
-      const start = text.indexOf(a.quote);
-      if (start >= 0) {
-        if (a.repeated || match || candidate || text.indexOf(a.quote, start + 1) >= 0) return { status: "ambiguous" };
-        match = { block, start, end: start + a.quote.length };
-      }
-      if (doc.root.children[block].type === a.kind) {
-        const possible = changed(text, a, block);
-        // An edited claim plus its original wording quoted elsewhere is a tie, in either order.
-        if (possible && (start < 0 || possible.end <= start || possible.start >= start + a.quote.length)) {
-          if (candidate || match) return { status: "ambiguous" };
-          candidate = possible;
-        }
-      }
-    }
-  }
-  if (!match) {
-    return candidate ? { status: "modified", candidate } : { status: "missing" };
-  }
-  const located = createAnchor(doc, match);
-  if (!located || located.quote !== a.quote) return { status: "missing" };
-  if (located.kind !== a.kind || located.before !== a.before || located.after !== a.after || located.source !== a.source) {
-    return { status: "modified", candidate: match };
-  }
+function refusal(status: "missing" | "ambiguous" | "unsupported" | "unavailable", reason: AnchorReason): AnchorInspection {
+  return { resolution: { status }, reasons: [reason], candidates: [] };
+}
+
+function verify(doc: ScorroDocument, a: ScorroAnchor, match: ScorroMatch): AnchorInspection {
+  const located = evidence(doc, match);
+  if (!located) return refusal("missing", "unmapped");
   const stationary = located.ranges.length === a.ranges.length &&
     located.ranges.every((r, i) => r.start === a.ranges[i].start && r.end === a.ranges[i].end);
-  if (same && !stationary) return { status: "missing" };
-  return { status: stationary ? "unchanged" : "moved", match };
+  const reasons: AnchorReason[] = [];
+  if (located.kind !== a.kind) reasons.push("kind");
+  if (located.quote !== a.quote) reasons.push("quote");
+  if (located.before !== a.before || located.after !== a.after) reasons.push("context");
+  if (located.source !== a.source) reasons.push("source");
+  // An intact paragraph can move deeper into its original section.
+  const nestedMove = !stationary && a.path.length && located.path.length > a.path.length &&
+    !a.before && !a.after && !located.before && !located.after;
+  if ((!nestedMove && located.path.length !== a.path.length) ||
+      a.path.some((s, i) => located.path[i] !== s)) reasons.push("heading");
+  if (!stationary) reasons.push("range");
+  if (a.revision === doc.input.revision && reasons.length) {
+    return { resolution: { status: "missing" }, reasons, candidates: [] };
+  }
+  const changed = reasons.some(r => r !== "range");
+  const resolution: Resolution = changed ? { status: "modified", candidate: match } :
+    { status: stationary ? "unchanged" : "moved", match };
+  return { resolution, reasons, candidates: [match] };
+}
+
+interface Edit {
+  left: string;
+  right: string;
+  whole: boolean;
+}
+
+function editPattern(a: ScorroAnchor): Edit | undefined {
+  const formula = a.kind === "math" || a.source === "$" + a.quote + "$";
+  if (a.before || a.after) {
+    if (!formula && a.before.length + a.after.length < 12) return;
+    return { left: a.before, right: a.after, whole: false };
+  }
+  const edge = Math.min(20, Math.floor(a.quote.length / 3));
+  // A short equation or a final number can lack one of the usual edges.
+  // Preserve the literal text around that value, including operators.
+  const number = /\d+(?:\.\d+)?/.exec(a.quote);
+  if (number && (number.index < edge || number.index + number[0].length > a.quote.length - edge || edge < 6)) {
+    const left = a.quote.slice(0, number.index), right = a.quote.slice(number.index + number[0].length);
+    if ((left + right).trim().length >= (formula ? 2 : 12)) return { left, right, whole: true };
+  }
+  if (edge >= 6) return { left: a.quote.slice(0, edge), right: a.quote.slice(-edge), whole: true };
+}
+
+interface Search {
+  doc: ScorroDocument;
+  anchor: ScorroAnchor;
+  edit?: Edit;
+  hits: ScorroMatch[];
+}
+
+function triggers({ anchor, edit }: Search): string[] {
+  if (!edit) return [anchor.quote];
+  const needle = edit.left.length >= edit.right.length ? edit.left : edit.right;
+  return anchor.quote.includes(needle) ? [needle] : [needle, anchor.quote];
+}
+
+function scan({ doc, anchor, edit, hits }: Search, block: number, text: string) {
+  if (hits.length >= 2) return;
+  const first = text.indexOf(anchor.quote);
+  const second = first < 0 ? -1 : text.indexOf(anchor.quote, first + 1);
+  if (first >= 0) hits.push({ block, start: first, end: first + anchor.quote.length });
+  if (hits.length >= 2) return;
+  if (second >= 0) {
+    hits.push({ block, start: second, end: second + anchor.quote.length });
+    return;
+  }
+  if (!edit || doc.root.children[block].type !== anchor.kind) return;
+  const { left, right, whole } = edit;
+  // Several left contexts can precede a distant right one. Advance each
+  // delimiter monotonically, including on adversarial repeated input.
+  let to = right ? -1 : text.length;
+  for (let at = text.indexOf(left); at >= 0; at = text.indexOf(left, at + 1)) {
+    const from = at + left.length;
+    if (from > to) to = text.indexOf(right, from);
+    if (to < 0) break;
+    const start = whole ? at : from, end = whole ? to + right.length : to;
+    if (end > start && end - start <= MAX_QUOTE) {
+      const candidate = { block, start, end };
+      if (first >= 0 && start < first + anchor.quote.length && end > first) {
+        // Prefer the whole edited value for review over a matching fragment.
+        if (start <= first && end >= first + anchor.quote.length) hits[hits.length - 1] = candidate;
+      } else {
+        hits.push(candidate);
+        if (hits.length >= 2) break;
+      }
+    }
+    if (!left) break;
+  }
+}
+
+function finish({ doc, anchor, hits }: Search): AnchorInspection {
+  if (!hits.length) return refusal("missing", "not-found");
+  if (anchor.repeated || hits.length > 1) {
+    const result = refusal("ambiguous", anchor.repeated ? "repeated" : "multiple");
+    return { ...result, candidates: hits.filter(m => evidence(doc, m))
+      .sort((a, b) => a.block - b.block || a.start - b.start) };
+  }
+  return verify(doc, anchor, hits[0]);
+}
+
+function prepare(doc: ScorroDocument | undefined, anchor: ScorroAnchor): AnchorInspection | Search {
+  const checked = checkAnchor(anchor);
+  if (checked.status === "unsupported") return refusal("unsupported", "version");
+  if (checked.status === "invalid") return refusal("missing", "invalid");
+  if (!doc || anchor.id !== doc.input.id || !identity(doc.input.revision)) return refusal("unavailable", "document");
+  if (doc.partial) return refusal("unavailable", "partial");
+  if (anchor.revision === doc.input.revision) {
+    const { block, start, end } = anchor.match;
+    return verify(doc, anchor, { block, start, end });
+  }
+  return { doc, anchor, hits: [], edit: editPattern(anchor) };
+}
+
+/** Show why a match needs review without duplicating source text. */
+export function inspectAnchor(doc: ScorroDocument | undefined, anchor: ScorroAnchor): AnchorInspection {
+  const attempt = prepare(doc, anchor);
+  if ("resolution" in attempt) return attempt;
+  for (let block = 0; block < attempt.doc.root.children.length && attempt.hits.length < 2; block++) {
+    scan(attempt, block, blockText(attempt.doc, block));
+  }
+  return finish(attempt);
+}
+
+export function resolveAnchor(doc: ScorroDocument | undefined, anchor: ScorroAnchor): Resolution {
+  return inspectAnchor(doc, anchor).resolution;
+}
+
+/** Resolve many independent passages in input order. Bound the temporary
+ * search index even for a host with a very large collection of notes. */
+export function resolveAnchors(doc: ScorroDocument | undefined, anchors: readonly ScorroAnchor[]): Resolution[] {
+  if (!doc) return anchors.map(anchor => resolveAnchor(doc, anchor));
+  const results = new Array<Resolution>(anchors.length);
+  for (let base = 0; base < anchors.length; base += 512) {
+    const searches: Search[] = [], indexes: number[] = [];
+    for (let i = base; i < Math.min(base + 512, anchors.length); i++) {
+      const attempt = prepare(doc, anchors[i]);
+      if ("resolution" in attempt) results[i] = attempt.resolution;
+      else {
+        searches.push(attempt);
+        indexes.push(i);
+      }
+    }
+    searchBlocks(doc, searches.map(triggers), (i, block, text) => scan(searches[i], block, text));
+    searches.forEach((search, i) => results[indexes[i]] = finish(search).resolution);
+  }
+  return results;
 }

@@ -1,5 +1,12 @@
 # Verification
 
+## Scorro reading corpus, passage matching and package (2026-12-19)
+
+- Linux type checking, the app and playground production builds, 1,338 Vitest tests and 37 Scorro Chromium tests passed. Five unit tests were skipped. The [embedding tests](browser/scorro-embed.spec.ts) cover independent readers, cancellation, failure recovery, links, reflow, a distant table cell and stale revision rejection.
+- The [corpus](docs/scorro-corpus.md) passed eight full-tree comparisons, the budget test and 24 Chromium opens. The [anchor benchmark](docs/scorro-anchors.md) verified all 512 results against individual resolution and the known changes in the fixture.
+- The optimized worker check delivered 3,843 blocks with preview disabled. The 2,740,033-unit stress report reached 11,691 blocks on four opens. First blocks appeared at 92 ms on the first open and 99 ms at the warm median. Full readiness took 551 and 522 ms respectively. The largest frame gap across those opens was 57 ms.
+- The [archive check](docs/scorro-distribution.md) passed with a clean, offline, warm-cache install, strict NodeNext type checking, a DOM-free import and anchor round trip, and stock Vite development and production servers in Chromium. The example built and rendered at 390 and 1,280 CSS pixels. Vite warned about large bundles including the lazy Pele chunk. Native Mac and physical phone trials remain open.
+
 ## Scorro worker startup and first layout (2026-12-19)
 
 - Type checking, both production frontend builds and 33 Scorro Chromium tests passed on Linux. Vitest passed 1,319 tests with five skipped. New coverage checks that an unused parser receives no text, expires, recovers from failure and belongs to only one revision. Browser tests cover file selection, preview replacement and preserving a draft through a blocked worker and retry.

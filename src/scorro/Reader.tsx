@@ -4,7 +4,7 @@ import { Appearance, defaults, readingStyle, type Preferences } from "./Appearan
 import { Contents } from "./Contents";
 import { Icon } from "./Icon";
 import { Find } from "./Find";
-import { mountPage, place, prepareDestination, reveal, type Place, type ReadingState } from "./surface";
+import { mountPage, observePosition, place, prepareDestination, reveal, type Place, type ReadingState } from "./surface";
 import "@sidelit/scorro/page.css";
 import "./reader.css";
 
@@ -130,40 +130,10 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
       setPanel("reference");
     });
   }, [id, revision, text]);
-  useEffect(() => {
-    const el = view.current!;
-    const article = page.current!;
-    let previous: { place: Place; top: number; height: number; width: number; count: number } | undefined;
-    let frame = 0;
-    function update() {
-      frame = 0;
-      const width = el.clientWidth;
-      const height = el.scrollHeight;
-      const count = article.childElementCount;
-      // ResizeObserver fires after layout. Reuse the previous frame's passage only if
-      // the reader hasn't scrolled or followed a link in the meantime.
-      if (previous && count === previous.count && (width !== previous.width || height !== previous.height) &&
-        el.scrollTop === Math.min(previous.top, height - el.clientHeight)) {
-        reveal(el, article, previous.place);
-      }
-      const spot = capture();
-      previous = { place: spot, top: el.scrollTop, height, width, count };
-      setCurrent(spot.block);
-      const fraction = el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight);
-      if (progress.current) progress.current.style.transform = "scaleX(" + Math.min(1, Math.max(0, fraction)) + ")";
-    }
-    function schedule() { if (!frame) frame = requestAnimationFrame(update); }
-    const observer = new ResizeObserver(schedule);
-    observer.observe(article);
-    observer.observe(el);
-    el.addEventListener("scroll", schedule);
-    schedule();
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-      el.removeEventListener("scroll", schedule);
-    };
-  }, [capture]);
+  useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
+    setCurrent(spot.block);
+    if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";
+  }), []);
 
   function show(next: Panel) {
     if (compact) setSidebar(false);
