@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+For the latest [prose parser results](../../../docs/performance.md#scorro-prose-parser), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/prose`.
+
 This is the original comparison. The [follow-up](../../../docs/performance.md#scorro-and-markdown-it) measures the revised Scorro worker and drawing code against markdown-it. Run `pnpm exec node bench/competitive/summary.mjs --pair` for the follow-up medians and ranges.
 
 Measured 19 December 2026 (US Central) on a shared AMD EPYC-Milan Linux host with eight logical CPUs. Sidelit source base [5d44082](https://github.com/mostlyheath/sidelit/commit/5d44082d4dfdb742f651dec413da6d458df43531). The [benchmark methodology](../README.md) describes the adapters and how to repeat the runs. The app and renderer experiments have different start and stop conditions. Compare like rows within a single experiment.

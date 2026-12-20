@@ -260,3 +260,26 @@ Browser Find runs `window.find` and brings the final reference into view. It can
 These timings include file decoding and stop at the first observed ready state. First-open completion fell 45% (2,568–2,941 ms before, 1,429–1,632 ms after). The preview took longer on the median first open (109–168 ms before, 124–179 ms after). The small sample and overlapping ranges make that difference uncertain. Built-in Find uses the immutable text model and lays out the destination. Its timer starts with the search field already open. Memory is the largest renderer's lifetime high-water mark sampled before this search.
 
 In a separate four-open stress run with Find and Back, the worst opening frame gap was 99 ms on the second open, including an 86 ms main-thread task. The earlier 7 ms construction budget does not bound work like assembling the model, garbage collection or browser layout. The optimized parser-only benchmark on the medium report took 629 ms with a peak of 56 MiB above baseline in one run.
+
+### Scorro prose parser
+
+19 December 2026. We reran the [same alternating comparison](../bench/competitive/README.md#reproduce) after adding a narrow parser for runs of prose, trying a shorter preview first and raising the grouped paint cap to 1,280 blocks. The time budget remains 7 ms and the limit for direct children remains 160. The [72 individual opens](../bench/competitive/results/prose/pair.json) include first opens in four fresh Chromium 159 processes per size and renderer, with two reopens each. The modules were already loaded and both implementations received the same generated Markdown string. These are Linux renderer timings. File loading, macOS WebKit and phone performance are outside this experiment.
+
+First-open medians in milliseconds, with ranges for completion. First prose is the first frame where the opening paragraph has visible geometry. Scorro can show a provisional paragraph before resolving references. Complete DOM means all blocks are present with a rendering opportunity after the final append. Scorro defers offscreen layout. Peak MiB is the largest renderer's lifetime high-water mark sampled after the browser search.
+
+| Report | Renderer | First prose | Complete DOM | Worst opening gap | Browser Find | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 172 kB | Scorro | 114 | 220 (160–384) | 52 | 81 | 165 |
+| 172 kB | markdown-it | 142 | 149 (118–168) | 142 | 33 | 168 |
+| 901 kB | Scorro | 112 | 392 (352–440) | 55 | 395 | 249 |
+| 901 kB | markdown-it | 396 | 405 (392–484) | 396 | 67 | 272 |
+| 2.75 MB | Scorro | 113 | 833 (769–933) | 50 | 1,146 | 418 |
+| 2.75 MB | markdown-it | 1,352 | 1,358 (1,167–1,813) | 1,352 | 226 | 530 |
+
+On the large report Scorro finished in less time in all four rounds. The full DOM took 39% less time at the median. Reopen medians were 654 and 1,203 ms. The medium first-open ranges overlap. Markdown-it finished the small report sooner and handled browser Find faster at every size. On large reopens peak memory was similar (773 and 772 MiB). The earlier advantage in first-open memory does not persist across repeated browser searches.
+
+This generator contains many short, blank-line-separated paragraphs, simple emphasis and explicit references. These are precisely the constructs that the prose parser handles. Complex blocks and ambiguous syntax go to remark. The results cannot establish performance on arbitrary Markdown. Reproduce the medians and ranges with `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/prose`.
+
+In a separate playground stress run, the first open completed in 691 ms, built-in Find reached the final reference in 26 ms and Back took 5 ms. The worst frame interval across four opens was 58 ms. The parser-only benchmark on the medium input took 231 ms and peaked 44 MiB above baseline. These are individual runs with different timing boundaries from the renderer table.
+
+For a check outside the generated workload we alternated this playground build with `a97e0c0` on four local reports, twice per build in fresh browsers. The new build reached ready sooner in six of eight matched opens. Average completion time decreased by about 8–10% on three reports and increased by about 3% on one. The small sample and variable host load make the direction on individual reports uncertain. Only Scorro was measured on those documents.

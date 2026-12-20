@@ -1,0 +1,1470 @@
+{
+  "started": "2026-12-20T02:54:35.676Z",
+  "platform": "linux",
+  "kernel": "7.0.0-44-generic",
+  "cpu": "AMD EPYC-Milan Processor",
+  "cores": 8,
+  "chromium": "159.0.8154.6",
+  "samples": [
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 1,
+      "load": 0.65,
+      "priorPeak": 102.546875,
+      "peak": 168.21484375,
+      "first": 80.60000002384186,
+      "complete": 160,
+      "openGap": 37.200000047683716,
+      "scrollGap": 25.100000023841858,
+      "find": 83.70000004768372,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 2,
+      "load": 0.65,
+      "priorPeak": 102.546875,
+      "peak": 193.06640625,
+      "first": 70.39999997615814,
+      "complete": 166.29999995231628,
+      "openGap": 23.399999976158142,
+      "scrollGap": 21.399999976158142,
+      "find": 80.70000004768372,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 3,
+      "load": 0.65,
+      "priorPeak": 102.546875,
+      "peak": 215.6640625,
+      "first": 74.29999995231628,
+      "complete": 149.69999992847443,
+      "openGap": 26.800000071525574,
+      "scrollGap": 24,
+      "find": 79.89999997615814,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 0.6,
+      "priorPeak": 104.53125,
+      "peak": 163.94921875,
+      "first": 161.19999992847443,
+      "complete": 163.59999990463257,
+      "openGap": 161,
+      "scrollGap": 21.399999976158142,
+      "find": 33.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 0.6,
+      "priorPeak": 104.53125,
+      "peak": 180.4375,
+      "first": 75.89999997615814,
+      "complete": 82.79999995231628,
+      "openGap": 75.79999995231628,
+      "scrollGap": 23.399999976158142,
+      "find": 33.299999952316284,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 0.6,
+      "priorPeak": 104.53125,
+      "peak": 197.5546875,
+      "first": 77.60000002384186,
+      "complete": 83.39999997615814,
+      "openGap": 77.60000002384186,
+      "scrollGap": 26.299999952316284,
+      "find": 33.60000002384186,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 1,
+      "load": 0.6,
+      "priorPeak": 102.69140625,
+      "peak": 250.7890625,
+      "first": 90.39999997615814,
+      "complete": 351.7999999523163,
+      "openGap": 38.799999952316284,
+      "scrollGap": 26.700000047683716,
+      "find": 438.8000000715256,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 2,
+      "load": 0.71,
+      "priorPeak": 102.69140625,
+      "peak": 318.46875,
+      "first": 49.39999997615814,
+      "complete": 296.10000002384186,
+      "openGap": 22.800000071525574,
+      "scrollGap": 32.300000071525574,
+      "find": 352.5,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 3,
+      "load": 0.71,
+      "priorPeak": 102.69140625,
+      "peak": 411.19140625,
+      "first": 55.300000071525574,
+      "complete": 300.89999997615814,
+      "openGap": 35.39999997615814,
+      "scrollGap": 21,
+      "find": 299.6999999284744,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 0.71,
+      "priorPeak": 103.65234375,
+      "peak": 298.41015625,
+      "first": 377.39999997615814,
+      "complete": 391.7999999523163,
+      "openGap": 377.1999999284744,
+      "scrollGap": 20.300000071525574,
+      "find": 66.70000004768372,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.13,
+      "priorPeak": 103.65234375,
+      "peak": 356.5546875,
+      "first": 438.60000002384186,
+      "complete": 445.2999999523163,
+      "openGap": 438.5,
+      "scrollGap": 49.5,
+      "find": 83.19999992847443,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.13,
+      "priorPeak": 103.65234375,
+      "peak": 434.4296875,
+      "first": 362.2000000476837,
+      "complete": 364.90000009536743,
+      "openGap": 362.2000000476837,
+      "scrollGap": 24.399999976158142,
+      "find": 64.80000007152557,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.13,
+      "priorPeak": 102.625,
+      "peak": 418.41796875,
+      "first": 117.19999992847443,
+      "complete": 768.7999999523163,
+      "openGap": 48.60000002384186,
+      "scrollGap": 24.200000047683716,
+      "find": 1185.7000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.12,
+      "priorPeak": 102.625,
+      "peak": 643.640625,
+      "first": 50.60000002384186,
+      "complete": 659.5,
+      "openGap": 49,
+      "scrollGap": 24.299999952316284,
+      "find": 916.2000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.12,
+      "priorPeak": 102.625,
+      "peak": 908.86328125,
+      "first": 74.20000004768372,
+      "complete": 703.6000000238419,
+      "openGap": 39.39999997615814,
+      "scrollGap": 21.799999952316284,
+      "find": 1478,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.19,
+      "priorPeak": 105.7578125,
+      "peak": 530.37890625,
+      "first": 1806.7000000476837,
+      "complete": 1813.1000000238419,
+      "openGap": 1806.6000000238419,
+      "scrollGap": 40.5,
+      "find": 216.69999992847443,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.18,
+      "priorPeak": 105.7578125,
+      "peak": 767.78125,
+      "first": 1637.5999999046326,
+      "complete": 1638.0999999046326,
+      "openGap": 1637.5,
+      "scrollGap": 23.800000071525574,
+      "find": 233.30000007152557,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 0,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.16,
+      "priorPeak": 105.7578125,
+      "peak": 773.16015625,
+      "first": 1121.6999999284744,
+      "complete": 1121.7999999523163,
+      "openGap": 1121.6999999284744,
+      "scrollGap": 25.199999928474426,
+      "find": 183.39999997615814,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.16,
+      "priorPeak": 104.671875,
+      "peak": 164.26953125,
+      "first": 161.5,
+      "complete": 167.5,
+      "openGap": 161.30000007152557,
+      "scrollGap": 22.600000023841858,
+      "find": 32.700000047683716,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.16,
+      "priorPeak": 104.671875,
+      "peak": 180.62890625,
+      "first": 71.5,
+      "complete": 82.90000009536743,
+      "openGap": 71.40000009536743,
+      "scrollGap": 22.09999990463257,
+      "find": 33.800000071525574,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.16,
+      "priorPeak": 104.671875,
+      "peak": 197.3828125,
+      "first": 101.89999997615814,
+      "complete": 108.79999995231628,
+      "openGap": 101.89999997615814,
+      "scrollGap": 36.299999952316284,
+      "find": 33.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.23,
+      "priorPeak": 102.53515625,
+      "peak": 165.08203125,
+      "first": 193.89999997615814,
+      "complete": 383.60000002384186,
+      "openGap": 66,
+      "scrollGap": 25.299999952316284,
+      "find": 88,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.23,
+      "priorPeak": 102.53515625,
+      "peak": 189.59765625,
+      "first": 79.10000002384186,
+      "complete": 155.39999997615814,
+      "openGap": 24.899999976158142,
+      "scrollGap": 22.600000023841858,
+      "find": 68.60000002384186,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.23,
+      "priorPeak": 102.53515625,
+      "peak": 212.41015625,
+      "first": 70.10000002384186,
+      "complete": 153.70000004768372,
+      "openGap": 24.600000023841858,
+      "scrollGap": 30.800000071525574,
+      "find": 66.39999997615814,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.23,
+      "priorPeak": 105.53125,
+      "peak": 271.40625,
+      "first": 394.7000000476837,
+      "complete": 397.89999997615814,
+      "openGap": 394.60000002384186,
+      "scrollGap": 30.399999976158142,
+      "find": 68.19999992847443,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.29,
+      "priorPeak": 105.53125,
+      "peak": 325.2578125,
+      "first": 402.5,
+      "complete": 414.2000000476837,
+      "openGap": 402.39999997615814,
+      "scrollGap": 25,
+      "find": 84.80000007152557,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.29,
+      "priorPeak": 105.53125,
+      "peak": 406.41015625,
+      "first": 406.1999999284744,
+      "complete": 410.10000002384186,
+      "openGap": 406.1999999284744,
+      "scrollGap": 25.199999928474426,
+      "find": 87.5,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.29,
+      "priorPeak": 103.2734375,
+      "peak": 251.01171875,
+      "first": 114.89999997615814,
+      "complete": 366.7999999523163,
+      "openGap": 50.90000009536743,
+      "scrollGap": 20.40000009536743,
+      "find": 383.2999999523163,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.51,
+      "priorPeak": 103.2734375,
+      "peak": 320.4609375,
+      "first": 57.39999997615814,
+      "complete": 271.60000002384186,
+      "openGap": 31.600000023841858,
+      "scrollGap": 26.59999990463257,
+      "find": 299.09999990463257,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.51,
+      "priorPeak": 103.2734375,
+      "peak": 411.48046875,
+      "first": 48.799999952316284,
+      "complete": 308.39999997615814,
+      "openGap": 53.5,
+      "scrollGap": 23.5,
+      "find": 400.1999999284744,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.51,
+      "priorPeak": 103.59375,
+      "peak": 528.83984375,
+      "first": 1289.2999999523163,
+      "complete": 1298.3999999761581,
+      "openGap": 1289.1000000238419,
+      "scrollGap": 18.299999952316284,
+      "find": 251,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.79,
+      "priorPeak": 103.59375,
+      "peak": 766.5703125,
+      "first": 1467,
+      "complete": 1469.1999999284744,
+      "openGap": 1466.5999999046326,
+      "scrollGap": 29.90000009536743,
+      "find": 235.60000002384186,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.65,
+      "priorPeak": 103.59375,
+      "peak": 772.27734375,
+      "first": 1027.8000000715256,
+      "complete": 1028.1000000238419,
+      "openGap": 1027.8000000715256,
+      "scrollGap": 33.5,
+      "find": 183.30000007152557,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.65,
+      "priorPeak": 101.765625,
+      "peak": 418.01171875,
+      "first": 99.39999997615814,
+      "complete": 849.5999999046326,
+      "openGap": 45.200000047683716,
+      "scrollGap": 20.09999990463257,
+      "find": 1098.7000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.59,
+      "priorPeak": 101.765625,
+      "peak": 642.265625,
+      "first": 65.70000004768372,
+      "complete": 762.6000000238419,
+      "openGap": 46.39999997615814,
+      "scrollGap": 28.700000047683716,
+      "find": 984.2000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 1,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.59,
+      "priorPeak": 101.765625,
+      "peak": 903.0703125,
+      "first": 62.59999990463257,
+      "complete": 709.5999999046326,
+      "openGap": 43.200000047683716,
+      "scrollGap": 22.199999928474426,
+      "find": 1171.7000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.55,
+      "priorPeak": 103.375,
+      "peak": 164.2734375,
+      "first": 83.89999997615814,
+      "complete": 192.09999990463257,
+      "openGap": 36,
+      "scrollGap": 23.700000047683716,
+      "find": 66.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.55,
+      "priorPeak": 103.375,
+      "peak": 190.875,
+      "first": 52.300000071525574,
+      "complete": 116.30000007152557,
+      "openGap": 31.90000009536743,
+      "scrollGap": 25.300000071525574,
+      "find": 66.70000004768372,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.55,
+      "priorPeak": 103.375,
+      "peak": 213.51953125,
+      "first": 44.5,
+      "complete": 133,
+      "openGap": 26,
+      "scrollGap": 22.40000009536743,
+      "find": 66.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.58,
+      "priorPeak": 104.64453125,
+      "peak": 170.9296875,
+      "first": 122.19999992847443,
+      "complete": 133.69999992847443,
+      "openGap": 122,
+      "scrollGap": 27,
+      "find": 33.60000002384186,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.58,
+      "priorPeak": 104.64453125,
+      "peak": 187.2109375,
+      "first": 93.80000007152557,
+      "complete": 99.20000004768372,
+      "openGap": 93.80000007152557,
+      "scrollGap": 17.700000047683716,
+      "find": 33.40000009536743,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.58,
+      "priorPeak": 104.64453125,
+      "peak": 205.37109375,
+      "first": 84.39999997615814,
+      "complete": 99.69999992847443,
+      "openGap": 84.29999995231628,
+      "scrollGap": 20.399999976158142,
+      "find": 33.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.58,
+      "priorPeak": 101.62109375,
+      "peak": 245.65234375,
+      "first": 156.79999995231628,
+      "complete": 416.59999990463257,
+      "openGap": 59.800000071525574,
+      "scrollGap": 22.100000023841858,
+      "find": 406.09999990463257,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.54,
+      "priorPeak": 101.62109375,
+      "peak": 317.0546875,
+      "first": 59.39999997615814,
+      "complete": 337,
+      "openGap": 25.800000071525574,
+      "scrollGap": 23.5,
+      "find": 399.89999997615814,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.54,
+      "priorPeak": 101.62109375,
+      "peak": 412.09765625,
+      "first": 81.29999995231628,
+      "complete": 361.59999990463257,
+      "openGap": 30.100000023841858,
+      "scrollGap": 22.5,
+      "find": 333.39999997615814,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.54,
+      "priorPeak": 104.421875,
+      "peak": 269.92578125,
+      "first": 398.10000002384186,
+      "complete": 412.7999999523163,
+      "openGap": 398,
+      "scrollGap": 27.299999952316284,
+      "find": 66.60000002384186,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.41,
+      "priorPeak": 104.421875,
+      "peak": 324.6953125,
+      "first": 446.1999999284744,
+      "complete": 449.60000002384186,
+      "openGap": 446,
+      "scrollGap": 24.59999990463257,
+      "find": 99.60000002384186,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.41,
+      "priorPeak": 104.421875,
+      "peak": 407.92578125,
+      "first": 442.7999999523163,
+      "complete": 447.89999997615814,
+      "openGap": 442.6999999284744,
+      "scrollGap": 29.5,
+      "find": 85.60000002384186,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.41,
+      "priorPeak": 101.94921875,
+      "peak": 420.33984375,
+      "first": 115.10000002384186,
+      "complete": 932.6000000238419,
+      "openGap": 52.300000071525574,
+      "scrollGap": 34.5,
+      "find": 1207.2000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.46,
+      "priorPeak": 101.94921875,
+      "peak": 643.7578125,
+      "first": 60.10000002384186,
+      "complete": 573.2000000476837,
+      "openGap": 26.90000009536743,
+      "scrollGap": 25,
+      "find": 939.7000000476837,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.46,
+      "priorPeak": 101.94921875,
+      "peak": 908.3203125,
+      "first": 68.5,
+      "complete": 649,
+      "openGap": 52.799999952316284,
+      "scrollGap": 18.100000023841858,
+      "find": 1037.1000000238419,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.42,
+      "priorPeak": 104.71875,
+      "peak": 533.33203125,
+      "first": 1152.5,
+      "complete": 1166.8999999761581,
+      "openGap": 1152.2999999523163,
+      "scrollGap": 21.600000023841858,
+      "find": 235.10000002384186,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.39,
+      "priorPeak": 104.71875,
+      "peak": 771.5625,
+      "first": 1326.2000000476837,
+      "complete": 1326.7000000476837,
+      "openGap": 1325.8999999761581,
+      "scrollGap": 28.399999976158142,
+      "find": 216.5,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 2,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.39,
+      "priorPeak": 104.71875,
+      "peak": 776.85546875,
+      "first": 979,
+      "complete": 979.3000000715256,
+      "openGap": 979,
+      "scrollGap": 26.300000071525574,
+      "find": 233.30000007152557,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.6,
+      "priorPeak": 105.6953125,
+      "peak": 174.61328125,
+      "first": 117.10000002384186,
+      "complete": 118.10000002384186,
+      "openGap": 117,
+      "scrollGap": 18.699999928474426,
+      "find": 30.700000047683716,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.6,
+      "priorPeak": 105.6953125,
+      "peak": 190.56640625,
+      "first": 71.70000004768372,
+      "complete": 82.60000002384186,
+      "openGap": 71.70000004768372,
+      "scrollGap": 19.699999928474426,
+      "find": 33.199999928474426,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.6,
+      "priorPeak": 105.6953125,
+      "peak": 209.2109375,
+      "first": 71.80000007152557,
+      "complete": 83,
+      "openGap": 71.70000004768372,
+      "scrollGap": 42.40000009536743,
+      "find": 33.39999997615814,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.6,
+      "priorPeak": 102.453125,
+      "peak": 164.39453125,
+      "first": 144.79999995231628,
+      "complete": 247.10000002384186,
+      "openGap": 81.09999990463257,
+      "scrollGap": 28.199999928474426,
+      "find": 77.70000004768372,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.6,
+      "priorPeak": 102.453125,
+      "peak": 190.9140625,
+      "first": 53.299999952316284,
+      "complete": 132.89999997615814,
+      "openGap": 17.59999990463257,
+      "scrollGap": 23.899999976158142,
+      "find": 86.5,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 80,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.47,
+      "priorPeak": 102.453125,
+      "peak": 210.79296875,
+      "first": 83,
+      "complete": 199.89999997615814,
+      "openGap": 22.5,
+      "scrollGap": 19.899999976158142,
+      "find": 66.70000004768372,
+      "counts": {
+        "sections": 80,
+        "tables": 4,
+        "math": 4,
+        "links": 480
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.47,
+      "priorPeak": 104.94140625,
+      "peak": 272.76953125,
+      "first": 480.7000000476837,
+      "complete": 484.10000002384186,
+      "openGap": 480.5,
+      "scrollGap": 21.199999928474426,
+      "find": 66.89999997615814,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.47,
+      "priorPeak": 104.94140625,
+      "peak": 322.4375,
+      "first": 395.39999997615814,
+      "complete": 410.89999997615814,
+      "openGap": 395.2999999523163,
+      "scrollGap": 21.399999976158142,
+      "find": 66.5,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.35,
+      "priorPeak": 104.94140625,
+      "peak": 405.64453125,
+      "first": 392.2999999523163,
+      "complete": 395.10000002384186,
+      "openGap": 392.2999999523163,
+      "scrollGap": 25.59999990463257,
+      "find": 83.5,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.35,
+      "priorPeak": 103.2109375,
+      "peak": 247.328125,
+      "first": 108.10000002384186,
+      "complete": 440.10000002384186,
+      "openGap": 74,
+      "scrollGap": 22.40000009536743,
+      "find": 350,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.35,
+      "priorPeak": 103.2109375,
+      "peak": 319.99609375,
+      "first": 54.200000047683716,
+      "complete": 284.60000002384186,
+      "openGap": 31.200000047683716,
+      "scrollGap": 22.299999952316284,
+      "find": 323,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 420,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.4,
+      "priorPeak": 103.2109375,
+      "peak": 413.65625,
+      "first": 54.799999952316284,
+      "complete": 350.7999999523163,
+      "openGap": 24.299999952316284,
+      "scrollGap": 24.899999976158142,
+      "find": 316.90000009536743,
+      "counts": {
+        "sections": 420,
+        "tables": 18,
+        "math": 18,
+        "links": 2520
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 1,
+      "load": 1.4,
+      "priorPeak": 105.84375,
+      "peak": 527.4296875,
+      "first": 1414.2999999523163,
+      "complete": 1417,
+      "openGap": 1414.2000000476837,
+      "scrollGap": 25.899999976158142,
+      "find": 199.39999997615814,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 2,
+      "load": 1.29,
+      "priorPeak": 105.84375,
+      "peak": 766.48046875,
+      "first": 1283.7999999523163,
+      "complete": 1284.3999999761581,
+      "openGap": 1283.3999999761581,
+      "scrollGap": 27.600000023841858,
+      "find": 167.70000004768372,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "markdown-it",
+      "open": 3,
+      "load": 1.29,
+      "priorPeak": 105.84375,
+      "peak": 771.96875,
+      "first": 924.2000000476837,
+      "complete": 940.8000000715256,
+      "openGap": 924.2000000476837,
+      "scrollGap": 32.199999928474426,
+      "find": 233.60000002384186,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 1,
+      "load": 1.27,
+      "priorPeak": 102.1328125,
+      "peak": 418.5,
+      "first": 110.60000002384186,
+      "complete": 816.5,
+      "openGap": 54.59999990463257,
+      "scrollGap": 26.700000047683716,
+      "find": 1105.2999999523163,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 2,
+      "load": 1.27,
+      "priorPeak": 102.1328125,
+      "peak": 643.51171875,
+      "first": 65.80000007152557,
+      "complete": 646.1000000238419,
+      "openGap": 43.299999952316284,
+      "scrollGap": 23.300000071525574,
+      "find": 982.6000000238419,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    },
+    {
+      "round": 3,
+      "chapters": 1280,
+      "name": "scorro",
+      "open": 3,
+      "load": 1.25,
+      "priorPeak": 102.1328125,
+      "peak": 908.59765625,
+      "first": 59,
+      "complete": 606,
+      "openGap": 30.199999928474426,
+      "scrollGap": 29.700000047683716,
+      "find": 1382.1999999284744,
+      "counts": {
+        "sections": 1280,
+        "tables": 54,
+        "math": 54,
+        "links": 7680
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "chapters": 80,
+      "bytes": 171569,
+      "sha256": "4f59e26c22a4bb0881d0709d9e81c5c256f8b4973e4b67d21f532244190dc633",
+      "crepeEligible": true
+    },
+    {
+      "chapters": 420,
+      "bytes": 900799,
+      "sha256": "7d261d47ed581b70a234e95d269b6092944e112450eb514bbe7c9dbab4ebbd91",
+      "crepeEligible": false
+    },
+    {
+      "chapters": 1280,
+      "bytes": 2747713,
+      "sha256": "a913cd9cfcd8c1de89e694eae553ec9458042e1b4e0318d74bb43849e2834e2f",
+      "crepeEligible": false
+    }
+  ]
+}

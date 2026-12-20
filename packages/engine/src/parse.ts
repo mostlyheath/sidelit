@@ -3,6 +3,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { proseRun } from "./prose";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
 export class ReadError extends Error {}
@@ -137,8 +138,21 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
   if (!labels) return;
   const actual: Labels = { links: new Set(), notes: new Set() };
   let root: Root | undefined;
-  let start = offset, span = sectionSize;
+  // Check early for a run of prose after the opening or an interruption.
+  // Use larger regions when consecutive sections require the full parser.
+  const probeSize = 1024;
+  let start = offset, span = probeSize;
   for (;;) {
+    if (root && (span === sectionSize || span === probeSize)) {
+      const prose = proseRun(text, start, lines, labels.links, sectionSize);
+      if (prose) {
+        yield prose.children;
+        start = prose.end;
+        lines = prose.lines;
+        span = probeSize;
+        continue;
+      }
+    }
     next.lastIndex = start + span;
     const match = next.exec(text);
     if (!match && !root) return;

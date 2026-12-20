@@ -2,18 +2,22 @@ import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError } from "./parse";
 
 const send = (message: ParseReply) => self.postMessage(message);
-const PREVIEW_LENGTH = 16 * 1024;
 
 function preview(text: string) {
   // Parse a prefix independently, then withhold the final (possibly incomplete)
   // block. The authoritative parse verifies definitions across the complete
   // document. Never reuse provisional nodes in that result.
-  try {
-    const root = parseTree(text.slice(0, PREVIEW_LENGTH));
-    root.children.pop();
-    if (root.children.length) send({ type: "preview", root });
-  } catch {
-    // A prefix can end inside frontmatter. Wait for the authoritative result.
+  for (const length of [4096, 16384]) {
+    try {
+      const root = parseTree(text.slice(0, length));
+      root.children.pop();
+      // A short prefix can end inside frontmatter or the first paragraph.
+      if (length === 4096 && root.children.length < 2) continue;
+      if (root.children.length) send({ type: "preview", root });
+      return;
+    } catch {
+      // If even the longer prefix is incomplete, wait for the final tree.
+    }
   }
 }
 

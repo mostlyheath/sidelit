@@ -155,5 +155,13 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     expect(replies.at(-1)).toBe("complete");
     expect(preview).toHaveBeenCalledTimes(2);
     expect(retried).toStrictEqual(parseDocument(invalid));
+
+    // The shorter preview can't finish this paragraph. Retry with the
+    // longer prefix and still deliver just one preview to the reader.
+    const paragraph = "a".repeat(5000);
+    const longLead = input("# Lead\n\n" + paragraph + "\n\n" + "x".repeat(132_000));
+    await loadDocument(longLead, new AbortController().signal, preview);
+    expect(preview).toHaveBeenCalledTimes(3);
+    expect(blockText(preview.mock.calls[2][0], 1)).toBe(paragraph);
   } finally { vi.unstubAllGlobals(); }
 });

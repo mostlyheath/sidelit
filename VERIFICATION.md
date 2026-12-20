@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro prose parser (2026-12-19)
+
+- Type checking and both production frontend builds passed. Vitest passed 1,313 tests with five skipped. The 31 Scorro and six update-channel cases passed in Chromium.
+- Full syntax trees, including positions, matched the existing parser across the three generated reports, four local reports and a separate check with 5,760 varied generated paragraphs. Tests exercise heading boundaries, both line endings, ambiguous syntax and the longer preview retry.
+- All 72 opens in the [paired renderer comparison](docs/performance.md#scorro-prose-parser) passed the content, scroll and search assertions. The optimized worker and stress checks passed. The local comparison used 16 fresh Chromium sessions. Native Mac and phone timing remains open.
+
 ## Scorro section delivery and drawing (2026-12-19)
 
 - The TypeScript check, production frontend and playground builds passed on Linux. Vitest passed 1,309 tests with five skipped. All 31 Scorro Chromium cases passed, including native search near the end of a long report.

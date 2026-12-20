@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
+import { proseRun } from "../packages/engine/src/prose";
 
 type Root = ReturnType<typeof parseTree>;
 
@@ -19,6 +20,47 @@ const parseReport = (text: string) => collect(reportBlocks(text));
 // Compare the complete mdast, including nested positions and the root's EOF.
 // An undefined result here would hide a regression behind whole-file fallback.
 const filler = "x".repeat(17_000);
+
+it.each(["\n", "\r\n"])("matches every offset and inline in a prose run with %j endings", newline => {
+  const first = ["\uFEFF---\nname: Essay\n---\n# Start", filler].join("\n\n");
+  const paragraphs = [
+    "## Première *étape*",
+    "An 😀 and **two words**. Read [the letter][Note-1] or [the reply][REPLY].",
+    "### 日本語",
+    "Les *élèves* ont trouvé **三** exemples.",
+    "Read [one][reply] and [two][Note-1] together.",
+  ];
+  const text = [first, ...paragraphs, "# End", "[note-1]: /one", "[reply]: /two"]
+    .join("\n\n").replaceAll("\n", newline);
+  const start = text.indexOf("## Première");
+  const run = proseRun(text, start, text.slice(0, start).split("\n").length - 1, new Set(["NOTE-1", "REPLY"]), 16384);
+  const whole = parseTree(text);
+  expect(run?.end).toBe(text.indexOf("# End"));
+  expect(run?.children).toStrictEqual(whole.children.slice(2, 2 + paragraphs.length));
+  expect(parseSections(text)).toStrictEqual(whole);
+});
+
+it("hands ambiguous or compound blocks back to the regular parser with their heading", () => {
+  const cases = [
+    "A bare WWW.example.net", "See hTtPs://example.org", "Email a@b.io", "An &amp; entity",
+    "A **nested *word***", "A ~~mark~~", "Math $x$", "Use `code`", "An escaped \\*star",
+    "A [title][unknown]", "An ![image][known]", "A [link](url)", "A [^note]", "A <b>tag</b>",
+    "Title\n---", "Lines  \nwrapped", "A\n:-\nB", "1. Item", "    code", "Words\twith tabs",
+    "~~~\n\n# Hidden\n\n~~~", "A\u0000B", "A **bold**suffix",
+  ];
+  for (const body of cases) {
+    const text = ["# Before", "One sentence.", "# Complex", body, "# After", "Done"].join("\n\n");
+    const run = proseRun(text, 0, 0, new Set(["KNOWN"]), 16384);
+    expect(run?.end, body).toBe(text.indexOf("# Complex"));
+    const report = ["x".repeat(1200), text, "[known]: /ok", "[^note]: A footnote"].join("\n\n");
+    expect(parseSections(report), body).toStrictEqual(parseTree(report));
+  }
+});
+
+it("bounds speculative prose when the next heading is distant", () => {
+  const text = "# Long\n\n" + "Word.\n\n".repeat(2000) + "# End\n";
+  expect(proseRun(text, 0, 0, new Set(), 1024)).toBeUndefined();
+});
 
 it("keeps forward and backward references, footnotes, links and UTF-16 positions across sections", () => {
   const text = [

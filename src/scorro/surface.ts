@@ -132,7 +132,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const until = performance.now() + 7;
         // Only the grouped offscreen batches can defer style and layout.
         // Keep the smaller cap for the visible opening and eager webviews.
-        const limit = index + 640;
+        const limit = index + 1280;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
         while (index < doc.root.children.length) {
