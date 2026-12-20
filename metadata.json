@@ -1,0 +1,77 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAAP1B9TXZ5PAT5W66Z288NX",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "DESIGN.md",
+    "PRODUCT.md",
+    "README.md",
+    "ROADMAP.md",
+    "VERIFICATION.md",
+    "browser/scorro-bookmarks.spec.ts",
+    "browser/scorro-desktop.spec.ts",
+    "browser/scorro-direct.perf.ts",
+    "browser/scorro-direct.spec.ts",
+    "browser/scorro-pdf.spec.ts",
+    "browser/scorro-repair.spec.ts",
+    "browser/scorro-resume.spec.ts",
+    "browser/scorro-tables.spec.ts",
+    "docs/architecture.md",
+    "docs/reading-trial.md",
+    "docs/shortcuts.md",
+    "src-tauri/src/menu.rs",
+    "src/App.tsx",
+    "src/Icon.tsx",
+    "src/PdfTrial.tsx",
+    "src/ReadingList.tsx",
+    "src/ReadingTools.tsx",
+    "src/ReadingView.tsx",
+    "src/ScorroPreview.tsx",
+    "src/SettingsDialog.tsx",
+    "src/Sidebar.tsx",
+    "src/Welcome.tsx",
+    "src/annotations.ts",
+    "src/availability.ts",
+    "src/documents.ts",
+    "src/main.tsx",
+    "src/reading-workspace.css",
+    "src/scorro/Icon.tsx",
+    "src/scorro/PdfReader.tsx",
+    "src/scorro/Reader.tsx",
+    "src/scorro/pdf-reader.css",
+    "src/shortcuts.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 305636,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 27947253,
+    "output_tokens": 51967,
+    "api_call_count": 210
+  },
+  "redaction": {
+    "replacements": 316,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 39,
+      "credentialed_uri": 0,
+      "entropy": 305,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
