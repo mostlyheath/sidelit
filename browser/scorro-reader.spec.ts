@@ -89,13 +89,23 @@ for (const width of [320, 390]) {
 
 test("the full report is searchable through its last reference, with one trip back", async ({ page }) => {
   test.setTimeout(90_000);
-  await choose(page, scorroReport());
-  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "preview");
-  await page.locator("article h1").evaluate(el => {
-    const text = el.firstChild!;
-    getSelection()!.setBaseAndExtent(text, 8, text, 0);
+  // Select in the same turn as the preview. The worker can finish between
+  // Playwright resolving the heading and evaluating on a detached element.
+  const preview = await page.evaluateHandle(() => {
+    const observer = new MutationObserver(() => {
+      const text = document.querySelector('.scorro-reader[data-state="preview"] article h1')?.firstChild;
+      if (!text) return;
+      observer.disconnect();
+      getSelection()!.setBaseAndExtent(text, 8, text, 0);
+      state.selected = getSelection()!.toString();
+    });
+    const state = { selected: "" };
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    return state;
   });
+  await choose(page, scorroReport());
   await expect(button(page, "Find in document")).toBeEnabled({ timeout: 60_000 });
+  expect(await preview.evaluate(x => x.selected)).toBe("Meridian");
   expect(await page.evaluate(() => [getSelection()!.toString(), getSelection()!.anchorOffset])).toEqual(["Meridian", 8]);
   await page.evaluate(() => getSelection()!.removeAllRanges());
   await page.keyboard.press("ControlOrMeta+f");
@@ -109,6 +119,52 @@ test("the full report is searchable through its last reference, with one trip ba
   await button(page, "Back").click();
   await expect.poll(() => scroll(page)).toBe(0);
   await expect(page.getByRole("heading", { name: "Meridian observations" })).toBeInViewport();
+});
+
+test("idle layout is bounded, canceled on replacement and skipped on constrained screens", async ({ page }) => {
+  const idle = await page.evaluateHandle(() => {
+    const callbacks = new Map<number, IdleRequestCallback>();
+    let id = 0;
+    window.requestIdleCallback = fn => { callbacks.set(++id, fn); return id; };
+    window.cancelIdleCallback = handle => { callbacks.delete(handle); };
+    Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
+    return {
+      pending: () => callbacks.size,
+      run(ms: number) {
+        for (const [key, callback] of [...callbacks]) {
+          callbacks.delete(key);
+          callback({ didTimeout: false, timeRemaining: () => ms });
+        }
+      },
+    };
+  });
+  const ready = page.locator('.scorro-reader[data-state="ready"]');
+  const measuring = page.locator(".sc-measuring");
+  const report = scorroReport(98);
+  await choose(page, report);
+  await expect(ready).toBeAttached();
+  expect(await idle.evaluate(x => x.pending())).toBe(1);
+  await idle.evaluate(x => x.run(1));
+  await expect(measuring).toHaveCount(0);
+  await idle.evaluate(x => x.run(50));
+  await expect(measuring.first()).toBeAttached();
+  expect(await measuring.count()).toBeLessThanOrEqual(6);
+  await idle.evaluate(x => x.run(1));
+  await expect(measuring).toHaveCount(0);
+  await choose(page, "# Another document", "short.md");
+  await expect(ready).toBeAttached();
+  expect(await idle.evaluate(x => x.pending())).toBe(0);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await choose(page, report, "phone.md");
+  await expect(ready).toBeAttached();
+  expect(await idle.evaluate(x => x.pending())).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => { Object.defineProperty(navigator, "deviceMemory", { value: 4 }); });
+  await choose(page, report, "low-memory.md");
+  await expect(ready).toBeAttached();
+  expect(await idle.evaluate(x => x.pending())).toBe(0);
+  await idle.dispose();
 });
 
 test("browser search can land on the final reference before the first reader jump", async ({ page }) => {

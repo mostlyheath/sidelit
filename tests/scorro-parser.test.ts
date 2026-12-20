@@ -21,6 +21,37 @@ const parseReport = (text: string) => collect(reportBlocks(text));
 // An undefined result here would hide a regression behind whole-file fallback.
 const filler = "x".repeat(17_000);
 
+it("matches the ordinary parser on small inputs with literal, encoded and explicit URLs", () => {
+  for (const body of [
+    "See [site](https://example.org), www.example.net or Alice@example.org.",
+    "See &#x68;ttps://example.net, www&#46;example.com and A&#64;example.org.",
+    "> Mixed &#119;ww.example.org\n> and a [link][id].\n\n[id]: https://example.net",
+    "Read [me](https://www.example.org).\n\n`www.example.org` **text**",
+    "An [email](mailto:name@example.org) and [named][id].\n\n[id]: /path",
+  ]) {
+    expect(parseReport(body)).toStrictEqual(parseTree(body));
+  }
+});
+
+it("restarts at the next verified heading after a short interruption in prose", () => {
+  const text = ["# Start", filler, "# Chapter", "Plain words. ".repeat(150).trim(),
+    "## Table", "| H |\n| - |\n| 1 |", "## Notes", "~~~text", "# Hidden", "~~~",
+    "## More", "Read [ahead][next].", "## End", "[next]: /next"].join("\n\n");
+  expect(parseSections(text)).toStrictEqual(parseTree(text));
+});
+
+it("streams structured notes below the preview threshold and verifies late definitions", () => {
+  const note = ["# Begin", "Opening. ".repeat(150), "## Reading", "Read [a letter][late].",
+    "## Archive", filler, "[late]: /letter"].join("\n\n");
+  expect(note.length).toBeLessThan(128 * 1024);
+  const parts = reportBlocks(note);
+  expect(parts.next().value).toHaveLength(2);
+  expect(parts.next().value).toHaveLength(2);
+  expect(parseReport(note)).toStrictEqual(parseTree(note));
+  const fake = note.replace("[late]: /letter", "~~~\n[late]: /letter\n~~~");
+  expect(parseReport(fake)).toStrictEqual(parseTree(fake));
+});
+
 it.each(["\n", "\r\n"])("matches every offset and inline in a prose run with %j endings", newline => {
   const first = ["\uFEFF---\nname: Essay\n---\n# Start", filler].join("\n\n");
   const paragraphs = [

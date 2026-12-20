@@ -48,6 +48,18 @@ To compare two playground builds, save the first optimized `dist-playground` dir
 SCORRO_BASELINE=test-results/before pnpm exec node bench/competitive/playground.mjs > test-results/playground-pair.jsonl
 ```
 
+For a paired comparison of shorter documents, use `SCORRO_NOTES=1` with the baseline directory. This measures three opens per turn at 32 and 80 chapters, with the same content checks and no scrolling or search.
+
+```sh
+SCORRO_NOTES=1 SCORRO_BASELINE=test-results/before pnpm exec node bench/competitive/playground.mjs > test-results/notes.jsonl
+```
+
+For the separate [browser Find experiment](../../docs/performance.md#small-reports-and-browser-find), use the same pair of optimized playground builds. Each turn opens the large report once and waits five seconds after checking the content. The timer then measures Chromium’s `window.find`, centering the match and verifying its selection and position after two frames. It records the largest renderer’s lifetime RSS high-water mark at ready, after waiting and after search. The ordinary renderer comparison still searches immediately after scrolling.
+
+```sh
+SCORRO_BROWSER_FIND=1 SCORRO_BASELINE=test-results/before pnpm exec node bench/competitive/playground.mjs > test-results/browser-find.jsonl
+```
+
 ## Measurement boundaries
 
 **Renderer harness.** Vite produces a separate optimized bundle. Each eligible renderer gets one turn in each position of a rotating order per size. Each turn launches a new browser and opens the same document three times. First opens include fresh renderer caches and any work deferred until a file is opened. Reopens reuse the tab, clear the previous surface and retain normal module caches. They do not include closing the previous document. The OS file cache is not flushed.

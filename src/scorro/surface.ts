@@ -19,6 +19,52 @@ export function blocksOf(page: HTMLElement) {
   return grouped.get(page) ?? page.children;
 }
 
+// Browser Find forces a synchronous layout of every unmeasured group.
+// Give the browser a frame to measure a few groups at a time, then restore
+// automatic visibility so it can skip them again and remember their heights.
+function measureWhenIdle(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
+  // Retaining layout costs memory. Keep narrow screens, touch devices and
+  // browsers reporting little memory on the demand-driven path.
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (typeof requestIdleCallback !== "function" || (memory !== undefined && memory <= 4) ||
+      !matchMedia("(min-width: 760px) and (pointer: fine)").matches) return;
+  const groups = page.querySelectorAll<HTMLElement>(".sc-batch");
+  if (!groups.length) return;
+  let next = 0, idle = 0, frame = 0;
+  const blocks = doc.root.children;
+  function measure(deadline: IdleDeadline) {
+    if (signal.aborted || document.hidden) return;
+    // Leave room for input and the next paint. A large table or code
+    // block can take a frame on its own, so leave heavy groups deferred.
+    const count = Math.min(6, Math.floor(deadline.timeRemaining() / 2));
+    if (!count) {
+      idle = requestIdleCallback(measure);
+      return;
+    }
+    frame = requestAnimationFrame(() => {
+      const first = next;
+      for (; next < groups.length && next < first + count; next++) {
+        const group = groups[next];
+        const from = Number(group.firstElementChild?.getAttribute("data-block"));
+        const to = from + group.childElementCount - 1;
+        const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
+        if (start !== undefined && end !== undefined && end - start <= 8192) {
+          group.classList.add("sc-measuring");
+        }
+      }
+      idle = requestIdleCallback(deadline => {
+        for (let i = first; i < next; i++) groups[i].classList.remove("sc-measuring");
+        if (next < groups.length) measure(deadline);
+      });
+    });
+  }
+  idle = requestIdleCallback(measure);
+  signal.addEventListener("abort", () => {
+    cancelIdleCallback(idle);
+    cancelAnimationFrame(frame);
+  }, { once: true });
+}
+
 function atLine(blocks: HTMLCollection, line: number) {
   let start = 0, end = blocks.length;
   while (start < end) {
@@ -167,7 +213,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const more = index < doc.root.children.length;
         // End and browser search can jump straight to the last screen
         // without going through the reader's own navigation controls.
-        if (!more && deferred) prepareDestination(page, index - 1);
+        if (!more && deferred) {
+          prepareDestination(page, index - 1);
+          measureWhenIdle(page, doc, signal);
+        }
         if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
         if (more) frame = requestAnimationFrame(paint);
       } catch { fail(); }

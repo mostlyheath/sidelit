@@ -283,3 +283,44 @@ This generator contains many short, blank-line-separated paragraphs, simple emph
 In a separate playground stress run, the first open completed in 691 ms, built-in Find reached the final reference in 26 ms and Back took 5 ms. The worst frame interval across four opens was 58 ms. The parser-only benchmark on the medium input took 231 ms and peaked 44 MiB above baseline. These are individual runs with different timing boundaries from the renderer table.
 
 For a check outside the generated workload we alternated this playground build with `a97e0c0` on four local reports, twice per build in fresh browsers. The new build reached ready sooner in six of eight matched opens. Average completion time decreased by about 8–10% on three reports and increased by about 3% on one. The small sample and variable host load make the direction on individual reports uncertain. Only Scorro was measured on those documents.
+
+### Small reports and browser Find
+
+19 December 2026. These experiments used optimized builds in Linux Chromium 159 on a shared eight-core EPYC-Milan host at 1280 × 860. The [reproduction instructions](../bench/competitive/README.md#reproduce) distinguish the renderer harness from the file picker in the playground. Both use generated reports. Browser Find calls Chromium's native text search, centers the selection and verifies that the target is visible. Sidelit's Find uses the document model.
+
+**Renderer comparison.** The [72 opens](../bench/competitive/results/idle/pair.json) use the same inputs, alternating order and timing boundaries as the preceding comparison. Values are medians in milliseconds, with four first opens per renderer per size. The opening and scroll gaps are the longest animation frame intervals during each operation. Search runs after 48 scripted scroll steps. Complete DOM includes one rendering opportunity after the last append. The browser can still defer layout of distant paragraphs.
+
+| Report | Renderer | First prose | Complete DOM (range) | Opening gap | Scroll gap | Browser Find |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 172 kB | Scorro | 52 | 164 (141–188) | 32 | 21 | 33 |
+| 172 kB | markdown-it | 126 | 132 (117–174) | 126 | 24 | 33 |
+| 901 kB | Scorro | 72 | 393 (373–418) | 45 | 32 | 195 |
+| 901 kB | markdown-it | 436 | 446 (411–491) | 436 | 26 | 93 |
+| 2.75 MB | Scorro | 69 | 693 (664–886) | 47 | 27 | 958 |
+| 2.75 MB | markdown-it | 1,282 | 1,295 (1,144–1,599) | 1,282 | 24 | 193 |
+
+Scorro showed provisional prose sooner on all three sizes. Markdown-it finished the small document sooner, including on reopens (90 vs 98 ms). Scorro finished the medium and large documents sooner at the median. The large first-open ranges did not overlap. Browser Find still favors markdown-it on both larger reports. Timing varied with scheduling and the available idle time. The medium scroll gap increased relative to the previous run. These synthetic reports favor the prose parser, and the measurements exclude startup, physical phones and macOS WebKit.
+
+**Private reports.** On four local inputs, two paired opens per report in fresh playground browsers alternated the new build with `06f65f5`. The new build finished sooner in seven of eight pairs. One report took about 3% longer on average. An unusually slow opening in the previous build affects the comparison. These checks do not include markdown-it.
+
+**Shorter files.** We compared the optimized playground with the previous build (`06f65f5`) in [48 opens](../bench/competitive/results/idle/notes.jsonl). Four alternating rounds used fresh Chromium processes for each build and input. Each turn opened that file three times with the sample already loaded. Medians below include decoding. The clock stops on the first frame observing the ready state. This differs from the renderer experiment above.
+
+| Chapters | First open before | First open after | Reopen before | Reopen after |
+| --- | ---: | ---: | ---: | ---: |
+| 32 | 202 ms | 113 ms | 164 ms | 105 ms |
+| 80 | 160 ms | 121 ms | 139 ms | 136 ms |
+
+The worker now starts section parsing at 16,384 UTF-16 units. Previously the 32-chapter note always took the whole-file path. The larger report gets a shorter initial preview, and both can combine adjacent sections in the same bounded worker message. On link-heavy inputs the GFM postprocessor skips a second scan when there are no possible matches in decoded text outside existing links.
+
+**Search after reading.** In a [separate eight-open experiment](../bench/competitive/results/idle/search.jsonl), each build opened the large report in four fresh playground sessions in alternating order. We waited five seconds after checking the rendered content, then timed native search through the verified last reference. On this desktop configuration, Scorro used idle periods to lay out offscreen groups before the search. Chromium could then retain their measurements. The work costs CPU and memory even if the reader never searches. It is skipped on narrow screens, coarse primary pointers, devices reporting at most 4 GiB and browsers without idle callbacks.
+
+| Median | Previous | Updated |
+| --- | ---: | ---: |
+| Ready | 713 ms | 719 ms |
+| Browser Find after five seconds | 1,136 ms | 243 ms |
+| Largest frame gap while waiting | 25 ms | 32 ms |
+| Renderer peak at ready | 296 MiB | 300 MiB |
+| Peak just before search | 298 MiB | 428 MiB |
+| Peak after search | 466 MiB | 452 MiB |
+
+Peak is the lifetime high-water mark of the largest single renderer. The largest individual frame gap while waiting was 62 ms. Browser search after five seconds differs from browser search immediately after scrolling. Neither number measures the built-in Find action. In the separate four-open stress check the first built-in search took 31 ms and the median on reopens was 28 ms.

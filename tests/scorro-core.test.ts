@@ -102,6 +102,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   // Exercise both sides of the worker protocol while keeping this test DOM-free.
   const bursts: number[] = [];
   const replies: ParseReply["type"][] = [];
+  const batches: number[] = [];
   let outstanding = 0;
   const worker = {
     onmessage: null as null | ((event: { data: unknown }) => void),
@@ -118,7 +119,14 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     onmessage: null as null | ((event: { data: unknown }) => void),
     postMessage(data: ParseReply) {
       replies.push(data.type);
-      if (data.type === "blocks") outstanding++;
+      if (data.type === "blocks") {
+        outstanding++;
+        batches.push(data.children.length);
+        const last = data.children.at(-1)!;
+        const span = last.position!.end.offset! - data.children[0].position!.start.offset!;
+        if (data.children.length > 1) expect(span).toBeLessThan(32 * 1024);
+        expect(data.children.length).toBeLessThanOrEqual(128);
+      }
       worker.onmessage?.({ data: structuredClone(data) });
     },
   };
@@ -163,5 +171,12 @@ it("replaces a marked preview with the exact whole parse, including definitions 
     await loadDocument(longLead, new AbortController().signal, preview);
     expect(preview).toHaveBeenCalledTimes(3);
     expect(blockText(preview.mock.calls[2][0], 1)).toBe(paragraph);
+
+    batches.length = 0;
+    const adjacent = input(("# Section\n\n" + "P".repeat(1550) + "\n\n").repeat(90));
+    const combined = await loadDocument(adjacent, new AbortController().signal);
+    expect(combined).toStrictEqual(parseDocument(adjacent));
+    expect(batches[0]).toBeGreaterThan(2);
+    expect(batches.length).toBeLessThan(9);
   } finally { vi.unstubAllGlobals(); }
 });

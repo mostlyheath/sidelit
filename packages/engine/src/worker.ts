@@ -1,3 +1,4 @@
+import type { Root } from "mdast";
 import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError } from "./parse";
 
@@ -7,12 +8,12 @@ function preview(text: string) {
   // Parse a prefix independently, then withhold the final (possibly incomplete)
   // block. The authoritative parse verifies definitions across the complete
   // document. Never reuse provisional nodes in that result.
-  for (const length of [4096, 16384]) {
+  for (const length of [2048, 16384]) {
     try {
-      const root = parseTree(text.slice(0, length));
+      const root = parseTree(text.slice(0, length), true);
       root.children.pop();
       // A short prefix can end inside frontmatter or the first paragraph.
-      if (length === 4096 && root.children.length < 2) continue;
+      if (length === 2048 && root.children.length < 2) continue;
       if (root.children.length) send({ type: "preview", root });
       return;
     } catch {
@@ -27,29 +28,32 @@ function preview(text: string) {
 function* deliver(text: string) {
   const parts = reportBlocks(text);
   let burst = 0;
+  let batch: Root["children"] = [];
   for (;;) {
     const part = parts.next();
     if (part.done) {
+      if (batch.length) send({ type: "blocks", children: batch });
       send({ type: "complete", root: part.value });
       return;
     }
-    const blocks = part.value;
-    if (!blocks) {
+    if (!part.value) {
+      batch = [];
       send({ type: "reset" });
       continue;
     }
-    let start = 0;
-    while (start < blocks.length) {
-      if (burst === 4) {
-        burst = 0;
-        yield;
+    // A section boundary needn't trigger a clone or a round trip. Fill
+    // batches across adjacent short sections, retaining both size limits.
+    for (const block of part.value) {
+      if (batch.length && (batch.length >= 128 ||
+          block.position!.end.offset! - batch[0].position!.start.offset! >= 32 * 1024)) {
+        send({ type: "blocks", children: batch });
+        batch = [];
+        if (++burst === 4) {
+          burst = 0;
+          yield;
+        }
       }
-      const offset = blocks[start].position!.start.offset!;
-      let end = start + 1;
-      while (end < blocks.length && end - start < 128 && blocks[end].position!.end.offset! - offset < 32 * 1024) end++;
-      send({ type: "blocks", children: blocks.slice(start, end) });
-      start = end;
-      burst++;
+      batch.push(block);
     }
   }
 }

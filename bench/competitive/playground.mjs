@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { scorroReport, LAST_REFERENCE } from "../scorro-report.ts";
 
 const sizes = { small: 80, medium: 420, large: 1280 };
+const notes = process.env.SCORRO_NOTES === "1";
 async function session(round, size, port, build) {
-  const chapters = sizes[size];
+  const chapters = size === "note" ? 32 : sizes[size];
   const buffer = Buffer.from(scorroReport(chapters));
   const browser = await chromium.launch();
   try {
@@ -72,6 +73,42 @@ async function session(round, size, port, build) {
       assert.equal(coverage.tables, coverage.math);
       const end = page.locator("article p[data-block]").last();
       assert.equal(await end.textContent(), LAST_REFERENCE);
+      if (notes) {
+        console.log(JSON.stringify({ size, round, open, build, ...result, peak, load, browser: browser.version() }));
+        continue;
+      }
+      // A separate workload. Keep the ordinary scrolling and built-in Find
+      // benchmark unchanged, and do not mix these samples with its results.
+      if (process.env.SCORRO_BROWSER_FIND === "1") {
+        const idleGap = await page.evaluate(async () => {
+          const start = performance.now();
+          let previous = start, gap = 0;
+          while (previous - start < 5000) {
+            await new Promise(requestAnimationFrame);
+            const now = performance.now();
+            gap = Math.max(gap, now - previous);
+            previous = now;
+          }
+          return gap;
+        });
+        const idlePeak = await memory();
+        const browserFind = await page.evaluate(async reference => {
+          const start = performance.now();
+          if (!window.find(reference)) throw Error("Missing reference");
+          const range = getSelection().getRangeAt(0);
+          range.startContainer.parentElement.scrollIntoView({ block: "center" });
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const rect = range.getBoundingClientRect();
+          const pane = document.querySelector(".sc-scroll").getBoundingClientRect();
+          if (!rect.height || rect.bottom <= pane.top || rect.top >= pane.bottom || range.toString() !== reference)
+            throw Error("Search result outside reader");
+          return performance.now() - start;
+        }, LAST_REFERENCE);
+        console.log(JSON.stringify({ size, round, build, ...result, idleGap, browserFind,
+          peak, idlePeak, searchPeak: await memory(), load, browser: browser.version() }));
+        return;
+      }
       const scrollGap = await page.evaluate(async () => {
         const view = document.querySelector(".sc-scroll");
         await document.fonts.ready;
@@ -121,8 +158,10 @@ try {
     const baseline = await serve(5198, process.env.SCORRO_BASELINE);
     try {
       for (let round = 1; round <= 4; round++) {
-        for (const port of round % 2 ? [5198, 5197] : [5197, 5198]) {
-          await session(round, "large", port, port === 5198 ? "before" : "after");
+        for (const size of notes ? ["note", "small"] : ["large"]) {
+          for (const port of round % 2 ? [5198, 5197] : [5197, 5198]) {
+            await session(round, size, port, port === 5198 ? "before" : "after");
+          }
         }
       }
     } finally { await baseline.close(); }

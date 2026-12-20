@@ -24,6 +24,14 @@ interface Labels {
   notes: Set<string>;
 }
 
+// The GFM postprocessor only matches decoded text outside links. URLs in
+// destinations or links already recognized by the tokenizer need no second pass.
+function mayHaveLiteral(node: Nodes): boolean {
+  if (node.type === "text") return /@|https?:\/\/|www\./i.test(node.value);
+  return node.type !== "link" && node.type !== "linkReference" &&
+    "children" in node && node.children.some(mayHaveLiteral);
+}
+
 function parseBody(body: string, labels?: Labels) {
   const parser = unified().use(remarkParse).use(remarkGfm);
   if (labels) parser.use(function () {
@@ -33,6 +41,14 @@ function parseBody(body: string, labels?: Labels) {
       for (const extension of this.data("micromarkExtensions") ?? []) {
         const flow = extension.flow?.null;
         if (Array.isArray(flow)) extension.flow = { ...extension.flow, null: flow.filter(entry => entry.name !== "table") };
+      }
+    }
+    for (const group of this.data("fromMarkdownExtensions") ?? []) {
+      if (!Array.isArray(group)) continue;
+      for (const extension of group) {
+        if (!extension.enter?.literalAutolink || extension.transforms?.length !== 1) continue;
+        const transform = extension.transforms[0];
+        extension.transforms = [(tree: Root) => mayHaveLiteral(tree) ? transform(tree) : tree];
       }
     }
     // GFM tries the email tokenizer at almost every word. A section without
@@ -52,16 +68,6 @@ function parseBody(body: string, labels?: Labels) {
         else delete copy[code];
       }
       extension.text = copy;
-    }
-    // GFM also scans the decoded text for links. Entities can introduce
-    // the missing characters, so keep the second pass if any are possible.
-    if (!hasUrl && !body.includes("&")) {
-      for (const group of this.data("fromMarkdownExtensions") ?? []) {
-        if (!Array.isArray(group)) continue;
-        for (const extension of group) {
-          if (extension.enter?.literalAutolink) extension.transforms = [];
-        }
-      }
     }
   });
   if (labels && (labels.links.size || labels.notes.size)) {
@@ -101,10 +107,11 @@ function parseBody(body: string, labels?: Labels) {
   return parser.parse(body);
 }
 
-export function parseTree(text: string): Root {
+export function parseTree(text: string, optimize = false): Root {
   const offset = bodyOffset(text);
   const lines = text.slice(0, offset).split("\n").length - 1;
-  return normalize(parseBody(text.slice(offset)), text, offset, lines);
+  const labels = optimize ? { links: new Set<string>(), notes: new Set<string>() } : undefined;
+  return normalize(parseBody(text.slice(offset), labels), text, offset, lines);
 }
 
 const sectionSize = 16 * 1024;
@@ -141,15 +148,18 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
   // Check early for a run of prose after the opening or an interruption.
   // Use larger regions when consecutive sections require the full parser.
   const probeSize = 1024;
-  let start = offset, span = probeSize;
+  let start = offset, target = probeSize, span = target;
   for (;;) {
-    if (root && (span === sectionSize || span === probeSize)) {
+    if (root && span === target) {
       const prose = proseRun(text, start, lines, labels.links, sectionSize);
       if (prose) {
         yield prose.children;
+        // After sustained prose, stop at the very next heading. A short
+        // table or fence needn't pull a whole chapter into the slow path.
+        target = prose.end - start >= probeSize ? 0 : probeSize;
+        span = target;
         start = prose.end;
         lines = prose.lines;
-        span = probeSize;
         continue;
       }
     }
@@ -173,7 +183,8 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
     yield part.children;
     if (!match) break;
     start = end;
-    span = sectionSize;
+    target = Math.min(sectionSize, Math.max(probeSize, target * 2));
+    span = target;
   }
   if (sameNames(labels.links, actual.links) && sameNames(labels.notes, actual.notes)) return root;
 }
@@ -181,12 +192,14 @@ export function* sectionBlocks(text: string): Generator<Root["children"], Root |
 // Only the return value commits the pending blocks. If a late definition
 // contradicts the hints, discard them before starting the whole-file parse.
 export function* reportBlocks(text: string): Generator<Root["children"] | null, Root> {
-  if (text.length >= 128 * 1024) {
+  // Structured notes can benefit from section parsing even when they're
+  // short enough to skip the separate opening preview.
+  if (text.length >= sectionSize) {
     const root = yield* sectionBlocks(text);
     if (root) return root;
     yield null;
   }
-  const root = parseTree(text);
+  const root = parseTree(text, true);
   yield root.children;
   return { ...root, children: [] };
 }

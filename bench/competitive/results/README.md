@@ -1,6 +1,8 @@
 # Meridian reading trial
 
-For the latest [prose parser results](../../../docs/performance.md#scorro-prose-parser), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/prose`.
+For the [small-file and browser search results](../../../docs/performance.md#small-reports-and-browser-find), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/idle`. The [paired notes](idle/notes.jsonl) and [five-second search trial](idle/search.jsonl) are separate playground experiments.
+
+For the earlier [prose parser results](../../../docs/performance.md#scorro-prose-parser), run `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/prose`.
 
 This is the original comparison. The [follow-up](../../../docs/performance.md#scorro-and-markdown-it) measures the revised Scorro worker and drawing code against markdown-it. Run `pnpm exec node bench/competitive/summary.mjs --pair` for the follow-up medians and ranges.
 

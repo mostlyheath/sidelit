@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro shorter reports and browser search (2026-12-19)
+
+- Type checking and both production frontend builds passed on Linux. Vitest passed 1,316 tests with five skipped. All 32 Scorro Chromium cases passed, including backward selection across preview replacement, idle layout limits and cancellation.
+- Streamed trees matched whole-file parses including positions on eight generated sizes and four local reports. A separate comparison passed on 5,760 varied paragraphs. The optimized parser and reader stress checks passed.
+- The [renderer and playground comparisons](docs/performance.md#small-reports-and-browser-find) covered 72 renderer opens, 48 shorter file opens and eight searches after five seconds of reading time. Idle layout increased peak memory before search. Native Mac and physical phone performance remain unmeasured.
+
 ## Scorro prose parser (2026-12-19)
 
 - Type checking and both production frontend builds passed. Vitest passed 1,313 tests with five skipped. The 31 Scorro and six update-channel cases passed in Chromium.
