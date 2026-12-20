@@ -139,7 +139,7 @@ export default function App() {
     return () => removeEventListener("resize", resized);
   }, []);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-  useRoving(sidebarElement, '.tree-row, .reading-forget', treeStep, '[aria-current="page"], .selected', sidebar);
+  useRoving(sidebarElement, '.tree-row, .reading-resume, .reading-forget', treeStep, '[aria-current="page"], .selected', sidebar);
   const [width, setWidth] = useState(240);
   const [refresh, setRefresh] = useState(0);
   const [messages, setMessages] = useState<Queued[]>([]);
@@ -806,7 +806,7 @@ export default function App() {
     setCompare(null);
     if (!workspaceRef.current) await root(file.parent);
   };
-  const openReading = async ({ path, waiting, away }: ReadingRow) => {
+  const openReading = async ({ path, waiting, away }: ReadingRow, resume = false) => {
     if (modalBusy.current || quitting.current) return;
     modalBusy.current = true;
     try {
@@ -814,11 +814,22 @@ export default function App() {
       if (waiting) { await api.remoteTake(waiting.machine, waiting.entry.id); return; }
       if (!reading.has(path)) return;
       const index = reading.index(path);
-      if (documents.get(path)) { setActive(path); setServerUrl(""); setCompare(null); }
+      const alreadyOpen = documents.get(path);
+      if (alreadyOpen) { activeRef.current = path; setActive(path); setServerUrl(""); setCompare(null); }
       else if (index === undefined) await open(path);
       else {
         const file = await api.openReading(index);
-        if (file) await showLocal(file);
+        if (!file) return;
+        await showLocal(file);
+      }
+      if (resume && activeRef.current === path && !quitting.current && reading.scorro(path).load()) {
+        // The saved slot grants nothing. Use the canonical document the
+        // ordinary Reading command actually reopened, after native approval.
+        const target = documents.get(path);
+        if (target?.format === "markdown" && !target.stagedPlan && !isRemote(path) && !isClipboard(path)) {
+          const restore = active === path ? rememberReadSelection(target) : undefined;
+          setScorroSession({ path, restore, file: annotations.open(path) });
+        }
       }
     } catch { say("Sidelit could not reopen that document."); }
     finally { modalBusy.current = false; }
@@ -1244,7 +1255,9 @@ export default function App() {
       workspace, active, initialized,
       // Pi's answers are dropped from the log too: they are the agent's words about the person's documents.
       // Review notes and the passages they quote are the person's words too.
-      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts(), ...places.flatMap(p => [p.path, p.seen?.hash ?? ""]), ...evidence.texts],
+      texts: [...messageTexts(reviewState.record.notes), ...requestTexts(requestHistory), ...verdicts.texts(),
+        ...places.flatMap(p => [p.path, p.seen?.hash ?? "", p.scorro?.revision ?? "", p.scorro?.fingerprint ?? ""]),
+        ...evidence.texts],
     });
   }, [unsentFeedback, feedback, reviewEditingId, workspace, active, initialized, reviewState.record.notes, requestHistory, verdictList, places, evidence.texts]);
   // One panel at a time in the slot: the composer or Notes coming forward puts the review's notes away.
@@ -1911,7 +1924,7 @@ export default function App() {
             nothingOpen={nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
             reading={<Contained name="The reading list"><ReadingList places={places} docs={docs} refresh={refresh}
               remote={remote} waiting={waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)))}
-              active={active} workspace={workspace} onOpen={row => void openReading(row)}
+              active={active} workspace={workspace} onOpen={(row, resume) => void openReading(row, resume)}
               onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} beforeCheck={() => reading.flush()} /></Contained>}
             view={sidebarView}
             setView={setSidebarView}
@@ -2263,7 +2276,7 @@ export default function App() {
         }} /></Contained>, panelSlot)}
       {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
-      {scorro && scorroSession && <ScorroPreview file={scorroSession.file} doc={scorro} title={name(scorro.path)} onClose={() => {
+      {scorro && scorroSession && <ScorroPreview reading={reading} file={scorroSession.file} doc={scorro} title={name(scorro.path)} onClose={() => {
         const restored = scorroSession?.restore?.(scorro);
         if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
         closeScorro();

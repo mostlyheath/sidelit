@@ -27,7 +27,9 @@ test("reopening Contents reveals a deep section beside its page and keeps bookma
   await expect(section).toHaveAttribute("aria-current", "location");
   await expect(section).toBeInViewport({ ratio: 0.99 });
   await expect(heading).toBeInViewport();
-  const bookmark = nav.getByRole("region", { name: "Bookmarks" }).getByRole("button");
+  const saved = nav.getByRole("region", { name: "Bookmarks" });
+  const bookmark = saved.getByRole("button", { name: /Go to bookmark/ });
+  await expect(saved).toContainText("until you switch files or close this page");
   await expect(bookmark).toBeInViewport();
   await nav.getByRole("button", { name: "Observation 1", exact: true }).click();
   await expect(heading).not.toBeInViewport();

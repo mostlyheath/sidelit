@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import Contained from "./Contained";
 import type { AnnotationFile } from "./annotations";
+import type { Reading } from "./reading";
 import { dirty, type Document } from "./documents";
 
 const loadReader = () => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader }));
@@ -32,13 +33,15 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, file, onClose }: {
+export default function ScorroPreview({ doc, title, file, reading, onClose }: {
+  reading: Reading;
   file: AnnotationFile;
   doc: Document;
   title: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const history = useMemo(() => reading.scorro(doc.path), [reading, doc.path]);
   const [open, setOpen] = useState(false);
   const { status, memory, reason } = useSyncExternalStore(file.subscribe, file.snapshot);
   const [confirmDiscard, setConfirmDiscard] = useState<number>();
@@ -52,7 +55,9 @@ export default function ScorroPreview({ doc, title, file, onClose }: {
   const [input, setInput] = useState(snapshot);
   const [linkFailed, setLinkFailed] = useState(false);
   const changed = input.sequence !== doc.revision;
+  const loadImage = useCallback((reference: string) => api.image(doc.path, reference), [doc.path]);
   const close = () => {
+    reading.rememberReader();
     dialog.current?.close();
     onClose();
   };
@@ -68,17 +73,17 @@ export default function ScorroPreview({ doc, title, file, onClose }: {
     void loadReader().catch(() => {});
     // On a warm open the cached reader would otherwise try to focus its pane while the dialog is hidden.
     setOpen(true);
-    return () => element.close();
-  }, []);
+    return () => { reading.rememberReader(); element.close(); };
+  }, [reading]);
 
   return <dialog ref={dialog} className="scorro-preview" aria-label="Scorro Reader"
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="scorro-preview-body">
       <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
         <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
-          {open && (memory ? <Reader memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
+          {open && (memory ? <Reader history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
             title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
-            onClose={close} onLink={onLink} /> : <button onClick={close}>Cancel opening Scorro</button>)}
+            onClose={close} onLink={onLink} loadImage={loadImage} /> : <button onClick={close}>Cancel opening Scorro</button>)}
         </Suspense>
       </Contained>
     </div>
@@ -102,7 +107,12 @@ export default function ScorroPreview({ doc, title, file, onClose }: {
     </div>}
     {changed && <div className="scorro-preview-notice" role="status">
       A newer version is available.
-      <button onClick={() => setInput(snapshot())}>Read updated version</button>
+      <button onClick={() => {
+        // Capture while the old pane and its decorations still have their
+        // original geometry, even if its scroll event hasn't fired yet.
+        reading.rememberReader();
+        setInput(snapshot());
+      }}>Read updated version</button>
     </div>}
     {doc.pending && <div className="scorro-preview-notice" role="status">
       {doc.pending.snapshot ? "The file changed on disk." : "The file is unavailable."}

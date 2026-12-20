@@ -25,7 +25,7 @@ function Playground() {
       prepareParser();
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
       if (request !== sequence.current) return;
-      if (occupied.current && !window.confirm("Switch files and discard your highlights, notes and drafts?")) return;
+      if (occupied.current && !window.confirm("Switch files and discard your bookmarks, highlights, notes and drafts?")) return;
       setDocument({ title: file.name, text, id: String(request) });
     } catch {
       if (request === sequence.current) setMessage("Couldn’t read this file. Choose a UTF-8 Markdown document.");

@@ -1,0 +1,70 @@
+/* Keep controls out of selections, the text index and copied passages. */
+.scorro-reader .sc-table-open, .sc-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: 500 14px/1.35 var(--sc-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--sc-link);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.scorro-reader .sc-table-open {
+  width: 100%;
+  min-height: 44px;
+  position: sticky;
+  left: 0;
+}
+.sc-table-open::before, .sc-table-bar::before { content: attr(data-size); color: var(--sc-mute); }
+.sc-table-open::after { content: "Expand table ↗"; }
+.scorro-reader .sc-table-open:focus-visible, .scorro-table:focus-visible, .sc-table-pan:focus-visible {
+  outline: 2px solid var(--sc-link);
+  outline-offset: -2px;
+}
+
+.sc-table-view[open] {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 94vw;
+  max-width: none;
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid var(--sc-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--sc-paper);
+  color: var(--sc-ink);
+  box-shadow: 0 14px 44px #0002;
+}
+.sc-table-view::backdrop { background: #11161280; }
+.sc-table-bar { flex: none; padding: 4px 8px 4px 16px; }
+.sc-table-bar button::before { content: "Close ×"; }
+.sc-table-pan { overflow: auto; overscroll-behavior: contain; scroll-padding-top: 3em; }
+.sc-table-view .sc-table-pan table { border-collapse: separate; border-spacing: 0; }
+.sc-table-view .sc-table-pan :is(th,td) { padding-inline: .85em; border-top: 0; }
+.sc-table-view .sc-table-pan th {
+  min-width: 7em;
+  text-wrap: balance;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--sc-ink);
+  background: var(--sc-soft);
+}
+.sc-table-pan[data-frozen] tr > :first-child {
+  position: sticky;
+  left: 0;
+  box-shadow: 1px 0 var(--sc-line);
+}
+.sc-table-pan[data-frozen] tr > td:first-child { background: var(--sc-paper); }
+.sc-table-pan[data-frozen] tr > th:first-child { z-index: 2; }
+@media (hover: hover) {
+  .sc-table-view tbody tr:hover { background: var(--sc-soft); }
+}
+@media (max-width: 600px) {
+  .sc-table-view[open] { width: 100vw; max-height: 100dvh; border-inline: 0; border-radius: 0; }
+}

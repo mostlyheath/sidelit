@@ -262,7 +262,7 @@ function previewSelection(page: HTMLElement, next: DocumentFragment) {
 }
 
 export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInput,
-  status: (state: ReadingState) => void, follow?: (href: string, label: string, block?: number) => void) {
+  status: (state: ReadingState) => void, follow?: (href: string, label: string, block: number | undefined, origin: HTMLElement) => void) {
   const session = new AbortController();
   const removeSelection = installMathSelection(page);
   let drawing: AbortController | undefined;
@@ -295,7 +295,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
       signal,
       // Prefix parsing can misidentify a link whose definition occurs later.
       onLink: doc.partial || !follow ? undefined : (href, el) => {
-        if (!signal.aborted) follow(href, el.textContent || href, href.startsWith("#") ? renderer.targetBlock(href) : undefined);
+        if (!signal.aborted) follow(href, el.textContent || href, href.startsWith("#") ? renderer.targetBlock(href) : undefined, el);
       },
     });
     let index = 0;

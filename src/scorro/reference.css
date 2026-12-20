@@ -1,0 +1,55 @@
+.sc-panel.sc-cite {
+  display: flex;
+  flex-direction: column;
+  top: auto;
+  bottom: 12px;
+  width: min(456px, 100% - 24px);
+  max-height: min(80%, 540px);
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.sc-panel.sc-cite[data-above] { bottom: auto; top: 12px; }
+.scorro-reader .sc-citing { background: var(--sc-soft); }
+.sc-panel.sc-cite header {
+  margin: 0;
+  padding: 4px 8px 4px 20px;
+  color: var(--sc-link);
+  font-size: 13px;
+  letter-spacing: .025em;
+}
+.sc-cite-body {
+  padding: 16px 20px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 17px/1.55 var(--sc-serif);
+  user-select: text;
+}
+.sc-cite-title { font: 600 21px/1.25 var(--sc-serif); }
+.sc-cite-title:empty { display: none; }
+.sc-cite-body p { margin: 0; }
+.sc-cite-body :is(p, bdi):not(:first-child) { margin-top: .65em; }
+.sc-cite-body bdi { display: block; color: var(--sc-mute); font: 15px/1.45 var(--sc-code); }
+.sc-cite-body code { font: 1em/1.4 var(--sc-code); background: var(--sc-soft); }
+.sc-cite-body .katex-display { overflow-x: auto; padding-block: .15em; margin-block: .65em 0; font-size: .9em; }
+.sc-cite footer {
+  border-top: 1px solid var(--sc-line);
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.sc-cite .sc-follow { margin-inline-start: auto; color: var(--sc-link); font-weight: 600; }
+.scorro-reader .scorro-footnote > sup.scorro-reference {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  font: 600 14px/1.3 var(--sc-sans);
+  color: var(--sc-link);
+}
+.scorro-reader .scorro-footnote > sup.scorro-reference::before { content: "Footnote\00a0"; }
+.scorro-reader .sc-cite-back { font-size: 14px; margin-inline-start: auto; font-weight: 500; }
+.sc-cite-back::before { content: "↩  " attr(aria-label); white-space: pre; }
+.scorro-reader .scorro-footnote > p { margin: 0 0 .65em; font: 1.02em/1.55 var(--sc-serif); color: var(--sc-ink); }
+.scorro-reader .scorro-reference a { padding: .35em .2em; border-radius: 3px; }
+.scorro-reader .scorro-reference a:is(:hover,:focus-visible) { background: var(--sc-soft); }

@@ -1,7 +1,7 @@
 .scorro-reader {
   --sc-ochre: color-mix(in srgb, var(--sc-warm) 84%, #bb8300);
 }
-.scorro-reader:not([data-focus]) .question-mark {
+.scorro-reader[data-margins=true]:not([data-focus]) .question-mark {
   box-shadow: -10px 0 var(--sc-paper), -12px 0 var(--sc-ochre);
 }
 .scorro-reader:not([data-focus]) .scorro-page ::highlight(scorro-notes) {
@@ -61,7 +61,7 @@
 }
 .question-summary { right: 14px; }
 .question-summary span { color: var(--sc-mute); margin-left: 10px; }
-.sc-questions i, .question-sheet header::before {
+.sc-questions i, .question-sheet header::before, .sc-pin span {
   display: inline-grid;
   place-items: center;
   width: 20px;
@@ -73,6 +73,23 @@
   color: var(--sc-ochre);
   font: 600 14px var(--sc-serif);
 }
+.scorro-reader button.sc-pin {
+  position: absolute;
+  padding: 0;
+  min-width: 0;
+  min-height: 44px;
+  user-select: none;
+}
+.sc-pin span { margin: 0; max-width: 100%; }
+@container prose (max-width: 450px) {
+  .sc-pin span { width: 17px; height: 17px; font-size: 12px; }
+}
+.sc-pin[data-resolved] span {
+  color: var(--sc-link);
+  border-color: currentColor;
+  background: color-mix(in srgb, var(--sc-link) 9%, var(--sc-paper));
+}
+.scorro-reader button.sc-all-notes { padding: 0; color: var(--sc-link); font-weight: 500; }
 .question-sheet header::before { content: "?" / ""; }
 .sc-panel.question-sheet[data-answered] header { color: var(--sc-link); }
 .question-sheet[data-answered] header::before {
@@ -181,6 +198,19 @@
 .sc-clear-marks button + button { color: var(--sc-warm); }
 .sc-sidebar .sc-excerpt button:disabled { opacity: 1; }
 .sc-sidebar .sc-excerpt button:disabled > span { -webkit-line-clamp: unset; }
+.sc-sidebar .sc-reattach {
+  color: var(--sc-link);
+  font-size: 14px;
+  padding-inline: 10px;
+  min-height: 44px;
+}
+.question-summary.sc-pick { max-width: calc(100% - 28px); }
+.question-sheet .sc-review blockquote + small { color: var(--sc-link); }
+.question-sheet .sc-review blockquote + small + blockquote { border-color: var(--sc-link); color: var(--sc-ink); }
+.question-sheet .sc-review mark { color: var(--sc-ink); background: var(--sc-mark); }
+.question-sheet .sc-review p { font-size: 14px; }
+.question-sheet .sc-review .question-row { gap: 6px; }
+.question-sheet .sc-review button { min-height: 44px; }
 @container scorro (max-width: 370px) {
   .question-actions:has(button:nth-child(4)) { display: grid; grid-template-columns: 1fr 1fr; }
 }

@@ -74,6 +74,7 @@
 }
 .sc-main { display: flex; flex: 1; min-height: 0; position: relative; }
 .sc-scroll {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
@@ -108,6 +109,7 @@
   pointer-events: none;
   white-space: nowrap;
 }
+.sc-load.sc-return-notice { width: max-content; max-width: 90%; white-space: normal; }
 .sc-panel {
   position: absolute;
   z-index: 2;
@@ -134,9 +136,6 @@
   font-weight: 600;
 }
 .sc-panel button svg { width: 18px; }
-.sc-cite .sc-follow { display: block; width: 100%; color: var(--sc-link); font-weight: 500; font-size: 14px; }
-.sc-panel.sc-cite { overflow-wrap: anywhere; top: auto; bottom: 20px; width: min(440px, 100% - 24px); }
-.sc-cite p { font: 17px/1.5 var(--sc-serif); margin-bottom: 10px; }
 .sc-panel.sc-find { display: flex; align-items: center; padding: 4px 5px 4px 14px; width: min(420px, 100% - 24px); }
 .sc-find input { flex: 1; min-width: 0; background: transparent; border: none; color: inherit; font: 16px var(--sc-sans); padding: 6px 4px; }
 .sc-find span { font-size: 13px; color: var(--sc-mute); }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import katex from "katex";
 import DOMPurify from "dompurify";
 import { parseDocument } from "@sidelit/scorro";
-import { createRenderer, installMathSelection, selectionAnchor, type RendererOptions } from "@sidelit/scorro/render";
+import { createRenderer, imageSource, installMathSelection, selectionAnchor, type RendererOptions } from "@sidelit/scorro/render";
 
 function page(text: string, options?: RendererOptions) {
   const doc = parseDocument({ id: "report", revision: "1", text });
@@ -367,6 +367,43 @@ describe("Scorro native selection anchors", () => {
     root.append(clone);
     select(clone, 0, clone, 1);
     expect(selectionAnchor(root, doc)).toBeUndefined();
+  });
+
+  it("keeps local image references scoped to their exact revision and original unlinked elements", () => {
+    const { doc, root } = page([
+      '![Plot](<figures/run one.png> "Measurements") ![Map][m]',
+      '[m]: assets/map.SVG "Map title"',
+      '[![Linked](linked.png)](link) ![Other](https://private.invalid/photo.png)',
+      '![Root](/root.png) ![Site](//site.invalid/x.png) ![File](file:///x.png) ![Data](data:image/png;base64,AA)',
+      '![Text](report.md) ![Plot](folder\\plot.png)',
+      '| Header |\n|---|\n| ![Cell](cell.png) |',
+    ].join("\n\n"));
+    const [plot, map, ...others] = root.querySelectorAll(".scorro-image");
+    expect(imageSource(doc, plot)).toEqual({ reference: "figures/run one.png", title: "Measurements" });
+    expect(imageSource(doc, map)).toEqual({ reference: "assets/map.SVG", title: "Map title" });
+    for (const other of others) expect(imageSource(doc, other)).toBeUndefined();
+    expect(root.innerHTML).not.toContain("figures/run");
+    expect(root.querySelector("[src], [href]")).toBeNull();
+    expect(imageSource(doc, plot.cloneNode(true) as Element)).toBeUndefined();
+    expect(imageSource({ ...doc }, plot)).toBeUndefined();
+    const partial = { ...doc, partial: true };
+    expect(imageSource(partial, createRenderer(partial).renderBlock(0).firstElementChild!)).toBeUndefined();
+  });
+
+  it("anchors beside a figure and in the second paragraph of a footnote without generated labels", () => {
+    const { root, doc } = page("See ![plot](plot.png) now.[^a]\n\n[^a]: Evidence.\n\n    Second *line*.");
+    const p = root.querySelector("p")!;
+    const after = p.childNodes[2];
+    p.querySelector(".scorro-image")!.append(document.createElement("button"));
+    select(after, 1, after, 4);
+    expect(selectionAnchor(root, doc)).toMatchObject({ quote: "now", match: { start: 9, end: 12 } });
+    const note = root.querySelector("aside")!;
+    note.querySelector("sup")!.append(document.createElement("button"));
+    const line = note.querySelector("em")!.firstChild!;
+    select(line, 0, line, 4);
+    expect(selectionAnchor(root, doc)).toMatchObject({ quote: "line", match: { start: 17, end: 21 } });
+    select(note, 0, note, note.childNodes.length);
+    expect(selectionAnchor(root, doc)?.quote).toBe("Evidence.\nSecond line.");
   });
 
   it("refuses generated footnote decorations and non-text graphics", () => {

@@ -33,7 +33,6 @@ test("only real changes write, preserving unknown fields and excluding navigatio
   const record = { ...data, origin: "external", highlights: [h], notes: [q] };
   const { ready, file, storeAnnotations } = open({ ...initial, data: record });
   const memory = await ready;
-  memory.position = { revision: "1", place: { block: 2, fraction: 0 }, bookmarks: [5] };
   const marks = { notes: memory.notes, highlights: memory.highlights };
   memory.update!({ ...marks, draft: { ...question, id: "new", text: "" } });
   await file.flush();
@@ -84,6 +83,12 @@ test("reload after a conflict ignores callbacks from the discarded view", async 
 test("newer, malformed and foreign evidence never gets rewritten or partially displayed", async () => {
   for (const [record, status] of [
     [{ ...data, version: 7 }, "newer"],
+    [{ ...data, bookmarks: [{ passage: { ...passage, version: 3 }, offset: 0 }] }, "newer"],
+    [{ ...data, bookmarks: [{ passage, offset: -1 }] }, "unavailable"],
+    [{ ...data, bookmarks: [{ passage, offset: 1.5 }] }, "unavailable"],
+    [{ ...data, bookmarks: [{ passage, offset: 1000001 }] }, "unavailable"],
+    [{ ...data, bookmarks: null }, "unavailable"],
+    [{ ...data, bookmarks: Array(511).fill({ passage, offset: 0 }) }, "unavailable"],
     [{ ...data, notes: [{ ...question, answer: { ...passage, version: 8 } }] }, "newer"],
     [{ ...data, highlights: [{ ...passage, id: "another document" }] }, "unavailable"],
     [{ ...data, notes: [{ ...question, kind: "thought", answer: passage }] }, "unavailable"],
@@ -101,4 +106,25 @@ test("newer, malformed and foreign evidence never gets rewritten or partially di
     expect(storeAnnotations).not.toHaveBeenCalled();
   }
   expect(decodeAnnotations(id, data)).toEqual(data);
+});
+
+test("bookmarks, draft saves and clear annotations share a writer without erasing one another", async () => {
+  const bookmark = { passage, offset: 250000, future: "kept" };
+  const { ready, file, storeAnnotations } = open({ ...initial, data: { ...data, bookmarks: [bookmark] } });
+  const memory = await ready;
+  expect(memory.bookmarks).toEqual([bookmark]);
+  expect(storeAnnotations).not.toHaveBeenCalled();
+  const draft = { ...question, id: "draft" };
+  memory.update!({ ...data, draft });
+  const next = [bookmark, { passage: { ...passage, revision: "disk:2" }, offset: 0 }];
+  memory.saveBookmarks!(next);
+  await file.flush();
+  expect(storeAnnotations).toHaveBeenCalledTimes(1);
+  expect(storeAnnotations.mock.calls[0][2]).toMatchObject({ ...data, bookmarks: next, draft });
+  memory.update!({ highlights: [], notes: [], draft: undefined });
+  await file.flush();
+  expect(storeAnnotations.mock.calls[1][2]).toEqual({ version: 1, highlights: [], notes: [], bookmarks: next });
+  memory.saveBookmarks!([]);
+  await file.flush();
+  expect(storeAnnotations).toHaveBeenLastCalledWith(path, "new", null);
 });

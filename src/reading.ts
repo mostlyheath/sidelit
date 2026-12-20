@@ -6,11 +6,24 @@ import { isRemote } from "./remote-id";
 
 export type View = "read" | "edit" | "source";
 export interface Anchor { block: number; offset: number }
+export interface ReaderPlace extends Anchor {
+  revision: string;
+  fingerprint?: string;
+  unique?: boolean;
+  character?: number;
+  end?: boolean;
+}
+export interface ReaderHistory {
+  load(): ReaderPlace | undefined;
+  save(place?: ReaderPlace): void;
+  track(capture: () => void): () => void;
+}
 export interface Place extends Partial<Record<View, Anchor>> {
   path: string;
   updated: number;
   seen?: { at: number; hash: string };
   handed?: number;
+  scorro?: ReaderPlace;
 }
 interface Backend {
   loadReading(): Promise<{ entries: Place[]; newer?: number }>;
@@ -109,6 +122,25 @@ export class Reading {
 
   anchor(path: string, view: View) { return this.places.get(path)?.[view]; }
 
+  // Scorro can sit on top of either editor. Keep the underlying view's
+  // coordinates intact. Forget and the existing history bounds apply to both.
+  private captureReader?: () => void;
+  scorro(path: string): ReaderHistory {
+    return {
+      load: () => this.places.get(path)?.scorro,
+      save: scorro => {
+        if (this.forgotten.has(path) || isRemote(path) || isClipboard(path)) return;
+        if (!scorro && !this.places.get(path)?.scorro) return;
+        this.update(path, { scorro });
+      },
+      track: capture => {
+        this.captureReader = capture;
+        return () => { if (this.captureReader === capture) this.captureReader = undefined; };
+      },
+    };
+  }
+  rememberReader() { this.captureReader?.(); }
+
   move(path: string, view: View, anchor: Anchor) {
     if (this.forgotten.has(path)) return;
     const before = this.anchor(path, view);
@@ -135,7 +167,10 @@ export class Reading {
     const old = this.places.get(path);
     this.places.delete(path);
     this.places.set(path, { ...old, path, updated: Date.now(), ...change });
-    let notify = "seen" in change || "handed" in change;
+    // Publish new private identifiers for the error log's redaction pass,
+    // but keep small movements inside the same block off the React path.
+    let notify = "seen" in change || "handed" in change || ("scorro" in change &&
+      (old?.scorro?.revision !== change.scorro?.revision || old?.scorro?.fingerprint !== change.scorro?.fingerprint));
     if (this.places.size > LIMIT) {
       const entries = [...this.places.values()].filter(p => isRemote(p.path) === isRemote(path));
       if (entries.length > LIMIT) {
@@ -154,6 +189,7 @@ export class Reading {
   }
 
   flush(final = false) {
+    if (final) this.rememberReader();
     clearTimeout(this.timer);
     if (!this.writable || (!this.changed && !final)) return this.writing;
     const entries = [...this.places.values()].filter(p => !isRemote(p.path)).sort((a, b) => b.updated - a.updated);

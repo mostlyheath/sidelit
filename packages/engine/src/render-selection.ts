@@ -8,18 +8,18 @@ export function activeRange(page: HTMLElement) {
   return page.contains(range.commonAncestorContainer) ? range : undefined;
 }
 
-function selected(page: HTMLElement, range: Range) {
+function selected(page: HTMLElement, range: Range, selector = formula) {
   const start = range.commonAncestorContainer;
   const root = start instanceof Element ? start : start.parentElement;
   if (!root) return [];
-  const one = root.closest<HTMLElement>(formula);
+  const one = root.closest<HTMLElement>(selector);
   if (one && page.contains(one)) return [one];
-  return [...root.querySelectorAll<HTMLElement>(formula)].filter(el => range.intersectsNode(el));
+  return [...root.querySelectorAll<HTMLElement>(selector)].filter(el => range.intersectsNode(el));
 }
 
 function copyText(range: Range, equations: HTMLElement[]) {
   const first = equations[0];
-  if (first.contains(range.commonAncestorContainer)) return first.dataset.tex!;
+  if (first?.contains(range.commonAncestorContainer)) return first.dataset.tex!;
   const fragment = range.cloneContents();
   if (fragment.childNodes.length === 1 && fragment.firstElementChild?.matches(formula)) return first.dataset.tex!;
   // A collapsed sizing row contributes to layout before it is readable.
@@ -65,7 +65,8 @@ export function installMathSelection(page: HTMLElement): () => void {
     const range = activeRange(page);
     if (!range) return;
     const equations = selected(page, range);
-    if (!equations.length) return;
+    // Do not export native image data URLs in the clipboard's HTML flavor.
+    if (!equations.length && !selected(page, range, ".scorro-image img").length) return;
     event.clipboardData.setData("text/plain", copyText(range, equations));
     event.preventDefault();
   }

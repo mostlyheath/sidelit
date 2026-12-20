@@ -4,28 +4,34 @@ import { blocksOf } from "./surface";
 import { passageParts } from "./passage";
 import type { ReadingNote } from "./memory";
 
-export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: ScorroAnchor[], notes: ReadingNote[]) {
-  const marks = useMemo(() => {
+export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: ScorroAnchor[], notes: ReadingNote[], draft?: ScorroAnchor) {
+  const resolved = useMemo(() => {
     const anchors = [...highlights];
     for (const q of notes) {
       anchors.push(q.passage);
       if (q.answer) anchors.push(q.answer);
     }
+    if (draft) anchors.push(draft);
     const resolutions = resolveAnchors(doc, anchors);
     const blocks = blocksOf(article);
     const located = new Map<ScorroAnchor, ReturnType<typeof passageParts> & ScorroMatch>();
+    const candidates = new Map<ScorroAnchor, ScorroMatch>();
     anchors.forEach((anchor, i) => {
       const result = resolutions[i];
       // A modified or ambiguous passage still belongs in Contents, never on a guessed block.
+      if (result.status === "modified") candidates.set(anchor, result.candidate);
+      // The draft can be repaired but should not paint the page until kept.
+      if (anchor === draft) return;
       if (!("match" in result)) return;
       const { match } = result;
       const element = blocks[match.block];
       if (element instanceof HTMLElement)
         located.set(anchor, { ...match, ...passageParts(doc, match, element) });
     });
-    return located;
-  }, [article, doc, highlights, notes]);
+    return { marks: located, candidates, draftLocated: !!draft && "match" in resolutions.at(-1)! };
+  }, [article, doc, highlights, notes, draft]);
 
+  const { marks } = resolved;
   useLayoutEffect(() => {
     if (!marks.size) return;
     const highlighted = new Set(highlights);
@@ -54,5 +60,5 @@ export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: 
     register("scorro-notes", underline);
     return () => cleanup.forEach(remove => remove());
   }, [article, highlights, marks]);
-  return marks;
+  return resolved;
 }

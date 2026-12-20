@@ -6,7 +6,7 @@ type Backend = Pick<typeof api, "loadAnnotations" | "storeAnnotations">;
 type State = { status: "loading"; memory?: undefined; reason?: undefined } |
   { status: "ready" | "failed" | "unavailable" | "newer"; memory: ReadingMemory; reason?: string };
 
-const empty = (): Annotations => ({ notes: [], highlights: [] });
+const empty = (): AnnotationData => ({ version: 1, notes: [], highlights: [] });
 const unsaved = () => new Problem("Reading annotations couldn’t be saved.",
   "Open Scorro Reader to retry or discard your unsaved annotation changes.");
 
@@ -46,23 +46,33 @@ export class AnnotationFile {
       if (saved === "newer") return this.publish({ status: "newer", memory: fallback });
       if (saved === "invalid") throw new Error();
       this.token = token;
-      const { highlights, notes, draft, ...extras } = saved ?? empty();
-      const memory: ReadingMemory = { id, highlights, notes, draft };
+      const { highlights, notes, draft, bookmarks = [], ...extras } = saved ?? empty();
+      const memory: ReadingMemory = { id, highlights, notes, draft, bookmarks };
+      const persist = (q: Annotations["draft"]) => q?.text.trim() ? q : undefined;
+      const queue = (immediate: boolean) => {
+        const { notes, highlights, bookmarks = [] } = memory;
+        const draft = persist(memory.draft);
+        this.revision++;
+        this.pending = notes.length || highlights.length || draft || bookmarks.length
+          ? { ...extras, highlights, notes, draft, ...(bookmarks.length ? { bookmarks } : {}) }
+          : null;
+        clearTimeout(this.timer);
+        if (immediate) this.start();
+        else this.timer = setTimeout(() => this.start(), 350);
+      };
+      memory.saveBookmarks = next => {
+        if (memory !== this.state.memory || memory.bookmarks === next) return;
+        memory.bookmarks = next;
+        queue(true);
+      };
       memory.update = values => {
         if (memory !== this.state.memory) return;
         const changed = memory.notes !== values.notes || memory.highlights !== values.highlights;
-        const persist = (q: Annotations["draft"]) => q?.text.trim() ? q : undefined;
         const typed = persist(values.draft);
         const draftChanged = persist(memory.draft) !== typed;
         Object.assign(memory, values);
         if (!changed && !draftChanged) return;
-        this.revision++;
-        this.pending = values.notes.length || values.highlights.length || typed
-          ? { ...extras, version: 1, highlights: values.highlights, notes: values.notes, draft: typed }
-          : null;
-        clearTimeout(this.timer);
-        if (changed || !typed) this.start();
-        else this.timer = setTimeout(() => this.start(), 350);
+        queue(changed || !typed);
       };
       this.publish({ status: "ready", memory });
     } catch {
@@ -90,7 +100,7 @@ export class AnnotationFile {
         const reason = error === "The saved annotations changed. They were left alone."
           ? "Another copy changed. Reload it before making more changes."
           : error === "These annotations exceed the limit for one document."
-            ? "Remove a mark or shorten a question, then retry." : undefined;
+            ? "Remove a mark or bookmark, or shorten a note, then retry." : undefined;
         this.publish({ status: "failed", memory: this.state.memory!, reason });
         return;
       }
@@ -155,6 +165,7 @@ export const annotations = {
       const memory = file.snapshot().memory;
       if (!memory) continue;
       const marks = [...memory.highlights];
+      for (const b of memory.bookmarks ?? []) marks.push(b.passage);
       for (const q of [...memory.notes, memory.draft]) {
         if (!q) continue;
         values.push(q.text);

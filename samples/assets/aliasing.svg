@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 364" width="900" height="364" font-family="Helvetica, Arial, sans-serif" font-size="19" fill="#303731">
+  <title>Two sine waves agree at every sample</title>
+  <desc>From zero to one second, a 2 Hz wave and a 10 Hz wave pass through the same nine dots at intervals of 125 milliseconds.</desc>
+  <rect width="900" height="364" rx="8" fill="#fbfaf5"/>
+  <g stroke="#dfdfd6" fill="none">
+    <path d="M60 72H860 M60 288H860 M60 72V288 M160 72V288 M260 72V288 M360 72V288 M460 72V288 M560 72V288 M660 72V288 M760 72V288 M860 72V288"/>
+    <path d="M60 180H860" stroke="#b4b7ac"/>
+  </g>
+  <g text-anchor="end">
+    <text x="43" y="78">1</text><text x="43" y="186">0</text><text x="43" y="294">−1</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="60" y="320">0</text><text x="160" y="320">125</text><text x="260" y="320">250</text>
+    <text x="360" y="320">375</text><text x="460" y="320">500</text><text x="560" y="320">625</text>
+    <text x="660" y="320">750</text><text x="760" y="320">875</text><text x="860" y="320">1000</text>
+    <text x="460" y="352">Time (ms)</text>
+  </g>
+  <g fill="none" stroke="#b1582c" stroke-width="2.5">
+    <path d="M60 180 c6.67 -56.55 13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108
+      s13.33 -108 20 -108 s13.33 51.45 20 108 s13.33 108 20 108 s13.33 -51.45 20 -108"/>
+    <path d="M180 32h40"/>
+  </g>
+  <path d="M60 32h40 M60 180 c33.33 -56.55 66.67 -108 100 -108 s66.67 51.45 100 108 s66.67 108 100 108 s66.67 -51.45 100 -108
+    s66.67 -108 100 -108 s66.67 51.45 100 108 s66.67 108 100 108 s66.67 -51.45 100 -108" fill="none" stroke="#116962" stroke-width="4"/>
+  <g stroke="#fbfaf5" stroke-width="2" fill="#192927">
+    <circle cx="320" cy="32" r="7"/>
+    <circle cx="60" cy="180" r="7"/><circle cx="160" cy="72" r="7"/><circle cx="260" cy="180" r="7"/>
+    <circle cx="360" cy="288" r="7"/><circle cx="460" cy="180" r="7"/><circle cx="560" cy="72" r="7"/>
+    <circle cx="660" cy="180" r="7"/><circle cx="760" cy="288" r="7"/><circle cx="860" cy="180" r="7"/>
+  </g>
+  <text x="110" y="38">2 Hz</text><text x="230" y="38">10 Hz</text><text x="337" y="38">Sample</text>
+</svg>

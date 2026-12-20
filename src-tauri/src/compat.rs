@@ -83,7 +83,7 @@ fn write_all(dir: &Path) {
     store
         .checkpoint(&data.join("recovery/session.json"), session)
         .unwrap();
-    reading::save(&data.join("reading"), vec![place()], |_| true).unwrap();
+    reading::save(&data.join("reading"), vec![place(true)], |_| true).unwrap();
     let id = files::hash(DOCUMENT.as_bytes());
     annotations::store(
         &data.join("annotations"),
@@ -199,15 +199,21 @@ fn check_recovery(dir: &Path) -> Result<Outcome, String> {
     }
     expect(loaded, "the session with its unsent request")
 }
-fn place() -> reading::Entry {
-    serde_json::from_value(json!({
+fn place(with_scorro: bool) -> reading::Entry {
+    let mut place = json!({
         "path": DOCUMENT, "updated": 100, "handed": 100,
         "seen": {"at": 99, "hash": files::hash(b"compat")},
         "read": {"block": 3, "offset": 500000},
         "edit": {"block": 5, "offset": 0},
         "source": {"block": 12, "offset": 4000}
-    }))
-    .unwrap()
+    });
+    if with_scorro {
+        place["scorro"] = json!({
+            "revision":format!("disk:{}", files::hash(b"compat")),
+            "block":7,"offset":750000,"character":25,"fingerprint":"0123456789abcdef","unique":true
+        });
+    }
+    serde_json::from_value(place).unwrap()
 }
 
 fn check_reading(dir: &Path) -> Result<Outcome, String> {
@@ -219,7 +225,10 @@ fn check_reading(dir: &Path) -> Result<Outcome, String> {
     if loaded.newer.is_some() {
         return Ok(Outcome::Newer);
     }
-    expect(loaded.entries == [place()], "the reading places and hash")
+    expect(
+        loaded.entries == [place(false)] || loaded.entries == [place(true)],
+        "the reading places and hash",
+    )
 }
 
 fn check_annotations(dir: &Path) -> Result<Outcome, String> {
@@ -235,12 +244,15 @@ fn check_annotations(dir: &Path) -> Result<Outcome, String> {
     let data = loaded.data.ok_or("missing annotations")?;
     expect(
         data["highlights"][0]["quote"] == "x🍊"
+            && data.get("bookmarks").is_none_or(|marks| {
+                marks[0]["passage"]["id"] == id && marks[0]["offset"] == 375000
+            })
             && data["notes"][0]["answer"]["id"] == id
             && data["notes"][1]["kind"] == "thought"
             && data["notes"][1]["text"] == "A personal note."
             && data["draft"]["kind"] == "thought"
             && data["draft"]["text"] == "How",
-        "a highlight, answered question, thought and draft",
+        "a highlight, answered question, thought, draft and optional bookmark",
     )
 }
 
@@ -481,5 +493,5 @@ fn reads_frozen_reading_places() {
         include_bytes!("../../tests/fixtures/compat/reading-1/places.json"),
     )
     .unwrap();
-    assert_eq!(reading::read(&dir).unwrap().entries, [place()]);
+    assert_eq!(reading::read(&dir).unwrap().entries, [place(false)]);
 }

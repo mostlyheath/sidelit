@@ -1,13 +1,18 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { blockText, type ScorroHeading } from "@sidelit/scorro";
+import type { ScorroHeading } from "@sidelit/scorro";
 import { Icon } from "./Icon";
-import type { ReadingState } from "./surface";
+import type { BookmarkLocation } from "./bookmarks";
+import type { ReadingBookmark } from "./memory";
+import type { Place, ReadingState } from "./surface";
 import "./contents.css";
 
 interface Props extends ReadingState {
   id: string;
   current: number;
-  bookmarks: readonly number[];
+  bookmarks: readonly BookmarkLocation[];
+  removeBookmark: (item: ReadingBookmark) => void;
+  goBookmark: (spot: Place) => void;
+  durable: boolean;
   marks?: ReactNode;
   go: (block: number) => void;
 }
@@ -23,7 +28,7 @@ function sectionAt(headings: readonly ScorroHeading[], block: number) {
   return start - 1;
 }
 
-export function Contents({ id, doc, stage, current, bookmarks, marks, go }: Props) {
+export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, goBookmark, durable, marks, go }: Props) {
   const outline = useRef<HTMLDivElement>(null);
   const opened = useRef<Props["doc"]>(undefined);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -74,14 +79,40 @@ export function Contents({ id, doc, stage, current, bookmarks, marks, go }: Prop
   const saved = useMemo(() => doc && bookmarks.length > 0 &&
     <section aria-label="Bookmarks">
       <h3>Bookmarks</h3>
-      {bookmarks.map(i => <button className="sc-item" key={i} disabled={!ready} onClick={() => go(i)}>
-        <Icon name="bookmark" />{blockText(doc, i).slice(0, 84) || "Block " + (i + 1)}
-      </button>)}
-      <p>Bookmarks last until you change or close this document.</p>
-    </section>, [doc, bookmarks, ready, go]);
+      {bookmarks.map(({ item, spot }, i) => {
+        const { quote, path, kind, before, after } = item.passage;
+        const heading = path.at(kind === "heading" ? -2 : -1);
+        // A long-block excerpt may start inside a word. Keep the underlying
+        // evidence intact, including the full quote when a bookmark is lost.
+        const excerpt = before && spot && !/\s$/.test(before) ? quote.replace(/^\S{1,28}\s+/, "") : quote;
+        return <div className="sc-bookmark" key={i}>
+          <button className="sc-item" disabled={!ready || !spot} title={quote}
+            aria-label={spot ? "Go to bookmark “" + quote + "”" : "Needs review, “" + quote + "”"}
+            aria-description={heading} onClick={() => spot && goBookmark(spot)}>
+            <Icon name="bookmark" />
+            <span>
+              {!spot ? <small>Needs review</small> : heading && <small>{heading}</small>}
+              <span>{before && "…"}{excerpt}{after && "…"}</span>
+            </span>
+          </button>
+          <button aria-label={"Remove bookmark “" + quote + "”"} title="Remove bookmark"
+            disabled={!ready} onClick={e => {
+              const row = e.currentTarget.parentElement!;
+              // With index keys the next bookmark inherits this button.
+              if (!row.nextElementSibling) {
+                const focus = row.previousElementSibling?.querySelector<HTMLButtonElement>("button:last-child") ??
+                  row.closest("nav")?.querySelector<HTMLHeadingElement>("h2");
+                focus?.focus();
+              }
+              removeBookmark(item);
+            }}><Icon name="close" /></button>
+        </div>;
+      })}
+      {!durable && <p>Bookmarks last until you switch files or close this page.</p>}
+    </section>, [doc, bookmarks, ready, goBookmark, removeBookmark, durable]);
 
   return <nav id={id} aria-label="Contents" className="sc-sidebar">
-    <h2>Contents</h2>
+    <h2 tabIndex={-1}>Contents</h2>
     {sections}
     <div className="sc-saved">{saved}{marks}</div>
   </nav>;

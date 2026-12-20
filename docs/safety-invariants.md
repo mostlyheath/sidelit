@@ -66,7 +66,9 @@ Pele, KaTeX, and that drawing are the only renderers of document content in the 
 
 ### Optional Scorro reader
 
-Scorro reads a snapshot of local Markdown. Its DOM never feeds the serializer, export, print or a save. Leave authored HTML inert and display image alternatives without fetching the destinations. Render only bounded, sanitized math and diagrams. A desktop link requires an explicit action and goes through `open_link`. Discard work for a replaced revision. The partial preview cannot supply an annotation or link destination. See `tests/scorro-render.test.ts`, `browser/scorro-technical.spec.ts` and `browser/scorro-desktop.spec.ts`.
+Scorro reads a snapshot of local Markdown. Its DOM never feeds the serializer, export, print or a save. Leave authored HTML inert. Scorro initially displays only image alternatives. Render only bounded, sanitized math and diagrams. A desktop link requires an explicit action and goes through `open_link`. Discard work for a replaced revision. The partial preview cannot supply an annotation, link destination or figure reference. See `tests/scorro-render.test.ts`, `browser/scorro-technical.spec.ts` and `browser/scorro-desktop.spec.ts`.
+
+Only **Show figure** in the desktop reader may resolve an eligible image. Take the reference from the original renderer element and matching document, never from a DOM attribute. Route it through the local document’s existing `image_data` checks. Allow only image data URLs in an `img`, including in zoom. Discard late replies on replacement. Keep loaded bytes out of copied passages. Previews never request the source or clone its links. A larger table reuses the original grid. See [figure](../browser/scorro-figures.spec.ts), [reference](../browser/scorro-citations.spec.ts) and [table](../browser/scorro-tables.spec.ts) tests.
 
 ### Export and print
 
@@ -132,7 +134,9 @@ Appearance updates must not remount editors, replace models, or write Markdown. 
 
 Close and Quit must revalidate live document revisions after awaits. App exit and update/restart also require live approvals for unsent requests and unsaved note edits; failed local note saves must stop exit. Never turn an attempted delivery into a new unsent note. Save Merged must use the explicitly reviewed disk hash, not the latest unseen version.
 
-Scorro annotations have a separate private writer. Drain it before closing its tab, quitting or restarting. On failure retain the latest changes and block exit until saved or explicitly discarded. Recheck pending writes after asynchronous decisions.
+Automatic Scorro reading positions use private reading history and contain no excerpts. A position fingerprint is only a navigation hint. Bookmarks and annotations need verified passage evidence. An uncertain match requires an explicit choice to reattach. See `browser/scorro-resume.spec.ts` and `browser/scorro-repair.spec.ts`.
+
+Scorro annotations and bookmarks have a separate private writer. Drain it before closing its tab, quitting or restarting. On failure retain the latest changes and block exit until saved or explicitly discarded. Recheck pending writes after asynchronous decisions.
 
 ## 12. Recovery
 

@@ -39,6 +39,8 @@ export interface MockConfig {
   history?: SavedRequest[];
   historyNewer?: number;
   reading?: Place[];
+  /** Keep the native reading file across a simulated restart in place tests. */
+  persistReading?: boolean;
   readingNewer?: number;
   approveReading?: boolean;
   /** What `agent_answer` and `remote_answer` give, once the turn ended, for an Explain or Review sent from here to a
@@ -235,6 +237,8 @@ export function installMock(cfg: MockConfig) {
     ...(cfg.root ? [{ path: cfg.root, directory: true, source: false, stops: [], append: false }] : []),
     ...(cfg.open ?? []).map((path) => ({ path, directory: false, source: false, stops: [], append: false })),
   ];
+  const savedReading = cfg.persistReading && sessionStorage.getItem("mock-reading");
+  if (savedReading) cfg.reading = JSON.parse(savedReading);
   const listedReading = [...(cfg.reading ?? [])];
   const annotations: MockState["annotations"] = {};
   const annotationToken = (path: string) => annotations[path] ? hash(JSON.stringify(annotations[path])) : null;
@@ -569,7 +573,11 @@ export function installMock(cfg: MockConfig) {
       return { path, parent: parent(path), snapshot: snapshot(path) };
     },
     load_reading: () => ({ entries: cfg.readingNewer ? [] : cfg.reading ?? [], newer: cfg.readingNewer }),
-    store_reading: ({ entries }: { entries: Place[] }) => { cfg.reading = entries; return null; },
+    store_reading: ({ entries }: { entries: Place[] }) => {
+      cfg.reading = entries;
+      if (cfg.persistReading) sessionStorage.setItem("mock-reading", JSON.stringify(entries));
+      return null;
+    },
     load_history: () => ({ entries: cfg.historyNewer ? [] : cfg.history ?? [], ...(cfg.historyNewer ? { newer: cfg.historyNewer } : {}) }),
     store_history: () => null,
     clear_history: () => null,

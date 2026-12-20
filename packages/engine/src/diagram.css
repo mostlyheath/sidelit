@@ -4,7 +4,7 @@
   margin-top: .25em;
 }
 .scorro-diagram summary { padding-block: .75em; }
-.scorro-diagram .scorro-zoom {
+.scorro .scorro-zoom, .scorro-diagram .scorro-zoom {
   box-sizing: border-box;
   width: 94vw;
   height: 92vh;
@@ -42,3 +42,5 @@
 .scorro-zoom [role=region] { flex: 1; overflow: auto; overscroll-behavior: contain; }
 .scorro-zoom [role=region]:focus-visible { outline: 2px solid var(--sc-link); outline-offset: -2px; }
 .scorro-zoom svg { display: block; max-width: none; max-height: none; }
+.scorro-zoom[data-kind=figure] img { display: block; max-width: none; max-height: none; object-fit: contain; }
+.scorro-zoom > p { margin: 0; padding: .7em 1em; max-height: 14vh; overflow: auto; overflow-wrap: anywhere; border-top: 1px solid var(--sc-line); }

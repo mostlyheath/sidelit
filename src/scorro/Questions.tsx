@@ -1,10 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { ScorroAnchor, ScorroDocument } from "@sidelit/scorro";
+import { createAnchor, type ScorroAnchor, type ScorroDocument } from "@sidelit/scorro";
 import { selectionAnchor } from "@sidelit/scorro/render";
 import { Icon } from "./Icon";
 import { useMarks } from "./marks";
 import { ParagraphAction } from "./ParagraphAction";
+import { MarginMarks } from "./MarginMarks";
 import type { ReadingNote, ReadingMemory } from "./memory";
 import "./questions.css";
 
@@ -14,11 +15,25 @@ interface Props {
   visible: boolean;
   open: boolean;
   toggle: () => void;
+  onPickPassage: () => void;
   go: (block: number) => void;
   memory?: ReadingMemory;
+  hasBookmarks?: boolean;
+  margins: boolean;
   session?: RefObject<boolean>;
   host: HTMLElement | null;
   summaryHost: HTMLElement | null;
+}
+
+interface Repair {
+  original: ScorroAnchor;
+  note?: ReadingNote;
+  draft?: boolean;
+  kind: ReadingNote["kind"] | "answer" | "highlight";
+  replacement?: ScorroAnchor;
+  suggestion?: boolean;
+  picking?: boolean;
+  invalid?: boolean;
 }
 
 function Excerpt({ quote, formula }: { quote: string; formula?: HTMLElement }) {
@@ -32,10 +47,14 @@ function Excerpt({ quote, formula }: { quote: string; formula?: HTMLElement }) {
   return glyphs ? <span key="math" ref={host} role="math" aria-label={quote} /> : <span key="text">{quote}</span>;
 }
 
-function Quote({ passage }: { passage: ScorroAnchor }) {
+function Quote({ passage, compare }: { passage: ScorroAnchor; compare?: boolean }) {
+  // Two passages can have identical wording. Show the saved location and
+  // neighboring words on both sides so the reader can tell copies apart.
+  const location = compare ? [...passage.path, "Passage " + (passage.match.block + 1)].join(" · ") : passage.path.at(-1);
   return <blockquote>
-    {passage.path.length > 0 && <small>{passage.path.at(-1)}</small>}
-    {passage.quote}
+    {location && <small>{location}</small>}
+    {compare && (passage.before || passage.after) ?
+      <>{passage.before}<mark>{passage.quote}</mark>{passage.after}</> : passage.quote}
   </blockquote>;
 }
 
@@ -43,7 +62,7 @@ function ClearAnnotations({ onClear }: { onClear: () => void }) {
   const [confirm, setConfirm] = useState(false);
   return <div className="sc-clear-marks">
     {confirm ? <>
-      <p>Delete all highlights, notes, answers and drafts for this document on this Mac?</p>
+      <p>Delete all highlights, notes, answers and drafts for this document on this Mac? Bookmarks stay.</p>
       <button autoFocus onClick={() => setConfirm(false)}>Cancel</button>
       <button onClick={onClear}>Delete all</button>
     </> : <button onClick={() => setConfirm(true)}>Clear annotations…</button>}
@@ -52,11 +71,13 @@ function ClearAnnotations({ onClear }: { onClear: () => void }) {
 
 // Keep the draft separate from the current selection. Dismissing the sheet or
 // selecting another sentence must never retarget an unfinished question.
-export const Questions = memo(function Questions({ doc, article, visible, open, toggle, go, memory, session, host, summaryHost }: Props) {
+export const Questions = memo(function Questions({ doc, article, visible, open, toggle, onPickPassage, go, memory, hasBookmarks, margins, session, host, summaryHost }: Props) {
   const [notes, setNotes] = useState<ReadingNote[]>(() => memory?.notes ?? []);
   const [highlights, setHighlights] = useState<ScorroAnchor[]>(() => memory?.highlights ?? []);
   const [selected, setSelected] = useState(false);
-  const [mode, setMode] = useState<"ask" | "answer" | "list" | "unsupported">("list");
+  const [group, setGroup] = useState<string[]>();
+  const [mode, setMode] = useState<"ask" | "answer" | "list" | "unsupported" | Repair>("list");
+  const repair = typeof mode === "object" ? mode : undefined;
   const [draft, setDraft] = useState<ReadingNote | undefined>(() => memory?.draft);
   const [evidence, setEvidence] = useState<ScorroAnchor>();
   const actions = useRef<HTMLDivElement>(null);
@@ -67,7 +88,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     const timer = window.setTimeout(() => setRecent(undefined), 6000);
     return () => window.clearTimeout(timer);
   }, [recent]);
-  const marks = useMarks(doc, article, highlights, notes);
+  const { marks, candidates, draftLocated } = useMarks(doc, article, highlights, notes, draft?.passage);
   const pending = notes.filter(q => q.kind === "question" && !q.answer);
   const localId = useRef(0);
   const collection = notes.some(q => q.kind === "thought")
@@ -145,15 +166,42 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       document.removeEventListener("selectionchange", position);
       pane.removeEventListener("scroll", position);
     };
-  }, [selected, article, open, visible]);
+  }, [selected, article, open, visible, repair?.picking]);
 
   useEffect(() => {
-    if (!occupied || !session) return;
+    if ((!occupied && !hasBookmarks) || !session) return;
     session.current = true;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", warn);
     return () => { session.current = false; window.removeEventListener("beforeunload", warn); };
-  }, [occupied, session]);
+  }, [occupied, hasBookmarks, session]);
+
+  useLayoutEffect(() => {
+    if (!repair) return;
+    // Never resume a hidden retargeting action after another tool or dismissal.
+    const current = repair.draft ? repair.note === draft :
+      repair.note ? notes.includes(repair.note) : highlights.includes(repair.original);
+    if (!current || !visible || (!open && !repair.picking)) { setMode("list"); return; }
+    if (!repair.picking) {
+      const card = sheet.current;
+      if (card) {
+        card.scrollTop = 0;
+        card.querySelector<HTMLButtonElement>("header button")?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const pane = article.parentElement!;
+    const main = pane.parentElement!;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      document.getSelection()?.removeAllRanges();
+      setMode("list");
+      pane.focus({ preventScroll: true });
+    }
+    main.addEventListener("keydown", escape, true);
+    return () => main.removeEventListener("keydown", escape, true);
+  }, [article, repair, open, visible, notes, highlights, draft]);
 
   function visit(passage: ScorroAnchor) {
     const mark = marks.get(passage);
@@ -166,6 +214,14 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     view.scrollTop += top - Math.min(120, view.clientHeight / 4);
   }
 
+  function highlighted(passage: ScorroAnchor) {
+    const { block, start, end } = passage.match;
+    return highlights.some(h => {
+      const match = marks.get(h);
+      return match?.block === block && match.start === start && match.end === end && h.quote === passage.quote;
+    });
+  }
+
   function begin(action: ReadingNote["kind"] | "answer" | "highlight") {
     const passage = selectionAnchor(article, doc);
     setRecent(undefined);
@@ -176,12 +232,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     }
     document.getSelection()?.removeAllRanges();
     if (action === "highlight") {
-      const { block, start, end } = passage.match;
-      const same = highlights.find(h => {
-        const match = marks.get(h);
-        return match?.block === block && match.start === start && match.end === end && h.quote === passage.quote;
-      });
-      if (!same) {
+      if (!highlighted(passage)) {
         setHighlights([...highlights, passage]);
         setRecent({ message: memory ? "Highlighted" : "Highlighted for this page", undo: () => setHighlights(highlights) });
       }
@@ -209,26 +260,76 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     setHighlights(highlights.filter(item => item !== h));
     setRecent({ message: "Highlight removed", undo: () => setHighlights(highlights) });
   }
+
+  function repairButton(original: ScorroAnchor, note?: ReadingNote) {
+    const isDraft = !!note && note === draft;
+    if (isDraft ? draftLocated : marks.has(original)) return;
+    const kind = !note ? "highlight" : original === note.answer ? "answer" : note.kind;
+    return <button type="button" className="sc-reattach" onClick={() => {
+      // Only materialize a possible match on request. It remains unmarked
+      // until the reader has compared the two passages and confirmed.
+      const candidate = candidates.get(original);
+      const replacement = candidate && createAnchor(doc, candidate);
+      setMode({ original, note, kind, replacement, suggestion: !!replacement, draft: isDraft });
+      setRecent(undefined);
+      document.getSelection()?.removeAllRanges();
+      if (!open) toggle();
+    }}>Reattach {isDraft ? "draft" : kind}…</button>;
+  }
+
+  function compare(target: Repair) {
+    const replacement = selectionAnchor(article, doc);
+    document.getSelection()?.removeAllRanges();
+    if (!replacement) {
+      setMode({ ...target, invalid: true });
+      article.parentElement?.focus({ preventScroll: true });
+      return;
+    }
+    setMode({ ...target, replacement, picking: false, suggestion: false, invalid: false });
+    toggle();
+  }
+
+  function reattach({ replacement, note, kind, original, draft: isDraft }: Repair) {
+    if (!replacement || replacement.id !== doc.input.id || replacement.revision !== doc.input.revision) return;
+    if (isDraft) {
+      if (!draft || draft !== note || draft.passage !== original) return;
+      setDraft({ ...draft, passage: replacement });
+      setRecent({ message: "Draft reattached", undo: () => setDraft(current =>
+        current?.passage === replacement ? { ...current, passage: original } : current) });
+    } else if (note) {
+      const key = kind === "answer" ? "answer" : "passage";
+      if (!notes.includes(note) || note[key] !== original) return;
+      setNotes(notes.map(q => q === note ? { ...q, [key]: replacement } : q));
+      setRecent({ message: kind === "answer" ? "Answer reattached" : "Note reattached", undo: () => setNotes(notes) });
+    } else {
+      if (!highlights.includes(original) || highlighted(replacement)) return;
+      setHighlights(highlights.map(h => h === original ? replacement : h));
+      setRecent({ message: "Highlight reattached", undo: () => setHighlights(highlights) });
+    }
+    setMode("list");
+    toggle();
+  }
+
   const saved = host && occupied ? createPortal(<section aria-label="Saved passages">
     {highlights.length > 0 && <>
       <h3>Highlights</h3>
-      {highlights.map((h, i) => <div className="sc-excerpt" key={i}>
+      {highlights.map((h, i) => <div key={i}><div className="sc-excerpt">
         <button disabled={!marks.has(h)} onClick={() => visit(h)}>
           {!marks.has(h) && <small>Check original passage</small>}
           <Excerpt quote={h.quote} formula={marks.get(h)?.formulas[0]} />
         </button>
         <button aria-label="Remove highlight" title="Remove highlight"
           onClick={() => removeHighlight(h)}><Icon name="close" /></button>
-      </div>)}
+      </div>{repairButton(h)}</div>)}
     </>}
     {notes.length > 0 && <>
       <h3>{collection}</h3>
-      {notes.map(q => <div className="sc-excerpt" key={q.id}>
+      {notes.map(q => <div key={q.id}><div className="sc-excerpt">
         <button disabled={!marks.has(q.passage)} onClick={() => visit(q.passage)}>
           <small>{noteStatus(q)}</small>
           <span>{q.text}</span>
         </button>
-      </div>)}
+      </div>{repairButton(q.passage, q)}{q.answer && repairButton(q.answer, q)}</div>)}
     </>}
     {draft && <p>Unfinished {draft.kind}</p>}
     <p>{lifetime}</p>
@@ -244,17 +345,39 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
   const label = draft ? resume : collection + " · " + notes.length;
   const summary = summaryHost && (draft || notes.length > 0) && createPortal(
     <button aria-label={label} title={label} aria-expanded={open}
-      onClick={() => { setMode(draft ? "ask" : "list"); setRecent(undefined); toggle(); }}>
+      onClick={() => { setGroup(undefined); setMode(draft ? "ask" : "list"); setRecent(undefined); toggle(); }}>
       <i aria-hidden="true">{collection === "Thoughts" || draft?.kind === "thought" ? "✎" : "?"}</i><span>{label}</span>
     </button>, summaryHost);
   if (!visible) return saved;
+  if (repair?.picking) return <>
+    {saved}
+    <ParagraphAction article={article} />
+    <div key={selected ? "compare" : "pick"} className={selected ? "question-actions" : "question-summary sc-pick"} ref={selected ? actions : undefined}
+      onPointerDown={event => event.preventDefault()}>
+      {selected ? <button onClick={() => compare(repair)}>Compare passages</button> :
+        <span role="status">{repair.invalid ? "Select text within one paragraph or a single formula." :
+          "Select a new passage for this " + repair.kind + "."}</span>}
+      <button onClick={() => {
+        document.getSelection()?.removeAllRanges();
+        setMode("list");
+        article.parentElement?.focus({ preventScroll: true });
+      }}>Cancel</button>
+    </div>
+  </>;
   if (!open) return <>
     {saved}
     <ParagraphAction article={article} />
+    {margins && !selected && notes.length > 0 && <MarginMarks article={article} marks={marks} notes={notes}
+      show={items => {
+        setGroup(items.map(item => item.id));
+        setMode("list");
+        setRecent(undefined);
+        toggle();
+      }} />}
     {!selected && summary}
     {selected && <div ref={actions} className="question-actions" onPointerDown={event => event.preventDefault()}>
       <button onClick={() => begin("highlight")}><i aria-hidden="true" />Highlight</button>
-      {draft ? <button onClick={() => { setMode("ask"); toggle(); }}>{resume}</button> : <>
+      {draft ? <button onClick={() => { setMode("ask"); setRecent(undefined); toggle(); }}>{resume}</button> : <>
         <button onClick={() => begin("question")}>Question</button>
         <button onClick={() => begin("thought")}>Thought</button>
       </>}
@@ -266,14 +389,37 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
     </div>}
   </>;
   const thought = draft?.kind === "thought";
-  const title = { ask: thought ? "Thought" : "Question", answer: "This answers…", list: collection, unsupported: "Select a passage" }[mode];
-  const single = mode === "list" && notes.length === 1;
-  const answered = single && noteStatus(notes[0]) === "Answered";
+  const title = typeof mode === "object" ? "Reattach " + (mode.draft ? "draft" : mode.kind) :
+    { ask: thought ? "Thought" : "Question", answer: "This answers…", list: collection, unsupported: "Select a passage" }[mode];
+  const duplicate = repair?.kind === "highlight" && repair.replacement && highlighted(repair.replacement);
+  const shown = group ? notes.filter(q => group.includes(q.id)) : notes;
+  const single = mode === "list" && shown.length === 1 ? shown[0] : undefined;
+  const answered = single && noteStatus(single) === "Answered";
   return <>{saved}{summary}<section ref={sheet} className="sc-panel question-sheet" aria-label={title} data-answered={answered || undefined}
-    data-thought={(mode === "ask" && thought || single && notes[0].kind === "thought") || undefined}>
-    <header>{single ? noteStatus(notes[0]) : title}
-      <button aria-label={"Close " + collection.toLowerCase()} autoFocus={mode !== "ask"} onClick={toggle}><Icon name="close" /></button>
+    data-thought={(mode === "ask" && thought || single?.kind === "thought" || repair?.kind === "thought") || undefined}>
+    <header>{single ? noteStatus(single) : title}
+      <button aria-label={repair ? "Cancel reattachment" : "Close " + collection.toLowerCase()} autoFocus={mode !== "ask"} onClick={toggle}><Icon name="close" /></button>
     </header>
+    {repair && <div className="question-entry sc-review">
+      {repair.note && <strong>{repair.note.text}</strong>}
+      <small>Original passage</small>
+      <Quote passage={repair.original} compare />
+      {repair.replacement ? <>
+        <small>{repair.suggestion ? "Possible match" : "Your selection"}</small>
+        <Quote passage={repair.replacement} compare />
+        {duplicate && <p>This passage is already highlighted.</p>}
+      </> : <p>Choose where this {repair.kind} belongs in the updated document.</p>}
+      <div className="question-row">
+        <button onClick={() => {
+          document.getSelection()?.removeAllRanges();
+          setMode({ ...repair, picking: true });
+          onPickPassage();
+        }}>{repair.replacement ? "Choose another" : "Choose passage"}</button>
+        {repair.replacement && <button className="primary" disabled={duplicate} onClick={() => reattach(repair)}>
+          Reattach {repair.draft ? "draft" : repair.kind}
+        </button>}
+      </div>
+    </div>}
     {mode === "unsupported" && <p>Choose a shorter passage within one paragraph or a single formula. Some complex selections can’t be attached yet.</p>}
     {mode === "ask" && draft && <form onSubmit={e => {
       e.preventDefault();
@@ -283,6 +429,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       toggle();
     }}>
       <Quote passage={draft.passage} />
+      {!draftLocated && <div className="question-row"><span>Needs review</span>{repairButton(draft.passage, draft)}</div>}
       <textarea autoFocus aria-label={"Your " + draft.kind}
         placeholder={thought ? "What stands out here?" : "What do you want to understand?"} rows={3} maxLength={2048}
         value={draft.text} onChange={e => setDraft({ ...draft, text: e.currentTarget.value })} />
@@ -297,7 +444,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
         <small>{q.passage.path.at(-1) || "Open question"}</small>{q.text}
       </button>)}
     </>}
-    {mode === "list" && notes.map(q => <div className="question-entry" key={q.id}>
+    {mode === "list" && shown.map(q => <div className="question-entry" key={q.id}>
       {!single && <small>{noteStatus(q)}</small>}
       <Quote passage={q.passage} />
       <strong>{q.text}</strong>
@@ -306,9 +453,9 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
           <small>{q.answer.path.at(-1) || "Go to answer"} ↗</small>{q.answer.quote}
         </button> : <Quote passage={q.answer} />)}
       <div className="question-row">
-        {marks.has(q.passage) ? <button onClick={() => visit(q.passage)}>Go to {q.kind}</button> : <span>Original passage changed</span>}
+        {marks.has(q.passage) ? <button onClick={() => visit(q.passage)}>Go to {q.kind}</button> : repairButton(q.passage, q)}
         {q.answer && <>
-          {!marks.has(q.answer) && <span>Answer passage changed</span>}
+          {repairButton(q.answer, q)}
           <button onClick={() => answer(q)}>Reopen</button>
         </>}
         <button onClick={() => {
@@ -318,6 +465,11 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
         }}>Remove</button>
       </div>
     </div>)}
+    {mode === "list" && shown.length < notes.length && <button className="sc-all-notes" onClick={() => {
+      setGroup(undefined);
+      if (sheet.current) sheet.current.scrollTop = 0;
+      sheet.current?.querySelector<HTMLButtonElement>("header button")?.focus({ preventScroll: true });
+    }}>All notes · {notes.length}</button>}
     <footer>{lifetime}</footer>
   </section></>;
 });

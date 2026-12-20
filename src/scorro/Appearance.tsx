@@ -24,12 +24,13 @@ export function readingStyle(p: Preferences): CSSProperties {
 }
 
 interface Props {
+  history?: boolean;
   prefs: Preferences;
   compact: boolean;
   notice?: string;
   apply: (p: Preferences) => void;
 }
-export function Appearance({ prefs, compact, notice, apply }: Props) {
+export function Appearance({ prefs, compact, notice, apply, history }: Props) {
   const pair = (key: "serif" | "medium" | "justify", label: string, first: string, second: string, firstValue = true) => (
     <div className={"sc-pair sc-" + key} role="group" aria-label={label}>
       {[first, second].map((name, i) => {
@@ -74,6 +75,14 @@ export function Appearance({ prefs, compact, notice, apply }: Props) {
       onClick={() => apply({ ...prefs, progress: !prefs.progress })}>
       Reading progress<span aria-hidden="true" />
     </button>
+    <button className="sc-progress-switch" role="switch" aria-checked={prefs.margins}
+      onClick={() => apply({ ...prefs, margins: !prefs.margins })}>
+      Margin marks<span aria-hidden="true" />
+    </button>
+    {history && <button className="sc-progress-switch" role="switch" aria-checked={prefs.resume}
+      onClick={() => apply({ ...prefs, resume: !prefs.resume })}>
+      Remember reading position<span aria-hidden="true" />
+    </button>}
     <button className="sc-reset" onClick={() => apply(defaults)}>Restore reading defaults</button>
   </>;
 }

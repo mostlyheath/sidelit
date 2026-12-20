@@ -3,6 +3,8 @@ import { api } from "./api";
 import type { Document } from "./documents";
 import Icon from "./Icon";
 import type { Place } from "./reading";
+import { formatForPath } from "./formats";
+import { loadPreferences } from "./scorro/preferences";
 import { machinesOf, type Waited } from "./machine-list";
 import type { RemoteView } from "./remote";
 import { isRemote, machineOf, own, whereOn } from "./remote-id";
@@ -54,7 +56,7 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
   refresh: number;
   workspace: string;
   active: string;
-  onOpen: (row: Row) => void;
+  onOpen: (row: Row, resume?: boolean) => void;
   onForget: (row: Row) => void;
   onClear: () => void;
   /** Writes what was just read, so the check of closed files is against it. */
@@ -83,6 +85,9 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
 
   const rows = readingRows(places, docs, changed, remote, waiting);
   if (!rows.length) return <div className="tree-empty">Documents you read or receive will appear here.</div>;
+  const resume = new Set(places.filter(p => p.scorro && !isRemote(p.path) &&
+    formatForPath(p.path) === "markdown").map(p => p.path));
+  if (resume.size && !loadPreferences().prefs.resume) resume.clear();
   return <section className="reading-list" aria-label="New since you read it">
     <h3>New since you read it</h3>
     <ul className="tree-list">{rows.map(row => {
@@ -99,6 +104,9 @@ export default function ReadingList({ remote, waiting, places, docs, refresh, wo
           }}>
           <span className="tree-two"><span className="tree-name">{name}</span><span className="tree-detail">{detail}</span></span>
         </button>
+        {resume.has(path) && !row.waiting && <button className="reading-resume" tabIndex={-1}
+          aria-label={"Resume " + name + " in Scorro Reader"} title="Resume in Scorro Reader"
+          onClick={() => onOpen(row, true)}>Resume</button>}
         <button className="reading-forget" tabIndex={-1} aria-label={"Forget " + name} title="Forget this document"
           onClick={() => onForget(row)}><Icon type="close" /></button>
       </li>;

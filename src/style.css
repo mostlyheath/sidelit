@@ -2224,6 +2224,13 @@ span.request-file { color: var(--hint); text-decoration: line-through; }
 .reading-list h3 { margin: var(--space-2) var(--space-4); color: var(--strong); font-size: var(--text-title); font-weight: 600; }
 .reading-list li { display: flex; align-items: center; padding-right: var(--space-2); }
 .reading-list .tree-row { flex: 1; min-width: 0; padding-left: var(--space-3); }
+.reading-list .reading-resume {
+  flex: none;
+  color: var(--accent);
+  padding-inline: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
 .reading-forget { flex: none; width: var(--compact-height); height: var(--compact-height); padding: 0; }
 .reading-clear { margin: var(--space-2); }
 .sidebar-views button {

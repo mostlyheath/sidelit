@@ -17,11 +17,13 @@ export interface Preferences {
   medium: boolean;
   justify: boolean;
   progress: boolean;
+  resume: boolean;
+  margins: boolean;
 }
 
 export const defaults: Preferences = {
   theme: "paper", serif: true, size: null, width: 33, leading: 1.63, gap: .89,
-  medium: false, justify: false, progress: true,
+  medium: false, justify: false, progress: true, resume: true, margins: true,
 };
 
 export const dimensions = {
@@ -53,7 +55,7 @@ function validated(values: Record<string, unknown>): Preferences {
   const prefs = { ...defaults };
   if (typeof values.theme === "string" && Object.hasOwn(papers, values.theme))
     prefs.theme = values.theme as Preferences["theme"];
-  for (const field of ["serif", "medium", "justify", "progress"] as const) {
+  for (const field of ["serif", "medium", "justify", "progress", "resume", "margins"] as const) {
     const value = values[field];
     if (typeof value === "boolean") prefs[field] = value;
   }

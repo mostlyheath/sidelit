@@ -1,6 +1,8 @@
 import DOMPurify from "dompurify";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+// Keep CSS side effects out of the public zoom declarations for NodeNext.
+import "./diagram.css";
 import { zoomButton } from "./render-zoom";
 
 // Only generated KaTeX and Pele output enters this path. Keep it narrower than a general SVG profile.

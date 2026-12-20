@@ -26,13 +26,20 @@ type Step = (key: string, items: HTMLElement[], at: number) => HTMLElement | und
 /** The file tree: Up and Down through the visible rows, Right opens a folder or goes into it, Left closes it or goes to its parent. */
 export const treeStep: Step = (key, rows, at) => {
   const row = rows[at];
-  // Reading has two controls per document. Up and Down stay in the same column.
+  // Resume is optional. Keep the same action when possible, falling back
+  // to the document itself rather than landing on Forget by accident.
   if (row.closest(".reading-list")) {
-    const forget = row.matches(".reading-forget");
-    if (key === "ArrowRight") return forget ? row : rows[at + 1];
-    if (key === "ArrowLeft") return forget ? rows[at - 1] : row;
-    const to = stepTo(key, Math.floor(at / 2), rows.length / 2, "y");
-    return to === undefined ? undefined : rows[to * 2 + Number(forget)];
+    const item = row.closest("li");
+    if (key === "ArrowRight" || key === "ArrowLeft") {
+      const next = rows[at + (key === "ArrowRight" ? 1 : -1)];
+      return next?.closest("li") === item ? next : row;
+    }
+    const entries = rows.filter(r => r.matches(".tree-row"));
+    const to = stepTo(key, entries.findIndex(r => r.closest("li") === item), entries.length, "y");
+    if (to === undefined) return;
+    const action = row.matches(".reading-forget") ? ".reading-forget" : ".reading-resume";
+    return row.matches(".tree-row") ? entries[to] :
+      entries[to].closest("li")?.querySelector<HTMLElement>(action) ?? entries[to];
   }
   if (key === "ArrowRight" || key === "ArrowLeft") {
     const expanded = row.getAttribute("aria-expanded");

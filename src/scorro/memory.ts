@@ -1,5 +1,9 @@
 import type { ScorroAnchor } from "@sidelit/scorro";
-import type { Place } from "./surface";
+
+export interface ReadingBookmark {
+  passage: ScorroAnchor;
+  offset: number;
+}
 
 export interface ReadingNote {
   kind: "question" | "thought";
@@ -17,6 +21,7 @@ export interface Annotations {
 
 export interface AnnotationData extends Annotations {
   version: 1;
+  bookmarks?: ReadingBookmark[];
 }
 
 export interface LoadedAnnotations {
@@ -26,10 +31,11 @@ export interface LoadedAnnotations {
   newer?: number;
 }
 
-// Only annotations cross the native bridge. Position and bookmarks belong to
-// the open tab. Never pin a rendered document, DOM nodes or live ranges here.
+// Never pin a rendered document, DOM nodes or live ranges here. Automatic
+// scroll history is separate so forgetting it never removes an explicit mark.
 export interface ReadingMemory extends Annotations {
   id: string;
-  position?: { revision: string; place: Place; bookmarks: number[] };
+  bookmarks?: ReadingBookmark[];
+  saveBookmarks?: (bookmarks: ReadingBookmark[]) => void;
   update?: (values: Annotations) => void;
 }

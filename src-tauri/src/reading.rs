@@ -46,6 +46,56 @@ struct Anchor {
     offset: u32,
 }
 
+// Unlike an explicit annotation, an automatic reading place never stores
+// excerpts. Keep the revision and optional block fingerprint strictly bounded.
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+struct ScorroPlace {
+    block: u32,
+    offset: u32,
+    revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    character: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unique: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<bool>,
+}
+
+fn lower_hex(value: &str, width: usize) -> bool {
+    value.len() == width
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+impl ScorroPlace {
+    fn valid(&self) -> bool {
+        const LIMIT: u32 = 4 * 1024 * 1024;
+        let id =
+            |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        self.block <= LIMIT
+            && self.character.is_none_or(|n| n <= LIMIT)
+            && self.offset <= 1_000_000
+            && self.revision.len() <= 128
+            && (self.revision.strip_prefix("disk:").is_some_and(id)
+                || self
+                    .revision
+                    .strip_prefix("draft:")
+                    .and_then(|s| s.split_once(':'))
+                    .is_some_and(|(session, count)| {
+                        id(session)
+                            && !count.is_empty()
+                            && count.bytes().all(|b| b.is_ascii_digit())
+                    }))
+            && match &self.fingerprint {
+                Some(value) => lower_hex(value, 16),
+                None => self.unique.is_none(),
+            }
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 struct Seen {
     at: u64,
@@ -66,6 +116,8 @@ pub struct Entry {
     edit: Option<Anchor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scorro: Option<ScorroPlace>,
 }
 
 impl Entry {
@@ -81,13 +133,11 @@ impl Entry {
                 .all(|p| !matches!(p, "" | "." | ".."))
             && self.updated <= MAX_TIME
             && self.handed.is_none_or(|at| at <= MAX_TIME)
-            && self.seen.as_ref().is_none_or(|s| {
-                s.at <= MAX_TIME
-                    && s.hash.len() == 64
-                    && s.hash
-                        .bytes()
-                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            })
+            && self
+                .seen
+                .as_ref()
+                .is_none_or(|s| s.at <= MAX_TIME && lower_hex(&s.hash, 64))
+            && self.scorro.as_ref().is_none_or(ScorroPlace::valid)
             && [&self.read, &self.edit, &self.source]
                 .into_iter()
                 .flatten()
@@ -463,6 +513,69 @@ mod tests {
             {"path":"/a","updated":2,"seen":{"at":0,"hash":"draft"}},good
         ]}).to_string()).unwrap();
         assert_eq!(read(&dir).unwrap().entries, [entry(7)]);
+    }
+
+    #[test]
+    fn scorro_keeps_its_own_place_without_saving_an_excerpt_or_widening_grants() {
+        let (_t, dir) = root();
+        for revision in [
+            format!("disk:{}", files::hash(b"hello")),
+            "draft:49b61a07-7d6e-4ce0-a215-e58c1451a331:7".into(),
+        ] {
+            let mut value = serde_json::to_value(entry(2)).unwrap();
+            value["read"] = json!({"block":2,"offset":50});
+            value["scorro"] = json!({
+                "revision":revision, "block":7, "offset":1000000, "character":4194304,
+                "fingerprint":"0123456789abcdef", "unique":true, "end":false
+            });
+            let mut incoming = value.clone();
+            incoming["scorro"]["quote"] = json!("private text");
+            let entry = serde_json::from_value(incoming).unwrap();
+            save(&dir, vec![entry], |_| true).unwrap();
+            let restored = read(&dir).unwrap().entries;
+            assert_eq!(serde_json::to_value(&restored[0]).unwrap(), value);
+            assert!(!fs::read_to_string(dir.join("places.json"))
+                .unwrap()
+                .contains("private text"));
+            save(&dir, restored, |_| false).unwrap();
+            value["scorro"]["block"] = json!(9);
+            assert!(
+                save(&dir, vec![serde_json::from_value(value).unwrap()], |_| {
+                    false
+                })
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn scorro_bounds_every_location_and_excludes_invalid_identifiers() {
+        let minimal = json!({"revision":"disk:h1-4","block":0,"offset":0});
+        let valid = |place| serde_json::from_value::<ScorroPlace>(place).is_ok_and(|s| s.valid());
+        assert!(valid(minimal.clone()));
+        for (key, value) in [
+            ("block", json!(4194305)),
+            ("offset", json!(-1)),
+            ("offset", json!(1000001)),
+            ("character", json!(4194305)),
+            ("character", json!(1.5)),
+            ("revision", json!("disk:")),
+            ("revision", json!("disk:this is a sentence")),
+            ("revision", json!("disk:/notes/a.md")),
+            ("revision", json!(format!("disk:{}", "a".repeat(124)))),
+            ("revision", json!("draft::2")),
+            ("revision", json!("draft:tab")),
+            ("revision", json!("draft:tab:-1")),
+            ("revision", json!("other:123")),
+            ("fingerprint", json!("0123456789abcdeF")),
+            ("fingerprint", json!("0123456789abcdef0")),
+            ("unique", json!(true)),
+            ("end", json!(1)),
+        ] {
+            let mut bad = minimal.clone();
+            bad[key] = value;
+            assert!(!valid(bad), "unexpected valid {key}");
+        }
     }
 
     #[test]

@@ -122,11 +122,14 @@ fn newer(data: &Value) -> Option<u64> {
         return Some(v);
     }
     let items = |key: &str| data[key].as_array().into_iter().flatten();
-    items("highlights").find_map(version).or_else(|| {
-        items("notes")
-            .chain(data.get("draft"))
-            .find_map(|q| version(&q["passage"]).or_else(|| version(&q["answer"])))
-    })
+    items("highlights")
+        .find_map(version)
+        .or_else(|| items("bookmarks").find_map(|b| version(&b["passage"])))
+        .or_else(|| {
+            items("notes")
+                .chain(data.get("draft"))
+                .find_map(|q| version(&q["passage"]).or_else(|| version(&q["answer"])))
+        })
 }
 
 fn validate(data: &Value, id: &str) -> Result<()> {
@@ -135,12 +138,23 @@ fn validate(data: &Value, id: &str) -> Result<()> {
     }
     let highlights = data["highlights"].as_array().ok_or(FAILED)?;
     let notes = data["notes"].as_array().ok_or(FAILED)?;
+    let bookmarks = match data.get("bookmarks") {
+        None => &[][..],
+        Some(value) => value.as_array().ok_or(FAILED)?.as_slice(),
+    };
     let draft = data.get("draft");
-    if highlights.len() + notes.len() + usize::from(draft.is_some()) > MARKS {
+    if highlights.len() + notes.len() + bookmarks.len() + usize::from(draft.is_some()) > MARKS {
         return Err(FULL.into());
     }
     if data["version"] != FORMAT || !highlights.iter().all(|h| valid_anchor(h, id)) {
         return Err(FAILED.into());
+    }
+    for bookmark in bookmarks {
+        if !valid_anchor(&bookmark["passage"], id)
+            || !bookmark["offset"].as_u64().is_some_and(|n| n <= 1_000_000)
+        {
+            return Err(FAILED.into());
+        }
     }
     let mut ids = HashSet::new();
     for (i, q) in notes.iter().chain(draft).enumerate() {
@@ -308,7 +322,7 @@ pub(crate) fn example(id: &str) -> Value {
         "quote":"x🍊","repeated":false,"before":"","after":"","source":"x🍊"
     });
     json!({
-        "version":1,"highlights":[anchor],
+        "version":1,"highlights":[anchor],"bookmarks":[{"passage":anchor,"offset":375000}],
         "notes":[
             {"id":"first","kind":"question","passage":anchor,"text":"Why?","answer":anchor},
             {"id":"aside","kind":"thought","passage":anchor,"text":"A personal note."}
@@ -335,6 +349,8 @@ mod tests {
         let mut record = example(&id);
         record["later"] = json!(true);
         record["notes"][0]["answer"]["future"] = json!([1, 2]);
+        record["bookmarks"][0]["future"] = json!("kept");
+        record["bookmarks"][0]["passage"]["match"]["future"] = json!(true);
         assert_eq!(
             serde_json::to_value(load(&folder, &id).unwrap()).unwrap(),
             json!({"id":id,"token":null,"data":null})
@@ -456,11 +472,14 @@ mod tests {
         store(&folder, &id, None, &valid).unwrap();
         let mut nested = valid.clone();
         nested["notes"][0]["answer"] = json!({"version":3});
+        let mut bookmark = valid.clone();
+        bookmark["bookmarks"][0]["passage"] = json!({"version":5});
         for (raw, version) in [
             ("broken".into(), None),
             (example("another document").to_string(), None),
             (format!("{}{}", valid, " ".repeat(BYTES as usize)), None),
             (nested.to_string(), Some(3)),
+            (bookmark.to_string(), Some(5)),
             (
                 json!({"version":7,"x":"x".repeat(BYTES as usize)}).to_string(),
                 Some(7),
@@ -484,11 +503,42 @@ mod tests {
     }
 
     #[test]
+    fn bookmarks_are_optional_and_an_invalid_bookmark_blocks_the_entire_write() {
+        let (_root, folder, id) = setup();
+        let mut legacy = example(&id);
+        let bookmarks = legacy.as_object_mut().unwrap().remove("bookmarks").unwrap();
+        let token = store(&folder, &id, None, &legacy).unwrap().unwrap();
+        let passage = &bookmarks[0]["passage"];
+        for bad in [
+            Value::Null,
+            json!({}),
+            json!([null]),
+            json!([{"passage":passage}]),
+            json!([{"offset":0}]),
+            json!([{"offset":0,"passage":example("other")["highlights"][0]}]),
+            json!([{"offset":-1,"passage":passage}]),
+            json!([{"offset":0.75,"passage":passage}]),
+            json!([{"offset":1000001,"passage":passage}]),
+        ] {
+            let mut changed = legacy.clone();
+            changed["bookmarks"] = bad;
+            assert!(store(&folder, &id, Some(&token), &changed).is_err());
+        }
+        assert_eq!(load(&folder, &id).unwrap().data, Some(legacy));
+        let only_bookmarks = json!({
+            "version":1,"notes":[],"highlights":[],
+            "bookmarks":[{"passage":passage,"offset":0},{"passage":passage,"offset":1000000}]
+        });
+        store(&folder, &id, Some(&token), &only_bookmarks).unwrap();
+        assert_eq!(load(&folder, &id).unwrap().data, Some(only_bookmarks));
+    }
+
+    #[test]
     fn refuses_one_invalid_member_or_overflow_without_pruning_the_others() {
         let (_root, folder, id) = setup();
         let mut data = example(&id);
         data["draft"]["text"] = json!("");
-        data["highlights"] = Value::Array(vec![data["highlights"][0].clone(); MARKS - 3]);
+        data["highlights"] = Value::Array(vec![data["highlights"][0].clone(); MARKS - 4]);
         let token = store(&folder, &id, None, &data).unwrap().unwrap();
         let refuse = |mutate: fn(&mut Value)| {
             let mut changed = data.clone();
@@ -502,6 +552,10 @@ mod tests {
         refuse(|v| v["highlights"][0]["match"]["end"] = json!(2));
         refuse(|v| v["highlights"][0]["ranges"][0]["end"] = json!(11));
         refuse(|v| v["padding"] = json!("x".repeat(BYTES as usize)));
+        refuse(|v| {
+            let list = v["bookmarks"].as_array_mut().unwrap();
+            list.push(list[0].clone());
+        });
         refuse(|v| {
             let list = v["highlights"].as_array_mut().unwrap();
             list.push(list[0].clone());

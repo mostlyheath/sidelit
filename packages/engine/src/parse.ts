@@ -100,15 +100,23 @@ function parseMarkdown(body: string, labels?: Labels) {
   if (!body.includes("$")) return parser.parse(body);
   // Guard the opening token *before* parsing. Otherwise "$5 and $x$" consumes the
   // valid opening dollar as the end of the price, and loses intervening Markdown.
-  const inline = /(?<![\\$\w])\$(?=[^\s\d$])[^$\r\n]{1,1000}?(?<=[^\s\\])\$(?![\w$])/y;
+  const inline = /(?<![\\$\w])\$(?=[^\s$])[^$\r\n]{1,1000}?(?<=[^\s\\])\$(?![\w$])/y;
+  // A numeric opener needs evidence of an expression immediately after
+  // its coefficient. Don't let a price consume the next TeX command.
+  const expression = /^\d+(?:\.\d+)?(?:[a-zA-Z](?![a-zA-Z])|[ \t]*(?:\\[a-zA-Z]|[+*/^_=<>(-]\s*[\w({\\+-]))/;
   parser.use(remarkMath).use(function () {
     for (const extension of this.data("micromarkExtensions") ?? []) {
       const token = extension.text?.[36]; // $
       if (!token || Array.isArray(token) || token.name !== "mathText") continue;
       const original = token.tokenize;
       token.tokenize = function (effects, ok, nok) {
-        inline.lastIndex = this.now().offset;
-        if (body[inline.lastIndex + 1] !== "$" && !inline.test(body)) return nok;
+        const start = this.now().offset + 1;
+        if (body[start] !== "$") {
+          inline.lastIndex = start - 1;
+          if (!inline.test(body)) return nok;
+          if (body[start] >= "0" && body[start] <= "9" &&
+              !expression.test(body.slice(start, inline.lastIndex - 1))) return nok;
+        }
         return original.call(this, effects, ok, nok);
       };
     }

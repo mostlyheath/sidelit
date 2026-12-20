@@ -2,10 +2,15 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseDocument } from "@sidelit/scorro";
+import { parseDocument, type ScorroDocument } from "@sidelit/scorro";
+import { captureBookmark, locateBookmarks } from "../src/scorro/bookmarks";
 import { Contents } from "../src/scorro/Contents";
 
 let root: Root;
+function saved(doc: ScorroDocument, block: number) {
+  const item = captureBookmark(doc, { block, fraction: .4 })!;
+  return { bookmarks: locateBookmarks(doc, [item]), goBookmark: vi.fn(), removeBookmark: vi.fn(), durable: true };
+}
 function mount() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
@@ -30,16 +35,16 @@ it("moves the current section without walking or rebuilding a long list", async 
     get block() { probes++; return h.block; },
     get title() { titles++; return h.title; },
   })) };
-  const bookmarks = [0];
+  const props = saved(doc, 0);
   const go = vi.fn();
   const move = (current: number) => act(async () => root.render(
-    <Contents id="outline" stage="ready" doc={doc} current={current} bookmarks={bookmarks} go={go}
+    <Contents id="outline" stage="ready" doc={doc} current={current} {...props} go={go}
       marks={<h3>Highlights</h3>} />,
   ));
   await move(0);
   const nav = host.querySelector("nav")!;
   const buttons = nav.querySelectorAll("button");
-  expect(buttons).toHaveLength(1025);
+  expect(buttons).toHaveLength(1026);
   expect(nav.querySelector("[aria-current]")).toBeNull();
   buttons[20].focus();
   nav.scrollTop = 300;
@@ -57,7 +62,8 @@ it("moves the current section without walking or rebuilding a long list", async 
   expect(outline.scrollTop).toBe(840);
   buttons[20].click();
   buttons[1024].click();
-  expect(go.mock.calls).toEqual([[41], [0]]);
+  expect(go.mock.calls).toEqual([[41]]);
+  expect(props.goBookmark.mock.calls).toEqual([[{ block: 0, fraction: .4 }]]);
 });
 
 it("numbers repeated headings by position and parent, keeping saved passages separate", async () => {
@@ -65,7 +71,8 @@ it("numbers repeated headings by position and parent, keeping saved passages sep
   const text = "## First\n\n#### Results\n\n## Second\n\n### Results\n\nBody";
   const doc = parseDocument({ id: "report", revision: "1", text });
   const go = vi.fn();
-  await act(async () => root.render(<Contents id="outline" stage="ready" doc={doc} current={4} bookmarks={[4]}
+  const props = saved(doc, 4);
+  await act(async () => root.render(<Contents id="outline" stage="ready" doc={doc} current={4} {...props}
     go={go} marks={<h3>Highlights and notes</h3>} />));
   const numbers = host.querySelectorAll('.sc-outline [aria-hidden="true"]');
   expect([...numbers].map(n => n.textContent)).toEqual(["01", "02", "03", "04"]);
@@ -79,21 +86,27 @@ it("numbers repeated headings by position and parent, keeping saved passages sep
   buttons[1].click();
   buttons[3].click();
   host.querySelector<HTMLButtonElement>('[aria-label="Bookmarks"] button')!.click();
-  expect(go.mock.calls).toEqual([[1], [3], [4]]);
+  expect(go.mock.calls).toEqual([[1], [3]]);
+  expect(props.goBookmark.mock.calls).toEqual([[{ block: 4, fraction: .4 }]]);
+  host.querySelector<HTMLButtonElement>('[aria-label^="Remove bookmark"]')!.click();
+  expect(props.removeBookmark.mock.calls).toEqual([[props.bookmarks[0].item]]);
+  expect(document.activeElement).toBe(host.querySelector("h2"));
 });
 
 it("keeps the marker and live navigation when a preview finishes or the pane changes width", async () => {
   const host = mount();
   const doc = parseDocument({ id: "doc", revision: "1", text: "# Start\n\nBody" });
   const go = vi.fn(), compact = vi.fn();
-  await act(async () => root.render(<Contents id="outline" stage="preview" doc={doc} current={0} bookmarks={[]} go={go} />));
+  const props = saved(doc, 1);
+  await act(async () => root.render(<Contents id="outline" stage="preview" doc={doc} current={0} {...props} bookmarks={[]} go={go} />));
   const item = host.querySelector("button")!;
   expect(item.disabled).toBe(true);
-  await act(async () => root.render(<Contents id="outline" stage="ready" doc={doc} current={0} bookmarks={[1]} go={compact} />));
+  await act(async () => root.render(<Contents id="outline" stage="ready" doc={doc} current={0} {...props} go={compact} />));
   expect(host.querySelector('[aria-current="location"]')).toBe(item);
   expect(item.disabled).toBe(false);
   item.click();
   host.querySelectorAll("button")[1].click();
-  expect(compact.mock.calls).toEqual([[0], [1]]);
+  expect(compact.mock.calls).toEqual([[0]]);
+  expect(props.goBookmark.mock.calls).toEqual([[{ block: 1, fraction: .4 }]]);
   expect(go).not.toHaveBeenCalled();
 });

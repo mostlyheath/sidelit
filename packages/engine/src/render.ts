@@ -3,6 +3,7 @@ import type { ScorroDocument } from "./core";
 import { diagramRenderer, mathRenderer } from "./render-graphics";
 import { registerBlock } from "./render-anchor";
 
+export { expandMedia } from "./render-zoom";
 export { installMathSelection } from "./render-selection";
 export { selectionAnchor } from "./render-anchor";
 
@@ -36,6 +37,28 @@ function permitted(link: string) {
 }
 
 const bindings = new WeakMap<HTMLElement, () => void>();
+
+export interface ImageSource {
+  readonly reference: string;
+  readonly title?: string;
+}
+
+// The element must belong to this renderer and revision. Never take a file
+// reference from a DOM attribute. Retaining a detached element keeps no tree.
+const figures = new WeakMap<ScorroDocument, WeakMap<Element, ImageSource>>();
+
+/** Local figure metadata only. The host must authorize any read. */
+export function imageSource(doc: ScorroDocument, element: Element): ImageSource | undefined {
+  return figures.get(doc)?.get(element);
+}
+
+function registerImage(doc: ScorroDocument, image: HTMLElement, reference: string, title?: string | null) {
+  if (doc.partial || reference.length > 4096 || !permitted(reference) || reference.startsWith("/") ||
+      reference.includes(":") || !/\.(?:png|jpe?g|gif|webp|svg)$/i.test(reference)) return;
+  let registry = figures.get(doc);
+  if (!registry) figures.set(doc, registry = new WeakMap());
+  registry.set(image, Object.freeze({ reference, ...(title && { title }) }));
+}
 
 function linkRenderer({ container, signal, onLink }: RendererOptions) {
   // Only original elements from this renderer can activate a destination. Never read it back from the DOM.
@@ -140,7 +163,7 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
   }
 
   function children(parent: HTMLElement, node: Parents) {
-    for (const child of node.children) parent.append(draw(child));
+    for (const child of node.children) parent.append(draw(child, node));
     return parent;
   }
 
@@ -208,7 +231,7 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
     return from !== undefined && to !== undefined ? doc.input.text.slice(from, to) : "";
   }
 
-  function draw(node: Nodes): HTMLElement | Text {
+  function draw(node: Nodes, parent?: Parents): HTMLElement | Text {
     switch (node.type) {
       case "text": return document.createTextNode(node.value);
       case "heading": return children(element(`h${node.depth}`), node);
@@ -249,6 +272,11 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
         image.setAttribute("role", "img");
         image.setAttribute("aria-label", node.alt || "Image unavailable");
         image.title = "Image not loaded";
+        // An image inside a link must never become a second action.
+        if (parent?.type === "paragraph") {
+          const source = node.type === "image" ? node : definitions.get(node.identifier);
+          if (source) registerImage(doc, image, source.url, source.title);
+        }
         return image;
       }
       case "list": {

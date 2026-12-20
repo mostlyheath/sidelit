@@ -10,9 +10,9 @@ function record(value: unknown): value is Record<string, unknown> {
 export function decodeAnnotations(id: string, data: unknown): AnnotationData | "newer" | "invalid" {
   if (!record(data)) return "invalid";
   if (typeof data.version === "number" && data.version > 1) return "newer";
-  const { highlights, notes, draft } = data;
-  if (data.version !== 1 || !Array.isArray(highlights) || !Array.isArray(notes) ||
-      highlights.length + notes.length + Number(draft !== undefined) > 512) return "invalid";
+  const { highlights, notes, draft, bookmarks = [] } = data;
+  if (data.version !== 1 || !Array.isArray(highlights) || !Array.isArray(notes) || !Array.isArray(bookmarks) ||
+      highlights.length + notes.length + bookmarks.length + Number(draft !== undefined) > 512) return "invalid";
   let newer = false;
   function anchor(value: unknown): value is ScorroAnchor {
     const result = readAnchor(value);
@@ -28,7 +28,9 @@ export function decodeAnnotations(id: string, data: unknown): AnnotationData | "
     ids.add(value.id);
     return value.answer === undefined || (value.kind === "question" && !editing && anchor(value.answer));
   }
-  if (!highlights.every(anchor) || !notes.every(q => note(q)) ||
+  if (!bookmarks.every(b => record(b) && typeof b.offset === "number" && Number.isInteger(b.offset) &&
+      b.offset >= 0 && b.offset <= 1e6 && anchor(b.passage)) ||
+      !highlights.every(anchor) || !notes.every(q => note(q)) ||
       (draft !== undefined && !note(draft, true))) return newer ? "newer" : "invalid";
   return data as unknown as AnnotationData;
 }

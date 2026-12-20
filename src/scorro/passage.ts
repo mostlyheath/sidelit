@@ -14,7 +14,7 @@ export function passageParts(doc: ScorroDocument, match: ScorroMatch, block: HTM
   if (!root || doc.partial || block.dataset.block !== String(match.block) ||
     !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return empty;
 
-  if (!block.matches(".scorro-math") && !block.querySelector(".scorro-math, sup.scorro-reference, br")) {
+  if (root.type === "table" || (!block.matches(".scorro-math") && !block.querySelector(".scorro-math, sup.scorro-reference, br"))) {
     const range = matchRange(doc, match, block);
     if (range) return { ranges: [range], formulas: [] };
   }
@@ -50,11 +50,21 @@ export function passageParts(doc: ScorroDocument, match: ScorroMatch, block: HTM
       }
       return true;
     }
-    if (!("children" in node) || node.children.length !== el.childNodes.length) return false;
+    if (node.type === "image" || node.type === "imageReference") {
+      if (!(el instanceof HTMLElement) || !el.matches(".scorro-image") || el.textContent !== (node.alt || "Image")) return false;
+      // The alternative is the original first text node even with a loaded
+      // image. Never include the host's controls in a painted passage.
+      if (!node.alt) return true;
+      return !!el.firstChild && visit({ type: "text", value: node.alt }, el.firstChild);
+    }
+    if (!("children" in node)) return false;
+    const skip = node.type === "footnoteDefinition" ? 1 : 0;
+    if (skip && (!(el.firstChild instanceof HTMLElement) || !el.firstChild.matches("sup.scorro-reference"))) return false;
+    if (node.children.length + skip !== el.childNodes.length) return false;
     const separated = ["blockquote", "list", "listItem", "footnoteDefinition"].includes(node.type);
     return node.children.every((child, i) => {
       if (i && separated && text[offset++] !== "\n") return false;
-      return visit(child, el.childNodes[i]);
+      return visit(child, el.childNodes[i + skip]);
     });
   }
   return visit(root, block) && offset === text.length ? parts : empty;

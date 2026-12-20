@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { findMatches, SCORRO_QUERY_LIMIT, type ScorroDocument } from "@sidelit/scorro";
 import { Icon } from "./Icon";
-import { blocksOf, matchRange, prepareDestination, scrollToMatch } from "./surface";
+import { passageParts } from "./passage";
+import { blocksOf, prepareDestination, scrollToMatch } from "./surface";
 
 interface Props {
   doc: ScorroDocument;
@@ -10,9 +11,9 @@ interface Props {
   close: () => void;
 }
 
-function paintMatch(range?: Range) {
-  if (!range || typeof Highlight === "undefined" || !CSS.highlights) return;
-  const highlight = new Highlight(range);
+function paintMatch(ranges: Range[]) {
+  if (!ranges.length || typeof Highlight === "undefined" || !CSS.highlights) return;
+  const highlight = new Highlight(...ranges);
   CSS.highlights.set("scorro-found", highlight);
   return () => {
     if (CSS.highlights.get("scorro-found") === highlight) CSS.highlights.delete("scorro-found");
@@ -32,16 +33,21 @@ export function Find({ doc, page, remember, close }: Props) {
     const match = matches[index];
     const element = match && blocksOf(page.current!)[match.block] as HTMLElement | undefined;
     if (!element) return;
-    const range = matchRange(doc, match, element);
-    const mark = paintMatch(range);
-    if (!mark) element.classList.add("sc-found");
+    const { ranges, formulas } = passageParts(doc, match, element);
+    const mark = paintMatch(ranges);
+    for (const formula of formulas) formula.classList.add("sc-found");
+    if (!mark && !formulas.length) element.classList.add("sc-found");
     // A Find session is one detour, including edits to the query and repeated Next.
     if (!advanced.current) remember();
     prepareDestination(page.current!, match.block);
     advanced.current = true;
     const view = page.current!.parentElement!;
-    scrollToMatch(view, element, range);
-    return () => { mark?.(); element.classList.remove("sc-found"); };
+    scrollToMatch(view, formulas[0] ?? element, ranges[0]);
+    return () => {
+      mark?.();
+      element.classList.remove("sc-found");
+      for (const formula of formulas) formula.classList.remove("sc-found");
+    };
   }, [doc, matches, index, page, remember]);
   return <section role="search" className="sc-panel sc-find">
     <input aria-label="Find in document" aria-invalid={tooLong} placeholder="Find in document" autoFocus type="text" value={query}

@@ -61,6 +61,14 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
       if (el.contains(endContainer)) end = offset;
       return true;
     }
+    if (node.type === "image" || node.type === "imageReference") {
+      // Controls and decoded pixels are decorations. Verify the alternative
+      // text and allow selections beside the figure, never inside its UI.
+      if (!(el instanceof HTMLElement) || !el.matches(".scorro-image") ||
+          el.textContent !== (node.alt || "Image") || el.contains(startContainer) || el.contains(endContainer)) return false;
+      offset += node.alt?.length ?? 0;
+      return true;
+    }
     if (node.type === "definition") return !range!.intersectsNode(el);
     if (node.type === "text" || node.type === "inlineCode" || node.type === "code") {
       const value = node.value;
@@ -80,13 +88,17 @@ export function selectionAnchor(page: HTMLElement, doc: ScorroDocument): ScorroA
       offset += value.length;
       return true;
     }
-    if (!("children" in node) || node.children.length !== el.childNodes.length) return false;
+    if (!("children" in node)) return false;
+    const skip = node.type === "footnoteDefinition" ? 1 : 0;
+    if (skip && (!(el.firstChild instanceof HTMLElement) || !el.firstChild.matches("sup.scorro-reference"))) return false;
+    if (node.children.length + skip !== el.childNodes.length) return false;
+    if (skip && el === startContainer && !startOffset) start = offset;
     const gap = childSeparator(node).length;
     for (let i = 0; i <= node.children.length; i++) {
-      if (el === endContainer && i === endOffset) end = offset;
+      if (el === endContainer && i + skip === endOffset) end = offset;
       if (i && i < node.children.length) offset += gap;
-      if (el === startContainer && i === startOffset) start = offset;
-      if (i < node.children.length && !visit(node.children[i], el.childNodes[i])) return false;
+      if (el === startContainer && i + skip === startOffset) start = offset;
+      if (i < node.children.length && !visit(node.children[i], el.childNodes[i + skip])) return false;
     }
     return true;
   }

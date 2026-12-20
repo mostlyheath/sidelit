@@ -43,6 +43,17 @@ describe("Scorro document model", () => {
     expect(parse("$$\nunfinished").root.children[0]).toMatchObject({ type: "code", value: "$$\nunfinished" });
   });
 
+  it("recognizes numeric coefficients, powers and inequalities beside literal prices", () => {
+    const doc = parse("Cost $5 **$\\alpha$** or $10.50. Range $5-$10. Compare $2x$, $10^{6}$, $0.05 \\le p$, $1/2$ and $2 + 2 = 4$.\n\n$5$ and \\$2x$.");
+    const p = doc.root.children[0];
+    if (p.type !== "paragraph") throw new Error("expected a paragraph");
+    expect(p.children.filter(n => n.type === "inlineMath").map(n => n.value)).toEqual([
+      "2x", "10^{6}", "0.05 \\le p", "1/2", "2 + 2 = 4",
+    ]);
+    expect(blockText(doc, 0)).toContain("Cost $5 \\alpha or $10.50. Range $5-$10.");
+    expect(blockText(doc, 1)).toBe("$5$ and $2x$.");
+  });
+
   it("finds literal terms across inline formatting in unmounted blocks and limits matches", () => {
     const doc = parse("😀 **C**++ and [C++](https://example.org)[^note]\n\nA &amp; B\n\n[^note]: Revised C++");
     expect(blockText(doc, 0)).toBe("😀 C++ and C++");

@@ -36,7 +36,8 @@
   padding-block: 3px;
   margin-block: -3px;
 }
-.sc-saved { flex: none; max-height: 45%; }
+.sc-sidebar:has(.sc-saved section) .sc-outline { max-height: 55%; }
+.sc-saved { flex: 1; min-height: 0; }
 .sc-saved:empty { display: none; }
 
 .sc-sidebar .sc-item {
@@ -64,6 +65,30 @@
   font-weight: 600;
 }
 .sc-item[aria-current] .sc-number { color: inherit; }
+
+.sc-bookmark { display: flex; align-items: center; }
+.sc-bookmark .sc-item { flex: 1; min-width: 0; align-items: flex-start; }
+.sc-bookmark .sc-item svg { margin-top: 3px; color: var(--sc-link); }
+.sc-bookmark .sc-item > span { min-width: 0; }
+.sc-bookmark .sc-item small {
+  display: block;
+  margin-bottom: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 500 12px/1.4 var(--sc-sans);
+  color: var(--sc-link);
+}
+.sc-bookmark .sc-item:not(:disabled) span span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.sc-bookmark .sc-item:disabled { opacity: 1; }
+.sc-bookmark .sc-item:disabled :is(small,svg) { color: var(--sc-warm); }
+.sc-bookmark button:last-child { color: var(--sc-mute); min-width: 44px; min-height: 44px; }
+.sc-bookmark button:last-child svg { width: 16px; }
 
 .scorro-reader[data-compact] .sc-sidebar {
   position: absolute;

@@ -1,5 +1,21 @@
 # Verification
 
+## Technical reading (2026-12-20)
+
+- On Linux, TypeScript passed and Vitest passed 1,369 tests with five skipped. Both production builds and the isolated Scorro archive passed. The archive ran under strict NodeNext and in Chromium against both development and production servers. The desktop Rust formatting check, locked check and 395 tests passed with four ignored.
+- All 91 selected Chromium checks passed in the reader and drift suites. The [citation checks](browser/scorro-citations.spec.ts) return to the second of two identical markers after resizing, preview a typeset equation in the margin and search and mark text inside a footnote. The [figure](browser/scorro-figures.spec.ts) and [table](browser/scorro-tables.spec.ts) checks cover stale images, hostile SVG, keyboard navigation, selection and copied text.
+- One earlier stress run lost the reading position when a new revision replaced a [fully annotated report](browser/scorro-capacity.spec.ts). The reader now captures the old pane before replacement and ignores stationary scroll notifications during startup. The [immediate replacement check](browser/scorro-resume.spec.ts) exercises both conditions. The original intermittent trigger was not isolated.
+- The [corpus](docs/scorro-corpus.md) passed all 24 opens. Across eight workloads the median time to first text ranged from 49 to 161 ms and full readiness from 119 to 508 ms. The list workload still recorded a 100 ms median longest task. This benchmark excludes native image reads.
+- Inspected [Two waves, one recording](samples/Aliasing.md) at desktop and phone widths in the production frontend with the mock bridge. Native WKWebView, physical phones, VoiceOver and the installed Nightly remain unverified for this pass.
+
+## Returning to a report (2026-12-20)
+
+- Type checking and both production builds passed on Linux. Vitest passed 1,366 tests with five skipped. The desktop Rust suite passed 395 tests with four ignored, plus formatting, locked check, Clippy and the 14-format compatibility round trip. No shared host modules changed.
+- All 133 selected Chromium tests passed across the reading, navigation, settings, recovery, update and drift suites. They cover close and Quit, an interrupted restoration, rewrapping a long paragraph with delayed fonts, Forget, denied access, margin actions and explicit reattachment of a question, answer, thought, highlight or draft.
+- In the production frontend, two synthetic Meridian reports each carried 256 questions, 128 highlights and 128 bookmarks. Both reopened at block 3,247, then followed it to 3,248 after inserting a paragraph. Distinctive passages retained all 512 matches. Repeated context left all 512 available for review without rewriting the record. The [mixed case](browser/scorro-capacity.spec.ts) checks both outcomes in one document.
+- All 24 [corpus opens](docs/scorro-corpus.md) passed in the production playground. Median time to first text ranged from 46 to 156 ms. The list fixture recorded a 117 ms long task. These timings exclude native storage and the full annotation workload.
+- Desktop browser checks use the real frontend with a mocked native bridge. The packaged Mac restart, native WebKit selection, VoiceOver and physical phone [trial](docs/reading-trial.md) remain open.
+
 ## Private Scorro annotations (2026-12-19)
 
 - Type checking and both production builds passed on Linux. Vitest passed 1,357 tests with five skipped. The 55 Scorro and drift Chromium tests cover reopening an edited file with marks and linked answers, resuming a draft after Quit, retrying failed writes, resolving a conflict, deleting one record and selecting whole paragraphs by pointer, keyboard and touch.

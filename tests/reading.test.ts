@@ -105,3 +105,26 @@ describe('a forgotten place', () => {
     expect(storeReading.mock.calls.at(-1)![0].map(p => p.path)).toEqual(['/a.md']);
   });
 });
+
+it("flushes the live Scorro pane on Quit independently of editor views and respects Forget", async () => {
+  const { reading, storeReading } = setup([{ path, updated: 10, read: { block: 2, offset: 0 } }]);
+  await reading.load();
+  const history = reading.scorro(path);
+  const saved = { revision: "disk:abc", block: 30, offset: 50000 };
+  const stop = history.track(() => history.save(saved));
+  expect(history.load()).toBeUndefined();
+  await reading.flush(true);
+  expect(storeReading.mock.calls[0][0][0]).toMatchObject({ scorro: saved, read: { block: 2, offset: 0 } });
+  expect(history.load()).toEqual(saved);
+  await reading.forget(path);
+  expect(history.load()).toBeUndefined();
+  await reading.flush(true);
+  expect(storeReading).toHaveBeenLastCalledWith([]);
+  expect(reading.has(path)).toBe(false);
+  stop();
+  await reading.seen(path, "disk text", () => true);
+  await reading.flush(true);
+  expect(history.load()).toBeUndefined();
+  reading.scorro(remote).save(saved);
+  expect(reading.has(remote)).toBe(false);
+});

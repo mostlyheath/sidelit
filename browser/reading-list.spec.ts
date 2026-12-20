@@ -145,20 +145,25 @@ test.describe("another machine", () => {
 test.describe("private reading places", () => {
   const path = "/outside/confidentialdraft.md";
   const hash = "ab".repeat(32);
-  test.use({ config: { ...BASE, open: [], reading: [{ path, updated: 123, seen: { at: 123, hash } }] } });
+  const fingerprint = "0123456789abcdef";
+  const revision = "disk:" + "cd".repeat(32);
+  test.use({ config: { ...BASE, open: [], reading: [{ path, updated: 123, seen: { at: 123, hash },
+    scorro: { revision, block: 44, offset: 0, fingerprint, unique: true } }] } });
   test("an earlier name and hash stay out of diagnostics, checkpoints, and the log", async ({ page, mock }) => {
     await show(page);
     await expect(row(page, "confidentialdraft.md")).toBeVisible();
     await mock.emit("menu-action", "diagnostics");
     await mock.waitForCall("copy_text");
-    await page.evaluate(hash => window.dispatchEvent(new ErrorEvent("error", {
-      error: new Error("failure confidentialdraft.md " + hash),
-    })), hash);
+    await page.evaluate(values => window.dispatchEvent(new ErrorEvent("error", {
+      error: new Error("failure confidentialdraft.md " + values.join(" ")),
+    })), [hash, fingerprint, revision]);
     await mock.waitForCall("log_error");
     for (const call of await mock.calls()) {
       const data = JSON.stringify(call.args);
       expect(data, call.cmd).not.toContain("confidentialdraft");
       expect(data, call.cmd).not.toContain(hash);
+      expect(data, call.cmd).not.toContain(fingerprint);
+      expect(data, call.cmd).not.toContain(revision.slice(5));
     }
   });
 });
