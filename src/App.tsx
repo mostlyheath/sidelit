@@ -58,6 +58,7 @@ import { dirty, comparisonStale, readAs, readOnly, returnedToBaseline, type Docu
 import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
+import type { ReadingMemory } from "./scorro/memory";
 import ScorroPreview, { rememberReadSelection } from "./ScorroPreview";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
@@ -367,7 +368,21 @@ export default function App() {
   type ReadSelection = ReturnType<typeof rememberReadSelection>;
   type FromPalette = { focus: Element | null; restore: ReadSelection };
   const [palette, setPalette] = useState<FromPalette | false>(false);
-  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection }>();
+  const readingTabs = useRef(new Map<string, ReadingMemory>());
+  useEffect(() => {
+    // Observe each tab close, including a close and reopen before React paints.
+    // Skip ordinary editor transactions, which leave the number of tabs alone.
+    let count = documents.snapshot().length;
+    return documents.subscribe(() => {
+      const previous = count;
+      count = documents.snapshot().length;
+      if (count >= previous) return;
+      for (const path of readingTabs.current.keys()) {
+        if (!documents.get(path)) readingTabs.current.delete(path);
+      }
+    });
+  }, []);
+  const [scorroSession, setScorroSession] = useState<{ path: string; restore: ReadSelection; memory: ReadingMemory }>();
   const scorroPath = scorroSession?.path;
   const closeScorro = useCallback(() => setScorroSession(undefined), []);
   const resolved = resolvedTheme(appearance, systemDark);
@@ -1522,7 +1537,9 @@ export default function App() {
     if (action === "mode-toggle") toggleMode();
     if (action === "scorro" && doc) {
       const restore = typeof source === "object" ? source.restore : rememberReadSelection(doc);
-      setScorroSession({ path: doc.path, restore });
+      const memory = readingTabs.current.get(doc.path) ?? { id: crypto.randomUUID() };
+      readingTabs.current.set(doc.path, memory);
+      setScorroSession({ path: doc.path, restore, memory });
     }
     if (action === "find") openFind();
     if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
@@ -2257,7 +2274,7 @@ export default function App() {
         }} /></Contained>, panelSlot)}
       {panelSlot && verdict && createPortal(<Contained name="The review notes" note="They are kept." hidden={!verdictNotesOpen} box="review-panel">
         <VerdictNotes review={verdict} store={verdicts} open={verdictNotesOpen} focus={verdictNotes?.focus} onClose={() => setVerdictNotes(undefined)} /></Contained>, panelSlot)}
-      {scorro && <ScorroPreview doc={scorro} title={name(scorro.path)} onClose={() => {
+      {scorro && scorroSession && <ScorroPreview memory={scorroSession.memory} doc={scorro} title={name(scorro.path)} onClose={() => {
         const restored = scorroSession?.restore?.(scorro);
         if (!restored && richMarkdown && !editing && selection?.type === "text") captureSelection(null);
         closeScorro();

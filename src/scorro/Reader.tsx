@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { blockText, SCORRO_LIMIT, type ScorroDocument, type ScorroInput } from "@sidelit/scorro";
-import { Appearance, defaults, readingStyle, type Preferences } from "./Appearance";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
+import { blockText, SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
+import { Appearance, useReadingPreferences, readingStyle, type Preferences } from "./Appearance";
+import { Questions } from "./Questions";
+import type { ReadingMemory } from "./memory";
 import { Contents } from "./Contents";
 import { Icon } from "./Icon";
 import { Find } from "./Find";
@@ -14,16 +16,8 @@ export interface ReaderProps {
   onClose?: () => void;
   onLink?: (href: string) => void;
   tools?: ReactNode;
-  margin?: ComponentType<MarginProps>;
-}
-
-export interface MarginProps {
-  doc: ScorroDocument;
-  article: HTMLElement;
-  visible: boolean;
-  open: boolean;
-  toggle: () => void;
-  go: (block: number) => void;
+  memory?: ReadingMemory;
+  occupied?: RefObject<boolean>;
 }
 
 type Panel = "settings" | "find" | "reference" | "margin";
@@ -31,13 +25,14 @@ interface Reference { href: string; label: string; block?: number }
 
 export function Reader(props: ReaderProps) {
   // Keep the reader's typography across files, but never reuse a different revision's locations.
-  const [prefs, setPrefs] = useState(defaults);
+  const [prefs, setPrefs, notice] = useReadingPreferences();
   return <ReadingSession key={JSON.stringify([props.input.id, props.input.revision])} {...props}
-    prefs={prefs} setPrefs={setPrefs} />;
+    prefs={prefs} setPrefs={setPrefs} notice={notice} />;
 }
 
-function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, prefs, setPrefs }: ReaderProps & {
+function ReadingSession({ input, title, onClose, onLink, tools, memory, occupied, prefs, setPrefs, notice }: ReaderProps & {
   prefs: Preferences;
+  notice?: string;
   setPrefs: (prefs: Preferences) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -57,7 +52,12 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
   const [focus, setFocus] = useState(false);
   const [panel, setPanel] = useState<Panel>();
   const [ref, setRef] = useState<Reference>();
-  const [bookmarks, setBookmarks] = useState<number[]>([]);
+  const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
+  const [marksHost, setMarksHost] = useState<HTMLDivElement | null>(null);
+  const { id, revision, text } = input;
+  const [position] = useState(() => memory?.position?.revision === revision ? memory.position :
+    { revision, place: { block: 0, fraction: 0 }, bookmarks: [] as number[] });
+  const [bookmarks, setBookmarks] = useState(position.bookmarks);
   const [current, setCurrent] = useState(0);
   const [past, setPast] = useState<Place[]>([]);
   const [future, setFuture] = useState<Place[]>([]);
@@ -118,22 +118,34 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
     observer.observe(pane);
     return () => observer.disconnect();
   }, []);
-  const { id, revision, text } = input;
   useLayoutEffect(() => { view.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
     if (text.length > SCORRO_LIMIT) {
       setReading({ stage: "failed", error: "This file exceeds Scorro’s trial limit of 4,194,304 UTF-16 code units." });
       return;
     }
-    return mountPage(page.current!, view.current!, { id, revision, text }, setReading, (href, label, block) => {
+    const pane = view.current!;
+    const article = page.current!;
+    return mountPage(article, pane, { id, revision, text }, state => {
+      if (state.stage === "ready" && memory) {
+        memory.position = position;
+        // The reader may already have scrolled the streamed preview.
+        if (pane.scrollTop < 1 && (position.place.block || position.place.fraction)) {
+          prepareDestination(article, position.place.block);
+          reveal(pane, article, position.place);
+        }
+      }
+      setReading(state);
+    }, (href, label, block) => {
       setRef({ href, label, block });
       setPanel("reference");
     });
-  }, [id, revision, text]);
+  }, [id, revision, text, memory, position]);
   useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
+    if (ready) position.place = spot;
     setCurrent(spot.block);
     if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";
-  }), []);
+  }), [ready, position]);
 
   function show(next: Panel) {
     if (compact) setSidebar(false);
@@ -143,6 +155,11 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
     setPanel(undefined);
     (focus ? view : panel === "settings" ? settings : panel === "find" ? search : view).current?.focus({ preventScroll: true });
   }
+  const toggleMargin = useCallback(() => {
+    if (compact) setSidebar(false);
+    if (panel === "margin") view.current?.focus({ preventScroll: true });
+    setPanel(panel === "margin" ? undefined : "margin");
+  }, [compact, panel]);
   function toggleFocus() {
     beforeReflow.current = capture();
     setPanel(undefined);
@@ -157,7 +174,8 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
     else onClose?.();
   }
   function bookmark() {
-    setBookmarks(marked ? bookmarks.filter(i => i !== current) : [...bookmarks, current].sort((a, b) => a - b));
+    position.bookmarks = marked ? bookmarks.filter(i => i !== current) : [...bookmarks, current].sort((a, b) => a - b);
+    setBookmarks(position.bookmarks);
   }
   const reference = ref?.block === undefined || !doc ? "" : blockText(doc, ref.block);
   const action = marked ? "Remove bookmark" : "Bookmark this passage";
@@ -181,6 +199,7 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
       {tools}
       {past.length > 0 && <button title="Back" aria-label="Back" onClick={() => jump(past.at(-1)!, "back")}><Icon name="back" /></button>}
       {future.length > 0 && <button title="Forward" aria-label="Forward" onClick={() => jump(future.at(-1)!, "forward")}><Icon name="forward" /></button>}
+      <div className="sc-questions" ref={setSummaryHost} />
       <div className="sc-title" title={title}>{title}</div>
       <button ref={search} title="Find in document" aria-label="Find in document" disabled={!ready}
         aria-expanded={panel === "find"} onClick={() => show("find")}><Icon name="find" /></button>
@@ -190,10 +209,11 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
         aria-pressed={marked} onClick={bookmark}><Icon name="bookmark" /></button>
       <button title="Focus mode" aria-label="Focus mode" onClick={toggleFocus}><Icon name="focus" /></button>
       {onClose && <button title="Close reader" aria-label="Close reader" onClick={onClose}><Icon name="close" /></button>}
-      <div ref={progress} className="sc-progress" />
+      <div ref={progress} hidden={!prefs.progress} className="sc-progress" />
     </header>
     <div className="sc-main">
-      {sidebar && <Contents id={sidebarId} doc={doc} stage={stage} current={current} bookmarks={bookmarks} go={go} />}
+      {sidebar && <Contents id={sidebarId} doc={doc} stage={stage} current={current} bookmarks={bookmarks} go={go}
+        marks={<div ref={setMarksHost} />} />}
       <div className="sc-scroll" ref={view} tabIndex={0} role="region" aria-label="Reading pane"
         onClick={e => {
           if ((e.target as Element).closest("a, button, summary, input") || !window.getSelection()?.isCollapsed) return;
@@ -209,13 +229,14 @@ function ReadingSession({ input, title, onClose, onLink, tools, margin: Margin, 
         {stage === "loading" ? "Opening…" : stage === "preview" ? "Preview · Indexing full document…" : "Drawing remaining passages…"}
       </div>}
       {focus && <button className="sc-restore" aria-label="Exit focus mode" onClick={toggleFocus}><Icon name="close" /></button>}
-      {Margin && ready && doc && page.current && <Margin doc={doc} article={page.current} go={go}
+      {ready && doc && page.current && <Questions memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
+        doc={doc} article={page.current} go={go}
         visible={!focus && (!panel || panel === "margin") && !(compact && sidebar)}
-        open={panel === "margin"} toggle={() => panel === "margin" ? closePanel() : show("margin")} />}
+        open={panel === "margin"} toggle={toggleMargin} />}
       {panel === "find" && ready && doc && <Find doc={doc} page={page} remember={remember} close={closePanel} />}
       {panel === "settings" && <section className="sc-panel sc-settings" aria-label="Reading settings">
         <header>Reading settings<button autoFocus aria-label="Close settings" onClick={closePanel}><Icon name="close" /></button></header>
-        <Appearance prefs={prefs} compact={smallPage} apply={change} />
+        <Appearance notice={notice} prefs={prefs} compact={smallPage} apply={change} />
       </section>}
       {panel === "reference" && ref && <section className="sc-panel sc-cite" aria-label="Reference">
         <header>Reference<button autoFocus aria-label="Close reference" onClick={closePanel}><Icon name="close" /></button></header>

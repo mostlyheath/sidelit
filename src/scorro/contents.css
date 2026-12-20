@@ -1,0 +1,79 @@
+.sc-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: clamp(220px, 29%, 300px);
+  flex: none;
+  padding-block: 24px 16px;
+  border-inline-end: 1px solid var(--sc-line);
+  background: var(--sc-paper);
+  background: color-mix(in srgb, var(--sc-soft) 48%, var(--sc-paper));
+}
+.sc-sidebar h2 {
+  margin: 0 22px 14px;
+  font: 500 21px/1.3 var(--sc-serif);
+  letter-spacing: -.025em;
+}
+.sc-sidebar h3 {
+  margin: 18px 10px 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--sc-line);
+  color: var(--sc-mute);
+  font: 600 11px/1.5 var(--sc-sans);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+.sc-sidebar p { margin: 14px 10px 4px; font-size: 12px; color: var(--sc-mute); }
+
+/* Keep saved passages within reach even with thousands of sections. */
+.sc-outline, .sc-saved {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline: 12px;
+}
+.sc-outline {
+  position: relative;
+  padding-block: 3px;
+  margin-block: -3px;
+}
+.sc-saved { flex: none; max-height: 45%; }
+.sc-saved:empty { display: none; }
+
+.sc-sidebar .sc-item {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 10px;
+  text-align: start;
+  justify-content: flex-start;
+  gap: 10px;
+  font: 400 14px/1.4 var(--sc-sans);
+  overflow-wrap: anywhere;
+}
+.sc-item .sc-number {
+  flex: none;
+  color: var(--sc-mute);
+  font: 500 12px/1.4 var(--sc-sans);
+  font-variant-numeric: tabular-nums;
+}
+.sc-sidebar .sc-item svg { color: var(--sc-mute); width: 15px; height: 15px; }
+.scorro-reader .sc-sidebar .sc-item[aria-current] {
+  color: var(--sc-link);
+  background: var(--sc-soft);
+  background: color-mix(in srgb, var(--sc-link) 10%, transparent);
+  font-weight: 600;
+}
+.sc-item[aria-current] .sc-number { color: inherit; }
+
+.scorro-reader[data-compact] .sc-sidebar {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 0;
+  width: min(82%, 296px);
+  background: var(--sc-panel);
+  box-shadow: 8px 0 30px #10150e0c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scorro-reader[data-compact] .sc-sidebar { animation: sc-contents-in 160ms ease-out; }
+  @keyframes sc-contents-in { from { transform: translateX(-100%); } }
+}

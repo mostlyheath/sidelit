@@ -234,3 +234,94 @@ test.describe("a report beyond both Crepe limits", () => {
     expect(await mock.disk(path)).toBe(report);
   });
 });
+
+test("marks and a draft belong to one open tab and never write the Markdown", async ({ page, mock }) => {
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  await openFromMenu(page, mock);
+  const first = article(page).getByText("The first paragraph");
+  const second = article(page).getByText("The second paragraph");
+  await first.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await second.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Question").click();
+  const input = reader(page).getByRole("textbox", { name: "Your question" });
+  await input.fill("Who owns the outline?");
+  await button("Close reader").click();
+  await openFromMenu(page, mock);
+  await button("Resume question").click();
+  await expect(input).toHaveValue("Who owns the outline?");
+  await button("Keep question").click();
+  await expect(second).toHaveClass(/question-mark/);
+  const markedText = () => page.evaluate(() => [...CSS.highlights.get("scorro-highlights") ?? []].map(String));
+  await expect.poll(markedText).toEqual([await first.textContent()]);
+  const last = article(page).getByText("The last paragraph");
+  await last.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("This answers…").click();
+  await reader(page).getByRole("button", { name: /Who owns the outline/ }).click();
+  await button("Close reader").click();
+  await openFromMenu(page, mock);
+  await button("Questions · 1").click();
+  await expect(button("Go to answer")).toContainText("The last paragraph");
+  await button("Remove").click();
+  await expect(last).not.toHaveClass(/question-mark/);
+  await button("Undo").click();
+  await expect(last).toHaveClass(/question-mark/);
+  await button("Close reader").click();
+  await expect.poll(markedText).toEqual([]);
+  await expect(editor(page)).toContainText("The first paragraph");
+  expect(await mock.disk(PLAN)).toBe(PLAN_TEXT);
+  await page.getByRole("button", { name: "Close plan.md" }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await mock.queue([{ path: PLAN, directory: false, source: false, append: false, stops: [] }]);
+  await expect(editor(page)).toContainText("The first paragraph");
+  await openFromMenu(page, mock);
+  await expect(button("Questions · 1")).toHaveCount(0);
+  await button("Contents").click();
+  await expect(button("Remove highlight")).toHaveCount(0);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test("a verified highlight follows its passage and a missing one keeps only its original quote", async ({ page, mock }) => {
+  await openFromMenu(page, mock);
+  const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+  const first = article(page).getByText("The first paragraph");
+  await first.evaluate(el => document.getSelection()!.selectAllChildren(el));
+  await button("Highlight").click();
+  await mock.changeOnDisk(PLAN, PLAN_TEXT.replace("# Plan", "# Plan\n\nA new opening."));
+  await button("Read updated version").click();
+  await expect(article(page)).toContainText("A new opening.");
+  await expect.poll(() => first.evaluate(el => {
+    const range = [...CSS.highlights.get("scorro-highlights") ?? []][0];
+    return range && el.contains(range.startContainer);
+  })).toBe(true);
+  await mock.changeOnDisk(PLAN, "# Replacement\n\nNew content.\n");
+  await button("Read updated version").click();
+  await expect(article(page)).toContainText("New content.");
+  await button("Contents").click();
+  const quote = reader(page).getByRole("button", { name: /Check original passage.*The first paragraph/ });
+  await expect(quote).toBeDisabled();
+  expect(await page.evaluate(() => CSS.highlights.has("scorro-highlights"))).toBe(false);
+  await button("Remove highlight").click();
+  await expect(quote).toHaveCount(0);
+  await button("Undo").click();
+  await expect(quote).toBeDisabled();
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
+test.describe("same revision resume", () => {
+  const text = Array.from({ length: 36 }, (_, i) => "## Part " + i + "\n\nThis is paragraph " + i + ".\n\n").join("");
+  test.use({ config: { ...BASE, files: { ...BASE.files, [PLAN]: text } } });
+  test("reopening Scorro restores the bookmarked section without adding a Back entry", async ({ page, mock }) => {
+    const button = (name: string) => reader(page).getByRole("button", { name, exact: true });
+    await openFromMenu(page, mock);
+    await button("Contents").click();
+    await button("Part 24").click();
+    await expect(button("Part 24")).toHaveAttribute("aria-current", "location");
+    await button("Bookmark this passage").click();
+    await button("Close reader").click();
+    await openFromMenu(page, mock);
+    await expect(article(page).getByRole("heading", { name: "Part 24" })).toBeInViewport();
+    await expect(button("Remove bookmark")).toBeVisible();
+    await expect(button("Back")).toHaveCount(0);
+  });
+});

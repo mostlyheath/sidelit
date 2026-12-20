@@ -261,11 +261,25 @@ for (const width of [390, 1280]) {
 }
 
 test("replacing a preview cancels pending work, and a failed read leaves a usable file picker", async ({ page }) => {
+  // Hold one real worker at its first backpressure pause. On fast machines
+  // the full parse can otherwise finish between two Playwright polls.
+  await page.evaluate(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = new Proxy(send, {
+      apply(target, worker, args) {
+        if (args[0]?.type !== "resume") return Reflect.apply(target, worker, args);
+        Worker.prototype.postMessage = send;
+      },
+    });
+  });
   await choose(page, scorroReport());
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "preview");
+  const [pending] = page.workers();
+  expect(pending).toBeDefined();
   await expect(button(page, "Find in document")).toBeDisabled();
   await choose(page, "# Next file", "next.md");
   await expect(page.getByRole("heading", { name: "Next file" })).toBeVisible();
+  await expect.poll(() => page.workers().includes(pending)).toBe(false);
   await choose(page, "---\ntitle: incomplete\n", "bad.md");
   await expect(page.getByRole("alert")).toContainText("source is unchanged");
   await choose(page, "", "empty.md");
@@ -298,4 +312,48 @@ test("resizing from laptop to phone retains the section and Escape unwinds Find 
   await page.keyboard.press("Escape");
   await expect(page.locator(".sc-top")).toBeVisible();
   await expect(section).toBeInViewport();
+});
+
+test("paper and progress survive a reload and can return to reading defaults", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 804 });
+  const progress = page.getByRole("switch", { name: "Reading progress" });
+  await button(page, "Reading settings").click();
+  await button(page, "Dusk").click();
+  await progress.click();
+  await page.reload();
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-paper", "dusk");
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+  // At the top a visible bar also has zero width.
+  await page.locator(".sc-scroll").evaluate(el => { el.scrollTop = 500; });
+  await expect.poll(() => scroll(page)).toBeGreaterThan(0);
+  await expect(page.locator(".sc-progress")).toBeHidden();
+  await button(page, "Reading settings").click();
+  await expect(progress).toHaveAttribute("aria-checked", "false");
+  await button(page, "Restore reading defaults").click();
+  await expect(page.locator(".sc-progress")).toBeVisible();
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-paper", "paper");
+});
+
+test("a display equation gets a single highlight and Contents returns to it on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 804 });
+  const formula = page.locator("article .scorro-display").first();
+  await formula.scrollIntoViewIfNeeded();
+  await formula.evaluate(el => document.getSelection()!.selectAllChildren(el.querySelector(".katex")!));
+  await button(page, "Highlight").click();
+  await expect(formula).toHaveClass(/sc-marked-formula/);
+  await expect(formula.locator(".sc-marked-formula")).toHaveCount(0);
+  await expect(formula).toHaveCSS("background-color", "rgb(246, 228, 174)");
+  await page.locator(".sc-scroll").evaluate(el => { el.scrollTop = 0; });
+  await button(page, "Contents").click();
+  const saved = page.locator(".sc-excerpt button").first();
+  await expect(saved.locator(".katex")).toHaveCount(1);
+  await expect(saved.locator("[data-block]")).toHaveCount(0);
+  await saved.click();
+  await expect(page.getByRole("navigation")).toBeHidden();
+  await expect(formula).toBeInViewport();
+  await button(page, "Back").click();
+  await expect.poll(() => scroll(page)).toBe(0);
+  await button(page, "Contents").click();
+  await button(page, "Remove highlight").click();
+  await expect(formula).not.toHaveClass(/sc-marked-formula/);
 });

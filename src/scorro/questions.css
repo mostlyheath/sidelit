@@ -1,0 +1,178 @@
+.scorro-reader {
+  --sc-ochre: color-mix(in srgb, var(--sc-warm) 84%, #bb8300);
+}
+.scorro-reader:not([data-focus]) .question-mark {
+  box-shadow: -10px 0 var(--sc-paper), -12px 0 var(--sc-ochre);
+}
+.scorro-reader:not([data-focus]) .scorro-page ::highlight(scorro-questions) {
+  text-decoration: underline solid var(--sc-ochre);
+  background: color-mix(in srgb, var(--sc-mark) 36%, transparent);
+}
+.scorro-page ::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
+.scorro-page .sc-marked-formula:not(.scorro-selected) {
+  background: var(--sc-mark);
+  border-radius: .15em;
+}
+.sc-excerpt { display: flex; align-items: center; }
+.sc-excerpt button:first-child {
+  text-align: start;
+  padding: 8px 10px;
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.sc-excerpt small, .question-entry > small {
+  font: 600 11px/1.4 var(--sc-sans);
+  text-transform: uppercase;
+  letter-spacing: .09em;
+  color: var(--sc-ochre);
+  display: block;
+  margin-bottom: 6px;
+}
+.sc-excerpt button > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--sc-mark);
+  font: 15px/1.4 var(--sc-serif);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.sc-excerpt button > [role=math] { display: block; }
+.sc-excerpt .katex-display { margin: .35em 0; }
+.sc-excerpt .katex-display > .katex { text-align: start; }
+.sc-excerpt small + span { border: 0; padding: 0; }
+.sc-excerpt button + button { color: var(--sc-mute); }
+.sc-excerpt svg { width: 16px; }
+.question-actions, .question-summary {
+  position: absolute;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-line);
+  box-shadow: 0 4px 22px #10150e18;
+  border-radius: 12px;
+  padding: 2px;
+  font-size: 14px;
+  color: var(--sc-link);
+  font-weight: 500;
+}
+.question-summary { right: 14px; }
+.question-summary span { color: var(--sc-mute); margin-left: 10px; }
+.sc-questions i, .question-sheet header::before {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 9px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--sc-ochre) 50%, transparent);
+  background: color-mix(in srgb, var(--sc-mark) 50%, transparent);
+  color: var(--sc-ochre);
+  font: 600 14px var(--sc-serif);
+}
+.question-sheet header::before { content: "?" / ""; }
+.sc-panel.question-sheet[data-answered] header { color: var(--sc-link); }
+.question-sheet[data-answered] header::before {
+  content: "✓" / "";
+  color: var(--sc-link);
+  background: color-mix(in srgb, var(--sc-link) 10%, var(--sc-panel));
+  border-color: currentColor;
+}
+.sc-questions:empty { display: none; }
+.sc-questions button { font: 500 14px var(--sc-sans); color: var(--sc-link); white-space: nowrap; }
+@container scorro (max-width: 1110px) {
+  .sc-questions span { display: none; }
+  .sc-questions i { margin: 0; }
+}
+@container scorro (max-width: 360px) {
+  .scorro-reader .sc-top:has(.sc-questions button) button { min-width: 33px; padding-inline: 4px; }
+}
+.question-actions { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.scorro-reader .question-actions button { white-space: nowrap; padding-inline: clamp(6px, 2cqw, 15px); }
+.question-actions i { width: 12px; height: 12px; background: #f3cb68; border-radius: 50%; margin-right: 7px; }
+.question-sheet.sc-panel {
+  top: auto;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  max-height: min(74%, 720px);
+  overflow-wrap: anywhere;
+  width: min(358px, 100% - 24px);
+  padding: 0 18px 14px;
+  box-shadow: 0 5px 30px #10150e0c, 0 1px 5px #10150e08;
+}
+.sc-panel.question-sheet header {
+  position: sticky;
+  top: 0;
+  background: var(--sc-panel);
+  margin: 0 -18px;
+  padding: 7px 7px 5px 18px;
+  border: none;
+  color: var(--sc-ochre);
+  font: 600 11px/1.5 var(--sc-sans);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+.question-sheet header button { margin-inline-start: auto; color: var(--sc-mute); }
+.question-sheet footer { font: 12px/1.45 var(--sc-sans); color: var(--sc-mute); margin-top: 12px; }
+.question-sheet blockquote {
+  margin: 0 0 14px;
+  font: 15px/1.45 var(--sc-serif);
+  color: var(--sc-mute);
+  border-left: 2px solid var(--sc-ochre);
+  padding-left: 11px;
+  max-height: 18vh;
+  overflow: auto;
+}
+.question-sheet textarea {
+  width: 100%;
+  background: var(--sc-paper);
+  color: inherit;
+  border: 1px solid var(--sc-line);
+  border-radius: 8px;
+  resize: vertical;
+  font: 17px/1.45 var(--sc-serif);
+  padding: 10px;
+}
+.question-sheet textarea:focus { outline: 1px solid var(--sc-link); }
+.question-entry { padding: 4px 0; }
+.question-entry + .question-entry { border-top: 1px solid var(--sc-line); padding-top: 16px; }
+.question-entry strong {
+  display: block;
+  margin-bottom: 14px;
+  font: 500 19px/1.32 var(--sc-serif);
+  letter-spacing: -.02em;
+}
+.question-sheet .question-choice {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 12px;
+  background: color-mix(in srgb, var(--sc-link) 10%, transparent);
+  margin-block: 6px;
+  font: 16px/1.45 var(--sc-serif);
+}
+.question-sheet :is(.question-choice, blockquote) small {
+  display: block;
+  color: var(--sc-link);
+  font: 500 13px/1.4 var(--sc-sans);
+  margin-bottom: 4px;
+}
+.question-row { display: flex; justify-content: space-between; flex-wrap: wrap; color: var(--sc-link); font-size: 14px; }
+.scorro-reader .question-row button { padding-inline: 3px; }
+.question-row span { color: var(--sc-mute); align-self: center; }
+.question-sheet button.primary { background: var(--sc-link); color: var(--sc-paper); padding-inline: 12px; }
+@container scorro (max-width: 600px) {
+  .sc-panel.question-sheet {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 65%;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+  }
+  .question-sheet .question-choice { font-size: 18px; }
+  .question-sheet blockquote { font-size: 16px; }
+  .question-actions { max-width: 98%; justify-content: center; flex-wrap: wrap; width: max-content; }
+  .scorro-reader .question-actions button { padding-inline: 8px; font-size: 13px; min-height: 44px; }
+}

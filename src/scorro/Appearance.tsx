@@ -1,25 +1,15 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
+import { defaults, dimensions, loadPreferences, papers, savePreferences, type Preferences } from "./preferences";
+import "./appearance.css";
 
-export const papers = {
-  paper: ["Paper", "#faf8f2", "#272824"],
-  white: ["White", "#fff", "#191d21"],
-  dusk: ["Dusk", "#272522", "#eae0cd"],
-  deep: ["Deep", "#171a24", "#e0e3ef"],
-} as const;
-type Paper = keyof typeof papers;
-export interface Preferences {
-  theme: Paper;
-  serif: boolean;
-  size: number | null;
-  width: number;
-  leading: number;
-  gap: number;
-  medium: boolean;
-  justify: boolean;
+export { defaults, papers, type Preferences } from "./preferences";
+
+export function useReadingPreferences() {
+  const [{ prefs, notice }, update] = useState(loadPreferences);
+  // Opening a document or a settings panel never writes to storage.
+  const apply = (next: Preferences) => update({ prefs: next, notice: savePreferences(next) });
+  return [prefs, apply, notice] as const;
 }
-export const defaults: Preferences = {
-  theme: "paper", serif: true, size: null, width: 33, leading: 1.63, gap: .89, medium: false, justify: false,
-};
 
 export function readingStyle(p: Preferences): CSSProperties {
   return {
@@ -36,38 +26,54 @@ export function readingStyle(p: Preferences): CSSProperties {
 interface Props {
   prefs: Preferences;
   compact: boolean;
+  notice?: string;
   apply: (p: Preferences) => void;
 }
-export function Appearance({ prefs, compact, apply }: Props) {
-  const pair = (key: "serif" | "medium" | "justify", a: string, b: string) => (
-    <div className="sc-pair">
-      {[a, b].map((label, i) => <button key={label} aria-pressed={prefs[key] === !i}
-        onClick={() => apply({ ...prefs, [key]: !i })}>{label}</button>)}
+export function Appearance({ prefs, compact, notice, apply }: Props) {
+  const pair = (key: "serif" | "medium" | "justify", label: string, first: string, second: string, firstValue = true) => (
+    <div className={"sc-pair sc-" + key} role="group" aria-label={label}>
+      {[first, second].map((name, i) => {
+        const value = i === 0 ? firstValue : !firstValue;
+        return <button key={name} aria-pressed={prefs[key] === value}
+          onClick={() => apply({ ...prefs, [key]: value })}>{name}</button>;
+      })}
     </div>
   );
-  function slider(key: "size" | "leading" | "gap" | "width", label: string, min: number, max: number, step: number, unit = "") {
+  function slider(key: keyof typeof dimensions) {
     const value = prefs[key] ?? (compact ? 18 : 20);
-    return <label className="sc-slide">{label}<span>{value}{unit}</span>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value}
+    const { label, min, max, step, unit } = dimensions[key];
+    const text = (step < 1 ? value.toFixed(2) : value) + unit;
+    return <label className="sc-slide">
+      <span>{label}</span>
+      <input type="range" aria-label={label} aria-valuetext={text} min={min} max={max} step={step}
+        value={value} style={{ "--sc-fill": (value - min) / (max - min) * 100 + "%" } as CSSProperties}
         onChange={e => apply({ ...prefs, [key]: e.currentTarget.valueAsNumber })} />
+      <span className="sc-value">{text}</span>
     </label>;
   }
   return <>
-    <div className="sc-swatches">
-      {(Object.keys(papers) as Paper[]).map(key => {
+    {notice && <p className="sc-pref-notice" role="status">{notice}</p>}
+    <div className="sc-swatches" role="group" aria-label="Page color">
+      {(Object.keys(papers) as (keyof typeof papers)[]).map(key => {
         const [name, background, color] = papers[key];
         return <button key={key} aria-pressed={prefs.theme === key} onClick={() => apply({ ...prefs, theme: key })}>
           <b aria-hidden="true" style={{ background, color }}>Aa</b>{name}
         </button>;
       })}
     </div>
-    {pair("serif", "Plex Serif", "Plex Sans")}
-    {slider("size", "Text size", 14, 32, 1, " px")}
-    {slider("leading", "Line spacing", 1.2, 2.1, .01)}
-    {slider("gap", "Paragraph spacing", .2, 1.6, .01, " em")}
-    {slider("width", "Maximum width", 21, 44, 1, " em")}
-    {pair("medium", "Medium", "Regular")}
-    {pair("justify", "Justified", "Left aligned")}
+    {pair("serif", "Typeface", "Plex Serif", "Plex Sans")}
+    {slider("size")}
+    <div className="sc-spacing">
+      {slider("leading")}
+      {slider("gap")}
+      {slider("width")}
+    </div>
+    {pair("medium", "Weight", "Regular", "Medium", false)}
+    {pair("justify", "Alignment", "Left aligned", "Justified", false)}
+    <button className="sc-progress-switch" role="switch" aria-checked={prefs.progress}
+      onClick={() => apply({ ...prefs, progress: !prefs.progress })}>
+      Reading progress<span aria-hidden="true" />
+    </button>
     <button className="sc-reset" onClick={() => apply(defaults)}>Restore reading defaults</button>
   </>;
 }

@@ -1,5 +1,11 @@
 # Verification
 
+## Scorro reading interface (2026-12-19)
+
+- Type checking and both production builds passed. Vitest passed 1,352 tests with five skipped. All 45 Scorro Chromium tests passed on Linux. New cases cover returning to the same tab, clearing private marks on tab close, answering a question from a different paragraph, recovering a moved highlight, withholding a missing link and restoring appearance after a reload.
+- All 24 [corpus opens](docs/scorro-corpus.md) passed. Across eight inputs, median time to first text ranged from 38 to 118 ms. The table had the slowest median readiness at 543 ms. These measurements cover the production playground.
+- The desktop tests use a mocked native bridge. Phone widths in Chromium do not cover the on-screen keyboard, native selection handles or Safari. Mac and phone trials remain open. See the [reading trial](docs/reading-trial.md).
+
 ## Scorro table, math and memory pass (2026-12-19)
 
 - Linux type checking and both production builds passed. Vitest passed 1,341 tests with five skipped. All 39 Scorro Chromium tests passed, including release of a closed revision with a live paragraph and cancellation of delayed layout.

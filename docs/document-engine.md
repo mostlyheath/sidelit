@@ -12,7 +12,7 @@ An application supplies Markdown and a revision identity. A person reads, select
 
 The [package guide](../packages/engine/README.md) opens a document in a plain browser element with `createReader`. The [archive check](scorro-distribution.md) installs compiled ESM, declarations, styles and a parser worker in an isolated project. The root entry point works without a DOM. The browser entry point owns loading, selection, appearance, search and navigation within the host. The same layout code drives the [React reader](../src/scorro/Reader.tsx) in Sidelit and the playground.
 
-The [reading corpus](scorro-corpus.md) tests fidelity and responsiveness. [Passage anchors](scorro-anchors.md) support validation, inspection and batch resolution. [Questions](../playground/Questions.tsx) is a playground experiment. Durable storage, image loading, cross-revision repair controls and cross-device continuation remain open. See the [reading trial](reading-trial.md) for device checks.
+The [reading corpus](scorro-corpus.md) tests fidelity and responsiveness. [Passage anchors](scorro-anchors.md) support validation, inspection and batch resolution. The desktop trial and playground share [temporary highlights and questions](../src/scorro/Questions.tsx). Durable storage, image loading, cross-revision repair controls and cross-device continuation remain open. See the [reading trial](reading-trial.md) for device checks.
 
 ## Package boundaries
 

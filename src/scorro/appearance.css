@@ -1,0 +1,115 @@
+.sc-panel.sc-settings {
+  width: min(370px, 100% - 24px);
+  font-size: 14px;
+  scroll-padding-top: 62px;
+}
+.sc-settings.sc-panel header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sc-panel);
+  margin: 0 -20px 18px;
+  padding-right: 10px;
+  font: 500 19px/1.25 var(--sc-serif);
+  letter-spacing: -.02em;
+}
+.sc-pref-notice { color: var(--sc-mute); margin: 0 0 14px; }
+.sc-swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 2px 14px; }
+.sc-settings .sc-swatches button { flex-direction: column; gap: 7px; font-size: 13px; padding: 0; color: var(--sc-mute); }
+.sc-swatches b {
+  width: 100%;
+  border: 1px solid #8885;
+  border-radius: 8px;
+  padding: 7px 0;
+  font: 500 23px var(--sc-serif);
+  letter-spacing: -.04em;
+}
+.sc-settings .sc-swatches [aria-pressed=true] { color: var(--sc-link); font-weight: 500; }
+.sc-swatches [aria-pressed=true] b { outline: 2px solid var(--sc-link); outline-offset: 2px; }
+.sc-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--sc-soft);
+  margin: 10px 0 6px;
+}
+.sc-settings .sc-pair button { min-height: 36px; color: var(--sc-mute); }
+.sc-settings .sc-pair button[aria-pressed=true] {
+  background: var(--sc-panel);
+  color: var(--sc-ink);
+  box-shadow: 0 1px 4px #0002, inset 0 0 0 1px var(--sc-line);
+}
+.sc-settings .sc-serif button { font-size: 16px; }
+.sc-settings .sc-serif button:first-child { font-family: var(--sc-serif); }
+.sc-settings .sc-medium button:last-child { font-weight: 500; }
+.sc-slide {
+  display: grid;
+  grid-template-columns: min(120px, 48%) 1fr 48px;
+  align-items: center;
+  gap: 8px;
+}
+.sc-slide .sc-value { color: var(--sc-link); text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.sc-slide input {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  cursor: pointer;
+  accent-color: var(--sc-link);
+}
+.sc-spacing { border-block: 1px solid var(--sc-line); margin-bottom: 14px; }
+@media (forced-colors: none) {
+  .sc-slide input {
+    appearance: none;
+    background: linear-gradient(to right, var(--sc-link) var(--sc-fill), var(--sc-line) var(--sc-fill)) center / 100% 3px no-repeat;
+  }
+  .sc-slide input::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--sc-link);
+    box-shadow: 0 0 0 2px var(--sc-panel);
+  }
+  .sc-slide input::-moz-range-thumb {
+    border: 2px solid var(--sc-panel);
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--sc-link);
+  }
+}
+.sc-settings button.sc-progress-switch { justify-content: space-between; padding: 0; width: 100%; margin: 3px 0 6px; }
+.sc-progress-switch span {
+  display: flex;
+  align-items: center;
+  width: 36px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--sc-mute);
+}
+.sc-progress-switch[aria-checked=true] span { justify-content: flex-end; background: var(--sc-link); }
+.sc-progress-switch span::after { content: ""; width: 16px; height: 16px; background: var(--sc-panel); border-radius: 50%; }
+.sc-settings button.sc-reset { width: 100%; color: var(--sc-link); font-weight: 500; border-top: 1px solid var(--sc-line); border-radius: 0; }
+@media (forced-colors: active) {
+  .sc-settings button[aria-pressed=true], .sc-progress-switch span { outline: 1px solid ButtonText; }
+  .sc-progress-switch span::after { background: ButtonText; }
+}
+@container scorro (max-width: 600px) {
+  .scorro-reader .sc-panel.sc-settings {
+    top: auto;
+    bottom: 0;
+    right: 0;
+    width: 100%;
+    max-height: 70%;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+  }
+  .sc-settings .sc-pair button { min-height: 44px; }
+}
+@container scorro (min-width: 1280px) {
+  .sc-panel.sc-settings { width: clamp(286px, 50% - 360px, 370px); }
+}

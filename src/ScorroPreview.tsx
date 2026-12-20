@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import Contained from "./Contained";
+import type { ReadingMemory } from "./scorro/memory";
 import { dirty, type Document } from "./documents";
 
 const Reader = lazy(() => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader })));
@@ -30,14 +31,15 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** An independent read-only surface. Keep the original editor mounted with its undo stack and scroll position.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ScorroPreview({ doc, title, onClose }: {
+export default function ScorroPreview({ doc, title, memory, onClose }: {
+  memory: ReadingMemory;
   doc: Document;
   title: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  const id = useId();
+  const { id } = memory;
   const snapshot = () => ({ id, revision: String(doc.revision), text: doc.text });
   const [input, setInput] = useState(snapshot);
   const [linkFailed, setLinkFailed] = useState(false);
@@ -65,7 +67,7 @@ export default function ScorroPreview({ doc, title, onClose }: {
     <div className="scorro-preview-body">
       <Contained name="Scorro Reader" note="Press Escape to return to your document." resetKey={input.revision}>
         <Suspense fallback={<button onClick={close}>Cancel opening Scorro</button>}>
-          {open && <Reader input={input} title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
+          {open && <Reader memory={memory} input={input} title={dirty(doc) && !changed ? title + " · Unsaved draft" : title}
             onClose={close} onLink={onLink} />}
         </Suspense>
       </Contained>
