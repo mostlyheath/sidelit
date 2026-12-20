@@ -1,0 +1,61 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAAGENMEHKXAGP6V6Q5FR95J",
+  "session_id": "01a2903d-c138-7b70-8d10-2ba223d429cc",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-20T19:57:02.305843256Z",
+  "branch": "main",
+  "checkpoints_count": 10,
+  "save_step_count": 1,
+  "files_touched": [
+    "browser/mock.ts",
+    "browser/scorro-desktop.spec.ts",
+    "browser/scorro-pdf.spec.ts",
+    "docs/document-engine.md",
+    "src/scorro/PdfReader.tsx",
+    "tests/error-screen.test.tsx"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "655547e68cac",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 165893,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 14950424,
+    "output_tokens": 31060,
+    "api_call_count": 116
+  },
+  "session_token_usage": {
+    "input_tokens": 4570214,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 526554622,
+    "output_tokens": 1016611,
+    "api_call_count": 3809,
+    "subagent_tokens": {
+      "input_tokens": 2156656,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 183621365,
+      "output_tokens": 409795,
+      "api_call_count": 1607
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 308,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 34,
+      "credentialed_uri": 0,
+      "entropy": 302,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 54
+  }
+}
