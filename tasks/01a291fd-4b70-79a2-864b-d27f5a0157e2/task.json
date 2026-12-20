@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "01a291fd-4b70-79a2-864b-d27f5a0157e2",
+  "agent_id": "01a291fd-4b70-79a2-864b-d27f5a0157e2",
+  "subagent_type": "default",
+  "token_usage": {
+    "input_tokens": 21631,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 2917018,
+    "output_tokens": 5342,
+    "api_call_count": 13
+  },
+  "started_at": "2026-12-19T23:47:06.763325349-06:00",
+  "completed_at": "2026-12-19T23:56:30.63408122-06:00"
+}

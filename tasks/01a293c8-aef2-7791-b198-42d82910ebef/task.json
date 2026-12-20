@@ -1,0 +1,27 @@
+{
+  "tool_use_id": "01a293c8-aef2-7791-b198-42d82910ebef",
+  "agent_id": "01a293c8-aef2-7791-b198-42d82910ebef",
+  "subagent_type": "default",
+  "files": [
+    "src/SettingsDialog.tsx",
+    "src/appearance.ts",
+    "src/documents.ts",
+    "src/recovery.ts",
+    "src/storage.ts",
+    "src/App.tsx",
+    "tests/documents.test.ts",
+    "browser/scorro-direct.spec.ts",
+    "browser/reading-list.spec.ts",
+    "bench/pdf/reference/smoke.mjs",
+    "bench/pdf/reference/Viewer.tsx"
+  ],
+  "token_usage": {
+    "input_tokens": 194656,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 15522769,
+    "output_tokens": 30562,
+    "api_call_count": 139
+  },
+  "started_at": "2026-12-20T08:08:53.429110116-06:00",
+  "completed_at": "2026-12-20T08:36:52.670652076-06:00"
+}

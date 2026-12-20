@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "01a291f5-dd3e-7b82-b24c-6e8aca2beb00",
+  "agent_id": "01a291f5-dd3e-7b82-b24c-6e8aca2beb00",
+  "subagent_type": "default",
+  "files": [
+    "browser/mock.ts",
+    "browser/scorro-desktop.spec.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 42655,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 6639703,
+    "output_tokens": 8500,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-19T23:38:59.917974034-06:00",
+  "completed_at": "2026-12-19T23:56:30.63401625-06:00"
+}

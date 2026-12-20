@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a291a2-3f5c-7c50-97a6-bfdb0c60d449",
+  "agent_id": "01a291a2-3f5c-7c50-97a6-bfdb0c60d449",
+  "subagent_type": "default",
+  "files": [
+    "packages/engine/src/anchor-search.ts",
+    "packages/engine/src/anchors.ts",
+    "tests/scorro-anchor-evidence.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 107593,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 2592541,
+    "output_tokens": 19157,
+    "api_call_count": 36
+  },
+  "started_at": "2026-12-19T22:07:40.097612257-06:00",
+  "completed_at": "2026-12-19T22:24:19.473778857-06:00"
+}

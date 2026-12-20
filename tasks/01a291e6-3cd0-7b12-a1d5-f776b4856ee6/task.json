@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "01a291e6-3cd0-7b12-a1d5-f776b4856ee6",
+  "agent_id": "01a291e6-3cd0-7b12-a1d5-f776b4856ee6",
+  "subagent_type": "default",
+  "files": [
+    "src/scorro/passage.ts",
+    "tests/scorro-passage.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 18842,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1018899,
+    "output_tokens": 4014,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-19T23:21:55.550312709-06:00",
+  "completed_at": "2026-12-19T23:36:56.085527761-06:00"
+}

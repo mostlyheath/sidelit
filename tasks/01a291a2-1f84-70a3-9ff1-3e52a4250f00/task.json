@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a291a2-1f84-70a3-9ff1-3e52a4250f00",
+  "agent_id": "01a291a2-1f84-70a3-9ff1-3e52a4250f00",
+  "subagent_type": "default",
+  "files": [
+    ".github/workflows/bench.yml",
+    "bench/corpus/reader.perf.ts",
+    "bench/corpus/fixtures.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 140541,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 5942419,
+    "output_tokens": 16155,
+    "api_call_count": 83
+  },
+  "started_at": "2026-12-19T22:07:32.358494319-06:00",
+  "completed_at": "2026-12-19T22:24:19.473699646-06:00"
+}

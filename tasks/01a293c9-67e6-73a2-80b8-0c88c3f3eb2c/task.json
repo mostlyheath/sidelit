@@ -1,0 +1,20 @@
+{
+  "tool_use_id": "01a293c9-67e6-73a2-80b8-0c88c3f3eb2c",
+  "agent_id": "01a293c9-67e6-73a2-80b8-0c88c3f3eb2c",
+  "subagent_type": "default",
+  "files": [
+    "src-tauri/src/annotations.rs",
+    "src-tauri/src/main.rs",
+    "src-tauri/src/reading.rs",
+    "src-tauri/src/service.rs"
+  ],
+  "token_usage": {
+    "input_tokens": 59708,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 3211274,
+    "output_tokens": 13536,
+    "api_call_count": 65
+  },
+  "started_at": "2026-12-20T08:09:40.927034652-06:00",
+  "completed_at": "2026-12-20T08:36:52.670742555-06:00"
+}
