@@ -1,0 +1,64 @@
+--- a/src/display/api.js
++++ b/src/display/api.js
+@@ -3604,7 +3604,13 @@
+   }
+
+   _scheduleNext() {
+-    if (this._useRequestAnimationFrame) {
++    // A fully cached list only needs a message to the drawing worker.
++    // Keep frame scheduling for new operators and main-thread drawing.
++    const replay =
++      this.#rendererTask?.canReplay(this.operatorList) &&
++      !this._operationsFilter &&
++      !document.hidden;
++    if (this._useRequestAnimationFrame && !replay) {
+       this.#rAF = window.requestAnimationFrame(() => {
+         this.#rAF = null;
+         this._nextBound().catch(this._cancelBound);
+--- a/src/display/renderer_worker_proxy.js
++++ b/src/display/renderer_worker_proxy.js
+@@ -127,6 +127,14 @@
+     return true;
+   }
+
++  canReplay({ lastChunk, argsArray }) {
++    return (
++      lastChunk &&
++      argsArray.length > 0 &&
++      this.#operatorListState.sentLength === argsArray.length
++    );
++  }
++
+   /**
+    * @returns {Promise<number>} The next operator index.
+    */
+--- a/test/unit/api_spec.js
++++ b/test/unit/api_spec.js
+@@ -10863,6 +10863,16 @@
+       const { length } = first.operatorList.fnArray;
+       expect(countSentOperators()).toEqual(length);
+
++      // Only an unfiltered replay in a visible document can be dispatched
++      // without waiting for the next animation frame.
++      const frame = spyOn(window, "requestAnimationFrame").and.callThrough();
++      expect((await render()).numPixels).toEqual(NORMAL);
++      expect(frame.calls.any()).toEqual(document.hidden);
++      frame.calls.reset();
++      expect((await render(skipPaths)).numPixels).toEqual(FILTERED);
++      expect(frame).toHaveBeenCalled();
++      frame.calls.reset();
++
+       // Concurrent filtered and unfiltered renders reuse the cached operators.
+       const [filtered, normal] = await Promise.all([
+         render(skipPaths),
+@@ -10874,8 +10884,10 @@
+
+       // Page cleanup clears the worker's operator cache.
+       expect(pdfPage.cleanup()).toBeTrue();
++      frame.calls.reset();
+       expect((await render()).numPixels).toEqual(NORMAL);
+       expect(countSentOperators()).toEqual(2 * length);
++      expect(frame).toHaveBeenCalled();
+
+       await loadingTask.destroy();
+     });

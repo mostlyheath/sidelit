@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path";
 import { fixtures, paperHash, report } from "./fixtures.mjs";
 import { instrumentRaster } from "./raster.mjs";
+import { sustain } from "./sustained.mjs";
 import { rendererPid, memory } from "../renderer-memory.ts";
 
 const dir = resolve("test-results/pdf");
@@ -29,6 +30,11 @@ const rapid = env.PDF_RAPID === "1";
 const pause = Number(env.PDF_PAUSE_MS ?? 0);
 assert(Number.isInteger(pause) && pause >= 0 && pause <= 10000);
 const fidelity = env.PDF_FIDELITY === "1";
+const sustained = env.PDF_SUSTAINED === "1";
+if (sustained) {
+  assert(!env.PDF_REFERENCE && !env.PDF_PROFILE && !fidelity && !rapid && !env.PDF_PAPER);
+  assert(inputs.every(name => ["atlas", "scans"].includes(name)), "Use PDF_CASES=atlas,scans");
+}
 assert(widths.every(width => width === 390 || width === 1280));
 assert(!fidelity || env.PDF_BASELINE, "Set PDF_BASELINE to a built playground for fidelity comparisons.");
 assert(Number.isInteger(rounds) && rounds >= 1);
@@ -215,7 +221,14 @@ function install({ reference, paper, profile, raster }) {
 async function fingerprint() {
   const canvas = document.querySelector(".pdf-page canvas");
   const { width, height } = canvas;
-  const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+  let context = canvas.getContext("2d");
+  if (!context) {
+    // A bitmap renderer cannot also provide a 2D readback context.
+    const copy = canvas.cloneNode(false);
+    context = copy.getContext("2d");
+    context.drawImage(canvas, 0, 0);
+  }
+  const data = context.getImageData(0, 0, width, height).data;
   const hash = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     b => b.toString(16).padStart(2, "0")).join("");
   const text = document.querySelector(".pdf-text").textContent;
@@ -279,6 +292,25 @@ async function session(url, build, input, width, round) {
     const workers = page.workers().length;
     assert(workers === 1 || (workers === 2 && page.workers().some(w => w.url().includes("pdf.renderer"))));
     const first = await sample();
+    if (sustained) {
+      const pressure = env.PDF_PRESSURE === "1";
+      const collect = async () => {
+        if (pressure) {
+          await cdp.send("Memory.simulatePressureNotification", { level: "critical" });
+          await page.waitForTimeout(500);
+        }
+        await cdp.send("HeapProfiler.collectGarbage");
+        return sample();
+      };
+      const cycles = Number(env.PDF_CYCLES ?? 1);
+      assert(Number.isInteger(cycles) && cycles >= 1 && cycles <= 10);
+      const samples = await sustain({ page, pages: input.pages, sample, measure, times, pause, workers, close, collect, cycles });
+      assert.deepEqual(errors, []);
+      for (const after of [samples.collected, samples.final]) assert(after.nodes < initial.nodes + 1000, "Retained PDF DOM");
+      const { path, ...info } = input;
+      return { round, build, pickerMs, ...info, width, workers, pause, cycles, ...(pressure && { pressure }), chromium: browser.version(),
+        times, initial, first, ...samples };
+    }
     const pauseGap = pause ? await page.evaluate(async duration => {
       const start = performance.now();
       let last = start, gap = 0;
@@ -324,7 +356,7 @@ async function session(url, build, input, width, round) {
   } finally { await browser.close(); }
 }
 
-const output = dir + (fidelity ? "/fidelity.jsonl" : "/results.jsonl");
+const output = dir + (sustained ? "/sustained.jsonl" : fidelity ? "/fidelity.jsonl" : "/results.jsonl");
 writeFileSync(output, "");
 for (let round = 1; round <= rounds; round++) {
   for (const input of corpus) for (const width of widths) {

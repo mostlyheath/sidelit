@@ -1,9 +1,38 @@
 # Verification
 
+## PDF zoom memory (2026-12-20)
+
+- The [one-page test](bench/pdf/results/zoom-memory.md) compared five zoom cycles at each width, with separate sampling before and after collection. A sixth cycle checked pixels at every scale after collection. In [two 100-turn pairs](bench/pdf/results/reclaim.md), weak references reduced peak Chromium renderer memory by 50–61 MiB and live memory after collection by 125–163 MiB. The application never triggers collection.
+- The production build and type check passed. The unit suite passed 1,372 tests with five skipped. All 22 Chromium PDF and playground tests passed, including a new check that Chromium can collect both retired bitmap canvases and zoom again with the same PDF open. [Seven PDFs at two widths](bench/pdf/results/reclaim-fidelity.jsonl) matched dimensions, RGBA and selectable text across 100 samples.
+- [Zoom timings](bench/pdf/results/reclaim-zoom.md) compare the new reader with the original 2D build in Linux headless Chromium, Firefox and WebKit. Narrow WebKit remained mixed. macOS and physical phones were outside this run.
+
+## PDF zoom and upstream results (2026-12-20)
+
+- [Published the PR comparison](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) after verifying the changed source blobs, two alternating [100-turn pairs](bench/pdf/upstream/pr22751.md) and all eight [page comparisons](bench/pdf/upstream/pr22751-fidelity.jsonl) at two scales.
+- The [scheduling experiment](bench/pdf/upstream/replay.md) passed the focused upstream Jasmine case in Chromium, Firefox and WebKit, ESLint on the three touched files and four separate checks for scheduling, cancellation, output and fallback across Chromium and Firefox. Full upstream tests remain unrun. The experiment stays in the benchmark.
+- The [zoom test](bench/pdf/README.md#pdf-zoom) matched pixels for every measured engine and viewport at all four scales. It checked the return to the cached canvas on every cycle. The [seven-PDF comparison](bench/pdf/results/final-fidelity.jsonl) matched dimensions, RGBA and selectable text for 100 samples. Browser tests use the production frontend with a mock bridge for benchmarks and Vite for UI tests. No native Mac or physical phone measurements.
+- Type checking, Vite production build, 21 Chromium PDF and playground tests and 1,372 unit tests passed with five skipped. The unit suite used a workspace temporary directory after the system temporary volume hit a quota. The transfer rejection test verifies original pixels, bitmap release and reuse on a different page. The [100-turn trace](bench/pdf/results/pair.md) records higher live memory with similar peak and post-close usage.
+
+## Direct PDF path allocation (2026-12-20)
+
+- The [source patch](bench/pdf/upstream/direct-paths.patch) applied cleanly to 89c957d. Both generic builds and upstream lint passed. Chromium 159, Firefox 159 and WebKit 27.2 each passed 32 focused Jasmine specs including four new cases. Full upstream integration and regression tests remain unrun.
+- The [generic builds](bench/pdf/upstream/paths.md) completed 1,400 turns across six sessions. All 32 RGBA comparisons and 16 text comparisons matched across Chromium and Firefox, including the original Figure 1. Firefox memory and native hardware were outside this test.
+- The [Sidelit tests](bench/pdf/results/direct.md) completed another 900 turns including the earlier batching control. All 100 [fidelity comparisons](bench/pdf/results/direct-fidelity.jsonl) matched stock. The boundary check verified all 1,501 atlas paths and a single rectangle. The release dependency and app were unchanged by this experiment.
+
+## PDF vector path transfers (2026-12-20)
+
+- The [worker boundary check](bench/pdf/path-check.mjs) verified 1,501 matching paths with 3,002 → 2 backing buffers on one atlas page. All four transfer tests passed, including the 256 KiB limit and mixed transfers. The [fidelity run](bench/pdf/results/path-fidelity.jsonl) matched 100 canvas dimensions, full RGBA digests and selectable text digests across seven PDFs and two viewport widths.
+- The [sustained tests](bench/pdf/results/path.md) exercised 2,000 adjacent turns, 200 jumps, 600 zoom-ins and 200 returns to fit across eight Linux Chromium sessions. Both workers exited after each close and reopen cycle. These measurements use the production frontend with a mocked bridge. The experimental parser is confined to the benchmark. Native macOS, physical phones and other browsers remain untested for path batching.
+
+## Sustained PDF reading (2026-12-20)
+
+- The [Chromium sessions](bench/pdf/results/sustained.md) covered 1,300 adjacent turns, 130 jumps, 390 zoom-ins and 130 returns to fit width across 11 sessions, including the baseline, cache change, repeat and worker diagnostics. The reader closed and reopened in each session. All PDF workers stopped after both closes and collected DOM counts returned below baseline. Renderer RSS stayed elevated on the vector atlas. These are Linux browser measurements with a mocked desktop bridge, including a 390 px viewport. Native macOS and physical phone memory remain unmeasured.
+- TypeScript, the production Vite build and all 20 PDF and playground browser tests passed. A new test verifies the original fit-width canvas is reused and intermediate zoom canvases release their backing stores. Vitest passed 1,372 tests with five skipped. The summary reproduced the archived report and rejected a missing turn, wrong fit size, missing memory checkpoint and excess post-close nodes.
+
 ## Upstream PDF.js grayscale conversion (2026-12-20)
 
 - The [two-file patch](bench/pdf/upstream/devicegray.patch) passed git apply --check on a clean checkout of 89c957d. Both generic builds and all 11 upstream image benchmarks passed. The candidate passed gulp lint. The focused image, image_resizer, image_utils and colorspace suites passed in Chromium and WebKit, each with 64 passes including four new cases and five Firefox-only cases pending.
-- All 180 [browser comparisons](bench/pdf/upstream/results.md) matched on canvas dimensions, pixel digests and text item digests. The masked control still warrants independent timing. Full upstream regression and integration suites, Firefox and native macOS remain untested.
+- Firefox 159 passed all 69 focused specs, including all four new cases. All 220 [stock versus patch pairs](bench/pdf/upstream/results.md) across Chromium and Firefox matched on canvas dimensions, pixel digests and text item digests. Another 16 Chromium pairs compared identical stock builds to estimate timing variation. The summary reproduced the archived report and rejected mismatches in browser version, input hash, rendered output and variant order. Full upstream regression and integration suites and native macOS remain untested.
 
 ## Opaque PDF soft masks (2026-12-20)
 

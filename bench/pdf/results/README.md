@@ -72,3 +72,66 @@ The [grayscale timings](gray.jsonl) and [medians](gray.md) compare the previous 
 A [repeat on the paper](gray-paper.md) used [eight more pairs](gray-paper.jsonl). The patch is benchmark-only. [Matched worker builds](gray-control.md) use the same Vite configuration on both sides. The [six instrumented sessions](gray-control.jsonl) isolate the pixel conversion change from rebundling PDF.js.
 
 The [opaque mask timings](opaque.jsonl) and [medians](opaque.md) compare four matched pairs per document. The [profile](opaque-profile.md) uses [separate sessions](opaque-profile.jsonl) to count packed RGB conversions and measure mask processing within image creation. All 44 [fidelity comparisons](opaque-fidelity.jsonl) matched across two viewport widths.
+
+The [sustained reading report](sustained.md) covers the [original cache](sustained.jsonl) at f7bafbd and the [fit-width change](sustained-fit.jsonl). Each series ran independently, so both use the driver's current label. The [three-cycle run](sustained-repeat.jsonl) used the original cache. The [pressure diagnostic](sustained-pressure.jsonl) compared the original build (before) to a local copy with the 8 MiB renderer threshold set to zero (current), forcing main-thread canvas drawing. Both signaled critical memory pressure only after completing the route. See [reproduction instructions](../README.md#sustained-reading).
+
+## Short vector paths
+
+The [atlas comparison](path.md) used the fit-width viewer throughout. The first [batched](path-batch.jsonl) and [stock](path-stock.jsonl) workers ran independently, then we repeated [batched](path-repeat-batch.jsonl) and [stock](path-repeat-stock.jsonl) in that order. The [reverse order](path-reverse.jsonl) and [390 px](path-narrow.jsonl) runs put stock first (before) and batching second (current). The [fidelity checks](path-fidelity.jsonl) ran separately. For the [method and worker](../README.md#short-vector-paths), use the pinned dependency.
+
+```sh
+pnpm exec node bench/pdf/sustained-summary.mjs bench/pdf/results/path-stock.jsonl bench/pdf/results/path-batch.jsonl bench/pdf/results/path-repeat-stock.jsonl bench/pdf/results/path-repeat-batch.jsonl bench/pdf/results/path-reverse.jsonl bench/pdf/results/path-narrow.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/path-fidelity.jsonl
+```
+
+## Direct path allocation
+
+The [comparison](direct.md) includes the first stock and batched samples above, a separate [direct run](path-direct.jsonl), then [batching and direct allocation back to back](direct-vs-batch.jsonl). In the last pair, before means batching and current means direct allocation. Both use the same desktop viewer with the fit-width change. The [fidelity run](direct-fidelity.jsonl) compares stock and direct allocation. See [instructions](../README.md#direct-path-allocation) and the [generic PDF.js tests](../upstream/paths.md).
+
+```sh
+pnpm exec node bench/pdf/sustained-summary.mjs bench/pdf/results/path-stock.jsonl bench/pdf/results/path-batch.jsonl bench/pdf/results/path-direct.jsonl bench/pdf/results/direct-vs-batch.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/direct-fidelity.jsonl
+```
+
+## PDF zoom
+
+[Instructions](../README.md#pdf-zoom) cover the one-page and sustained tests. The [upstream results](../upstream/replay.md) isolate worker scheduling from bitmap presentation. The [desktop scheduling comparison](replay.md) uses the direct allocator in both builds and 2D drawing throughout. [Fidelity](replay-fidelity.jsonl) matched in all 100 checks.
+
+The first [desktop zoom comparison](reader-zoom.md) and [WebKit repeat](reader-zoom-webkit-repeat.md) use the stock parser and drawing worker. Only the enlarged page presentation changed. The [combined test](direct-zoom.md) compares the same control with direct allocation plus bitmap transfer. All three tests use the original view on return to fit. The [seven-input run](bitmap-fidelity.jsonl) checks output separately. The [100-turn trace](bitmap.md) exposed a higher peak in Chromium with bitmap transfer.
+
+The following controls keep stock PDF.js, the fit cache and the same 100-turn route. Each trial starts two fresh browsers. The first uses the 2D control, the second a different bitmap disposal strategy. Compare each change to its paired control. Renderer peak includes the entire session. Live RSS is sampled at fit after forced garbage collection.
+
+| Trial | Disposal strategy |
+| --- | --- |
+| [Initial](bitmap.md) | Set canvas width to zero |
+| [Explicit release](release.md) | Reset the bitmap after resizing to zero |
+| [Small reset](tiny.md) | Reset at 1×1 before resizing to zero |
+| [Single spare](pool.md) | Reuse one detached canvas per document |
+| [Two spares](pair.md) · initial choice | Alternate two detached canvases with a reset at zero |
+| [Two small resets](clear.md) | Alternate two detached canvases with a reset at 1×1 |
+| [Blank frame](empty.md) | Transfer a fresh 1×1 blank image on each release |
+
+The [initial two-spare comparison](final-zoom.md) and [fidelity run](final-fidelity.jsonl) use the two-spare implementation. It limits peak use, though Chromium still retained more memory while the document was open. The explicit blank image did not resolve that cost. The raw traces measure the full renderer process and cannot attribute the difference to any particular resource.
+
+```sh
+pnpm exec node bench/pdf/sustained-summary.mjs bench/pdf/results/replay.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/replay-fidelity.jsonl
+pnpm exec node bench/pdf/zoom-summary.mjs
+pnpm exec node bench/pdf/zoom-summary.mjs bench/pdf/results/reader-zoom-webkit-repeat.jsonl
+pnpm exec node bench/pdf/zoom-summary.mjs bench/pdf/results/direct-zoom.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/bitmap-fidelity.jsonl
+pnpm exec node bench/pdf/sustained-summary.mjs bench/pdf/results/{bitmap,release,tiny,pool,pair,clear,empty}.jsonl
+pnpm exec node bench/pdf/zoom-summary.mjs bench/pdf/results/final-zoom.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/final-fidelity.jsonl
+```
+
+## Retired zoom canvases
+
+The [initial trial](weak.md), [two alternating pairs](reclaim.md) and [one-page memory test](zoom-memory.md) compare strong and weak references for two retired bitmap canvases. The first trial checked two slots explicitly. The final implementation skips expired slots in a loop and skips reuse on platforms without WeakRef. The [zoom timing comparison](reclaim-zoom.md) and [seven-input fidelity check](reclaim-fidelity.jsonl) retain the original 2D control. See [reproduction](../README.md#retired-zoom-canvases).
+
+```sh
+pnpm exec node bench/pdf/sustained-summary.mjs bench/pdf/results/{weak,reclaim}.jsonl
+pnpm exec node bench/pdf/zoom-memory-summary.mjs
+pnpm exec node bench/pdf/zoom-summary.mjs bench/pdf/results/reclaim-zoom.jsonl
+pnpm exec node bench/pdf/summary.mjs bench/pdf/results/reclaim-fidelity.jsonl
+```

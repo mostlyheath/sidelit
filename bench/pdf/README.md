@@ -162,3 +162,102 @@ The opaque fixture leaves three bytes after the last whole word on page one. The
 ## Upstream contribution
 
 The [Mozilla source patch, tests and reproduction guide](upstream/README.md) target a pinned PDF.js revision. The [comparisons](upstream/results.md) separate upstream image replay, browser bitmap creation and page rendering. These builds run independently of Sidelit.
+
+## Sustained reading
+
+Use the production desktop frontend with the mocked bridge. Start in a shell without the other PDF benchmark flags. Each run replaces test-results/pdf/sustained.jsonl. Save the raw file between runs.
+
+```sh
+pnpm build
+export PDF_SUSTAINED=1 PDF_PICKER_MS=350 PDF_PAUSE_MS=350 PDF_ROUNDS=1
+PDF_CASES=atlas,scans PDF_WIDTHS=1280,390 pnpm exec node bench/pdf/run.mjs dist
+cp test-results/pdf/sustained.jsonl test-results/pdf/standard.jsonl
+PDF_CASES=atlas PDF_WIDTHS=1280 PDF_CYCLES=3 pnpm exec node bench/pdf/run.mjs dist
+pnpm exec node bench/pdf/sustained-summary.mjs test-results/pdf/standard.jsonl test-results/pdf/sustained.jsonl
+unset PDF_SUSTAINED PDF_PICKER_MS PDF_PAUSE_MS PDF_ROUNDS
+```
+
+The [route](sustained.mjs) repeats ten sets per cycle. Each set pauses before its first turn, completes ten adjacent turns without further deliberate delays, zooms to 125%, 150% and 200%, fits the page, then jumps to another section. The 320-page vector atlas visits 110 distinct pages. The eight-page scan reverses at the ends. Both finish on page one. PDF_CYCLES repeats the route in the same document. A cycle measures 150 actions plus open and reopen per session. Each action waits for a replacement canvas and the selected page’s final text marker. The driver checks backing pixel counts, worker counts at each jump, worker termination on both closes, and DOM retention after collection.
+
+Checkpoints use Linux renderer RSS and the process high-water mark in MiB. They include worker memory in that process and exclude separate GPU and browser processes. The heap sample covers the page’s JS isolate. The driver waits 500 ms after the last jump, then collects garbage with the document open, and again after closing and after a second open/close. It never forces collection during the route. PDF_PRESSURE=1 optionally signals critical memory pressure in the isolated Chromium process before each collection and waits another 500 ms. Use this only for diagnostics. PDF_BASELINE can compare against a second build. The summary reports each session separately and uses the nearest-rank p95 across its 100 or more turns.
+
+## Short vector paths
+
+The [batching experiment](path-batch.mjs) runs after PDF.js optimizes a rendering chunk. It copies short Float32 paths and their bounds into views of one transferable buffer. The worker still sends each command in the original order. Chunks with fewer than 16 eligible paths or over 256 KiB of eligible data use ordinary transfers. Public operator list requests bypass the experiment.
+
+The [builder](path-worker.mjs) requires the pinned minified worker and checks its SHA-256 and replacement sites. It edits only a disposable copy of the build. The two builds use identical asset names, so run them through the driver in separate browser processes. Never deploy the copy or use it to package Sidelit.
+
+```sh
+pnpm build
+pnpm exec node --test bench/pdf/path-batch.test.mjs
+pnpm exec node bench/pdf/path-worker.mjs dist
+pnpm exec node bench/pdf/path-check.mjs dist
+export PDF_PICKER_MS=350 PDF_ROUNDS=1 PDF_BASELINE=dist
+PDF_SUSTAINED=1 PDF_CYCLES=3 PDF_PAUSE_MS=350 PDF_CASES=atlas PDF_WIDTHS=1280 \
+  pnpm exec node bench/pdf/run.mjs test-results/pdf/path-worker
+pnpm exec node bench/pdf/sustained-summary.mjs
+PDF_SUSTAINED=1 PDF_PAUSE_MS=350 PDF_CASES=atlas PDF_WIDTHS=390 \
+  pnpm exec node bench/pdf/run.mjs test-results/pdf/path-worker
+pnpm exec node bench/pdf/sustained-summary.mjs
+PDF_FIDELITY=1 PDF_CASES=brief,brotli,atlas,scans,opaque,transparent \
+  pnpm exec node bench/pdf/run.mjs test-results/pdf/path-worker
+unset PDF_PICKER_MS PDF_ROUNDS PDF_BASELINE
+```
+
+Set PDF_PAPER for the fidelity command to include the seventh input. The [boundary check](path-check.mjs) uses one atlas page to avoid read-ahead. It counts distinct backing buffers in each message to the drawing worker and compares the path operations, coordinates and bounds. Run this separately so the probe cannot affect timing.
+
+The [archived comparison](results/path.md) used separate invocations with the same viewer build for the first two 1280 px pairs. For that order run the desktop timing command without PDF_BASELINE, first against test-results/pdf/path-worker and then against dist, saving the raw file between runs. Repeat once. The third 1280 px pair and the 390 px pair use the commands above to run stock first.
+
+## Direct path allocation
+
+Build both experiments from the same frontend. The second builder extracts the allocator from the [unminified upstream patch](upstream/direct-paths.patch) and adapts the symbols for the pinned 6.x parser. See the [independent upstream measurements](upstream/paths.md) for the source build. Both patched copies stay under test-results.
+
+```sh
+pnpm build
+pnpm exec node bench/pdf/path-worker.mjs dist
+pnpm exec node bench/pdf/path-worker.mjs dist --direct
+pnpm exec node bench/pdf/path-check.mjs dist --direct
+export PDF_PICKER_MS=350 PDF_ROUNDS=1
+PDF_BASELINE=test-results/pdf/path-worker PDF_SUSTAINED=1 PDF_CYCLES=3 PDF_PAUSE_MS=350 PDF_CASES=atlas PDF_WIDTHS=1280 \
+  pnpm exec node bench/pdf/run.mjs test-results/pdf/path-direct
+pnpm exec node bench/pdf/sustained-summary.mjs
+PDF_BASELINE=dist PDF_FIDELITY=1 PDF_CASES=brief,brotli,atlas,scans,opaque,transparent \
+  pnpm exec node bench/pdf/run.mjs test-results/pdf/path-direct
+unset PDF_PICKER_MS PDF_ROUNDS
+```
+
+Include PDF_PAPER in the last comparison for the full seven inputs. Omit PDF_BASELINE from the sustained command to reproduce the standalone direct run.
+
+## PDF zoom
+
+The [reader driver](zoom.mjs) compares two desktop production builds with the mock bridge. BEFORE is a saved build with the fit-width cache change and the stock 2D canvas factory. To rebuild that control from these sources, omit the CanvasFactory option in PdfReader and the prepareZoom call for that build only. Leave the fit cache intact. Use the same Vite configuration, dependencies and browser versions for both builds.
+
+```sh
+export AFTER=test-results/pdf/zoom-site
+pnpm exec vite build --outDir "$AFTER"
+pnpm exec node bench/pdf/zoom.mjs "$BEFORE" "$AFTER" >test-results/pdf/reader-zoom.jsonl
+pnpm exec node bench/pdf/zoom-summary.mjs test-results/pdf/reader-zoom.jsonl
+PDF_BASELINE="$BEFORE" PDF_SUSTAINED=1 PDF_WIDTHS=1280 PDF_PICKER_MS=350 PDF_PAUSE_MS=350 PDF_ROUNDS=1 PDF_CASES=atlas \
+  pnpm exec node bench/pdf/run.mjs "$AFTER"
+pnpm exec node bench/pdf/sustained-summary.mjs
+PDF_BASELINE="$BEFORE" PDF_PICKER_MS=350 PDF_WIDTHS=1280,390 PDF_ROUNDS=1 PDF_FIDELITY=1 PDF_CASES=brief,brotli,atlas,scans,opaque,transparent \
+  pnpm exec node bench/pdf/run.mjs "$AFTER"
+```
+
+The zoom test uses one dense atlas page in Chromium, Firefox and WebKit. Set PDF_BROWSER to run just one engine and WEBKIT_EXECUTABLE to select a local WebKit launcher. The 1280 and 390 px windows use device scale factors 1 and 2. Each build gets one warmup and ten measured cycles, with order reversed after each pair. Each measurement starts at the button click and ends at the first animation frame with a replacement canvas and the expected selectable text. It does not measure physical display latency. A final untimed cycle compares full RGBA digests and backing dimensions. Every return to fit must use the original canvas. Set PDF_PAPER only for the separate fidelity run to add the public research paper.
+
+For the combined experiment, run `pnpm exec node bench/pdf/path-worker.mjs "$AFTER" --direct` and pass test-results/pdf/path-direct as the second build to the zoom driver. The [upstream comparison](upstream/replay.md) times just the PDF.js render task. It also investigates an alternate worker scheduling change. To test that change in the desktop viewer, run `pnpm exec node bench/pdf/replay.mjs` and then `pnpm exec node bench/pdf/path-worker.mjs test-results/pdf/replay-site --direct --replay`. Compare test-results/pdf/path-direct to test-results/pdf/path-replay using the sustained runner with PDF_ROUNDS=2. The original scheduling comparison predates bitmap transfer and uses 2D output on both sides.
+
+### Retired zoom canvases
+
+Use two desktop builds with bitmap transfer enabled for this comparison. STRONG is the saved build that retained up to two reset canvases per document. To recreate that control in pdf-canvas.ts, use an HTMLCanvasElement array for spare, push the canvas itself after a successful reset and return spare.pop() from takeSpare. AFTER uses weak references for those same two slots. Both use stock PDF.js.
+
+```sh
+PDF_ZOOM_MEMORY=1 pnpm exec node bench/pdf/zoom.mjs "$STRONG" "$AFTER" >test-results/pdf/zoom-memory.jsonl
+pnpm exec node bench/pdf/zoom-memory-summary.mjs test-results/pdf/zoom-memory.jsonl
+PDF_BASELINE="$STRONG" PDF_SUSTAINED=1 PDF_WIDTHS=1280 PDF_PICKER_MS=350 PDF_PAUSE_MS=350 PDF_ROUNDS=2 PDF_CASES=atlas \
+  pnpm exec node bench/pdf/run.mjs "$AFTER"
+pnpm exec node bench/pdf/sustained-summary.mjs
+```
+
+The first command isolates a single atlas page in fresh Linux Chromium processes. Each cycle zooms to 125%, 150% and 200%, then reattaches the original fit canvas. The driver samples renderer RSS 100 ms after each cycle. Only the start, live and closed samples request garbage collection. After the live sample another cycle checks for identical pixels at all four scales. Collection, tracing and memory samples stay outside the latency driver. For ordinary zoom latency and seven-input fidelity, keep using the 2D BEFORE control from the previous section.

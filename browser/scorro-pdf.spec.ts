@@ -37,7 +37,9 @@ async function expectPage(dialog: Locator, text: string, color: "red" | "green" 
   await expect(dialog.locator(".pdf-text:visible")).toHaveText([text]);
   await expect(canvas).toHaveCount(1);
   await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
-    const [r, g, b] = el.getContext("2d")!.getImageData(el.width / 6, el.height * 80 / 600, 1, 1).data;
+    const sample = document.createElement("canvas").getContext("2d")!;
+    sample.drawImage(el, Math.floor(el.width / 6), Math.floor(el.height * 80 / 600), 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = sample.getImageData(0, 0, 1, 1).data;
     if (r > g && r > b) return "red";
     if (g > r && g > b) return "green";
     if (b > r && b > g) return "blue";
@@ -150,6 +152,112 @@ test("a broken PDF leaves the playground sample intact", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Couldn’t open this PDF");
   await page.getByRole("button", { name: "Close PDF" }).click();
   await expect(page.locator("article h1")).toHaveText("Two waves, one recording");
+});
+
+test("repeated zooms keep the original fit canvas and release intermediate sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/playground/");
+  await page.locator("input[type=file]").setInputFiles(example());
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  const canvas = dialog.locator(".pdf-page canvas");
+  const zoom = dialog.getByRole("button", { name: "Zoom in" });
+  await expectPage(dialog, "Introduction", "blue");
+  const original = (await canvas.elementHandle())!;
+  let previous = original;
+  for (let i = 0; i < 3; i++) {
+    await zoom.click();
+    await expect.poll(() => previous.evaluate(el => el.isConnected)).toBe(false);
+    await expectPage(dialog, "Introduction", "blue");
+    if (previous !== original) expect(await previous.evaluate(el => (el as HTMLCanvasElement).width)).toBe(0);
+    previous = (await canvas.elementHandle())!;
+  }
+  await dialog.getByRole("button", { name: "Fit to width" }).click();
+  await expect.poll(() => original.evaluate(el => el.isConnected)).toBe(true);
+  await expectPage(dialog, "Introduction", "blue");
+  await dialog.getByRole("button", { name: "Close PDF" }).click();
+  for (const handle of [original, previous])
+    await expect.poll(() => handle.evaluate(el => (el as HTMLCanvasElement).width)).toBe(0);
+});
+
+test("zoom transfers worker frames and keeps the same pixels if the WebView rejects transfer", async ({ page }) => {
+  await page.goto("/playground/");
+  await page.locator("input[type=file]").setInputFiles(example());
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  const canvas = dialog.locator(".pdf-page canvas");
+  const zoom = dialog.getByRole("button", { name: "Zoom in" });
+  await expectPage(dialog, "Introduction", "blue");
+  const fit = (await canvas.elementHandle())!;
+  await zoom.click();
+  await expect.poll(() => fit.evaluate(el => el.isConnected)).toBe(false);
+  await expectPage(dialog, "Introduction", "blue");
+  const enlarged = (await canvas.elementHandle())!;
+  expect(await enlarged.evaluate(el => !!(el as HTMLCanvasElement).getContext("bitmaprenderer"))).toBe(true);
+  const rejected = await page.evaluateHandle(() => {
+    const attempts = { rejected: 0, released: 0 };
+    const transfer = ImageBitmapRenderingContext.prototype.transferFromImageBitmap;
+    ImageBitmapRenderingContext.prototype.transferFromImageBitmap = function (frame) {
+      if (!frame) {
+        transfer.call(this, frame);
+        attempts.released++;
+        ImageBitmapRenderingContext.prototype.transferFromImageBitmap = transfer;
+        return;
+      }
+      attempts.rejected++;
+      throw new Error("Transfer unavailable");
+    };
+    return attempts;
+  });
+  await zoom.click();
+  await expect.poll(() => enlarged.evaluate(el => el.isConnected)).toBe(false);
+  await expectPage(dialog, "Introduction", "blue");
+  expect(await rejected.jsonValue()).toEqual({ rejected: 1, released: 1 });
+  expect(await canvas.evaluate(el => !!(el as HTMLCanvasElement).getContext("2d"))).toBe(true);
+  await dialog.getByRole("button", { name: "Fit to width" }).click();
+  await expect.poll(() => fit.evaluate(el => el.isConnected)).toBe(true);
+  await dialog.getByRole("button", { name: "Next page" }).click();
+  await expectPage(dialog, "Second timeline", "green");
+  await zoom.click();
+  await expect.poll(() => enlarged.evaluate(el => el.isConnected)).toBe(true);
+  await expectPage(dialog, "Second timeline", "green");
+});
+
+test("returning to fit lets Chromium collect retired zoom canvases while the PDF stays open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto("/playground/");
+  await page.locator("input[type=file]").setInputFiles(example());
+  const dialog = page.getByRole("dialog", { name: "PDF reader" });
+  const zoom = dialog.getByRole("button", { name: "Zoom in" });
+  await expectPage(dialog, "Introduction", "blue");
+  const fit = (await dialog.locator(".pdf-page canvas").elementHandle())!;
+  // Both zooms are larger than the finished-frame cache limit. Hold only
+  // weak references so the test itself cannot keep the bitmap canvases alive.
+  const retired = await page.evaluateHandle(() => [] as WeakRef<HTMLCanvasElement>[]);
+  for (const scale of [1.25, 1.5]) {
+    await zoom.click();
+    await page.waitForFunction(({ fitCanvas, factor }) => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".pdf-page canvas");
+      return canvas && Math.abs(canvas.width - (fitCanvas as HTMLCanvasElement).width * factor) < 2;
+    }, { fitCanvas: fit, factor: scale });
+    await retired.evaluate(refs => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".pdf-page canvas")!;
+      if (!canvas.getContext("bitmaprenderer")) throw Error("Expected a transferred bitmap");
+      refs.push(new WeakRef(canvas));
+    });
+  }
+  await dialog.getByRole("button", { name: "Fit to width" }).click();
+  await expect.poll(() => fit.evaluate(el => el.isConnected)).toBe(true);
+  const session = await page.context().newCDPSession(page);
+  try {
+    await expect.poll(async () => {
+      await session.send("HeapProfiler.collectGarbage");
+      return retired.evaluate(refs => refs.every(ref => !ref.deref()));
+    }).toBe(true);
+  } finally {
+    await session.detach();
+  }
+  await zoom.click();
+  await expect.poll(() => fit.evaluate(el => el.isConnected)).toBe(false);
+  await expectPage(dialog, "Introduction", "blue");
 });
 
 test("returning to a figure reuses its finished page and releases the history on close", async ({ page }) => {

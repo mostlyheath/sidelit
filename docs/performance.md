@@ -541,3 +541,69 @@ The shortcut ran on all six profiled first-page renders of the paper and all six
 The [source patch and reproduction steps](../bench/pdf/upstream/README.md) target Mozilla revision 89c957d. In the upstream issue7891_bc0.pdf benchmark the median of four process means went from 1.220 to 0.485 ms. This 60.2% reduction measures decoded image replay with a stub canvas. In Linux Chromium with real generic builds, a generated 2048 × 3072 scan took 111.0 → 79.9 ms to create as a bitmap and 175.2 → 152.9 ms to load and render from memory with a ready worker. These intervals come from separate runs.
 
 The [full comparison](../bench/pdf/upstream/results.md) gives mixed results for smaller pages. The masked RGB control bypasses the shortcut and had higher median render times in all three comparisons. Its isolated run split evenly across 32 pairs, with 132.0 → 136.8 ms medians. Check that result independently before adoption. The [draft PR](../bench/pdf/upstream/PR.md) is scoped to opaque 8-bit grayscale bitmaps. Sidelit still ships the unmodified dependency.
+
+### Firefox and the masked RGB control
+
+In [Firefox 159 on Linux](../bench/pdf/upstream/results.md), the median time to create the scan bitmap fell from 154.5 to 136 ms in eight pairs. The candidate was faster in seven. The uninstrumented page render split evenly across 12 pairs (211.5 → 205.5 ms). The masked RGB control had 17 ms median bitmap creation on both builds and 131 → 129.5 ms for the page. The scan bitmap result reproduced across browsers. The effect on full-page rendering remains uncertain.
+
+Using the same stock build twice in Chromium, the masked page medians were 129.1 and 125.5 ms. Yet the second label took longer in 11 of 16 pairs, with a median paired difference of +13.1 ms. The earlier isolated stock versus patch comparison had a +1.2 ms median paired difference. Independent medians and paired differences can disagree on these short runs. The identical-build comparison demonstrates timing variability and cannot rule out a regression.
+
+### Sustained PDF reading
+
+The [100-turn test](../bench/pdf/README.md#sustained-reading) adds ten jumps, 30 zoom-ins and ten returns to fit width per session. It ran in Linux Chromium 159 against the production desktop frontend with the mocked bridge. The 390 px viewport uses 2× pixel density. Each cell below describes one session, with times in milliseconds. The [full report](../bench/pdf/results/sustained.md) includes every run and the [raw samples](../bench/pdf/results/README.md).
+
+| PDF | Width | Fit median before → after | After pause | Immediate | All turns p95 | Peak renderer MiB before → after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Atlas | 1280 | 11 → 14 | 9 | 60 | 78 | 709 → 755 |
+| Atlas | 390 | 43 → 12 | 9 | 60.5 | 82 | 595 → 587 |
+| Scans | 1280 | 11 → 15 | 5 | 111 | 152 | 474 → 491 |
+| Scans | 390 | 40.5 → 7.5 | 4.5 | 115 | 138 | 443 → 415 |
+
+Repeated zooms on narrow screens could evict the original fit-width frame because more intermediate sizes qualified for caching. Keeping that frame in one of the two existing slots saved a redraw. Turn times after a 350 ms pause and immediate turns are medians from the revised cache. The other comparisons were mixed. At 390 px, median turns across the whole route rose from 51 to 59 ms for the atlas and 99 to 113.5 ms for scans. The independent sessions do not establish a general navigation or memory improvement.
+
+The original atlas run repeated the same 110 distinct pages three times without closing. Renderer RSS after each 100 turns was 591, 615 and 628 MiB. The high-water marks were 707, 751 and 757 MiB. After closing and collecting garbage, renderer RSS was still 335 MiB against 143 MiB at startup. The page JS heap was 8 MiB, DOM counts fell below baseline and both workers exited. Most growth occurred on the first pass. This does not establish a bound for reading new pages indefinitely.
+
+In a separate atlas diagnostic, forcing main-thread canvas drawing lowered peak renderer memory from 712 to 614 MiB. Both configurations still showed rising RSS. Keep the normal drawing policy pending evidence on UI responsiveness. The next bottleneck for immediate scan turns is the cost of drawing a page before the 120 ms preparation timer can run.
+
+### Batching short vector paths in PDF.js
+
+The [experiment](../bench/pdf/README.md#short-vector-paths) groups short paths and their bounding boxes into one transferable buffer per eligible chunk. A single atlas page has a chart background and 1,500 points. The [drawing worker check](../bench/pdf/path-check.mjs) observed the same 1,501 commands, coordinates and bounds in the same order, backed by two buffers instead of 3,002. Batching still allocates the original arrays before copying. It reduces the number of buffers crossing the worker boundary while keeping the drawing operations intact.
+
+The [sustained comparison](../bench/pdf/results/path.md) uses the same fit-width viewer on both sides. Each row compares stock → batched in fresh Linux Chromium processes. The earlier 757 MiB peak used the older cache. Times are medians in milliseconds across the indicated actions. The 390 px sessions cover one cycle at DPR 2.
+
+| Width | Turns per build | Peak renderer MiB | RSS at last jump MiB | Turn ms | Jump ms | Zoom ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1280 | 300 | 785 → 710 | 641 → 590 | 60.5 → 55 | 63.5 → 56.5 | 72.5 → 76 |
+| 1280 repeat | 300 | 778 → 726 | 646 → 587 | 66 → 62 | 72.5 → 65 | 81.5 → 86.5 |
+| 1280 stock first | 300 | 783 → 724 | 635 → 605 | 69 → 62 | 69 → 64 | 81.5 → 85 |
+| 390 | 100 | 585 → 457 | 540 → 409 | 60.5 → 50 | 64.5 → 53.5 | 50 → 55 |
+
+Across the three desktop pairs, peak memory fell by 52–75 MiB and median turns took 4–7 ms less. Median zoom took 3.5–5 ms longer in all four pairs. RSS still rose on repeated visits. At 1280 px in the first pair the difference at the end of each cycle narrowed from 121 to 69 to 51 MiB. An independent trial reusing the selectable text layer across zooms with stock PDF.js peaked at 753 MiB and took 77 ms per zoom. We dropped that trial.
+
+Keep the worker experiment out of distribution. [SID-149](https://linear.app/steppe-ai/issue/SID-149/maintain-targeted-pdfjs-performance-improvements-upstream) tracks reproduction against unminified upstream sources. Check zoom latency, allocation cost on pages with few paths and retention of a whole chunk by a single view. Extend measurements to unrelated vector-heavy papers and Firefox before proposing an upstream change. The [grayscale PR](https://github.com/mozilla/pdf.js/pull/22804) is independent.
+
+### Allocating PDF paths directly
+
+The [direct experiment](../bench/pdf/README.md#direct-path-allocation) writes the evaluator’s coordinates and bounds into their final Float32 views. The atlas used 12 backing buffers instead of 3,002 for one page. The earlier batching method transferred two after first allocating the original 3,002. Direct allocation still creates two views per path.
+
+In [Sidelit’s 300-turn test](../bench/pdf/results/direct.md), the standalone direct run peaked at 701 MiB. A fresh pair comparing batching → direct allocation gave 727 → 716 MiB peak, 593 → 591 MiB at the final jump, 63 → 59 ms median turns and 84.5 ms median zoom on both. The direct run had a longer maximum frame gap (109 → 119 ms). A single pair gives limited evidence of additional benefit over batching.
+
+In [upstream PDF.js](../bench/pdf/upstream/paths.md) without the viewer, direct allocation lowered Chromium peak renderer memory from 504 → 423 and 525 → 449 MiB. Zoom took 3.2–10.6 ms longer in Chromium and 6 ms longer in Firefox. The original research figure used six buffers instead of 106, but their total capacity more than doubled. Keep the experiment separate from the grayscale PR and the distributed reader pending a closer look at zoom and sparse-page allocation.
+
+### PDF zoom and bitmap transfer
+
+[Mozilla PR #22751](https://github.com/mozilla/pdf.js/pull/22751#issuecomment-7892542490) already addresses the short path transfer cost. We [measured its diff](../bench/pdf/upstream/pr22751.md) on the same generic Chromium workload and shared the results upstream. Peak renderer memory fell by 68 and 73 MiB. Zoom took 4.7 ms longer in one pair and 0.1 ms less in the other.
+
+[Moving the worker request ahead of the next animation frame](../bench/pdf/upstream/replay.md) gave inconsistent results. Transferring the completed bitmap instead of copying it to a 2D context had a larger effect. The [initial desktop test](../bench/pdf/results/reader-zoom.md) used stock PDF.js and a warm atlas page at 1280 px. Median click to replacement canvas with selectable text fell from 83.2 → 52.3 ms in Chromium, 133.5 → 94 ms in Firefox and 211 → 198 ms in WebKit. The [direct allocation experiment with the same change](../bench/pdf/results/direct-zoom.md) also beat its stock control at laptop width in all three browsers. At 390 px results were less consistent. WebKit rose from 126.5 → 142.5 ms, then fell from 133.5 → 129 ms on [repeat](../bench/pdf/results/reader-zoom-webkit-repeat.md). These Linux viewports do not establish performance on physical phones.
+
+The [first 100-turn pair](../bench/pdf/results/bitmap.md) showed a Chromium renderer peak of 693 → 914 MiB. The [disposal tests](../bench/pdf/results/README.md#pdf-zoom) led to two reusable, cleared surfaces per document. In that [paired run](../bench/pdf/results/pair.md) median zoom fell from 92 → 60 ms, median turns were 68.5 → 69 ms and peak was 723 → 721 MiB. Memory at fit after garbage collection still rose from 492 → 615 MiB. After closing and collecting it was 311 → 318 MiB. Treat this as a live memory tradeoff. Repeat on native WebKit before drawing conclusions for desktop users.
+
+The [initial six paired measurements](../bench/pdf/results/final-zoom.md) used stock PDF.js, two reusable surfaces and the same warmed atlas page. At 1280 px median zoom fell from 62.7 → 51.4 ms in Chromium, 132 → 98 ms in Firefox and 185.5 → 169.5 ms in WebKit. At 390 px the corresponding medians were 48.5 → 37.3, 68.5 → 60.5 and 151 → 137.5 ms. Faster medians do not imply every step improved. WebKit won only 16 of 30 narrow zooms, 200% at laptop width took 3.5 ms longer in WebKit, and Chromium’s median return to fit at 390 px rose from 9.3 to 15.7 ms even though the original canvas was reused.
+
+### Reclaiming retired zoom canvases
+
+Clearing a bitmap and setting its canvas width to zero still left memory tied to the two spare elements. The viewer now keeps weak references so the browser can collect them while the PDF remains open. In the [single-page check](../bench/pdf/results/zoom-memory.md), RSS immediately after five zoom cycles was similar at 1280 px (388 → 385 MiB). After forced collection it fell from 367 → 257 MiB. At 390 px the figures were 276 → 274 MiB before collection and 255 → 214 MiB afterward. The app does not request collection or control when it happens.
+
+[Two 100-turn pairs](../bench/pdf/results/reclaim.md) reversed build order between rounds. Chromium peak renderer RSS fell from 785 → 724 and 761 → 711 MiB. At fit after collection, live memory fell from 648 → 485 and 629 → 504 MiB. Zoom medians were 55 → 54.5 and 59 → 58.5 ms. Page turn medians moved in opposite directions and p95 rose in both pairs (92 → 94 and 94 → 111 ms). Neither comparison demonstrates faster page turns.
+
+With weak references, [zoom against the original 2D control](../bench/pdf/results/reclaim-zoom.md) took 84.9 → 66 ms in Chromium, 108.5 → 83.5 ms in Firefox and 174 → 139 ms in WebKit at 1280 px. At 390 px, Chromium and Firefox improved, but WebKit moved from 149 → 152 ms with 17 of 30 zooms faster. The narrow WebKit result remains mixed across runs.

@@ -4,6 +4,7 @@ import {
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { Icon } from "./Icon";
+import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./pdf-canvas";
 import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 import "./pdf-reader.css";
 
@@ -35,7 +36,7 @@ const maxPixels = 10_000_000;
 // Copying large images to a second worker costs more memory and time on scans.
 const rendererLimit = 8 * 1024 * 1024;
 
-type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement };
+type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement; fitWidth?: number };
 
 // Two recent frames and one optional forward frame, each at most 10 MB RGBA.
 const cachePixels = 2_500_000;
@@ -65,7 +66,7 @@ class Frames {
     const { drawing } = this.ahead;
     this.ahead = undefined;
     drawing.cancel();
-    drawing.canvas.width = 0;
+    releaseCanvas(drawing.canvas);
   }
   async startAhead(source: PDFPageProxy, size: ReturnType<typeof geometry>) {
     if (this.entries.has(size.key) || this.ahead) return;
@@ -80,7 +81,7 @@ class Frames {
     } catch { /* Only foreground failures should be visible. */ }
     if (this.ahead?.drawing === drawing) this.discardAhead();
   }
-  take(key: string) {
+  take(key: string, source: PDFPageProxy, width: number) {
     // Transfer ownership even if paint is still in progress. Only the new
     // owner may cancel the drawing or attach its canvas and text.
     const prepared = this.ahead?.key === key ? this.ahead.drawing : undefined;
@@ -88,7 +89,8 @@ class Frames {
     else this.discardAhead();
     const frame = this.entries.get(key);
     this.entries.delete(key);
-    while (this.entries.size > 1) this.evict();
+    // Keep the way back to fit width through a sequence of zoom steps.
+    if (this.entries.size > 1) this.evict(source, width);
     return { frame, prepared };
   }
   keep(key: string, frame: Frame) {
@@ -98,12 +100,16 @@ class Frames {
   release(canvas: HTMLCanvasElement | null) {
     if (!canvas) return;
     for (const frame of this.entries.values()) if (frame.canvas === canvas) return;
-    canvas.width = 0;
+    releaseCanvas(canvas);
   }
-  private evict() {
-    const [key, frame] = this.entries.entries().next().value!;
+  private evict(source?: PDFPageProxy, width?: number) {
+    const entries = this.entries.entries();
+    let [key, frame] = entries.next().value!;
+    if (source && frame.source === source && frame.fitWidth === width)
+      [key, frame] = entries.next().value!;
     this.entries.delete(key);
-    frame.canvas.width = 0;
+    // A visible intermediate zoom stays painted until draw replaces it.
+    if (!source || !frame.canvas.isConnected) releaseCanvas(frame.canvas);
   }
   clear() {
     this.discardAhead();
@@ -120,11 +126,11 @@ function geometry(source: PDFPageProxy, width: number, zoom: number) {
   if (!(w >= 1 && h >= 1 && w <= 32768 && h <= 32768)) throw new Error("Invalid PDF page size");
   const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
   const key = [source.pageNumber, w, h, ratio].join("/");
-  return { viewport, w, h, key, pixelWidth: Math.max(1, Math.floor(w * ratio)),
+  return { viewport, w, h, key, zoom, pixelWidth: Math.max(1, Math.floor(w * ratio)),
     pixelHeight: Math.max(1, Math.floor(h * ratio)) };
 }
 
-function paint(source: PDFPageProxy, { viewport, w, h, pixelWidth, pixelHeight }: ReturnType<typeof geometry>) {
+function paint(source: PDFPageProxy, { viewport, w, h, zoom, pixelWidth, pixelHeight }: ReturnType<typeof geometry>) {
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
   canvas.width = pixelWidth;
@@ -133,6 +139,7 @@ function paint(source: PDFPageProxy, { viewport, w, h, pixelWidth, pixelHeight }
     canvas, viewport, annotationMode: AnnotationMode.DISABLE,
     transform: [canvas.width / w, 0, 0, canvas.height / h, 0, 0],
   });
+  if (zoom > 1) prepareZoom(canvas, task);
   const layer = document.createElement("div");
   layer.className = "pdf-text";
   // PDF.js emits positioned text nodes only. A scan or broken text map
@@ -147,7 +154,7 @@ function paint(source: PDFPageProxy, { viewport, w, h, pixelWidth, pixelHeight }
     layer.style.height = (rotated ? w : h) + "px";
     selection = text.render().then(() => true, () => false);
   } catch { /* The raster is still useful without selectable text. */ }
-  return { source, canvas, layer, raster: task.promise, selection,
+  return { source, get canvas() { return renderedCanvas(canvas); }, layer, raster: task.promise, selection,
     cancel() { task.cancel(); text?.cancel(); } };
 }
 
@@ -206,7 +213,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       host.style.height = h + "px";
       view.scrollLeft = left * w - view.clientWidth / 2;
       view.scrollTop = top * h;
-      const { frame: cached, prepared } = frames.take(key);
+      const { frame: cached, prepared } = frames.take(key, source, width);
       const previous = host.querySelector("canvas");
       if (cached) {
         host.replaceChildren(cached.canvas, cached.layer);
@@ -219,15 +226,15 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       const drawing = prepared ?? paint(source, size);
       current = drawing;
       if (prepared) pendingKey = key;
-      const { canvas, layer } = drawing;
       await drawing.raster;
       pendingKey = undefined;
       if (!active) return;
+      const { canvas, layer } = drawing;
       host.replaceChildren(canvas, layer);
       frames.release(previous);
       setStatus("ready");
       if (!await drawing.selection) layer.remove();
-      else if (active) frames.keep(key, { source, canvas, layer });
+      else if (active) frames.keep(key, { source, canvas, layer, fitWidth: zoom === 1 ? width : undefined });
     }
 
     async function prepareNext() {
@@ -337,7 +344,7 @@ export default function PdfReader({ file, onClose, claim }: { file: File; onClos
       try {
         if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
         loading = getDocument({
-          worker, data, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
+          worker, data, CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
           useWasm: false, disableWorkerRendering: file.size > rendererLimit, maxImageSize: 24_000_000,
           canvasMaxAreaInBytes: maxPixels * 4,
         });

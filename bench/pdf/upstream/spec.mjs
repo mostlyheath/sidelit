@@ -1,12 +1,18 @@
-// Load the upstream Jasmine runner and limit its imports to the image suites.
-import { chromium, webkit } from "@playwright/test";
+// Load the upstream Jasmine runner and limit its imports to the relevant suites.
+import { chromium, firefox, webkit } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const root = realpathSync(process.argv[2]);
-const suites = ["image", "image_resizer", "image_utils", "colorspace"];
-for (const engine of [chromium, webkit]) {
+const paths = process.argv.includes("--paths");
+const replay = process.argv.includes("--replay");
+const replayTest = "re-uses the operator list in the renderer worker";
+const suites = replay ? ["api"] : paths ? ["evaluator"] : ["image", "image_resizer", "image_utils", "colorspace"];
+const engines = [chromium, firefox, webkit].filter(engine =>
+  !process.env.PDF_BROWSER || engine.name() === process.env.PDF_BROWSER);
+assert(engines.length, "Unknown PDF_BROWSER");
+for (const engine of engines) {
   const browser = await engine.launch({
     executablePath: engine === webkit ? process.env.WEBKIT_EXECUTABLE : undefined,
   });
@@ -28,9 +34,11 @@ for (const engine of [chromium, webkit]) {
         .replace(/"pdfjs-test\/unit\/(\w+)_spec.js",/g,
           (line, suite) => suites.includes(suite) ? line : "")
         .replace("env.addReporter(htmlReporter);", `
+          ${replay ? `env.configure({ specFilter: spec => spec.getFullName().includes("${replayTest}") });` : ""}
           const specs = [];
           env.addReporter({
             specDone({ fullName, status, failedExpectations }) {
+              if (status === "excluded") return;
               specs.push({ fullName, status, errors: failedExpectations.map(e => e.message) });
             },
             jasmineDone({ overallStatus }) { window.report = { specs, overallStatus }; }
@@ -45,7 +53,8 @@ for (const engine of [chromium, webkit]) {
     for (const spec of specs.filter(s => s.status !== "passed")) console.log(spec.status, spec.fullName);
     assert.deepEqual(specs.filter(s => s.status === "failed"), []);
     assert.equal(overallStatus, "passed");
-    assert.equal(passed.filter(s => s.fullName.includes("PDFImage createImageData")).length, 4);
+    const target = replay ? replayTest : paths ? "evaluator operator list" : "PDFImage createImageData";
+    assert.equal(passed.filter(s => s.fullName.includes(target)).length, replay ? 1 : paths ? 5 : 4);
   } finally {
     await browser.close();
   }

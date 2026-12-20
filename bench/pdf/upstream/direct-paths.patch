@@ -1,0 +1,175 @@
+--- a/src/core/evaluator.js
++++ b/src/core/evaluator.js
+@@ -2249,11 +2249,7 @@
+             if (pathBuffer.length === 0) {
+               operatorList.addOp(OPS.constructPath, [fn, [null], null]);
+             } else {
+-              operatorList.addOp(OPS.constructPath, [
+-                fn,
+-                [new Float32Array(pathBuffer)],
+-                pathMinMax.slice(),
+-              ]);
++              operatorList.addPath(fn, pathBuffer, pathMinMax);
+               pathBuffer.length = 0;
+               pathMinMax.set(BBOX_INIT, 0);
+             }
+--- a/src/core/operator_list.js
++++ b/src/core/operator_list.js
+@@ -698,6 +698,41 @@
+     }
+   }
+
++  #pathBuffer = null;
++
++  #pathOffset = 0;
++
++  addPath(fn, path, minMax) {
++    if (!this.isStreamingToRenderer || path.length > 64) {
++      this.addOp(OPS.constructPath, [
++        fn,
++        [new Float32Array(path)],
++        minMax.slice(),
++      ]);
++      return;
++    }
++
++    // Start small for sparse pages. Limit unused space in a chunk's last
++    // buffer to 16 KiB, even for pages with thousands of short paths.
++    const length = path.length + 4;
++    let buffer = this.#pathBuffer;
++    if (!buffer || this.#pathOffset + length > buffer.length) {
++      const size = buffer ? Math.min(buffer.length * 4, 4096) : 128;
++      this.#pathBuffer = buffer = new Float32Array(size);
++      this.#pathOffset = 0;
++    }
++    const start = this.#pathOffset;
++    const end = start + path.length;
++    this.#pathOffset += length;
++    buffer.set(path, start);
++    buffer.set(minMax, end);
++    this.addOp(OPS.constructPath, [
++      fn,
++      [buffer.subarray(start, end)],
++      buffer.subarray(end, end + 4),
++    ]);
++  }
++
+   addImageOps(fn, args, optionalContent, hasMask = false) {
+     if (hasMask) {
+       this.addOp(OPS.save);
+@@ -769,7 +804,12 @@
+         case OPS.constructPath: {
+           const [, [data], minMax] = argsArray[i];
+           if (data) {
+-            transfers.push(data.buffer, minMax.buffer);
++            if (data.buffer !== minMax.buffer) {
++              transfers.push(data.buffer, minMax.buffer);
++            } else if (data.byteOffset === 0) {
++              // The first path in each buffer owns its transfer.
++              transfers.push(data.buffer);
++            }
+           }
+           break;
+         }
+@@ -805,6 +845,7 @@
+       this._transfers
+     );
+
++    this.#pathBuffer = null;
+     this.dependencies.clear();
+     this.fnArray.length = 0;
+     this.argsArray.length = 0;
+--- a/test/unit/evaluator_spec.js
++++ b/test/unit/evaluator_spec.js
+@@ -15,7 +15,11 @@
+
+ import { createIdFactory, XRefMock } from "./test_utils.js";
+ import { Dict, Name, Ref, RefMap } from "../../src/core/primitives.js";
+-import { FormatError, OPS } from "../../src/shared/util.js";
++import {
++  FormatError,
++  OPS,
++  RenderingIntentFlag,
++} from "../../src/shared/util.js";
+ import { Stream, StringStream } from "../../src/core/stream.js";
+ import { GlobalColorSpaceCache } from "../../src/core/image_utils.js";
+ import { OperatorList } from "../../src/core/operator_list.js";
+@@ -395,6 +399,78 @@
+       enqueue() {}
+     }
+
++    function capturePaths(intent = 0) {
++      const chunks = [];
++      const list = new OperatorList(intent, {
++        enqueue(chunk, size, transfer) {
++          chunks.push(structuredClone(chunk, { transfer }));
++        },
++      });
++      return { list, chunks };
++    }
++
++    it("should pack short paths and detach each buffer once per flush", function () {
++      const { list, chunks } = capturePaths();
++      const box = new Float32Array([0, 0, 1, 1]);
++      for (let i = 0; i < 1001; i++) {
++        box[0] = i;
++        list.addPath(OPS.fill, [0, i, 1 / 3], box);
++      }
++      list.flush(true);
++      expect(chunks.length).toEqual(2);
++      const paths = chunks.flatMap(chunk => chunk.argsArray);
++      expect(paths.length).toEqual(1001);
++      expect(paths[0][1][0].buffer).toBe(paths[1][1][0].buffer);
++      expect(paths[999][1][0].buffer).not.toBe(paths[1000][1][0].buffer);
++      for (const [i, [, [path], bounds]] of paths.entries()) {
++        expect(path).toEqual(new Float32Array([0, i, 1 / 3]));
++        expect(bounds).toEqual(new Float32Array([i, 0, 1, 1]));
++        expect(path.buffer).toBe(bounds.buffer);
++      }
++    });
++
++    it("should pack short paths around long and empty paths", function () {
++      const { list, chunks } = capturePaths();
++      const box = new Float32Array([0, 0, 1, 1]);
++      list.addPath(OPS.fill, [0, 0, 1], box);
++      list.addPath(OPS.stroke, new Array(66).fill(1), box);
++      list.addOp(OPS.constructPath, [OPS.endPath, [null], null]);
++      list.addPath(OPS.fill, [0, 1, 0], box);
++      list.flush(true);
++      const [first, long, empty, last] = chunks[0].argsArray;
++      expect(first[1][0].buffer).toBe(last[1][0].buffer);
++      expect(long[1][0].buffer).not.toBe(first[1][0].buffer);
++      expect(long[1][0].length).toEqual(66);
++      expect(empty).toEqual([OPS.endPath, [null], null]);
++    });
++
++    it("should keep public and non-streaming paths independent", function () {
++      const { list } = capturePaths(RenderingIntentFlag.OPLIST);
++      for (const target of [list, new OperatorList()]) {
++        target.addPath(OPS.fill, [0, 0, 1], new Float32Array([0, 0, 1, 1]));
++        const [, [path], bounds] = target.argsArray[0];
++        expect(path.buffer).not.toBe(bounds.buffer);
++        expect(path.buffer.byteLength).toEqual(path.byteLength);
++      }
++    });
++
++    it("should transform a packed path without changing its neighbor", async function () {
++      const { list, chunks } = capturePaths();
++      await partialEvaluator.getOperatorList({
++        stream: new StringStream(
++          "q 1 0 0 1 5 7 cm 0 0 1 1 re f Q 0 0 2 2 re f"
++        ),
++        task: new WorkerTask("PathTransform"),
++        resources: Dict.empty,
++        operatorList: list,
++      });
++      list.flush(true);
++      const [first, second] = chunks[0].argsArray;
++      expect(first[2]).toEqual(new Float32Array([5, 7, 6, 8]));
++      expect(second[2]).toEqual(new Float32Array([0, 0, 2, 2]));
++      expect(first[2].buffer).toBe(second[2].buffer);
++    });
++
+     it("should get correct length after flushing", function () {
+       const operatorList = new OperatorList(null, new StreamSinkMock());
+       operatorList.addOp(OPS.save, null);
