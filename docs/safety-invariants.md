@@ -144,6 +144,8 @@ Discarded drafts, and a request or note edit answered for at Quit, must not re-e
 
 Updates use the same live draft approvals as Quit. They replace only the running app bundle and accept no frontend target path or URL. Never install or restart silently, accept unsigned/version-mismatched updates, expose the private signing key, or sign a test build with it.
 
+Refresh the rolling Nightly offer before Quit. If the offered version has changed, require fresh consent before asking about drafts or downloading it.
+
 ## 14. Lockfiles and comments
 
 Keep every lockfile: `pnpm-lock.yaml`, `src-tauri/Cargo.lock`, and `host/Cargo.lock`. Use brief comments only where the reason is not clear from the code.

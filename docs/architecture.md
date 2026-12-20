@@ -330,6 +330,8 @@ The choice is kept by Rust in `updates/channel.json` in the app's data folder, o
 
 A nightly is versioned like `1.0.1-nightly.20261212`, which sorts between 1.0.0 and 1.0.1, so updates never go backwards; on Stable with a nightly installed, a check that finds nothing newer says so instead of "up to date". Only a `desktop-test` build may take an endpoint from config, so `scripts/updater-smoke.py` can point both channels at its own local feed; a release build takes an endpoint from nowhere but the code.
 
+Nightly reuses the archive URL. Before starting Quit for a Nightly offer, `installOfferedUpdate` in `src/App.tsx` refreshes the manifest. A changed version needs another click. A failed check or withdrawn offer stops the install. Rust still verifies the approved version and signature in case the archive changes during Quit. See `browser/update-channel.spec.ts`.
+
 `src-tauri/examples/update-manifest.rs` verifies release signatures and versions; `.github/workflows/release.yml` publishes installers and the update feed.
 
 ## Scorro trial

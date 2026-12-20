@@ -126,11 +126,13 @@ export interface MockConfig {
    * started again; the native question `restore_session` asks is answered OK. */
   recovery?: "default" | "on" | "off";
   /** The update channel as updates.rs keeps it (SID-108): the choice, a newer Sidelit's file left alone, and this
-   * running version, so a nightly build is said in words as `nightly` is. `check_update` finds no update. */
+   * running version, so a nightly build is said in words as `nightly` is. */
   update?: {
     channel?: "stable" | "nightly";
     newer?: number;
     version?: string;
+    /** Successive results for the rolling Nightly feed. By default there is no offer. */
+    nightlies?: string[];
   };
 }
 
@@ -414,7 +416,8 @@ export function installMock(cfg: MockConfig) {
     },
     check_update: ({ channel }: { channel: string }) => {
       if (channel !== "stable" && channel !== "nightly") throw "Choose Stable or Nightly updates.";
-      return null;
+      const version = channel === "nightly" && cfg.update?.nightlies?.shift();
+      return version ? { version } : null;
     },
     recovery_status: () => recoveryStatus(),
     recovery_stored: () => !!readRecovery().record,

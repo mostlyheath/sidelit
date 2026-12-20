@@ -2,7 +2,7 @@
 // Rust, a nightly build on Stable told why no update was found, and a button that runs Sidelit → Check for
 // Updates…. Changing the channel does not check for updates by itself.
 import type { Page } from "@playwright/test";
-import { BASE, expect, test, type Mock } from "./fixtures";
+import { BASE, editor, expect, modeButton, test, typeAtEnd, type Mock } from "./fixtures";
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const menu = (mock: Mock, action: string) => mock.emit("menu-action", action);
@@ -73,6 +73,47 @@ test.describe("a nightly build on Nightly", () => {
     await menu(mock, "updates");
     await expect(notice(page)).toContainText("Sidelit is up to date.");
     expect((await mock.calls("check_update"))[0].args).toEqual({ channel: "nightly" });
+  });
+});
+
+test.describe("a Nightly replaced while the app was open", () => {
+  const older = "1.0.5-nightly.20261217";
+  const newer = "1.0.5-nightly.20261220";
+  test.use({ config: { ...BASE, update: { channel: "nightly", nightlies: [older, newer, newer] } } });
+
+  test("requires fresh consent before asking about a dirty draft", async ({ page, mock }) => {
+    await expect(notice(page)).toContainText(older);
+    await modeButton(page, "Edit").click();
+    await typeAtEnd(page, editor(page).getByText("The first paragraph"), " Keep this draft.");
+    const install = page.getByRole("button", { name: "Install & Restart" });
+    const save = page.getByText("Save changes to plan.md?");
+    await install.click();
+    await expect(notice(page)).toContainText(newer);
+    await expect(save).toHaveCount(0);
+    await install.click();
+    await expect(save).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(save).toHaveCount(0);
+    await expect(editor(page)).toContainText("Keep this draft.");
+    expect(await mock.calls("check_update")).toHaveLength(3);
+    expect(await mock.documentWrites()).toEqual([]);
+    expect(await mock.calls("install_update")).toEqual([]);
+    expect(await mock.calls("restart_after_update")).toEqual([]);
+  });
+
+  test("withdraws a stale offer when the refreshed feed has no update", async ({ page, mock }) => {
+    await expect(notice(page)).toContainText(older);
+    await open(page, mock);
+    await settings(page).getByRole("radio", { name: "Stable" }).click();
+    await expect(settings(page).getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
+    await settings(page).getByRole("button", { name: "Close" }).click();
+    const install = page.getByRole("button", { name: "Install & Restart" });
+    await install.click();
+    await expect(install).toHaveCount(0);
+    await expect(notice(page)).toContainText("Sidelit is up to date.");
+    expect((await mock.calls("check_update")).at(-1)?.args).toEqual({ channel: "stable" });
+    expect(await mock.calls("install_update")).toEqual([]);
   });
 });
 

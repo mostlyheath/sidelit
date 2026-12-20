@@ -434,6 +434,7 @@ export default function App() {
         // A nightly build is newer than Stable's latest until the next release, so "up to date" would be wrong.
         setUpdateNotice(choice && choice.channel === "stable" && choice.nightly ? NIGHTLY_ON_STABLE : "Sidelit is up to date.");
       } else setUpdateNotice("");
+      return available;
     } catch (e) {
       if (manual) { setUpdateNotice(""); report(e, "check for updates"); }
     } finally {
@@ -1428,6 +1429,15 @@ export default function App() {
     } catch (e) { report(e, "clear the request history"); }
     finally { modalBusy.current = false; }
   };
+  const installOfferedUpdate = async (version: string) => {
+    // Nightly reuses one archive URL. An offer left open overnight can hold yesterday's
+    // signature. Refresh before asking about drafts, and never transfer consent to a new build.
+    if (version.includes("-nightly.")) {
+      const current = await checkUpdates(true);
+      if (!current || current.version !== version || channelRef.current?.channel !== "nightly") return;
+    }
+    await quit(version);
+  };
   const quitRef = useRef(quit);
   quitRef.current = quit;
   const surface: Surface = { dialog: !!(prompt || quick || palette || tool || sessionDialog || settingsDialog || serverDialog || remoteDialog || setupDialog || diagram || scorroPath), panel: feedbackOpen || reviewOpen, busy: locked || !initialized, settings: settingsDialog };
@@ -1842,7 +1852,7 @@ export default function App() {
   const footerBar = status.visible ? (
     <StatusFooter status={status} doc={doc} serverUrl={serverUrl} updateNotice={updateNotice} update={update}
       checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter} recovery={recoveryFooter}
-      onInstall={(version) => void quit(version)} onDismissUpdate={() => setUpdateNotice("")} />
+      onInstall={(version) => void installOfferedUpdate(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
   return (
     <div className="app" inert={locked || !initialized}>
