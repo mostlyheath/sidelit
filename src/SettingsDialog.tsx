@@ -1,5 +1,7 @@
-import { PaperChoices, type ReadingPreferences } from "./scorro/Appearance";
-import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { defaults, PaperChoices, ReadingSwitches, ReadingType, readingStyle, type ReadingPreferences } from "./scorro/Appearance";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import lightIcon from "../scripts/icon.svg";
+import darkIcon from "../scripts/icon-dark.svg";
 import type { RecoveryStatus, SystemFonts, UpdateChannel } from "./api";
 import Dialog from "./Dialog";
 import Icon from "./Icon";
@@ -11,7 +13,7 @@ import { SWITCHES, type Shown, type SwitchName } from "./shown";
 
 // The Updates panel's words (SID-108). The channels' feeds are Rust's; changing one does not check for updates by
 // itself.
-const CHANNEL_WORDS = "Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems.";
+const CHANNEL_WORDS = "Stable offers tested releases. Nightly includes the latest changes and may have problems.";
 const CHANNEL_NEWER = "The channel was chosen by a newer Sidelit, so this Sidelit left the choice alone and checks Stable.";
 
 // The four sections along the top of the Settings window, as the macOS System Settings-era app preference
@@ -31,8 +33,10 @@ let remembered: SectionName = "general";
 // App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
   readingPreferences: [prefs, apply, notice], appearance, onAppearance, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
-  openScorro, onOpenScorro, channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
+  openScorro, onOpenScorro, version, updateNotice, channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
 }: {
+  version?: string;
+  updateNotice: string;
   channel: UpdateChannel;
   // The choice a newer Sidelit saved, which this version left alone; null when the choice is this one's.
   channelNewer: number | null;
@@ -65,6 +69,17 @@ export default function SettingsDialog({
 }) {
   const id = useId();
   const [open, setOpen] = useState(remembered);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [open]);
+  const [compact, setCompact] = useState(() => innerWidth < 560);
+  useLayoutEffect(() => {
+    const pane = document.querySelector(".scorro-reader .sc-scroll") ?? document.documentElement;
+    const measure = () => setCompact(pane.clientWidth < 560);
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => { if (open === "fonts") onFontsOpen(); }, [open, onFontsOpen]);
   const choose = (name: SectionName) => {
     remembered = name;
@@ -86,19 +101,30 @@ export default function SettingsDialog({
         key={s.name} role="tab" className="settings-tab" id={`${id}-tab-${s.name}`}
         aria-selected={open === s.name} aria-controls={`${id}-panel-${s.name}`}
         onFocus={() => choose(s.name)}
+        onClick={e => e.currentTarget.focus()}
       ><Icon type={s.icon} /><span>{s.title}</span></button>)}
     </div>
     {/* All four panels stay in the layout, the ones not open unseen, so the window keeps one size — the tallest —
         and does not jump when the person moves between sections. */}
-    <div className="settings-body">
+    <div className="settings-body" ref={body}>
       <div role="tabpanel" className={panel(open === "general")} id={`${id}-panel-general`} aria-labelledby={`${id}-tab-general`}>
-        <label className="settings-check">
-          <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
-        </label>
-        <label className="settings-check">
-          <input type="checkbox" checked={openScorro} onChange={(e) => onOpenScorro(e.target.checked)} />Open Markdown in Reading View
-        </label>
-        <div className="settings-row">
+        <div className="settings-columns">
+          <div>
+            <h3 className="settings-heading">Opening documents</h3>
+            <label className="settings-check">
+              <input type="checkbox" checked={openScorro} onChange={(e) => onOpenScorro(e.target.checked)} />Open Markdown in Reading View
+            </label>
+            <label className="settings-check">
+              <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
+            </label>
+          </div>
+          <div>
+            <h3 className="settings-heading">While reading</h3>
+            <ReadingSwitches prefs={prefs} apply={apply} history />
+            <p className="settings-note">Sidelit forgets positions for remote documents when you quit.</p>
+          </div>
+        </div>
+        <div className="settings-row settings-recovery">
           <span>{recovery.newer ? RECOVERY_LEFT_ALONE : recovery.enabled ? "Recovery is on." : "Recovery is off."}</span>
           <button className="standard" onClick={onRecovery}>Session &amp; Recovery…</button>
         </div>
@@ -107,7 +133,6 @@ export default function SettingsDialog({
         <div className="settings-themes">
           <h3 className="settings-heading">Reading paper</h3>
           <PaperChoices prefs={prefs} apply={apply} />
-          {notice && <p className="settings-note" role="status">{notice}</p>}
           <h3 className="settings-heading">Editor</h3>
           <div className="settings-row">
             <span id={`${id}-mode`}>Appearance</span>
@@ -134,40 +159,61 @@ export default function SettingsDialog({
             <input type="checkbox" checked={caret} onChange={(e) => onCaret(e.target.checked)} />Blinking caret
           </label>
         </div>
-        <Group id={`${id}-show`} title="Show">
+        <section className="settings-group" aria-labelledby={`${id}-show`}>
+          <h3 className="settings-heading" id={`${id}-show`}>Show in editor</h3>
           <div className="settings-show">
             {SWITCHES.map((s) => <label key={s.name} className="settings-check">
               <input type="checkbox" checked={shown[s.name]} onChange={(e) => onShown(s.name, e.target.checked)} />{s.label}
             </label>)}
           </div>
-        </Group>
+        </section>
       </div>
       <div role="tabpanel" className={panel(open === "fonts")} id={`${id}-panel-fonts`} aria-labelledby={`${id}-tab-fonts`}>
-        <p className="settings-note">For reading type and spacing, open Aa in a Markdown document. The controls here adjust the editor and interface.</p>
-        <div className="settings-row">
-          <span id={`${id}-size`}>Text size</span>
-          <div className="settings-stepper" role="group" aria-labelledby={`${id}-size`}>
-            <button className="standard" aria-label="Decrease text size" disabled={size <= MIN_FONT_SIZE} onClick={() => onSize(-1)}>−</button>
-            <output aria-label="Text size in pixels">{size}px</output>
-            <button className="standard" aria-label="Increase text size" disabled={size >= MAX_FONT_SIZE} onClick={() => onSize(1)}>+</button>
-          </div>
+        <div className="settings-columns settings-fonts">
+          <section aria-labelledby={`${id}-reading`}>
+            <h3 id={`${id}-reading`} className="settings-heading">Reading View</h3>
+            <div className="scorro settings-sample" data-paper={prefs.theme} style={{ ...readingStyle(prefs), fontSize: prefs.size ?? (compact ? 18 : 20) }}>
+              <span>Two waves<span>, one recording</span>.</span>
+            </div>
+            <ReadingType prefs={prefs} compact={compact} apply={apply} />
+          </section>
+          <section aria-labelledby={`${id}-editing`}>
+            <h3 id={`${id}-editing`} className="settings-heading">Editor and interface</h3>
+            <div className="settings-row">
+              <span id={`${id}-size`}>Editor size</span>
+              <div className="settings-stepper" role="group" aria-labelledby={`${id}-size`}>
+                <button className="standard" aria-label="Decrease text size" disabled={size <= MIN_FONT_SIZE} onClick={() => onSize(-1)}>−</button>
+                <output aria-label="Text size in pixels">{size}px</output>
+                <button className="standard" aria-label="Increase text size" disabled={size >= MAX_FONT_SIZE} onClick={() => onSize(1)}>+</button>
+              </div>
+            </div>
+            <FontSelect label="Editor font" name="readingFont" font={fonts.readingFont} families={installed?.families} onFont={onFont} />
+            <FontSelect label="Code font" name="codeFont" font={fonts.codeFont} families={installed?.fixed} onFont={onFont} />
+            <FontSelect label="Interface font" name="uiFont" font={fonts.uiFont} families={installed?.families} onFont={onFont} />
+            <p className="settings-note">Exported pages and printing use Sidelit's own fonts.</p>
+          </section>
         </div>
-        <FontSelect label="Interface font" name="uiFont" font={fonts.uiFont} families={installed?.families} onFont={onFont} />
-        <FontSelect label="Reading font" name="readingFont" font={fonts.readingFont} families={installed?.families} onFont={onFont} />
-        <FontSelect label="Code font" name="codeFont" font={fonts.codeFont} families={installed?.fixed} onFont={onFont} />
-        <p className="settings-note">Exported pages and printing use Sidelit's own fonts.</p>
       </div>
       <div role="tabpanel" className={panel(open === "updates")} id={`${id}-panel-updates`} aria-labelledby={`${id}-tab-updates`}>
-        <div className="settings-row">
-          <span id={`${id}-channel`}>Channel</span>
-          <Segments labelledBy={`${id}-channel`} value={channel} onChange={onChannel}
-            options={[{ value: "stable", label: "Stable" }, { value: "nightly", label: "Nightly" }]} />
+        <div className="settings-updates">
+          <img src={prefs.theme === "deep" || prefs.theme === "dusk" ? darkIcon : lightIcon} alt="" width="48" height="48" />
+          <h3 className="settings-heading">Sidelit{version && ` ${version}`}</h3>
+          <div className="settings-row">
+            <span id={`${id}-channel`}>Channel</span>
+            <Segments labelledBy={`${id}-channel`} value={channel} onChange={onChannel}
+              options={[{ value: "stable", label: "Stable" }, { value: "nightly", label: "Nightly" }]} />
+          </div>
+          <p className="settings-note">{channelNewer ? CHANNEL_NEWER : CHANNEL_WORDS}</p>
+          <button className="standard" onClick={onUpdates}>Check for Updates…</button>
+          <p className="settings-note" role="status">{updateNotice}</p>
         </div>
-        <p className="settings-note">{channelNewer ? CHANNEL_NEWER : CHANNEL_WORDS}</p>
-        <div className="settings-actions"><button className="standard" onClick={onUpdates}>Check for Updates…</button></div>
       </div>
     </div>
     <div className="dialog-actions">
+      {open === "fonts" && <button className="settings-reset" onClick={() => apply({
+        ...defaults, theme: prefs.theme, progress: prefs.progress, margins: prefs.margins, resume: prefs.resume,
+      })}>Reset reading type</button>}
+      {open !== "updates" && notice && <span className="settings-note" role="status">{notice}</span>}
       {open === "appearance" && appearance.newer && <span className="settings-note">A newer Sidelit saved Appearance. Changes last until you quit.</span>}
       <button onClick={close}>Close</button>
     </div>
@@ -214,13 +260,6 @@ const FontSelect = memo(function FontSelect({ name, label, font, families, onFon
     {note && <p id={`${id}-note`} className="settings-note">{note}</p>}
   </div>;
 });
-
-function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return <section className="settings-group" aria-labelledby={id}>
-    <h3 id={id}>{title}</h3>
-    {children}
-  </section>;
-}
 
 // One choice among a few, the way the machine menu draws it: a radio group of buttons.
 function Segments<T extends string>({ labelledBy, value, onChange, options }: {

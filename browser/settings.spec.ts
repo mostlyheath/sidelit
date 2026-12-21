@@ -199,7 +199,7 @@ test("named fonts apply independently, update the open Source editor in place, a
   const before = await lines.elementHandle();
   await section(page, mock, "Fonts");
   const d = settings(page);
-  const ui = d.getByLabel("Interface font"), reading = d.getByLabel("Reading font"), code = d.getByLabel("Code font");
+  const ui = d.getByLabel("Interface font"), reading = d.getByLabel("Editor font"), code = d.getByLabel("Code font");
   const serif = `Printer's "Serif"`;
   for (const select of [ui, reading]) {
     await expect(select.locator("option")).toHaveText(["Sidelit (IBM Plex Sans)", "System (San Francisco)", "Georgia", "Menlo", serif]);
@@ -253,7 +253,7 @@ test.describe("a missing family and a newer choice", () => {
     expect(await font(page, "--font-mono")).toContain("Inconsolata");
     expect(await stored(page, "codeFont")).toBe(missing);
     await expect(d.getByText(/A newer Sidelit saved/)).toBeVisible();
-    await d.getByLabel("Reading font").selectOption("system");
+    await d.getByLabel("Editor font").selectOption("system");
     expect(await font(page, "--font-prose")).toContain("-apple-system");
     expect(await stored(page, "readingFont")).toBe(newer);
     expect(await mock.calls("system_fonts")).toHaveLength(1);
@@ -268,7 +268,7 @@ test.describe("no installed families", () => {
     const d = settings(page);
     await expect(d.getByText("Book Antiqua is not installed, so Sidelit's font is used.")).toBeVisible();
     await expect(d.getByLabel("Interface font").locator("option")).toHaveText([/^Sidelit /, /^System /, "Book Antiqua (not installed)"]);
-    for (const name of ["Reading font", "Code font"])
+    for (const name of ["Editor font", "Code font"])
       await expect(d.getByLabel(name).locator("option")).toHaveText([/^Sidelit /, /^System /]);
     expect(await font(page, "--font-ui")).toContain("IBM Plex Sans");
     expect(await stored(page, "uiFont")).toBe(saved);

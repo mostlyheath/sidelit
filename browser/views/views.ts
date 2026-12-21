@@ -622,7 +622,7 @@ export const VIEWS: View[] = [
     go: async (page, mock) => {
       await settingsSection(page, mock, "Fonts");
       const d = page.getByRole("dialog", { name: "Settings" });
-      for (const label of ["Interface font", "Reading font", "Code font"]) {
+      for (const label of ["Interface font", "Editor font", "Code font"]) {
         const select = d.getByRole("combobox", { name: label });
         await expect(select).toBeVisible();
         await expect(select.locator("option").filter({ hasText: "Menlo" })).toHaveCount(1);

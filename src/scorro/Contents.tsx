@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { ScorroHeading } from "@sidelit/scorro";
 import { Icon } from "./Icon";
+import { stepTo } from "../roving";
 import type { BookmarkLocation } from "./bookmarks";
 import type { ReadingBookmark } from "./memory";
 import type { Place, ReadingState } from "./surface";
@@ -55,7 +56,16 @@ export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, g
   const sections = useMemo(() => {
     const parents: ScorroHeading[] = [];
     const digits = Math.max(2, String(doc?.headings.length ?? 0).length);
-    return <div className="sc-outline" ref={outline}>
+    return <div className="sc-outline" ref={outline} onKeyDown={e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
+      const index = buttons.current.indexOf(e.target as HTMLButtonElement);
+      if (index < 0) return;
+      const to = stepTo(e.key, index, doc?.headings.length ?? 0, "y");
+      if (to === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      buttons.current[to]?.focus();
+    }}>
       {!ready && <p>{stage === "failed" ? "Contents unavailable" : "Indexing document…"}</p>}
       {ready && !doc?.headings.length && <p>No headings in this document.</p>}
       {doc?.headings.map((h, i) => {

@@ -60,6 +60,64 @@ for (const theme of ["paper", "white", "dusk", "deep"]) {
 
 test.describe("reading preferences", () => {
   test.use({ config: { ...BASE, files: { [PLAN]: PLAN_TEXT.repeat(20) } } });
+  test("Settings changes the same typography as Aa and keeps the current passage", async ({ page, mock }) => {
+    await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+    const article = page.locator(".scorro-reader .scorro-page");
+    const paragraph = article.locator("p").nth(21);
+    await paragraph.evaluate(el => el.scrollIntoView({ block: "start" }));
+    const mount = await article.elementHandle();
+    await mock.emit("menu-action", "settings");
+    const dialog = page.locator(".settings-dialog");
+    await dialog.getByRole("switch", { name: "Reading progress" }).click();
+    await dialog.getByRole("tab", { name: "Fonts" }).click();
+    await dialog.getByRole("button", { name: "Plex Sans" }).click();
+    await dialog.getByRole("button", { name: "Medium" }).click();
+    await dialog.getByRole("slider", { name: "Text size" }).press("End");
+    for (const el of [dialog.locator(".settings-sample"), paragraph]) {
+      await expect(el).toHaveCSS("font-size", "32px");
+      await expect(el).toHaveCSS("font-family", /Plex Sans/);
+      await expect(el).toHaveCSS("font-weight", "500");
+    }
+    await expect(dialog.getByLabel("Text size in pixels")).toHaveText("16px");
+    await expect(dialog.getByLabel("Editor font")).toHaveValue("sidelit");
+    await page.keyboard.press("Escape");
+    expect(await mount!.evaluate(el => el.isConnected)).toBe(true);
+    await expect(paragraph).toBeInViewport();
+    await page.getByRole("button", { name: "Reading settings" }).click();
+    await expect(page.getByRole("button", { name: "Plex Sans", pressed: true })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Reading progress" })).not.toBeChecked();
+    await expect(page.getByRole("slider", { name: "Text size" })).toHaveValue("32");
+    await page.keyboard.press("Escape");
+    await mock.emit("menu-action", "settings");
+    await dialog.getByRole("button", { name: "Reset reading type" }).click();
+    await expect(dialog.getByRole("slider", { name: "Text size" })).toHaveValue("20");
+    await expect(dialog.getByRole("button", { name: "Plex Serif", pressed: true })).toBeVisible();
+    await dialog.getByRole("tab", { name: "General" }).click();
+    await expect(dialog.getByRole("switch", { name: "Reading progress" })).not.toBeChecked();
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("short windows keep the section tabs, focus and Close reachable", async ({ page, mock }) => {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+    await mock.emit("menu-action", "settings");
+    const dialog = page.locator(".settings-dialog");
+    const body = dialog.locator(".settings-body");
+    await dialog.getByRole("tab", { name: "Fonts" }).click();
+    await expect(dialog.getByRole("slider", { name: "Text size" })).toHaveValue("18");
+    await expect(dialog.locator(".settings-sample")).toHaveCSS("font-size", "18px");
+    await dialog.getByLabel("Code font").focus();
+    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport();
+    for (const name of ["General", "Appearance", "Fonts", "Updates"]) {
+      const tab = dialog.getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toBeFocused();
+      expect(await body.evaluate(el => [el.scrollTop, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
+    }
+    expect(await page.evaluate(() => localStorage.getItem("scorroAppearance"))).toBeNull();
+  });
+
   test("Settings and Aa share a paper without replacing the reading pane or the editor theme", async ({ page, mock }) => {
     const pane = page.locator(".sc-scroll");
     await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");

@@ -1965,7 +1965,19 @@ button[data-copied]:not(.copy-button) {
 /* Settings (SID-29, SID-109): a window of four sections, each an icon above a word along the top, one chosen, and
    the section's panel below it. All four panels stay in the layout — the ones not open unseen — so the window
    keeps one size, the tallest section's, and does not jump when the person moves between sections. */
-.settings-dialog[open] { display: flex; flex-direction: column; width: 520px; max-height: calc(100vh - var(--space-6)); overflow: hidden; padding: 16px 24px; }
+.settings-dialog[open] {
+  --sc-panel: var(--raised);
+  --sc-line: var(--rule);
+  --sc-link: var(--accent);
+  --sc-mute: var(--muted);
+  --sc-soft: var(--panel);
+  display: flex;
+  flex-direction: column;
+  width: 688px;
+  max-height: calc(100vh - var(--space-6));
+  overflow: hidden;
+  padding: 16px 24px;
+}
 .settings-heading { margin: 8px 0; font-size: var(--text-row); font-weight: 600; color: var(--strong); }
 .settings-dialog .sc-swatches { margin: var(--space-3) var(--space-1) var(--space-4); }
 .settings-dialog .sc-swatches button {
@@ -1985,14 +1997,75 @@ button[data-copied]:not(.copy-button) {
 .settings-body { display: grid; flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
 .settings-panel { grid-area: 1 / 1; min-width: 0; }
 .settings-panel:not(.open) { visibility: hidden; }
-.settings-show { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: var(--space-4); }
-.settings-group { display: grid; grid-template-columns: 22% 1fr; padding: var(--space-2) 0 0; border-top: 1px solid var(--rule); }
-.settings-group h3 { margin: 0; line-height: var(--control-height); color: var(--hint); font-size: var(--text-small); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.settings-columns, .settings-panel:has(.settings-themes) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  align-content: start;
+}
+.settings-panel:has(.settings-themes) { grid-template-columns: minmax(0, 1fr) 184px; }
+.settings-columns > :last-child, .settings-group {
+  border-left: 1px solid var(--rule);
+  padding-left: var(--space-4);
+}
+.settings-panel:has(.settings-recovery), .settings-panel:has(.settings-updates) { align-self: center; }
+.settings-panel .settings-recovery { margin-top: var(--space-5); padding: var(--space-4) 0; border-top: 1px solid var(--rule); }
+.settings-updates { max-width: 340px; margin-inline: auto; text-align: center; }
+.settings-updates .settings-row { justify-content: center; }
+.settings-updates .standard { margin-top: var(--space-3); }
+.settings-updates [role=status] { min-height: 2lh; margin-top: var(--space-2); }
+.settings-dialog .sc-progress-switch {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-1) 0;
+  color: var(--text);
+  font-weight: 400;
+  font-size: var(--text-row);
+}
+.settings-columns .settings-check { min-height: 44px; }
+.settings-dialog .sc-progress-switch span { padding: 2px; height: 20px; }
+.settings-sample {
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  text-align: center;
+  text-wrap: balance;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--rule);
+  font-family: var(--sc-prose);
+  font-weight: var(--sc-weight);
+  line-height: 1.3;
+}
+.settings-fonts .sc-pair { margin: var(--space-2) 0; padding: 2px; gap: 2px; }
+.settings-fonts .sc-pair button { min-height: 32px; font-size: var(--text-row); }
+.settings-fonts .sc-pair button[aria-pressed=true] { background: var(--row-selected); color: var(--strong); }
+.settings-fonts .sc-serif button:first-child { font-family: "IBM Plex Serif", Georgia, serif; }
+.settings-fonts .sc-serif button:last-child { font-family: var(--font-plex); }
+.settings-fonts .sc-medium button:first-child { font-weight: 400; }
+.settings-fonts .sc-slide { font-size: var(--text-row); }
+.settings-fonts .sc-slide input { height: 36px; }
+.settings-fonts .sc-value { font-size: var(--text-label); }
+.settings-fonts .sc-spacing { margin-bottom: var(--space-2); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-height); padding: var(--space-1) 0; font-size: var(--text-row); }
 .settings-row + .settings-row { padding-top: 0; }
 .settings-row > :first-child { min-width: 0; }
 .settings-row select { max-width: 60%; }
-.settings-font select { width: 60%; min-width: 0; }
+.settings-font .field { width: 64%; max-width: 64%; min-width: 0; padding-inline: var(--space-2); }
+/* A native WebKit select can paint its own gray background over a reading paper. */
+@media (forced-colors: none) {
+  .settings-dialog select.field {
+    appearance: none;
+    padding-right: var(--space-5);
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-size: 4px 4px;
+    background-position: right 14px center, right 10px center;
+    background-repeat: no-repeat;
+  }
+}
 .settings-segments { display: flex; flex: none; padding: 2px; background: var(--panel); border-radius: var(--radius-control); }
 .settings-segments button { min-height: var(--compact-height); padding: 0 var(--space-3); border-radius: var(--radius-chip); }
 .settings-segments [aria-checked="true"] { background: var(--row-selected); color: var(--strong); }
@@ -2002,38 +2075,35 @@ button[data-copied]:not(.copy-button) {
 .settings-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); font-size: var(--text-row); cursor: pointer; }
 .settings-note { overflow-wrap: anywhere; margin: 0; padding: var(--space-1) 0; color: var(--hint); font-size: var(--text-small); }
 .settings-dialog .dialog-actions { margin-top: var(--space-3); align-items: center; }
-.settings-dialog .dialog-actions .settings-note { margin-right: auto; }
-.settings-actions { display: flex; padding: var(--space-1) 0; }
-/* Keep all Appearance controls visible on a short laptop window. */
+.settings-dialog .dialog-actions :is(.settings-note, .settings-reset) { margin-right: auto; }
+/* Keep both the reading type and editor controls visible in a tiled window. */
 @media (min-width: 680px) and (max-height: 640px) {
-  .settings-dialog[open] { width: 664px; padding: var(--space-3) var(--space-4); }
+  .settings-dialog[open] { padding: var(--space-3) var(--space-4); }
   .settings-tab { flex-direction: row; gap: var(--space-2); min-height: 32px; }
-  .settings-panel:has(.settings-themes) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 184px;
-    column-gap: var(--space-5);
-    align-content: start;
-  }
-  .settings-panel:has(.settings-themes) > .settings-group {
-    grid-template-columns: 1fr;
-    align-content: start;
-    border-top: 0;
-    border-left: 1px solid var(--rule);
-    padding: 0 0 0 var(--space-4);
-  }
   .settings-dialog select.field { padding-block: var(--space-1); }
   .settings-dialog .sc-swatches b { padding-block: var(--space-1); }
-  .settings-show { grid-template-columns: 1fr; }
   .settings-heading { margin: var(--space-1) 0; }
   .settings-dialog .sc-swatches { margin-block: var(--space-2); }
+  .settings-sample { min-height: 48px; }
+  .settings-sample span span { display: none; }
+  .settings-fonts .sc-slide input { height: 28px; }
+  .settings-fonts .sc-pair { margin-block: var(--space-1); }
+  .settings-fonts .sc-pair button { min-height: 26px; padding-block: 2px; }
 }
-@media (max-width: 560px) {
-  .settings-dialog[open] { max-width: calc(100vw - 24px); padding: 16px; }
+@media (max-width: 679px) {
+  .settings-dialog[open] { max-width: calc(100vw - 24px); padding: var(--space-4); }
+  .settings-body { height: min(72vh, 720px); }
+  .settings-panel:not(.open) { display: none; }
+  .settings-columns, .settings-panel:has(.settings-themes) { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .settings-columns > :last-child, .settings-group { border: 0; border-top: 1px solid var(--rule); padding: var(--space-2) 0 0; }
   .settings-tab { padding-inline: var(--space-1); }
-  .settings-group { grid-template-columns: 1fr; }
-  .settings-show { gap: var(--space-1) var(--space-2); }
   .settings-row { flex-wrap: wrap; gap: var(--space-2); }
-  .settings-row select { max-width: 100%; }
+  .settings-row select { max-width: 100%; min-height: 44px; }
+  .settings-dialog .dialog-actions { flex-wrap: wrap; }
+  .settings-dialog .dialog-actions .settings-note { order: -1; flex-basis: 100%; }
+  .settings-dialog :is(button, .settings-check), .settings-fonts .sc-pair button { min-height: 44px; }
+  .settings-fonts .sc-slide input { height: 44px; }
+  .settings-stepper button { width: 44px; }
   .settings-segments button { padding-inline: var(--space-2); }
 }
 .session-details { margin: 0 0 var(--space-2); }

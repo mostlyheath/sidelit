@@ -106,7 +106,7 @@
   .sc-questions i { margin: 0; }
 }
 @container scorro (max-width: 360px) {
-  .scorro-reader .sc-top:has(.sc-questions button) button { min-width: 33px; padding-inline: 4px; }
+  .scorro-reader .sc-top:not([data-stacked]):has(.sc-questions button) button { min-width: 33px; padding-inline: 4px; }
 }
 .question-actions { left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .scorro-reader .question-actions button { white-space: nowrap; padding-inline: clamp(6px, 2cqw, 15px); }

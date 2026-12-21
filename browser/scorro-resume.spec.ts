@@ -166,9 +166,18 @@ test.describe("precise resume", () => {
       return Math.abs(line.getBoundingClientRect().top - el.closest(".sc-scroll")!.getBoundingClientRect().top - 24);
     }, offset);
     await expect.poll(distance).toBeLessThan(6);
+    // Simulate changed line metrics without changing the observed article height.
+    const paragraph = reader(page).locator("article p");
+    await paragraph.evaluate(el => { el.style.position = "relative"; el.style.top = "22px"; });
+    expect(await distance()).toBeGreaterThan(15);
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    await expect.poll(distance).toBeLessThan(6);
+    await paragraph.evaluate(el => { el.style.top = "0"; document.fonts.dispatchEvent(new Event("loadingdone")); });
     await button(page, "Contents").click();
     await button(page, "Long paragraph").click();
     await expect.poll(() => pane(page).evaluate(el => el.scrollTop)).toBe(0);
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    expect(await pane(page).evaluate(el => el.scrollTop)).toBe(0);
     await page.setViewportSize({ width: 1180, height: 760 });
     await button(page, "Back").click();
     await expect.poll(distance).toBeLessThan(40);

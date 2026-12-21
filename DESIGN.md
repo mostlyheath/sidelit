@@ -158,6 +158,8 @@ A single document has one toolbar and no tab strip. Library opens the workspace 
 
 Open directly into the document. Give a new reader a small running title, Contents at the left and **Aa**, Bookmark and Focus at the right. Start with the sidebar closed. Let headings, paragraphs and figures do most of the work. An unmarked page has no empty margin boxes, agent prompts or suggested questions.
 
+In narrow Markdown panes, move Bookmark and Focus to Document actions. On phones, place the title between Library and Close above the reading controls. Keep Contents, Find and **Aa** within a tap, with room for Back, Forward and a note draft at the same time.
+
 ### Typography
 
 | Role | Starting value | How to judge it |

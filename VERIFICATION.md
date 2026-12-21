@@ -1,5 +1,12 @@
 # Verification
 
+## Reading across windows and PDFs (2026-12-20)
+
+- Chromium passed 886 browser and view checks on Linux. The two CI shards run the same Chromium project in parallel, each with its own failure report. The desktop Rust tests passed on a Linux machine with the WebKit development packages. The other Linux machine passed 185 host tests but lacked GLib development files for the desktop crate.
+- The production frontend with a mock desktop bridge passed 56 focused browser checks. We captured 97 states each in Chromium and Linux WebKit, including Settings, the reading menus, desktop and phone widths, and all four papers. The [resume test](browser/scorro-resume.spec.ts) includes a line shift without an article resize. Native window controls, VoiceOver and the feel of trackpad scrolling still need macOS testing.
+- The [reading session benchmark](browser/reading-session.perf.ts) runs a synthetic Markdown report and PDF through the desktop interface. With three fresh Chromium sessions per width, median time from typing the query to highlighting the last page was 256 ms at 390 px and 241 ms at 1280 px, including the 180 ms typing delay. These timings exclude native file and network access.
+- Against the previous playground at `0f0c84c`, the [PDF fidelity check](bench/pdf/README.md) matched 56 canvas dimensions, pixel digests and text digests across the brief, atlas, scans and reference paper. In three paired runs on the reference paper, median desktop-width open changed from 464 to 512 ms and phone-width open from 456 to 363 ms. Renderer peak stayed within 1 MiB at both widths. These short, variable runs do not establish a speedup.
+
 ## Remote PDF handoff (2026-12-20)
 
 - Two independent host processes each received a `sidelit -- paper.PDF` command and queued to one Rust client. [The tests](src-tauri/src/remote/tests.rs) compared every byte, including a three-chunk transfer, and checked grants before and after a waiting entry was taken. The [host suite](host/tests/host.rs) exercised client selection, incompatible clients, size, header and credential exclusions. The focused client suite also passed against a 1.0.0 host with PDF support absent.

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { defaults, dimensions, loadPreferences, papers, savePreferences, type Preferences } from "./preferences";
 import "./appearance.css";
 
@@ -8,9 +8,16 @@ export type ReadingPreferences = ReturnType<typeof useReadingPreferences>;
 
 export function useReadingPreferences() {
   const [{ prefs, notice }, update] = useState(loadPreferences);
+  const beforeReflow = useRef<(() => void) | null>(null);
   // Opening a document or a settings panel never writes to storage.
-  const apply = (next: Preferences) => update({ prefs: next, notice: savePreferences(next) });
-  return [prefs, apply, notice] as const;
+  const apply = (next: Preferences) => {
+    if (next.serif !== prefs.serif || next.medium !== prefs.medium || next.justify !== prefs.justify ||
+      next.size !== prefs.size || next.width !== prefs.width || next.leading !== prefs.leading || next.gap !== prefs.gap) {
+      beforeReflow.current?.();
+    }
+    update({ prefs: next, notice: savePreferences(next) });
+  };
+  return [prefs, apply, notice, beforeReflow] as const;
 }
 
 export function readingStyle(p: Preferences): CSSProperties {
@@ -43,7 +50,7 @@ export function PaperChoices({ prefs, apply }: Pick<Props, "prefs" | "apply">) {
   </div>;
 }
 
-export function Appearance({ prefs, compact, notice, apply, history }: Props) {
+export function ReadingType({ prefs, compact, apply }: Props) {
   const pair = (key: "serif" | "medium" | "justify", label: string, first: string, second: string, firstValue = true) => (
     <div className={"sc-pair sc-" + key} role="group" aria-label={label}>
       {[first, second].map((name, i) => {
@@ -66,8 +73,6 @@ export function Appearance({ prefs, compact, notice, apply, history }: Props) {
     </label>;
   }
   return <>
-    {notice && <p className="sc-pref-notice" role="status">{notice}</p>}
-    <PaperChoices prefs={prefs} apply={apply} />
     {pair("serif", "Typeface", "Plex Serif", "Plex Sans")}
     {slider("size")}
     <div className="sc-spacing">
@@ -77,6 +82,11 @@ export function Appearance({ prefs, compact, notice, apply, history }: Props) {
     </div>
     {pair("medium", "Weight", "Regular", "Medium", false)}
     {pair("justify", "Alignment", "Left aligned", "Justified", false)}
+  </>;
+}
+
+export function ReadingSwitches({ prefs, apply, history }: Pick<Props, "prefs" | "apply" | "history">) {
+  return <>
     <button className="sc-progress-switch" role="switch" aria-checked={prefs.progress}
       onClick={() => apply({ ...prefs, progress: !prefs.progress })}>
       Reading progress<span aria-hidden="true" />
@@ -89,6 +99,15 @@ export function Appearance({ prefs, compact, notice, apply, history }: Props) {
       onClick={() => apply({ ...prefs, resume: !prefs.resume })}>
       Remember reading position<span aria-hidden="true" />
     </button>}
+  </>;
+}
+
+export function Appearance({ prefs, compact, notice, apply, history }: Props) {
+  return <>
+    {notice && <p className="sc-pref-notice" role="status">{notice}</p>}
+    <PaperChoices prefs={prefs} apply={apply} />
+    <ReadingType prefs={prefs} compact={compact} apply={apply} />
+    <ReadingSwitches prefs={prefs} apply={apply} history={history} />
     <button className="sc-reset" onClick={() => apply(defaults)}>Restore reading defaults</button>
   </>;
 }

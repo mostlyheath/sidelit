@@ -331,6 +331,14 @@ With only this Mac, nothing here changes: the sidebar's heading is your folder's
 
 The tint and the **Sidebar shows** choice are kept on this Mac, beside the list of machines you connected to. The folder there is remembered only until Sidelit quits.
 
+### Read an original PDF
+
+Open the PDF to keep its original figures, equations and layout. Use the page number box to jump to a page, or use Page Up, Page Down, Home and End in the reading pane. Use **+** and **−** to zoom and **0** to fit the width.
+
+Press **⌘F** to find selectable text. Enter moves to the next match and Shift+Enter moves back. Escape closes Find. Scans need an existing text layer. **PDF contents** lists the document’s own outline when available. On narrow screens both tools are under **Document actions**.
+
+To try scrolling between pages, turn on **Document actions → Continuous scrolling**. The setting stays with that tab until you close it. Turn it off to return to single pages at the current page and zoom.
+
 ### Send an original PDF
 
 Connect Sidelit to each machine that holds your papers. On that machine run `sidelit -- paper.pdf` from the paper’s folder. Your client can receive papers from multiple machines at once. The tab shows which machine sent it. If you already have another document open, select the new tab to read it. Switching back to the tab reads the file again from the same machine and remembers your page and zoom.
@@ -387,14 +395,14 @@ If the document is deleted there, or the machine's host is replaced, by another 
 
 **Sidelit → Settings…** (⌘,) puts the choices a person makes about how Sidelit looks and behaves in one place. Each change applies at once and is kept on this device.
 
-The window has four sections along the top, each an icon above a word. Choose one and its panel shows below; which one is open is remembered while Sidelit runs.
+Use the arrow keys to move between sections. Sidelit remembers the selected section until you quit.
 
-- **General**: **Notify When a Document Arrives**, and whether recovery is on. **Session & Recovery…** opens the dialog where you turn it on or off; turning it off deletes the saved session, so that dialog asks first.
-- **Appearance** lets you follow your Mac with **System**, or stay in **Light** or **Dark**. Choose a **Light theme** and a **Dark theme** independently. For example, choose Fold Light for daytime and Stillwater for night. You can change either theme at any time. System stays on until you choose Light or Dark. A new installation starts in Dark with Stillwater Deep. This panel also has reading width, **Blinking caret** (turn it off for a solid caret in the rich editor and Source), and the six switches of **View → Show**.
-- **Fonts** lets you set the text size and choose a font for each part of the window. **Interface font** covers controls and labels. **Reading font** covers Markdown in Read and Edit and the answers from Pi and Claude Code. **Code font** covers Source, code blocks, and inline code. Choose Sidelit's fonts (IBM Plex Sans and Inconsolata), the system fonts (San Francisco and SF Mono), or a font installed on your Mac. Code lists only fixed-pitch fonts. If a font is missing, Sidelit uses its own and remembers your choice. Restart Sidelit after installing a font. Exported pages and printing use Sidelit's own fonts.
-- **Updates** lets you choose Stable or Nightly. **Check for Updates…** runs the same action as **Sidelit → Check for Updates…**. Changing the channel does not check for updates by itself.
+- **General** controls notifications, whether Markdown opens in Reading View, progress, margin marks and remembering your place. Remote positions last until you quit. **Session & Recovery…** shows recovery options and asks before deleting a saved session.
+- **Appearance** sets the paper for Home, Reading View and the area around a PDF. The reader’s **Aa** panel offers the same papers. For the editor, choose **System** to follow your Mac or select **Light** or **Dark**. Pick a theme for each. The editor starts in Dark with Stillwater Deep. This section also includes editor width, **Blinking caret** and the six switches from **View → Show**.
+- **Fonts** previews the typeface, weight and size used in Reading View. Choose Plex Serif or Plex Sans, adjust spacing and width, and set the alignment. The same controls appear in **Aa**. **Reset reading type** restores automatic sizing and the original typography while preserving paper, progress, margin marks and position preferences. The **Editor font** applies to rich text, classic Read and agent answers. **Code font** covers Source, code blocks and inline code in the editor. **Interface font** covers controls and labels. For these three fonts you can use Sidelit defaults, system fonts or a family installed on your Mac. Code lists only fixed-pitch fonts. If a font is missing, Sidelit uses its own and remembers your choice. Restart Sidelit after installing a font. Exported pages and printing use Sidelit's own fonts.
+- **Updates** shows the installed version and lets you choose Stable or Nightly. **Check for Updates…** runs the same action as **Sidelit → Check for Updates…** and shows the result in Settings. Changing the channel leaves the next check to you or the automatic schedule.
 
-You can also choose **View → Appearance** or search for Appearance, Light Theme, or Dark Theme in ⌘K. Each group has its own check mark in View. The Dock icon and welcome artwork always follow your Mac. If a newer Sidelit saved appearance settings this version cannot read, the panel says so and your changes last until you quit.
+You can also choose **View → Appearance** or search for Appearance, Light Theme, or Dark Theme in ⌘K. Each group has its own check mark in View. The Dock icon follows your Mac. If a newer Sidelit saved appearance settings this version cannot read, the panel says so and your changes last until you quit.
 
 When a setting also appears in a menu, changing it in either place updates both. Your documents and undo history stay as they are.
 

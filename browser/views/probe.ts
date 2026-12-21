@@ -3,7 +3,7 @@
 // measures. Judging a measure against the scale, the type sizes, or a contrast band happens in Node, in
 // checks.ts, with the same numbers the stylesheet tests use.
 
-export interface TextSample { element: string; size: number }
+export interface TextSample { element: string; size: number; previewSize?: number }
 export interface GapSample { element: string; property: string; px: number }
 /** `own` is the text's color as declared; `color` is as drawn, with its alpha and opacity laid over `ground`. `base` is the opaque fill under any translucent ones. */
 export interface ContrastSample { element: string; text: string; own: string; color: string; ground: string; base: string; disabled: boolean }
@@ -203,7 +203,12 @@ export function installProbe(options: ProbeOptions) {
       return Object.fromEntries(names.map((name) => [name, hex(rgba(style.getPropertyValue(`--${name}`).trim()))]));
     },
     textSizes() {
-      return textNodes(document.body).map((n) => ({ element: describe(n.parentElement!), size: parseFloat(getComputedStyle(n.parentElement!).fontSize) }));
+      return textNodes(document.body).map((n) => {
+        const parent = n.parentElement!;
+        const preview = parent.closest(".settings-sample");
+        const slider = preview?.parentElement?.querySelector<HTMLInputElement>('input[type="range"][aria-label="Text size"]');
+        return { element: describe(parent), size: parseFloat(getComputedStyle(parent).fontSize), previewSize: slider?.valueAsNumber };
+      });
     },
     gaps() {
       const out: GapSample[] = [];

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { PdfContents, PdfFind, PdfHighlight, type Match, type FindControls } from "./PdfNavigation";
+import { useCallback, useMemo, useLayoutEffect, type RefObject, useRef, useState } from "react";
 import {
   AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
@@ -120,12 +121,12 @@ class Frames {
   }
 }
 
-function geometry(source: PDFPageProxy, width: number, zoom: number) {
+function geometry(source: PDFPageProxy, width: number, zoom: number, pixels = maxPixels) {
   const base = source.getViewport({ scale: 1 });
   const viewport = source.getViewport({ scale: width * zoom / base.width });
   const { width: w, height: h } = viewport;
   if (!(w >= 1 && h >= 1 && w <= 32768 && h <= 32768)) throw new Error("Invalid PDF page size");
-  const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h), Math.sqrt(maxPixels / (w * h)));
+  const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h), Math.sqrt(pixels / (w * h)));
   const key = [source.pageNumber, w, h, ratio].join("/");
   return { viewport, w, h, key, zoom, pixelWidth: Math.max(1, Math.floor(w * ratio)),
     pixelHeight: Math.max(1, Math.floor(h * ratio)) };
@@ -277,9 +278,110 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   return <div className="pdf-scroll" role="region" tabIndex={0} aria-label={"Page " + number} ref={pane}>
     {status === "loading" && <p role="status">Loading page {number}…</p>}
     {status === "failed" && <p role="alert">Couldn’t display page {number}.</p>}
-    <div className="pdf-page" ref={paper} />
+    <div className="pdf-page" data-page={number} ref={paper} />
   </div>;
 }
+
+// In continuous mode each mounted sheet owns its drawing, independently of
+// the single-page lookahead cache. Bound raster memory even on a Retina zoom.
+function Sheet({ doc, number, width, zoom, measure }: {
+  doc: PDFDocumentProxy; number: number; width: number; zoom: number;
+  measure: (page: number, ratio: number) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => {
+    const paper = host.current!;
+    let active = true;
+    let drawing: ReturnType<typeof paint> | undefined;
+    setFailed(false);
+    async function render() {
+      const page = await doc.getPage(number);
+      if (!active) return;
+      const size = geometry(page, width, zoom, cachePixels);
+      measure(number, size.h / size.w);
+      drawing = paint(page, size);
+      await drawing.raster;
+      if (!active) return;
+      paper.replaceChildren(drawing.canvas, drawing.layer);
+      if (!await drawing.selection) drawing.layer.remove();
+      if (active) page.cleanup();
+    }
+    void render().catch(() => { if (active) setFailed(true); });
+    return () => {
+      active = false;
+      if (drawing) {
+        drawing.cancel();
+        releaseCanvas(drawing.canvas);
+        drawing.source.cleanup();
+      }
+      paper.replaceChildren();
+    };
+  }, [doc, number, width, zoom, measure]);
+  return <>
+    <div ref={host} className="pdf-page" data-page={number} />
+    {failed && <p role="alert">Couldn’t display page {number}.</p>}
+  </>;
+}
+
+function Continuous({ doc, number, zoom, jump, turn }: {
+  doc: PDFDocumentProxy; number: number; zoom: number; jump: number; turn: (n: number) => void;
+}) {
+  const pane = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [ratios, setRatios] = useState(() => new Map<number, number>());
+  const measure = useCallback((page: number, ratio: number) => {
+    setRatios(old => old.get(page) === ratio ? old : new Map(old).set(page, ratio));
+  }, []);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(pane.current!);
+    return () => observer.disconnect();
+  }, []);
+  // Keep the top of the current page stable when an estimate above it is
+  // replaced by the actual height, even for mixed orientations.
+  const offsets = useMemo(() => {
+    const result = [0];
+    for (let i = 1; i <= doc.numPages; i++)
+      result.push(result[i - 1] + (ratios.get(i) ?? 1.3) * width * zoom + 14);
+    return result;
+  }, [doc, ratios, width, zoom]);
+  const anchor = useRef({ jump: -1, fraction: 0 });
+  useLayoutEffect(() => {
+    if (!width) return;
+    const view = pane.current!;
+    const top = offsets[number - 1];
+    const fraction = anchor.current.jump === jump ? anchor.current.fraction : 0;
+    anchor.current = { jump, fraction };
+    view.scrollTop = top + fraction * (offsets[number] - top);
+  }, [offsets, width, jump, number]);
+  function scroll() {
+    const view = pane.current!;
+    if (!width) return;
+    let page = number;
+    const y = view.scrollTop + 1;
+    while (page < doc.numPages && offsets[page] <= y) page++;
+    while (page > 1 && offsets[page - 1] > y) page--;
+    const start = offsets[page - 1];
+    anchor.current.fraction = (view.scrollTop - start) / (offsets[page] - start);
+    if (page !== number) turn(page);
+  }
+  const sheets = [];
+  for (let i = Math.max(1, number - 1); width && i <= Math.min(doc.numPages, number + 3); i++) {
+    sheets.push(<div key={i} role="region" aria-label={"Page " + i} style={{
+      position: "absolute", top: offsets[i - 1], width: width * zoom, height: offsets[i] - offsets[i - 1] - 14,
+    }}>
+      <Sheet doc={doc} number={i} width={width} zoom={zoom} measure={measure} />
+    </div>);
+  }
+  return <div className="pdf-scroll pdf-continuous" ref={pane} tabIndex={0} role="region" aria-label="Continuous pages" onScroll={scroll}>
+    <div style={{ position: "relative", margin: "0 auto", width: width * zoom,
+      height: offsets[doc.numPages], minHeight: 'calc(100cqh + ' + offsets[doc.numPages - 1] + 'px)' }}>
+      {sheets}
+    </div>
+  </div>;
+}
+
 
 // A host sends a path first. Its size is known only when the native read completes.
 export type PdfFile = Pick<File, "name" | "arrayBuffer"> & { size?: number; machine?: string };
@@ -291,7 +393,9 @@ export type PdfInput = {
 };
 
 export interface PdfWorkspace {
-  position: { page: number; level?: number; changed?: (page: number, total: number, level: number) => void };
+  find?: RefObject<((delta?: number) => void) | null>;
+  findCount?: (count: number | undefined) => void;
+  position: { page: number; continuous?: boolean; level?: number; changed?: (page: number, total: number, level: number) => void };
   sidebar: boolean;
   toggleSidebar: () => void;
   tabbed: boolean;
@@ -300,6 +404,7 @@ export interface PdfWorkspace {
 
 export default function PdfReader({ file, onClose, claim, workspace }: { file: PdfFile; workspace?: PdfWorkspace; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
   const frame = useRef<HTMLElement>(null);
+  const attach = useCallback((element: HTMLElement | null) => { frame.current = element; }, []);
   const position = workspace?.position;
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
@@ -309,9 +414,54 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
   const [frames] = useState(() => new Frames());
   const [attempt, retry] = useState(0);
   const total = doc?.numPages ?? 0;
+  const [panel, setPanel] = useState<"contents" | "find">();
+  const [match, setMatch] = useState<Match>();
+  const [continuous, setContinuous] = useState(!!position?.continuous);
+  const [jump, setJump] = useState(0);
+  const controls = useRef<FindControls>(null);
+  const select = useCallback((hit?: Match) => {
+    setMatch(hit);
+    if (hit) {
+      setNumber(hit.page);
+      setJump(value => value + 1);
+    }
+  }, []);
+  function closeLibrary() {
+    if (workspace?.sidebar && window.innerWidth <= 720) workspace.toggleSidebar();
+  }
+  function openFind() {
+    closeLibrary();
+    setPanel("find");
+    controls.current?.focus();
+  }
+  const find = workspace?.find;
+  const count = workspace?.findCount;
+  useLayoutEffect(() => {
+    if (!find || !doc) return;
+    find.current = delta => delta ? controls.current?.step(delta) : openFind();
+    return () => { find.current = null; };
+  }, [find, doc, workspace]);
+  useLayoutEffect(() => {
+    if (panel !== "find" || !doc) setMatch(undefined);
+    if (!doc) setPanel(undefined);
+    return () => count?.(undefined);
+  }, [panel, count, doc]);
+  function dismiss() {
+    setPanel(undefined);
+    frame.current?.focus({ preventScroll: true });
+  }
+  function toggleScrolling() {
+    if (position) position.continuous = !continuous;
+    if (!continuous) frames.clear();
+    setContinuous(!continuous);
+    frame.current?.focus({ preventScroll: true });
+  }
   function go(target: number) {
     setEditing(undefined);
-    if (total && Number.isInteger(target)) setNumber(Math.min(total, Math.max(1, target)));
+    if (total && Number.isInteger(target)) {
+      setNumber(Math.min(total, Math.max(1, target)));
+      setJump(value => value + 1);
+    }
   }
 
   useLayoutEffect(() => {
@@ -406,20 +556,41 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
   }, [position, doc, number, level]);
 
   const Frame = workspace ? "section" : "dialog";
-  return <Frame className="pdf-reader" aria-label="PDF reader" ref={element => { frame.current = element; }} tabIndex={workspace ? -1 : undefined}
-    onCancel={event => { event.preventDefault(); onClose(); }}
+  return <Frame className="pdf-reader" aria-label="PDF reader" ref={attach} tabIndex={workspace ? -1 : undefined}
+    onCancel={event => { event.preventDefault(); if (panel) dismiss(); else onClose(); }}
     onKeyDown={event => {
       event.stopPropagation();
-      if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!doc || event.nativeEvent.isComposing || event.defaultPrevented) return;
+      if (event.key === "Escape" && panel) { event.preventDefault(); dismiss(); return; }
+      if (event.metaKey || event.ctrlKey) {
+        if (event.key.toLowerCase() === "f") { event.preventDefault(); openFind(); }
+        return;
+      }
+      if (event.target instanceof HTMLInputElement || event.altKey || (event.shiftKey && event.key !== "+") ||
+          (event.target as Element).closest(".pdf-contents, .reading-actions")) return;
+      if (event.key === "Home" || event.key === "End") {
+        event.preventDefault(); go(event.key === "Home" ? 1 : total);
+      }
+      if (event.key === "PageDown" || event.key === "PageUp") {
+        event.preventDefault();
+        const direction = event.key === "PageDown" ? 1 : -1;
+        const view = frame.current?.querySelector(".pdf-scroll");
+        if (view && continuous) view.scrollBy(0, direction * view.clientHeight * .9);
+        else go(number + direction);
+      }
+      if (event.key === "+" || event.key === "-" || event.key === "=" || event.key === "0") {
+        event.preventDefault();
+        setLevel(event.key === "0" ? fit : Math.min(zoomLevels.length - 1, Math.max(0, level + (event.key === "-" ? -1 : 1))));
+      }
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         if (level > fit) return;
         event.preventDefault();
         go(number + (event.key === "ArrowRight" ? 1 : -1));
       }
     }}>
-    <header data-tabbed={workspace?.tabbed || undefined}>
+    <header data-tabbed={workspace?.tabbed || undefined} data-long={total >= 1000 || undefined}>
       {workspace && <div className="pdf-tools">
-        <button aria-label="Library" title="Library" aria-expanded={workspace.sidebar} onClick={workspace.toggleSidebar}><Icon name="library" /></button>
+        <button aria-label="Library" title="Library" aria-expanded={workspace.sidebar} onClick={() => { if (!workspace.sidebar && panel && window.innerWidth <= 720) dismiss(); workspace.toggleSidebar(); }}><Icon name="library" /></button>
       </div>}
       {!workspace && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
       <strong>{!workspace?.tabbed && file.name}{file.machine && `${workspace?.tabbed ? "" : " · "}on ${file.machine} · read only`}</strong>
@@ -428,7 +599,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
           <button aria-label="Previous page" title="Previous page" disabled={number <= 1} onClick={() => go(number - 1)}><Icon name="back" /></button>
           <input aria-label="Page number" inputMode="numeric" value={editing ?? number}
             onFocus={event => event.currentTarget.select()} onChange={event => setEditing(event.currentTarget.value)}
-            onBlur={() => go(editing?.trim() ? Number(editing) : number)}
+            onBlur={() => { if (editing?.trim()) go(Number(editing)); else setEditing(undefined); }}
             onKeyDown={event => { if (event.key === "Enter") frame.current?.focus({ preventScroll: true }); }} />
           <span>of {total}</span>
           <button aria-label="Next page" title="Next page" disabled={number >= total} onClick={() => go(number + 1)}><Icon name="forward" /></button>
@@ -437,17 +608,31 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
           <button aria-label="Zoom out" title="Zoom out" disabled={!level} onClick={() => setLevel(level - 1)}>−</button>
           <button aria-label="Fit to width" aria-description={zoomLevels[level] * 100 + "% of page width"}
             title="Fit to width" onClick={() => setLevel(fit)}>
-            {level === fit ? "Fit width" : zoomLevels[level] * 100 + "%"}
+            {level === fit ? <>Fit<span> width</span></> : zoomLevels[level] * 100 + "%"}
           </button>
           <button aria-label="Zoom in" title="Zoom in" disabled={level === zoomLevels.length - 1} onClick={() => setLevel(level + 1)}>+</button>
         </div>
       </>}
-      {workspace && <div className="pdf-actions">
-        <ReadingTools workspace={{ action: workspace.action, pdf: true }} />
-        {!workspace.tabbed && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
-      </div>}
+      <div className="pdf-actions">
+        {doc && <div className="pdf-navigation">
+          <button aria-label="PDF contents" title="Contents" aria-expanded={panel === "contents"}
+            onClick={() => panel === "contents" ? dismiss() : setPanel("contents")}><Icon name="contents" /></button>
+          <button aria-label="Find in PDF" title="Find in PDF" aria-expanded={panel === "find"} onClick={openFind}><Icon name="find" /></button>
+          {!workspace && <button aria-pressed={continuous} onClick={toggleScrolling}>Scroll</button>}
+        </div>}
+        {workspace && <ReadingTools onOpen={closeLibrary} workspace={{ action: workspace.action, pdf: true, pdfActions: doc ? [
+          { label: "Find in PDF", icon: <Icon name="find" />, run: openFind },
+          { label: "PDF contents", icon: <Icon name="contents" />, run: () => setPanel("contents") },
+          { label: "Continuous scrolling", pressed: continuous, run: toggleScrolling },
+        ] : [] }} />}
+        {workspace && !workspace.tabbed && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
+      </div>
     </header>
-    {doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
+    {doc && panel === "find" && <PdfFind doc={doc} select={select} controls={controls} close={dismiss} count={count} />}
+    {doc && panel === "contents" && <PdfContents doc={doc} go={go} close={dismiss} />}
+    {doc && match && number === match.page && <PdfHighlight key={String(continuous)} frame={frame} match={match} />}
+    {doc && continuous ? <Continuous doc={doc} number={number} zoom={zoomLevels[level]} jump={jump} turn={setNumber} /> :
+      doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
       <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}
         {error && file.machine && <button onClick={() => retry(n => n + 1)}>Retry</button>}
       </p>}

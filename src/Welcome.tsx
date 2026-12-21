@@ -1,7 +1,6 @@
 import { formatForPath, pdfPath } from "./formats";
-import { machineOf, whereOn } from "./remote-id";
-import { canContinue, type Row } from "./ReadingList";
-import { loadPreferences } from "./scorro/preferences";
+import { canContinue, readingLabels, readingProgress, ReadingTitle, type Row } from "./ReadingList";
+import type { Preferences } from "./scorro/preferences";
 import Icon from "./Icon";
 import { Icon as ReaderIcon } from "./scorro/Icon";
 import { api } from "./api";
@@ -18,6 +17,7 @@ export interface SetupOffer {
 // What the main area shows with no document and no server page.
 interface Home {
   sidebar: boolean;
+  preferences: Preferences;
   toggleSidebar: () => void;
   palette: () => void;
   rows: Row[];
@@ -31,22 +31,28 @@ export default function Welcome({ report, onPdf, onNew, offer, dark, home }: { h
     <button aria-label="Dismiss the set-up offer" onClick={offer.onDismiss}>Not Now</button>
   </div>;
   if (home) {
-    const recent = home.rows.filter(r => pdfPath(r.path) || r.waiting || formatForPath(r.path) === "markdown").slice(0, 5);
-    const resume = loadPreferences().prefs.resume;
-    const current = resume ? recent.find(canContinue) : undefined;
-    const detail = (row: Row) => {
-      const machine = machineOf(row.path);
-      return [machine && "on " + machine, row.away && "Not reachable",
-        resume && row.pdf && `Page ${row.pdf.page} of ${row.pdf.total}`].filter(Boolean).join(" · ");
+    const available = home.rows.filter(r => pdfPath(r.path) || r.waiting || formatForPath(r.path) === "markdown");
+    const { resume, progress: showProgress } = home.preferences;
+    // A burst of new handoffs shouldn't push the last unfinished document off Home.
+    const current = resume ? available.find(canContinue) : undefined;
+    const recent = available.filter(r => r !== current).slice(0, current ? 4 : 5);
+    const labels = readingLabels(current ? [current, ...recent] : recent);
+    const entry = (row: Row) => {
+      const { name, title, location, machine, format, stamp } = labels.get(row.path)!;
+      const progress = readingProgress(row, resume && showProgress);
+      const detail = [format, stamp, machine && "on " + machine, row.away && "Not reachable"].filter(Boolean).join(" · ");
+      return <button key={row.path} onClick={() => !row.away && home.open(row)} aria-disabled={row.away || undefined}
+        title={location}>
+        <span className="home-title"><ReadingTitle name={name} title={title} /></span>
+        <small>{detail}</small>
+        {progress && <small className="home-position">{progress.label}</small>}
+        {!row.away && <Icon type="chevron" />}
+        {progress && <progress aria-hidden="true" max={progress.max} value={progress.value} />}
+      </button>;
     };
     const list = (label: string, rows: Row[]) => rows.length > 0 && <section aria-label={label} className="recent-pages">
       <h2>{label}</h2>
-      {rows.map(row => <button key={row.path} onClick={() => home.open(row)} aria-disabled={row.away || undefined}
-        title={machineOf(row.path) ? whereOn(row.path) : row.path}>
-        <Icon type="file" /><span>{row.path.split("/").pop()}</span>
-        <small>{detail(row) || "Open"}</small>
-        {!row.away && <Icon type="chevron" />}
-      </button>)}
+      {rows.map(entry)}
     </section>;
     return <>
       <header className="home-bar">
@@ -63,15 +69,10 @@ export default function Welcome({ report, onPdf, onNew, offer, dark, home }: { h
           </div>
           {current && <section className="continue-reading">
             <h2>Continue reading</h2>
-            <button title={machineOf(current.path) ? whereOn(current.path) : current.path} onClick={() => home.open(current)}>
-              <span>{current.path.split("/").pop()}</span><Icon type="chevron" />
-              {detail(current) && <small>{detail(current)}</small>}
-              {current.pdf && <progress aria-label="Reading progress" max={current.pdf.total} value={current.pdf.page} />}
-              {!!current.scorro?.total && <progress aria-label="Reading progress" max={current.scorro.total} value={current.scorro.block} />}
-            </button>
+            {entry(current)}
           </section>}
           {list("Unread", recent.filter(row => row.state === "Unread"))}
-          {list("Recently read", recent.filter(row => row !== current && row.state !== "Unread"))}
+          {list("Recently read", recent.filter(row => row.state !== "Unread"))}
         </div>
       </section>
       {setup}

@@ -6,7 +6,7 @@ import type { Document } from "./documents";
 import Icon from "./Icon";
 import type { Place } from "./reading";
 import { formatForPath, pdfPath } from "./formats";
-import { loadPreferences } from "./scorro/preferences";
+import type { Preferences } from "./scorro/preferences";
 import { machinesOf, type Waited } from "./machine-list";
 import type { RemoteView } from "./remote";
 import { isRemote, machineOf, own, whereOn } from "./remote-id";
@@ -18,6 +18,7 @@ export interface Row {
   away?: boolean;
   pdf?: Place["pdf"];
   scorro?: Place["scorro"];
+  percent?: number;
   state: "Unread" | "Changed" | "Read";
 }
 
@@ -44,7 +45,11 @@ export function readingRows(places: Place[], docs: Document[], changed: Set<stri
       const doc = open.get(path);
       const disk = doc?.pending ? doc.pending.snapshot : doc?.disk;
       const different = doc ? disk && disk.hash !== seen.hash : changed.has(path);
-      rows.push({ path, away, at: seen.at, scorro, state: different ? "Changed" : "Read" });
+      // A passage may move between revisions. Its fraction only describes the one we saw.
+      const percent = !different && scorro?.total && scorro.revision === "disk:" + seen.hash
+        ? scorro.end ? 100 : Math.min(99, Math.round(100 * (scorro.block + scorro.offset / 1e6) / scorro.total))
+        : undefined;
+      rows.push({ path, away, at: seen.at, scorro, percent, state: different ? "Changed" : "Read" });
     }
   }
   for (const item of queued.values()) {
@@ -59,10 +64,61 @@ export function canContinue(row: Row) {
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-export default function ReadingList({ onPdf, remote, waiting, places, docs, refresh, workspace, active, onOpen, onForget, onClear, beforeCheck }: {
+// Derive a display title from the filename only. No document opens or stored headings.
+function labelFor(path: string) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const machine = machineOf(path);
+  const format = pdfPath(path) ? "PDF" : formatForPath(path) === "markdown" ? "Markdown" : "";
+  const stem = format ? name.slice(0, name.lastIndexOf(".")) : "";
+  const prefix = /^(\d{4}-\d{2}-\d{2})[-_ ]+(?=\p{L})/u.exec(stem);
+  const words = stem.slice(prefix?.[0].length).replace(/(\p{L})[-_](?=\p{L})/gu, "$1 ").trim();
+  const title = words.replace(/^[a-z](?=[a-z ])/u, first => first.toUpperCase()) || name;
+  return { title, name, machine, format, stamp: prefix?.[1], location: machine ? whereOn(path) : path };
+}
+
+// When two titles on the same machine coincide, keep their original file identities visible.
+export function readingLabels(rows: Row[]) {
+  const labels = new Map(rows.map(row => [row.path, labelFor(row.path)]));
+  const groups = new Map<string, string[]>();
+  for (const [path, label] of labels) {
+    const key = JSON.stringify([label.machine, label.title, label.stamp]);
+    const group = groups.get(key);
+    if (group) group.push(path);
+    else groups.set(key, [path]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // Show enough of the folder to tell identical names apart, omitting the shared root.
+    const common = group[0].split("/").slice(0, -1);
+    for (const path of group) {
+      const parts = path.split("/").slice(0, -1);
+      const different = common.findIndex((part, i) => part !== parts[i]);
+      if (different >= 0) common.length = different;
+    }
+    for (const path of group) {
+      const label = labels.get(path)!;
+      label.title = path.split("/").slice(common.length).join("/");
+      label.stamp = undefined;
+    }
+  }
+  return labels;
+}
+
+export function ReadingTitle({ title, name }: { title: string; name: string }) {
+  return <><bdi>{title}</bdi>{!title.includes(name) && <span className="visually-hidden"> ({name})</span>}</>;
+}
+
+export function readingProgress(row: Row, show: boolean) {
+  if (!show) return;
+  if (row.pdf) return { label: `Page ${row.pdf.page} of ${row.pdf.total}`, value: row.pdf.page, max: row.pdf.total };
+  if (row.percent !== undefined) return { label: `${row.percent}%`, value: row.percent, max: 100 };
+}
+
+export default function ReadingList({ onPdf, remote, waiting, preferences, places, docs, refresh, workspace, active, onOpen, onForget, onClear, beforeCheck }: {
   onPdf: () => void;
   remote: RemoteView;
   waiting: Waited[];
+  preferences: Preferences;
   places: Place[];
   docs: Document[];
   refresh: number;
@@ -99,35 +155,35 @@ export default function ReadingList({ onPdf, remote, waiting, places, docs, refr
   const listed = places.filter(p => p.seen && !p.handed && !isRemote(p.path) && formatForPath(p.path) === "markdown");
   const index = useQuestionIndex(!!listed.length, JSON.stringify([workspace, refresh, listed.map(p => p.path)]), beforeCheck);
   const eligible = new Set(listed.map(p => p.path));
-  const revisions = new Map(places.map(p => [p.path, p.seen?.hash]));
   const questions = index?.documents.flatMap(d => !eligible.has(d.path) ? [] :
     d.questions.filter(q => !q.answered).map(q => ({ ...q, path: d.path }))) ?? [];
   const [all, setAll] = useState(false);
   const pdf = <button className="reading-clear" onClick={onPdf}>Read PDF…</button>;
   if (!rows.length) return <><div className="tree-empty">Documents you read or receive will appear here.</div>{pdf}</>;
-  const restore = loadPreferences().prefs.resume;
+  const { resume: restore, progress: showProgress } = preferences;
+  const labels = readingLabels(rows);
   const continuing = restore && rows.find(canContinue);
   const group = (label: string, entries: Row[]) => entries.length > 0 && <>
     <h3>{label}</h3>
     <ul className="tree-list">{entries.map(row => {
       const { path, state, at } = row;
-      const name = path.split("/").pop();
+      const { name, title, location, machine, stamp, format } = labels.get(path)!;
       const selected = path === active;
-      const machine = machineOf(path);
       const saved = restore && row.scorro;
-      const progress = saved && saved.total && state === "Read" &&
-        saved.revision === "disk:" + revisions.get(path) ? (saved.end ? "100%" :
-        Math.min(99, Math.round(100 * (saved.block + saved.offset / 1e6) / saved.total)) + "%") : undefined;
-      const summary = restore && row.pdf ? `Page ${row.pdf.page} of ${row.pdf.total}`
-        : state === "Read" ? "Read on " + date.format(at) : state;
-      const detail = [progress, summary, machine, row.away && "Not reachable"].filter(Boolean).join(" · ");
+      const progress = readingProgress(row, restore && showProgress);
+      const summary = state === "Read" ? progress?.label ?? "Read on " + date.format(at) : state;
+      const detail = [summary, machine, row.away && "Not reachable", stamp, format === "PDF" && !progress && format].filter(Boolean).join(" · ");
       return <li key={path}>
-        <button className={"tree-row machine-two-row" + (selected ? " selected" : "")} title={machine ? whereOn(path) : path} aria-disabled={row.away || undefined}
-          aria-current={selected ? "page" : undefined} onClick={() => onOpen(row)}
+        <button className={"tree-row machine-two-row" + (selected ? " selected" : "")} title={location} aria-disabled={row.away || undefined}
+          aria-current={selected ? "page" : undefined} onClick={() => !row.away && onOpen(row)}
           onKeyDown={event => {
             if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); onForget(row); }
           }}>
-          <span className="tree-two"><span className="tree-name">{name}</span><span className="tree-detail">{detail}</span></span>
+          <span className="tree-two">
+            <span className="tree-name"><ReadingTitle title={title} name={name} /></span>
+            <span className="tree-detail">{detail}</span>
+            {progress && <progress aria-hidden="true" max={progress.max} value={progress.value} />}
+          </span>
         </button>
         {saved && !row.away && !row.waiting && <button className="reading-resume" tabIndex={-1}
           aria-label={"Resume " + name + " in Reading View"} title="Resume in Reading View"

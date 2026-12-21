@@ -134,7 +134,7 @@ test.describe("a report", () => {
     await menu(mock, "settings");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("tab", { name: "Fonts" }).click();
-    await settings.getByLabel("Reading font").selectOption({ label: "Georgia" });
+    await settings.getByLabel("Editor font").selectOption({ label: "Georgia" });
     await settings.getByLabel("Code font").selectOption({ label: "Menlo" });
     await settings.getByRole("button", { name: "Close" }).click();
     await menu(mock, "print");

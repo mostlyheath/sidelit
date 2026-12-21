@@ -231,7 +231,11 @@ describe.each([
     const panel = document.querySelector('.settings-panel.open')!;
     expect(panel.textContent).toContain("Gone is not installed, so Sidelit's font is used.");
     expect(store.get('uiFont')).toBe(missing);
-    const [ui, reading, code] = panel.querySelectorAll('select');
+    const font = (name: string) => {
+      const label = [...panel.querySelectorAll('label')].find(item => item.textContent === name)!;
+      return document.getElementById(label.htmlFor) as HTMLSelectElement;
+    };
+    const ui = font('Interface font'), reading = font('Editor font'), code = font('Code font');
     expect([ui.value, reading.value, code.value]).toEqual(['family:Gone', 'family:Georgia', 'family:Menlo']);
     expect([...code.options].map(option => option.text)).toEqual(['Sidelit (Inconsolata)', 'System (SF Mono)', 'Menlo']);
     await act(async () => {

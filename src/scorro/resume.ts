@@ -118,7 +118,7 @@ export function restorePlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDo
 export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDocument,
   history: ReaderHistory, enabled: () => boolean, interrupted: boolean, missing: () => void) {
   const saved = enabled() && history.load();
-  let restoring: ResizeObserver | undefined;
+  let stopRestoring: (() => void) | undefined;
   let last = interrupted ? 0 : pane.scrollTop;
   if (saved && !interrupted && pane.scrollTop < 1) {
     const target = locatePlace(doc, saved);
@@ -128,12 +128,22 @@ export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDoc
       last = pane.scrollTop;
       // Font swaps and late diagrams can move the precise line after the
       // first frame. Stop owning the viewport as soon as the reader moves.
-      restoring = new ResizeObserver(() => {
-        if (last !== pane.scrollTop || !enabled()) return;
+      const realign = () => {
+        if (!stopRestoring || last !== pane.scrollTop || !enabled()) return;
         restorePlace(pane, page, doc, target);
         last = pane.scrollTop;
-      });
+      };
+      const restoring = new ResizeObserver(realign);
       restoring.observe(page);
+      // Fallback and final fonts can wrap a character differently even
+      // when the paragraph ends up with exactly the same total height.
+      const fonts = target.character === undefined ? undefined : page.ownerDocument.fonts;
+      fonts?.addEventListener("loadingdone", realign);
+      stopRestoring = () => {
+        stopRestoring = undefined;
+        restoring.disconnect();
+        fonts?.removeEventListener("loadingdone", realign);
+      };
     } else missing();
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -148,7 +158,7 @@ export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDoc
   const schedule = () => {
     clearTimeout(timer);
     if (last !== pane.scrollTop) {
-      restoring?.disconnect();
+      stopRestoring?.();
       timer = setTimeout(capture, 200);
     }
   };
@@ -156,7 +166,7 @@ export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDoc
   pane.addEventListener("scroll", schedule, { passive: true });
   schedule();
   return () => {
-    restoring?.disconnect();
+    stopRestoring?.();
     capture();
     untrack();
     pane.removeEventListener("scroll", schedule);

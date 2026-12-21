@@ -171,6 +171,8 @@ export default function App() {
   const openScorroRef = useRef(openScorro);
   openScorroRef.current = openScorro;
   const readerOrigin = useRef<(() => ReadingOrigin) | null>(null);
+  const pdfFind = useRef<((delta?: number) => void) | null>(null);
+  const [pdfMatches, setPdfMatches] = useState<number>();
   const readerFind = useRef<(() => void) | null>(null);
   const readingPreferences = useReadingPreferences();
   const paper = readingPreferences[0].theme;
@@ -225,6 +227,7 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [updateNotice, setUpdateNotice] = useState("");
+  const [checkedChannel, setCheckedChannel] = useState<UpdateChannel>();
   // The person's update channel, kept by Rust in its own saved choice (SID-108): null until it is read, and Stable
   // as the fallback, which is what no choice saved means.
   const [channelChoice, setChannelChoice] = useState<UpdateChannelChoice | null>(null);
@@ -514,6 +517,7 @@ export default function App() {
     if (manual) setUpdateNotice(CHECKING_UPDATES);
     try {
       const choice = channelRef.current;
+      setCheckedChannel(choice?.channel ?? "stable");
       const available = await api.checkUpdate(choice?.channel ?? "stable");
       setUpdate(available);
       if (available) setUpdateNotice(`Sidelit ${available.version} is available.`);
@@ -1759,6 +1763,10 @@ export default function App() {
       const restore = typeof source === "object" ? source.restore : rememberReadSelection(doc);
       startScorro(doc.path, restore);
     }
+    if (activePdf && !serverUrl && (action === "find" || action === "find-next" || action === "find-prev")) {
+      pdfFind.current?.(action === "find" ? undefined : action === "find-next" ? 1 : -1);
+      return;
+    }
     if (action === "find") { if (inReader) readerFind.current?.(); else openFind(); }
     if (action === "find-next" || action === "find-prev") { setBarSelected("find"); stepFind(action === "find-next" ? 1 : -1); }
     if (action === "change-next" || action === "change-prev") { setBarSelected("changes"); stepChange(action === "change-next" ? 1 : -1); }
@@ -1944,8 +1952,9 @@ export default function App() {
   // What applies right now. The toolbar's reasons and the native menu's greyed items both come from this.
   const facts: Facts = {
     pdf: !!activePdf, canBack: trail.canBack, canForward: trail.canForward,
-    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: inReader || !!findable, findOpen: find.open,
-    walk: !!walk, findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
+    doc: !!doc, serverUrl: !!serverUrl, format: doc?.format, reason, length: doc?.text.length, editing, findable: inReader || !!findable || (!!activePdf && !serverUrl),
+    findOpen: activePdf ? pdfMatches !== undefined : find.open,
+    walk: !!walk, findCount: activePdf ? pdfMatches : findCount, walkAt: walk ? { index: walk.index, length: walk.stops.length } : undefined, mode, changesShown, size, checkingUpdate, target: !!(doc || serverUrl || feedback),
     pairing: !!evidence.cancel, selectionWhy: comparison ? "Close the comparison first" : evidence.reason,
     clipboard, readInScorro, stagedPlan: doc?.stagedPlan, comparing: !!comparison, remote: docMachine, remoteRequest: remoteRequestWhy, requests: requestHistory.length || (requests.broken ? 1 : 0),
   };
@@ -2228,7 +2237,7 @@ export default function App() {
             workspace={workspace}
             nothingOpen={!home && nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
             reading={<Contained name="The reading list"><ReadingList onPdf={choosePdf} places={places} docs={docs} refresh={refresh}
-              remote={remote} waiting={visibleWaiting}
+              remote={remote} waiting={visibleWaiting} preferences={readingPreferences[0]}
               active={activePdf?.path ?? active} workspace={workspace} onOpen={openReading}
               onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} beforeCheck={() => reading.flush()} /></Contained>}
             view={readingWindow && sidebarView === "outline" ? "files" : sidebarView}
@@ -2285,7 +2294,7 @@ export default function App() {
             resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
           {activePdf && !serverUrl ? (
             <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file}
-              workspace={{ position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
+              workspace={{ find: pdfFind, findCount: setPdfMatches, position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
               onClose={() => closePdfTab(activePdf.id)} />
           ) : inReader && readerView ? readerView : doc?.editorPending ? null : doc ? (
             <>
@@ -2476,7 +2485,8 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <Welcome home={home ? { sidebar, toggleSidebar, rows: readingRows(places, docs, new Set(), remote, visibleWaiting), open: row => void openReading(row, true),
+            <Welcome home={home ? { sidebar, toggleSidebar, preferences: readingPreferences[0],
+              rows: readingRows(places, docs, new Set(), remote, visibleWaiting), open: row => void openReading(row, readingPreferences[0].resume),
               palette: () => actionRef.current("palette", "toolbar") } : undefined} onPdf={choosePdf} report={report} dark={home ? paper === "deep" || paper === "dusk" : dark} onNew={() => void newFile()} offer={welcomeOffer ? {
               onCommandLine: () => { offered(); setSetupDialog("command-line"); },
               onAgents: () => { offered(); setSetupDialog("agents"); },
@@ -2624,6 +2634,8 @@ export default function App() {
           shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,
           openScorro, onOpenScorro: on => { setOpenScorro(on); windowStore.setItem(OPEN_SCORRO_KEY, String(on)); },
+          version: agentSetup?.version,
+          updateNotice: checkedChannel === channelChoice?.channel ? updateNotice : "",
           channel: channelChoice?.channel ?? "stable", channelNewer: channelChoice?.newer ?? null, onChannel: chooseChannel,
           // The same action as Sidelit → Check for Updates…, which stays live behind this dialog.
           onUpdates: () => actionRef.current("updates"),

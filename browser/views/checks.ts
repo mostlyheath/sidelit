@@ -73,7 +73,9 @@ export async function checkTextSizes(page: Page): Promise<Finding[]> {
   const allowed = await page.evaluate((tokens) => tokens.map((name) => window.__probe.px(name)), [...TEXT_TOKENS, READING_TOKEN]);
   const samples = await page.evaluate(() => window.__probe.textSizes());
   const expected = `one of ${allowed.map((px) => `${px}px`).join(", ")} (${[...TEXT_TOKENS, READING_TOKEN].join(", ")})`;
-  return unique(samples.filter((s) => !allowed.some((px) => near(px, s.size))).map((s) => ({ check: "text-size", element: s.element, measured: `${s.size}px`, expected })));
+  // The live reading sample must match the slider, including sizes outside the interface scale.
+  return unique(samples.filter((s) => s.previewSize !== undefined ? !near(s.previewSize, s.size) : !allowed.some((px) => near(px, s.size)))
+    .map((s) => ({ check: "text-size", element: s.element, measured: `${s.size}px`, expected: s.previewSize !== undefined ? `${s.previewSize}px` : expected })));
 }
 
 /**

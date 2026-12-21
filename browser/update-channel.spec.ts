@@ -7,7 +7,7 @@ import { BASE, editor, expect, modeButton, test, typeAtEnd, type Mock } from "./
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const menu = (mock: Mock, action: string) => mock.emit("menu-action", action);
 const notice = (page: Page) => page.getByRole("region", { name: "Status" }).getByRole("status");
-const CHANNEL_WORDS = "Stable gets tested releases; Nightly gets a build of the latest work each day, which may have problems.";
+const CHANNEL_WORDS = "Stable offers tested releases. Nightly includes the latest changes and may have problems.";
 const NIGHTLY_WORDS = "You have a nightly build. Stable will update you when its next release is newer.";
 
 // The app checks for updates at startup. Wait until that check finished, so a manual one cannot be swallowed by the
@@ -29,6 +29,7 @@ test("shows the channel, saves the choice, and Check for Updates… runs the men
   const d = settings(page);
   await expect(d.getByRole("tab", { name: "Updates", selected: true })).toBeVisible();
   await expect(d.getByText(CHANNEL_WORDS)).toBeVisible();
+  await expect(d.getByRole("heading", { name: "Sidelit 0.0.0" })).toBeVisible();
   const segments = d.getByRole("radiogroup", { name: "Channel" });
   await expect(segments.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
   await expect(segments.getByRole("radio", { name: "Nightly" })).toHaveAttribute("aria-checked", "false");
@@ -47,6 +48,11 @@ test("shows the channel, saves the choice, and Check for Updates… runs the men
   const checks = await mock.waitForCall("check_update", 2);
   expect(checks[1].args).toEqual({ channel: "nightly" });
   await expect(notice(page)).toContainText("Sidelit is up to date.");
+  await expect(d.getByRole("status")).toHaveText("Sidelit is up to date.");
+  await segments.getByRole("radio", { name: "Stable" }).click();
+  await expect(d.getByRole("status")).toBeEmpty();
+  await segments.getByRole("radio", { name: "Nightly" }).click();
+  await expect(d.getByRole("status")).toHaveText("Sidelit is up to date.");
 
   await d.getByRole("button", { name: "Close" }).click();
   await expect(settings(page)).toHaveCount(0);

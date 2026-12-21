@@ -12,6 +12,11 @@ on:
       - "playground/**"
       - "bench/corpus/**"
       - "src/PdfTrial.tsx"
+      - "src/App.tsx"
+      - "src/reading-workspace.css"
+      - "browser/reading-session.perf.ts"
+      - "browser/pdf-fixture.ts"
+      - "playwright.perf.config.ts"
       - "bench/pdf/**"
       - "bench/renderer-memory.ts"
       - "bench/scorro-report.ts"
@@ -65,6 +70,9 @@ jobs:
         with:
           name: pdf-reader
           path: test-results/pdf/results.jsonl
+      - run: pnpm bench:reading
+      - if: always() && hashFiles('test-results/reading-session.md') != ''
+        run: cat test-results/reading-session.md >> "$GITHUB_STEP_SUMMARY"
   bench:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15

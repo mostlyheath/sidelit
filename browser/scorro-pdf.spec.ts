@@ -1,3 +1,4 @@
+import { paper, pdfFile } from "./pdf-fixture";
 import type { Locator, Page } from "@playwright/test";
 import { BASE, ROOT, test, expect, editor, tabButton, modeButton, typeAtEnd } from "./fixtures";
 
@@ -17,19 +18,6 @@ function example(first = "Introduction", color = "0 0 0.8", third = false) {
   ];
   if (third) objects.push(page(9), stream("Third timeline", "0.8 0 0"));
   return pdfFile(objects);
-}
-
-function pdfFile(objects: string[]) {
-  const size = objects.length + 1;
-  let source = "%PDF-1.4\n";
-  const offsets = objects.map((value, i) => {
-    const position = source.length;
-    source += (i + 1) + " 0 obj\n" + value + "\nendobj\n";
-    return String(position).padStart(10, "0") + " 00000 n \n";
-  });
-  const offset = source.length;
-  source += "xref\n0 " + size + "\n0000000000 65535 f \n" + offsets.join("") + "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + offset + "\n%%EOF\n";
-  return { name: "private.pdf", mimeType: "application/pdf", buffer: Buffer.from(source, "latin1") };
 }
 
 async function expectPage(dialog: Locator, text: string, color: "red" | "green" | "blue") {
@@ -84,6 +72,73 @@ test.describe("native PDF opens", () => {
       await expect(page.getByRole("button", { name: "Close document" })).toHaveCount(0);
       expect(await mock.documentWrites()).toEqual([]);
     });
+
+    test("Find follows text across PDF pages, zoom and cached returns, with no document writes", async ({ page, mock }) => {
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const pdf = page.locator(".pdf-reader");
+      await expectPage(pdf, "Introduction", "blue");
+      await mock.emit("menu-action", "find");
+      const input = pdf.getByRole("textbox", { name: "Find in PDF" });
+      await expect(input).toBeFocused();
+      await input.fill("Timeline");
+      await input.fill("N");
+      const counter = pdf.getByRole("search").getByRole("status");
+      await expect(counter).toHaveText("1 of 4");
+      await expect(pdf.locator(".pdf-hit").first()).toBeVisible();
+      await input.press("Shift+Enter");
+      await expect(counter).toHaveText("4 of 4");
+      await expectPage(pdf, "Second timeline", "green");
+      await pdf.getByRole("button", { name: "Zoom in" }).click();
+      await expect(pdf.locator(".pdf-hit").first()).toBeVisible();
+      await mock.emit("menu-action", "find-next");
+      await expect(counter).toHaveText("1 of 4");
+      await expectPage(pdf, "Introduction", "blue");
+      await input.fill("missing");
+      await expect(counter).toHaveText("No matches");
+      await expect(pdf.locator(".pdf-hit")).toHaveCount(0);
+      await input.press("Escape");
+      await expect(pdf).toBeFocused();
+      await page.keyboard.press("End");
+      await expectPage(pdf, "Second timeline", "green");
+      await page.keyboard.press("PageUp");
+      await expectPage(pdf, "Introduction", "blue");
+      await pdf.getByRole("button", { name: "PDF contents" }).click();
+      await expect(pdf.getByRole("navigation")).toContainText("This PDF has no outline.");
+      await page.keyboard.press("Escape");
+      await expect(pdf.getByRole("navigation")).toHaveCount(0);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
+    test("phone PDF actions keep Find and continuous scrolling available across tab switches", async ({ page, mock }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const pdf = page.locator(".pdf-reader");
+      await expectPage(pdf, "Introduction", "blue");
+      const menu = pdf.getByRole("button", { name: "Document actions" });
+      const scroll = pdf.getByRole("button", { name: "Continuous scrolling", exact: true });
+      await menu.click();
+      await scroll.click();
+      await expect(pdf.locator(".pdf-page canvas")).toHaveCount(2);
+      await menu.click();
+      await pdf.getByRole("button", { name: "Find in PDF" }).click();
+      await pdf.getByRole("textbox", { name: "Find in PDF" }).fill("Second timeline");
+      await expect(pdf.locator(".pdf-hit").first()).toBeInViewport();
+      const number = pdf.getByRole("textbox", { name: "Page number" });
+      await expect(number).toHaveValue("2");
+      await page.keyboard.press("Escape");
+      await tabButton(page, "plan.md").click();
+      await tabButton(page, "figure.PDF").click();
+      await expect(pdf.locator(".pdf-page canvas")).toHaveCount(2);
+      await expect(number).toHaveValue("2");
+      await pdf.locator(".pdf-scroll").evaluate(el => el.scrollTop = 0);
+      await expect(number).toHaveValue("1");
+      await menu.click();
+      await expect(scroll).toHaveAttribute("aria-pressed", "true");
+      await scroll.click();
+      await expectPage(pdf, "Introduction", "blue");
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
 
     test("changing paper from Settings keeps the PDF on the same page", async ({ page, mock }) => {
       await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
@@ -823,4 +878,37 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     await expect(reader).toHaveAttribute("data-state", "ready");
     expect(await mock.documentWrites()).toEqual([]);
   });
+});
+
+test("PDF outline limits navigation to pages and scrolling keeps a bounded window of mixed sizes", async ({ page }) => {
+  await page.goto("/playground/");
+  await page.locator("input[type=file]").setInputFiles(paper());
+  const pdf = page.locator(".pdf-reader");
+  const button = (name: string) => pdf.getByRole("button", { name, exact: true });
+  const current = pdf.getByRole("textbox", { name: "Page number" });
+  await button("PDF contents").click();
+  await expect(button("External file")).toBeDisabled();
+  await button("Observation two").click();
+  await expect(current).toHaveValue("2");
+  await button("Scroll").click();
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(5);
+  const released = await pdf.locator(".pdf-page canvas").first().elementHandle();
+  await button("PDF contents").click();
+  await button("Archive").click();
+  await expect(current).toHaveValue("32");
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(2);
+  await expect.poll(() => released!.evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBe(0);
+  await page.keyboard.press("Home");
+  await expect(current).toHaveValue("1");
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(4);
+  await button("Find in PDF").click();
+  await pdf.getByRole("textbox", { name: "Find in PDF" }).fill("Observation 28 star");
+  await expect(current).toHaveValue("28");
+  await expect(pdf.locator(".pdf-hit").first()).toBeInViewport();
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(5);
+  await button("Zoom in").click();
+  await expect(pdf.locator(".pdf-hit").first()).toBeInViewport();
+  await button("Scroll").click();
+  await expect(pdf.locator(".pdf-page canvas")).toHaveCount(1);
+  await expect(pdf.locator(".pdf-text")).toContainText("Observation 28");
 });
