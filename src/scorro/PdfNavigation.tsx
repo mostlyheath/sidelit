@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { destination } from "./PdfLinks";
 import { stepTo } from "../roving";
 import { Icon } from "./Icon";
 
@@ -46,6 +47,37 @@ export function findRuns(runs: Iterable<{str: string; hasEOL: boolean}>, query: 
   return { matches, hasText, partial };
 }
 
+export function passageRange(text: Element, match: Pick<Match, "start" | "end">) {
+  const range = document.createRange();
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+  let offset = 0;
+  let started = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const end = offset + node.textContent!.length;
+    if (!started && end > match.start) {
+      range.setStart(node, match.start - offset);
+      started = true;
+    }
+    if (started && end >= match.end) {
+      range.setEnd(node, match.end - offset);
+      return range;
+    }
+    offset = end;
+  }
+}
+
+export function drawPassage(paper: Element, range: Range, className: string) {
+  const bounds = paper.getBoundingClientRect();
+  return Array.from(range.getClientRects()).filter(rect => rect.width && rect.height).map(rect => {
+    const mark = document.createElement("div");
+    mark.className = className;
+    mark.style.cssText = "left:" + (rect.left - bounds.left) + "px;top:" + (rect.top - bounds.top) +
+      "px;width:" + rect.width + "px;height:" + rect.height + "px";
+    paper.append(mark);
+    return mark;
+  });
+}
+
 export function PdfHighlight({ frame, match }: { frame: RefObject<HTMLElement | null>; match: Match }) {
   useLayoutEffect(() => {
     const root = frame.current!;
@@ -55,34 +87,12 @@ export function PdfHighlight({ frame, match }: { frame: RefObject<HTMLElement | 
       const paper = root.querySelector<HTMLElement>('.pdf-page[data-page="' + match.page + '"]');
       const text = paper?.querySelector<HTMLElement>(".pdf-text");
       if (!paper || !text || text === layer) return;
-      const range = document.createRange();
-      const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
-      let offset = 0;
-      let started = false;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const end = offset + node.textContent!.length;
-        if (!started && end > match.start) {
-          range.setStart(node, match.start - offset);
-          started = true;
-        }
-        if (started && end >= match.end) {
-          range.setEnd(node, match.end - offset);
-          const bounds = paper.getBoundingClientRect();
-          marks.forEach(mark => mark.remove());
-          layer = text;
-          marks = Array.from(range.getClientRects()).filter(rect => rect.width && rect.height).map(rect => {
-            const mark = document.createElement("div");
-            mark.className = "pdf-hit";
-            mark.style.cssText = "left:" + (rect.left - bounds.left) + "px;top:" + (rect.top - bounds.top) +
-              "px;width:" + rect.width + "px;height:" + rect.height + "px";
-            paper.append(mark);
-            return mark;
-          });
-          marks[0]?.scrollIntoView({ block: paper.closest(".pdf-continuous") ? "nearest" : "center", inline: "nearest" });
-          return;
-        }
-        offset = end;
-      }
+      const range = passageRange(text, match);
+      if (!range) return;
+      marks.forEach(mark => mark.remove());
+      layer = text;
+      marks = drawPassage(paper, range, "pdf-hit");
+      marks[0]?.scrollIntoView({ block: paper.closest(".pdf-continuous") ? "nearest" : "center", inline: "nearest" });
     }
     // Text can finish after raster, and zoom and page turns replace the layer.
     const observer = new MutationObserver(show);
@@ -186,12 +196,10 @@ export function PdfContents({ doc, go, close }: { doc: PDFDocumentProxy; go: (pa
   async function visit(dest: Section["dest"]) {
     const ticket = ++sequence.current;
     try {
-      const target = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-      const ref = target?.[0];
-      const index = Number.isInteger(ref) ? ref : ref && await doc.getPageIndex(ref);
+      const target = dest && await destination(doc, dest);
       if (ticket !== sequence.current) return;
-      if (Number.isInteger(index) && index >= 0 && index < doc.numPages) {
-        go(index + 1);
+      if (target) {
+        go(target.page);
         close();
         return;
       }

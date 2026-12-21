@@ -27,7 +27,12 @@ export function paper(total = 32) {
   for (let i = 1; i <= total; i++) {
     const draw = "BT /F1 14 Tf 40 330 Td (Observation " + i + ") Tj 0 -28 Td (Star plates and atmospheric conditions) Tj ET";
     const size = i % 4 ? "480 600" : "640 420";
-    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + size + "] /Resources << /Font << /F1 3 0 R >> >> /Contents " + (objects.length + 2) + " 0 R >>",
+    const links = i === 1 ? " /Annots [" +
+      "<< /Type /Annot /Subtype /Link /Rect [40 300 78 316] /Dest /end >> " +
+      "<< /Type /Annot /Subtype /Link /Rect [85 300 110 316] /A << /S /URI /URI (https://example.invalid/) >> >> " +
+      "<< /Type /Annot /Subtype /Link /Rect [120 300 145 316] /A << /S /JavaScript /JS (app.alert) >> >> " +
+      "<< /Type /Annot /Subtype /Link /Rect [160 300 195 316] /Dest [10 0 R /XYZ 0 175 null] >>]" : "";
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + size + "]" + links + " /Resources << /Font << /F1 3 0 R >> >> /Contents " + (objects.length + 2) + " 0 R >>",
       "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
   }
   return pdfFile(objects);

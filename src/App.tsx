@@ -854,6 +854,8 @@ export default function App() {
     let first = true;
     const position: PdfTab["position"] = {
       page: saved?.page ?? 1, level: saved?.level,
+      continuous: windowStore.getItem("pdfContinuousScrolling") !== "false",
+      layoutChanged: on => windowStore.setItem("pdfContinuousScrolling", String(on)),
       changed(page, total, level) {
         if (path) reading.recordPdf(path, rememberPosition.current ? { page, total, level } : undefined, first);
         first = false;
@@ -872,10 +874,20 @@ export default function App() {
     const index = order.indexOf(closing);
     return order[index + 1] ?? order[index - 1] ?? "";
   };
-  const closePdfTab = (id: string) => {
-    const remaining = pdfTabs.filter(tab => tab.id !== id);
-    setPdfTabs(remaining);
-    if (activeRef.current === id) activateTab(nextTab(id));
+  const closingPdfs = useRef(new Set<string>());
+  const closePdfTab = async (id: string) => {
+    const tab = pdfTabs.find(item => item.id === id);
+    if (!tab || closingPdfs.current.has(id)) return;
+    closingPdfs.current.add(id);
+    const key = tab.path ?? id;
+    try {
+      if (annotations.dirty(key)) await annotations.flush(key);
+      if (annotations.dirty(key)) throw new Problem("Reading annotations changed. Try closing again.");
+      annotations.forget(key);
+      setPdfTabs(old => old.filter(item => item !== tab));
+      if (activeRef.current === id) activateTab(nextTab(id));
+    } catch (error) { report(error); }
+    finally { closingPdfs.current.delete(id); }
   };
   const open = useCallback(async (path: string, { source, background, turn, destination, preferReader, reveal, search }: {
     source?: boolean; background?: () => void; turn?: number;
@@ -1281,11 +1293,15 @@ export default function App() {
                     // Keep the server in the identity. Fetch only on activation so a large
                     // paper can't block the queue or interrupt a draft on another tab.
                     const id = "pdf:" + path;
+                    // Warm the viewer while the tab waits. The host read still
+                    // belongs to activation, and unused workers expire.
+                    const foreground = request.chosen || (!activeRef.current && !server.current);
+                    if (!foreground && activeRef.current !== id) pdfPreparation.prepare();
                     const file = { name: name(path), machine, arrayBuffer: () => api.remotePdf(path) };
                     addPdfTab(file, id, path);
                     if (!reading.has(path)) reading.handoff(path);
                     if (!machines.snapshot().states[machine]) void api.remoteStatus().then(all => all.forEach(applyStatus)).catch(() => {});
-                    if (request.chosen || (!activeRef.current && !server.current)) activate(id, false);
+                    if (foreground) activate(id, false);
                     continue;
                   }
                   // A selected PDF is a read-only snapshot. Keep it out of
@@ -2294,7 +2310,7 @@ export default function App() {
             resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
           {activePdf && !serverUrl ? (
             <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file}
-              workspace={{ find: pdfFind, findCount: setPdfMatches, position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
+              workspace={{ openNotes: () => annotations.open(activePdf.path ?? activePdf.id), find: pdfFind, findCount: setPdfMatches, position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
               onClose={() => closePdfTab(activePdf.id)} />
           ) : inReader && readerView ? readerView : doc?.editorPending ? null : doc ? (
             <>

@@ -208,7 +208,8 @@ dialog.pdf-reader header { grid-template-columns: auto minmax(0, 1fr) auto 1fr a
   overflow-wrap: anywhere;
 }
 .pdf-hit { position: absolute; background: #ffc52280; outline: 1px solid #c77900; pointer-events: none; }
-.pdf-continuous { container-type: size; overflow-anchor: none; }
+.pdf-continuous { container-type: size; overflow-anchor: none; scrollbar-gutter: stable; }
+.pdf-continuous p[role=status] { color: #555; pointer-events: none; }
 .pdf-continuous .pdf-page { width: 100%; height: 100%; }
 .pdf-continuous p { position: absolute; inset: 0; }
 @media (max-width: 670px) {
@@ -230,3 +231,85 @@ dialog.pdf-reader header { grid-template-columns: auto minmax(0, 1fr) auto 1fr a
   section.pdf-reader .pdf-zoom button span { display: none; }
   section.pdf-reader .pdf-pages span { font-size: 12px; }
 }
+
+.pdf-mark { position: absolute; background: #ffda52a8; mix-blend-mode: multiply; pointer-events: none; }
+.pdf-selection, .pdf-reader .pdf-warning {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 3px;
+  background: var(--raised);
+  box-shadow: 0 3px 16px #0003;
+}
+.pdf-selection {
+  width: max-content;
+  max-width: calc(100% - 12px);
+  margin-left: 0;
+  translate: -50% 0;
+}
+.pdf-reader .pdf-warning { right: 12px; top: 64px; padding-inline: 14px; }
+.pdf-reader .pdf-selection button, .pdf-reader .pdf-notes button { padding-inline: 10px; }
+.pdf-selection small { padding: 0 6px; color: var(--muted); }
+.pdf-reader .pdf-notes { left: auto; right: 8px; padding: 0 12px 10px; }
+.pdf-notes small { display: block; color: var(--muted); font-size: 13px; margin-block: 9px; }
+.pdf-notes > section { border-top: 1px solid var(--rule); padding-block: 6px; overflow-wrap: anywhere; }
+.pdf-reader .pdf-notes > button { display: flex; gap: 8px; align-items: center; color: var(--accent); }
+.pdf-notes > div { z-index: 1; }
+.pdf-notes textarea {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  resize: vertical;
+}
+.pdf-notes blockquote {
+  font-family: "IBM Plex Serif", serif;
+  font-size: 16px;
+  font-weight: 400;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+  margin: 8px 0;
+  max-height: 9em;
+  overflow: auto;
+}
+.pdf-reader .pdf-notes .pdf-excerpt { display: block; width: 100%; text-align: left; white-space: pre-wrap; }
+.pdf-notes button + button { color: var(--muted); }
+
+
+.pdf-surface { height: 100%; }
+.pdf-reader .pdf-page .pdf-reference {
+  position: absolute;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.pdf-reader .pdf-page .pdf-reference:hover, .pdf-reader .pdf-page .pdf-reference:focus-visible {
+  background: #497dc629;
+  outline: 1px solid #396db2;
+}
+.pdf-reader .pdf-return, .pdf-reader .pdf-reference-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  padding-inline: 14px;
+  background: var(--raised, white);
+  border: 1px solid var(--rule, #dadad7);
+  box-shadow: 0 3px 16px #0003;
+  border-radius: 24px;
+  z-index: 2;
+}
+.pdf-reader .pdf-return:hover:not(:disabled) { background: var(--paper, white); color: var(--accent); }
+.pdf-reader .pdf-reference-error { bottom: 66px; padding-block: 8px; }

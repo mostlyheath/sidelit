@@ -1,43 +1,22 @@
+import { PdfLinks, PdfLinkContext, scrollCoordinate, usePdfTrail } from "./PdfLinks";
+import { PdfNotes } from "./PdfNotes";
 import { PdfContents, PdfFind, PdfHighlight, type Match, type FindControls } from "./PdfNavigation";
 import { useCallback, useMemo, useLayoutEffect, type RefObject, useRef, useState } from "react";
 import {
   AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { rendererLimit, rendererUrl, type prepareRenderer } from "./pdf-renderer";
 import { ReadingTools } from "../ReadingTools";
 import { Icon } from "./Icon";
 import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./pdf-canvas";
-import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 import "./pdf-reader.css";
 
-GlobalWorkerOptions.rendererSrc = rendererUrl;
-
-export function prepareRenderer() {
-  if (typeof OffscreenCanvas === "undefined" || !document.fonts) return;
-  try {
-    let port: Worker | undefined = new Worker(rendererUrl, { type: "module" });
-    // Failed preparation leaves PDF.js free to use its normal fallback.
-    function dispose() {
-      port?.terminate();
-      port = undefined;
-    }
-    port.onerror = dispose;
-    return {
-      dispose,
-      connect() {
-        if (port) port.onerror = null;
-        return port;
-      },
-    };
-  } catch { return undefined; }
-}
+GlobalWorkerOptions.rendererSrc = rendererUrl();
 
 const zoomLevels = [.5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const fit = zoomLevels.indexOf(1);
 const maxPixels = 10_000_000;
-// Copying large images to a second worker costs more memory and time on scans.
-const rendererLimit = 8 * 1024 * 1024;
-
 type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement; fitWidth?: number };
 
 // Two recent frames and one optional forward frame, each at most 10 MB RGBA.
@@ -198,6 +177,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
     if (!page || !width) return;
     const view = pane.current!;
     const host = paper.current!;
+    const surface = host.firstElementChild!;
     let current: ReturnType<typeof paint> | undefined;
     let pendingKey: string | undefined;
     let forward = false;
@@ -219,7 +199,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       const { frame: cached, prepared } = frames.take(key, source, width);
       const previous = host.querySelector("canvas");
       if (cached) {
-        host.replaceChildren(cached.canvas, cached.layer);
+        surface.replaceChildren(cached.canvas, cached.layer);
         frames.keep(key, cached);
         if (previous !== cached.canvas) frames.release(previous);
         setStatus("ready");
@@ -236,7 +216,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       pendingKey = undefined;
       if (!active) return;
       const { canvas, layer } = drawing;
-      host.replaceChildren(canvas, layer);
+      surface.replaceChildren(canvas, layer);
       frames.release(previous);
       setStatus("ready");
       if (!await drawing.selection) layer.remove();
@@ -261,7 +241,7 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
       if (!active) return;
       setStatus("failed");
       frames.release(host.querySelector("canvas"));
-      host.replaceChildren();
+      surface.replaceChildren();
       host.style.height = "0";
     });
     return () => {
@@ -278,18 +258,22 @@ function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: nu
   return <div className="pdf-scroll" role="region" tabIndex={0} aria-label={"Page " + number} ref={pane}>
     {status === "loading" && <p role="status">Loading page {number}…</p>}
     {status === "failed" && <p role="alert">Couldn’t display page {number}.</p>}
-    <div className="pdf-page" data-page={number} ref={paper} />
+    <div className="pdf-page" data-page={number} ref={paper}>
+      <div className="pdf-surface" />
+      {status === "ready" && page && <PdfLinks source={page} />}
+    </div>
   </div>;
 }
 
 // In continuous mode each mounted sheet owns its drawing, independently of
 // the single-page lookahead cache. Bound raster memory even on a Retina zoom.
-function Sheet({ doc, number, width, zoom, measure }: {
+function Sheet({ doc, number, width, zoom, measure, ready }: {
   doc: PDFDocumentProxy; number: number; width: number; zoom: number;
-  measure: (page: number, ratio: number) => void;
+  measure: (page: number, ratio: number) => void; ready: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [source, setSource] = useState<PDFPageProxy>();
   useLayoutEffect(() => {
     const paper = host.current!;
     let active = true;
@@ -304,10 +288,14 @@ function Sheet({ doc, number, width, zoom, measure }: {
       await drawing.raster;
       if (!active) return;
       paper.replaceChildren(drawing.canvas, drawing.layer);
+      setSource(page);
+      ready();
       if (!await drawing.selection) drawing.layer.remove();
       if (active) page.cleanup();
     }
-    void render().catch(() => { if (active) setFailed(true); });
+    void render().catch(() => {
+      if (active) { setFailed(true); ready(); }
+    });
     return () => {
       active = false;
       if (drawing) {
@@ -317,25 +305,42 @@ function Sheet({ doc, number, width, zoom, measure }: {
       }
       paper.replaceChildren();
     };
-  }, [doc, number, width, zoom, measure]);
+  }, [doc, number, width, zoom, measure, ready]);
   return <>
-    <div ref={host} className="pdf-page" data-page={number} />
+    <div className="pdf-page" data-page={number}>
+      <div ref={host} className="pdf-surface" />
+      {source && !failed && <PdfLinks source={source} />}
+    </div>
     {failed && <p role="alert">Couldn’t display page {number}.</p>}
   </>;
 }
 
-function Continuous({ doc, number, zoom, jump, turn }: {
+function Continuous({ doc, number, zoom, jump, turn, position }: {
+  position?: PdfWorkspace["position"];
   doc: PDFDocumentProxy; number: number; zoom: number; jump: number; turn: (n: number) => void;
 }) {
   const pane = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  // Don't make the opening page compete with up to four other rasters.
+  // Give it a paint opportunity before starting the neighboring sheets.
+  const [neighbors, setNeighbors] = useState(false);
+  const [painted, setPainted] = useState(false);
+  const ready = useCallback(() => setPainted(true), []);
+  useLayoutEffect(() => {
+    if (!painted) return;
+    const id = requestAnimationFrame(() => setNeighbors(true));
+    return () => cancelAnimationFrame(id);
+  }, [painted]);
   const [ratios, setRatios] = useState(() => new Map<number, number>());
   const measure = useCallback((page: number, ratio: number) => {
     setRatios(old => old.get(page) === ratio ? old : new Map(old).set(page, ratio));
   }, []);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
-    observer.observe(pane.current!);
+    const view = pane.current!;
+    const style = getComputedStyle(view);
+    setWidth(Math.floor(view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    observer.observe(view);
     return () => observer.disconnect();
   }, []);
   // Keep the top of the current page stable when an estimate above it is
@@ -346,15 +351,16 @@ function Continuous({ doc, number, zoom, jump, turn }: {
       result.push(result[i - 1] + (ratios.get(i) ?? 1.3) * width * zoom + 14);
     return result;
   }, [doc, ratios, width, zoom]);
-  const anchor = useRef({ jump: -1, fraction: 0 });
+  const anchor = useRef({ jump, fraction: position?.fraction ?? 0 });
   useLayoutEffect(() => {
     if (!width) return;
     const view = pane.current!;
     const top = offsets[number - 1];
     const fraction = anchor.current.jump === jump ? anchor.current.fraction : 0;
     anchor.current = { jump, fraction };
-    view.scrollTop = top + fraction * (offsets[number] - top);
-  }, [offsets, width, jump, number]);
+    if (position) position.fraction = fraction;
+    view.scrollTop = scrollCoordinate(top + fraction * (offsets[number] - top));
+  }, [offsets, width, jump, number, position]);
   function scroll() {
     const view = pane.current!;
     if (!width) return;
@@ -363,21 +369,25 @@ function Continuous({ doc, number, zoom, jump, turn }: {
     while (page < doc.numPages && offsets[page] <= y) page++;
     while (page > 1 && offsets[page - 1] > y) page--;
     const start = offsets[page - 1];
-    anchor.current.fraction = (view.scrollTop - start) / (offsets[page] - start);
+    anchor.current.fraction = Math.max(0, Math.min(1, (view.scrollTop - start) / (offsets[page] - start)));
+    if (position) position.fraction = anchor.current.fraction;
     if (page !== number) turn(page);
   }
   const sheets = [];
-  for (let i = Math.max(1, number - 1); width && i <= Math.min(doc.numPages, number + 3); i++) {
-    sheets.push(<div key={i} role="region" aria-label={"Page " + i} style={{
+  const first = neighbors ? Math.max(1, number - 1) : number;
+  const last = neighbors ? Math.min(doc.numPages, number + 3) : number;
+  for (let i = first; width && i <= last; i++) {
+    sheets.push(<div key={i} role="region" aria-current={number === i ? "page" : undefined} aria-label={"Page " + i} style={{
       position: "absolute", top: offsets[i - 1], width: width * zoom, height: offsets[i] - offsets[i - 1] - 14,
     }}>
-      <Sheet doc={doc} number={i} width={width} zoom={zoom} measure={measure} />
+      <Sheet doc={doc} number={i} width={width} zoom={zoom} measure={measure} ready={ready} />
     </div>);
   }
   return <div className="pdf-scroll pdf-continuous" ref={pane} tabIndex={0} role="region" aria-label="Continuous pages" onScroll={scroll}>
     <div style={{ position: "relative", margin: "0 auto", width: width * zoom,
       height: offsets[doc.numPages], minHeight: 'calc(100cqh + ' + offsets[doc.numPages - 1] + 'px)' }}>
       {sheets}
+      {!painted && <p role="status" style={{ top: offsets[number - 1], bottom: "auto" }}>Loading page {number}…</p>}
     </div>
   </div>;
 }
@@ -393,9 +403,14 @@ export type PdfInput = {
 };
 
 export interface PdfWorkspace {
+  openNotes: () => import("../annotations").AnnotationFile;
   find?: RefObject<((delta?: number) => void) | null>;
   findCount?: (count: number | undefined) => void;
-  position: { page: number; continuous?: boolean; level?: number; changed?: (page: number, total: number, level: number) => void };
+  position: {
+    page: number; fraction?: number; continuous: boolean; level?: number;
+    layoutChanged: (continuous: boolean) => void;
+    changed?: (page: number, total: number, level: number) => void;
+  };
   sidebar: boolean;
   toggleSidebar: () => void;
   tabbed: boolean;
@@ -408,13 +423,16 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
   const position = workspace?.position;
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [error, setError] = useState<string>();
+  const [receiving, setReceiving] = useState(!!file.machine);
   const [number, setNumber] = useState(1);
   const [editing, setEditing] = useState<string>();
   const [level, setLevel] = useState(fit);
   const [frames] = useState(() => new Frames());
   const [attempt, retry] = useState(0);
   const total = doc?.numPages ?? 0;
-  const [panel, setPanel] = useState<"contents" | "find">();
+  const canAnnotate = !!workspace;
+  const [revision, setRevision] = useState<string>();
+  const [panel, setPanel] = useState<"contents" | "find" | "notes">();
   const [match, setMatch] = useState<Match>();
   const [continuous, setContinuous] = useState(!!position?.continuous);
   const [jump, setJump] = useState(0);
@@ -451,7 +469,11 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     frame.current?.focus({ preventScroll: true });
   }
   function toggleScrolling() {
-    if (position) position.continuous = !continuous;
+    if (position) {
+      position.continuous = !continuous;
+      position.fraction = 0;
+      position.layoutChanged(!continuous);
+    }
     if (!continuous) frames.clear();
     setContinuous(!continuous);
     frame.current?.focus({ preventScroll: true });
@@ -497,7 +519,9 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     }
     port.onerror = fail;
     setDoc(undefined);
+    setRevision(undefined);
     setError(undefined);
+    setReceiving(!!file.machine);
     setNumber(1);
     setLevel(position?.level ?? fit);
     setEditing(undefined);
@@ -511,10 +535,20 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
         return;
       }
       if (!active) return;
+      setReceiving(false);
       if (!data || data.byteLength > 64 * 1024 * 1024) {
         setError("Choose a PDF of 64 MiB or less.");
         dispose();
         return;
+      }
+      // Web Crypto snapshots the bytes before PDF.js transfers them. Let
+      // page rendering proceed independently of annotation verification.
+      if (canAnnotate) {
+        const verify = async () => {
+          const hash = await crypto.subtle.digest("SHA-256", data);
+          return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+        };
+        void verify().catch(() => "").then(value => { if (active) setRevision(value); });
       }
       frames.continuous = Math.max(file.size ?? 0, data.byteLength) <= rendererLimit;
       if (!frames.continuous) renderer?.dispose();
@@ -546,7 +580,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
       dispose();
     });
     return dispose;
-  }, [file, claim, frames, position, attempt]);
+  }, [file, claim, frames, position, attempt, canAnnotate]);
   useLayoutEffect(() => {
     if (position && doc) {
       position.page = number;
@@ -555,6 +589,7 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     }
   }, [position, doc, number, level]);
 
+  const trail = usePdfTrail(doc, frame, number, jump, go);
   const Frame = workspace ? "section" : "dialog";
   return <Frame className="pdf-reader" aria-label="PDF reader" ref={attach} tabIndex={workspace ? -1 : undefined}
     onCancel={event => { event.preventDefault(); if (panel) dismiss(); else onClose(); }}
@@ -562,11 +597,14 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
       event.stopPropagation();
       if (!doc || event.nativeEvent.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape" && panel) { event.preventDefault(); dismiss(); return; }
+      if (event.altKey && event.key === "ArrowLeft" && trail.previous && !(event.target as Element).closest("textarea, input")) {
+        event.preventDefault(); trail.back(); return;
+      }
       if (event.metaKey || event.ctrlKey) {
         if (event.key.toLowerCase() === "f") { event.preventDefault(); openFind(); }
         return;
       }
-      if (event.target instanceof HTMLInputElement || event.altKey || (event.shiftKey && event.key !== "+") ||
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.altKey || (event.shiftKey && event.key !== "+") ||
           (event.target as Element).closest(".pdf-contents, .reading-actions")) return;
       if (event.key === "Home" || event.key === "End") {
         event.preventDefault(); go(event.key === "Home" ? 1 : total);
@@ -618,11 +656,14 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
           <button aria-label="PDF contents" title="Contents" aria-expanded={panel === "contents"}
             onClick={() => panel === "contents" ? dismiss() : setPanel("contents")}><Icon name="contents" /></button>
           <button aria-label="Find in PDF" title="Find in PDF" aria-expanded={panel === "find"} onClick={openFind}><Icon name="find" /></button>
+          {workspace && <button aria-label="Highlights and notes" title="Highlights and notes" aria-expanded={panel === "notes"}
+            onClick={() => panel === "notes" ? dismiss() : setPanel("notes")}><Icon name="bookmark" /></button>}
           {!workspace && <button aria-pressed={continuous} onClick={toggleScrolling}>Scroll</button>}
         </div>}
         {workspace && <ReadingTools onOpen={closeLibrary} workspace={{ action: workspace.action, pdf: true, pdfActions: doc ? [
           { label: "Find in PDF", icon: <Icon name="find" />, run: openFind },
           { label: "PDF contents", icon: <Icon name="contents" />, run: () => setPanel("contents") },
+          { label: "Highlights and notes", icon: <Icon name="bookmark" />, run: () => setPanel("notes") },
           { label: "Continuous scrolling", pressed: continuous, run: toggleScrolling },
         ] : [] }} />}
         {workspace && !workspace.tabbed && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
@@ -630,11 +671,19 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     </header>
     {doc && panel === "find" && <PdfFind doc={doc} select={select} controls={controls} close={dismiss} count={count} />}
     {doc && panel === "contents" && <PdfContents doc={doc} go={go} close={dismiss} />}
+    {doc && workspace && revision !== undefined && <PdfNotes frame={frame} openNotes={workspace.openNotes} revision={revision}
+      page={number} open={panel === "notes"} show={() => { closeLibrary(); setPanel("notes"); }} close={dismiss} go={go} />}
     {doc && match && number === match.page && <PdfHighlight key={String(continuous)} frame={frame} match={match} />}
-    {doc && continuous ? <Continuous doc={doc} number={number} zoom={zoomLevels[level]} jump={jump} turn={setNumber} /> :
+    {doc && trail.previous && <button className="pdf-return" title="Return to reference (Alt + Left)" onClick={trail.back}>
+      <Icon name="back" />Back to page {trail.previous}
+    </button>}
+    {doc && trail.failed && <span role="status" className="pdf-reference-error">Couldn’t find that reference.</span>}
+    <PdfLinkContext.Provider value={trail.follow}>
+    {doc && continuous ? <Continuous doc={doc} position={position} number={number} zoom={zoomLevels[level]} jump={jump} turn={setNumber} /> :
       doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
-      <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}
+      <p role={error ? "alert" : "status"}>{error ?? (receiving ? `Receiving PDF from ${file.machine}…` : "Opening PDF…")}
         {error && file.machine && <button onClick={() => retry(n => n + 1)}>Retry</button>}
       </p>}
+    </PdfLinkContext.Provider>
   </Frame>;
 }

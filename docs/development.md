@@ -331,6 +331,8 @@ pnpm bench                  # change detection, the outline, stepping, the fidel
 pnpm bench:browser          # opening and typing in a 256 KiB document, 1 and 8 MiB in Source, Read on request, and the largest diagrams, in Chromium
 pnpm bench:pdf              # Linux Chromium, local PDFs, both widths, timings and memory
 pnpm bench:pdf:compare      # also run the PDF.js single-page reference
+# Isolate PDF reads, framing and decoding on loopback. No Rex, WAN, webview or drawing.
+cargo test --locked --manifest-path src-tauri/Cargo.toml measure_pdf_transfer -- --ignored --nocapture
 pnpm bench:scorro:reader    # build the optimized playground, open a report four times, Find its last reference and go Back
 pnpm bench:scorro:parser    # Linux Chromium, isolated worker peak and time through the final batch
 cargo run --release --locked --manifest-path src-tauri/Cargo.toml --example folder-bench -- src-tauri/target

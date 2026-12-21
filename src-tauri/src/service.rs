@@ -90,7 +90,18 @@ impl Service {
             .collect()
     }
     pub(crate) fn annotation_id(&self, path: &Path) -> Result<String> {
-        const BLOCKED: &str = "Open a local Markdown file to use private annotations.";
+        const BLOCKED: &str = "Open a local Markdown file or PDF to use private annotations.";
+        // PDF snapshots have no editor registration. A folder grant alone
+        // must never reveal notes on a paper in that folder.
+        if files::pdf(path) {
+            if !path.is_absolute()
+                || !self.0.lock().unwrap().grants.contains(path)
+                || files::canonical(path).as_deref() != Ok(path)
+            {
+                return Err(BLOCKED.into());
+            }
+            return Ok(files::hash(path.as_os_str().as_encoded_bytes()));
+        }
         let document = self.document(path).map_err(|_| BLOCKED)?;
         if !files::markdown(&document) || in_staged_plan(&document) {
             return Err(BLOCKED.into());
@@ -1303,7 +1314,17 @@ mod tests {
         let content = b"%PDF-1.7\n%\xff\x00";
         fs::write(&path, content).unwrap();
         assert!(!pdf_bytes(&service, &path).unwrap_err().contains("paper"));
+        assert!(service
+            .annotation_id(Path::new("remote://host/paper.pdf"))
+            .is_err());
+        service.0.lock().unwrap().roots.insert(folder.clone());
+        assert!(service.annotation_id(&path).is_err());
+        service.0.lock().unwrap().roots.clear();
         service.0.lock().unwrap().grants.insert(path.clone());
+        assert_eq!(
+            service.annotation_id(&path).unwrap(),
+            files::hash(path.as_os_str().as_encoded_bytes())
+        );
         assert_eq!(pdf_bytes(&service, &path).unwrap(), content);
         assert!(service.document(&path).is_err());
         assert!(!service.covers(&folder));
@@ -1320,6 +1341,7 @@ mod tests {
         {
             fs::remove_file(&path).unwrap();
             std::os::unix::fs::symlink(&other, &path).unwrap();
+            assert!(service.annotation_id(&path).is_err());
             assert!(pdf_bytes(&service, &path).is_err());
         }
     }

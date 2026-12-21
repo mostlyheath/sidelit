@@ -221,6 +221,39 @@ fn two_hosts_send_binary_pdfs_to_one_client() {
     assert_eq!(queued[1].path, PathBuf::from(two));
 }
 
+// Run explicitly, away from renderer benchmarks. The isolated host and
+// desktop protocol client use loopback, with no live machines or Tauri IPC.
+#[test]
+#[ignore = "local PDF transfer benchmark"]
+fn measure_pdf_transfer() {
+    let place = place();
+    let path = place.root.join("fixture.pdf");
+    let (_host, _, remote, _) = connected(&place);
+    let key = id(&path);
+    for size in [512 * 1024, 1_479_346, 8 * 1024 * 1024] {
+        let mut bytes = b"%PDF-1.7\n".to_vec();
+        bytes.resize(size, 0xff);
+        fs::write(&path, &bytes).unwrap();
+        let result = place.hand_over(&["--", "fixture.pdf"]);
+        assert!(result.status.success() && result.stderr.is_empty());
+        let mut samples = Vec::new();
+        for _ in 0..7 {
+            let start = Instant::now();
+            let received = remote.0.pdf(&key).unwrap();
+            samples.push(start.elapsed());
+            assert_eq!(received, bytes);
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "PDF loopback: {size} bytes, {} requests, median {:?}, range {:?} to {:?}",
+            size.div_ceil(crate::files::PDF_CHUNK),
+            samples[3],
+            samples[0],
+            samples[6]
+        );
+    }
+}
+
 #[test]
 fn a_waiting_pdf_is_granted_only_when_taken() {
     let place = place();

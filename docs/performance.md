@@ -616,6 +616,19 @@ In [two alternating Chromium pairs](../bench/pdf/results/forward.md) on the gene
 
 [Keeping two decoded pages](../bench/pdf/results/overlap.md) raised peak RSS by 39 and 32 MiB and left the second pair’s 95th percentile unchanged. We kept the single decoded page limit. The [fidelity run](../bench/pdf/results/forward-fidelity.jsonl) matched all 100 canvas sizes, pixel and selectable text digests at 390 and 1280 px.
 
+### Opening a PDF from another machine
+
+The desktop reader prepares the viewer and workers when a PDF arrives in the background. The file stays on the host until tab activation. Continuous scrolling draws the opening page first, then mounts up to four neighbors.
+
+In a Linux WebKit spot check at 1280 × 820, the mock bridge returned the bytes of a 15-page, 1,479,346-byte research PDF from memory. We alternated production builds for five fresh windows per case and measured until a frame contained both the first canvas and selectable text.
+
+| Start | Previous single-page median | Continuous median | Continuous range |
+| --- | ---: | ---: | ---: |
+| Activate a tab 900 ms after it arrived behind Markdown | 954 ms | 760 ms | 609–852 ms |
+| Open immediately in an empty window | 1,050 ms | 1,010 ms | 896–1,830 ms |
+
+Immediate opens were too variable to establish a gain. Neither case measured the network or native bridge. Separately, the [loopback test](../src-tauri/src/remote/tests.rs) took a median 67 ms over seven reads of a synthetic file of the same size in two requests, using a release host and debug client. Real handoffs also depend on host discovery, connection latency and throughput. Worker startup overlaps the read, so adding these medians would overstate the work that must happen in sequence.
+
 ### Desktop reading session
 
 Run `pnpm bench:reading` on an idle machine. It builds the production app and measures three fresh Chromium windows at each of 390 and 1280 pixels wide. The mocked desktop bridge supplies a 64-section Markdown report and a 32-page PDF. [The driver](../browser/reading-session.perf.ts) records median times from queuing the Markdown to the ready article, opening the PDF to a finished first canvas and selectable text, opening Find, searching through the last page to a visible highlight, and returning to the ready Markdown tab. Search includes the 180 ms typing delay. The frame metric is the median of the longest gaps sampled in those steps. Each step must finish within ten seconds. Editor mounts on return, document writes and page errors fail the run.

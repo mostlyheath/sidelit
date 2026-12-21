@@ -10,7 +10,7 @@ type State = { status: "loading"; memory?: undefined; reason?: undefined } |
 
 const empty = (): AnnotationData => ({ version: 1, notes: [], highlights: [] });
 const unsaved = () => new Problem("Reading annotations couldn’t be saved.",
-  "Open Reading View to retry or discard your unsaved annotation changes.");
+  "Open the document’s notes to retry or discard your unsaved annotation changes.");
 
 // One writer per open local document. Close and Quit drain the same queue,
 // even after the reader has unmounted. No path or document text in the record.
@@ -28,7 +28,7 @@ export class AnnotationFile {
   constructor(private path: string, private backend: Backend) {
     // These tabs have no local file identity. Keep their marks across reader
     // visits, without opening a native record or sending marks to the host.
-    if (isRemote(path) || isClipboard(path)) {
+    if (path.startsWith("pdf:") || isRemote(path) || isClipboard(path)) {
       const memory: ReadingMemory = {
         id: this.session, temporary: true, highlights: [], notes: [],
         update: values => { Object.assign(memory, values); },

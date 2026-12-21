@@ -1,3 +1,4 @@
+import { prepareRenderer, rendererLimit } from "./scorro/pdf-renderer";
 import type { PdfFile, PdfInput, PdfWorkspace } from "./scorro/PdfReader";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
@@ -24,9 +25,8 @@ class PdfPreparation {
       const discard = () => { if (this.worker === worker) this.cancel(); };
       worker.onerror = discard;
       this.timer = window.setTimeout(discard, 30_000);
-      void import("./scorro/PdfReader").then(({ prepareRenderer }) => {
-        if (this.worker === worker) this.renderer = prepareRenderer();
-      }, discard);
+      this.renderer = prepareRenderer();
+      void import("./scorro/PdfReader").catch(discard);
     } catch {
       // A failed speculative start can retry normally at selection.
       this.cancel();
@@ -77,7 +77,9 @@ export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; prep
     try {
       const { worker, renderer } = this.props.preparation.take();
       const port = worker ?? startWorker();
-      this.pending = { file, port, renderer };
+      // Start drawing-worker initialization alongside the viewer import.
+      const prepare = this.props.workspace && (file.size ?? 0) <= rendererLimit;
+      this.pending = { file, port, renderer: renderer ?? (prepare ? prepareRenderer() : undefined) };
       port.onerror = this.fail;
       this.pending.bytes = read(file);
       // The read may reject before the renderer claims it and handles the error.

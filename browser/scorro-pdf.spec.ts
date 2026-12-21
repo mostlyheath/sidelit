@@ -21,8 +21,10 @@ function example(first = "Introduction", color = "0 0 0.8", third = false) {
 }
 
 async function expectPage(dialog: Locator, text: string, color: "red" | "green" | "blue") {
-  const canvas = dialog.locator(".pdf-page canvas:visible");
-  await expect(dialog.locator(".pdf-text:visible")).toHaveText([text]);
+  const current = dialog.locator('.pdf-scroll:not(.pdf-continuous), .pdf-continuous [aria-current="page"]');
+  const canvas = current.locator(".pdf-page canvas:visible");
+  await expect(current.locator(".pdf-text:visible")).toHaveText([text]);
+  await expect(canvas).toBeInViewport();
   await expect(canvas).toHaveCount(1);
   await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
     const sample = document.createElement("canvas").getContext("2d")!;
@@ -35,6 +37,12 @@ async function expectPage(dialog: Locator, text: string, color: "red" | "green" 
   })).toBe(color);
 }
 
+async function selectPdfText(page: Page) {
+  const line = page.locator(".pdf-text span").first();
+  await expect(line).toHaveText("Introduction");
+  await line.evaluate(el => document.getSelection()!.selectAllChildren(el));
+}
+
 test.describe("native PDF opens", () => {
   const path = ROOT + "/figure.PDF";
   const second = ROOT + "/second.pdf";
@@ -45,6 +53,72 @@ test.describe("native PDF opens", () => {
 
   test.describe("a fresh window", () => {
     test.use({ editorFirst: false });
+    test("PDF notes, highlights and bookmarks survive zoom, tab switches and reopen without touching the paper", async ({ page, mock }) => {
+      const open = () => mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      await open();
+      await selectPdfText(page);
+      await button("Highlight").click();
+      const mark = page.locator(".pdf-mark").first();
+      await expect(mark).toBeVisible();
+      await button("Zoom in").click();
+      await expect(mark).toBeVisible();
+      await selectPdfText(page);
+      await button("Add note").click();
+      const field = page.getByRole("textbox", { name: "Private note" });
+      await field.fill("Compare observations");
+      await field.press("End");
+      await expect(page.getByLabel("Page number")).toHaveValue("1");
+      await tabButton(page, "plan.md").click();
+      await tabButton(page, "figure.PDF").click();
+      await button("Highlights and notes").click();
+      await expect(field).toHaveValue("Compare observations");
+      await button("Save note").click();
+      await button("Bookmark page 1").click();
+      await button("Close figure.PDF").click();
+      await expect(page.locator(".pdf-reader")).toHaveCount(0);
+      await open();
+      await expect(mark).toBeVisible();
+      await button("Next page").click();
+      await expect(mark).not.toBeInViewport();
+      await button("Highlights and notes").click();
+      await expect(page.locator(".pdf-notes")).toContainText("Bookmark · Page 1");
+      await page.getByRole("button", { name: /Compare observations/ }).click();
+      await expect(mark).toBeInViewport();
+      await button("Close figure.PDF").click();
+      await expect(page.locator(".pdf-reader")).toHaveCount(0);
+      await mock.changeOnDisk(path, example("Introduction", "1 0 0").buffer.toString("latin1"));
+      await open();
+      await expectPage(page.locator(".pdf-reader"), "Introduction", "red");
+      await button("Highlights and notes").click();
+      await expect(page.getByRole("button", { name: /Compare observations/ })).toBeDisabled();
+      await expect(mark).toHaveCount(0);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
+    test("PDF annotation failures block tab close and Quit until retry", async ({ page, mock }) => {
+      await page.evaluate(() => { window.__mock.annotationWriteError = "private failure"; });
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      await selectPdfText(page);
+      await page.getByRole("button", { name: "Highlight", exact: true }).click();
+      const warning = page.getByRole("button", { name: /Notes unsaved/ });
+      await expect(warning).toBeVisible();
+      const close = page.getByRole("button", { name: "Close figure.PDF" });
+      await close.click();
+      await expect(page.locator(".messages-anchor")).toContainText(/annotation/i);
+      await mock.emit("request-quit");
+      await expect(warning).toBeVisible();
+      expect(await mock.calls("quit")).toEqual([]);
+      await page.evaluate(() => { window.__mock.annotationWriteError = null; });
+      await warning.click();
+      await page.locator(".pdf-notes").getByRole("button", { name: "Retry" }).click();
+      await close.click();
+      await expect(page.locator(".pdf-reader")).toHaveCount(0);
+      expect(await page.evaluate(path => window.__mock.annotations[path], path)).toMatchObject({
+        highlights: [{ quote: "Introduction" }],
+      });
+    });
+
     test("one strip and one actions menu follow the active document across modes", async ({ page, mock }) => {
       await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
       const strip = page.locator(".app > .tabs");
@@ -116,10 +190,9 @@ test.describe("native PDF opens", () => {
       await expectPage(pdf, "Introduction", "blue");
       const menu = pdf.getByRole("button", { name: "Document actions" });
       const scroll = pdf.getByRole("button", { name: "Continuous scrolling", exact: true });
-      await menu.click();
-      await scroll.click();
       await expect(pdf.locator(".pdf-page canvas")).toHaveCount(2);
       await menu.click();
+      await expect(scroll).toHaveAttribute("aria-pressed", "true");
       await pdf.getByRole("button", { name: "Find in PDF" }).click();
       await pdf.getByRole("textbox", { name: "Find in PDF" }).fill("Second timeline");
       await expect(pdf.locator(".pdf-hit").first()).toBeInViewport();
@@ -135,7 +208,17 @@ test.describe("native PDF opens", () => {
       await menu.click();
       await expect(scroll).toHaveAttribute("aria-pressed", "true");
       await scroll.click();
+      await expect(pdf.locator(".pdf-continuous")).toHaveCount(0);
       await expectPage(pdf, "Introduction", "blue");
+      await mock.queue([{ path: second, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      await expectPage(pdf, "Replacement", "red");
+      await expect(pdf.locator(".pdf-continuous")).toHaveCount(0);
+      await menu.click();
+      await scroll.click();
+      await expect(pdf.locator(".pdf-continuous")).toBeVisible();
+      await tabButton(page, "figure.PDF").click();
+      await expectPage(pdf, "Introduction", "blue");
+      await expect(pdf.locator(".pdf-continuous")).toHaveCount(0);
       expect(await mock.documentWrites()).toEqual([]);
     });
 
@@ -818,6 +901,69 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
   } };
   test.use({ editorFirst: false, config: { ...BASE, open: [], remote, storage: { remoteMachines: JSON.stringify(["arthur", "marvin"]) } } });
 
+  test("remote PDF marks stay in one tab and never reach native storage", async ({ page, mock }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mock.fromHost("arthur", [arrival(a)]);
+    await selectPdfText(page);
+    await expect(page.locator(".pdf-selection")).toContainText("This tab only");
+    await page.getByRole("button", { name: "Highlight", exact: true }).click();
+    await expect(page.locator(".pdf-mark").first()).toBeVisible();
+    await page.getByRole("button", { name: "Document actions" }).click();
+    await page.getByRole("button", { name: "Highlights and notes" }).click();
+    await expect(page.locator(".pdf-notes")).toContainText("Closing it clears your marks");
+    await page.getByRole("button", { name: "Close notes" }).click();
+    await mock.fromHost("marvin", [arrival(b)]);
+    await page.locator(".tabs .tab button").filter({ hasText: "on marvin" }).click();
+    await expectPage(page.locator(".pdf-reader"), "Other paper", "red");
+    await expect(page.locator(".pdf-mark")).toHaveCount(0);
+    await page.getByTitle("Close paper.pdf on marvin").click();
+    await expect(page.locator(".pdf-mark").first()).toBeVisible();
+    expect(await mock.calls("load_annotations")).toEqual([]);
+    expect(await mock.calls("store_annotations")).toEqual([]);
+    expect(await mock.localCallsWithRemote()).toEqual([]);
+  });
+
+  test("a remote PDF scrolls past page boundaries by default and keeps its offset across tabs", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [arrival(a)]);
+    const pdf = page.locator(".pdf-reader");
+    const scroll = pdf.locator(".pdf-scroll");
+    await expect(pdf.locator(".pdf-continuous")).toBeVisible();
+    await expectPage(pdf, "Introduction", "blue");
+    await expect(pdf.locator(".pdf-page canvas")).toHaveCount(2);
+    const height = await pdf.locator(".pdf-page").first().evaluate(el => el.getBoundingClientRect().height);
+    await scroll.hover();
+    await page.mouse.wheel(0, Math.ceil(height) + 225);
+    await expectPage(pdf, "Second timeline", "green");
+    const top = await scroll.evaluate(el => el.scrollTop);
+    expect(top).toBeGreaterThan(height + 100);
+    await mock.fromHost("marvin", [arrival(b)]);
+    await page.locator(".tabs .tab button").filter({ hasText: "on marvin" }).click();
+    await expectPage(pdf, "Other paper", "red");
+    await page.getByTitle("Close paper.pdf on marvin").click();
+    await expectPage(pdf, "Second timeline", "green");
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeCloseTo(top, -1);
+    await scroll.hover();
+    await page.mouse.wheel(0, -450);
+    await expectPage(pdf, "Introduction", "blue");
+  });
+
+  test("a background handoff waits for activation and distinguishes transfer from rendering", async ({ page, mock }) => {
+    await mock.queue([arrival(ROOT + "/plan.md")]);
+    await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+    await mock.hold("remote_pdf");
+    await mock.fromHost("arthur", [arrival(a)]);
+    const tab = tabButton(page, "paper.pdf");
+    await expect(tab).toBeVisible();
+    expect(await mock.calls("remote_pdf")).toHaveLength(0);
+    await tab.click();
+    const pdf = page.locator(".pdf-reader");
+    await expect(pdf.getByRole("status")).toHaveText("Receiving PDF from arthur…");
+    await mock.release("remote_pdf");
+    await expectPage(pdf, "Introduction", "blue");
+    await expect(pdf.getByRole("status")).toHaveCount(0);
+    expect(await mock.calls("remote_pdf")).toHaveLength(1);
+  });
+
   test("one client keeps same-name papers separate and reads only the active tab", async ({ page, mock }) => {
     const pdf = page.getByRole("region", { name: "PDF reader" });
     await mock.fromHost("arthur", [arrival(a)]);
@@ -912,3 +1058,36 @@ test("PDF outline limits navigation to pages and scrolling keeps a bounded windo
   await expect(pdf.locator(".pdf-page canvas")).toHaveCount(1);
   await expect(pdf.locator(".pdf-text")).toContainText("Observation 28");
 });
+
+for (const continuous of [false, true]) {
+  test("Internal PDF citations preserve the exact return position " + (continuous ? "while scrolling" : "in paged mode"), async ({ page }) => {
+    await page.goto("/playground/");
+    await page.locator("input[type=file]").setInputFiles(paper());
+    const pdf = page.locator(".pdf-reader");
+    const button = (name: string) => pdf.getByRole("button", { name, exact: true });
+    const current = pdf.getByRole("textbox", { name: "Page number" });
+    if (continuous) await button("Scroll").click();
+    const links = pdf.locator(".pdf-reference");
+    await expect(links).toHaveCount(2);
+    const view = pdf.locator(".pdf-scroll");
+    const scrollTop = () => view.evaluate(el => el.scrollTop);
+    await view.evaluate(el => { el.scrollTop = 370; });
+    await expect(links.first()).toBeInViewport();
+    const top = await scrollTop();
+    await links.first().click();
+    await expect(current).toHaveValue("32");
+    await expect(pdf.locator('[data-page="32"] canvas')).toBeVisible();
+    await button("Back to page 1").click();
+    await expect(current).toHaveValue("1");
+    await expect.poll(scrollTop).toBeCloseTo(top, 0);
+    await links.last().click();
+    await expect(current).toHaveValue("2");
+    await expect(pdf.locator('[data-page="2"] canvas')).toBeVisible();
+    await expect.poll(scrollTop).toBeGreaterThan(550);
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(current).toHaveValue("1");
+    await expect.poll(scrollTop).toBeCloseTo(top, 0);
+    await expect(button("Back to page 1")).toHaveCount(0);
+    expect(page.url()).toContain("/playground/");
+  });
+}
