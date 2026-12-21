@@ -78,6 +78,9 @@ fn remembered_file(home: &Path) -> PathBuf {
 pub(crate) fn ssh_file(home: &Path) -> PathBuf {
     base(home).join("integrations/ssh-machines")
 }
+pub(crate) fn rex_preference_file(home: &Path) -> PathBuf {
+    base(home).join("integrations/rex.json")
+}
 fn rex_file(home: &Path) -> PathBuf {
     base(home).join("integrations/rex-folder")
 }

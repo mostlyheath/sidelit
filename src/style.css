@@ -2079,6 +2079,7 @@ button[data-copied]:not(.copy-button) {
 /* Keep both the reading type and editor controls visible in a tiled window. */
 @media (min-width: 680px) and (max-height: 640px) {
   .settings-dialog[open] { padding: var(--space-3) var(--space-4); }
+  .settings-panel .settings-recovery { margin-top: var(--space-3); padding-block: var(--space-2); }
   .settings-tab { flex-direction: row; gap: var(--space-2); min-height: 32px; }
   .settings-dialog select.field { padding-block: var(--space-1); }
   .settings-dialog .sc-swatches b { padding-block: var(--space-1); }

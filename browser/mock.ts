@@ -260,12 +260,14 @@ export function installMock(cfg: MockConfig) {
   // A refusal made before anything reached a session, as claude.rs sends it: the value decides, not the words.
   const unsent = (why: string) => ({ why, nothingSent: true });
   const remoteRoot = remoteCfg.root ?? "/home/me";
-  const machines = remoteCfg.machines ?? ["arthur"];
+  const rexActive = sessionStorage.getItem("mock-rex-enabled") !== "false";
+  const rex = rexActive && (remoteCfg.rex ?? true);
+  const machines = rex ? remoteCfg.machines ?? ["arthur"] : [];
   const ssh = [...(remoteCfg.ssh ?? [])];
   // As remote/ssh.rs's `destination_ok`.
   const destinationOk = (text: string) => text.length >= 1 && text.length <= 64 && /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*$/.test(text);
   const viaSsh = () => ssh.filter((m) => !machines.some((r) => r.toLowerCase() === m.toLowerCase()));
-  const known = () => [...((remoteCfg.rex ?? true) ? machines : []), ...viaSsh()];
+  const known = () => [...machines, ...viaSsh()];
   const remote: MockState["remote"] = {
     disk: { ...(remoteCfg.files ?? { "remote://arthur/home/me/notes.md": "# Notes on arthur\n" }) },
     states: {}, grants: [], open: [], watched: [], outcome: { ...remoteCfg.states }, noText: [...(remoteCfg.noText ?? [])],
@@ -551,7 +553,7 @@ export function installMock(cfg: MockConfig) {
       state.queue([{ path, chosen: true, directory: false, source: false, stops: [], append: false, anchor: anchor ?? "" }]);
       return null;
     },
-    agent_targets: () => cfg.targets ?? [],
+    agent_targets: () => rexActive ? cfg.targets ?? [] : (cfg.targets ?? []).filter(t => t.connected).map(t => ({ ...t, blockId: null })),
     send_feedback: ({ targetId, message }: { targetId: string; message: { id: string; intent?: string } }): DeliveryAck => {
       if (message.intent === "explain" || message.intent === "review") asked.add(targetId + "|" + message.id);
       return { id: message.id, status: "received", delivery: "submitted" };
@@ -618,8 +620,12 @@ export function installMock(cfg: MockConfig) {
     publish_preview: ({ id, html }: { id: string; html: string }) => { state.previews[id] = html; return `http://preview.invalid/${id}`; },
     release_preview: ({ id }: { id: string }) => { delete state.previews[id]; return null; },
     preview_asset: ({ reference }: { reference: string }): PreviewAsset => { throw `The browser mock has no asset ${reference}.`; },
+    rex_preference: ({ enabled }: { enabled: boolean | null }) => {
+      if (enabled !== null) sessionStorage.setItem("mock-rex-enabled", String(enabled));
+      return { active: rexActive, enabled: sessionStorage.getItem("mock-rex-enabled") !== "false" };
+    },
     remote_machines: () => ({
-      rex: remoteCfg.rex ?? true,
+      rex,
       machines: known().map(remoteStatus),
       ssh: viaSsh(),
       shadowed: ssh.filter((m) => !viaSsh().includes(m)),
@@ -627,7 +633,7 @@ export function installMock(cfg: MockConfig) {
     // As remote/mod.rs: Rust checks the destination and Rex's list, asks in a native dialog, and only a yes is remembered.
     remote_ssh_add: ({ destination }: { destination: string }) => {
       if (!destinationOk(destination)) throw "Give the machine as the name you give ssh, such as myserver or me@myserver: letters, digits, dots, dashes, and underscores, up to 64 characters. A port, a key file, or a jump host belongs in your ~/.ssh/config, under a name of your own.";
-      if ((remoteCfg.rex ?? true) && machines.some((m) => m.toLowerCase() === destination.toLowerCase())) throw "Rex already reaches that machine.";
+      if (machines.some((m) => m.toLowerCase() === destination.toLowerCase())) throw "Rex already reaches that machine.";
       if (ssh.some((m) => m.toLowerCase() === destination.toLowerCase())) throw "That machine is already added.";
       if (remoteCfg.decline) return null;
       ssh.push(destination);
@@ -789,6 +795,7 @@ export function installMock(cfg: MockConfig) {
     // it. A request is typed only into a pane of the last list for its own machine, and says nothing past what Rex
     // shows: typed, then a turn started, then a turn ended.
     pane_targets: ({ path, projectRoot }: { path: string | null; projectRoot: string | null }): AgentTarget[] => {
+      if (!rex) return [];
       const holds = path ?? projectRoot ?? "";
       const there = holds.startsWith("remote://");
       if (there && !remote.open.includes(holds)) throw "That document is not open.";

@@ -1068,7 +1068,7 @@ fn untyped(why: String) -> String {
 const NOT_OVER_SSH: &str = "A machine added over SSH has no Rex pane to type into. Ask a Pi or Claude Code session there instead";
 
 fn rex() -> Result<Rex, String> {
-    Rex::find().ok_or_else(|| crate::remote::rex::NOT_FOUND.to_string())
+    Rex::find().ok_or_else(|| crate::remote::rex::unavailable().to_string())
 }
 
 /// The document's scope: an open remote document's machine and path there, or an open document on this Mac, or for
@@ -1143,10 +1143,10 @@ pub async fn pane_targets(
     };
     let panes = panes.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(panes.list(&rex()?, machine.as_deref(), &holds))
+        Rex::find().map_or_else(Vec::new, |rex| panes.list(&rex, machine.as_deref(), &holds))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 /// Types a request into the pane the person chose. What was open (or, on this Mac, in the project) is captured first,

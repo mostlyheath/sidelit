@@ -2,7 +2,7 @@ import { defaults, PaperChoices, ReadingSwitches, ReadingType, readingStyle, typ
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import lightIcon from "../scripts/icon.svg";
 import darkIcon from "../scripts/icon-dark.svg";
-import type { RecoveryStatus, SystemFonts, UpdateChannel } from "./api";
+import { api, type RecoveryStatus, type RexPreference, type SystemFonts, type UpdateChannel } from "./api";
 import Dialog from "./Dialog";
 import Icon from "./Icon";
 import { tabStep, useRoving } from "./roving";
@@ -29,6 +29,38 @@ type SectionName = (typeof SECTIONS)[number]["name"];
 // The section that is open, remembered while the app runs. It is a place the person left off, not a preference:
 // nothing is written, and a restart opens General.
 let remembered: SectionName = "general";
+
+function RexSetting() {
+  const id = useId();
+  const [choice, setChoice] = useState<RexPreference>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void api.rexPreference().then(value => { if (live) setChoice(value); },
+      reason => { if (live) setError(String(reason)); });
+    return () => { live = false; };
+  }, []);
+  async function change(enabled: boolean) {
+    setSaving(true);
+    setError("");
+    try { setChoice(await api.rexPreference(enabled)); }
+    catch (reason) { setError(String(reason)); }
+    finally { setSaving(false); }
+  }
+  return <>
+    <h3 className="settings-heading">Connections</h3>
+    <label className="settings-check">
+      <input type="checkbox" checked={choice?.enabled ?? false} disabled={!choice || saving}
+        aria-describedby={id} onChange={event => void change(event.target.checked)} />Use Rex when available
+    </label>
+    <p className="settings-note" id={id} role={error ? "alert" : "status"}>
+      {error || (choice && choice.active !== choice.enabled
+        ? `Quit and reopen Sidelit to turn Rex ${choice.enabled ? "on" : "off"}. Current connections stay open.`
+        : "Find machines and agent panes through Rex. SSH, Pi and Claude Code hooks work independently.")}
+    </p>
+  </>;
+}
 
 // App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
@@ -117,6 +149,7 @@ export default function SettingsDialog({
             <label className="settings-check">
               <input type="checkbox" checked={notify} onChange={(e) => onNotify(e.target.checked)} />Notify When a Document Arrives
             </label>
+            <RexSetting />
           </div>
           <div>
             <h3 className="settings-heading">While reading</h3>

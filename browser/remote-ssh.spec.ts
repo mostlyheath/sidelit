@@ -97,6 +97,44 @@ test.describe("a machine added before", () => {
   });
 });
 
+test.describe("optional Rex integration", () => {
+  const remembered = ["arthur", "me@box"];
+  test.use({ config: { ...BASE, remote: { ...REMOTE, ssh: ["me@box"] }, storage: { remoteMachines: JSON.stringify(remembered) } } });
+  test("the next launch uses only approved SSH machines and turning Rex back on restores discovery", async ({ page, mock }) => {
+    const toggle = page.getByRole("checkbox", { name: "Use Rex when available" });
+    const openMachines = async () => {
+      await menu(mock, "remote");
+      await expect(dialog(page).getByRole("button", { name: /^me@box/ })).toContainText("Over SSH");
+    };
+    const arthur = dialog(page).getByRole("button", { name: /^arthur/ });
+    await menu(mock, "settings");
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await expect(dialog(page).getByText(/Quit and reopen Sidelit to turn Rex off/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await openMachines();
+    await expect(arthur).toBeVisible();
+    await page.reload();
+    await expect(editor(page)).toBeVisible();
+    await openMachines();
+    await expect(arthur).toHaveCount(0);
+    expect((await mock.calls("remote_connect")).map(c => c.args)).toEqual([{ machine: "me@box" }]);
+    expect(await page.evaluate(() => localStorage.getItem("remoteMachines"))).toBe(JSON.stringify(remembered));
+    await page.keyboard.press("Escape");
+    await menu(mock, "settings");
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(dialog(page).getByText(/Quit and reopen Sidelit to turn Rex on/)).toBeVisible();
+    await page.reload();
+    await expect(editor(page)).toBeVisible();
+    await openMachines();
+    await expect(arthur).toBeVisible();
+    expect((await mock.calls("remote_connect")).map(c => c.args)).toEqual(remembered.map(machine => ({ machine })));
+    expect(await mock.calls("remote_ssh_add")).toEqual([]);
+  });
+});
+
 test.describe("no Rex on this Mac", () => {
   test.use({ config: { ...BASE, remote: { ...REMOTE, rex: false, ssh: ["me@box"] } } });
   test("an added machine is the whole list, and Rex is not mentioned as missing", async ({ page, mock }) => {

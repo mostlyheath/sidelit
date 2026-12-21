@@ -63,6 +63,10 @@ The trial passes when a reader can choose the right destination, recognize a fai
 
 ## 5. Across devices
 
+Each client can connect to several Sidelit hosts. Keep Rex a first-class optional integration. Test the same Markdown and PDF handoffs over SSH with Rex switched off. Keep Pi and Claude Code hooks usable independently of terminal panes.
+
+Next, surface host capability mismatches with an explicit upgrade path. Complete the direct Tailscale client for devices without SSH. Add explicit client selection such as `sidelit --to zaphod paper.pdf` with no fallback to another client when the named one is unavailable. Preserve existing untargeted handoffs.
+
 Track machine identity in [SID-36](https://linear.app/steppe-ai/issue/SID-36/every-document-note-mark-and-request-records-which-machine-it-belongs), native mobile in [SID-98](https://linear.app/steppe-ai/issue/SID-98/sidelit-for-iphone-and-ipad-read-a-report-where-you-are-and-be-told) and offline continuation in [SID-145](https://linear.app/steppe-ai/issue/SID-145/prove-offline-continuation-between-laptop-and-phone-without-widening).
 
 Phone layouts and touch input start in step 1. Native mobile distribution comes later. Try local offline reading first. Then decide on document identity across machines, synchronization, conflict handling and private notifications. Keep remote files read-only under today's grants. Test tablet split view and travel without connectivity. No stylus should be required.

@@ -712,9 +712,76 @@ fn host_pid(place: &Place) -> Option<i32> {
 /// the forward is `ssh -W`, relayed by the stand-in to the host's port. The host is ended by its own pid.
 #[test]
 fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
-    let place = place();
     let stand = StandInSsh::new();
     let rex = StandIn::new();
+    let (_dir, store) = arc_store();
+    store.add("me@box").unwrap();
+    let (remote, window) = remote_over(&stand, &rex, store, &[]);
+    exercise_host(&stand, remote, window);
+}
+
+#[test]
+#[cfg(not(feature = "desktop-test"))]
+fn disabled_rex_is_never_invoked_for_ssh_handoffs_or_agent_discovery() {
+    // Isolate HOME, executable lookup and the process-wide startup choice.
+    const CHILD: &str = "SIDELIT_TEST_REX_OFF";
+    if std::env::var_os(CHILD).is_none() {
+        let home = tempfile::tempdir().unwrap();
+        let file = crate::integrations::rex_preference_file(home.path());
+        crate::integrations::private_folder(file.parent().unwrap()).unwrap();
+        fs::write(&file, br#"{"version":1,"enabled":false}"#).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let rex = StandIn::new();
+        rex.hosts(&["arthur"]);
+        let mut dirs = vec![rex.dir.path().to_owned()];
+        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("HOME", home.path())
+            .env("SIDELIT_COMPAT_HOST_BIN", host_bin())
+            .env("REX_BIN_DIR", rex.dir.path())
+            .env("PATH", std::env::join_paths(dirs).unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        assert!(rex.calls().is_empty());
+        assert!(crate::integrations::rex_folder(home.path()).is_none());
+        return;
+    }
+
+    assert!(!rex::preference::active());
+    rex::remember_folder();
+    assert!(rex::Rex::find().is_none());
+    assert!(!crate::agents::rex_available());
+    let pi = crate::agents::tests::StandIn::start("independent", json!({}), 0);
+    assert!(crate::agents::discover_targets(Some("/repo".into()))
+        .iter()
+        .any(|t| t.id == pi.id && t.connected));
+    let stand = StandInSsh::new();
+    let remote = Remote::with_ssh(stand.ssh());
+    let window = Arc::new(Window::default());
+    remote.attach(Arc::clone(&window) as Arc<dyn Sink>);
+    assert!(remote
+        .0
+        .connect("arthur")
+        .unwrap_err()
+        .contains("Rex is off"));
+    assert!(stand.calls().is_empty());
+    remote.0.ssh_add("me@box").unwrap();
+    assert_eq!(remote.0.machines(false).unwrap().ssh, ["me@box"]);
+    exercise_host(&stand, remote, window);
+}
+
+fn exercise_host(stand: &StandInSsh, remote: Remote, window: Arc<Window>) {
+    let place = place();
     let bin = stand.dir.path().join("bin");
     fs::create_dir(&bin).unwrap();
     std::os::unix::fs::symlink(host_bin(), bin.join("sidelit-host")).unwrap();
@@ -733,9 +800,6 @@ fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
         fs::Permissions::from_mode(0o755),
     )
     .unwrap();
-    let (_dir, store) = arc_store();
-    store.add("me@box").unwrap();
-    let (remote, window) = remote_over(&stand, &rex, store, &[]);
     remote.0.connect("me@box").unwrap();
     window.connected("me@box");
     let _end = Detached(host_pid(&place).expect("the second step started the host"));
@@ -746,6 +810,16 @@ fn a_machine_added_over_ssh_opens_a_document_through_a_real_host() {
     let opened = remote.0.open(&a).unwrap();
     assert_eq!(opened.snapshot.text, "# A\n");
     assert_eq!(remote.0.read(&a, None).unwrap().unwrap().text, "# A\n");
+
+    if remote.0.link("me@box").unwrap().pinned().unwrap().pdf_files {
+        let path = place.root.join("paper.pdf");
+        let bytes = b"%PDF-1.7\n\xff";
+        fs::write(&path, bytes).unwrap();
+        let id = crate::remote::identity("me@box", &path);
+        assert!(remote.0.pdf(&id).is_err());
+        assert!(place.hand_over(&["--", "paper.pdf"]).status.success());
+        assert_eq!(remote.0.pdf(&id).unwrap(), bytes);
+    }
 
     // Ask, start, ask again, then the forward; each one's destination follows `--`.
     let calls = stand.calls();

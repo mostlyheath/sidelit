@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     io::Read,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -90,16 +90,16 @@ fn registered_targets(project_root: Option<&str>) -> Vec<AgentTarget> {
         .collect()
 }
 
-fn rex_command() -> Command {
+fn rex_command() -> Option<Command> {
     // An app started from Finder has a bare PATH, so look where Rex is usually installed too.
-    let executable = crate::remote::rex::program().unwrap_or_else(|| PathBuf::from("rex"));
+    let executable = crate::remote::rex::program()?;
     let mut command = Command::new(executable);
     command.arg("--autostart=false");
-    command
+    Some(command)
 }
 
 fn rex_json(args: &[&str]) -> Option<Value> {
-    let mut child = rex_command()
+    let mut child = rex_command()?
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -262,9 +262,18 @@ pub async fn agent_targets(project_root: Option<String>) -> Result<Vec<AgentTarg
     if remote(project_root.as_deref()) {
         return Err(ON_ANOTHER_MACHINE.into());
     }
-    tauri::async_runtime::spawn_blocking(move || discover_targets(project_root))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut targets = discover_targets(project_root);
+        // Pi's direct bridge still works. Hide the optional pane focus action.
+        if !crate::remote::rex::preference::active() {
+            for target in &mut targets {
+                target.block_id = None;
+            }
+        }
+        targets
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Said when a request or note about a document on another machine is offered to a Pi session on this Mac.
@@ -456,6 +465,7 @@ pub async fn focus_agent(target_id: String) -> Result<(), String> {
             return Err("Invalid Rex destination".into());
         }
         let status = rex_command()
+            .ok_or_else(crate::remote::rex::unavailable)?
             .args(["--timeout", "2s", "focus", "-s", &session, &block])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -791,6 +801,7 @@ pub async fn feedback_status(target_id: String, id: String) -> Result<DeliveryAc
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::{
         fs,
         io::{BufRead, BufReader, Write},

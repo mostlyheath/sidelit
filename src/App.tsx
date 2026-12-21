@@ -214,7 +214,12 @@ export default function App() {
   const [diagram, setDiagram] = useState<{ drawing: SVGSVGElement; from: HTMLElement }>();
   // Other machines: their states, the ones remembered, and documents a replaced host no longer serves.
   const machines = useMemo(() => new Machines(windowStore), []);
-  const remote = useSyncExternalStore(machines.subscribe, machines.snapshot);
+  const allMachines = useSyncExternalStore(machines.subscribe, machines.snapshot);
+  const [sshOnly, setSshOnly] = useState(false);
+  // Pause Rex-only rows without forgetting the person's machines or their tints.
+  const remote = useMemo(() => sshOnly ? {
+    ...allMachines, remembered: allMachines.remembered.filter(m => allMachines.ssh.includes(m)),
+  } : allMachines, [allMachines, sshOnly]);
   // The machine the sidebar lists (none for This Mac) and whether its switcher's menu is open. With one Mac and no other
   // machine there is no switcher, and this stays at This Mac.
   const [sidebarMachine, setSidebarMachine] = useState<string>();
@@ -1400,12 +1405,25 @@ export default function App() {
   // app there. Nothing waits on it, and someone who never connected to one has nothing here.
   useEffect(() => {
     const remembered = machines.snapshot().remembered;
-    for (const machine of remembered) {
-      void api.remoteConnect(machine).then(applyStatus)
-        .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
-    }
-    // Which of them Rust reaches over SSH, for the switcher's marks. Only asked when there is a machine to mark.
-    if (remembered.length) void api.remoteMachines().then((found) => machines.routes(found.ssh)).catch(() => {});
+    if (!remembered.length) return;
+    let live = true;
+    const routes = api.remoteMachines().then(({ ssh }) => {
+      if (live) machines.routes(ssh);
+      return ssh;
+    }).catch(() => []);
+    void api.rexPreference().then(p => p.active, () => false).then(async active => {
+      if (!live) return;
+      setSshOnly(!active);
+      // Keep parallel reconnection with Rex. When off, only reconnect to
+      // destinations the person already approved in the native SSH dialog.
+      const allowed = active ? remembered : await routes;
+      for (const machine of remembered) {
+        if (!live || !allowed.includes(machine) || !machines.snapshot().remembered.includes(machine)) continue;
+        void api.remoteConnect(machine).then(applyStatus)
+          .catch((e) => applyStatus({ machine, state: "notConnected", reason: e instanceof Error ? e.message : String(e) }));
+      }
+    });
+    return () => { live = false; };
   }, [machines, applyStatus]);
   // Shows a machine's lists in the sidebar, opening the sidebar if a narrow window closed it. From the footer's Show,
   // focus goes to what waits there, as it did in the dialog's list.

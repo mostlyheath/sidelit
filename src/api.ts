@@ -281,8 +281,9 @@ export type RemoteStatus = { machine: string } & (
   | { state: "tooOld"; version: string | null }
   | { state: "tooNew"; version: string | null }
 );
+export interface RexPreference { active: boolean; enabled: boolean }
 export interface RemoteMachines {
-  /** False when the rex command was not found on this Mac. */
+  /** False when Rex is disabled or its command was not found on this Mac. */
   rex: boolean;
   machines: RemoteStatus[];
   /** The machines in the list that are reached over SSH: the person added them, and Rust remembers them. */
@@ -490,6 +491,7 @@ export const api = {
   /** Turns Claude Code's plan hook on or off. Rust names the file and the command. */
   setClaudeHook: (on: boolean) => invoke<AgentSetup>("set_claude_hook", { on }),
   setClaudeRequests: (on: boolean) => invoke<AgentSetup>("set_claude_requests", { on }),
+  rexPreference: (enabled?: boolean) => invoke<RexPreference>("rex_preference", { enabled: enabled ?? null }),
   remoteMachines: () => invoke<RemoteMachines>("remote_machines"),
   /** Asks the person in a native dialog naming the destination and what Sidelit will run; the destination Rust
    *  remembered, or null if they declined. Rust checks it, and refuses one Rex reaches. */

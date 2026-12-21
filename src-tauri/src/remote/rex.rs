@@ -2,6 +2,7 @@
 //! app's own session there (`sidelit-link`), the panes that ask for and start the host, and the
 //! port forward. Every argument is fixed text, an ID Rex returned, or a machine label Rex listed
 //! and `label_ok` accepted; the frontend supplies none of them, and no shell ever sees one.
+pub mod preference;
 use super::lines::{read_line, Line};
 use serde_json::Value;
 use std::{
@@ -114,7 +115,7 @@ fn usual(home: Option<&Path>) -> Vec<PathBuf> {
 /// written otherwise, and a failure to write changes nothing else.
 pub fn remember_folder() {
     // A test build leaves the person's own Sidelit folder alone.
-    if cfg!(feature = "desktop-test") {
+    if cfg!(feature = "desktop-test") || !preference::active() {
         return;
     }
     let (Some(folder), Ok(home)) = (env::var_os("REX_BIN_DIR"), crate::integrations::home()) else {
@@ -150,7 +151,18 @@ fn executable(path: &Path) -> bool {
 }
 
 pub fn program() -> Option<PathBuf> {
+    if !preference::active() {
+        return None;
+    }
     candidates().into_iter().find(|p| executable(p))
+}
+
+pub fn unavailable() -> &'static str {
+    if preference::active() {
+        NOT_FOUND
+    } else {
+        "Rex is off. Add this machine over SSH or enable Rex in Settings → General."
+    }
 }
 
 pub const NOT_FOUND: &str = "Rex was not found on this Mac. If Rex is installed, run sidelit --version in a Rex terminal, and Sidelit remembers where Rex keeps its rex command. Sidelit also looks on PATH and in /opt/homebrew/bin, /usr/local/bin, and ~/.local/bin.";

@@ -553,6 +553,7 @@ fn main() {
             clipboard::copy_text,
             clipboard::read_clipboard,
             remote::remote_machines,
+            remote::rex::preference::rex_preference,
             remote::remote_ssh_add,
             remote::remote_ssh_forget,
             remote::remote_status,

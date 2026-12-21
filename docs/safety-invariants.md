@@ -120,6 +120,8 @@ The person's own `~/.ssh/config` applies (aliases, keys, jump hosts), as it does
 
 No Rex pane is listed for such a machine, and with none added `ssh` is never run.
 
+With Rex disabled, Sidelit never runs its command or remembers its folder. Only explicitly approved SSH destinations qualify for connection. A Rex label alone cannot authorize SSH. A new choice starts with the next process, so a live connection never switches transports because someone changed Settings. See `disabled_rex_is_never_invoked_for_ssh_handoffs_or_agent_discovery` in the SSH tests.
+
 ### Remote requests
 
 A request about an open remote document goes to a Pi session on that machine that its host listed for it, by the session id the host gave; the host checks the document as it checks a read and sends only to a running session of its own user whose project holds it, found in the private registry without following a link; or to a Claude Code session there that its host listed for it, by the id the host made, through that session's hook (invariant 24). It never goes to a session on this Mac, nor a local request to another machine.

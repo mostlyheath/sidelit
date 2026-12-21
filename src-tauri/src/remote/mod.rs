@@ -289,20 +289,28 @@ pub struct Remote(Arc<Inner>);
 
 impl Default for Remote {
     fn default() -> Self {
-        let store = ssh::Store::for_app();
-        Remote::with_store(
-            Arc::new(Routed {
-                rex: ThroughRex(None),
-                ssh: ThroughSsh(ssh::Ssh::system()),
-                store: store.clone(),
-            }),
-            Box::new(|| Rex::find().ok_or(rex::NOT_FOUND.to_string())?.machines()),
-            store,
-        )
+        Self::with_ssh(ssh::Ssh::system())
     }
 }
 
 impl Remote {
+    fn with_ssh(ssh: ssh::Ssh) -> Self {
+        let store = ssh::Store::for_app();
+        Remote::with_store(
+            Arc::new(Routed {
+                rex: ThroughRex(None),
+                ssh: ThroughSsh(ssh),
+                store: store.clone(),
+            }),
+            Box::new(|| {
+                Rex::find()
+                    .ok_or_else(|| rex::unavailable().to_string())?
+                    .machines()
+            }),
+            store,
+        )
+    }
+
     #[cfg(test)]
     pub fn new(reach: Arc<dyn Reach>, listed: Box<Lister>) -> Self {
         Remote::with_store(reach, listed, None)
@@ -627,6 +635,8 @@ impl Inner {
         let (rex, ssh, _) = self.known()?;
         if rex.iter().chain(&ssh).any(|m| m == machine) {
             Ok(())
+        } else if !rex::preference::active() {
+            Err(rex::unavailable().into())
         } else if self.store.is_some() {
             Err("Rex does not list that machine, and it was not added over SSH.".into())
         } else {
@@ -1232,7 +1242,7 @@ impl Reach for ThroughRex {
         let retry = Failure::Retry;
         let rex = match &self.0 {
             Some(program) => Rex::at(program.clone()),
-            None => Rex::find().ok_or_else(|| retry(rex::NOT_FOUND.into()))?,
+            None => Rex::find().ok_or_else(|| retry(rex::unavailable().into()))?,
         };
         if !rex.machines().map_err(retry)?.iter().any(|m| m == machine) {
             return Err(Failure::Stop(State::NotConnected {
