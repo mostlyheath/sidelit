@@ -1,0 +1,60 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAD70R14RHX1J3YXN3RZ8HJC",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "ROADMAP.md",
+    "browser/mock.ts",
+    "browser/remote-ssh.spec.ts",
+    "docs/architecture.md",
+    "docs/host-protocol.md",
+    "docs/safety-invariants.md",
+    "docs/user-guide.md",
+    "src-tauri/src/agents.rs",
+    "src-tauri/src/integrations.rs",
+    "src-tauri/src/main.rs",
+    "src-tauri/src/panes.rs",
+    "src-tauri/src/remote/mod.rs",
+    "src-tauri/src/remote/rex.rs",
+    "src-tauri/src/remote/rex/preference.rs",
+    "src-tauri/src/remote/ssh/tests.rs",
+    "src/App.tsx",
+    "src/SettingsDialog.tsx",
+    "src/api.ts",
+    "src/style.css",
+    "tests/app-mount.test.tsx"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 318847,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 22006761,
+    "output_tokens": 30324,
+    "api_call_count": 124
+  },
+  "redaction": {
+    "replacements": 360,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 49,
+      "credentialed_uri": 0,
+      "entropy": 339,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
