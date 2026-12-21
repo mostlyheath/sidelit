@@ -39,6 +39,9 @@ importers:
       '@sidelit/scorro':
         specifier: workspace:*
         version: link:packages/engine
+      '@sidelit/scorro-pdf':
+        specifier: workspace:*
+        version: link:packages/pdf
       '@tauri-apps/api':
         specifier: 2.12.3
         version: 2.12.3
@@ -169,6 +172,12 @@ importers:
       unified:
         specifier: ^11.0.5
         version: 11.0.5
+
+  packages/pdf:
+    dependencies:
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
 
 packages:
 

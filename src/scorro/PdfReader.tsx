@@ -3,142 +3,17 @@ import { PdfNotes } from "./PdfNotes";
 import { PdfContents, PdfFind, PdfHighlight, type Match, type FindControls } from "./PdfNavigation";
 import { useCallback, useMemo, useLayoutEffect, type RefObject, useRef, useState } from "react";
 import {
-  AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
-  type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
-} from "pdfjs-dist/legacy/build/pdf.mjs";
-import { rendererLimit, rendererUrl, type prepareRenderer } from "./pdf-renderer";
+  Frames, geometry, cachePixels, paint, releaseCanvas, loadPdf, PasswordException, PdfSizeError, PdfReadError,
+  type PDFDocumentProxy, type PDFPageProxy, type PdfInput,
+} from "@sidelit/scorro-pdf";
+export type { PdfInput } from "@sidelit/scorro-pdf";
+import "@sidelit/scorro-pdf/page.css";
 import { ReadingTools } from "../ReadingTools";
 import { Icon } from "./Icon";
-import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./pdf-canvas";
 import "./pdf-reader.css";
-
-GlobalWorkerOptions.rendererSrc = rendererUrl();
 
 const zoomLevels = [.5, .75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const fit = zoomLevels.indexOf(1);
-const maxPixels = 10_000_000;
-type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement; fitWidth?: number };
-
-// Two recent frames and one optional forward frame, each at most 10 MB RGBA.
-const cachePixels = 2_500_000;
-class Frames {
-  continuous = false;
-  private entries = new Map<string, Frame>();
-  private source?: PDFPageProxy;
-  interrupted = false;
-  // Only one decoded page at a time, including speculative draws.
-  prepare(page: PDFPageProxy) {
-    if (this.source !== page) this.source?.cleanup();
-    this.source = page;
-  }
-  get reversing() { return this.interrupted && !!this.ahead; }
-  resumeOnReturn(key: string, drawing: ReturnType<typeof paint>) {
-    if (!this.interrupted || this.source !== drawing.source) return false;
-    void this.hold(key, drawing);
-    return true;
-  }
-  private ahead?: { key: string; drawing: ReturnType<typeof paint> };
-  page(number: number) {
-    if (this.ahead?.drawing.source.pageNumber === number) return this.ahead.drawing.source;
-    for (const frame of this.entries.values()) if (frame.source.pageNumber === number) return frame.source;
-  }
-  private discardAhead() {
-    if (!this.ahead) return;
-    const { drawing } = this.ahead;
-    this.ahead = undefined;
-    drawing.cancel();
-    releaseCanvas(drawing.canvas);
-  }
-  async startAhead(source: PDFPageProxy, size: ReturnType<typeof geometry>) {
-    if (this.entries.has(size.key) || this.ahead) return;
-    this.prepare(source);
-    await this.hold(size.key, paint(source, size));
-  }
-  private async hold(key: string, drawing: ReturnType<typeof paint>) {
-    this.ahead = { key, drawing };
-    try {
-      await drawing.raster;
-      if (await drawing.selection && drawing.layer.childElementCount <= 1500) return;
-    } catch { /* Only foreground failures should be visible. */ }
-    if (this.ahead?.drawing === drawing) this.discardAhead();
-  }
-  take(key: string, source: PDFPageProxy, width: number) {
-    // Transfer ownership even if paint is still in progress. Only the new
-    // owner may cancel the drawing or attach its canvas and text.
-    const prepared = this.ahead?.key === key ? this.ahead.drawing : undefined;
-    if (prepared) this.ahead = undefined;
-    else this.discardAhead();
-    const frame = this.entries.get(key);
-    this.entries.delete(key);
-    // Keep the way back to fit width through a sequence of zoom steps.
-    if (this.entries.size > 1) this.evict(source, width);
-    return { frame, prepared };
-  }
-  keep(key: string, frame: Frame) {
-    if (frame.canvas.width * frame.canvas.height <= cachePixels && frame.layer.childElementCount <= 1500)
-      this.entries.set(key, frame);
-  }
-  release(canvas: HTMLCanvasElement | null) {
-    if (!canvas) return;
-    for (const frame of this.entries.values()) if (frame.canvas === canvas) return;
-    releaseCanvas(canvas);
-  }
-  private evict(source?: PDFPageProxy, width?: number) {
-    const entries = this.entries.entries();
-    let [key, frame] = entries.next().value!;
-    if (source && frame.source === source && frame.fitWidth === width)
-      [key, frame] = entries.next().value!;
-    this.entries.delete(key);
-    // A visible intermediate zoom stays painted until draw replaces it.
-    if (!source || !frame.canvas.isConnected) releaseCanvas(frame.canvas);
-  }
-  clear() {
-    this.discardAhead();
-    this.source?.cleanup();
-    this.source = undefined;
-    while (this.entries.size) this.evict();
-  }
-}
-
-function geometry(source: PDFPageProxy, width: number, zoom: number, pixels = maxPixels) {
-  const base = source.getViewport({ scale: 1 });
-  const viewport = source.getViewport({ scale: width * zoom / base.width });
-  const { width: w, height: h } = viewport;
-  if (!(w >= 1 && h >= 1 && w <= 32768 && h <= 32768)) throw new Error("Invalid PDF page size");
-  const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h), Math.sqrt(pixels / (w * h)));
-  const key = [source.pageNumber, w, h, ratio].join("/");
-  return { viewport, w, h, key, zoom, pixelWidth: Math.max(1, Math.floor(w * ratio)),
-    pixelHeight: Math.max(1, Math.floor(h * ratio)) };
-}
-
-function paint(source: PDFPageProxy, { viewport, w, h, zoom, pixelWidth, pixelHeight }: ReturnType<typeof geometry>) {
-  const canvas = document.createElement("canvas");
-  canvas.setAttribute("aria-hidden", "true");
-  canvas.width = pixelWidth;
-  canvas.height = pixelHeight;
-  const task = source.render({
-    canvas, viewport, annotationMode: AnnotationMode.DISABLE,
-    transform: [canvas.width / w, 0, 0, canvas.height / h, 0, 0],
-  });
-  if (zoom > 1) prepareZoom(canvas, task);
-  const layer = document.createElement("div");
-  layer.className = "pdf-text";
-  // PDF.js emits positioned text nodes only. A scan or broken text map
-  // must not prevent reading the page image.
-  let text: TextLayer | undefined;
-  let selection: Promise<boolean> | undefined;
-  try {
-    text = new TextLayer({ container: layer, viewport, textContentSource: source.streamTextContent() });
-    layer.style.setProperty("--total-scale-factor", String(viewport.scale * viewport.userUnit));
-    const rotated = viewport.rotation % 180 !== 0;
-    layer.style.width = (rotated ? h : w) + "px";
-    layer.style.height = (rotated ? w : h) + "px";
-    selection = text.render().then(() => true, () => false);
-  } catch { /* The raster is still useful without selectable text. */ }
-  return { source, get canvas() { return renderedCanvas(canvas); }, layer, raster: task.promise, selection,
-    cancel() { task.cancel(); text?.cancel(); } };
-}
-
 function Page({ doc, number, zoom, frames }: { doc: PDFDocumentProxy; number: number; zoom: number; frames: Frames }) {
   const pane = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
@@ -396,12 +271,6 @@ function Continuous({ doc, number, zoom, jump, turn, position }: {
 // A host sends a path first. Its size is known only when the native read completes.
 export type PdfFile = Pick<File, "name" | "arrayBuffer"> & { size?: number; machine?: string };
 
-export type PdfInput = {
-  port: Worker;
-  renderer?: ReturnType<typeof prepareRenderer>;
-  bytes?: Promise<ArrayBuffer>;
-};
-
 export interface PdfWorkspace {
   openNotes: () => import("../annotations").AnnotationFile;
   find?: RefObject<((delta?: number) => void) | null>;
@@ -498,26 +367,28 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
 
   useLayoutEffect(() => {
     let active = true;
-    let loading: PDFDocumentLoadingTask | undefined;
-    const { port, bytes, renderer } = claim(file);
-    if (file.size !== undefined && file.size > rendererLimit) renderer?.dispose();
-    const worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
-    function dispose() {
-      if (!active) return;
-      active = false;
-      frames.clear();
-      port.onerror = null;
-      const release = () => { worker.destroy(); port.terminate(); renderer?.dispose(); };
-      if (loading) void loading.destroy().then(release, release);
-      else release();
-    }
-    function fail() {
-      port.terminate();
-      setError("Couldn’t open this PDF.");
-      setDoc(undefined);
-      dispose();
-    }
-    port.onerror = fail;
+    const session = loadPdf(claim(file), {
+      size: file.size,
+      onFailure() {
+        if (!active) return;
+        frames.clear();
+        setError("Couldn’t open this PDF.");
+        setDoc(undefined);
+      },
+      onBytes(data, useRenderer) {
+        if (!active) return;
+        setReceiving(false);
+        frames.continuous = useRenderer;
+        // Snapshot the bytes before PDF.js transfers them, off the rendering path.
+        if (canAnnotate) {
+          const verify = async () => {
+            const hash = await crypto.subtle.digest("SHA-256", data);
+            return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+          };
+          void verify().catch(() => "").then(value => { if (active) setRevision(value); });
+        }
+      },
+    });
     setDoc(undefined);
     setRevision(undefined);
     setError(undefined);
@@ -525,61 +396,25 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     setNumber(1);
     setLevel(position?.level ?? fit);
     setEditing(undefined);
-    async function open() {
-      let data: ArrayBuffer | undefined;
-      try {
-        data = await bytes;
-      } catch {
-        if (active) setError(file.machine ? `Couldn’t read this PDF from ${file.machine}. Check the connection and file.` : "Couldn’t open this PDF.");
-        dispose();
-        return;
-      }
-      if (!active) return;
-      setReceiving(false);
-      if (!data || data.byteLength > 64 * 1024 * 1024) {
-        setError("Choose a PDF of 64 MiB or less.");
-        dispose();
-        return;
-      }
-      // Web Crypto snapshots the bytes before PDF.js transfers them. Let
-      // page rendering proceed independently of annotation verification.
-      if (canAnnotate) {
-        const verify = async () => {
-          const hash = await crypto.subtle.digest("SHA-256", data);
-          return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
-        };
-        void verify().catch(() => "").then(value => { if (active) setRevision(value); });
-      }
-      frames.continuous = Math.max(file.size ?? 0, data.byteLength) <= rendererLimit;
-      if (!frames.continuous) renderer?.dispose();
-      // Supply bytes only. No URL, auxiliary asset servers, forms or scripting.
-      // PDF.js takes a renderer port synchronously. Never share it with another document.
-      const prepared = frames.continuous && renderer?.connect();
-      const ports = GlobalWorkerOptions.rendererPorts;
-      try {
-        if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
-        loading = getDocument({
-          worker, data, CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
-          useWasm: false, disableWorkerRendering: !frames.continuous, maxImageSize: 24_000_000,
-          canvasMaxAreaInBytes: maxPixels * 4,
-        });
-      } finally {
-        if (prepared) GlobalWorkerOptions.rendererPorts = ports;
-      }
-      const pdf = await loading.promise;
+    void session.document.then(pdf => {
       if (!active) return;
       // PDF.js caches the promise. Start it before React lays out the toolbar.
       const first = Math.min(position?.page ?? 1, pdf.numPages);
       void pdf.getPage(first).catch(() => {});
       setNumber(first);
       setDoc(pdf);
-    }
-    void open().catch(reason => {
-      if (active) setError(reason instanceof PasswordException ?
-        "Password-protected PDFs aren’t supported yet." : "Couldn’t open this PDF.");
-      dispose();
+    }).catch(reason => {
+      if (!active) return;
+      setError(reason instanceof PdfSizeError ? "Choose a PDF of 64 MiB or less." :
+        reason instanceof PasswordException ? "Password-protected PDFs aren’t supported yet." :
+        reason instanceof PdfReadError && file.machine ? `Couldn’t read this PDF from ${file.machine}. Check the connection and file.` :
+        "Couldn’t open this PDF.");
     });
-    return dispose;
+    return () => {
+      active = false;
+      frames.clear();
+      session.dispose();
+    };
   }, [file, claim, frames, position, attempt, canAnnotate]);
   useLayoutEffect(() => {
     if (position && doc) {

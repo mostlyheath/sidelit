@@ -1,6 +1,6 @@
 # Verify the Scorro package
 
-Scorro is an experimental private workspace package. These commands build and test a local archive. They publish nothing and do not change the desktop app or its update channel.
+Scorro and Scorro PDF have experimental APIs. [Download the packages](https://mostlyheath.github.io/sidelit/scorro/#install) or build from source. These commands build and test a local archive. They publish nothing and do not change the desktop app or its update channel.
 
 ## Test a fresh archive
 
@@ -29,7 +29,7 @@ The temporary project is removed after the check. This tests local hosting with 
 out="$PWD/test-results/packaging"
 mkdir -p "$out"
 pnpm --dir packages/engine pack --pack-destination "$out"
-pnpm --dir packages/engine smoke "$out/sidelit-scorro-0.0.0.tgz"
+pnpm --dir packages/engine smoke "$out/sidelit-scorro-0.1.0.tgz"
 ```
 
 Pass an absolute archive path because pnpm runs the script from `packages/engine`. The [package README](../packages/engine/README.md) covers embedding the reader in a new project.
@@ -39,3 +39,39 @@ Pass an absolute archive path because pnpm runs the script from `packages/engine
 The workspace resolves TypeScript sources directly. The `prepack` script builds `dist/`, and pnpm applies `publishConfig.exports` to the packed manifest. Consumers receive ESM, declarations and styles for the root, `/reader`, `/loader`, `/render` and `/page.css` entry points. The parser worker is bundled with a DOM-free character decoder so a Vite consumer needs no special resolver settings. The host build processes the module worker URL, CSS imports, local font assets and lazy diagram import. Ship the complete host build output together.
 
 Scorro's MIT license is in `LICENSE`. The archive includes Plex, Inconsolata, KaTeX and Pele notices in `licenses/` and Vite's generated notices for bundled parser code in `dist/worker-licenses.md`. Include these alongside the host's own third-party notices when distributing the built application.
+
+## Build the Scorro site and both packages
+
+Use Node 24 or later, pnpm 10, zip, unzip, tar and Chromium. Run these commands at the repository root. The PDF check installs any dependencies missing from the pnpm cache. The Markdown check also permits downloads in CI.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm scorro:site
+downloads="$PWD/test-results/scorro-site/downloads"
+pnpm --dir packages/engine smoke "$downloads/sidelit-scorro-0.1.0.tgz"
+pnpm --dir packages/pdf smoke "$downloads/sidelit-scorro-pdf-0.1.0.tgz"
+pnpm exec node scripts/scorro-examples-smoke.mjs
+pnpm exec node scripts/scorro-site-smoke.mjs
+```
+
+The site lives in `site/scorro`. Its production build goes in `test-results/scorro-site`. Publish this directory at `scorro/` on the existing Pages branch. Preserve the playground at the root and all existing versioned downloads. The examples smoke check uses the local archives by default. After Pages deploys, run both live checks to exercise the published URLs.
+
+```sh
+pnpm exec node scripts/scorro-site-smoke.mjs https://mostlyheath.github.io/sidelit/scorro/
+pnpm exec node scripts/scorro-examples-smoke.mjs --live
+```
+
+## Publish to the npm registry
+
+These packages use independent versions from Sidelit. The API is experimental through 0.x. A package version does not change the anchor schema. Validate stored anchors with `readAnchor`, keep unknown records and use a new schema version for incompatible changes.
+
+Use an account with write access to the `@sidelit` scope. Publish the **same archives** verified above. Compare them with the public SHA256SUMS before publishing. Each archive can be rehearsed with `--dry-run`. A successful rehearsal does not verify account access.
+
+```sh
+pnpm whoami --registry=https://registry.npmjs.org/
+pnpm publish "$downloads/sidelit-scorro-0.1.0.tgz" --access public
+pnpm publish "$downloads/sidelit-scorro-pdf-0.1.0.tgz" --access public
+```
+
+Check each registry version and compare its tarball digest with the corresponding tested download before advertising a bare package name. Publishing these libraries does not require a Sidelit desktop release.

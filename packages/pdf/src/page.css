@@ -1,0 +1,28 @@
+/* PDF.js positions unrotated runs by percentage and supplies per-run scale. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  font: normal 1px/1 sans-serif;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+}
+.pdf-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+.pdf-text :is(span, br) {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+  transform-origin: 0 0;
+  font-size: calc(var(--font-height, 0px) * var(--total-scale-factor) * var(--min-font-size));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-text ::selection { background: #487ed060; color: transparent; }

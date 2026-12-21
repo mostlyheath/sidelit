@@ -1,10 +1,10 @@
 # Scorro
 
-**Experimental workspace package · unpublished**
+**Experimental API · [Scorro 0.1.0](https://mostlyheath.github.io/sidelit/scorro/)**
 
 [Product](../PRODUCT.md) · [Reader design](../DESIGN.md) · [Roadmap](../ROADMAP.md) · [Existing architecture](architecture.md)
 
-**Scorro is an open-source document engine for reading and annotating Markdown.** The Sidelit reader and a standalone browser playground use it.
+**Scorro is an open-source document engine for reading and annotating Markdown.** The Sidelit reader and a standalone browser playground use it. [Scorro PDF](../packages/pdf) provides PDF.js worker preparation, bounded page rendering, text layers and a frame cache. The application owns the surrounding controls and document access.
 
 An application supplies Markdown and a revision identity. A person reads, selects a sentence and can find it again in a later revision. Scorro maps what the reader saw back to what the author wrote. The application decides whether to save that selection as a question, send it somewhere or do nothing.
 

@@ -75,7 +75,7 @@ The trial passes when a person can put down a laptop, continue at the right pass
 
 ## Scorro distribution
 
-[SID-141](https://linear.app/steppe-ai/issue/SID-141/verify-a-standalone-scorro-package-before-offering-it-to-developers) checks distribution separately from the app trial. Keep the package unpublished during early use. Exercise the built artifact in a clean consumer. Publish only after the entry points, assets, license notices, examples and data compatibility policy have been tested. Decide package versioning independently of the app's version. A registry release is not a prerequisite for daily use.
+[SID-141](https://linear.app/steppe-ai/issue/SID-141/verify-a-standalone-scorro-package-before-offering-it-to-developers) tracks standalone distribution. [Scorro 0.1.0 and Scorro PDF 0.1.0](https://mostlyheath.github.io/sidelit/scorro/) have versioned archives, MIT licenses, [runnable examples](examples/scorro) and [isolated consumer checks](docs/scorro-distribution.md). Keep registry publication and package versioning separate from desktop releases.
 
 ## Tracking and releases
 

@@ -25,3 +25,11 @@ export function prepareRenderer() {
     };
   } catch { return undefined; }
 }
+
+export const pdfLimit = 64 * 1024 * 1024;
+
+// Resolve the asset URL at build time. Keep PDF.js out of Markdown startup.
+export function startWorker() {
+  const url = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);
+  return new Worker(url, { type: "module" });
+}

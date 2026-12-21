@@ -22,7 +22,9 @@ Connect to several Sidelit hosts over Rex or SSH. To send a PDF, run `sidelit --
 
 To try changes before the next stable release, choose **Nightly** in **Settings → Updates**, then **Sidelit → Check for Updates…**. [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly) is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
 
-[Scorro](packages/engine) is the MIT-licensed Markdown engine behind Reading View. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
+[Scorro](https://mostlyheath.github.io/sidelit/scorro/) is the MIT-licensed Markdown engine behind Reading View. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
+
+[Embed Scorro](packages/engine) · [Scorro PDF](packages/pdf) · [Standalone examples](examples/scorro) · [Reproduce the benchmarks](bench/competitive)
 
 ### Try the browser playground
 

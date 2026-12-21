@@ -1,0 +1,12 @@
+{
+  "name": "scorro-node-example",
+  "type": "module",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "dependencies": {
+    "@sidelit/scorro": "https://mostlyheath.github.io/sidelit/scorro/downloads/sidelit-scorro-0.1.0.tgz"
+  },
+  "scripts": {
+    "start": "node main.mjs"
+  }
+}

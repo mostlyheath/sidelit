@@ -1,0 +1,47 @@
+import { chromium } from "@playwright/test";
+import { preview } from "vite";
+import assert from "node:assert/strict";
+
+const server = process.argv[2] ? undefined : await preview({
+  configFile: "vite.scorro-site.config.ts", preview: { host: "127.0.0.1", port: 0 },
+});
+const url = process.argv[2] || "http://127.0.0.1:" + server.httpServer.address().port;
+const browser = await chromium.launch();
+try {
+  for (const width of [1280, 390, 320]) {
+    const page = await browser.newPage({ viewport: { width, height: 890 } });
+    const errors = [];
+    page.on("pageerror", e => errors.push(String(e)));
+    page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
+    await page.goto(url);
+    const mark = page.locator("#paper mark");
+    await mark.waitFor({ timeout: 12000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: "test-results/scorro-" + width + ".png" });
+    const quote = await mark.textContent();
+    await page.locator("#move").click();
+    await page.getByText("Found the same sentence one paragraph down.").waitFor();
+    assert.equal(await mark.textContent(), quote);
+    await page.locator("#remove").click();
+    await page.getByText(/No exact match/).waitFor();
+    assert.equal(await mark.count(), 0);
+    await page.locator("#reset").click();
+    await mark.waitFor();
+    for (const name of ["react","pdf","node","vanilla"]) {
+      await page.locator('[data-example="' + name + '"]').click();
+      assert((await page.locator("#snippet").textContent()).includes("@sidelit/scorro"));
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    for (const size of [80,420,1280]) {
+      await page.locator('[data-size="' + size + '"]').click();
+      assert.equal(await page.locator("#metrics strong").count(), 6);
+      assert(!(await page.locator("#metrics").textContent()).includes("NaN"));
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Scorro site passed at", width);
+  }
+} finally {
+  await browser.close();
+  await server?.close();
+}

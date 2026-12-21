@@ -12,7 +12,7 @@ const root = await mkdtemp(join(tmpdir(), "scorro-consumer-"));
 const run = (command, ...args) => execFileSync(command, args, { cwd: root, stdio: "inherit" });
 
 async function install() {
-  // No workspace resolution, aliases, lifecycle scripts or network on install.
+  // No workspace resolution, aliases, lifecycle scripts or network on a cached install.
   if (process.argv[2]) await copyFile(process.argv[2], join(root, "scorro.tgz"));
   else execFileSync("pnpm", ["pack", "--pack-destination", root], { stdio: "inherit" });
   const [archive] = (await readdir(root)).filter(file => file.endsWith(".tgz"));
@@ -29,7 +29,7 @@ async function install() {
   await copyFile("scripts/consumer.ts", join(root, "main.ts"));
   await writeFile(join(root, "index.html"),
     '<!doctype html><main style="height:600px"></main><script type="module" src="./main.ts"></script>');
-  run("pnpm", "install", "--offline", "--ignore-scripts");
+  run("pnpm", "install", process.env.CI ? "--prefer-offline" : "--offline", "--ignore-scripts");
 
   const pkg = join(root, "node_modules/@sidelit/scorro");
   assert(!(await readdir(pkg)).includes("src"));

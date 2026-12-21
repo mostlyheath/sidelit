@@ -8,6 +8,11 @@ on:
   pull_request:
     paths:
       - "packages/engine/**"
+      - "packages/pdf/**"
+      - "site/scorro/**"
+      - "examples/scorro/**"
+      - "scripts/scorro-*.mjs"
+      - "vite.scorro-site.config.ts"
       - "src/scorro/**"
       - "playground/**"
       - "bench/corpus/**"
@@ -49,6 +54,14 @@ jobs:
           cache: true
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify standalone Scorro packages, examples and site
+        run: |
+          pnpm scorro:site
+          downloads="$PWD/test-results/scorro-site/downloads"
+          pnpm --dir packages/engine smoke "$downloads/sidelit-scorro-0.1.0.tgz"
+          pnpm --dir packages/pdf smoke "$downloads/sidelit-scorro-pdf-0.1.0.tgz"
+          pnpm exec node scripts/scorro-examples-smoke.mjs
+          pnpm exec node scripts/scorro-site-smoke.mjs
       - run: pnpm bench:scorro:corpus
       - if: always() && hashFiles('test-results/scorro-corpus/report.md') != ''
         run: cat test-results/scorro-corpus/report.md >> "$GITHUB_STEP_SUMMARY"

@@ -1,15 +1,9 @@
-import { prepareRenderer, rendererLimit } from "./scorro/pdf-renderer";
+import { prepareRenderer, rendererLimit, startWorker, pdfLimit } from "@sidelit/scorro-pdf/workers";
 import type { PdfFile, PdfInput, PdfWorkspace } from "./scorro/PdfReader";
 import { Component, useEffect, useState, type ReactNode } from "react";
 
 type Reader = typeof import("./scorro/PdfReader").default;
 type State = { failed: boolean; reader?: Reader };
-
-// Resolve the asset URL at build time. Keep PDF.js out of Markdown startup.
-function startWorker() {
-  const url = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);
-  return new Worker(url, { type: "module" });
-}
 
 // Only prepare code. A picker or drag can be abandoned without granting a file.
 class PdfPreparation {
@@ -63,7 +57,7 @@ export function usePdfPreparation() {
 }
 
 function read(file: PdfFile) {
-  return file.size === undefined || file.size <= 64 * 1024 * 1024 ? file.arrayBuffer() : undefined;
+  return file.size === undefined || file.size <= pdfLimit ? file.arrayBuffer() : undefined;
 }
 
 export default class PdfTrial extends Component<{ workspace?: PdfWorkspace; preparation: PdfPreparation; file: PdfFile; onClose: () => void }, State> {

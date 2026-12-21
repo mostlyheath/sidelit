@@ -89,3 +89,34 @@ Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conven
 **Peak MiB** is the highest single Chromium renderer's lifetime resident high-water mark from Linux `/proc`. The renderer harness samples it after the Find check. It includes earlier work in that process, including browser initialization, and excludes other processes. It cannot measure total app RAM, retained JS heap, or the incremental cost of a file. Peak values for reopens are cumulative. See the individual app notes for sampling boundaries.
 
 **Scorro playground.** The optimized browser playground starts on the included example. The clock starts on the file input's change event after Playwright transfers the bytes and before the app decodes them. A new file name forces a new session. Completion here is the first frame observing the ready reader. We check the final reference and section, table and equation counts before scrolling. Find times input in the open search box to the first frame with the last reference in the viewport. The three sizes rotate across three rounds with a fresh browser per size per round. Renderer memory is sampled on readiness.
+
+## Scorro 0.1.0
+
+[Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://mostlyheath.github.io/sidelit/scorro/#bench)
+
+Measured on Linux in Chromium 159.0.8154.6 with eight logical CPUs (AMD EPYC-Milan). Figures below are medians in milliseconds for the first open in four fresh browsers per renderer and size. Each cell gives **Scorro / markdown-it**. The raw file also includes two reopens per process, the range of timings, content counts, machine details and fixture hashes.
+
+| Report | First visible paragraph | Complete DOM | Browser Find |
+| --- | ---: | ---: | ---: |
+| 171,569 bytes | 24 / 180 | 187 / 191 | 36 / 35 |
+| 900,799 bytes | 45 / 539 | 269 / 550 | 444 / 84 |
+| 2,747,713 bytes | 56 / 1,493 | 713 / 1,500 | 1,250 / 232 |
+
+The clock starts after loading the modules, with input already in memory. Scorro can prepare a worker and fonts during module loading. It shows provisional text while parsing. The complete DOM measurement waits for the last append and another frame. It can still exclude offscreen layout. Browser Find uses `window.find` near the end of the report and waits for the result to come into view. This costs more on Scorro’s larger documents with deferred layout. It does not time the package’s own `reader.find`.
+
+Use the harness and engine from [d7ba62b](https://github.com/mostlyheath/sidelit/tree/d7ba62bf1af1c761cbf342108d1e5904aab299c4) for the recorded run. The Markdown engine implementation is unchanged in the 0.1.0 packaging commit. Run on an otherwise idle machine. The comparator uses markdown-it 14.3.4 with footnotes and KaTeX. The synthetic data has regular sections and repeated formulas, so avoid generalizing these numbers to other documents, hardware or applications.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+READER_PAIR=1 pnpm bench:readers
+pnpm exec node bench/competitive/summary.mjs --pair test-results/reader-comparison
+```
+
+To summarize just the published samples on the packaging commit, including their ranges and reopens:
+
+```sh
+samples=$(mktemp -d)
+cp bench/competitive/results/scorro-0.1.0.json "$samples/pair.json"
+pnpm exec node bench/competitive/summary.mjs --pair "$samples"
+```

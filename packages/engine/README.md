@@ -2,7 +2,15 @@
 
 Scorro is a Markdown reading engine. Give it text, a stable document ID and a revision. It renders the document progressively, locates passages and maps a selection back to the original source. It needs no editor, React, desktop APIs or AI service.
 
-The API is experimental. The local package includes ESM, TypeScript declarations, scoped page styles and a bundled parser worker. It is unpublished.
+The API is experimental. The local package includes ESM, TypeScript declarations, scoped page styles and a bundled parser worker. It is distributed as a versioned archive.
+
+## Install in a Vite project
+
+```sh
+pnpm add https://mostlyheath.github.io/sidelit/scorro/downloads/sidelit-scorro-0.1.0.tgz
+```
+
+[Interactive demo](https://mostlyheath.github.io/sidelit/scorro/) · [Vanilla JS, React and server examples](https://github.com/mostlyheath/sidelit/tree/main/examples/scorro) · [Separate PDF package](https://github.com/mostlyheath/sidelit/tree/main/packages/pdf)
 
 ## Embed a reader
 
@@ -37,7 +45,7 @@ demo=$(mktemp -d)
 pnpm --dir packages/engine pack --pack-destination "$demo"
 cd "$demo"
 echo '{"name":"scorro-demo","private":true,"type":"module","packageManager":"pnpm@10.33.2"}' > package.json
-pnpm add ./sidelit-scorro-0.0.0.tgz
+pnpm add ./sidelit-scorro-0.1.0.tgz
 pnpm add -D vite@8.3.4 typescript@6.0.3
 echo '<!doctype html><meta name="viewport" content="width=device-width"><main style="height:100dvh"></main><script type="module" src="/main.ts"></script>' > index.html
 ```

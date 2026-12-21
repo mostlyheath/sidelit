@@ -24,7 +24,7 @@ await build({
     name: "bundle-pdf-parser",
     enforce: "pre",
     transform(code, id) {
-      if (!id.endsWith("/src/PdfTrial.tsx")) return;
+      if (!id.endsWith("/packages/pdf/src/workers.ts")) return;
       return code.replace(
         'const url = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url);\n  return new Worker(url,',
         'return new Worker(new URL("' + parser + '", import.meta.url),');

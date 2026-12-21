@@ -1,7 +1,6 @@
 {
   "name": "@sidelit/scorro",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -44,7 +43,9 @@
         "types": "./dist/page.css.d.ts",
         "default": "./dist/page.css"
       }
-    }
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "5.3.0",
@@ -59,5 +60,13 @@
     "remark-math": "6.0.0",
     "remark-parse": "^11.0.0",
     "unified": "^11.0.5"
-  }
+  },
+  "description": "Progressive Markdown rendering, search and passage anchors across revisions. Works with or without a browser.",
+  "homepage": "https://mostlyheath.github.io/sidelit/scorro/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mostlyheath/sidelit.git",
+    "directory": "packages/engine"
+  },
+  "bugs": "https://github.com/mostlyheath/sidelit/issues"
 }

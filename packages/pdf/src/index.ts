@@ -1,0 +1,238 @@
+import {
+  AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
+  type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
+} from "pdfjs-dist/legacy/build/pdf.mjs";
+import { rendererLimit, rendererUrl, startWorker, prepareRenderer, pdfLimit } from "./workers.js";
+import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./canvas.js";
+export { releaseCanvas } from "./canvas.js";
+export { PasswordException };
+export type { PDFDocumentProxy, PDFPageProxy };
+
+GlobalWorkerOptions.rendererSrc = rendererUrl();
+
+const maxPixels = 10_000_000;
+type Frame = { source: PDFPageProxy; canvas: HTMLCanvasElement; layer: HTMLDivElement; fitWidth?: number };
+
+// Two recent frames and one optional forward frame, each at most 10 MB RGBA.
+export const cachePixels = 2_500_000;
+export class Frames {
+  continuous = false;
+  private entries = new Map<string, Frame>();
+  private source?: PDFPageProxy;
+  interrupted = false;
+  // Only one decoded page at a time, including speculative draws.
+  prepare(page: PDFPageProxy) {
+    if (this.source !== page) this.source?.cleanup();
+    this.source = page;
+  }
+  get reversing() { return this.interrupted && !!this.ahead; }
+  resumeOnReturn(key: string, drawing: ReturnType<typeof paint>) {
+    if (!this.interrupted || this.source !== drawing.source) return false;
+    void this.hold(key, drawing);
+    return true;
+  }
+  private ahead?: { key: string; drawing: ReturnType<typeof paint> };
+  page(number: number) {
+    if (this.ahead?.drawing.source.pageNumber === number) return this.ahead.drawing.source;
+    for (const frame of this.entries.values()) if (frame.source.pageNumber === number) return frame.source;
+  }
+  private discardAhead() {
+    if (!this.ahead) return;
+    const { drawing } = this.ahead;
+    this.ahead = undefined;
+    drawing.cancel();
+    releaseCanvas(drawing.canvas);
+  }
+  async startAhead(source: PDFPageProxy, size: ReturnType<typeof geometry>) {
+    if (this.entries.has(size.key) || this.ahead) return;
+    this.prepare(source);
+    await this.hold(size.key, paint(source, size));
+  }
+  private async hold(key: string, drawing: ReturnType<typeof paint>) {
+    this.ahead = { key, drawing };
+    try {
+      await drawing.raster;
+      if (await drawing.selection && drawing.layer.childElementCount <= 1500) return;
+    } catch { /* Only foreground failures should be visible. */ }
+    if (this.ahead?.drawing === drawing) this.discardAhead();
+  }
+  take(key: string, source: PDFPageProxy, width: number) {
+    // Transfer ownership even if paint is still in progress. Only the new
+    // owner may cancel the drawing or attach its canvas and text.
+    const prepared = this.ahead?.key === key ? this.ahead.drawing : undefined;
+    if (prepared) this.ahead = undefined;
+    else this.discardAhead();
+    const frame = this.entries.get(key);
+    this.entries.delete(key);
+    // Keep the way back to fit width through a sequence of zoom steps.
+    if (this.entries.size > 1) this.evict(source, width);
+    return { frame, prepared };
+  }
+  keep(key: string, frame: Frame) {
+    if (frame.canvas.width * frame.canvas.height <= cachePixels && frame.layer.childElementCount <= 1500)
+      this.entries.set(key, frame);
+  }
+  release(canvas: HTMLCanvasElement | null) {
+    if (!canvas) return;
+    for (const frame of this.entries.values()) if (frame.canvas === canvas) return;
+    releaseCanvas(canvas);
+  }
+  private evict(source?: PDFPageProxy, width?: number) {
+    const entries = this.entries.entries();
+    let [key, frame] = entries.next().value!;
+    if (source && frame.source === source && frame.fitWidth === width)
+      [key, frame] = entries.next().value!;
+    this.entries.delete(key);
+    // A visible intermediate zoom stays painted until draw replaces it.
+    if (!source || !frame.canvas.isConnected) releaseCanvas(frame.canvas);
+  }
+  clear() {
+    this.discardAhead();
+    this.source?.cleanup();
+    this.source = undefined;
+    while (this.entries.size) this.evict();
+  }
+}
+
+export function geometry(source: PDFPageProxy, width: number, zoom: number, pixels = maxPixels) {
+  if (!(width > 0 && zoom > 0 && pixels >= 1 && pixels <= maxPixels))
+    throw new RangeError("Invalid page dimensions or pixel budget");
+  const base = source.getViewport({ scale: 1 });
+  const viewport = source.getViewport({ scale: width * zoom / base.width });
+  const { width: w, height: h } = viewport;
+  if (!(w >= 1 && h >= 1 && w <= 32768 && h <= 32768)) throw new Error("Invalid PDF page size");
+  const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(w, h), Math.sqrt(pixels / (w * h)));
+  const key = [source.pageNumber, w, h, ratio].join("/");
+  return { viewport, w, h, key, zoom, pixelWidth: Math.max(1, Math.floor(w * ratio)),
+    pixelHeight: Math.max(1, Math.floor(h * ratio)) };
+}
+
+export function paint(source: PDFPageProxy, { viewport, w, h, zoom, pixelWidth, pixelHeight }: ReturnType<typeof geometry>) {
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.width = pixelWidth;
+  canvas.height = pixelHeight;
+  const task = source.render({
+    canvas, viewport, annotationMode: AnnotationMode.DISABLE,
+    transform: [canvas.width / w, 0, 0, canvas.height / h, 0, 0],
+  });
+  if (zoom > 1) prepareZoom(canvas, task);
+  const layer = document.createElement("div");
+  layer.className = "pdf-text";
+  // PDF.js emits positioned text nodes only. A scan or broken text map
+  // must not prevent reading the page image.
+  let text: TextLayer | undefined;
+  let selection: Promise<boolean> | undefined;
+  try {
+    text = new TextLayer({ container: layer, viewport, textContentSource: source.streamTextContent() });
+    layer.style.setProperty("--total-scale-factor", String(viewport.scale * viewport.userUnit));
+    const rotated = viewport.rotation % 180 !== 0;
+    layer.style.width = (rotated ? h : w) + "px";
+    layer.style.height = (rotated ? w : h) + "px";
+    selection = text.render().then(() => true, () => false);
+  } catch { /* The raster is still useful without selectable text. */ }
+  return { source, get canvas() { return renderedCanvas(canvas); }, layer, raster: task.promise, selection,
+    cancel() { task.cancel(); text?.cancel(); } };
+}
+
+export type PdfInput = {
+  port: Worker;
+  renderer?: ReturnType<typeof prepareRenderer>;
+  bytes?: Promise<ArrayBuffer>;
+};
+
+export class PdfSizeError extends Error {}
+export class PdfReadError extends Error {}
+
+interface LoadOptions {
+  size?: number;
+  onBytes?: (data: ArrayBuffer, useRenderer: boolean) => void;
+  onFailure?: () => void;
+}
+
+/** Claim a dedicated parser and optional prepared renderer. Dispose on close, even during loading. */
+export function loadPdf({ port, bytes, renderer }: PdfInput, options: LoadOptions = {}) {
+  let loading: PDFDocumentLoadingTask | undefined;
+  let worker: PDFWorker | undefined;
+  let disposed = false;
+  let rejectOpen: (reason: Error) => void;
+  const stopped = new Promise<never>((_, reject) => { rejectOpen = reject; });
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    port.onerror = null;
+    rejectOpen(new DOMException("Closed PDF", "AbortError"));
+    const release = () => { worker?.destroy(); port.terminate(); renderer?.dispose(); };
+    if (loading) void loading.destroy().then(release, release);
+    else release();
+  }
+  port.onerror = () => {
+    rejectOpen(new Error("PDF worker failed"));
+    dispose();
+    options.onFailure?.();
+  };
+  async function open() {
+    if (options.size !== undefined && options.size > rendererLimit) renderer?.dispose();
+    worker = PDFWorker.create({ port, verbosity: VerbosityLevel.ERRORS });
+    let data: ArrayBuffer | undefined;
+    try { data = await bytes; }
+    catch { throw new PdfReadError("Unable to read the PDF"); }
+    if (disposed) throw new DOMException("Closed PDF", "AbortError");
+    if (!data || data.byteLength > pdfLimit || (options.size ?? 0) > pdfLimit)
+      throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
+    const useRenderer = Math.max(options.size ?? 0, data.byteLength) <= rendererLimit;
+    options.onBytes?.(data, useRenderer);
+    if (!useRenderer) renderer?.dispose();
+    // PDF.js claims its renderer synchronously. Restore its global ports
+    // before yielding so another document cannot take this worker.
+    const prepared = useRenderer && renderer?.connect();
+    const ports = GlobalWorkerOptions.rendererPorts;
+    try {
+      if (prepared) GlobalWorkerOptions.rendererPorts = [prepared];
+      loading = getDocument({
+        worker, data, CanvasFactory: PdfCanvasFactory, verbosity: VerbosityLevel.ERRORS, enableXfa: false, useWorkerFetch: false,
+        useWasm: false, disableWorkerRendering: !useRenderer, maxImageSize: 24_000_000,
+        canvasMaxAreaInBytes: maxPixels * 4,
+      });
+    } finally {
+      if (prepared) GlobalWorkerOptions.rendererPorts = ports;
+    }
+    return loading.promise;
+  }
+  const document = Promise.race([open(), stopped]).catch(error => { dispose(); throw error; });
+  return { document, dispose };
+}
+
+/** Open an authorized local Blob or transfer ownership of a non-shared ArrayBuffer. */
+export function openPdf(input: Blob | ArrayBuffer) {
+  const size = input instanceof ArrayBuffer ? input.byteLength : input.size;
+  if (size > pdfLimit) throw new PdfSizeError("Choose a PDF of 64 MiB or less.");
+  const bytes = input instanceof ArrayBuffer ? Promise.resolve(input) : input.arrayBuffer();
+  const port = startWorker();
+  return loadPdf({ port, bytes, renderer: size <= rendererLimit ? prepareRenderer() : undefined }, { size });
+}
+
+/** Paint one page at the requested CSS width. Release the returned frame on replacement. */
+export async function renderPage(pdf: PDFDocumentProxy, pageNumber: number, width: number, zoom = 1) {
+  const page = await pdf.getPage(pageNumber);
+  const size = geometry(page, width, zoom);
+  const drawing = paint(page, size);
+  const element = document.createElement("div");
+  element.style.cssText = `position:relative;overflow:hidden;width:${size.w}px;height:${size.h}px`;
+  let released = false;
+  function dispose() {
+    if (released) return;
+    released = true;
+    element.remove();
+    drawing.cancel();
+    releaseCanvas(drawing.canvas);
+    page.cleanup();
+  }
+  try {
+    await drawing.raster;
+    drawing.canvas.style.cssText = "display:block;width:100%;height:100%";
+    element.append(drawing.canvas);
+    if (await drawing.selection) element.append(drawing.layer);
+    return { element, dispose };
+  } catch (error) { dispose(); throw error; }
+}

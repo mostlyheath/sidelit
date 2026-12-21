@@ -1,0 +1,51 @@
+{
+  "name": "@sidelit/scorro-pdf",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./workers": "./src/workers.ts",
+    "./page.css": "./src/page.css"
+  },
+  "files": [
+    "dist",
+    "licenses"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "pnpm run build",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./workers": {
+        "types": "./dist/workers.d.ts",
+        "default": "./dist/workers.js"
+      },
+      "./page.css": {
+        "types": "./dist/page.css.d.ts",
+        "default": "./dist/page.css"
+      }
+    },
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "version": "0.1.0",
+  "description": "Browser PDF rendering with bounded canvases, selectable text and worker preparation, powered by PDF.js.",
+  "homepage": "https://mostlyheath.github.io/sidelit/scorro/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mostlyheath/sidelit.git",
+    "directory": "packages/pdf"
+  },
+  "bugs": "https://github.com/mostlyheath/sidelit/issues"
+}
