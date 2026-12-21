@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAB5ZN78YG2HNQQBRZE9GXD5",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "COMPATIBILITY.md",
+    "DESIGN.md",
+    "browser/mock.ts",
+    "browser/reading-appearance.spec.ts",
+    "browser/remote.spec.ts",
+    "browser/scorro-desktop.spec.ts",
+    "browser/scorro-direct.spec.ts",
+    "browser/scorro-pdf.spec.ts",
+    "docs/architecture.md",
+    "docs/safety-invariants.md",
+    "packages/engine/README.md",
+    "packages/engine/src/anchors.ts",
+    "packages/engine/src/core.ts",
+    "src-tauri/src/main.rs",
+    "src-tauri/src/reading.rs",
+    "src-tauri/src/service.rs",
+    "src/App.tsx",
+    "src/Dialogs.tsx",
+    "src/QuickOpen.tsx",
+    "src/ReadingList.tsx",
+    "src/ReadingTools.tsx",
+    "src/ReadingView.tsx",
+    "src/RemoteDialog.tsx",
+    "src/SettingsDialog.tsx",
+    "src/Toolbar.tsx",
+    "src/Welcome.tsx",
+    "src/api.ts",
+    "src/formats.ts",
+    "src/reading-workspace.css",
+    "src/reading.ts",
+    "src/scorro/Appearance.tsx",
+    "src/scorro/Contents.tsx",
+    "src/scorro/PdfReader.tsx",
+    "src/scorro/Reader.tsx",
+    "src/scorro/appearance.css",
+    "src/scorro/line-match.ts",
+    "src/scorro/memory.ts",
+    "src/scorro/pdf-reader.css",
+    "src/scorro/reader.css",
+    "src/style.css",
+    "tests/reading.test.ts",
+    "tests/scorro-line-match.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 550870,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 58542241,
+    "output_tokens": 91057,
+    "api_call_count": 368
+  },
+  "redaction": {
+    "replacements": 335,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 41,
+      "credentialed_uri": 0,
+      "entropy": 322,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
