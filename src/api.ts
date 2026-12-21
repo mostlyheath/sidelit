@@ -353,6 +353,7 @@ export const api = {
   /** Restarts into the update installed in this run. */
   restartAfterUpdate: () => invoke<void>("restart_after_update"),
   ready: () => invoke<OpenRequest[]>("ready"),
+  choosePdf: () => invoke<void>("choose", { folder: false, pdfOnly: true }),
   choose: (folder: boolean) => invoke<void>("choose", { folder }),
   openPdf: (path: string) => onThisMac([path], () => invoke<ArrayBuffer>("open_pdf", { path })),
   open: (path: string) => onThisMac([path], () => invoke<Opened>("open_document", { path })),
@@ -399,6 +400,7 @@ export const api = {
     onThisMac(messagePaths(message), () => invoke<DeliveryAck>("send_feedback", { targetId, message: { ...message, selection: feedbackSelection(message.selection) } })),
   // Notes from a newer Sidelit are not read: the record is empty, and `newer` is their format.
   loadReview: () => invoke<{ record: ReviewRecord; newer?: number }>('load_review').then(({ record, newer }) => ({ ...record, ...(newer ? { newer } : {}) })),
+  openReadingPdf: (index: number) => invoke<ArrayBuffer>("open_reading_pdf", { index }),
   openReading: (index: number) => invoke<Opened | null>("open_reading", { index }),
   readingChanges: () => invoke<string[]>("reading_changes"),
   readingQuestions: () => invoke<ReadingQuestions>("reading_questions"),

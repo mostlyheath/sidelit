@@ -152,7 +152,7 @@ components:
 
 Sidelit owns the reading experience, from typography and navigation to annotations and the window itself. [Scorro](docs/document-engine.md) supplies the Markdown page and passage locations.
 
-A single document has one toolbar and no tab strip. Library opens the workspace sidebar. Contents opens the current document’s outline and marks. When a second document arrives, show both tabs. Escape dismisses a control or exits focus mode. Closing the last document returns to Home. Match the surrounding controls to the reader’s chosen paper. The [desktop conventions](#desktop-conventions) still govern the existing app. The three images come from interactive design studies with an adapted technical passage. They show intent. The actual report, ordinary files and real devices determine whether the defaults work.
+A single document has one toolbar and no tab strip. Library opens the workspace sidebar. Contents opens the current document’s outline and marks. When a second document arrives, show the tabs in opening order above the toolbar in every mode. Give each document one close button. Use the space below the tabs for the current section or page controls. Keep Document actions at the right and omit editing commands for PDFs. On Home and in Reading, show the source machine, unavailable state and saved PDF page alongside the title. Escape dismisses a control or exits focus mode. Closing the last document returns to Home. Match the surrounding controls to the reader’s chosen paper. The [desktop conventions](#desktop-conventions) still govern the existing app. The three images come from interactive design studies with an adapted technical passage. They show intent. The actual report, ordinary files and real devices determine whether the defaults work.
 
 ## The page
 
@@ -173,7 +173,9 @@ Bundle the fonts, italics and license notices for offline use. Keep meaningful f
 
 ### Colors
 
-Start new reader profiles on Paper. Respect saved choices, including system appearance. Keep the reader palette separate from the desktop chrome. The swatches below are prototype values to test in the actual webview.
+Start new reader profiles on Paper. Home, Markdown Reading View and PDF tabs share that paper across the title bar, Library, tabs, menus and dialogs. Leave the PDF page itself in its original colors. Use the same panel, text, selection and focus colors for a command whether it opens from the toolbar, keyboard or a context menu.
+
+Settings → Appearance and the reader’s **Aa** panel share the same paper choice. Edit and Source keep their independent interface theme, including the option to follow system appearance. Check each light paper against a dark editor and each dark paper against a light editor. A common palette on both sides can hide a misplaced menu.
 
 | Reading theme | Paper | Ink | Links and focus | Highlight |
 | --- | --- | --- | --- | --- |

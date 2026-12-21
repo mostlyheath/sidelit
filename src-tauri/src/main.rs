@@ -481,6 +481,7 @@ fn main() {
             service::choose,
             service::open_document,
             service::open_pdf,
+            service::open_reading_pdf,
             service::read_document,
             service::save_document,
             service::close_document,

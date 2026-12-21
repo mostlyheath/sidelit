@@ -415,6 +415,11 @@ test.describe("the dialog", () => {
     await dialog(page).getByRole("button", { name: /^arthur/ }).click();
     await expect(dialog(page).getByRole("button", { name: /^notes\.md/ })).toBeVisible();
     const field = dialog(page).getByRole("textbox", { name: "Or open a path on arthur" });
+    await field.fill("reports/paper.pdf");
+    await field.press("Enter");
+    await expect(field).toHaveAccessibleDescription(/Send the PDF from arthur.*sidelit -- paper.pdf/);
+    expect(await mock.calls("remote_pdf")).toEqual([]);
+    expect(await mock.calls("remote_open")).toEqual([]);
     await field.fill("reports/../reports/plan.md");
     await field.press("Enter");
     await expect(thereTab(page, "plan.md")).toHaveAttribute("aria-current", "page");

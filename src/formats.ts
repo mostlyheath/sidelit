@@ -10,6 +10,9 @@ export const NOT_TEXT = "Not for a code or text file";
  * sign into `k`, so the window would call a name Markdown that Rust calls text. */
 export const asciiLower = (text: string) => text.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
 
+// PDF snapshots stay outside the text document and editor model.
+export const pdfPath = (path: string) => /[^/]\.pdf$/i.test(path);
+
 export function formatForPath(path: string): DocumentFormat {
   if (isClipboard(path)) return "markdown";
   // As Rust's `Path::extension`: a name that only starts with a dot, such as `.html`, has none.

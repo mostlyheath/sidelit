@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { Preferences } from "./scorro/preferences";
+import type { ReadingOrigin } from "./scorro/memory";
 import Icon from "./Icon";
 
-export interface ReadingWorkspace {
-  sidebar: boolean;
-  onPaper: (paper: Preferences["theme"]) => void;
+export interface DocumentActions {
+  pdf?: boolean;
+  readWhy?: string;
+  editor?: boolean;
   editWhy?: string;
-  canSave: boolean;
-  canSaveAs: boolean;
+  canSave?: boolean;
+  canSaveAs?: boolean;
   action: (id: string) => void;
+}
+
+export interface ReadingWorkspace extends DocumentActions {
+  sidebar: boolean;
+  tabbed: boolean;
+  path: string;
+  origin: RefObject<(() => ReadingOrigin) | null>;
+  back?: () => void;
   find: RefObject<(() => void) | null>;
   close: () => void;
 }
 
 /** The document owns the menu. Keyboard and menu actions still pass through the
  * window's availability checks and the same draft and close transactions. */
-export function ReadingTools({ workspace }: { workspace: ReadingWorkspace }) {
+export function ReadingTools({ workspace }: { workspace: DocumentActions }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const group = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -51,11 +60,14 @@ export function ReadingTools({ workspace }: { workspace: ReadingWorkspace }) {
       <button onClick={() => run("open")}><Icon type="open" />Open document…</button>
       <button onClick={() => run("palette")}><Icon type="search" />Search commands</button>
       <hr />
-      <button disabled={!!workspace.editWhy} title={workspace.editWhy} onClick={() => run("mode-edit")}><Icon type="edit" />Edit</button>
-      <button onClick={() => run("mode-source")}><Icon type="server" />Source</button>
-      {workspace.canSave && <button onClick={() => run("save")}><Icon type="file" />Save</button>}
-      {workspace.canSaveAs && <button onClick={() => run("save-as")}><Icon type="file" />Save As…</button>}
-      <hr />
+      {!workspace.pdf && <>
+        {workspace.editor && <button disabled={!!workspace.readWhy} title={workspace.readWhy} onClick={() => run("mode-read")}><Icon type="file" />Read</button>}
+        <button disabled={!!workspace.editWhy} title={workspace.editWhy} onClick={() => run("mode-edit")}><Icon type="edit" />Edit</button>
+        <button onClick={() => run("mode-source")}><Icon type="server" />Source</button>
+        {workspace.canSave && <button onClick={() => run("save")}><Icon type="file" />Save</button>}
+        {workspace.canSaveAs && <button onClick={() => run("save-as")}><Icon type="file" />Save As…</button>}
+        <hr />
+      </>}
       <button onClick={() => run("settings")}><Icon type="settings" />Settings…</button>
     </div>}
   </div>;

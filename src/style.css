@@ -1966,6 +1966,19 @@ button[data-copied]:not(.copy-button) {
    the section's panel below it. All four panels stay in the layout — the ones not open unseen — so the window
    keeps one size, the tallest section's, and does not jump when the person moves between sections. */
 .settings-dialog[open] { display: flex; flex-direction: column; width: 520px; max-height: calc(100vh - var(--space-6)); overflow: hidden; padding: 16px 24px; }
+.settings-heading { margin: 8px 0; font-size: var(--text-row); font-weight: 600; color: var(--strong); }
+.settings-dialog .sc-swatches { margin: var(--space-3) var(--space-1) var(--space-4); }
+.settings-dialog .sc-swatches button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  font-size: var(--text-label);
+}
+.settings-dialog .sc-swatches b { padding-block: var(--space-2); font: 500 var(--text-title) "IBM Plex Serif", Georgia, serif; text-align: center; }
+.settings-dialog .sc-swatches [aria-pressed=true] { color: var(--accent); }
+.settings-dialog .sc-swatches [aria-pressed=true] b { outline-color: var(--accent); }
 .settings-tabs { display: flex; gap: var(--space-1); margin: 0 0 var(--space-2); }
 .settings-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 1 1 0; min-height: 48px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); font-size: var(--text-small); color: var(--muted); }
 .settings-tab[aria-selected="true"] { background: var(--row-selected); color: var(--strong); }
@@ -1991,7 +2004,38 @@ button[data-copied]:not(.copy-button) {
 .settings-dialog .dialog-actions { margin-top: var(--space-3); align-items: center; }
 .settings-dialog .dialog-actions .settings-note { margin-right: auto; }
 .settings-actions { display: flex; padding: var(--space-1) 0; }
-@media (max-width: 560px) { .settings-row { flex-wrap: wrap; gap: var(--space-2); } .settings-row select { max-width: 100%; } }
+/* Keep all Appearance controls visible on a short laptop window. */
+@media (min-width: 680px) and (max-height: 640px) {
+  .settings-dialog[open] { width: 664px; padding: var(--space-3) var(--space-4); }
+  .settings-tab { flex-direction: row; gap: var(--space-2); min-height: 32px; }
+  .settings-panel:has(.settings-themes) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 184px;
+    column-gap: var(--space-5);
+    align-content: start;
+  }
+  .settings-panel:has(.settings-themes) > .settings-group {
+    grid-template-columns: 1fr;
+    align-content: start;
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+    padding: 0 0 0 var(--space-4);
+  }
+  .settings-dialog select.field { padding-block: var(--space-1); }
+  .settings-dialog .sc-swatches b { padding-block: var(--space-1); }
+  .settings-show { grid-template-columns: 1fr; }
+  .settings-heading { margin: var(--space-1) 0; }
+  .settings-dialog .sc-swatches { margin-block: var(--space-2); }
+}
+@media (max-width: 560px) {
+  .settings-dialog[open] { max-width: calc(100vw - 24px); padding: 16px; }
+  .settings-tab { padding-inline: var(--space-1); }
+  .settings-group { grid-template-columns: 1fr; }
+  .settings-show { gap: var(--space-1) var(--space-2); }
+  .settings-row { flex-wrap: wrap; gap: var(--space-2); }
+  .settings-row select { max-width: 100%; }
+  .settings-segments button { padding-inline: var(--space-2); }
+}
 .session-details { margin: 0 0 var(--space-2); }
 .session-details summary { cursor: pointer; color: var(--muted); }
 .session-details p { margin: var(--space-1) 0 0; color: var(--muted); }

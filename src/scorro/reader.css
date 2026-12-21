@@ -161,3 +161,16 @@
   margin: 1px 0 0;
   color: var(--sc-link);
 }
+.sc-load.sc-source-only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-block: 4px;
+  pointer-events: auto;
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-line);
+  color: var(--sc-ink);
+}
+.sc-source-only button:first-child { color: var(--sc-link); text-decoration: underline; }

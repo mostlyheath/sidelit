@@ -79,6 +79,43 @@ function sourcePart(doc: ScorroDocument, node: Nodes, value: string, from: numbe
   if (!from && to === value.length) return { start, end };
 }
 
+/** Resolve a literal source hit to a visible text run. Visit each leaf once,
+ * even when a long code block or paragraph repeats the same word. */
+export function matchSourceText(doc: ScorroDocument, { start, end }: SourceRange): ScorroMatch | undefined {
+  if (doc.partial || end <= start || !boundary(doc.input.text, start) || !boundary(doc.input.text, end)) return;
+  const block = doc.root.children.findIndex(({ position }) =>
+    (position?.start.offset ?? Infinity) <= start && (position?.end.offset ?? 0) >= end);
+  if (block < 0) return;
+  const text = doc.input.text.slice(start, end);
+  let offset = 0;
+  function visit(node: Nodes): ScorroMatch | undefined {
+    if ("children" in node) {
+      const gap = childSeparator(node).length;
+      for (const child of node.children) {
+        const hit = visit(child);
+        if (hit) return hit;
+        offset += gap;
+      }
+      offset -= node.children.length ? gap : 0;
+      return;
+    }
+    const value = plainText(node);
+    const base = offset;
+    offset += value.length;
+    const from = node.position?.start.offset, to = node.position?.end.offset;
+    if (!value || from === undefined || to === undefined || start < from || end > to) return;
+    const raw = doc.input.text.slice(from, to);
+    const index = raw === value ? start - from : node.type === "text"
+      ? decodeString(raw.slice(0, start - from)).length : start - from - raw.indexOf(value);
+    if (index < 0 || !value.startsWith(text, index)) return;
+    const span = sourcePart(doc, node, value, index, index + text.length);
+    if (span?.start === start && span.end === end) {
+      return { block, start: base + index, end: base + index + text.length };
+    }
+  }
+  return visit(doc.root.children[block]);
+}
+
 /** Return only verified spans. Hidden syntax between text runs stays outside the selection. */
 export function sourceRanges(doc: ScorroDocument, match: ScorroMatch): SourceRange[] | undefined {
   const { block, start, end } = match;

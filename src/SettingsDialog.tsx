@@ -1,3 +1,4 @@
+import { PaperChoices, type ReadingPreferences } from "./scorro/Appearance";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { RecoveryStatus, SystemFonts, UpdateChannel } from "./api";
 import Dialog from "./Dialog";
@@ -29,7 +30,7 @@ let remembered: SectionName = "general";
 
 // App owns the preferences. Where a menu item offers the same choice, it calls the same setter.
 export default function SettingsDialog({
-  appearance, onAppearance, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
+  readingPreferences: [prefs, apply, notice], appearance, onAppearance, fonts, installed, onFontsOpen, onFont, size, onSize, fullWidth, onFullWidth, caret, onCaret, shown, onShown, notify, onNotify,
   openScorro, onOpenScorro, channel, channelNewer, onChannel, onUpdates, recovery, onRecovery, close,
 }: {
   channel: UpdateChannel;
@@ -38,6 +39,7 @@ export default function SettingsDialog({
   onChannel: (channel: UpdateChannel) => void;
   // Runs Sidelit → Check for Updates…, the action table's `updates` action, which stays live behind this dialog.
   onUpdates: () => void;
+  readingPreferences: ReadingPreferences;
   appearance: Appearance;
   onAppearance: (change: Partial<Appearance>) => void;
   fonts: Record<FontKey, SavedFont>;
@@ -102,30 +104,36 @@ export default function SettingsDialog({
         </div>
       </div>
       <div role="tabpanel" className={panel(open === "appearance")} id={`${id}-panel-appearance`} aria-labelledby={`${id}-tab-appearance`}>
-        <div className="settings-row">
-          <span id={`${id}-mode`}>Appearance</span>
-          <Segments labelledBy={`${id}-mode`} value={appearance.mode} options={MODES} onChange={mode => onAppearance({ mode })} />
+        <div className="settings-themes">
+          <h3 className="settings-heading">Reading paper</h3>
+          <PaperChoices prefs={prefs} apply={apply} />
+          {notice && <p className="settings-note" role="status">{notice}</p>}
+          <h3 className="settings-heading">Editor</h3>
+          <div className="settings-row">
+            <span id={`${id}-mode`}>Appearance</span>
+            <Segments labelledBy={`${id}-mode`} value={appearance.mode} options={MODES} onChange={mode => onAppearance({ mode })} />
+          </div>
+          <div className="settings-row">
+            <label htmlFor={`${id}-light`}>Light theme</label>
+            <select id={`${id}-light`} className="field" value={appearance.light} onChange={e => onAppearance({ light: LIGHT_THEMES[e.target.selectedIndex] })}>
+              {LIGHT_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
+            </select>
+          </div>
+          <div className="settings-row">
+            <label htmlFor={`${id}-dark`}>Dark theme</label>
+            <select id={`${id}-dark`} className="field" value={appearance.dark} onChange={e => onAppearance({ dark: DARK_THEMES[e.target.selectedIndex] })}>
+              {DARK_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
+            </select>
+          </div>
+          <div className="settings-row">
+            <span id={`${id}-width`}>Editor width</span>
+            <Segments labelledBy={`${id}-width`} value={fullWidth ? "full" : "capped"} onChange={(value) => onFullWidth(value === "full")}
+              options={[{ value: "capped", label: "About 76 characters" }, { value: "full", label: "Full width" }]} />
+          </div>
+          <label className="settings-check">
+            <input type="checkbox" checked={caret} onChange={(e) => onCaret(e.target.checked)} />Blinking caret
+          </label>
         </div>
-        <div className="settings-row">
-          <label htmlFor={`${id}-light`}>Light theme</label>
-          <select id={`${id}-light`} className="field" value={appearance.light} onChange={e => onAppearance({ light: LIGHT_THEMES[e.target.selectedIndex] })}>
-            {LIGHT_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
-          </select>
-        </div>
-        <div className="settings-row">
-          <label htmlFor={`${id}-dark`}>Dark theme</label>
-          <select id={`${id}-dark`} className="field" value={appearance.dark} onChange={e => onAppearance({ dark: DARK_THEMES[e.target.selectedIndex] })}>
-            {DARK_THEMES.map(name => <option key={name} value={name}>{THEME_NAMES[name]}</option>)}
-          </select>
-        </div>
-        <div className="settings-row">
-          <span id={`${id}-width`}>Reading width</span>
-          <Segments labelledBy={`${id}-width`} value={fullWidth ? "full" : "capped"} onChange={(value) => onFullWidth(value === "full")}
-            options={[{ value: "capped", label: "About 76 characters" }, { value: "full", label: "Full width" }]} />
-        </div>
-        <label className="settings-check">
-          <input type="checkbox" checked={caret} onChange={(e) => onCaret(e.target.checked)} />Blinking caret
-        </label>
         <Group id={`${id}-show`} title="Show">
           <div className="settings-show">
             {SWITCHES.map((s) => <label key={s.name} className="settings-check">
@@ -135,6 +143,7 @@ export default function SettingsDialog({
         </Group>
       </div>
       <div role="tabpanel" className={panel(open === "fonts")} id={`${id}-panel-fonts`} aria-labelledby={`${id}-tab-fonts`}>
+        <p className="settings-note">For reading type and spacing, open Aa in a Markdown document. The controls here adjust the editor and interface.</p>
         <div className="settings-row">
           <span id={`${id}-size`}>Text size</span>
           <div className="settings-stepper" role="group" aria-labelledby={`${id}-size`}>

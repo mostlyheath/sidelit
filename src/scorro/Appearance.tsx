@@ -4,6 +4,8 @@ import "./appearance.css";
 
 export { defaults, papers, type Preferences } from "./preferences";
 
+export type ReadingPreferences = ReturnType<typeof useReadingPreferences>;
+
 export function useReadingPreferences() {
   const [{ prefs, notice }, update] = useState(loadPreferences);
   // Opening a document or a settings panel never writes to storage.
@@ -30,6 +32,17 @@ interface Props {
   notice?: string;
   apply: (p: Preferences) => void;
 }
+export function PaperChoices({ prefs, apply }: Pick<Props, "prefs" | "apply">) {
+  return <div className="sc-swatches" role="group" aria-label="Page color">
+    {(Object.keys(papers) as (keyof typeof papers)[]).map(key => {
+      const [name, background, color] = papers[key];
+      return <button key={key} aria-pressed={prefs.theme === key} onClick={() => apply({ ...prefs, theme: key })}>
+        <b aria-hidden="true" style={{ background, color }}>Aa</b>{name}
+      </button>;
+    })}
+  </div>;
+}
+
 export function Appearance({ prefs, compact, notice, apply, history }: Props) {
   const pair = (key: "serif" | "medium" | "justify", label: string, first: string, second: string, firstValue = true) => (
     <div className={"sc-pair sc-" + key} role="group" aria-label={label}>
@@ -54,14 +67,7 @@ export function Appearance({ prefs, compact, notice, apply, history }: Props) {
   }
   return <>
     {notice && <p className="sc-pref-notice" role="status">{notice}</p>}
-    <div className="sc-swatches" role="group" aria-label="Page color">
-      {(Object.keys(papers) as (keyof typeof papers)[]).map(key => {
-        const [name, background, color] = papers[key];
-        return <button key={key} aria-pressed={prefs.theme === key} onClick={() => apply({ ...prefs, theme: key })}>
-          <b aria-hidden="true" style={{ background, color }}>Aa</b>{name}
-        </button>;
-      })}
-    </div>
+    <PaperChoices prefs={prefs} apply={apply} />
     {pair("serif", "Typeface", "Plex Serif", "Plex Sans")}
     {slider("size")}
     <div className="sc-spacing">

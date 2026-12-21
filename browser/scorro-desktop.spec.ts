@@ -12,6 +12,21 @@ async function openFromMenu(page: Page, mock: Mock) {
   await expect(page.locator("dialog .scorro-reader")).toHaveAttribute("data-state", "ready");
 }
 
+test("paper chosen in an editor preview is shared with Settings", async ({ page, mock }) => {
+  const original = await editor(page).elementHandle();
+  await openFromMenu(page, mock);
+  await reader(page).getByRole("button", { name: "Reading settings" }).click();
+  await reader(page).getByRole("button", { name: "Dusk" }).click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(reader(page)).toHaveCount(0);
+  await mock.emit("menu-action", "settings");
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await expect(page.getByRole("button", { name: "Dusk", pressed: true })).toBeVisible();
+  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await mock.documentWrites()).toEqual([]);
+});
+
 test("the palette opens a read-only page and Escape returns to the same editor without a write", async ({ page, mock }) => {
   const original = await editor(page).elementHandle();
   await page.keyboard.press("Control+k");

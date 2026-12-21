@@ -65,7 +65,7 @@ The DOM-free root entry point exports `readAnchor` for validating stored JSON va
 
 ## Lower-level entry points
 
-- `@sidelit/scorro` exposes synchronous `parseDocument`, literal `findMatches`, `blockText`, `sourceRanges` and passage anchors. Match offsets are half-open UTF-16 ranges within one block. Source offsets refer to the exact input, including frontmatter.
+- `@sidelit/scorro` exposes synchronous `parseDocument`, literal `findMatches`, `blockText`, `sourceRanges` and passage anchors. Match offsets are half-open UTF-16 ranges within one block. Source offsets refer to the exact input, including frontmatter. For a literal source hit, `matchSourceText(document, { start, end })` returns its verified visible range in a single text run. Hidden syntax, partial documents and unverifiable ranges yield `undefined`.
 - `@sidelit/scorro/loader` provides worker-backed `loadDocument(input, signal, onPreview?)`.
 - `@sidelit/scorro/render` exposes `createRenderer`, `installMathSelection` and `selectionAnchor` for hosts managing their own DOM. Supply a container and abort signal for delegated link handling. Call the selection disposer on teardown. The page stylesheet expects a `.scorro` ancestor and a `.scorro-page` article.
 

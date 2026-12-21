@@ -3,6 +3,7 @@ import { prepareParser } from "@sidelit/scorro/loader";
 import { api } from "./api";
 import { clipboardLink, isClipboard } from "./clipboard-page";
 import { isRemote, machineOf } from "./remote-id";
+import type { ReadingPreferences } from "./scorro/Appearance";
 import type { ReadingWorkspace } from "./ReadingTools";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
@@ -11,7 +12,7 @@ import type { QuestionLibrary, ReadingTarget } from "./scorro/memory";
 import { useReadingTime, type Reading } from "./reading";
 import { dirty, type Document } from "./documents";
 
-const loadReader = () => import("./scorro/Reader").then(({ Reader }) => ({ default: Reader }));
+const loadReader = () => import("./scorro/Reader").then(({ ConfiguredReader }) => ({ default: ConfiguredReader }));
 const Reader = lazy(loadReader);
 
 // Read and Scorro share one DOM Selection. Remember the original endpoints, including direction.
@@ -38,7 +39,8 @@ export function rememberReadSelection({ path, revision }: Document) {
 
 /** The desktop reading surface. Only the editor-first preference uses the optional preview dialog.
  * A watcher can replace the buffer underneath us. Keep the current passage until the reader accepts that change. */
-export default function ReadingView({ doc, title, file, reading, direct, target, visit, onRemoteLink, onClose, workspace }: {
+export default function ReadingView({ doc, title, file, reading, direct, target, visit, onRemoteLink, onClose, workspace, preferences }: {
+  preferences: ReadingPreferences;
   workspace?: ReadingWorkspace;
   reading: Reading;
   direct?: boolean;
@@ -130,7 +132,7 @@ export default function ReadingView({ doc, title, file, reading, direct, target,
         <Suspense fallback={opening}>
           {open && (memory ? <Reader library={memory.temporary ? undefined : library} onReady={setReady} history={history} memory={memory} input={{ id: memory.id, revision: input.revision, text: input.text }}
             title={title} detail={machine ? "on " + machine + " · read only" : dirty(doc) && !changed ? "Unsaved draft" : undefined}
-            workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening)}
+            preferences={preferences} destination={target} workspace={workspace} onClose={workspace ? undefined : close} onLink={onLink} loadImage={clipboard ? undefined : loadImage} /> : opening)}
         </Suspense>
       </Contained>
     </div>

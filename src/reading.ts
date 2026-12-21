@@ -25,6 +25,7 @@ export interface Place extends Partial<Record<View, Anchor>> {
   seen?: { at: number; hash: string };
   handed?: number;
   scorro?: ReaderPlace;
+  pdf?: { page: number; total: number; level: number };
 }
 interface Backend {
   loadReading(): Promise<{ entries: Place[]; newer?: number }>;
@@ -80,6 +81,15 @@ export class Reading {
   watch(path: string, reset: (stop: boolean) => void) {
     this.watching = { path, reset };
     return () => { if (this.watching?.reset === reset) this.watching = undefined; };
+  }
+
+  pdf(path: string) { return this.places.get(path)?.pdf; }
+
+  recordPdf(path: string, pdf: Place["pdf"], first: boolean) {
+    if (first) this.forgotten.delete(path);
+    // A recent document can exist without remembering its position.
+    if (!first && !pdf && !this.pdf(path)) return;
+    if (!this.forgotten.has(path)) this.update(path, { pdf, handed: undefined });
   }
 
   handoff(path: string) {

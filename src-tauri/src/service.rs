@@ -47,6 +47,12 @@ pub struct Service(pub Mutex<Inner>, Mutex<()>);
 
 impl Service {
     // For a saved canonical name, before even asking whether it exists.
+    pub(crate) fn covers_reading(&self, path: &Path) -> bool {
+        if files::pdf(path) {
+            return self.0.lock().unwrap().grants.contains(path);
+        }
+        self.covers(path)
+    }
     pub(crate) fn covers(&self, path: &Path) -> bool {
         let inner = self.0.lock().unwrap();
         inner.covers(path)
@@ -296,10 +302,12 @@ pub fn ready(state: State<Service>, reviews: State<crate::verdicts::Verdicts>) -
 }
 
 #[tauri::command]
-pub async fn choose(app: AppHandle, folder: bool) -> Result<()> {
+pub async fn choose(app: AppHandle, folder: bool, pdf_only: Option<bool>) -> Result<()> {
     let dialog = app.dialog().file();
     let selected = if folder {
         dialog.blocking_pick_folder()
+    } else if pdf_only == Some(true) {
+        dialog.add_filter("PDF", &["pdf"]).blocking_pick_file()
     } else {
         // Local PDFs use a bounded binary read. Other files must be UTF-8.
         dialog.blocking_pick_file()
@@ -349,6 +357,11 @@ fn pdf_bytes(state: &Service, path: &Path) -> Result<Vec<u8>> {
     if !path.is_absolute() || !files::pdf(path) || !state.0.lock().unwrap().grants.contains(path) {
         return Err(FAILED.into());
     }
+    read_pdf(path)
+}
+
+fn read_pdf(path: &Path) -> Result<Vec<u8>> {
+    const FAILED: &str = "Could not read this PDF.";
     let bytes = files::read_canonical(path, files::PDF_LIMIT).map_err(|_| FAILED)?;
     if !files::pdf_header(&bytes) {
         return Err(FAILED.into());
@@ -359,6 +372,50 @@ fn pdf_bytes(state: &Service, path: &Path) -> Result<Vec<u8>> {
 #[tauri::command]
 pub async fn open_pdf(state: State<'_, Service>, path: PathBuf) -> Result<tauri::ipc::Response> {
     pdf_bytes(&state, &path).map(tauri::ipc::Response::new)
+}
+
+// A history slot identifies a candidate, never a grant. Recheck after
+// approval and read without following symlinks before granting just the PDF.
+pub(crate) fn open_listed_pdf(
+    state: &Service,
+    reading: &crate::reading::Reading,
+    index: usize,
+    approve: impl FnOnce(&Path) -> bool,
+) -> Result<Vec<u8>> {
+    let path = reading.listed(index)?;
+    if !path.is_absolute() || !files::pdf(&path) {
+        return Err("Invalid PDF entry.".into());
+    }
+    let granted = state.0.lock().unwrap().grants.contains(&path);
+    if !granted && !approve(&path) {
+        return Ok(Vec::new());
+    }
+    if reading.listed(index)? != path {
+        return Err("This reading place changed.".into());
+    }
+    let bytes = read_pdf(&path)?;
+    state.0.lock().unwrap().grants.insert(path);
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn open_reading_pdf(
+    app: AppHandle,
+    state: State<'_, Service>,
+    reading: State<'_, crate::reading::Reading>,
+    index: usize,
+) -> Result<tauri::ipc::Response> {
+    open_listed_pdf(&state, &reading, index, |path| {
+        app.dialog()
+            .message(format!(
+                "Open {}?\n\nThis allows access to this PDF only.",
+                path.display()
+            ))
+            .title("Open a PDF you read before")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    })
+    .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -402,6 +459,9 @@ pub(crate) fn open_listed(
     approve: impl FnOnce(&Path) -> bool,
 ) -> Result<Option<Opened>> {
     let path = reading.listed(index)?;
+    if files::pdf(&path) {
+        return Err("Open this file in the PDF reader.".into());
+    }
     if !state.covers_document(&path) && !approve(&path) {
         return Ok(None);
     }

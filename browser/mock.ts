@@ -525,7 +525,7 @@ export function installMock(cfg: MockConfig) {
     }),
     search_contents: ({ path, query }: { path: string; query: string }) => ({
       matches: Object.entries(disk).filter(([file]) => file.startsWith(path + "/")).flatMap(([file, text]) =>
-        text.split("\n").flatMap((line, i) => line.toLowerCase().includes(query.toLowerCase()) ? [{ path: file, line: i + 1, snippet: line.trim(), text: query }] : [])),
+        text.split("\n").flatMap((line, i) => line.toLowerCase().includes(query.toLowerCase()) ? [{ path: file, line: i + 1, snippet: line.trim(), text: line.slice(line.toLowerCase().indexOf(query.toLowerCase())).slice(0, query.length) }] : [])),
       incomplete: false,
     }),
     // A link resolves against the document's folder; it works when the fake disk has the file.
@@ -592,6 +592,12 @@ export function installMock(cfg: MockConfig) {
       return annotationToken(path);
     },
     reading_changes: () => (cfg.reading ?? []).filter(p => p.seen && covered(p.path) && p.path in disk && hash(disk[p.path]) !== p.seen.hash).map(p => p.path),
+    open_reading_pdf: ({ index }: { index: number }) => {
+      const path = listedReading[index]?.path;
+      if (!path || !cfg.approveReading) return new ArrayBuffer(0);
+      if (!disk[path]?.startsWith("%PDF-")) throw new Error("Could not read this PDF.");
+      return Uint8Array.from(disk[path], char => char.charCodeAt(0)).buffer;
+    },
     open_reading: ({ index }: { index: number }) => {
       const path = listedReading[index]?.path;
       if (!path || (!covered(path) && !cfg.approveReading)) return null;

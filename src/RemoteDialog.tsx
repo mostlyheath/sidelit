@@ -114,7 +114,7 @@ function MachineList({ listed, remote, onChoose, onAdded, onForget, onReload }: 
     onReload();
   };
   return <>
-    <p className="search-status">Choose a machine with the Sidelit host installed. Sidelit reads Markdown there and cannot change it.</p>
+    <p className="search-status">Browse Markdown on a connected host. For a PDF, send it from the host to this Mac and open it from Reading. Remote files are read-only.</p>
     <ul className="quick-results link-problems remote-list" ref={list} aria-label="Machines" onKeyDown={(event) => rowKeys(event)}>
       {rows.map((machine) => {
         const status = remote.states[machine] ?? listed.machines.find((m) => m.machine === machine);
@@ -350,7 +350,10 @@ function Browse({ machine, attempt, onOpen, onGranted, close, focus }: { machine
     const absolute = cleanPath(text.startsWith("/") ? text : `${remotePath(folder)}/${text}`);
     return absolute && isMarkdownName(absolute) ? remoteId(machine, absolute) : undefined;
   };
-  const pathWhy = !path.trim() ? "Type or paste a path first" : !typed() ? "Give the path of a .md or .markdown file" : opening ? "Opening" : undefined;
+  const pdf = /\.pdf$/i.test(path.trim());
+  const pathWhy = !path.trim() ? "Type or paste a path first"
+    : pdf ? "Send this PDF from the host and open it from Reading"
+    : !typed() ? "Give the path of a .md or .markdown file" : opening ? "Opening" : undefined;
 
   return <>
     {folder && <p className="search-status remote-folder" title={remotePath(folder)}>{remotePath(folder)}</p>}
@@ -375,9 +378,13 @@ function Browse({ machine, attempt, onOpen, onGranted, close, focus }: { machine
       <label className="field-label" htmlFor={field}>Or open a path on {machine}</label>
       <div className="remote-path-row">
         <input id={field} className="field" value={path} maxLength={4096} spellCheck={false} autoCapitalize="off" autoComplete="off"
+          aria-describedby={pdf ? field + "-pdf" : undefined}
           placeholder={folder ? `${remotePath(folder)}/notes.md` : "/path/to/notes.md"} onChange={(event) => setPath(event.target.value)} />
         <button type="submit" className="standard" aria-disabled={pathWhy ? true : undefined} title={pathWhy}>Open</button>
       </div>
+      {pdf && <p className="search-status" role="status" id={field + "-pdf"}>
+        Send the PDF from {machine} with <code>sidelit -- paper.pdf</code>, using your file’s path. Look for it in Reading.
+      </p>}
     </form>
   </>;
 }

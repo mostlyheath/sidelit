@@ -46,11 +46,11 @@
 .sc-settings .sc-medium button:last-child { font-weight: 500; }
 .sc-slide {
   display: grid;
-  grid-template-columns: min(120px, 48%) 1fr 48px;
+  grid-template-columns: min(120px, 48%) minmax(0, 1fr) 56px;
   align-items: center;
   gap: 8px;
 }
-.sc-slide .sc-value { color: var(--sc-link); text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.sc-slide .sc-value { white-space: nowrap; color: var(--sc-link); text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
 .sc-slide input {
   margin: 0;
   width: 100%;

@@ -1,6 +1,6 @@
-import { formatForPath } from "./formats";
-import { isRemote } from "./remote-id";
-import type { Place } from "./reading";
+import { formatForPath, pdfPath } from "./formats";
+import { machineOf, whereOn } from "./remote-id";
+import { canContinue, type Row } from "./ReadingList";
 import { loadPreferences } from "./scorro/preferences";
 import Icon from "./Icon";
 import { Icon as ReaderIcon } from "./scorro/Icon";
@@ -20,8 +20,8 @@ interface Home {
   sidebar: boolean;
   toggleSidebar: () => void;
   palette: () => void;
-  places: Place[];
-  open: (path: string) => void;
+  rows: Row[];
+  open: (row: Row) => void;
 }
 
 export default function Welcome({ report, onPdf, onNew, offer, dark, home }: { home?: Home; report: (e: unknown, doing?: string) => void; onNew: () => void; onPdf?: () => void; offer?: SetupOffer; dark: boolean }) {
@@ -31,11 +31,23 @@ export default function Welcome({ report, onPdf, onNew, offer, dark, home }: { h
     <button aria-label="Dismiss the set-up offer" onClick={offer.onDismiss}>Not Now</button>
   </div>;
   if (home) {
-    const recent = home.places.filter(p => p.seen && !p.handed && !isRemote(p.path) && formatForPath(p.path) === "markdown")
-      .sort((a, b) => b.updated - a.updated).slice(0, 5);
+    const recent = home.rows.filter(r => pdfPath(r.path) || r.waiting || formatForPath(r.path) === "markdown").slice(0, 5);
     const resume = loadPreferences().prefs.resume;
-    const current = resume && recent.find(p => p.scorro && !p.scorro.end);
-    const others = recent.filter(p => p !== current);
+    const current = resume ? recent.find(canContinue) : undefined;
+    const detail = (row: Row) => {
+      const machine = machineOf(row.path);
+      return [machine && "on " + machine, row.away && "Not reachable",
+        resume && row.pdf && `Page ${row.pdf.page} of ${row.pdf.total}`].filter(Boolean).join(" · ");
+    };
+    const list = (label: string, rows: Row[]) => rows.length > 0 && <section aria-label={label} className="recent-pages">
+      <h2>{label}</h2>
+      {rows.map(row => <button key={row.path} onClick={() => home.open(row)} aria-disabled={row.away || undefined}
+        title={machineOf(row.path) ? whereOn(row.path) : row.path}>
+        <Icon type="file" /><span>{row.path.split("/").pop()}</span>
+        <small>{detail(row) || "Open"}</small>
+        {!row.away && <Icon type="chevron" />}
+      </button>)}
+    </section>;
     return <>
       <header className="home-bar">
         <button aria-label="Library" title="Library" aria-expanded={home.sidebar} onClick={home.toggleSidebar}><ReaderIcon name="library" /></button>
@@ -51,19 +63,15 @@ export default function Welcome({ report, onPdf, onNew, offer, dark, home }: { h
           </div>
           {current && <section className="continue-reading">
             <h2>Continue reading</h2>
-            <button title={current.path} onClick={() => home.open(current.path)}>
+            <button title={machineOf(current.path) ? whereOn(current.path) : current.path} onClick={() => home.open(current)}>
               <span>{current.path.split("/").pop()}</span><Icon type="chevron" />
+              {detail(current) && <small>{detail(current)}</small>}
+              {current.pdf && <progress aria-label="Reading progress" max={current.pdf.total} value={current.pdf.page} />}
               {!!current.scorro?.total && <progress aria-label="Reading progress" max={current.scorro.total} value={current.scorro.block} />}
             </button>
           </section>}
-          {others.length > 0 && <section aria-label="Recently read" className="recent-pages">
-            <h2>Recently read</h2>
-            {others.map(({ path, scorro }) => <button key={path} onClick={() => home.open(path)} title={path}>
-              <Icon type="file" /><span>{path.split("/").pop()}</span>
-              <small>{resume && scorro && !scorro.end ? "Resume" : "Open"}</small>
-              <Icon type="chevron" />
-            </button>)}
-          </section>}
+          {list("Unread", recent.filter(row => row.state === "Unread"))}
+          {list("Recently read", recent.filter(row => row !== current && row.state !== "Unread"))}
         </div>
       </section>
       {setup}

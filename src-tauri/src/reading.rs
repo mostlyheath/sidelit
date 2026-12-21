@@ -122,6 +122,15 @@ pub struct Entry {
     source: Option<Anchor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scorro: Option<ScorroPlace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pdf: Option<PdfPlace>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+struct PdfPlace {
+    page: u32,
+    total: u32,
+    level: u8,
 }
 
 impl Entry {
@@ -142,6 +151,11 @@ impl Entry {
                 .as_ref()
                 .is_none_or(|s| s.at <= MAX_TIME && lower_hex(&s.hash, 64))
             && self.scorro.as_ref().is_none_or(ScorroPlace::valid)
+            && self.pdf.as_ref().is_none_or(|pdf| {
+                files::pdf(Path::new(&self.path))
+                    && (1..=pdf.total).contains(&pdf.page)
+                    && pdf.level < 9
+            })
             && [&self.read, &self.edit, &self.source]
                 .into_iter()
                 .flatten()
@@ -324,7 +338,7 @@ pub async fn store_reading(
     entries: Vec<Entry>,
 ) -> Result<()> {
     let mut listed = reading.0.lock().unwrap_or_else(|e| e.into_inner());
-    let keep = save(&folder(&app)?, entries, |path| state.covers(path))?;
+    let keep = save(&folder(&app)?, entries, |path| state.covers_reading(path))?;
     for slot in listed.iter_mut() {
         if slot.as_ref().is_some_and(|p| !keep.contains(p)) {
             *slot = None;
@@ -589,6 +603,50 @@ mod tests {
         save(&dir, vec![], |_| true).unwrap();
         assert!(link(&undone, "first", answer).is_err());
         assert_eq!(annotations::load(&folder, &id).unwrap().data, Some(data));
+    }
+
+    #[test]
+    fn listed_pdf_needs_exact_approval_and_grants_no_folder() {
+        use crate::service::{open_listed, open_listed_pdf};
+        let (_t, dir) = root();
+        let path = dir.join("sample.PDF");
+        let link = dir.join("linked.pdf");
+        let bytes = b"%PDF-1.7\n%\xff\x00";
+        fs::write(&path, bytes).unwrap();
+        symlink(&path, &link).unwrap();
+        let reading = Reading(Mutex::new(vec![
+            Some(path.to_str().unwrap().into()),
+            Some(link.to_str().unwrap().into()),
+        ]));
+        let state = Service::default();
+        let entry: Entry = serde_json::from_value(json!({
+            "path":path, "updated":10, "pdf":{"page":2,"total":8,"level":3}
+        }))
+        .unwrap();
+        assert!(entry.valid());
+        assert!(open_listed_pdf(&state, &reading, 0, |_| false)
+            .unwrap()
+            .is_empty());
+        assert!(!state.covers_reading(&path));
+        assert!(open_listed(&state, &reading, 0, |_| true).is_err());
+        assert!(open_listed_pdf(&state, &reading, 1, |_| true).is_err());
+        assert!(!state.covers(&link));
+        assert_eq!(
+            open_listed_pdf(&state, &reading, 0, |p| p == path).unwrap(),
+            bytes
+        );
+        assert!(state.covers_reading(&path));
+        assert!(!state.covers(&dir));
+        assert!(state.document(&path).is_err());
+        save(&dir, vec![entry], |p| state.covers_reading(p)).unwrap();
+        assert_eq!(read(&dir).unwrap().entries[0].pdf.as_ref().unwrap().page, 2);
+        let other = Service::default();
+        assert!(open_listed_pdf(&other, &reading, 0, |_| {
+            reading.0.lock().unwrap()[0] = None;
+            true
+        })
+        .is_err());
+        assert!(!other.covers(&path));
     }
 
     #[test]

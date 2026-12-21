@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { api } from "./api";
 import Btn from "./Btn";
 import Icon from "./Icon";
@@ -10,7 +11,7 @@ import type { shownChoice } from "./mode-switch";
 const COMMAND_KEY: Record<string, string> = Object.fromEntries(COMMANDS.filter((c) => c.keys.length).map((c) => [c.id, glyphs(c.keys[0])]));
 
 export default function Toolbar({
-  bar, sidebar, onToggleSidebar, report, onDevServer,
+  bar, actions, title, sidebar, onToggleSidebar, report, onDevServer,
   requestMark, requestWord, hasSelection, hasRequest, requestBegun, unsentRequest, requestOpen, onRequest,
   notesCount, notesError, notesOpen, onNotes,
   inspect, onInspect,
@@ -19,6 +20,8 @@ export default function Toolbar({
   modes, shownMode, readWhy, editWhy, onRead, onEdit, onSource,
   serverUrl, onCloseServer,
 }: {
+  actions?: ReactNode;
+  title?: ReactNode;
   bar: ReturnType<typeof toolbarItems>;
   sidebar: boolean;
   onToggleSidebar: () => void;
@@ -82,7 +85,7 @@ export default function Toolbar({
       {bar.inspect && <button className={'toolbar-action' + (inspect ? ' tool-active' : '')} aria-label="Inspect" aria-pressed={inspect} onClick={onInspect} title={`Inspect an element${hint("inspect")}`}>
         <Icon type="inspect" /><span>Inspect</span>
       </button>}
-      <div className="toolbar-space" />
+      <div className="toolbar-space">{title}</div>
       {/* Items that come and go sit after the steady ones, so none of them moves another. */}
       {bar.save && (
         <Btn
@@ -128,6 +131,7 @@ export default function Toolbar({
         </div>
       )}
       {serverUrl && <button className="server-close" onClick={onCloseServer}>Close server preview</button>}
+      {actions}
     </header>
   );
 }

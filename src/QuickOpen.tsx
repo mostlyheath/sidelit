@@ -10,7 +10,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
   workspace: string;
   open: (path: string) => Promise<void>;
   // Opens the document and points at the matched text.
-  find: (path: string, text: string) => Promise<void>;
+  find: (path: string, text: string, line: number) => Promise<void>;
   close: () => void;
   initialContents?: boolean;
 }) {
@@ -46,7 +46,7 @@ export default function QuickOpen({ workspace, open, find, close, initialContent
     if (opening || loading) return;
     setOpening(true);
     try {
-      if (result.match) await find(result.path, result.match.text);
+      if (result.match) await find(result.path, result.match.text, result.match.line);
       else await open(result.path);
       close();
     } catch (e) { setError(e); }

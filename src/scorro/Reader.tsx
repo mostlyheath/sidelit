@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { resolveAnchors, SCORRO_LIMIT, type ScorroInput } from "@sidelit/scorro";
-import { Appearance, useReadingPreferences, readingStyle, type Preferences } from "./Appearance";
+import { Appearance, useReadingPreferences, readingStyle, type ReadingPreferences, type Preferences } from "./Appearance";
 import { Questions } from "./Questions";
-import type { ReadingMemory, QuestionLibrary } from "./memory";
+import type { ReadingMemory, QuestionLibrary, ReadingTarget } from "./memory";
 import type { ReaderHistory } from "../reading";
 import { capturePlace, followPlace, restorePlace, type ReturnPlace } from "./resume";
 import { useBookmarks } from "./bookmarks";
 import { ReadingTools, type ReadingWorkspace } from "../ReadingTools";
-import { Contents } from "./Contents";
+import { Contents, sectionAt } from "./Contents";
 import { Icon } from "./Icon";
 import { useTables } from "./Tables";
 import { useFigures, type BundledFigure } from "./figures";
 import type { LocalImage } from "../api";
 import { CitationReturn, ReferencePanel, type Citation, type Reference } from "./Reference";
+import { lineMatch } from "./line-match";
 import { Find, showMatch } from "./Find";
 import { mountPage, observePosition, prepareDestination, type Place, type ReadingState } from "./surface";
 import "@sidelit/scorro/page.css";
@@ -30,6 +31,7 @@ export interface ReaderProps {
   workspace?: ReadingWorkspace;
   memory?: ReadingMemory;
   library?: QuestionLibrary;
+  destination?: ReadingTarget;
   onReady?: (revision: string) => void;
   history?: ReaderHistory;
   occupied?: RefObject<boolean>;
@@ -39,13 +41,18 @@ type Panel = "settings" | "find" | "reference" | "margin";
 type Visit = ReturnPlace & { citation?: Citation };
 
 export function Reader(props: ReaderProps) {
+  const preferences = useReadingPreferences();
+  return <ConfiguredReader {...props} preferences={preferences} />;
+}
+
+export function ConfiguredReader({ preferences, ...props }: ReaderProps & { preferences: ReadingPreferences }) {
   // Keep the reader's typography across files, but never reuse a different revision's locations.
-  const [prefs, setPrefs, notice] = useReadingPreferences();
+  const [prefs, setPrefs, notice] = preferences;
   return <ReadingSession key={JSON.stringify([props.input.id, props.input.revision])} {...props}
     prefs={prefs} setPrefs={setPrefs} notice={notice} />;
 }
 
-function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, onReady, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
+function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, destination, onReady, history, occupied, prefs, setPrefs, notice }: ReaderProps & {
   prefs: Preferences;
   notice?: string;
   setPrefs: (prefs: Preferences) => void;
@@ -65,7 +72,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const [width, setWidth] = useState(0);
   const [smallPage, setSmallPage] = useState(false);
   const [focus, setFocus] = useState(false);
-  const target = library?.target;
+  const target = destination ?? library?.target;
   const [panel, setPanel] = useState<Panel | undefined>(target?.noteId && memory?.notes.some(q => q.id === target.noteId) ? "margin" : undefined);
   const [ref, setRef] = useState<Reference>();
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
@@ -91,7 +98,23 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     const timer = setTimeout(() => setMissing(false), 6500);
     return () => clearTimeout(timer);
   }, [missing]);
+  const [sourceOnly, setSourceOnly] = useState(false);
+  useLayoutEffect(() => {
+    if (!ready || !doc || !target) return;
+    if (target.restore) {
+      if (target.restore.revision !== revision) { setMissing(true); return; }
+      prepareDestination(page.current!, target.restore.place.block);
+      restorePlace(view.current!, page.current!, doc, target.restore.place);
+    }
+    if (!target.search) return;
+    const hit = lineMatch(doc, target.search);
+    if (!hit) { setSourceOnly(true); return; }
+    const clear = showMatch(doc, page.current!, hit);
+    const timer = setTimeout(clear, 5000);
+    return () => { clearTimeout(timer); clear(); };
+  }, [ready, doc, revision, target]);
   const [current, setCurrent] = useState(0);
+  const section = workspace?.tabbed && doc ? doc.headings[sectionAt(doc.headings, current)]?.title : undefined;
   const [past, setPast] = useState<Visit[]>([]);
   const [future, setFuture] = useState<Visit[]>([]);
   const beforeReflow = useRef<ReturnPlace | null>(null);
@@ -102,6 +125,13 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   useTables(ready ? page.current : null);
 
   const capture = useCallback(() => capturePlace(view.current!, page.current!, ready ? doc : undefined), [doc, ready]);
+  const originRef = workspace?.origin;
+  const path = workspace?.path;
+  useLayoutEffect(() => {
+    if (!originRef || !path || !ready) return;
+    originRef.current = () => ({ path, revision, place: capture() });
+    return () => { originRef.current = null; };
+  }, [originRef, ready, path, revision, capture]);
   const remember = useCallback((direction: "back" | "forward" | "jump" = "jump", citation?: Citation) => {
     const from = { ...capture(), citation };
     if (direction === "back") {
@@ -241,8 +271,6 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     else if (workspace?.sidebar) workspace.action("sidebar");
     else onClose?.();
   }
-  const onPaper = workspace?.onPaper;
-  useLayoutEffect(() => { onPaper?.(prefs.theme); }, [onPaper, prefs.theme]);
   const findCommand = workspace?.find;
   useLayoutEffect(() => {
     if (!findCommand || !ready) return;
@@ -281,11 +309,12 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       <button ref={contents} title="Contents" aria-label="Contents" aria-controls={sidebarId} aria-expanded={sidebar}
         onClick={toggleSidebar}><Icon name="contents" /></button>
       {tools}
+      {!past.length && workspace?.back && <button title="Back to previous passage" aria-label="Back" onClick={workspace.back}><Icon name="back" /></button>}
       {past.length > 0 && <button title="Back" aria-label="Back" onClick={() => jump(past.at(-1)!, "back")}><Icon name="back" /></button>}
       {future.length > 0 && <button title="Forward" aria-label="Forward" onClick={() => jump(future.at(-1)!, "forward")}><Icon name="forward" /></button>}
       <div className="sc-questions" ref={setSummaryHost} />
       <div className="sc-title" title={label}>
-        <span>{title}</span>{detail && <><span className="sc-divider"> · </span><span className="sc-detail">{detail}</span></>}
+        <span>{workspace?.tabbed ? section : title}</span>{!workspace?.tabbed && detail && <><span className="sc-divider"> · </span><span className="sc-detail">{detail}</span></>}
       </div>
       <button ref={search} title="Find in document" aria-label="Find in document" disabled={!ready}
         aria-expanded={panel === "find"} onClick={() => show("find")}><Icon name="find" /></button>
@@ -296,7 +325,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       <button title="Focus mode" aria-label="Focus mode" onClick={toggleFocus}><Icon name="focus" /></button>
       {workspace && <>
         <ReadingTools workspace={workspace} />
-        <button title="Close document" aria-label="Close document" onClick={workspace.close}><Icon name="close" /></button>
+        {!workspace.tabbed && <button title="Close document" aria-label="Close document" onClick={workspace.close}><Icon name="close" /></button>}
       </>}
       {onClose && <button title="Close reader" aria-label="Close reader" onClick={onClose}><Icon name="close" /></button>}
       <div ref={progress} hidden={!prefs.progress} className="sc-progress" />
@@ -320,6 +349,11 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       </div>
       {!ready && stage !== "failed" && <div className="sc-load" role="status">
         {stage === "loading" ? "Opening…" : stage === "preview" ? "Preview · Indexing full document…" : "Drawing remaining passages…"}
+      </div>}
+      {sourceOnly && !focus && workspace && <div className="sc-load sc-return-notice sc-source-only" role="status">
+        Match unavailable in Reading View.
+        <button onClick={() => workspace.action("mode-source")}>Open Source at line {target?.search?.line}</button>
+        <button aria-label="Dismiss search notice" onClick={() => setSourceOnly(false)}><Icon name="close" /></button>
       </div>}
       {focus && <button className="sc-restore" aria-label="Exit focus mode" onClick={toggleFocus}><Icon name="close" /></button>}
       {!focus && (bookmarkNotice || missing) && <div className="sc-load sc-return-notice" role="status">

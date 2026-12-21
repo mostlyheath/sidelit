@@ -42,7 +42,15 @@ export interface ReadingMemory extends Annotations {
   update?: (values: Annotations) => void;
 }
 
+export interface ReadingOrigin {
+  path: string;
+  revision: string;
+  place: import("./resume").ReturnPlace;
+}
+
 export interface ReadingTarget {
+  search?: { text: string; line: number; from?: ReadingOrigin };
+  restore?: ReadingOrigin;
   noteId?: string;
   passage?: ScorroAnchor;
   back?: { path: string; noteId: string };

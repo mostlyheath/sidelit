@@ -148,7 +148,7 @@ test.describe("direct Scorro opens", () => {
     expect(await mock.documentWrites()).toEqual([]);
   });
 
-  test("Quick Open starts a reader, while a search result still reveals its line in Read", async ({ page, mock }) => {
+  test("Quick Open and Search in Files share the reader and Back returns to the previous passage", async ({ page, mock }) => {
     await page.keyboard.press("Control+p");
     const quick = page.getByRole("dialog", { name: "Quick Open" });
     await quick.getByRole("combobox").fill("ideas");
@@ -162,8 +162,45 @@ test.describe("direct Scorro opens", () => {
     const search = page.getByRole("dialog", { name: "Search in Files" });
     await search.getByRole("combobox").fill("first paragraph");
     await search.getByRole("option", { name: /plan.md/ }).click();
-    await expect(editor(page)).toContainText("The first paragraph");
-    await expect(reader(page)).toHaveCount(0);
+    await ready(page);
+    await expect(reader(page)).toContainText("The first paragraph");
+    await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get("scorro-found") ?? [])].map(String))).toEqual(["first paragraph"]);
+    await reader(page).getByRole("button", { name: "Back", exact: true }).click();
+    await expect(reader(page)).toContainText("A list of things");
+    expect(await modules(page)).toEqual([]);
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("search verifies repeated lines, then offers Source for a hidden link destination", async ({ page, mock }) => {
+    const body = Array.from({ length: 100 }, (_, i) => "Paragraph " + i + ".").join("\n\n");
+    await mock.changeOnDisk(PLAN, "# Start\n\n" + body);
+    await mock.changeOnDisk(IDEAS, "First repeatable phrase.\n\n" + body + "\n\nSecond repeatable phrase.\n\n[Read more](hidden-target)\n");
+    await mock.queue([arrival]);
+    await ready(page);
+    const search = async (query: string, label: RegExp) => {
+      await mock.emit("menu-action", "search");
+      const dialog = page.getByRole("dialog", { name: "Search in Files" });
+      await dialog.getByRole("combobox").fill(query);
+      await dialog.getByRole("option", { name: label }).click();
+      await ready(page);
+    };
+    const marker = reader(page).getByText("Paragraph 51.", { exact: true });
+    // Opening a second document adds the tab strip above the reading pane.
+    const top = () => marker.evaluate(node =>
+      node.getBoundingClientRect().top - node.closest(".sc-scroll")!.getBoundingClientRect().top);
+    await marker.evaluate(node => node.scrollIntoView({ block: "center" }));
+    const before = await top();
+    await search("REPEATABLE", /Second repeatable/);
+    await expect(reader(page).getByText("Second repeatable phrase.")).toBeInViewport();
+    await expect(reader(page).getByText("First repeatable phrase.")).not.toBeInViewport();
+    await reader(page).getByRole("button", { name: "Back", exact: true }).click();
+    await ready(page);
+    await expect(reader(page)).toContainText("Start");
+    await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(3);
+    await search("hidden-target", /ideas.md/);
+    expect(await modules(page)).toEqual([]);
+    await reader(page).getByRole("button", { name: "Open Source at line 205" }).click();
+    await expect(page.locator(".monaco-editor .view-lines")).toContainText("hidden-target");
     expect(await mock.documentWrites()).toEqual([]);
   });
 

@@ -57,6 +57,50 @@ test.describe("native PDF opens", () => {
 
   test.describe("a fresh window", () => {
     test.use({ editorFirst: false });
+    test("one strip and one actions menu follow the active document across modes", async ({ page, mock }) => {
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const strip = page.locator(".app > .tabs");
+      await expect(strip.locator(".tab")).toHaveCount(2);
+      const original = await strip.elementHandle();
+      const menu = page.getByRole("button", { name: "Document actions" });
+      await menu.click();
+      await expect(page.locator(".reading-actions")).toContainText("Open document");
+      await expect(page.locator(".reading-actions")).not.toContainText("Edit");
+      await page.keyboard.press("Escape");
+      await tabButton(page, "plan.md").click();
+      for (const name of ["Edit", "Source", "Read"]) {
+        await menu.click();
+        await page.locator(".reading-actions").getByRole("button", { name, exact: true }).click();
+        await expect(strip.locator(".tab.active")).toContainText("plan.md");
+        expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+      }
+      await expect(page.locator(".sc-title")).not.toContainText("plan.md");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await tabButton(page, "figure.PDF").click();
+      const header = page.locator(".pdf-reader header");
+      await expect(header.getByRole("button", { name: "Zoom in" })).toBeVisible();
+      expect(await header.evaluate(el => el.clientHeight)).toBeLessThan(65);
+      expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await expect(page.getByRole("button", { name: "Close document" })).toHaveCount(0);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
+    test("changing paper from Settings keeps the PDF on the same page", async ({ page, mock }) => {
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const pdf = page.getByRole("region", { name: "PDF reader" });
+      await pdf.getByRole("button", { name: "Next page" }).click();
+      await expectPage(pdf, "Second timeline", "green");
+      await mock.emit("menu-action", "settings");
+      const dialog = page.getByRole("dialog", { name: "Settings" });
+      await dialog.getByRole("tab", { name: "Appearance" }).click();
+      await dialog.getByRole("button", { name: "Deep", exact: true }).click();
+      await expect(dialog).toHaveCSS("color-scheme", "dark");
+      await page.keyboard.press("Escape");
+      await expect(pdf).toHaveCSS("color-scheme", "dark");
+      await expectPage(pdf, "Second timeline", "green");
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+
     test("a PDF tab between Read and Edit keeps the unsaved draft and its Undo history", async ({ page, mock }) => {
       const reader = page.locator(".reading-document .scorro-reader");
       const edit = async () => {
@@ -70,7 +114,7 @@ test.describe("native PDF opens", () => {
       await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
       const pdf = page.getByRole("region", { name: "PDF reader" });
       await expectPage(pdf, "Introduction", "blue");
-      await pdf.getByRole("button", { name: "Close PDF" }).click();
+      await page.getByRole("button", { name: "Close figure.PDF", exact: true }).click();
       await expect(reader).toContainText("Still here.");
       await edit();
       await expect(editor(page)).toContainText("Still here.");
@@ -105,9 +149,59 @@ test.describe("native PDF opens", () => {
       await expectPage(pdf, "Replacement", "red");
       await mock.emit("menu-action", "close");
       await expectPage(pdf, "Second timeline", "green");
-      await pdf.getByRole("button", { name: "Close PDF" }).click();
+      await page.getByRole("button", { name: "Close figure.PDF", exact: true }).click();
       await expect(reader).toHaveAttribute("data-state", "ready");
       await expect(page.locator(".tabs, .rich-editor, .monaco-editor")).toHaveCount(0);
+      expect(await mock.documentWrites()).toEqual([]);
+    });
+  });
+
+  test.describe("reading position disabled", () => {
+    test.use({ editorFirst: false, config: { ...BASE, open: [], storage: {
+      scorroAppearance: JSON.stringify({ v: 1, resume: false }),
+    }, files: { ...BASE.files, [path]: example().buffer.toString("latin1") } } });
+    test("recent papers reopen without remembering page or zoom", async ({ page, mock }) => {
+      await mock.queue([{ path, directory: false, source: false, chosen: true, stops: [], append: false }]);
+      const pdf = page.getByRole("region", { name: "PDF reader" });
+      await pdf.getByRole("button", { name: "Next page" }).click();
+      await expectPage(pdf, "Second timeline", "green");
+      await pdf.getByRole("button", { name: "Zoom in" }).click();
+      await pdf.getByRole("button", { name: "Close PDF" }).click();
+      const recent = page.locator(".recent-pages").getByRole("button", { name: /figure.PDF/ });
+      await expect(recent).not.toContainText("Page");
+      const stored = await mock.waitForCall("store_reading");
+      expect(stored.at(-1)?.args.entries).toEqual([{ path, updated: expect.any(Number) }]);
+      await recent.click();
+      await expectPage(pdf, "Introduction", "blue");
+      await expect(pdf.getByRole("button", { name: "Fit to width" })).toHaveText("Fit width");
+    });
+  });
+
+  for (const approved of [false, true]) test.describe("saved PDF approval " + approved, () => {
+    test.use({ editorFirst: false, config: { ...BASE, open: [], approveReading: approved,
+      files: { ...BASE.files, [path]: example().buffer.toString("latin1") },
+      reading: [{ path, updated: 1000, pdf: { page: 2, total: 2, level: 3 } }] } });
+    test("Home reopens through the listed slot and respects the native decision", async ({ page, mock }) => {
+      const recent = page.locator(".reading-home").getByRole("button", { name: /figure.PDF.*Page 2 of 2/ });
+      await recent.click();
+      await expect.poll(async () => (await mock.calls("open_reading_pdf")).length).toBe(1);
+      if (approved) {
+        const pdf = page.getByRole("region", { name: "PDF reader" });
+        await expectPage(pdf, "Second timeline", "green");
+        await pdf.getByRole("button", { name: "Previous page" }).click();
+        await expectPage(pdf, "Introduction", "blue");
+        await pdf.getByRole("button", { name: "Close PDF" }).click();
+        await expect(page.locator(".continue-reading")).toContainText("Page 1 of 2");
+        await page.getByRole("button", { name: "Library", exact: true }).click();
+        await page.getByRole("button", { name: "Reading", exact: true }).click();
+        await expect(page.locator(".reading-list")).toContainText("Page 1 of 2");
+        await page.getByRole("button", { name: "Forget figure.PDF" }).click();
+        await expect(page.locator(".reading-home")).not.toContainText("figure.PDF");
+      } else {
+        await expect(recent).toBeVisible();
+        await expect(page.locator(".pdf-reader")).toHaveCount(0);
+      }
+      expect(await mock.calls("open_document")).toEqual([]);
       expect(await mock.documentWrites()).toEqual([]);
     });
   });
@@ -667,7 +761,7 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     [a]: example().buffer.toString("latin1"),
     [b]: example("Other paper", "0.8 0 0").buffer.toString("latin1"),
   } };
-  test.use({ editorFirst: false, config: { ...BASE, open: [], remote } });
+  test.use({ editorFirst: false, config: { ...BASE, open: [], remote, storage: { remoteMachines: JSON.stringify(["arthur", "marvin"]) } } });
 
   test("one client keeps same-name papers separate and reads only the active tab", async ({ page, mock }) => {
     const pdf = page.getByRole("region", { name: "PDF reader" });
@@ -681,12 +775,33 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     expect(await mock.calls("remote_pdf")).toHaveLength(1);
     await page.locator(".tabs .tab button").filter({ hasText: "on marvin" }).click();
     await expectPage(pdf, "Other paper", "red");
-    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    const close = page.getByTitle("Close paper.pdf on marvin");
+    await expect(close).toHaveAccessibleDescription("On marvin");
+    await close.click();
     await expectPage(pdf, "Second timeline", "green");
     expect((await mock.calls("remote_pdf")).map(c => c.args.id)).toEqual([a, b, a]);
     expect(await mock.calls("remote_open")).toEqual([]);
     expect(await mock.localCallsWithRemote()).toEqual([]);
     expect(await mock.documentWrites()).toEqual([]);
+  });
+
+  test("Home reopens a remote PDF in memory and refuses an offline host", async ({ page, mock }) => {
+    await mock.fromHost("arthur", [arrival(a)]);
+    const pdf = page.getByRole("region", { name: "PDF reader" });
+    await expectPage(pdf, "Introduction", "blue");
+    await pdf.getByRole("button", { name: "Next page" }).click();
+    await expectPage(pdf, "Second timeline", "green");
+    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    const row = page.locator(".reading-home").getByRole("button", { name: /paper.pdf.*on arthur/ });
+    await expect(row).toContainText("Page 2 of 2");
+    await row.click();
+    await expectPage(pdf, "Second timeline", "green");
+    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    await mock.setRemote({ machine: "arthur", state: "notConnected", reason: "Offline" });
+    await expect(row).toHaveAttribute("aria-disabled", "true");
+    await expect(row).toContainText("Not reachable");
+    expect((await mock.calls("remote_pdf")).map(c => c.args.id)).toEqual([a, a]);
+    expect(await mock.localCallsWithRemote()).toEqual([]);
   });
 
   test("a failed host read can be retried without losing a Markdown tab", async ({ page, mock }) => {
@@ -704,7 +819,7 @@ test.describe("PDFs handed over by connected Sidelit hosts", () => {
     await mock.changeRemote(missing, remote.files[a]);
     await pdf.getByRole("button", { name: "Retry" }).click();
     await expectPage(pdf, "Introduction", "blue");
-    await pdf.getByRole("button", { name: "Close PDF" }).click();
+    await page.getByRole("button", { name: "Close retry.pdf", exact: true }).click();
     await expect(reader).toHaveAttribute("data-state", "ready");
     expect(await mock.documentWrites()).toEqual([]);
   });

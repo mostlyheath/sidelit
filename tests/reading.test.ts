@@ -18,6 +18,27 @@ it("keeps the fraction within the block", () => {
   expect(anchorAt(0, 20, 10).offset).toBe(1e6);
 });
 
+it("keeps remote PDF pages in memory and respects Forget through subsequent page turns", async () => {
+  const { reading, storeReading } = setup();
+  await reading.load();
+  const local = "/papers/timing.pdf";
+  const host = "remote://arthur/papers/timing.pdf";
+  const first = { page: 1, total: 100, level: 2 };
+  const second = { ...first, page: 2, level: 3 };
+  reading.recordPdf(local, first, true);
+  reading.recordPdf(host, second, true);
+  await reading.flush();
+  expect(storeReading).toHaveBeenLastCalledWith([{ path: local, updated: expect.any(Number), pdf: first }]);
+  expect(reading.pdf(host)).toEqual(second);
+  await reading.forget(local);
+  reading.recordPdf(local, second, false);
+  expect(reading.has(local)).toBe(false);
+  expect(storeReading).toHaveBeenLastCalledWith([]);
+  reading.recordPdf(local, second, true);
+  await reading.flush();
+  expect(reading.pdf(local)).toEqual(second);
+});
+
 it("coalesces scrolls and flushes on Quit, keeping remote places in memory alone", async () => {
   vi.useFakeTimers();
   const { reading, storeReading } = setup();

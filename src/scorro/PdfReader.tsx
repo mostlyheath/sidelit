@@ -3,6 +3,7 @@ import {
   AnnotationMode, getDocument, GlobalWorkerOptions, PDFWorker, PasswordException, TextLayer, VerbosityLevel,
   type PDFDocumentLoadingTask, type PDFDocumentProxy, type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { ReadingTools } from "../ReadingTools";
 import { Icon } from "./Icon";
 import { PdfCanvasFactory, prepareZoom, releaseCanvas, renderedCanvas } from "./pdf-canvas";
 import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
@@ -290,10 +291,11 @@ export type PdfInput = {
 };
 
 export interface PdfWorkspace {
-  position: { page: number; level?: number };
+  position: { page: number; level?: number; changed?: (page: number, total: number, level: number) => void };
   sidebar: boolean;
   toggleSidebar: () => void;
-  open: () => void;
+  tabbed: boolean;
+  action: (id: string) => void;
 }
 
 export default function PdfReader({ file, onClose, claim, workspace }: { file: PdfFile; workspace?: PdfWorkspace; onClose: () => void; claim: (file: PdfFile) => PdfInput }) {
@@ -396,7 +398,11 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
     return dispose;
   }, [file, claim, frames, position, attempt]);
   useLayoutEffect(() => {
-    if (position && doc) { position.page = number; position.level = level; }
+    if (position && doc) {
+      position.page = number;
+      position.level = level;
+      position.changed?.(number, doc.numPages, level);
+    }
   }, [position, doc, number, level]);
 
   const Frame = workspace ? "section" : "dialog";
@@ -411,13 +417,12 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
         go(number + (event.key === "ArrowRight" ? 1 : -1));
       }
     }}>
-    <header>
+    <header data-tabbed={workspace?.tabbed || undefined}>
       {workspace && <div className="pdf-tools">
         <button aria-label="Library" title="Library" aria-expanded={workspace.sidebar} onClick={workspace.toggleSidebar}><Icon name="library" /></button>
-        <button aria-label="Open document" title="Open document" onClick={workspace.open}><Icon name="open" /></button>
       </div>}
-      <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>
-      <strong>{file.name}{file.machine && ` · on ${file.machine} · read only`}</strong>
+      {!workspace && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
+      <strong>{!workspace?.tabbed && file.name}{file.machine && `${workspace?.tabbed ? "" : " · "}on ${file.machine} · read only`}</strong>
       {doc && <>
         <div className="pdf-pages">
           <button aria-label="Previous page" title="Previous page" disabled={number <= 1} onClick={() => go(number - 1)}><Icon name="back" /></button>
@@ -437,6 +442,10 @@ export default function PdfReader({ file, onClose, claim, workspace }: { file: P
           <button aria-label="Zoom in" title="Zoom in" disabled={level === zoomLevels.length - 1} onClick={() => setLevel(level + 1)}>+</button>
         </div>
       </>}
+      {workspace && <div className="pdf-actions">
+        <ReadingTools workspace={{ action: workspace.action, pdf: true }} />
+        {!workspace.tabbed && <button type="button" aria-label="Close PDF" title="Close PDF" onClick={onClose}><Icon name="close" /></button>}
+      </div>}
     </header>
     {doc ? <Page key={number} frames={frames} doc={doc} number={number} zoom={zoomLevels[level]} /> :
       <p role={error ? "alert" : "status"}>{error ?? "Opening PDF…"}

@@ -77,7 +77,7 @@ export default function Dialogs({
   quick: false | "names" | "contents";
   workspace: string;
   open: (path: string) => Promise<void>;
-  onQuickFind: (path: string, text: string) => Promise<void>;
+  onQuickFind: (path: string, text: string, line: number) => Promise<void>;
   onQuickClose: () => void;
   tool: "compare" | "links" | "shortcuts" | undefined;
   doc: Document | undefined;

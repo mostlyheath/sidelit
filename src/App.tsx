@@ -16,7 +16,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type Opened, type SystemFonts, type AgentTarget, type GitFile, type Snapshot, type RecoveryStatus, type AvailableUpdate, type UpdateChannel, type UpdateChannelChoice, type MachineWaiting, type RemoteStatus, type AgentSetup, type SavedUnsent, type Session } from "./api";
 import { noticeWords, readNoticeSeen, readWelcomeOffered, writeNoticeSeen, writeWelcomeOffered } from "./setup-notice";
 import { RECOVERY_NOTICE_WORDS, nextRecoveryNotice, readRecoveryNotice, writeRecoveryNotice, type RecoveryNotice } from "./recovery-notice";
-import { NOT_TEXT, formatForPath } from "./formats";
+import { NOT_TEXT, formatForPath, pdfPath } from "./formats";
 import { TEXT_TOO_OLD, claudeHostOlder, isRemote, linkRefusal, machineOf, waitingKey, own, pagesNotFrom, remoteLink, remotePath, stateWords, waitingWords, whereOn } from "./remote-id";
 import { Machines, notGranted, offline } from "./remote";
 import RemoteDialog from "./RemoteDialog";
@@ -28,8 +28,9 @@ import { changesBar } from "./ChangesBar";
 import { MAX_DRAFT_BYTES, computeChanges, draftChanges, findChange, revertChange, sameChanges } from "./changes";
 import { useSettled } from "./settled";
 import { sizeReason } from "./fidelity";
-import ReadingList, { type Row as ReadingRow } from "./ReadingList";
-import type { ReadingTarget } from "./scorro/memory";
+import { ReadingTools } from "./ReadingTools";
+import ReadingList, { readingRows, type Row as ReadingRow } from "./ReadingList";
+import type { ReadingTarget, ReadingOrigin } from "./scorro/memory";
 import { Back, inView, type Spot } from "./back";
 import { Reading } from "./reading";
 import { Baselines } from "./baselines";
@@ -61,7 +62,7 @@ import { documents } from "./open-documents";
 import { checkDraft } from "./markdown-blocks";
 import Contained from "./Contained";
 import { annotations, type AnnotationFile } from "./annotations";
-import { loadPreferences, papers } from "./scorro/preferences";
+import { useReadingPreferences, papers } from "./scorro/Appearance";
 import ReadingView, { rememberReadSelection } from "./ReadingView";
 import DiagramView from "./DiagramView";
 import { copyDiagnostics } from "./diagnostics";
@@ -73,7 +74,7 @@ import Icon from "./Icon";
 import Toolbar from "./Toolbar";
 import Sidebar, { type SidebarView } from "./Sidebar";
 import StatusFooter, { CHECKING_UPDATES, NIGHTLY_ON_STABLE, type SetupFooter } from "./StatusFooter";
-import type { PdfFile } from "./scorro/PdfReader";
+import type { PdfFile, PdfWorkspace } from "./scorro/PdfReader";
 import PdfTrial, { usePdfPreparation } from "./PdfTrial";
 import Welcome from "./Welcome";
 import Dialogs, { type Prompt } from "./Dialogs";
@@ -141,7 +142,18 @@ function readingTab(doc: Document) {
 interface PdfTab {
   id: string;
   file: PdfFile;
-  position: { page: number; level?: number };
+  path?: string;
+  position: PdfWorkspace["position"];
+}
+
+function localPdf(path: string, bytes: ArrayBuffer): PdfFile {
+  // PDF.js transfers this buffer. Revisit through the same native grant.
+  let first: ArrayBuffer | undefined = bytes;
+  return { name: name(path), size: bytes.byteLength, arrayBuffer: async () => {
+    const buffer = first;
+    first = undefined;
+    return buffer ?? api.openPdf(path);
+  } };
 }
 
 export default function App() {
@@ -158,8 +170,12 @@ export default function App() {
   // A preference change must not restart the native request queue.
   const openScorroRef = useRef(openScorro);
   openScorroRef.current = openScorro;
+  const readerOrigin = useRef<(() => ReadingOrigin) | null>(null);
   const readerFind = useRef<(() => void) | null>(null);
-  const [paper, setPaper] = useState(() => loadPreferences().prefs.theme);
+  const readingPreferences = useReadingPreferences();
+  const paper = readingPreferences[0].theme;
+  const rememberPosition = useRef(readingPreferences[0].resume);
+  rememberPosition.current = readingPreferences[0].resume;
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [sidebarState, setSidebarState] = useState(() => initialSidebar(innerWidth));
   useEffect(() => {
@@ -390,6 +406,7 @@ export default function App() {
   const pdfPicker = useRef<HTMLInputElement>(null);
   const pdfPreparation = usePdfPreparation();
   const choosePdf = () => {
+    if (openScorroRef.current) { void api.choosePdf().catch(report); return; }
     const picker = pdfPicker.current;
     if (!picker) return;
     picker.addEventListener("cancel", pdfPreparation.cancel, { once: true });
@@ -419,8 +436,15 @@ export default function App() {
   const inReader = !!scorroSession?.inline && scorroPath === active && !serverUrl;
   const home = openScorro && !active && !serverUrl;
   const readingWindow = inReader || home || (!!activePdf && !serverUrl);
-  const showTabs = docs.length + pdfTabs.length > (readingWindow ? 1 : 0);
-  useTabStrip(tabStrip, active, showTabs, [...docs.map(d => d.path), ...pdfTabs.map(t => t.id)].join("\n"));
+  // Keep the opening order when alternating between text and PDF documents.
+  const tabOrder = useRef(new Map<string, number>());
+  const tabs = [...docs, ...pdfTabs];
+  const tabId = (tab: typeof tabs[number]) => "id" in tab ? tab.id : tab.path;
+  const rank = (tab: typeof tabs[number]) => tabOrder.current.get(tabId(tab)) ?? tabOrder.current.size;
+  tabs.sort((a, b) => rank(a) - rank(b));
+  useLayoutEffect(() => { tabOrder.current = new Map(tabs.map((tab, i) => [tabId(tab), i])); }, [docs, pdfTabs]);
+  const showTabs = tabs.length > (readingWindow || (openScorro && !serverUrl) ? 1 : 0);
+  useTabStrip(tabStrip, active, showTabs, tabs.map(tabId).join("\n"));
   useRoving(tabStrip, '.tab > button:first-child', tabStep, '[aria-current="page"]', showTabs);
   const sidebar = readingWindow ? libraryOpen : sidebarShown(sidebarState);
   const toggleSidebar = () => {
@@ -452,6 +476,7 @@ export default function App() {
   // Forgetting a row here never dismisses a host's handoff for another Mac.
   const [hiddenWaiting, setHiddenWaiting] = useState(new Set<string>());
   const waitingPlaces = useMemo(() => allWaiting(remote.waiting, machinesOf(remote), remote.away), [remote]);
+  const visibleWaiting = waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)));
   const hideWaiting = (path?: string) => {
     const hidden = new Set<string>();
     for (const { machine, entry } of waitingPlaces) {
@@ -820,24 +845,41 @@ export default function App() {
     visit(path);
     activate(path, read);
   };
-  const openPdfTab = useCallback((file: PdfFile, key: number) => {
+  const addPdfTab = useCallback((file: PdfFile, id: string, path?: string) => {
+    const saved = path && rememberPosition.current ? reading.pdf(path) : undefined;
+    let first = true;
+    const position: PdfTab["position"] = {
+      page: saved?.page ?? 1, level: saved?.level,
+      changed(page, total, level) {
+        if (path) reading.recordPdf(path, rememberPosition.current ? { page, total, level } : undefined, first);
+        first = false;
+      },
+    };
+    setPdfTabs(old => old.some(tab => tab.id === id) ? old : [...old, { id, file, path, position }]);
+  }, [reading]);
+  const openPdfTab = useCallback((file: PdfFile, key: number, path?: string) => {
     if (!openScorroRef.current) { setPdf({ file, key }); return; }
-    // No file paths or PDF bytes enter document drafts or session recovery.
-    const id = "pdf:" + key;
-    setPdfTabs(old => [...old, { id, file, position: { page: 1 } }]);
+    const id = "pdf:" + (path ?? key);
+    addPdfTab(file, id, path);
     activate(id, false);
-  }, [activate]);
+  }, [activate, addPdfTab]);
+  const nextTab = (closing: string) => {
+    const order = [...tabOrder.current.keys()];
+    const index = order.indexOf(closing);
+    return order[index + 1] ?? order[index - 1] ?? "";
+  };
   const closePdfTab = (id: string) => {
     const remaining = pdfTabs.filter(tab => tab.id !== id);
     setPdfTabs(remaining);
-    if (activeRef.current === id) activateTab(remaining.at(-1)?.id ?? documents.docs.at(-1)?.path ?? "");
+    if (activeRef.current === id) activateTab(nextTab(id));
   };
-  const open = useCallback(async (path: string, { source, background, turn, destination, preferReader, reveal }: {
+  const open = useCallback(async (path: string, { source, background, turn, destination, preferReader, reveal, search }: {
     source?: boolean; background?: () => void; turn?: number;
     destination?: { anchor?: string; text?: string };
-    preferReader?: boolean; reveal?: boolean;
+    preferReader?: boolean; reveal?: boolean; search?: ReadingTarget["search"];
   } = {}) => {
     let from: Spot | undefined;
+    let inReadingView = false;
     const show = (file: Opened) => {
       // Decide after the read. Another tab may have opened in the meantime, even in this same batch.
       const quiet = background && (activeRef.current || server.current);
@@ -858,9 +900,11 @@ export default function App() {
       if (quiet) { background(); return; }
       // A confirmed file link can point back to this very tab. Reveal its destination even then.
       if ((destination?.anchor != null || reveal) && activeRef.current === file.path) closeScorro();
-      if (destination) from = reading.capture(activeRef.current);
+      if (destination || search) from = reading.capture(activeRef.current);
       if (source) documents.setMode(file.path, "source");
-      activate(file.path, direct && readingTab(documents.get(file.path)!));
+      inReadingView = direct && readingTab(documents.get(file.path)!);
+      if (search && !inReadingView && activeRef.current === file.path) closeScorro();
+      activate(file.path, inReadingView, search ? { search } : undefined);
     };
     if (isRemote(path)) {
       const format = formatForPath(path);
@@ -879,7 +923,9 @@ export default function App() {
       if (!workspaceRef.current) await root(file.parent);
       if (destination?.anchor) await documents.refresh(path);
     }
-    if (!destination || activeRef.current !== path) return;
+    if (activeRef.current !== path) return;
+    if (search && !inReadingView) pointTo(path, { text: search.text }, from);
+    if (!destination || inReadingView) return;
     if (from?.path === path) from = reading.capture(path);
     if (destination.anchor) pointToAnchor(path, destination.anchor, from);
     else if (destination.text || from) pointTo(path, { text: destination.text }, from);
@@ -904,6 +950,22 @@ export default function App() {
       if (away) return;
       if (waiting) { await api.remoteTake(waiting.machine, waiting.entry.id); return; }
       if (target ? !readerFile({ path }) : !reading.has(path)) return;
+      if (!target && pdfPath(path)) {
+        const id = "pdf:" + path;
+        if (pdfTabs.some(tab => tab.id === id)) { activateTab(id); return; }
+        const machine = machineOf(path);
+        const key = ++pdfVisit.current;
+        if (machine) {
+          openPdfTab({ name: name(path), machine, arrayBuffer: () => api.remotePdf(path) }, key, path);
+          return;
+        }
+        const index = reading.index(path);
+        const bytes = index === undefined ? await api.openPdf(path) : await api.openReadingPdf(index);
+        if (bytes.byteLength && key === pdfVisit.current && reading.has(path) && !quitting.current) {
+          openPdfTab(localPdf(path, bytes), key, path);
+        }
+        return;
+      }
       const explicit = !!target || (resume && !!reading.scorro(path).load());
       const existing = documents.get(path);
       if (existing) {
@@ -1209,36 +1271,29 @@ export default function App() {
                 let deferred = false;
                 try {
                   const reveal = !!(request.source || request.review || request.stops.length || request.anchor != null);
-                  if (request.machine && /\.pdf$/i.test(request.path)) {
+                  if (request.machine && pdfPath(request.path)) {
                     const { path, machine } = request;
                     if (machineOf(path) !== machine || reveal || request.append) throw new Problem("Invalid PDF handoff.");
                     // Keep the server in the identity. Fetch only on activation so a large
                     // paper can't block the queue or interrupt a draft on another tab.
                     const id = "pdf:" + path;
                     const file = { name: name(path), machine, arrayBuffer: () => api.remotePdf(path) };
-                    setPdfTabs(old => old.some(tab => tab.id === id) ? old :
-                      [...old, { id, file, position: { page: 1 } }]);
+                    addPdfTab(file, id, path);
+                    if (!reading.has(path)) reading.handoff(path);
+                    if (!machines.snapshot().states[machine]) void api.remoteStatus().then(all => all.forEach(applyStatus)).catch(() => {});
                     if (request.chosen || (!activeRef.current && !server.current)) activate(id, false);
                     continue;
                   }
                   // A selected PDF is a read-only snapshot. Keep it out of
-                  // the text editor, watches, session recovery and Reading.
+                  // the text editor, watches and session recovery.
                   if (!reveal && !handoff && !request.append && !isRemote(request.path) &&
-                      (request.chosen || (!activeRef.current && !server.current)) && /\.pdf$/i.test(request.path)) {
+                      (request.chosen || (!activeRef.current && !server.current)) && pdfPath(request.path)) {
                     const key = ++pdfVisit.current;
                     pdfPreparation.prepare();
                     try {
                       const bytes = await api.openPdf(request.path);
                       if (!stopped && !quitting.current && key === pdfVisit.current) {
-                        // Let PDF.js transfer the IPC buffer without a Blob copy and re-read.
-                        let first: ArrayBuffer | undefined = bytes;
-                        const path = request.path;
-                        openPdfTab({ name: name(path), size: bytes.byteLength, arrayBuffer: async () => {
-                          // PDF.js consumes the buffer. Revisit through the same native grant.
-                          const buffer = first;
-                          first = undefined;
-                          return buffer ?? api.openPdf(path);
-                        } }, key);
+                        openPdfTab(localPdf(request.path, bytes), key, request.path);
                       }
                     } catch {
                       if (key === pdfVisit.current) {
@@ -1490,15 +1545,16 @@ export default function App() {
       evidence.close(documents.get(d.path) ?? d);
       trail.drop(d.path);
       annotations.forget(d.path);
+      const adjacent = nextTab(d.path);
       documents.remove(d.path);
       sourceModule?.disposeSource(d.path);
       richModule?.closeRich(d.path);
       forgetPreviewPosition(d.path);
       requestAnimationFrame(() => { if (!documents.get(d.path)) richModule?.disposeRich(d.path); });
       // A waiting handoff may get its first visit when the tab in front closes.
-      // Leave already visited tabs in the workspace the reader returned to.
+      // Select the adjacent tab in the mixed strip, even across formats.
       const next = documents.docs.at(-1);
-      if (activeRef.current === d.path && !next && pdfTabs.length) activateTab(pdfTabs[pdfTabs.length - 1].id);
+      if (activeRef.current === d.path && !server.current && (openScorroRef.current || pdfTabs.length)) activateTab(adjacent);
       else if (activeRef.current === d.path && next && !server.current && (next.editorPending || inReader)) activateTab(next.path);
       else setActive(current => current === d.path ? next?.path ?? "" : current);
       setCompare(null);
@@ -1864,6 +1920,8 @@ export default function App() {
     if (!doc) return;
     if (inReader) closeScorro();
     documents.setMode(doc.path, "source");
+    const result = inReader && scorroSession?.target?.search;
+    if (result) pointTo(doc.path, { heading: { index: 0, line: result.line } });
     setCompare(null);
   };
   // Source has Monaco's own Find; a preview's frame handles its own keys.
@@ -2046,13 +2104,24 @@ export default function App() {
       checkingUpdate={checkingUpdate} notes={statusNotes} mark={doc ? documentMarks.get(doc.path) : undefined} remote={remoteFooter} waiting={waitingFooter} setup={setupFooter} recovery={recoveryFooter}
       onInstall={(version) => void installOfferedUpdate(version)} onDismissUpdate={() => setUpdateNotice("")} />
   ) : null;
+  const actions = {
+    editWhy: whyOff("mode-edit", facts),
+    canSave: !!doc && dirty(doc) && !doc.saving && !whyOff("save", facts),
+    canSaveAs: !whyOff("save-as", facts),
+    action: (id: string) => actionRef.current(id, "toolbar"),
+  };
+  const searchOrigin = scorroSession?.target?.search?.from;
   const readerView = scorro && scorroSession && (
-    <ReadingView key={scorroSession.key} reading={reading} file={scorroSession.file} doc={scorro}
+    <ReadingView key={scorroSession.key} reading={reading} preferences={readingPreferences} file={scorroSession.file} doc={scorro}
       workspace={inReader ? {
-        sidebar, onPaper: setPaper, editWhy: whyOff("mode-edit", facts),
-        canSave: dirty(scorro) && !scorro.saving && !whyOff("save", facts),
-        canSaveAs: !whyOff("save-as", facts),
-        action: id => actionRef.current(id, "toolbar"), find: readerFind, close: () => void close(scorro),
+        ...actions, tabbed: showTabs, sidebar, path: scorro.path, origin: readerOrigin,
+        back: searchOrigin && documents.get(searchOrigin.path) ? () => {
+          const origin = searchOrigin;
+          const previous = documents.get(origin.path);
+          if (previous && readingTab(previous)) activate(origin.path, true, { restore: origin });
+          else if (previous) activateTab(previous.path);
+        } : undefined,
+        find: readerFind, close: () => void close(scorro),
       } : undefined}
       direct={!!scorro.editorPending} target={scorroSession.target} visit={(path, target) => void openReading(path, true, target)}
       onRemoteLink={openRemoteLink}
@@ -2064,12 +2133,49 @@ export default function App() {
         if (scorro.editorPending) tabStrip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ preventScroll: true });
       }} />
   );
+  const strip = showTabs && (
+    <nav className="tabs" aria-label="Open documents" ref={tabStrip}>
+      {tabs.map(item => {
+        const pdf = "id" in item ? item : undefined;
+        const document = "id" in item ? undefined : item;
+        const id = tabId(item);
+        const path = item.path ?? id;
+        const title = pdf?.file.name ?? name(path);
+        const machine = machineOf(path);
+        const label = title + (machine ? " on " + machine : "");
+        const dismiss = () => { if (document) void close(document); else closePdfTab(id); };
+        return <div key={id} className={`tab${active === id ? " active" : ""}`}>
+          <button title={machine ? whereOn(path) : isClipboard(path) ? title : path}
+            aria-current={active === id ? "page" : undefined}
+            onClick={() => activateTab(id)}
+            onKeyDown={e => {
+              if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+                e.preventDefault();
+                dismiss();
+              }
+            }}>
+            <Icon type="file" /><span>{title}</span>
+            {machine && <span className="tab-machine">{remote.looks.tints[machine] && <MachineGlyph tint={remote.looks.tints[machine]} />}on {machine}</span>}
+            {document?.arrival && <Mark kind="arrival" />}
+            {documentMarks.has(path) && <Mark kind={documentMarks.get(path)!} />}
+          </button>
+          <button className="tab-close" tabIndex={-1} title={"Close " + label} aria-label={"Close " + title}
+            aria-description={machine ? "On " + machine : undefined}
+            onClick={dismiss}><Icon type="close" /></button>
+        </div>;
+      })}
+    </nav>
+  );
   return (
-    <div className="app" style={readingWindow ? {
-      "--page-bg": paperColor, "--page-ink": papers[paper][2],
-    } as React.CSSProperties : undefined} data-paper={readingWindow ? paper : undefined} data-reading={inReader || undefined} data-home={home || undefined} inert={locked || !initialized}>
+    <div data-workspace={openScorro || undefined} className={readingWindow ? "app scorro" : "app"} data-paper={readingWindow ? paper : undefined} data-reading={inReader || undefined} data-home={home || undefined} inert={locked || !initialized}>
+      {openScorro && strip}
       {!readingWindow && <Contained name="The toolbar" note="Save is in the File menu." className="contained-bar">
       <Toolbar
+        title={openScorro && !showTabs && doc && <span className="editor-title">{name(doc.path)}{docMachine && " on " + docMachine}</span>}
+        actions={openScorro && doc && !serverUrl && <>
+          <ReadingTools key={doc.path} workspace={{ ...actions, editor: true, readWhy: whyOff("mode-read", facts) }} />
+          {!showTabs && <button className="icon-button" title="Close document" aria-label="Close document" onClick={() => void close(doc)}><Icon type="close" /></button>}
+        </>}
         bar={bar}
         sidebar={sidebar}
         onToggleSidebar={toggleSidebar}
@@ -2122,8 +2228,8 @@ export default function App() {
             workspace={workspace}
             nothingOpen={!home && nothingOpen && !machineFilesShown && !waitingPlaces.length && !places.length && sidebarView !== "reading"}
             reading={<Contained name="The reading list"><ReadingList onPdf={choosePdf} places={places} docs={docs} refresh={refresh}
-              remote={remote} waiting={waitingPlaces.filter(w => !hiddenWaiting.has(waitingKey(w.machine, w.entry.id)))}
-              active={active} workspace={workspace} onOpen={openReading}
+              remote={remote} waiting={visibleWaiting}
+              active={activePdf?.path ?? active} workspace={workspace} onOpen={openReading}
               onForget={row => { hideWaiting(row.path); void reading.forget(row.path); }} onClear={() => void clearReading()} beforeCheck={() => reading.flush()} /></Contained>}
             view={readingWindow && sidebarView === "outline" ? "files" : sidebarView}
             readingView={readingWindow}
@@ -2174,59 +2280,12 @@ export default function App() {
           event.stopPropagation();
           actionRef.current(event.button === 3 ? "back" : "forward");
         }}>
-          {showTabs && (
-            <nav className="tabs" aria-label="Open documents" ref={tabStrip}>
-              {docs.map((d) => (
-                <div
-                  className={`tab ${d.path === active ? "active" : ""}`}
-                  key={d.path}
-                >
-                  <button
-                    title={isClipboard(d.path) ? name(d.path) : isRemote(d.path) ? whereOn(d.path) : d.path}
-                    aria-current={d.path === active ? "page" : undefined}
-                    // The tab strip is one Tab stop; the close button is reached with Delete or Backspace here.
-                    onKeyDown={(e) => {
-                      if ((e.key === "Delete" || e.key === "Backspace") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void close(d); }
-                    }}
-                    onClick={() => activateTab(d.path)}
-                  >
-                    <Icon type="file" />
-                    <span>{name(d.path)}</span>
-                    {/* Where it lives, in words: the tab of a document on another machine names the machine. */}
-                    {isRemote(d.path) && <span className="tab-machine">{remote.looks.tints[machineOf(d.path)!] && <MachineGlyph tint={remote.looks.tints[machineOf(d.path)!]} />}on {machineOf(d.path)}</span>}
-                    {d.arrival && <Mark kind="arrival" />}
-                    {documentMarks.has(d.path) && <Mark kind={documentMarks.get(d.path)!} />}
-                  </button>
-                  <button
-                    className="tab-close"
-                    tabIndex={-1}
-                    title={`Close ${name(d.path)}`}
-                    aria-label={`Close ${name(d.path)}`}
-                    onClick={() => void close(d)}
-                  >
-                    <Icon type="close" />
-                  </button>
-                </div>
-              ))}
-              {pdfTabs.map(tab => <div key={tab.id} className={`tab${active === tab.id ? " active" : ""}`}>
-                <button title={tab.file.name} aria-current={active === tab.id ? "page" : undefined}
-                  onClick={() => activate(tab.id, false)}
-                  onKeyDown={e => {
-                    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); closePdfTab(tab.id); }
-                  }}>
-                  <Icon type="file" /><span>{tab.file.name}</span>
-                  {tab.file.machine && <span className="tab-machine">on {tab.file.machine}</span>}
-                </button>
-                <button className="tab-close" tabIndex={-1} aria-label={`Close ${tab.file.name}`}
-                  onClick={() => closePdfTab(tab.id)}><Icon type="close" /></button>
-              </div>)}
-            </nav>
-          )}
+          {!openScorro && strip}
           <Contained name="The document view" note={doc ? "Your draft is kept, and Save still works." : undefined}
             resetKey={`${active}\n${serverUrl}\n${mode}\n${comparison?.kind ?? ""}`} className="contained-fill">
           {activePdf && !serverUrl ? (
             <PdfTrial key={activePdf.id} preparation={pdfPreparation} file={activePdf.file}
-              workspace={{ position: activePdf.position, sidebar, toggleSidebar, open: () => actionRef.current("open") }}
+              workspace={{ position: activePdf.position, sidebar, toggleSidebar, tabbed: showTabs, action: actions.action }}
               onClose={() => closePdfTab(activePdf.id)} />
           ) : inReader && readerView ? readerView : doc?.editorPending ? null : doc ? (
             <>
@@ -2417,7 +2476,7 @@ export default function App() {
               onError={report}
             />
           ) : (
-            <Welcome home={home ? { sidebar, toggleSidebar, places, open: path => void openReading(path, true),
+            <Welcome home={home ? { sidebar, toggleSidebar, rows: readingRows(places, docs, new Set(), remote, visibleWaiting), open: row => void openReading(row, true),
               palette: () => actionRef.current("palette", "toolbar") } : undefined} onPdf={choosePdf} report={report} dark={home ? paper === "deep" || paper === "dusk" : dark} onNew={() => void newFile()} offer={welcomeOffer ? {
               onCommandLine: () => { offered(); setSetupDialog("command-line"); },
               onAgents: () => { offered(); setSetupDialog("agents"); },
@@ -2536,7 +2595,8 @@ export default function App() {
         quick={quick}
         workspace={workspace}
         open={path => open(path, { destination: {}, preferReader: true })}
-        onQuickFind={(path, text) => open(path, { destination: { text } })}
+        onQuickFind={(path, text, line) => open(path, { preferReader: true,
+          search: { text, line, from: readerOrigin.current?.() } })}
         onQuickClose={() => setQuick(false)}
         tool={tool}
         doc={docMachine || clipboard ? undefined : doc}
@@ -2559,7 +2619,7 @@ export default function App() {
         changeRecovery={changeRecovery}
         onSessionClose={() => setSessionDialog(false)}
         settings={settingsDialog ? {
-          appearance, onAppearance: chooseAppearance, fonts, installed, onFontsOpen: showFonts, onFont: chooseFont, size, onSize: changeSize,
+          readingPreferences, appearance, onAppearance: chooseAppearance, fonts, installed, onFontsOpen: showFonts, onFont: chooseFont, size, onSize: changeSize,
           fullWidth, onFullWidth: setFullWidth, caret: caretBlink, onCaret: setCaretBlink,
           shown, onShown: (name, on) => setShown(old => ({ ...old, [name]: on })),
           notify, onNotify: setNotify, recovery,

@@ -18,7 +18,7 @@ interface Props extends ReadingState {
 }
 
 // Headings are in source order. The first block may precede the first heading.
-function sectionAt(headings: readonly ScorroHeading[], block: number) {
+export function sectionAt(headings: readonly ScorroHeading[], block: number) {
   let start = 0, end = headings.length;
   while (start < end) {
     const mid = (start + end) >>> 1;
