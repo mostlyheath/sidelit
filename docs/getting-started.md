@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Install, and how it works](install-and-how-it-works.md) · [User guide](user-guide.md)
 
-Sidelit is where you read what your terminal agents write. An agent writes a plan or a report as Markdown, opens it in Sidelit at the passage that matters, and you read it as a page: tables, diagrams, math, and code drawn in place. When the agent changes the file, the changed passages are marked until you say you have seen them.
+Read a paper in its original PDF layout or open a Markdown report with equations, diagrams and code. You can read offline, leave private notes and edit Markdown. If you work with an agent, it can bring you to a passage and receive your reply.
 
 This guide has four parts. Each one works without the next, so stop wherever you have what you need.
 
@@ -11,19 +11,19 @@ This guide has four parts. Each one works without the next, so stop wherever you
 | [1. Read a document](#1-read-a-document) | The app, reading and editing files on your Mac | 2 minutes | An Apple Silicon Mac with macOS 15 or later |
 | [2. Have an agent show you something](#2-have-an-agent-show-you-something) | Agents open documents for you, at a passage, with notes | 5 minutes | Pi, Claude Code, or Codex on your Mac |
 | [3. Answer back](#3-answer-back) | Select a passage and send Explain, Review, or Change to your agent | 5 minutes | Pi |
-| [4. Read documents on another machine](#4-read-documents-on-another-machine) | Reports from agents on a Linux server, read on your Mac | 10 minutes | Rex on your Mac and on that machine |
+| [4. Read documents on another machine](#4-read-documents-on-another-machine) | Markdown and PDFs from a Linux server or another Apple Silicon Mac | 10 minutes | SSH or Rex |
 
 ## 1. Read a document
 
 1. Download the `.dmg` from the [latest release](https://github.com/mostlyheath/sidelit/releases/latest).
 2. Open it and drag **Sidelit** into **Applications**.
-3. Open Sidelit and choose **Open a document**. Pick any Markdown file.
+3. Open Sidelit and choose **Open a document**. Pick a Markdown file or a PDF up to 64 MiB.
 
-The file opens in **Read**. The switch at the top right has three views:
+For Markdown, open **Aa** to try a different typeface or line length. Use **… → Edit** to edit the page or **… → Source** to work with the Markdown text. Choose **… → Read** to return.
 
-- **Read** draws the page and changes nothing.
-- **Edit** lets you type in the drawn page.
-- **Source** shows the exact text.
+For a PDF, scroll to turn pages. After following an internal link, choose **Back to page** to return to your place. See [Reading a PDF](user-guide.md#read-an-original-pdf) for search, zoom and single-page mode.
+
+Select text to leave a highlight or a private note. These stay on your Mac, separate from the file. Use **Library** to switch documents. Closing the last tab brings you Home.
 
 Three keys are worth knowing now:
 
@@ -113,7 +113,7 @@ If no session appears in the list, run `sidelit doctor --project .` in the proje
 
 ## 4. Read documents on another machine
 
-If your agents work on a Linux server, their reports are there, not on your Mac. A small program on the server, the Sidelit host, lets the app on your Mac read them. All you need on your Mac is what you already use to log in: if `ssh myserver` works in your terminal without asking for a password, Sidelit can reach the server the same way. (If you use [Rex](https://www.superlogical.com/rex), Sidelit reaches the machines Rex lists through Rex instead, with nothing to add.)
+Install a Sidelit host on each Linux server or Apple Silicon Mac that holds your documents. One app can connect to several hosts. For SSH, check that `ssh myserver` works in Terminal without prompting. If you use [Rex](https://www.superlogical.com/rex), choose a machine it already lists.
 
 1. **On the server**, as your own user, run:
 
@@ -136,7 +136,11 @@ sidelit --find 'the number that matters' --note 'Compare with last week' -- repo
 
 It opens on your Mac. If your Mac is asleep or Sidelit is closed, the server keeps the request, and the next time Sidelit connects, the footer says how many documents are waiting. Nothing opens by itself.
 
-What works there today: Markdown, with the images it names, and the code and text files an agent hands over or a report links to (`[the handler](src/server.rs#L42)`, from the report's folder or below it), all read only: Sidelit never writes a document there. Explain, Review, and Change go to a Pi session of yours on that machine whose project holds the document, through the host, once Pi there has Sidelit's extension (`sidelit-host setup` installs it; then run `/reload` in Pi). Pi may then change files there, as it would for a request about a document on your Mac. They can go to Claude Code there too, in any terminal, once you run `sidelit-host setup --claude-requests` on that machine yourself (it is off until you do, and Sidelit on your Mac never turns it on there) and start a new Claude Code session there in the folder that holds the document; it appears in the picker as **Claude Code on MACHINE · Claude Code hook**. Editing and Notes are for documents on your Mac, and requests go only about Markdown.
+To send an original PDF, run `sidelit -- paper.pdf` on that machine. If another document is open, select the new tab. The [app and running host](user-guide.md#send-an-original-pdf) both need PDF support. Highlights, bookmarks and private notes on remote documents last until you close the tab.
+
+The host also serves images named in Markdown, and code and text files handed over or linked from the report’s folder or below it. Sidelit reads these files without writing to them.
+
+Explain, Review, and Change go to a Pi session of yours on that machine whose project holds the document, through the host, once Pi there has Sidelit's extension (`sidelit-host setup` installs it; then run `/reload` in Pi). Pi may then change files there, as it would for a request about a document on your Mac. They can go to Claude Code there too, in any terminal, once you run `sidelit-host setup --claude-requests` on that machine yourself (it is off until you do, and Sidelit on your Mac never turns it on there) and start a new Claude Code session there in the folder that holds the document; it appears in the picker as **Claude Code on MACHINE · Claude Code hook**. Editing and Notes are for documents on your Mac, and requests go only about Markdown.
 
 **You are done with this part when** an agent on the server runs `sidelit -- report.md` and the report opens on your Mac.
 

@@ -31,12 +31,20 @@ jobs:
 
           **This release is signed with a Developer ID and notarized by Apple.** It opens without a Gatekeeper warning.
 
-          ## The Sidelit host on a Mac in 1.0.4
+          ## Reading in Sidelit 1.1
 
-          - The optional [Sidelit host](https://github.com/mostlyheath/sidelit/blob/v1.0.4/docs/user-guide.md#install-the-host) now runs on Apple Silicon Macs with macOS 15 or later, as well as on Linux. Run the same install line on the other Mac to read its documents from Sidelit on yours, over Rex or SSH.
-          - A host lists the folder it is serving even if another folder is moved into that folder's place while it runs.
+          - Markdown opens in Reading View, powered by Scorro. Choose **Aa** to adjust the paper, type and line length. Use **… → Edit** or **… → Source** to work on the original. For the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
+          - Open an original PDF up to 64 MiB. Scroll continuously, search selectable text, jump through the outline and return from a citation with **Back to page**. For one page at a time, turn off **… → Continuous scrolling**.
+          - Highlight a passage, leave a private note or bookmark a page. Sidelit keeps local marks on this Mac, separate from the file. Remote documents are read-only and their marks last until you close the tab.
+          - Use **Library** to switch documents. Close the last tab to return Home and pick up a recent read.
 
-          The app is unchanged apart from its version. If you already have Sidelit, choose **Check for Updates…** in the Sidelit menu.
+          ## Updating from 1.0
+
+          Choose **Sidelit → Check for Updates…**. To move from a 1.0.5 Nightly to this release, choose **Settings → Updates → Stable** first. The updater also checks for a newer Nightly offer before installing a pending one.
+
+          For remote PDFs, [update the host](https://github.com/mostlyheath/sidelit/blob/v1.1.0/docs/install-and-how-it-works.md#update-and-remove) on each machine and restart it after any pending reviews finish. Run `sidelit -- paper.pdf` there to send the original to a connected client.
+
+          Rex remains optional. To use SSH alone, turn off **Settings → General → Use Rex when available**, quit and reopen Sidelit, then [add each SSH destination](https://github.com/mostlyheath/sidelit/blob/v1.1.0/docs/user-guide.md#add-a-machine-over-ssh). Reading local files needs no server or agent.
 
           The host archives are unsigned. The install script checks their SHA-256 checksums.
 

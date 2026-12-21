@@ -6,7 +6,11 @@ This guide follows what you do, in the order you meet it. Rules, limits, and eve
 
 ## Open a document
 
-- **File → Open File…** or **Open Folder…**. The welcome page has both as buttons.
+Choose **Open a document** on Home to read Markdown or an [original PDF](#read-an-original-pdf). Use **Library** for files and recent reading. Closing the last tab takes you Home.
+
+Markdown opens in Reading View by default. Use **Aa** to adjust the type and page, and **Contents** to revisit sections and marks. For local files, choose **… → Edit** or **… → Source**, then **… → Read** to return. To use the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
+
+- Use the **File** menu to open a file or folder.
 - From a terminal: `sidelit path/to/file.md` or `sidelit path/to/folder`. See [Install, command line, and agent skill](install.md).
 - **Quick Open** (Cmd/Ctrl+P) finds a document by file name. **Tools → Search in Files…** (Cmd/Ctrl+Shift+F) finds text inside the workspace.
 - The sidebar has Files, Outline, Changed, and Reading. A Requests tab appears after you send a request. Click a file to open it in a tab. Tabs keep their unsaved drafts.

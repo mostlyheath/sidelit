@@ -1,5 +1,14 @@
 # Verification
 
+## Sidelit 1.1.0 release candidate (2026-12-21)
+
+- The [installed Nightly trials](docs/reading-trial.md) led to ordinary remote Markdown opening in Reading View, closing the document in one step, transferring original PDFs and enabling continuous scrolling by default.
+- The [last 1.0.5 Nightly](https://github.com/mostlyheath/sidelit/actions/runs/50899869845), `1.0.5-nightly.20261221.3`, built from `f8f3948`. Checked the annotated tag, all nine published asset digests, the eight listed checksums, the Apple Silicon manifest, archive signature and signed version. The 1.0.4 Stable release and asset digests remained unchanged.
+- The [compatibility job](https://github.com/mostlyheath/sidelit/actions/runs/50899838825) compared that commit with 1.0.4 in both directions. It read 13 shared app formats and two host formats, checked preferences, Pi and preview messages, and passed 92 tests against the older host and 85 against the new one. The 1.0.4 harness has no annotation format.
+- Two isolated instances of the published Nightly Linux x86_64 host each served a different `paper.pdf` over loopback. A protocol test client received both CLI handoffs even with a newer text-only connection to each host. The original PDF and a synthetic three-chunk payload matched byte for byte.
+- On Linux with the 1.1.0 versions, TypeScript, the production build, formatting and Clippy passed. Frontend tests passed 1,378 with five skipped. Rust passed 410 desktop and example tests with five ignored, plus 185 host tests. Two focused Chromium runs passed 109 and 30 checks with the mock desktop bridge, including dirty drafts, recovery, annotation conflicts, PDF navigation, SSH, restored tabs and stale update offers.
+- These runs did not exercise a live Mac upgrade, native dialogs or an interactive connection from the packaged Mac client to the new hosts.
+
 ## Reading across windows and PDFs (2026-12-20)
 
 - Chromium passed 886 browser and view checks on Linux. The two CI shards run the same Chromium project in parallel, each with its own failure report. The desktop Rust tests passed on a Linux machine with the WebKit development packages. The other Linux machine passed 185 host tests but lacked GLib development files for the desktop crate.

@@ -1,6 +1,6 @@
 # Sidelit
 
-**A quiet place to read technical Markdown.**
+**A quiet place to read technical Markdown and PDFs.**
 
 Open a paper, plan or report on your Mac. Read equations and diagrams in place, follow evidence, edit the original Markdown and see what changed when a new version arrives. Your files stay where you keep them. Reading works offline with no agent configured. If you work with an agent, it can bring you to a passage and receive your reply.
 
@@ -12,13 +12,17 @@ The pictures on this page are Sidelit's real interface drawn over a sample repor
 
 ## Reading in Sidelit
 
-Open a Markdown document on this Mac or through a connected Sidelit host. Remote documents stay read-only and their marks last until the tab closes. Use **File → Open…** to read an original local PDF up to 64 MiB.
+Markdown opens in Reading View. Choose **Aa** for type, spacing and paper, **Contents** for sections and marks, and **…** for Edit and Source. To keep the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
 
-In the workspace under development, a document opens directly in Reading View. A single client can receive PDFs from multiple connected Sidelit hosts. Run `sidelit -- paper.pdf` on the machine holding the paper. Both the client and the running host need [PDF support](docs/host-protocol.md#pdf-files). Use **Library** for files and recent reading, **Contents** for sections and marks, and **…** for Edit, Source and commands. Escape dismisses controls or leaves focus mode. **×** closes the document. Closing the last tab returns to Home. A PDF tab remembers page and zoom while open. For the classic workspace, turn off **Settings → General → Open Markdown in Reading View**.
+Open an [original PDF](docs/user-guide.md#read-an-original-pdf) up to 64 MiB. Scroll through the pages, search selectable text and follow a reference, then choose **Back to page**. Sidelit keeps local highlights, notes and bookmarks on this Mac, separate from the document.
 
-To try the latest published build, choose **Nightly** in **Settings → Updates**, then **Sidelit → Check for Updates…**. [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly) is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
+Use **Library** to switch between documents. **×** closes the current tab. Closing the last tab takes you Home to your recent reading.
 
-[Scorro](packages/engine) is an experimental MIT-licensed Markdown engine. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
+Connect to several Sidelit hosts over Rex or SSH. To send a PDF, run `sidelit -- paper.pdf` on the machine holding the paper. Both the client and the running host need [PDF support](docs/host-protocol.md#pdf-files). Remote documents stay read-only and their marks last until the tab closes.
+
+To try changes before the next stable release, choose **Nightly** in **Settings → Updates**, then **Sidelit → Check for Updates…**. [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly) is a prerelease channel. Switching back to Stable takes effect when a newer stable version is available.
+
+[Scorro](packages/engine) is the MIT-licensed Markdown engine behind Reading View. It can show the opening paragraphs while it parses the rest of a long report in a worker. The [reading trial](docs/reading-trial.md) describes the limits and what to try.
 
 ### Try the browser playground
 

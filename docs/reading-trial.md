@@ -6,7 +6,7 @@ Use this trial from the first working page in both Sidelit and the [Scorro](docu
 
 Choose **Nightly** in **Settings → Updates** once. Use **Sidelit → Check for Updates…** to install the latest [Nightly](https://github.com/mostlyheath/sidelit/releases/tag/nightly). Returning to Stable through the updater requires a newer stable version.
 
-Open a local Markdown report you were going to read anyway. Local and remote Markdown open in Reading View by default. Leave the defaults in place until you want to change something. In builds with the Library button, Escape dismisses controls or leaves focus mode. Choose **… → Edit** or **… → Source** to change modes. When you stop, note the version, the first thing that got in your way and whether you finished the report here.
+Open a local Markdown report you were going to read anyway. Local and remote Markdown open in Reading View by default. Leave the defaults in place until you want to change something. Escape dismisses controls or leaves focus mode. Choose **… → Edit** or **… → Source** to change modes. When you stop, note the version, the first thing that got in your way and whether you finished the report here.
 
 ## Try it from source
 
@@ -79,6 +79,7 @@ Report C yielded 7,047 top-level blocks in about 2.14 seconds in a single local 
 
 | Build and device | Material and task | First interruption | Measurements | Decision or issue |
 | --- | --- | --- | --- | --- |
+| 1.0.5-nightly.20261221.2 · macOS | Try scrolling through a paper | The reader could continue past page boundaries. The next concern was whether a connection required Rex. | [PDF scrolling](../browser/scorro-pdf.spec.ts) and [SSH with Rex off](../browser/remote-ssh.spec.ts) | Keep continuous scrolling as the default. Make Rex discovery a separate setting and document SSH setup. |
 | macOS · host 1.0.5-nightly.20261221.1 | Read a remote paper beside Markdown | First page felt slow and the default layout interrupted scrolling at page boundaries. | [Opening times](performance.md#opening-a-pdf-from-another-machine) and [PDF tests](../browser/scorro-pdf.spec.ts) | Start in continuous mode, warm the viewer on arrival and measure first paint separately from transfer. |
 | 1.0.5-nightly.20261220.4 · macOS | Send an original research PDF from another machine | The paper never appeared in Sidelit. The host only supported text handoffs. | [Two-host checks](../src-tauri/src/remote/tests.rs) and [PDF tabs](../browser/scorro-pdf.spec.ts) | Negotiate PDF support, then retest on the Mac with updated hosts. |
 | 1.0.5-nightly.20261220.3 · macOS | Close the remote sample after reading | Closing the preview exposed another rendering of the same page. | [Window checks](../browser/scorro-direct.spec.ts) | Put the reader in the tab. Close the document through normal draft checks. |

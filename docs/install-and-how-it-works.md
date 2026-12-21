@@ -14,8 +14,8 @@ Two words are used carefully here. A **machine** is a computer. The **host** is 
 | `sidelit`, the command | Your Mac, and any machine with the host | How an agent, or you in a terminal, opens a document in the app. |
 | The **agent skill** | Wherever an agent runs | Tells an agent how to use the command and how to edit a file you may have open. |
 | The **Pi extension** | Your Mac, inside Pi | Lets the app send Explain, Review, and Change requests to a Pi session. |
-| `sidelit-host`, the host | Another machine, such as a Linux server or a second Mac | Serves that machine's Markdown to the app on your Mac, read only, and passes the app's requests about it to a Pi session of yours there. |
-| **Rex** | Your Mac and the other machine | The connection between them. Sidelit opens no network port of its own. |
+| `sidelit-host`, the host | Another machine, such as a Linux server or a second Mac | Serves read-only documents, including Markdown and PDFs. It can pass requests about Markdown to your Pi session there. |
+| **SSH or Rex** | Your Mac and the other machine | Connects the app to each host you choose. Rex can also discover machines and agent panes. |
 
 You need only the app to read and edit documents on your Mac. Each other piece adds one thing, and you can stop after any step.
 
@@ -108,10 +108,10 @@ You do not start the host. The app starts it when it connects.
 
 ### 5. Connect from your Mac
 
-Sidelit reaches the other machine through Rex, so Rex on your Mac must list it. `rex hosts` shows the machines it knows.
+Choose a connection for each machine. For SSH, first check that `ssh myserver` works in Terminal without a prompt. For Rex, check that `rex hosts` lists the machine. To disable Rex discovery, turn off **Settings → General → Use Rex when available**, then quit and reopen Sidelit.
 
 1. In Sidelit, choose **File → Open on Another Machine…** (also in the ⌘K palette).
-2. Choose the machine. The first connection takes a few seconds while the host starts there.
+2. Choose a listed machine or [add a machine over SSH](user-guide.md#add-a-machine-over-ssh). The first connection takes a few seconds while the host starts there.
 3. Choose a folder or a document. The first time, macOS asks you to confirm the machine and the path. Your answer lasts until Sidelit quits.
 
 If something is in the way, the dialog says what it is and what to do: Rex not found, the host not installed (it shows the install line with a Copy button), the host too old or too new, or not connected with the reason.
@@ -195,8 +195,9 @@ flowchart LR
         rexo[Rex]
         host[sidelit-host]
         cmd[sidelit command]
-        files[(Markdown under one folder)]
+        files[(Documents under one folder)]
     end
+    app -- "SSH forwarding" --> host
     app -- "localhost port" --> rexm
     rexm -- "Rex connection" --> rexo
     rexo -- "localhost port" --> host
@@ -204,7 +205,9 @@ flowchart LR
     cmd -- "private socket" --> host
 ```
 
-Connecting, step by step:
+With SSH, the app uses the destination you approved. It checks for a running host and starts one if necessary, then uses SSH to forward the connection to the host’s local port. Sidelit never answers a password or host key prompt.
+
+With Rex, the connection works as follows.
 
 1. The app checks that Rex lists the machine.
 2. Through Rex, it asks that machine `sidelit-host listening`: is a host running, and on which port? If none is, it starts one in a Rex session there named **Sidelit**, and asks again.
@@ -212,9 +215,9 @@ Connecting, step by step:
 4. The app asks Rex for a port forward from your Mac to that port, then connects through it and presents the token.
 5. The app and the host compare versions. Then the app asks for the list of documents waiting.
 
-After that the app asks the host to list folders, read documents, and watch the ones you have open. When a watched document changes, the host says so and the app reads it again, with the changes marked.
+Over either connection, the app asks the host to list folders, read documents and watch open Markdown files. When a watched document changes, the host says so and the app reads it again, with the changes marked.
 
-The host serves one folder, your home folder unless you start it with another. It serves `.md` and `.markdown` documents, the PNG, JPEG, GIF, WebP, and SVG images they name, and code and other text files (not HTML or MDX, and not the usual stores of keys such as `.ssh` or `.env`), read only. The app asks for an image only when it is in the document's folder or below it, or in a folder you allowed, and checks the bytes itself; it asks for a code or text file only when an agent there handed it over, or a document you have open from there links to it under that same folder rule, and it asks you first when the link leads to a hidden file or into a hidden folder. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
+The host serves one folder, your home folder unless you start it with another. It serves [original PDFs](user-guide.md#send-an-original-pdf) up to 64 MiB, `.md` and `.markdown` documents, the PNG, JPEG, GIF, WebP, and SVG images they name, and code and other text files (not HTML or MDX, and not the usual stores of keys such as `.ssh` or `.env`), read only. The app asks for an image only when it is in the document's folder or below it, or in a folder you allowed, and checks the bytes itself; it asks for a code or text file only when an agent there handed it over, or a document you have open from there links to it under that same folder rule, and it asks you first when the link leads to a hidden file or into a hidden folder. It resolves every path, links included, and refuses anything that ends up outside its folder. It cannot write a document, and the protocol has no message that would ask it to.
 
 It can pass a request on. When you choose Explain, Review, or Change on a document from that machine, the app asks the host which Pi sessions there have the document's folder in their project, and sends the request to the one you choose. The host finds sessions the way the app does on your Mac: only your own, registered by Sidelit's Pi extension in a private folder of yours, never through a link, and only one whose project holds a document it serves. It writes the request as one line to that session's socket, waits for Pi's receipt, and keeps nothing about it: no copy, no list, no log, and nothing on its standard error. The request names the document by its path on that machine and carries no unsaved changes, since you cannot edit it. Pi may then change files there, as it would for a request about a document on your Mac; the app lists the documents open from that machine that changed during the request, which may have changed for another reason. `sidelit-host setup` installs the Pi extension in Pi's agent folder there (`PI_CODING_AGENT_DIR`, or `~/.pi/agent`) when it exists, and keeps one you changed.
 
@@ -290,7 +293,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 ### What Sidelit does not do
 
-- It listens on no network address. The host listens on localhost only, and the only way to it from your Mac is Rex.
+- The desktop client opens connections to hosts. For SSH and Rex, each host listens on localhost. Direct tailnet access requires [separate setup](user-guide.md#over-tailscale-for-a-client-that-has-no-rex) on the host.
 - It does not run a document's HTML or MDX in the app's own window. A preview runs in an isolated frame with no access to the app or its file commands, and its scripts stay off unless you trust that document.
 - It sends document text to one place only: the agent session you chose, when you press Send. Update checks contact GitHub and carry no document text or paths.
 - It does not overwrite a file that changed under you, and it does not reload over unsaved edits.
@@ -300,7 +303,7 @@ The host keeps no log and writes nothing about your documents to its output.
 
 **The app** updates itself when you agree: **Sidelit → Check for Updates…**. After an update, when the Pi extension or skill is from the older Sidelit, the footer says so, once for each version, with **Update…**, which opens **Set Up Agents**. Nothing is installed until you choose its button. Then run `/reload` in Pi, so the extension and skill match the app. From a terminal, `sidelit setup --pi --skill` does the same, in the Pi agent folder it remembers. The command line tool needs nothing after an update: it is a link to the app, which the update replaces in place.
 
-**The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `sidelit-host stop`, and Sidelit starts the new one when it reconnects. The app needs a host of 0.11.1 or later and says so in the dialog when one is too old.
+**The host** updates when you run the install line again. The new version is installed beside the old one and the links switch to it. A host that is already running stays on the old version until it stops; end it with `sidelit-host stop`, and Sidelit starts the new one when it reconnects. Finish any pending reviews before stopping a host. For remote PDFs, upgrade both the app and the running host to 1.1.0 or later.
 
 To remove the host and its skill from a machine:
 
@@ -321,7 +324,7 @@ To remove the app, quit it and delete it from Applications, with the `~/.local/b
 | `sidelit: command not found` on the Mac | Step 2. **Sidelit → Install Command Line Tool…** says whether the link is there; add the line it shows to your shell profile. |
 | No Pi session appears in the request panel | Run `/reload` and `/sidelit-status` in Pi, then `sidelit doctor --project .` in the project folder. |
 | The dialog says Rex was not found | Run `sidelit --version` in a Rex terminal, then **Try Again**. Rex puts its `rex` command on the PATH of the terminals it opens and nowhere else, so an app started from Finder cannot see it; `sidelit` in a Rex terminal remembers where it is whenever it opens something or prints its version. Sidelit also looks on PATH and in `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. |
-| The dialog lists no machines | Add the machine to Rex on your Mac. `rex hosts` must show it. |
+| The dialog lists no machines | Choose **Add a Machine over SSH…** or check that Rex is enabled and `rex hosts` lists the machine. |
 | The host is not installed, or too old | Run the install line on that machine. If a host was already running there, end it with `sidelit-host stop`: it keeps its old version until then. Then **Try Again**. |
 | The host is newer than this Sidelit | **Sidelit → Check for Updates…** |
 | Not connected, with a reason | Sidelit retries on its own. `sidelit-host doctor` on that machine says whether a host is running. |
