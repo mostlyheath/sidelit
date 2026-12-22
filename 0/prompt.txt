@@ -1,0 +1,19 @@
+push what we have
+
+---
+
+what else is there
+
+---
+
+> - First readable paragraph under 50 ms.
+> - Native Find under 200 ms on large reports.
+> - Indexed Find under 16 ms.
+> - Smooth scrolling during document construction.
+> - Instant navigation regardless of rendering progress.
+> - Predictable memory consumption across hundreds of document switches.
+> - Identical reading quality at every document size.
+
+i agree. pursue these all simulutaneously. 
+
+dom rep and memory lifecycle together next.

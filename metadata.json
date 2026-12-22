@@ -1,0 +1,50 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAFBBC8JJ7J8JXV6ESCY3EY4",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "bench/corpus/lifetime.mjs",
+    "packages/engine/src/anchors.ts",
+    "tests/scorro-core-anchors.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 150472,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 21966002,
+    "output_tokens": 35667,
+    "api_call_count": 149,
+    "subagent_tokens": {
+      "input_tokens": 134047,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 4525319,
+      "output_tokens": 11208,
+      "api_call_count": 43
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 15,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 13,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

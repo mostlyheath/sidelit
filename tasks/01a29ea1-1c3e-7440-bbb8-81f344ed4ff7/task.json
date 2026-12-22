@@ -1,0 +1,19 @@
+{
+  "tool_use_id": "01a29ea1-1c3e-7440-bbb8-81f344ed4ff7",
+  "agent_id": "01a29ea1-1c3e-7440-bbb8-81f344ed4ff7",
+  "subagent_type": "default",
+  "files": [
+    "packages/engine/src/loader.ts",
+    "packages/engine/src/document.ts",
+    "tests/scorro-search-prose.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 44974,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 1922588,
+    "output_tokens": 6614,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-22T10:41:29.739533197-06:00",
+  "completed_at": "2026-12-22T11:03:58.257970548-06:00"
+}
