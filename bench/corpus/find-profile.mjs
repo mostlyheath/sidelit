@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
-import { LAST_REFERENCE, scorroReport } from "../scorro-report.ts";
+import { LAST_REFERENCE } from "../scorro-report.ts";
+import { findReport, longParagraphs } from "./find-report.mjs";
 
 const outDir = resolve(process.argv[2] ?? "dist-playground");
 const opens = Number(process.argv[3] ?? 4);
 assert(Number.isSafeInteger(opens) && opens > 0);
-const reports = [false, true].map(revised => Buffer.from(scorroReport(1280, revised)));
+const reports = [false, true].map(revised => Buffer.from(findReport(1280, revised)));
 const server = await preview({ configFile: false, build: { outDir }, preview: { host: "127.0.0.1", port: 0 } });
 const browser = await chromium.launch();
 try {
@@ -86,7 +87,7 @@ try {
       }
       return ms(elapsed);
     }
-    console.log(JSON.stringify({ chromium: browser.version(), open: i + 1, nodes, coverage,
+    console.log(JSON.stringify({ chromium: browser.version(), longParagraphs: longParagraphs || undefined, open: i + 1, nodes, coverage,
       js: Math.round(usedSize / 1048576), blink: Math.round(embedderHeapUsedSize / 1048576),
       call: span(start, end), center: span(end, centered), presentation: span(centered, visible),
       total: span(start, visible), layout: duration(["Layout", "UpdateLayoutTree"]),

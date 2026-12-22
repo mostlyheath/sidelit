@@ -758,6 +758,77 @@ First prose took under 50 ms on 31 of 36 Scorro opens. Full DOM construction too
 
 An [earlier run](../bench/competitive/results/navigation-model/trials/pair.json) before the last point-sharing refinement gave first-open Find medians of 41 / 44, 73 / 111 and 217 / 259 ms. The largest Scorro search took 277 ms. The repeated runs show variation between sessions. They do not isolate a native search improvement from the worker changes.
 
+### Native Find and paragraph length
+
+22 December 2026. These [samples and reproduction steps](../bench/competitive/results/find-paragraphs/) compare the pushed reader at `91ddb40` with an earlier split between groups of long paragraphs. All measurements used Chromium 159.0.8154.6 on one shared Linux VM. Times include the visible selection unless labelled synchronous. Peak memory is the largest Chromium renderer process high-water mark in MiB, including earlier opens in that process.
+
+#### What limits the original 2.75 MB report
+
+Across [six baseline traces](../bench/competitive/results/find-paragraphs/trace-before.jsonl), Scorro had read rendered text from all 881 groups by the time the full playground was ready. The native call took 146–206 ms. Centering took 0.2–0.4 ms and the next two frames took 10–30 ms through the visibility check. Style and layout accounted for 2.4–10.6 ms across the whole interval. There were no recorded major or minor collections during these searches. Rendered-text reads do not prove that the browser retained every offset. This sample gives little scope for another layout scheduling change on this report.
+
+In a [separate diagnostic](../bench/competitive/results/find-paragraphs/trials/scale.jsonl), seven repeated searches of an already laid out article gave a median synchronous time of 183 ms at the start and 163 ms at the end. Shortening long text nodes to a single character left 98 ms. Combining five blocks at a time into plain paragraphs left 92 ms with almost all the text. Both controls destroy content or structure. The browser pays for the number of blocks and markup as well as the amount of text. [Whitespace and containment trials](../bench/competitive/results/find-paragraphs/trials/styles.jsonl) found no repeatable advantage from preserving whitespace or applying layout containment to each paragraph.
+
+**Rejected layout.** Giving adjacent paragraphs a shared inline formatting context with real line breaks improved median immediate Find from 214 to 179.5 ms in [eight opens per build](../bench/competitive/results/find-paragraphs/trials/inline.jsonl). Three of the eight revised searches still took at least 200 ms. An [earlier spacing variant](../bench/competitive/results/find-paragraphs/trials/inline-top.jsonl) lost on the median. More importantly, [native Find could cross a paragraph boundary](../bench/competitive/results/find-paragraphs/trials/boundary.jsonl) with two literal line feeds in the query. Generated line breaks let words on opposite sides match as one word. Scorro keeps the original block elements, native paragraph roles and text nodes.
+
+#### When long paragraphs miss preparation
+
+The engine used to start a new eager group based on block count alone within an append. A 49,152-unit append could produce a group too large for a 32,768-unit rendered-text read. The [updated desktop policy](architecture.md#progressive-layout) starts a new group at the next paragraph after 24,576 UTF-16 units. Other block types can still exceed the read limit and are skipped as before. This changes neither the deadline for a frame nor when readiness fires. Phones, low-memory devices and rapid replacements using deferred groups keep their existing policy.
+
+The long-paragraph control puts each section’s observations into one paragraph. It changes the paragraph boundaries in the input, before parsing. On four traced opens the reader went from [218 of 435 groups prepared](../bench/competitive/results/find-paragraphs/long-trace-before.jsonl) to [442 of 442](../bench/competitive/results/find-paragraphs/long-trace-after.jsonl). Synchronous search took 142–189 ms before and 108–138 ms after. The control is separate from the original competitive report.
+
+The [initial comparison](../bench/competitive/results/find-paragraphs/long-native-1.jsonl) and [two](../bench/competitive/results/find-paragraphs/long-native-2.jsonl) [repeats](../bench/competitive/results/find-paragraphs/long-native-3.jsonl) alternated build order. Each build had six sessions of four opens without scrolling. Medians use the individual searches. Memory medians use one value per session.
+
+| Long-paragraph control | 91ddb40 | Revised |
+| --- | ---: | ---: |
+| First search | 180 | 160.5 |
+| Reopen search | 193 | 141.5 |
+| All 24, median | 192.5 | 143.5 |
+| Slowest | 242 | 201 |
+| Strictly under 200 ms | 17 / 24 | 23 / 24 |
+| First ready RSS, MiB | 346.5 | 364.5 |
+| Four-open peak, MiB | 743 | 790 |
+
+The extra preparation has a memory cost. The median increase was 18 MiB at readiness and 47 MiB at the session peak. Peaks varied from 601 to 783 MiB before and 560 to 793 MiB after. All twelve sessions returned to 286 DOM nodes after replacement and diagnostic collection. That check cannot rule out other retained memory. Production never forces collection.
+
+#### Immediate and settled Find on the original report
+
+The [paired playground run](../bench/competitive/results/find-paragraphs/paired.jsonl) and [second](../bench/competitive/results/find-paragraphs/native-2.jsonl) and [third](../bench/competitive/results/find-paragraphs/native-3.jsonl) native comparisons used the original 2.75 MB report and its revision. Searches in a given four-open process are correlated.
+
+| Original report, immediate | 91ddb40 | Revised |
+| --- | ---: | ---: |
+| First search, median of six | 191 | 187 |
+| Reopen search, median of 18 | 178.5 | 163.5 |
+| All 24, median | 182 | 167 |
+| Slowest | 236 | 209 |
+| Strictly under 200 ms | 14 / 24 | 21 / 24 |
+| First ready RSS, median MiB | 383 | 373 |
+| Four-open peak, median MiB | 707.5 | 742 |
+| Four-open peak, worst MiB | 734 | 802 |
+
+After five seconds at rest Find took 215 and 163 ms before and 192 and 191 ms after. The two indexed switching sessions peaked at 569 and 566 MiB before and 560 and 524 MiB after. A [separate single-build run](../bench/competitive/results/find-paragraphs/reopen.jsonl) had four immediate searches of 158, 172, 204 and 220 ms and a settled search of 214 ms. Peak memory reached 593 MiB switching and 721 MiB with immediate searches.
+
+In [six revised traces](../bench/competitive/results/find-paragraphs/trace-after.jsonl) 884 of 885 groups received a rendered-text read. The native calls took 138–186 ms. The slowest visible result took 219.8 ms, including a 172.7 ms native call, 0.2 ms centering and 46.8 ms to presentation. Within that last interval the trace attributed 3.8 ms to script, 3.1 ms to style and layout and 5.4 ms to paint-related work. These spans can overlap and leave time unexplained. Both matching and presentation can still miss the target.
+
+#### Production renderer after scrolling
+
+Combine [run one](../bench/competitive/results/find-paragraphs/pair.json) and [run two](../bench/competitive/results/find-paragraphs/pair-repeat.json) before taking medians. Each cell gives Scorro / markdown-it. Per size and renderer there were eight fresh opens and 16 reopens. First prose, completion and peak memory describe fresh opens.
+
+| Report | Native first | Native reopen | First prose | Complete DOM | First peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 35 / 33 | 33 / 34 | 21 / 176 | 233 / 204 | 152 / 167 |
+| 901 KB | 68 / 84 | 69 / 83 | 21 / 450 | 639 / 475 | 213 / 265 |
+| 2.75 MB | 157 / 219 | 177 / 202 | 39 / 1,411 | 1,867 / 1,422 | 349 / 501 |
+
+On the large report, 12 of 12 Scorro searches in the first run and 10 of 12 in the second were strictly below 200 ms. The first run’s maximum was 199.9 ms. The two misses in the second run were reopens of 223 and 250 ms. Markdown-it finished below 200 ms in 7 of 24 searches. Scorro’s first paragraph appeared in under 50 ms on 70 of 72 opens. The largest Scorro opening and scrolling gaps on the large report were 114 and 56 ms. Reopen peak medians were 435 and 726 MiB. The small first-open Find medians were 34.65 and 33.40 ms before rounding. The leader changed between runs on both smaller inputs. This comparison measures the two readers. The standard report already had full preparation coverage in the original traces, so the results do not establish that the new split made that report faster.
+
+#### Reading safeguards
+
+The [standard](../bench/competitive/results/find-paragraphs/geometry.jsonl) and [long-paragraph](../bench/competitive/results/find-paragraphs/long-geometry.jsonl) geometry comparisons covered 17,016 and 7,716 blocks respectively. Serialized block markup, widths and line breaks matched. The largest local line difference was 0.375 CSS pixels vertically and the largest height difference was 0.125 pixels. At 390 pixels the measurements matched exactly. The [embed test](../browser/scorro-embed.spec.ts) checks preparation, the space between groups, selection text and native matching. These checks cover Chromium on Linux. They exclude physical phones, native WebKit and screen readers.
+
+The [stress test](../bench/competitive/results/find-paragraphs/stress.txt) measured indexed Find from the input event at 15 ms on first open and 7.9 ms at the reopen median. Its slowest opening frame took 75.2 ms. First and session peaks were 393 and 595 MiB. All eight [corpus cases](../bench/competitive/results/find-paragraphs/corpus.json) passed. Across 24 opens, first content took up to 215 ms, native Find 101 ms and indexed Find 22 ms. The largest opening and scrolling gaps were 129 and 58 ms. Corpus peak memory reached 318 MiB.
+
+The [isolated 200-open session](../bench/competitive/results/find-paragraphs/lifetime.jsonl) preserved all 200 saved passages and peaked at 489 MiB. Closing left 466 MiB resident, falling to 180 MiB with 106 DOM nodes and 3 MiB of JS after diagnostic collection. An [earlier session](../bench/competitive/results/find-paragraphs/trials/lifetime.jsonl) overlapping the end of host tests peaked at 668 MiB. Both kept the same passages. In the isolated run the 20 large opens had a median visible indexed lookup of 13.1 ms and a maximum of 22.6 ms. The largest gap during scrolling on those opens was 48.8 ms. This mixed-size switching workload does not bound peak memory across consecutive native searches.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

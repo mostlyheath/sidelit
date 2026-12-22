@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { LAST_REFERENCE, scorroReport } from "../scorro-report.ts";
+import { LAST_REFERENCE } from "../scorro-report.ts";
+import { findReport, longParagraphs } from "./find-report.mjs";
 
-const reports = [false, true].map(revised => Buffer.from(scorroReport(1280, revised)));
+const reports = [false, true].map(revised => Buffer.from(findReport(1280, revised)));
 const mib = bytes => Math.round(bytes / 1048576);
 // Playwright's in-memory file transport allocates in the renderer. Keep
 // that historical benchmark and measure ordinary file paths separately.
@@ -108,7 +109,8 @@ async function session(url, build, mode, round) {
     const closed = await sample();
     await cdp.send("HeapProfiler.collectGarbage");
     const collected = await sample();
-    console.log(JSON.stringify({ round, build, mode, disk: disk || undefined, chromium: browser.version(), initial, opens, closed, collected }));
+    console.log(JSON.stringify({ round, build, mode, disk: disk || undefined, chromium: browser.version(), longParagraphs: longParagraphs || undefined,
+      initial, opens, closed, collected }));
     // Allow browser and framework bookkeeping. A retained report has over 75,000 nodes.
     assert(collected.nodes < initial.nodes + 1000, "Unexpected retained DOM after replacing report");
     assert(collected.js < initial.js + 12, "Unexpected retained JS after replacing report");

@@ -3,7 +3,7 @@ import { chromium } from "@playwright/test";
 import { preview } from "vite";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
-import { scorroReport } from "../scorro-report.ts";
+import { findReport, longParagraphs } from "./find-report.mjs";
 
 async function blocks(browser, outDir, width, chapters) {
   const server = await preview({ configFile: false, build: { outDir: resolve(outDir) },
@@ -13,7 +13,7 @@ async function blocks(browser, outDir, width, chapters) {
     await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
     await page.locator('.scorro-reader[data-state="ready"]').waitFor();
     await page.locator("input[type=file]").setInputFiles({
-      name: "sample.md", mimeType: "text/markdown", buffer: Buffer.from(scorroReport(chapters)),
+      name: "sample.md", mimeType: "text/markdown", buffer: Buffer.from(findReport(chapters)),
     });
     await page.waitForFunction(() =>
       document.querySelector('.scorro-reader[data-state="ready"] article')?.ariaLabel === "sample.md");
@@ -69,7 +69,7 @@ try {
     }
     // At large document offsets, browser rectangles can round vertical
     // coordinates differently. Report the maximum even for subpixel changes.
-    console.log(JSON.stringify({ chromium: browser.version(), width, chapters, blocks: before.length,
+    console.log(JSON.stringify({ chromium: browser.version(), longParagraphs: longParagraphs || undefined, width, chapters, blocks: before.length,
       markup, wraps, vertical, maxHeightDelta, maxLineDelta }));
     if (markup || wraps || maxHeightDelta >= 1 || maxLineDelta >= 1) process.exitCode = 1;
   }
