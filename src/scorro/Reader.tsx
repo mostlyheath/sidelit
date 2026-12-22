@@ -15,7 +15,7 @@ import type { LocalImage } from "../api";
 import { CitationReturn, ReferencePanel, type Citation, type Reference } from "./Reference";
 import { lineMatch } from "./line-match";
 import { Find, showMatch } from "./Find";
-import { mountPage, observePosition, prepareDestination, type Place, type ReadingState } from "./surface";
+import { mountPage, observePosition, prepareDestination, prepareReflow, type Place, type ReadingState } from "./surface";
 import "@sidelit/scorro/page.css";
 import "./reader.css";
 
@@ -53,7 +53,7 @@ export function ConfiguredReader({ preferences, ...props }: ReaderProps & { pref
 function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bundledFigure, tools, workspace, memory, library, destination, onReady, history, occupied, preferences }: ReaderProps & {
   preferences: ReadingPreferences;
 }) {
-  const [prefs, setPrefs, notice, beforeTypeChange] = preferences;
+  const [prefs, setPrefs, notice, beforeTypeChange, layoutOwner] = preferences;
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -177,7 +177,10 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   // Capture the passage before either Settings or Aa changes the page layout.
   useLayoutEffect(() => {
     if (!ready) return;
-    beforeTypeChange.current = () => { beforeReflow.current = capture(); };
+    beforeTypeChange.current = () => {
+      beforeReflow.current = capture();
+      prepareReflow(page.current!, beforeReflow.current.block);
+    };
     return () => { beforeTypeChange.current = null; };
   }, [beforeTypeChange, capture, ready]);
   const toggleSidebar = () => {
@@ -235,13 +238,13 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     }, (href, label, block, origin) => {
       setRef({ href, label, block, origin });
       setPanel("reference");
-    });
+    }, layoutOwner);
     return () => {
       pane.removeEventListener("scroll", interrupt);
       stop?.();
       unmount();
     };
-  }, [id, revision, text, history, target]);
+  }, [id, revision, text, history, target, layoutOwner]);
   useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
     setCurrent(spot.block);
     if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";

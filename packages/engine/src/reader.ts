@@ -1,9 +1,9 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
 import { blockText, findMatches, snapshot, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
 import { selectionAnchor } from "./render-anchor";
-import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, reveal, scrollToMatch, type Place, type Stage } from "./surface";
+import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
-export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReader, reveal, scrollToMatch } from "./surface";
+export { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, prepareReader, reveal, scrollToMatch } from "./surface";
 export type { Place, ReadingState, Stage } from "./surface";
 
 type Identity = Pick<ScorroInput, "id" | "revision">;
@@ -192,8 +192,12 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     setAppearance(next) {
       if (disposed) throw new Error("Reader has been disposed");
       const from = location();
+      const type = view.style.cssText;
       appearance(view, next);
-      if (from) jump(from);
+      if (from) {
+        if (type !== view.style.cssText) prepareReflow(page, from.block);
+        jump(from);
+      }
     },
     close,
     dispose() {

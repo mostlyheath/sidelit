@@ -16,7 +16,21 @@ async function embed(page: Page) {
     const host = document.querySelector("main")!;
     const a = createReader(host, { onState: s => states.push(s), onLink: l => links.push(l) });
     const b = createReader(document.querySelector("aside")!, { label: "Notes" });
-    return { a, b, states, links, host, createReader };
+    function controlIdle() {
+      Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
+      const callbacks = new Map<number, IdleRequestCallback>();
+      let id = 0;
+      window.requestIdleCallback = fn => { callbacks.set(++id, fn); return id; };
+      window.cancelIdleCallback = key => { callbacks.delete(key); };
+      function tick(remaining: () => number) {
+        for (const [key, fn] of [...callbacks]) {
+          callbacks.delete(key);
+          fn({ didTimeout: false, timeRemaining: remaining });
+        }
+      }
+      return { callbacks, scheduled: () => id, tick };
+    }
+    return { a, b, states, links, host, createReader, controlIdle };
   });
 }
 
@@ -80,6 +94,44 @@ test("reader reflows without replacing prose and delegates links to the host", a
   await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   await harness.evaluate(({ host }) => { host.style.width = "380px"; });
   await expect.poll(() => harness.evaluate(({ a }) => a.location()?.block)).toBe(30);
+});
+
+test("changing desktop type keeps the current passage and defers offscreen reflow", async ({ page }) => {
+  const harness = await embed(page);
+  const check = await harness.evaluateHandle(async ({ a, host, controlIdle }, text) => {
+    const { callbacks, tick } = controlIdle();
+    await a.open({ id: "changing", revision: "1", text });
+    const match = a.find("Exposure 82.3.").matches[0];
+    a.goTo(match.block);
+    const node = host.querySelector<HTMLElement>(`[data-block="${match.block}"]`)!;
+    const first = host.querySelector(".sc-batch")!;
+    a.setAppearance({ theme: "deep" });
+    const before = getComputedStyle(first).contentVisibility;
+    a.setAppearance({ fontSize: 24, width: 22 });
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+    let reads = 0;
+    for (const block of host.querySelectorAll(".sc-batch > :first-child")) {
+      const rect = block.getBoundingClientRect.bind(block);
+      block.getBoundingClientRect = () => { reads++; return rect(); };
+    }
+    return {
+      state: { before, after: getComputedStyle(first).contentVisibility, connected: node.isConnected,
+        size: getComputedStyle(node).fontSize, located: a.location()?.block === match.block },
+      pending: () => callbacks.size,
+      measure: (ms: number) => {
+        reads = 0;
+        tick(() => ms);
+        return reads;
+      },
+    };
+  }, scorroReport(120));
+  expect(await check.evaluate(x => x.state)).toEqual({
+    before: "visible", after: "auto", connected: true, size: "24px", located: true,
+  });
+  await expect.poll(() => check.evaluate(x => x.pending())).toBe(1);
+  expect(await check.evaluate(x => [x.measure(5), x.measure(50)])).toEqual([0, 1]);
+  await harness.evaluate(({ a }) => a.close());
+  expect(await check.evaluate(x => x.pending())).toBe(0);
 });
 
 test("reader cancellation, failure and disposal release only the affected revision", async ({ page }) => {
@@ -165,29 +217,71 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
+test("desktop layout is searchable before any spare time and warming preserves the selected link", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle }, text) => {
+    const { callbacks, tick } = controlIdle();
+    const doc = await a.open({ id: "full", revision: "1", text });
+    const groups = host.querySelectorAll<HTMLElement>(".sc-batch");
+    const visible = [...groups].every(group => getComputedStyle(group).contentVisibility === "visible");
+    const quote = "Exposure 193.4.";
+    if (!window.find(quote)) throw Error("Missing native match");
+    const selection = document.getSelection()!;
+    const range = selection.getRangeAt(0);
+    range.startContainer.parentElement!.scrollIntoView({ block: "center" });
+    await new Promise(requestAnimationFrame);
+    const top = range.getBoundingClientRect().top;
+    const link = range.startContainer.parentElement!.querySelector("a")!;
+    selection.selectAllChildren(link);
+    const original = a.selection()!;
+    const reads: Element[] = [];
+    const get = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText")!.get!;
+    for (const group of groups) {
+      Object.defineProperty(group, "innerText", { get() { reads.push(group); return get.call(group); } });
+    }
+    tick(() => 1);
+    const blocked = reads.length;
+    tick(() => reads.length ? 0 : 50);
+    const single = reads.length;
+    tick(() => 50);
+    const batch = reads.length - single;
+    const selected = a.selection();
+    const match = { quote: selected?.quote, same: selected?.match.block === original.match.block,
+      height: range.getBoundingClientRect().height, top, drift: range.getBoundingClientRect().top - top };
+    const nodes = host.querySelectorAll("[data-block]").length;
+    const pending = callbacks.size;
+    a.close();
+    return { visible, nodes, total: doc.root.children.length, match, blocked, single, batch,
+      unique: new Set(reads).size === reads.length, pending, canceled: callbacks.size === 0 };
+  }, scorroReport(240));
+  expect(result).toMatchObject({ visible: true, nodes: result.total, blocked: 0, single: 1, unique: true,
+    pending: 1, canceled: true, match: { quote: "the catalogue", same: true, drift: 0 } });
+  expect(result.match.top).toBeGreaterThan(0);
+  expect(result.match.top).toBeLessThan(350);
+  expect(result.match.height).toBeGreaterThan(0);
+  expect(result.batch).toBeGreaterThan(0);
+  expect(result.batch).toBeLessThanOrEqual(16);
+});
+
 test("speculative layout waits on large reports and stops when the reader switches files", async ({ page }) => {
   const harness = await embed(page);
-  const tasks = await harness.evaluateHandle(async ({ a, host }, text) => {
-    Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
-    const callbacks = new Map<number, IdleRequestCallback>();
-    let id = 0;
-    window.requestIdleCallback = fn => { callbacks.set(++id, fn); return id; };
-    window.cancelIdleCallback = key => { callbacks.delete(key); };
+  const tasks = await harness.evaluateHandle(async ({ a, host, controlIdle }, text) => {
+    const { callbacks, scheduled } = controlIdle();
     await a.open({ id: "report", revision: "1", text });
-    const scheduledOnReady = id;
+    const scheduledOnReady = scheduled();
     const view = host.querySelector(".sc-scroll")!;
     view.scrollTop = view.clientHeight * 10;
     view.dispatchEvent(new Event("scroll"));
-    const scheduledOnJump = id;
+    const scheduledOnJump = scheduled();
     view.scrollTop += 100;
     view.dispatchEvent(new Event("scroll"));
-    const scheduledOnScroll = id;
+    const scheduledOnScroll = scheduled();
     a.close();
     const pendingAfterClose = callbacks.size;
     await a.open({ id: "other", revision: "2", text });
     return { scheduledOnReady, scheduledOnJump, scheduledOnScroll, pendingAfterClose,
-      scheduled: () => id, pending: () => callbacks.size };
-  }, scorroReport(300));
+      scheduled, pending: () => callbacks.size };
+  }, scorroReport(300) + "\n" + "Long passage. ".repeat(700));
   expect(await tasks.evaluate(t => [t.scheduledOnReady, t.scheduledOnJump, t.scheduledOnScroll, t.pendingAfterClose]))
     .toEqual([0, 0, 1, 0]);
   await expect.poll(() => tasks.evaluate(t => t.pending())).toBe(1);

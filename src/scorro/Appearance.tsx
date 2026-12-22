@@ -9,6 +9,9 @@ export type ReadingPreferences = ReturnType<typeof useReadingPreferences>;
 export function useReadingPreferences() {
   const [{ prefs, notice }, update] = useState(loadPreferences);
   const beforeReflow = useRef<(() => void) | null>(null);
+  // This hook outlives keyed reading sessions in both the desktop and playground.
+  // The engine uses only the object identity for its short-lived layout policy.
+  const layoutOwner = useRef(null);
   // Opening a document or a settings panel never writes to storage.
   const apply = (next: Preferences) => {
     if (next.serif !== prefs.serif || next.medium !== prefs.medium || next.justify !== prefs.justify ||
@@ -17,7 +20,7 @@ export function useReadingPreferences() {
     }
     update({ prefs: next, notice: savePreferences(next) });
   };
-  return [prefs, apply, notice, beforeReflow] as const;
+  return [prefs, apply, notice, beforeReflow, layoutOwner] as const;
 }
 
 export function readingStyle(p: Preferences): CSSProperties {

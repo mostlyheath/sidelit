@@ -166,7 +166,9 @@ test("idle layout is bounded, canceled on replacement and skipped on constrained
     };
   });
   const ready = page.locator('.scorro-reader[data-state="ready"]');
-  const report = scorroReport(98);
+  // A single oversized block keeps this report on the deferred path even
+  // on desktop. Exercise both budget exhaustion and the device gates there.
+  const report = scorroReport(98) + "\n" + "Long passage. ".repeat(700);
   await choose(page, report);
   await expect(ready).toBeAttached();
   expect(await idle.evaluate(x => x.pending())).toBe(1);
@@ -191,18 +193,42 @@ test("idle layout is bounded, canceled on replacement and skipped on constrained
   await page.locator(".sc-scroll").evaluate(view => { view.style.removeProperty("max-width"); });
 
   await page.setViewportSize({ width: 390, height: 800 });
-  await choose(page, report, "phone.md");
+  await choose(page, scorroReport(98), "phone.md");
   await expect(ready).toBeAttached();
+  await expect(page.locator(".sc-batch").first()).toHaveCSS("content-visibility", "auto");
   expect(await idle.evaluate(x => x.pending())).toBe(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => { Object.defineProperty(navigator, "deviceMemory", { value: 4 }); });
-  await choose(page, report, "low-memory.md");
+  await choose(page, scorroReport(98), "low-memory.md");
   await expect(ready).toBeAttached();
+  await expect(page.locator(".sc-batch").first()).toHaveCSS("content-visibility", "auto");
   expect(await idle.evaluate(x => x.pending())).toBe(0);
   await idle.dispose();
 });
 
+test("quick replacements defer the next report until the reader resumes continuous scrolling", async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(navigator, "deviceMemory", { value: 8 }));
+  const text = scorroReport(260);
+  const ready = page.locator('.scorro-reader[data-state="ready"]');
+  const group = page.locator(".sc-batch").first();
+  await choose(page, text, "first.md");
+  await expect(ready).toBeAttached();
+  await expect(group).toHaveCSS("content-visibility", "visible");
+  // The React session replaces its entire scroll pane for each file.
+  await choose(page, text, "second.md");
+  await expect(ready).toBeAttached();
+  await expect(group).toHaveCSS("content-visibility", "auto");
+  await page.locator(".sc-scroll").evaluate(view => {
+    view.scrollTop = 100;
+    view.dispatchEvent(new Event("scroll"));
+  });
+  await choose(page, text, "third.md");
+  await expect(ready).toBeAttached();
+  await expect(group).toHaveCSS("content-visibility", "visible");
+});
+
 test("browser search can land on the final reference before the first reader jump", async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(navigator, "deviceMemory", { value: 4 }));
   await choose(page, scorroReport());
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
   const visible = await page.locator(".sc-scroll").evaluate(async (view, reference) => {
@@ -222,15 +248,18 @@ test("browser search can land on the final reference before the first reader jum
 
 for (const width of [390, 1280]) {
   test("long reports keep distant jumps and native selection stable at " + width, async ({ page }) => {
+    await page.evaluate(() => Object.defineProperty(navigator, "deviceMemory", { value: 8 }));
     await page.setViewportSize({ width, height: 800 });
     await choose(page, scorroReport(98));
     await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
     const article = page.locator("article");
     const early = article.locator("p").first();
-    await expect(early).toHaveCSS("content-visibility", "auto");
+    await expect(early).toHaveCSS("content-visibility", width === 390 ? "auto" : "visible");
     const section = article.locator('[data-anchor="observation-74"]');
     const result = article.locator("p[data-block]").filter({ hasText: /^Exposure 87\.3\./ });
     await expect(result.locator("..")).toHaveClass(/sc-batch/);
+    await expect(article.getByRole("heading", { name: "Observation 74", exact: true, level: 2 })).toHaveCount(1);
+    await expect(result.getByRole("link", { name: "the catalogue" })).toHaveCount(1);
     const toolbar = page.locator(".sc-top");
     await toolbar.getByLabel("Contents").click();
     await page.locator("nav").getByRole("button", { name: "Observation 74", exact: true }).click();

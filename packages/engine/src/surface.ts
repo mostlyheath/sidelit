@@ -27,73 +27,102 @@ export function blocksOf(page: HTMLElement) {
   return grouped.get(page) ?? page.children;
 }
 
-// Browser Find forces a synchronous layout of every unmeasured group.
-// Warm the layout cache during spare time without changing which groups paint.
-function measureWhenIdle(page: HTMLElement, view: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
-  // Retaining layout costs memory. Keep narrow screens, touch devices and
-  // browsers reporting little memory on the demand-driven path.
-  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  if (typeof requestIdleCallback !== "function" || (memory !== undefined && memory <= 4) ||
-      !matchMedia("(min-width: 760px) and (pointer: fine)").matches) return;
+// Avoid repeatedly retaining a full report's line boxes when skimming files
+// in one pane. Only the expiry survives a replacement, never the revision.
+const lookupWindow = 3000;
+const deferUntil = new WeakMap<object, number>();
+const remeasure = new WeakMap<HTMLElement, () => void>();
 
-  // Give quick lookups a chance to close without paying for the whole report.
-  // Continuous reading can use spare time sooner than a jump to a distant hit.
-  if (doc.input.text.length > 512 * 1024) {
-    const timer = window.setTimeout(start, 1000);
-    let previous = 0;
-    function scroll() {
-      const top = view.scrollTop;
-      const distance = Math.abs(top - previous);
-      previous = top;
-      if (distance > 0 && distance <= view.clientHeight) start();
-    }
-    function cancel() {
-      clearTimeout(timer);
-      view.removeEventListener("scroll", scroll);
-      signal.removeEventListener("abort", cancel);
-    }
-    function start() {
-      cancel();
-      startMeasuring(page, doc, signal);
-    }
-    view.addEventListener("scroll", scroll);
-    signal.addEventListener("abort", cancel, { once: true });
-  } else startMeasuring(page, doc, signal);
+function desktopLayout(view: HTMLElement) {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return typeof requestIdleCallback === "function" && !document.hidden &&
+    (memory === undefined || memory > 4) && matchMedia("(min-width: 760px) and (pointer: fine)").matches &&
+    view.clientWidth >= 560;
 }
 
-function startMeasuring(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
-  if (signal.aborted || document.hidden) return;
-  const groups = page.querySelectorAll<HTMLElement>(".sc-batch");
-  if (!groups.length) return;
+// Large reports opened in quick succession can otherwise leave several
+// complete layout trees awaiting collection. A jump alone is a common lookup.
+function afterReadingStarts(page: HTMLElement, view: HTMLElement, signal: AbortSignal, startWork: () => void) {
+  const timer = window.setTimeout(start, lookupWindow);
+  let previous = 0;
+  function scroll() {
+    const top = view.scrollTop;
+    const distance = Math.abs(top - previous);
+    previous = top;
+    if (distance > 0 && distance <= view.clientHeight) start();
+  }
+  function selection() {
+    const range = document.getSelection();
+    if (range && !range.isCollapsed && page.contains(range.anchorNode)) start();
+  }
+  function cancel() {
+    clearTimeout(timer);
+    document.removeEventListener("selectionchange", selection);
+    view.removeEventListener("scroll", scroll);
+    signal.removeEventListener("abort", cancel);
+  }
+  function start() {
+    cancel();
+    startWork();
+  }
+  document.addEventListener("selectionchange", selection);
+  view.addEventListener("scroll", scroll);
+  signal.addEventListener("abort", cancel, { once: true });
+}
+
+// On an eagerly laid out page, spare time between appends can also prepare Blink's
+// text offsets. Read only a bounded group, without retaining the returned text.
+// Deferred pages instead measure a child to lay out just its skipped subtree.
+function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal, eagerGroups: boolean) {
   const blocks = doc.root.children;
-  let next = 0;
-  function cancel() { cancelIdleCallback(idle); }
+  // Record groups as they are built. A live class collection rescans the
+  // article after each append.
+  const groups: HTMLElement[] = [];
+  let next = 0, idle = 0, timer = 0;
+  let reflow = false;
+  function schedule() {
+    if (!idle && !timer && !signal.aborted && !document.hidden && next < groups.length)
+      idle = requestIdleCallback(measure);
+  }
   function measure(deadline: IdleDeadline) {
-    if (signal.aborted || document.hidden || !page.parentElement || page.parentElement.clientWidth < 560) {
-      signal.removeEventListener("abort", cancel);
-      return;
-    }
-    // Recheck the live budget between reads, even on a long idle deadline.
-    const until = performance.now() + 12;
-    const limit = Math.min(next + 6, groups.length);
-    while (next < limit && deadline.timeRemaining() >= 3 && performance.now() < until) {
+    idle = 0;
+    if (signal.aborted || document.hidden || !page.parentElement || page.parentElement.clientWidth < 560) return;
+    // A type change leaves larger groups on demand. Start at most one
+    // of those per callback, and only on a longer idle deadline.
+    const prime = eagerGroups && !reflow;
+    const until = performance.now() + (prime ? 5 : 12);
+    const limit = Math.min(next + (reflow ? 1 : prime ? 16 : 6), groups.length);
+    while (next < limit && deadline.timeRemaining() >= (reflow ? 10 : 3) && performance.now() < until) {
       const group = groups[next++];
+      if (group.classList.contains("sc-arrival")) continue;
       const first = group.firstElementChild;
-      if (!first || group.classList.contains("sc-arrival")) continue;
+      if (!first) continue;
       const from = Number(first.getAttribute("data-block"));
       const to = from + group.childElementCount - 1;
       const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
-      // A heavy table or code block can take a frame on its own. For ordinary
-      // groups, querying a child forces just that subtree past content-visibility.
-      if (start !== undefined && end !== undefined && end - start <= 8192) {
-        first.getBoundingClientRect();
-      }
+      if (start === undefined || end === undefined || end - start > (eagerGroups ? 32768 : 8192)) continue;
+      if (prime) void group.innerText;
+      else first.getBoundingClientRect();
     }
-    if (next < groups.length) idle = requestIdleCallback(measure);
-    else signal.removeEventListener("abort", cancel);
+    schedule();
   }
-  let idle = requestIdleCallback(measure);
-  signal.addEventListener("abort", cancel, { once: true });
+  function cancel() {
+    if (idle) cancelIdleCallback(idle);
+    clearTimeout(timer);
+    idle = timer = 0;
+  }
+  if (eagerGroups) remeasure.set(page, () => {
+    cancel();
+    reflow = true;
+    next = 0;
+    // Let the reader finish adjusting the type before measuring new lines.
+    timer = window.setTimeout(() => { timer = 0; schedule(); }, 750);
+  });
+  signal.addEventListener("abort", () => {
+    cancel();
+    remeasure.delete(page);
+  }, { once: true });
+  return { groups, schedule };
 }
 
 function atLine(blocks: HTMLCollection, line: number) {
@@ -127,6 +156,18 @@ export function prepareDestination(page: HTMLElement, block: number) {
   for (let i = Math.max(0, block - 24); i <= block && i < blocks.length; i++) {
     (blocks[i].closest(".sc-batch") ?? blocks[i]).classList.add("sc-arrival");
   }
+}
+
+// A size or font change invalidates every line. Return to demand-driven
+// layout before the next style flush, keeping the current passage measured.
+export function prepareReflow(page: HTMLElement, block: number) {
+  remeasure.get(page)?.();
+  if (!page.classList.replace("sc-eager", "sc-long")) return;
+  for (const group of page.children) {
+    if (group instanceof HTMLElement && group.classList.contains("sc-batch"))
+      group.style.setProperty("--sc-blocks", String(group.childElementCount));
+  }
+  prepareDestination(page, block);
 }
 
 export function reveal(view: HTMLElement, page: HTMLElement, target: Place) {
@@ -260,8 +301,12 @@ function previewSelection(page: HTMLElement, next: DocumentFragment) {
 }
 
 export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInput,
-  status: (state: ReadingState) => void, follow?: (href: string, label: string, block: number | undefined, origin: HTMLElement) => void) {
+  status: (state: ReadingState) => void, follow?: (href: string, label: string, block: number | undefined, origin: HTMLElement) => void,
+  // A host that replaces its scroll element can keep a stable identity across opens.
+  layoutOwner: object = view) {
   const session = new AbortController();
+  const switching = (deferUntil.get(layoutOwner) ?? 0) > performance.now();
+  let quickLookup = false;
   const removeSelection = installMathSelection(page);
   let drawing: AbortController | undefined;
   let frame = 0, timer = 0;
@@ -285,8 +330,20 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     const { signal } = drawing;
     // Scrolling up into unread paragraphs replaces estimates above the viewport.
     // Only defer when the browser can compensate during a continuous scroll.
-    const deferred = !doc.partial && doc.root.children.length >= 512 && CSS.supports("overflow-anchor", "auto") &&
+    const batches = !doc.partial && doc.root.children.length >= 512 && CSS.supports("overflow-anchor", "auto") &&
       CSS.supports("content-visibility", "auto") && CSS.supports("contain-intrinsic-block-size", "auto 1lh");
+    const desktop = batches && desktopLayout(view);
+    quickLookup = desktop && input.text.length > 512 * 1024;
+    // Native Find lays out every skipped subtree synchronously. For bounded
+    // desktop reports, let the browser lay out real lines as we append them.
+    // Keep very numerous blocks and unbounded individual layouts on demand.
+    const eagerGroups = desktop && !switching &&
+      doc.root.children.length <= 16384 && doc.root.children.every(({ position }) => {
+        const start = position?.start.offset, end = position?.end.offset;
+        return start !== undefined && end !== undefined && end - start <= 8192;
+      });
+    const deferred = batches && !eagerGroups;
+    const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
     const eagerMath = !deferred && doc.input.text.includes("$");
     const renderer = createRenderer(doc, {
       container: page,
@@ -298,6 +355,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     });
     let index = 0;
     const ordered: HTMLElement[] = [];
+    const groupLimit = eagerGroups ? 96 : 24;
     const direct = Math.max(firstScreen, 24);
     let staging: DocumentFragment | undefined;
     let appendRows: (() => boolean) | undefined;
@@ -318,7 +376,8 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         const until = performance.now() + 7;
         // Only the grouped offscreen batches can defer style and layout.
         // Keep the smaller cap for the visible opening and eager webviews.
-        const limit = first ? 1280 : index + 1280;
+        const limit = staging ? 1280 : index + (eagerGroups ? 160 : 1280);
+        const start = eagerGroups ? doc.root.children[index]?.position?.start.offset : undefined;
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
         let topLevel = fragment.childElementCount, size = 0, equations = 0;
@@ -326,26 +385,29 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           // A table in the preview must be replaced in full for selection transfer.
           const block = renderer.renderBlock(index, index < firstScreen ? undefined : deferRows);
           index++;
-          if (deferred) ordered.push(block);
+          if (batches) ordered.push(block);
           // Each auto-visible subtree costs the browser an intersection check
           // on every paint. Start groups at paragraphs (no top margin) and
           // keep a hard limit on how much any one jump needs to lay out.
-          if (deferred && (!first || index > direct) && block.tagName === "P" && (!group || size >= 22)) {
+          if (batches && (!first || index > direct) && block.tagName === "P" && (!group || size >= (eagerGroups ? 88 : 22))) {
             group = document.createElement("div");
             group.className = "sc-batch";
             fragment.append(group);
+            idle?.groups.push(group);
             topLevel++;
             size = 0;
           }
           (group ?? fragment).append(block);
           if (!group) topLevel++;
-          else if (++size === 24) group = undefined;
+          else if (++size === groupLimit) group = undefined;
           // Cloning a sanitized expression is cheap. Laying out its glyphs
           // still takes time when the browser cannot skip offscreen blocks.
           if (eagerMath && block.childElementCount)
             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
           if (appendRows || index >= firstScreen &&
-              (index >= limit || topLevel >= 160 || equations >= 15 || performance.now() >= until)) break;
+              (index >= limit || topLevel >= 160 || equations >= 15 ||
+                (start !== undefined && doc.root.children[index - 1].position!.end.offset! - start >= 48 * 1024) ||
+                performance.now() >= until)) break;
         }
         // With a preview already visible, avoid laying out a short opening
         // twice when the first table or equation used the whole time slice.
@@ -367,18 +429,26 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           // The reader could scroll or select text between slices.
           const old = place(view, page);
           page.classList.toggle("sc-long", deferred);
+          page.classList.toggle("sc-eager", eagerGroups);
           const restoreSelection = firstScreen ? previewSelection(page, fragment) : undefined;
           page.replaceChildren(fragment);
-          if (deferred) grouped.set(page, ordered);
+          if (batches) grouped.set(page, ordered);
           restoreSelection?.();
           if (firstScreen && (old.block || old.fraction)) reveal(view, page, old);
         } else page.append(fragment);
         const more = !!appendRows || index < doc.root.children.length;
         // End and browser search can jump straight to the last screen
         // without going through the reader's own navigation controls.
-        if (!more && deferred) {
-          prepareDestination(page, index - 1);
-          measureWhenIdle(page, view, doc, signal);
+        if (!more && deferred) prepareDestination(page, index - 1);
+        if (eagerGroups) idle?.schedule();
+        if (!more && idle) {
+          if (quickLookup) {
+            afterReadingStarts(page, view, signal, () => {
+              quickLookup = false;
+              deferUntil.delete(layoutOwner);
+              if (deferred) idle.schedule();
+            });
+          } else if (deferred) idle.schedule();
         }
         if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
         if (more && !signal.aborted) {
@@ -393,9 +463,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   }
   void loadDocument(input, session.signal, show).then(show).catch(fail);
   return () => {
+    if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);
     session.abort();
     cancelPaint();
-    page.classList.remove("sc-long");
+    page.classList.remove("sc-long", "sc-eager");
     removeSelection();
     grouped.delete(page);
     page.replaceChildren();
