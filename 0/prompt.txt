@@ -1,0 +1,1 @@
+ok let's push what we have and then go after reducign peak memory and eliminating native find latency outliers
