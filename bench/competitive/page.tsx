@@ -103,6 +103,7 @@ async function run(open: Open | undefined, chapters: number) {
   }
   await document.fonts.ready;
   await frame();
+  if (import.meta.env.MODE === "find-trace") performance.mark("scroll-start");
   last = performance.now();
   let scrollGap = 0;
   for (let i = 0; i < 48; i++) {
@@ -116,18 +117,26 @@ async function run(open: Open | undefined, chapters: number) {
   view.scrollTop = 0;
   await frame();
   await frame();
+  if (import.meta.env.MODE === "find-trace") {
+    performance.mark("scroll-end");
+    if (params.has("settled")) await new Promise(resolve => setTimeout(resolve, 5000));
+    performance.mark("find-start");
+  }
   const findStart = performance.now();
   // The same browser text search for every renderer, independent of app Find implementations.
   const found = window.find(LAST_REFERENCE);
+  if (import.meta.env.MODE === "find-trace") performance.mark("find-return");
   const selection = getSelection()!;
   if (!found || selection.toString() !== LAST_REFERENCE) throw Error("Missing final reference");
   const range = selection.getRangeAt(0);
   range.startContainer.parentElement!.scrollIntoView({block: "center"});
+  if (import.meta.env.MODE === "find-trace") performance.mark("center-end");
   await frame();
   await frame();
   const rect = range.getBoundingClientRect();
   if (rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight) throw Error("Reference not visible " + rect.top);
   const find = performance.now() - findStart;
+  if (import.meta.env.MODE === "find-trace") performance.mark("visible");
   return { first, complete, openGap, scrollGap, find, counts, setupMs, dispose: () => {
     selection.removeAllRanges();
     view.scrollTop = 0;

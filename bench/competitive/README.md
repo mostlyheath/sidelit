@@ -82,9 +82,9 @@ SCORRO_BROWSER_FIND=1 SCORRO_BASELINE=test-results/before pnpm exec node bench/c
 
 Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conventional pipelines use synchronous rendering and one HTML insertion. The benchmark strips frontmatter on both. Markdown-it uses footnotes and the VS Code math plugin. The unified pipeline uses remark-parse, GFM, remark-math, remark-rehype, rehype-katex and rehype-stringify. These are specific configurations, not limits on the libraries. The Markdown is generated locally and never supplied by a URL or file picker in this harness. Crepe mounts the real read-only `Rich` component after `sourceReason`. The two bigger reports are outside the existing Read limit and have no Crepe timings.
 
-**First prose** is elapsed time until an animation callback observes the first paragraph with visible geometry. It includes any forced layout for that check. It estimates the opportunity to read, not the time pixels reached a display. Scorro can show provisional text. Footnotes and links may still be incomplete. **Complete DOM** includes a rendering opportunity after the final append in the renderer harness. Scorro still defers offscreen layout. The measurement does not require every glyph to have been painted.
+**First prose** is elapsed time until an animation callback observes the first paragraph with visible geometry. It includes any forced layout for that check. It estimates the opportunity to read, not the time pixels reached a display. Scorro can show provisional text. Footnotes and links may still be incomplete. **Complete DOM** includes a rendering opportunity after the final append in the renderer harness. Scorro can defer offscreen layout on constrained devices, heavy inputs and rapid switches. The measurement does not require every glyph to have been painted.
 
-**Scroll** reports the largest gap between animation callbacks during a scripted scroll. The renderer harness requests 48 steps of 180 CSS pixels and checks displacement. Background scheduling and software rendering affect the result. **Find** in the renderer harness uses Chromium's text search, centers the matching paragraph and checks the selected range after two frames. This forces layout in deferred regions. Application Find uses the actual reader controls where available.
+**Scroll** reports the largest gap between animation callbacks during a scripted scroll. The renderer harness requests 48 steps of 180 CSS pixels and checks displacement. Background scheduling and software rendering affect the result. **Find** in the renderer harness uses Chromium's text search, centers the matching paragraph and checks the selected range after two frames. This can force layout in deferred regions. Application Find uses the actual reader controls where available.
 
 **Peak MiB** is the highest single Chromium renderer's lifetime resident high-water mark from Linux `/proc`. The renderer harness samples it after the Find check. It includes earlier work in that process, including browser initialization, and excludes other processes. It cannot measure total app RAM, retained JS heap, or the incremental cost of a file. Peak values for reopens are cumulative. See the individual app notes for sampling boundaries.
 
@@ -95,6 +95,23 @@ Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conven
 The [follow-up measurements](../../docs/performance.md#native-browser-find-after-scrolling) cover two different search timings. The [renderer comparison](results/browser-find/pair.json) calls native Find immediately after scrolling. The [playground comparison](results/browser-find/idle.jsonl) waits five seconds before searching the large report. It alternates the previous playground build with the updated reader.
 
 Use the [same reproduction steps](#reproduce) for new runs. To check the fixture hashes and print medians and ranges from the recorded renderer run, use `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/browser-find`.
+
+### Tracing native Find
+
+Build the diagnostic mode separately from the timed comparison. Vite drops the timing marks and the optional pause in the normal build. The [driver](trace-find.mjs) runs one fresh process per size and renderer and one more for Scorro with five seconds between scrolling and Find. It keeps the content, selection and visibility checks. No browser search API is wrapped.
+
+```sh
+pnpm exec vite build --config bench/competitive/vite.config.ts --mode find-trace --outDir ../../test-results/reader-comparison/trace --emptyOutDir
+pnpm exec node bench/competitive/trace-find.mjs > test-results/reader-comparison/trace.jsonl
+```
+
+Open the resulting `trace/*.json.gz` files in Chromium DevTools Performance. Each JSON line groups renderer main-thread spans by the mark that starts the phase. Each pair gives milliseconds and event count. Nested spans of the same name count once toward time. Different categories overlap. Shaping is part of layout. Idle tasks can include style and layout.
+
+- `scroll-start` covers the scripted scroll and return. `scroll-end` covers any additional wait.
+- `find-start` covers the synchronous native call. Subtracting style and layout gives an upper bound on text search that includes selection, automatic reveal and any scheduling delays.
+- `find-return` covers selection verification and centering. `center-end` includes two animation frames and the final geometry check. Paint spans exclude time waiting for frames and GPU presentation.
+
+Use the untraced pair command for headline numbers. Keep the [original samples](results/browser-find) separate from [the desktop layout trials](results/native-layout).
 
 ## Scorro 0.1.0
 
