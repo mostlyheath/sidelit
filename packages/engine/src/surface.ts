@@ -89,6 +89,9 @@ function afterReadingStarts(page: HTMLElement, view: HTMLElement, signal: AbortS
   signal.addEventListener("abort", cancel, { once: true });
 }
 
+const eagerReadLimit = 32768;
+const eagerBlockLimit = 8192;
+
 // On an eagerly laid out page, prepare Blink's text offsets after layout
 // without retaining the returned text. Idle time catches up on missed groups.
 // Deferred pages instead measure a child to lay out just its skipped subtree.
@@ -115,7 +118,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
       const from = Number(first.getAttribute("data-block"));
       const to = from + group.childElementCount - 1;
       const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
-      if (start === undefined || end === undefined || end - start > (eagerGroups ? 32768 : 8192)) continue;
+      if (start === undefined || end === undefined || end - start > (eagerGroups ? eagerReadLimit : 8192)) continue;
       if (prime) void group.innerText;
       else first.getBoundingClientRect();
     }
@@ -506,7 +509,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     const bounded = desktop &&
       doc.root.children.length <= 16384 && doc.root.children.every(({ position }) => {
         const start = position?.start.offset, end = position?.end.offset;
-        return start !== undefined && end !== undefined && end - start <= 8192;
+        return start !== undefined && end !== undefined && end - start <= eagerBlockLimit;
       });
     const eagerGroups = bounded && !switching;
     // Reserve synchronous jumps for modest tables. Larger ones can be
@@ -575,6 +578,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         // Replace a partial preview in one paint. Keep its reading position as later blocks arrive.
         let group: HTMLElement | undefined;
         let topLevel = fragment.childElementCount, size = 0, equations = 0;
+        let splitAt = Infinity;
         while (index < doc.root.children.length) {
           // A table in the preview must be replaced in full for selection transfer.
           const block = renderer.renderBlock(index, index < firstScreen ? undefined : deferRows);
@@ -583,7 +587,12 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           // Each auto-visible subtree costs the browser an intersection check
           // on every paint. Start groups at paragraphs (no top margin) and
           // keep a hard limit on how much any one jump needs to lay out.
-          if (batches && (!first || index > direct) && block.tagName === "P" && (!group || size >= (eagerGroups ? 88 : 22))) {
+          if (batches && (!first || index > direct) && block.tagName === "P" &&
+              (!group || size >= (eagerGroups ? 88 : 22) ||
+                (eagerGroups && doc.root.children[index - 1].position!.start.offset! >= splitAt))) {
+            // Long paragraphs can fill the rendered-text budget well before
+            // the block cap. Leave room for one more indivisible block.
+            if (eagerGroups) splitAt = doc.root.children[index - 1].position!.start.offset! + eagerReadLimit - eagerBlockLimit;
             group = document.createElement("div");
             group.className = "sc-batch";
             fragment.append(group);

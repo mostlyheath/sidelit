@@ -217,6 +217,48 @@ test("a host retaining an old paragraph does not pin the closed revision", async
   }
 });
 
+test("long desktop paragraphs stay within the rendered-text budget without changing selections", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle }) => {
+    const { callbacks, tick } = controlIdle();
+    const paragraphs = Array.from({ length: 540 }, (_, i) => `Passage ${i}. ` + "Astronomers review the plates. ".repeat(38).trim());
+    const reads = new Set<Element>();
+    const getter = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText")!;
+    Object.defineProperty(HTMLElement.prototype, "innerText", { ...getter, get() {
+      if (this.matches(".sc-batch")) reads.add(this);
+      return getter.get!.call(this);
+    } });
+    try {
+      const doc = await a.open({ id: "prose", revision: "1", text: paragraphs.join("\n\n") });
+      const groups = [...host.querySelectorAll<HTMLElement>(".sc-batch")];
+      for (let i = 0; callbacks.size && i < groups.length; i++) tick(() => 50);
+      const spans = groups.map(group => {
+        const first = Number(group.firstElementChild!.getAttribute("data-block"));
+        const last = first + group.childElementCount - 1;
+        return doc.root.children[last].position!.end.offset! - doc.root.children[first].position!.start.offset!;
+      });
+      const end = groups[0].lastElementChild!, next = groups[1].firstElementChild!;
+      const gap = next.getBoundingClientRect().top - end.getBoundingClientRect().bottom;
+      const selection = getSelection()!;
+      selection.setBaseAndExtent(end, 0, next, next.childNodes.length);
+      const copy = selection.toString();
+      selection.removeAllRanges();
+      const joined = window.find("plates.  Passage") || window.find("plates.\n\nPassage");
+      selection.removeAllRanges();
+      return { largest: Math.max(...spans), prepared: groups.every(group => reads.has(group)),
+        joined, gapError: Math.abs(gap - parseFloat(getComputedStyle(end).marginBottom)),
+        separate: copy === end.textContent + "\n\n" + next.textContent,
+        found: window.find("Passage 539.") && selection.toString() === "Passage 539." };
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "innerText", getter);
+      a.close();
+    }
+  });
+  expect(result.largest).toBeLessThanOrEqual(32768);
+  expect(result.gapError).toBeLessThan(0.1);
+  expect(result).toMatchObject({ prepared: true, separate: true, joined: false, found: true });
+});
+
 test("desktop layout is searchable before any spare time and warming preserves the selected link", async ({ page }) => {
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, controlIdle }, text) => {
