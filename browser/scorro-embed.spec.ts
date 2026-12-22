@@ -531,3 +531,32 @@ test("formatted prose keeps native text without live equation collections on unr
   expect(check).toEqual({ quote: "marked words beside a link", link: "link", unrelated: 0, math: 1,
     nodes: ["#text", "STRONG", "#text", "A", "#text"] });
 });
+
+test("a preview spanning two frames announces the provisional stage once", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, states, controlIdle }) => {
+    controlIdle();
+    const originalFrame = window.requestAnimationFrame, now = performance.now;
+    let next: FrameRequestCallback | undefined;
+    let time = 0;
+    // Spend the full slice on the heading. Run the second frame before
+    // any worker task can deliver the authoritative document.
+    performance.now = () => time += 10;
+    window.requestAnimationFrame = callback => { next = callback; return 1; };
+    try {
+      const text = "# Opening\n\nA short paragraph.\n\n" + "Long introduction. ".repeat(2000);
+      const open = a.open({ text, id: "split", revision: "1" }).catch(error => error.name);
+      await Promise.resolve();
+      const first = host.querySelectorAll("[data-block]").length;
+      next!(time);
+      await Promise.resolve();
+      const second = host.querySelectorAll("[data-block]").length;
+      a.close();
+      return { first, second, stages: states.map(state => state.stage), closed: await open };
+    } finally {
+      window.requestAnimationFrame = originalFrame;
+      performance.now = now;
+    }
+  });
+  expect(result).toEqual({ first: 1, second: 2, stages: ["loading", "preview"], closed: "AbortError" });
+});

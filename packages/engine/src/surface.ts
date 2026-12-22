@@ -653,7 +653,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           });
         } else if (deferred) idle.schedule();
       }
-      if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc,
+      // The last slice of a preview is still provisional. Only the
+      // authoritative tree changes stage when its final slice lands.
+      if (first || (!doc.partial && !more)) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc,
         navigable: !doc.partial && (!more || navigable) });
       if (more && !signal.aborted) {
         // Offscreen batches need a task boundary for input, but don't
