@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+The [reader lifetime comparison](reader-lifetime/) measures 200 successive opens while retaining passages, plus native and indexed Find, first prose, frame gaps and navigation.
+
 See the [memory and native Find investigation](find-memory/) for the comparison against `84c1672`, repeated immediate searches, and separate measurements of file path and buffer transfers.
 
 The [early navigation comparison](early-navigation/) measures time from file selection to the last passage using Find or Contents, the subsequent native search, and rapid switching during drawing.

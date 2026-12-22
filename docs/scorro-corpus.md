@@ -78,6 +78,22 @@ The table’s sequential station IDs grow wider as the reader appends rows. Acco
 
 To repeat the comparison, run the corpus command on each revision, then run `pnpm exec playwright test --config bench/corpus/playwright.config.ts -g 'equations|table'` on each built playground in alternating order. Save the JSON after each run. Keep the host, fixture hashes and Chromium version fixed.
 
+## Retaining passages across revisions
+
+The [embedded reader trial](../bench/corpus/lifetime.mjs) exercises a single public `createReader` in a local production build. It keeps a verified anchor from each revision alive after the reader is gone. Run on Linux with Chromium. Use an unused output directory per build.
+
+```sh
+pnpm exec node bench/corpus/lifetime.mjs test-results/lifetime build
+SCORRO_CHECK_HEAP=1 pnpm exec node bench/corpus/lifetime.mjs test-results/lifetime 200 > test-results/lifetime.jsonl
+pnpm exec node bench/corpus/lifetime-summary.mjs test-results/lifetime.jsonl
+```
+
+The default cycle contains seven 80-chapter, two 420-chapter and one 1,280-chapter Meridian reports. Each has a unique revision line and file identity. To override the cycle, append a comma-separated sequence of chapter counts after the open count. Append `discard` after that sequence for a control that still captures and verifies each passage but drops the anchor. No application data or file transfer enters this test.
+
+Each [open](../bench/corpus/lifetime/reader.js) includes replacing the previous revision. The clock starts after creating the input. The trial checks the first paragraph’s text and bounds, scrolls by 120 pixels on animation frames while opening, then times a first query for the final reference. Ready is sampled on the first animation frame after the open promise resolves. The summary gives medians and maxima in milliseconds. Search covers `reader.find`. Reveal includes search and the synchronous `reader.reveal`. Visible includes both plus the next frame and viewport check. The moving gap measures the longest frame interval after scrolling begins until opening completes, excluding opens where the pane never moved. Rendering speed, article height and quick-switch eligibility affect how many frames can scroll. This test does not emulate touch or wheel input.
+
+The final sample follows disposal, a 250 ms wait and an explicit collection. The harness checks that fewer than 1,000 extra nodes remain. With `SCORRO_CHECK_HEAP=1` it also checks the JS heap against its initial size plus 12 MiB of slack and 1 MiB per started group of 1,024 short anchors. These bounds apply to this synthetic workload. The [retention measurements](performance.md#retained-passages-and-first-screen-rendering) distinguish peak process memory from live JS after teardown.
+
 ## Repeated opens and memory
 
 Run `pnpm bench:scorro:reopen` with local Linux Chromium and Node 24. The [reopen harness](../bench/corpus/reopen.mjs) uses the built playground, CDP and Linux process counters. To compare two saved builds, pass the current directory first and the baseline second. The comparison runs both orders, with a fresh Chromium process for each workload.

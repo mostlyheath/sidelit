@@ -576,6 +576,94 @@ We also tried reading the newly visible groups of outline buttons each frame. Ac
 
 The [stress run](../bench/competitive/results/find-memory/stress.txt) took 52 ms for first indexed Find and 14 ms for Back. Reopen medians were 25 and 7 ms. The largest gaps on the first and three subsequent opens were 107 and 84 ms respectively, with peak memory of 424 and 639 MiB. Across [eight corpus documents](../bench/competitive/results/find-memory/corpus.json) and 24 opens, native Find reached 103 ms, the maximum opening and scrolling gaps were 134 and 65 ms and the largest peak was 322 MiB.
 
+### Retained passages and first screen rendering
+
+22 December 2026. This comparison starts at `df1293e` and includes the reader changes through `f16e70d`. [Raw samples and commands](../bench/competitive/results/reader-lifetime/) use the same shared Linux host and Chromium 159.0.8154.6. Times are milliseconds. All process peaks are the highest renderer high-water mark observed in MiB. The ordinary reader never requests garbage collection.
+
+#### What survived a document switch
+
+A saved quote could keep its entire Markdown source alive. In Chromium a substring can refer to a much longer backing string. The DOM could be gone while a single source excerpt still held several megabytes. The engine now builds independent bounded strings when it [freezes a passage anchor](../packages/engine/src/anchors.ts). It preserves the original UTF-16 units, including unpaired surrogates, and the existing serialized format.
+
+A [12-open control](../bench/competitive/results/reader-lifetime/trials/retain.jsonl) kept one verified passage from each 901 KB revision. The initial reader retained 24 MiB of JS after disposal and collection. [Discarding the same anchors](../bench/competitive/results/reader-lifetime/trials/discard.jsonl) left 3 MiB. [Keeping the anchors with the fix](../bench/competitive/results/reader-lifetime/trials/detach.jsonl) also left 3 MiB. The harness verifies every saved passage after disposal.
+
+In the [200-open workload](scorro-corpus.md#retaining-passages-across-revisions), the embedded reader opened 140 small, 40 medium and 20 large reports per session. It scrolled while drawing, ran indexed Find, verified the visible result and saved a passage on each open. Each row is one browser process. The final columns follow disposal, a 250 ms wait and a collection requested only for diagnosis.
+
+| Session in order | Peak MiB | Final RSS MiB | Final JS MiB | Final nodes |
+| --- | ---: | ---: | ---: | ---: |
+| [Baseline](../bench/competitive/results/reader-lifetime/before.jsonl) | 893 | 400 | 222 | 106 |
+| [Anchor, DOM and Find changes](../bench/competitive/results/reader-lifetime/trials/without-preview.jsonl) | 450 | 174 | 3 | 106 |
+| [Also using the early prose preview](../bench/competitive/results/reader-lifetime/after.jsonl) | 580 | 177 | 3 | 106 |
+| [Baseline repeat](../bench/competitive/results/reader-lifetime/before-repeat.jsonl) | 931 | 399 | 222 | 106 |
+
+The retained heap difference reproduced in both orders. The two revised peaks differed by 130 MiB. Neither that difference nor the remaining process memory can be attributed to the preview alone. The intermediate and final runs were separate sessions on a shared host. Peaks include temporary layout, parsing, synthetic input creation and normal variations in browser collection.
+
+#### Drawing and moving through the article
+
+The [prose preview](architecture.md#progressive-layout) can draw up to 24 complete blocks from the first 1,024 units on eligible desktop panes while the worker starts. The whole model still has to pass definition checks before serving navigation. The renderer retains native text nodes, links, emphasis, headings and the original type settings. It avoids materializing attribute maps, live equation collections and JS text wrappers for ordinary prose where possible. The memory measurements combine these changes and do not isolate their individual costs.
+
+For [indexed Find](../packages/engine/src/document.ts), a missing word can rule out whole runs of verified prose before the engine builds their visible strings. The original expression still checks every candidate. The same query can cost more if its longest word is common, and the shortcut does not apply to arbitrary Markdown. The table gives medians from the 200-open sessions. The two baseline values are kept separate. All search clocks start after the article has finished drawing. Visible includes the lookup, reveal, next frame and viewport check.
+
+| Report | First prose before | First prose revised | Indexed lookup before | Indexed lookup revised | Visible before | Visible revised |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 61 / 70 | 18 | 0.8 / 0.9 | 0.4 | 14.7 / 14.4 | 13.8 |
+| 901 KB | 55 / 66 | 17 | 4.3 / 4.3 | 1.8 | 15.4 / 16.9 | 14.6 |
+| 2.75 MB | 66 / 86 | 19 | 13.7 / 12.1 | 5.5 | 27.9 / 25.1 | 16.6 |
+
+All 20 large indexed lookups on the updated build took at most 12.9 ms. The slowest visible result took 22.8 ms. In a separate [eight-open run using only large reports](../bench/competitive/results/reader-lifetime/trials/large.jsonl) one lookup took 24.4 ms and its visible result took 51.2 ms. A 16 ms visible result is still a target. The quick-switch policy can defer layout, so timings during these repeated opens differ from fresh desktop opens.
+
+The worst gap after scrolling began across all 200 revised opens was 112 ms versus 89 and 145 ms on the baseline. For large files the median worst moving gap was 28 ms versus 30 and 35 ms. In a [fresh-process trial](../bench/competitive/results/reader-lifetime/trials/scroll.jsonl) we [halved the next drawing batch](../bench/competitive/results/reader-lifetime/trials/adaptive.jsonl) after a frame over 21 ms during scrolling. In four opens per build the median worst moving gap rose from 73 to 108 ms and median completion rose from 2,156 to 2,814 ms. We kept the original schedule. The four first paragraphs in the unchanged trial took 66–115 ms on cold embedded readers. The mixed-session medians do not imply every open is below 50 ms.
+
+The [playground early-action comparison](../bench/competitive/results/reader-lifetime/actions.jsonl) includes file decoding and the wait for navigation to become available. Early indexed results were visible in 408 and 572 ms versus 489 and 492 ms previously. Contents reached the last heading in 591 and 455 ms versus 575 and 476 ms. Each updated target drifted less than one pixel. These small samples show no reliable reduction in the wait for the complete model. The first preview can appear much sooner than a distant jump.
+
+#### Native Find and other workloads
+
+In the [unchanged renderer comparison](../bench/competitive/results/reader-lifetime/pair.json), Find still starts after full rendering and scrolling. It includes the native call, centering, two animation frames and a visible match check. Each cell gives Scorro / markdown-it medians across four first opens or eight reopens. Frame columns give the median worst gap on first opens.
+
+| Report | First prose | Complete DOM | Opening gap | Scroll gap | First Find | Reopen Find | First peak MiB | Reopen peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 82 / 208 | 423 / 223 | 102 / 208 | 30 / 31 | 35 / 36 | 33 / 34 | 153 / 167 | 177 / 191 |
+| 901 KB | 29 / 557 | 790 / 565 | 71 / 557 | 27 / 28 | 85 / 84 | 75 / 99 | 216 / 266 | 315 / 366 |
+| 2.75 MB | 32 / 1,337 | 2,006 / 1,344 | 78 / 1,336 | 31 / 46 | 193 / 251 | 175 / 224 | 358 / 502 | 455 / 726 |
+
+Nine of twelve large Scorro searches took under 200 ms and all twelve took 150–264 ms. First prose was visible within 50 ms on 32 of 36 Scorro opens, including 11 of 12 large opens. Two small first opens took 121 and 145 ms. A one-millisecond margin in either direction is inconclusive. The [previous comparison](../bench/competitive/results/find-memory/pair.json) was run at a different time. The [intermediate paired test without scrolling](../bench/competitive/results/reader-lifetime/trials/native.jsonl) actually showed a slower median native search across eight immediate searches at 201 versus 189 ms. These changes do not accelerate Chromium’s matching algorithm directly.
+
+The [large reader stress test](../bench/competitive/results/reader-lifetime/stress.txt) reached the indexed result from an input event in 22 ms on first open and a median of 9 ms on reopens. Back took 23 and 5 ms. The largest frame gaps were 48 and 70 ms, and peak memory was 414 and 603 MiB. These values include the reader controls. The embedded reader has no Find panel.
+
+The [12 additional small pairs](../bench/competitive/results/reader-lifetime/small-pair.json) gave first-prose medians of 39 ms (12–89) and 229 ms (149–328). Native Find rounded to 34 ms for each reader. Scorro completed the DOM sooner in just two of those 12 pairs. Its largest opening gap was 233 ms.
+
+All eight [corpus cases](../bench/competitive/results/reader-lifetime/corpus.json) passed. Across 24 opens first content took up to 155 ms, native Find up to 140 ms and indexed Find up to 24 ms. The largest opening and scroll gaps were 113 and 53 ms and peak memory reached 320 MiB. A [repeat on the final build](../bench/competitive/results/reader-lifetime/corpus-repeat.json) also passed all eight cases. Its maxima were 315 ms for first content, 114 ms for native Find, 29 ms for indexed Find, 107 and 56 ms for opening and scroll gaps and 318 MiB for peak memory.
+
+The [playground pair](../bench/competitive/results/reader-lifetime/paired.jsonl) measured four quick indexed lookups per process at 526 and 614 MiB peak before and 561 and 528 MiB after. After five seconds at rest, two separate native searches took 240 and 185 ms before and 180 and 170 ms after. Maximum gaps during the wait were 41 and 38 ms before and 36 and 44 ms after. The [single-build repeat](../bench/competitive/results/reader-lifetime/reopen.jsonl) reached 528 MiB switching and 832 MiB with immediate native searches of 177, 161, 246 and 288 ms. Its settled search took 300 ms. Memory during unannotated switches still varies considerably.
+
+#### Immediate native Find without scrolling
+
+Combining the paired run with [one repeat](../bench/competitive/results/reader-lifetime/extra-1.jsonl) and [a second](../bench/competitive/results/reader-lifetime/extra-2.jsonl) gives six processes per build, each opening four large reports. Every observation includes scrolling the match into view and checking its text and position after two frames. The first ready RSS and peak figures are medians of six observations.
+
+| Measure | df1293e | Revised |
+| --- | ---: | ---: |
+| First search | 171 | 215 |
+| Reopen search | 197 | 206 |
+| All 24 searches | 192 | 210 |
+| Second slowest | 235 | 238 |
+| Slowest | 238 | 308 |
+| Over 300 ms | 0 of 24 | 1 of 24 |
+| First ready RSS, MiB | 397 | 390 |
+| Peak through first search, MiB | 401 | 394 |
+| Four-open peak, MiB | 767 | 719 |
+| Range of session peaks, MiB | 663–852 | 701–802 |
+
+Immediate search regressed in this sample even as the median memory peak fell. The sub-200 ms medians after scrolling do not describe an immediate lookup in the full reader. Searches from one process are correlated, and the previous 24-sample run of this same baseline [included a 376 ms search](#peak-memory-and-native-search-variability).
+
+In the [comparison without a preceding scroll](../bench/competitive/results/reader-lifetime/paired.jsonl), Scorro always reached the exact reference. We kept the original eager and quick-switch policies and did not change readiness or native Find.
+
+In separate [baseline traces](../bench/competitive/results/reader-lifetime/trials/coverage-before.jsonl) the reader had read rendered text from 1,184 of 1,186 groups before native Find. In the [revised traces](../bench/competitive/results/reader-lifetime/trials/coverage-after.jsonl) it had read all 1,193 groups across eight opens. That rules out a queue of unread groups in those eight observations. It does not guarantee Chromium kept every offset cached. The slowest traced search took 584 ms, including 417 ms within the native call (401 ms of renderer thread time), 0.3 ms of additional centering and 167 ms through the viewport check. Layout and style spans accounted for 7.7 ms across the whole interval. There was no recorded major or minor collection. The baseline also had traced results over 300 ms. Tracing adds overhead, and these samples cannot explain the exact cause of the uninstrumented 308 ms case.
+
+#### Rendered content checks
+
+The [untimed comparison](../bench/corpus/compare-blocks.mjs) opened fresh copies of the three reports at 1,280 CSS pixels and the small report at 390 pixels. The [17,016 blocks](../bench/competitive/results/reader-lifetime/geometry.jsonl) matched in serialized block markup and width. Every paragraph and heading had the same number of line fragments, horizontal coordinates relative to the block and fragment widths. The largest vertical difference within a block was 0.375 CSS pixels and the largest block height difference was 0.125 pixels. The narrow case matched exactly. This compares individual blocks, excluding layout wrappers and absolute position in the scroll area. It does not cover other fonts, physical phones, screen readers or WebKit.
+
+The initial [box measurement](../bench/competitive/results/reader-lifetime/trials/automatic-visibility.jsonl) included a 73.75 pixel difference on the narrow layout. An offscreen code block could still report its estimated height. The final check measures content ranges before asking for the box. The test forces layout only for this comparison, never in the timing runs.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

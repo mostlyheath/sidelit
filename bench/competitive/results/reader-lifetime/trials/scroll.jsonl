@@ -1,0 +1,12 @@
+{"chromium":"159.0.8154.6","opens":1,"sizes":[1280],"retain":true,"initial":{"rss":101,"peak":101,"nodes":38,"jsEventListeners":13,"js":3,"blink":2}}
+{"open":1,"chapters":1280,"first":76.7,"ready":2950.3,"gap":156.6,"moved":77,"movingGap":156.6,"search":7.7,"jump":17.7,"visible":25.2,"rss":357,"peak":357,"nodes":75111,"jsEventListeners":26,"js":29,"blink":143}
+{"saved":1,"closed":{"rss":358,"peak":358,"nodes":75111,"jsEventListeners":35,"js":29,"blink":143},"collected":{"rss":154,"peak":357,"nodes":106,"jsEventListeners":13,"js":3,"blink":1}}
+{"chromium":"159.0.8154.6","opens":1,"sizes":[1280],"retain":true,"initial":{"rss":100,"peak":100,"nodes":38,"jsEventListeners":13,"js":3,"blink":2}}
+{"open":1,"chapters":1280,"first":69,"ready":2167.2,"gap":66.8,"moved":76,"movingGap":63,"search":9.9,"jump":10.6,"visible":23.4,"rss":356,"peak":356,"nodes":75109,"jsEventListeners":26,"js":28,"blink":143}
+{"saved":1,"closed":{"rss":357,"peak":357,"nodes":75109,"jsEventListeners":35,"js":29,"blink":143},"collected":{"rss":154,"peak":356,"nodes":106,"jsEventListeners":13,"js":3,"blink":1}}
+{"chromium":"159.0.8154.6","opens":1,"sizes":[1280],"retain":true,"initial":{"rss":101,"peak":101,"nodes":38,"jsEventListeners":13,"js":3,"blink":2}}
+{"open":1,"chapters":1280,"first":114.6,"ready":2082.7,"gap":114.4,"moved":76,"movingGap":66,"search":5.9,"jump":6.5,"visible":30.2,"rss":354,"peak":354,"nodes":75108,"jsEventListeners":26,"js":28,"blink":141}
+{"saved":1,"closed":{"rss":355,"peak":355,"nodes":75108,"jsEventListeners":35,"js":28,"blink":142},"collected":{"rss":154,"peak":354,"nodes":106,"jsEventListeners":13,"js":3,"blink":1}}
+{"chromium":"159.0.8154.6","opens":1,"sizes":[1280],"retain":true,"initial":{"rss":101,"peak":101,"nodes":38,"jsEventListeners":13,"js":3,"blink":2}}
+{"open":1,"chapters":1280,"first":66,"ready":2144.3,"gap":80.3,"moved":77,"movingGap":80.3,"search":7.2,"jump":7.8,"visible":16.5,"rss":354,"peak":354,"nodes":75109,"jsEventListeners":26,"js":28,"blink":142}
+{"saved":1,"closed":{"rss":355,"peak":355,"nodes":75109,"jsEventListeners":35,"js":28,"blink":143},"collected":{"rss":154,"peak":354,"nodes":106,"jsEventListeners":13,"js":3,"blink":1}}

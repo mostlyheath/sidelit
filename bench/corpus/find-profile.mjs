@@ -16,6 +16,21 @@ try {
   await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
   await page.locator('.scorro-reader[data-state="ready"]').waitFor();
   await page.evaluate(() => document.fonts.ready);
+  if (process.env.SCORRO_PROFILE_READS === "1") await page.evaluate(() => {
+    // Track group identity without keeping old DOM or the text alive.
+    const read = new WeakSet();
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText");
+    Object.defineProperty(HTMLElement.prototype, "innerText", { ...descriptor, get() {
+      if (this.classList.contains("sc-batch")) read.add(this);
+      return descriptor.get.call(this);
+    } });
+    window.readCoverage = () => {
+      const article = document.querySelector("article");
+      const groups = [...article.querySelectorAll(":scope > .sc-batch")];
+      return { eager: article.classList.contains("sc-eager"), groups: groups.length,
+        prepared: groups.filter(group => read.has(group)).length };
+    };
+  });
   const cdp = await page.context().newCDPSession(page);
   const events = [];
   cdp.on("Tracing.dataCollected", ({ value }) => events.push(...value));
@@ -28,8 +43,9 @@ try {
       document.querySelector('.scorro-reader[data-state="ready"] article')?.ariaLabel === name, name);
     const { nodes } = await cdp.send("Memory.getDOMCounters");
     const { usedSize, embedderHeapUsedSize } = await cdp.send("Runtime.getHeapUsage");
-    await page.evaluate(async target => {
+    const coverage = await page.evaluate(async target => {
       const pane = document.querySelector("article").parentElement;
+      const coverage = window.readCoverage?.();
       performance.mark("search-start");
       if (!window.find(target)) throw Error("Missing native match");
       performance.mark("search-end");
@@ -42,6 +58,7 @@ try {
       if (range.toString() !== target || !box.height || box.top >= rect.bottom || box.bottom <= rect.top)
         throw Error("Native result offscreen");
       performance.mark("visible");
+      return coverage;
     }, LAST_REFERENCE);
     const complete = new Promise(done => cdp.once("Tracing.tracingComplete", done));
     await cdp.send("Tracing.end");
@@ -69,7 +86,7 @@ try {
       }
       return ms(elapsed);
     }
-    console.log(JSON.stringify({ chromium: browser.version(), open: i + 1, nodes,
+    console.log(JSON.stringify({ chromium: browser.version(), open: i + 1, nodes, coverage,
       js: Math.round(usedSize / 1048576), blink: Math.round(embedderHeapUsedSize / 1048576),
       call: span(start, end), center: span(end, centered), presentation: span(centered, visible),
       total: span(start, visible), layout: duration(["Layout", "UpdateLayoutTree"]),

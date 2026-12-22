@@ -1,0 +1,12 @@
+Largest renderer peak RSS (MiB) · demo 141, first 414, after warm runs 603
+Scorro synthetic report, 2740033 UTF-16 units, 11691 blocks
+Open 1 · largest gap 47.6 ms at +273.3 ms (preview → preview), 0 gaps ≥50 ms, longest main-thread task none ≥50 ms
+Open 2 · largest gap 69.9 ms at +47.5 ms (replacing → loading), 1 gaps ≥50 ms, longest main-thread task 62 ms
+Open 3 · largest gap 41.9 ms at +237.3 ms (preview → preview), 0 gaps ≥50 ms, longest main-thread task none ≥50 ms
+Open 4 · largest gap 34.8 ms at +224.0 ms (preview → preview), 0 gaps ≥50 ms, longest main-thread task none ≥50 ms
+| Elapsed (ms) | First | Warm median | Warm min | Warm max |
+| firstBlocks | 96.8 | 78.6 | 62.7 | 117.4 |
+| ready | 1823.7 | 458.5 | 433.2 | 575.9 |
+| longestFrame | 47.6 | 41.9 | 34.8 | 69.9 |
+| find | 22.2 | 9.1 | 6.1 | 11.0 |
+| back | 22.6 | 5.2 | 4.1 | 5.7 |
