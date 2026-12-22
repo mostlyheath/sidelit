@@ -1,0 +1,71 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAFJ2T6AJ67ZX2K6R07SGGJM",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/competitive/results/find-paragraphs/README.md",
+    "bench/competitive/results/find-paragraphs/corpus.json",
+    "bench/competitive/results/find-paragraphs/geometry.jsonl",
+    "bench/competitive/results/find-paragraphs/lifetime.jsonl",
+    "bench/competitive/results/find-paragraphs/long-geometry.jsonl",
+    "bench/competitive/results/find-paragraphs/long-native-1.jsonl",
+    "bench/competitive/results/find-paragraphs/long-native-2.jsonl",
+    "bench/competitive/results/find-paragraphs/long-native-3.jsonl",
+    "bench/competitive/results/find-paragraphs/long-trace-after.jsonl",
+    "bench/competitive/results/find-paragraphs/long-trace-before.jsonl",
+    "bench/competitive/results/find-paragraphs/native-2.jsonl",
+    "bench/competitive/results/find-paragraphs/native-3.jsonl",
+    "bench/competitive/results/find-paragraphs/pair-repeat.json",
+    "bench/competitive/results/find-paragraphs/pair.json",
+    "bench/competitive/results/find-paragraphs/paired.jsonl",
+    "bench/competitive/results/find-paragraphs/reopen.jsonl",
+    "bench/competitive/results/find-paragraphs/stress.txt",
+    "bench/competitive/results/find-paragraphs/trace-after.jsonl",
+    "bench/competitive/results/find-paragraphs/trace-before.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/boundary.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/inline-top-trace.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/inline-top.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/inline.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/lifetime.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/scale.jsonl",
+    "bench/competitive/results/find-paragraphs/trials/styles.jsonl",
+    "bench/corpus/compare-blocks.mjs",
+    "bench/corpus/find-profile.mjs",
+    "bench/corpus/find-report.mjs",
+    "bench/corpus/find-structure.mjs",
+    "bench/corpus/reopen.mjs",
+    "docs/performance.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 11200,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 3260208,
+    "output_tokens": 4193,
+    "api_call_count": 28
+  },
+  "redaction": {
+    "replacements": 30,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 28,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
