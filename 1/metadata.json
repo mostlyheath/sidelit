@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAF2HE74QMGZT3TZFQM0ZT3S",
+  "session_id": "01a29dfe-3bf0-7df2-929f-4303cba8a9f5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-22T14:30:18.868625527Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "browser/scorro-embed.spec.ts",
+    "browser/scorro-reader.spec.ts",
+    "packages/engine/src/reader.ts",
+    "packages/engine/src/surface.ts"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "c02dc198de88",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 153704,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 13829845,
+    "output_tokens": 32623,
+    "api_call_count": 119
+  },
+  "session_token_usage": {
+    "input_tokens": 392645,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 40169571,
+    "output_tokens": 76765,
+    "api_call_count": 295,
+    "subagent_tokens": {
+      "input_tokens": 124710,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 4090758,
+      "output_tokens": 7289,
+      "api_call_count": 44
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 5,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 5,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

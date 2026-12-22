@@ -3,9 +3,12 @@
   "checkpoint_id": "01MAF2HE74QMGZT3TZFQM0ZT3S",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 1,
+  "checkpoints_count": 2,
   "files_touched": [
+    "browser/scorro-embed.spec.ts",
+    "browser/scorro-reader.spec.ts",
     "packages/engine/src/reader.ts",
+    "packages/engine/src/surface.ts",
     "src/scorro/surface.ts"
   ],
   "sessions": [
@@ -15,17 +18,31 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
+  "token_usage": {
+    "input_tokens": 153704,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 13829845,
+    "output_tokens": 32623,
+    "api_call_count": 119
+  },
   "redaction": {
-    "replacements": 364,
+    "replacements": 369,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 49,
       "credentialed_uri": 0,
-      "entropy": 343,
+      "entropy": 348,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0
