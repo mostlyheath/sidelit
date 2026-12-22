@@ -64,7 +64,9 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const sidebarId = useId();
   const [reading, setReading] = useState<ReadingState>({ stage: "loading" });
   const { stage, doc } = reading;
-  const ready = stage === "ready";
+  const complete = stage === "ready";
+  const navigable = complete || !!reading.navigable;
+  const canFind = stage !== "failed";
   const [sidebar, setSidebar] = useState(false);
   const [width, setWidth] = useState(0);
   const [smallPage, setSmallPage] = useState(false);
@@ -79,9 +81,9 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const resume = useRef(prefs.resume);
   useLayoutEffect(() => { resume.current = prefs.resume; }, [prefs.resume]);
   const [missing, setMissing] = useState(false);
-  useEffect(() => { if (ready) onReady?.(revision); }, [ready, revision, onReady]);
+  useEffect(() => { if (complete) onReady?.(revision); }, [complete, revision, onReady]);
   useLayoutEffect(() => {
-    if (!ready || !doc || !target) return;
+    if (!navigable || !doc || !target) return;
     if (target.noteId && !memory?.notes.some(q => q.id === target.noteId)) setMissing(true);
     if (!target.passage) return;
     const [result] = resolveAnchors(doc, [target.passage]);
@@ -89,7 +91,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     const clear = showMatch(doc, page.current!, result.match);
     const timer = setTimeout(clear, 6000);
     return () => { clearTimeout(timer); clear(); };
-  }, [ready, doc, target, memory]);
+  }, [navigable, doc, target, memory]);
   useEffect(() => {
     if (!missing) return;
     const timer = setTimeout(() => setMissing(false), 6500);
@@ -97,7 +99,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   }, [missing]);
   const [sourceOnly, setSourceOnly] = useState(false);
   useLayoutEffect(() => {
-    if (!ready || !doc || !target) return;
+    if (!navigable || !doc || !target) return;
     if (target.restore) {
       if (target.restore.revision !== revision) { setMissing(true); return; }
       prepareDestination(page.current!, target.restore.place.block);
@@ -109,7 +111,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     const clear = showMatch(doc, page.current!, hit);
     const timer = setTimeout(clear, 5000);
     return () => { clearTimeout(timer); clear(); };
-  }, [ready, doc, revision, target]);
+  }, [navigable, doc, revision, target]);
   const [current, setCurrent] = useState(0);
   const section = workspace?.tabbed && doc ? doc.headings[sectionAt(doc.headings, current)]?.title : undefined;
   const [past, setPast] = useState<Visit[]>([]);
@@ -117,19 +119,19 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   const beforeReflow = useRef<ReturnPlace | null>(null);
   const compact = width < 680;
   const twoRows = workspace && width > 0 && width <= 520;
-  const { bookmarks, marked, toggle, remove, notice: bookmarkNotice } = useBookmarks(ready ? doc : undefined, current, memory);
+  const { bookmarks, marked, toggle, remove, notice: bookmarkNotice } = useBookmarks(navigable ? doc : undefined, current, memory);
 
-  useFigures(ready ? doc : undefined, ready ? page.current : null, loadImage, bundledFigure);
-  useTables(ready ? page.current : null);
+  useFigures(complete ? doc : undefined, complete ? page.current : null, loadImage, bundledFigure);
+  useTables(complete ? page.current : null);
 
-  const capture = useCallback(() => capturePlace(view.current!, page.current!, ready ? doc : undefined), [doc, ready]);
+  const capture = useCallback(() => capturePlace(view.current!, page.current!, navigable ? doc : undefined), [doc, navigable]);
   const originRef = workspace?.origin;
   const path = workspace?.path;
   useLayoutEffect(() => {
-    if (!originRef || !path || !ready) return;
+    if (!originRef || !path || !navigable) return;
     originRef.current = () => ({ path, revision, place: capture() });
     return () => { originRef.current = null; };
-  }, [originRef, ready, path, revision, capture]);
+  }, [originRef, navigable, path, revision, capture]);
   const remember = useCallback((direction: "back" | "forward" | "jump" = "jump", citation?: Citation) => {
     const from = { ...capture(), citation };
     if (direction === "back") {
@@ -176,13 +178,13 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
 
   // Capture the passage before either Settings or Aa changes the page layout.
   useLayoutEffect(() => {
-    if (!ready) return;
+    if (!navigable) return;
     beforeTypeChange.current = () => {
       beforeReflow.current = capture();
       prepareReflow(page.current!, beforeReflow.current.block);
     };
     return () => { beforeTypeChange.current = null; };
-  }, [beforeTypeChange, capture, ready]);
+  }, [beforeTypeChange, capture, navigable]);
   const toggleSidebar = () => {
     beforeReflow.current = capture();
     if (!sidebar && workspace?.sidebar) workspace.action("sidebar");
@@ -228,7 +230,11 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     const interrupt = () => { if (pane.scrollTop !== 0) interrupted = true; };
     pane.addEventListener("scroll", interrupt);
     const unmount = mountPage(article, pane, { id, revision, text }, state => {
-      if (state.stage === "ready" && state.doc && history) {
+      if (state.stage === "failed") {
+        stop?.();
+        stop = undefined;
+      }
+      if (!stop && (state.stage === "ready" || state.navigable) && state.doc && history) {
         pane.removeEventListener("scroll", interrupt);
         const selection = window.getSelection();
         if (selection && !selection.isCollapsed && article.contains(selection.anchorNode)) interrupted = true;
@@ -248,7 +254,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   useEffect(() => observePosition(view.current!, page.current!, (spot, fraction) => {
     setCurrent(spot.block);
     if (progress.current) progress.current.style.transform = "scaleX(" + fraction + ")";
-  }), [ready]);
+  }), [navigable]);
 
   // Only a floating Library can cover another control. Keep a docked one open.
   const closeLibrary = workspace?.sidebar ? workspace.action : undefined;
@@ -289,7 +295,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
   }
   const findCommand = workspace?.find;
   useLayoutEffect(() => {
-    if (!findCommand || !ready) return;
+    if (!findCommand || !canFind) return;
     findCommand.current = () => {
       clearOverlays();
       setFocus(false);
@@ -297,12 +303,12 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       root.current?.querySelector<HTMLInputElement>(".sc-find input")?.select();
     };
     return () => { findCommand.current = null; };
-  }, [findCommand, ready, clearOverlays]);
+  }, [findCommand, canFind, clearOverlays]);
   const last = past.at(-1);
   const action = marked ? "Remove bookmark" : "Bookmark this passage";
   const bookmark = {
     label: action, icon: <Icon name="bookmark" />, pressed: marked, run: () => toggle(capture()),
-    disabled: !ready || !doc?.root.children.length || !!memory && !memory.saveBookmarks,
+    disabled: !navigable || !doc?.root.children.length || !!memory && !memory.saveBookmarks,
   };
   const focusAction = { label: "Focus mode", icon: <Icon name="focus" />, run: toggleFocus };
   const runningTitle = <div className="sc-title" title={label}>
@@ -316,7 +322,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     onKeyDown={e => {
       if (e.defaultPrevented || e.nativeEvent.isComposing) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLayer(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && ready) {
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && canFind) {
         e.preventDefault();
         e.stopPropagation();
         clearOverlays();
@@ -341,7 +347,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       {future.length > 0 && <button title="Forward" aria-label="Forward" onClick={() => jump(future.at(-1)!, "forward")}><Icon name="forward" /></button>}
       <div className="sc-questions" ref={setSummaryHost} />
       {!twoRows && runningTitle}
-      <button ref={search} title="Find in document" aria-label="Find in document" disabled={!ready}
+      <button ref={search} title="Find in document" aria-label="Find in document" disabled={!canFind}
         aria-expanded={panel === "find"} onClick={() => show("find")}><Icon name="find" /></button>
       <button className="sc-aa" ref={settings} title="Reading settings" aria-label="Reading settings"
         aria-expanded={panel === "settings"} onClick={() => show("settings")}>Aa</button>
@@ -359,7 +365,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       <div ref={progress} hidden={!prefs.progress} className="sc-progress" />
     </header>
     <div className="sc-main">
-      {sidebar && <Contents id={sidebarId} doc={doc} stage={stage} current={current} bookmarks={bookmarks} go={go}
+      {sidebar && <Contents id={sidebarId} doc={doc} stage={stage} navigable={navigable} current={current} bookmarks={bookmarks} go={go}
         lifetime={memory?.temporary ? "tab" : memory?.saveBookmarks ? "saved" : "page"} removeBookmark={remove} goBookmark={goBookmark}
         marks={<div ref={setMarksHost} />} />}
       <div className="sc-scroll" ref={view} tabIndex={0} role="region" aria-label="Reading pane"
@@ -373,9 +379,9 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
         {stage === "failed" && <p role="alert" className="sc-message">{reading.error}
           {workspace && <button onClick={() => workspace.action("mode-source")}>Open Source</button>}
         </p>}
-        {ready && !doc?.root.children.length && <p className="sc-message">This document is empty.</p>}
+        {navigable && !doc?.root.children.length && <p className="sc-message">This document is empty.</p>}
       </div>
-      {!ready && stage !== "failed" && <div className="sc-load" role="status">
+      {!complete && stage !== "failed" && <div className="sc-load" role="status">
         {stage === "loading" ? "Opening…" : stage === "preview" ? "Preview · Indexing full document…" : "Drawing remaining passages…"}
       </div>}
       {sourceOnly && !focus && workspace && <div className="sc-load sc-return-notice sc-source-only" role="status">
@@ -387,17 +393,17 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
       {!focus && (bookmarkNotice || missing) && <div className="sc-load sc-return-notice" role="status">
         {bookmarkNotice ?? (target ? "The saved passage couldn’t be verified in this document." : "This document changed. Your last passage couldn’t be located.")}
       </div>}
-      {ready && doc && page.current && (!memory || memory.update) && <Questions library={library} memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
+      {complete && doc && page.current && (!memory || memory.update) && <Questions library={library} memory={memory} session={occupied} host={marksHost} summaryHost={summaryHost}
         hasBookmarks={bookmarks.length > 0} onPickPassage={pickPassage} margins={prefs.margins}
         doc={doc} article={page.current} go={go}
         visible={!focus && (!panel || panel === "margin") && !(compact && sidebar)}
         open={panel === "margin"} toggle={toggleMargin} />}
-      {panel === "find" && ready && doc && <Find doc={doc} page={page} remember={remember} close={closePanel} />}
+      {panel === "find" && canFind && <Find doc={navigable ? doc : undefined} page={page} remember={remember} close={closePanel} />}
       {panel === "settings" && <section className="sc-panel sc-settings" aria-label="Reading settings">
         <header>Reading settings<button autoFocus aria-label="Close settings" onClick={closePanel}><Icon name="close" /></button></header>
         <Appearance notice={notice} prefs={prefs} compact={smallPage} apply={setPrefs} history={!!history} />
       </section>}
-      {panel === "reference" && ref && page.current && <ReferencePanel link={ref} doc={doc} ready={ready}
+      {panel === "reference" && ref && page.current && <ReferencePanel link={ref} doc={doc} ready={navigable}
         page={page.current} close={closePanel} open={onLink} go={target => {
           setPanel(undefined);
           jump({ block: target, fraction: 0, citation: { target, origin: ref.origin, position: 0 } });

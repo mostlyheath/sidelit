@@ -118,7 +118,7 @@ test("the full report is searchable through its last reference, with one trip ba
     return state;
   });
   await choose(page, scorroReport());
-  await expect(button(page, "Find in document")).toBeEnabled({ timeout: 60_000 });
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready", { timeout: 60_000 });
   expect(await preview.evaluate(x => x.selected)).toBe("Meridian");
   expect(await page.evaluate(() => [getSelection()!.toString(), getSelection()!.anchorOffset])).toEqual(["Meridian", 8]);
   await page.evaluate(() => getSelection()!.removeAllRanges());
@@ -326,9 +326,16 @@ test("replacing a preview cancels pending work, and a failed read leaves a usabl
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "preview");
   const [pending] = page.workers();
   expect(pending).toBeDefined();
-  await expect(button(page, "Find in document")).toBeDisabled();
+  // The preview is provisional. Let the reader type without returning
+  // matches or creating a history entry for a different revision.
+  await button(page, "Find in document").click();
+  await page.locator(".sc-find input").fill("Meridian");
+  await expect(page.locator(".sc-find [role=status]")).toHaveText("Indexing…");
+  await expect(button(page, "Back")).toHaveCount(0);
   await choose(page, "# Next file", "next.md");
   await expect(page.getByRole("heading", { name: "Next file" })).toBeVisible();
+  await expect(page.locator(".sc-find")).toHaveCount(0);
+  await expect(button(page, "Back")).toHaveCount(0);
   await expect.poll(() => page.workers().includes(pending)).toBe(false);
   await choose(page, "---\ntitle: incomplete\n", "bad.md");
   await expect(page.getByRole("alert")).toContainText("source is unchanged");
@@ -406,4 +413,43 @@ test("a display equation gets a single highlight and Contents returns to it on a
   await button(page, "Contents").click();
   await button(page, "Remove highlight").click();
   await expect(formula).not.toHaveClass(/sc-marked-formula/);
+});
+
+test("a query typed during indexing reveals the final match before drawing finishes and Back returns once", async ({ page }) => {
+  const early = await page.evaluateHandle(() => {
+    Object.defineProperty(navigator, "deviceMemory", { value: 8 });
+    const send = Worker.prototype.postMessage;
+    let resume: () => void;
+    Worker.prototype.postMessage = new Proxy(send, {
+      apply(target, worker, args) {
+        if (args[0]?.type !== "resume") return Reflect.apply(target, worker, args);
+        Worker.prototype.postMessage = send;
+        resume = () => Reflect.apply(target, worker, args);
+      },
+    });
+    const state = { resume: () => resume(), visible: false, blocked: () => !!resume };
+    const observer = new MutationObserver(() => {
+      const root = document.querySelector('.scorro-reader[data-state="drawing"]');
+      if (!root || !root.querySelector("[data-pending]") || root.querySelector(".sc-find [role=status]")?.textContent !== "1 / 1") return;
+      const hit = [...root.querySelectorAll("article p[data-block]")].at(-1)!;
+      const pane = root.querySelector(".sc-scroll")!.getBoundingClientRect();
+      const box = hit.getBoundingClientRect();
+      state.visible = box.bottom > pane.top && box.top < pane.bottom;
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-state"] });
+    return state;
+  });
+  await choose(page, scorroReport(500));
+  await expect.poll(() => early.evaluate(s => s.blocked())).toBe(true);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.locator(".sc-find input").fill(LAST_REFERENCE);
+  await expect(page.locator(".sc-find [role=status]")).toHaveText("Indexing…");
+  await early.evaluate(s => s.resume());
+  await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
+  expect(await early.evaluate(s => s.visible)).toBe(true);
+  await expect(page.getByText(LAST_REFERENCE, { exact: true })).toBeInViewport();
+  await button(page, "Back").click();
+  await expect.poll(() => scroll(page)).toBe(0);
+  await expect(button(page, "Back")).toHaveCount(0);
 });

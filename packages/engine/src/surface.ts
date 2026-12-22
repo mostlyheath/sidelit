@@ -1,6 +1,7 @@
+import type { Nodes } from "mdast";
 import { blockText, plainText, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { loadDocument, prepareParser } from "./loader";
-import { createRenderer, installMathSelection } from "./render";
+import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
 
 /** Optional. Overlap parser and font startup with opening a reading surface. */
 export function prepareReader() {
@@ -16,6 +17,8 @@ export interface ReadingState {
   stage: Stage;
   doc?: ScorroDocument;
   error?: string;
+  /** A complete model can serve indexed jumps during drawing. */
+  navigable?: boolean;
 }
 
 const inset = 24;
@@ -125,6 +128,131 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
   return { groups, schedule };
 }
 
+// An early jump reserves the remaining groups in source order. Fill the
+// destination and its neighbours immediately. Background drawing then fills
+// empty groups once, without moving any mounted nodes or their live ranges.
+const destinations = new WeakMap<HTMLElement, (block: number) => void>();
+
+function equationCount(node: Nodes): number {
+  if (node.type === "math" || node.type === "inlineMath") return 1;
+  let count = 0;
+  if ("children" in node) for (const child of node.children) count += equationCount(child);
+  return count;
+}
+
+function reserveTail(page: HTMLElement, view: HTMLElement, doc: ScorroDocument, renderer: ScorroRenderer,
+  ordered: HTMLElement[], start: number, groups: HTMLElement[]) {
+  const fragment = document.createDocumentFragment();
+  const slots: { group: HTMLElement; from: number; end: number; equations: number }[] = [];
+  const count = doc.root.children.length;
+  const slotFor = new Uint16Array(count - start);
+  const math = doc.input.text.includes("$");
+  for (let from = start; from < count;) {
+    // A jump draws up to three groups. Split between blocks to respect
+    // the usual fifteen-equation budget even on math-heavy pages.
+    const offset = doc.root.children[from].position!.start.offset!;
+    let equations = math ? equationCount(doc.root.children[from]) : 0;
+    let end = from + 1;
+    while (end < count && end - from < 24) {
+      const node = doc.root.children[end];
+      if (node.position!.end.offset! - offset > 8192 || (end - from >= 22 && node.type === "paragraph")) break;
+      const extra = math ? equationCount(node) : 0;
+      if (equations + extra > 5) break;
+      equations += extra;
+      end++;
+    }
+    const group = document.createElement("div");
+    group.className = "sc-batch";
+    group.dataset.pending = String(from);
+    group.style.setProperty("--sc-blocks", String(end - from));
+    slotFor.fill(slots.length, from - start, end - start);
+    slots.push({ group, from, end, equations });
+    fragment.append(group);
+    from = end;
+  }
+  page.classList.add("sc-seeking");
+  page.append(fragment);
+
+  function fill(i: number) {
+    const slot = slots[i];
+    if (!slot || slot.group.dataset.pending === undefined) return;
+    const { group, from, end } = slot;
+    const children = document.createDocumentFragment();
+    for (let block = from; block < end; block++) {
+      children.append(renderer.renderBlock(block));
+    }
+    let block = from;
+    for (const el of children.children) ordered[block++] = el as HTMLElement;
+    group.append(children);
+    delete group.dataset.pending;
+    groups.push(group);
+  }
+  function seek(block: number) {
+    const index = slotFor[block - start];
+    if (index === undefined) return;
+    fill(index - 1);
+    fill(index);
+    fill(index + 1);
+  }
+  // Scroll events run before paint. Cover both edges on a scrollbar drag
+  // and before continuous reading crosses into an unfinished group.
+  let retry = 0;
+  function coverViewport() {
+    cancelAnimationFrame(retry);
+    const rect = view.getBoundingClientRect();
+    for (let pass = 0; pass < 2; pass++) {
+      const first = atLine(page.children, rect.top);
+      const last = atLine(page.children, rect.bottom);
+      if (first.dataset.pending === undefined && last.dataset.pending === undefined) return;
+      if (first.dataset.pending !== undefined) seek(Number(first.dataset.pending));
+      if (last.dataset.pending !== undefined) seek(Number(last.dataset.pending));
+    }
+    // A run of very short blocks can shrink out of view on a drag.
+    retry = requestAnimationFrame(coverViewport);
+  }
+  // Native copy and math serialization must see the whole selected range,
+  // even for Select All while intervening passages are still drawing.
+  function completeSelection(event: ClipboardEvent) {
+    const selection = page.ownerDocument.getSelection();
+    if (event.defaultPrevented || !selection || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    if (!range.intersectsNode(page)) return;
+    try {
+      for (const [i, { group }] of slots.entries()) {
+        if (group.dataset.pending !== undefined && range.intersectsNode(group)) fill(i);
+      }
+    } catch {
+      event.preventDefault();
+    }
+  }
+  page.ownerDocument.addEventListener("copy", completeSelection, true);
+  view.addEventListener("scroll", coverViewport, { passive: true });
+  let next = 0;
+  return {
+    seek,
+    stop() {
+      cancelAnimationFrame(retry);
+      view.removeEventListener("scroll", coverViewport);
+      page.ownerDocument.removeEventListener("copy", completeSelection, true);
+    },
+    advance(deferred: boolean) {
+      const until = performance.now() + 7;
+      const limit = Math.min(next + (deferred ? 48 : 7), slots.length);
+      let equations = 0;
+      const start = doc.root.children[slots[next].from].position!.start.offset!;
+      while (next < limit) {
+        const slot = slots[next];
+        if (!deferred && equations && equations + slot.equations > 15) break;
+        fill(next++);
+        equations += slot.equations;
+        if (performance.now() >= until || !deferred && (equations >= 15 ||
+            doc.root.children[slot.end - 1].position!.end.offset! - start >= 48 * 1024)) break;
+      }
+      return next < slots.length;
+    },
+  };
+}
+
 function atLine(blocks: HTMLCollection, line: number) {
   let start = 0, end = blocks.length;
   while (start < end) {
@@ -140,7 +268,13 @@ export function place(view: HTMLElement, page: HTMLElement): Place {
   if (view.scrollTop < 1 || !page.childElementCount) return { block: 0, fraction: 0 };
   const line = view.getBoundingClientRect().top + inset;
   // Never force layout inside distant groups during a scroll.
-  const row = atLine(page.children, line);
+  let row = atLine(page.children, line);
+  // Scrollbar drags can also enter a group that has not been drawn.
+  for (let pass = 0; pass < 3 && row.dataset.pending !== undefined; pass++) {
+    destinations.get(page)?.(Number(row.dataset.pending));
+    row = atLine(page.children, line);
+  }
+  if (row.dataset.pending !== undefined) return { block: Number(row.dataset.pending), fraction: 0 };
   const node = row.classList.contains("sc-batch") ? atLine(row.children, line) : row;
   const rect = node.getBoundingClientRect();
   return { block: Number(node.dataset.block), fraction: (line - rect.top) / Math.max(1, rect.height) };
@@ -150,11 +284,16 @@ export function place(view: HTMLElement, page: HTMLElement): Place {
 // the destination before measuring it, so materializing earlier lines can't
 // move the target after Find, Contents or Back has returned to the user.
 export function prepareDestination(page: HTMLElement, block: number) {
+  destinations.get(page)?.(block);
   if (!page.classList.contains("sc-long")) return;
   for (const old of page.querySelectorAll(".sc-arrival")) old.classList.remove("sc-arrival");
+  markArrival(page, block);
+}
+
+function markArrival(page: HTMLElement, block: number) {
   const blocks = blocksOf(page);
   for (let i = Math.max(0, block - 24); i <= block && i < blocks.length; i++) {
-    (blocks[i].closest(".sc-batch") ?? blocks[i]).classList.add("sc-arrival");
+    if (blocks[i]) (blocks[i].closest(".sc-batch") ?? blocks[i]).classList.add("sc-arrival");
   }
 }
 
@@ -164,7 +303,7 @@ export function prepareReflow(page: HTMLElement, block: number) {
   remeasure.get(page)?.();
   if (!page.classList.replace("sc-eager", "sc-long")) return;
   for (const group of page.children) {
-    if (group instanceof HTMLElement && group.classList.contains("sc-batch"))
+    if (group instanceof HTMLElement && group.classList.contains("sc-batch") && group.childElementCount)
       group.style.setProperty("--sc-blocks", String(group.childElementCount));
   }
   prepareDestination(page, block);
@@ -337,11 +476,16 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     // Native Find lays out every skipped subtree synchronously. For bounded
     // desktop reports, let the browser lay out real lines as we append them.
     // Keep very numerous blocks and unbounded individual layouts on demand.
-    const eagerGroups = desktop && !switching &&
+    const bounded = desktop &&
       doc.root.children.length <= 16384 && doc.root.children.every(({ position }) => {
         const start = position?.start.offset, end = position?.end.offset;
         return start !== undefined && end !== undefined && end - start <= 8192;
       });
+    const eagerGroups = bounded && !switching;
+    // Reserve synchronous jumps for modest tables. Larger ones can be
+    // costly on their own or still waiting for a row continuation.
+    const navigable = bounded && !doc.root.children.some(block => block.type === "table" &&
+      block.children.reduce((cells, row) => cells + row.children.length, 0) > 128);
     const deferred = batches && !eagerGroups;
     const idle = desktop ? idleLayout(page, doc, signal, eagerGroups) : undefined;
     const eagerMath = !deferred && doc.input.text.includes("$");
@@ -355,6 +499,20 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     });
     let index = 0;
     const ordered: HTMLElement[] = [];
+    let tail: ReturnType<typeof reserveTail> | undefined;
+    if (navigable && idle) {
+      destinations.set(page, block => {
+        if (!doc.root.children[block]) return;
+        if (!tail && block >= index) tail = reserveTail(page, view, doc, renderer, ordered, index, idle.groups);
+        tail?.seek(block);
+      });
+      signal.addEventListener("abort", stopNavigation, { once: true });
+    }
+    function stopNavigation() {
+      destinations.delete(page);
+      signal.removeEventListener("abort", stopNavigation);
+      tail?.stop();
+    }
     const groupLimit = eagerGroups ? 96 : 24;
     const direct = Math.max(firstScreen, 24);
     let staging: DocumentFragment | undefined;
@@ -364,6 +522,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     function paint() {
       if (signal.aborted) return;
       try {
+        if (tail) {
+          finish(false, tail.advance(deferred));
+          return;
+        }
         if (appendRows) {
           if (appendRows()) {
             frame = requestAnimationFrame(paint);
@@ -418,7 +580,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           return;
         }
         staging = undefined;
-        if (deferred) {
+        if (deferred || page.classList.contains("sc-long")) {
           for (const el of fragment.children) {
             if (el instanceof HTMLElement && el.classList.contains("sc-batch")) {
               el.style.setProperty("--sc-blocks", String(el.childElementCount));
@@ -436,28 +598,32 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           restoreSelection?.();
           if (firstScreen && (old.block || old.fraction)) reveal(view, page, old);
         } else page.append(fragment);
-        const more = !!appendRows || index < doc.root.children.length;
-        // End and browser search can jump straight to the last screen
-        // without going through the reader's own navigation controls.
-        if (!more && deferred) prepareDestination(page, index - 1);
-        if (eagerGroups) idle?.schedule();
-        if (!more && idle) {
-          if (quickLookup) {
-            afterReadingStarts(page, view, signal, () => {
-              quickLookup = false;
-              deferUntil.delete(layoutOwner);
-              if (deferred) idle.schedule();
-            });
-          } else if (deferred) idle.schedule();
-        }
-        if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
-        if (more && !signal.aborted) {
-          // Offscreen batches need a task boundary for input, but don't
-          // have to wait for a full display interval between appends.
-          if (deferred && !appendRows) timer = window.setTimeout(paint, 0);
-          else frame = requestAnimationFrame(paint);
-        }
+        finish(first, !!appendRows || index < doc.root.children.length);
       } catch { fail(); }
+    }
+    function finish(first: boolean, more: boolean) {
+      if (!more && navigable) stopNavigation();
+      // End and browser search can jump straight to the last screen
+      // without going through the reader's own navigation controls.
+      if (!more && page.classList.contains("sc-long")) markArrival(page, doc.root.children.length - 1);
+      if (eagerGroups) idle?.schedule();
+      if (!more && idle) {
+        if (quickLookup) {
+          afterReadingStarts(page, view, signal, () => {
+            quickLookup = false;
+            deferUntil.delete(layoutOwner);
+            if (deferred) idle.schedule();
+          });
+        } else if (deferred) idle.schedule();
+      }
+      if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc,
+        navigable: !doc.partial && (!more || navigable) });
+      if (more && !signal.aborted) {
+        // Offscreen batches need a task boundary for input, but don't
+        // have to wait for a full display interval between appends.
+        if (deferred && !appendRows) timer = window.setTimeout(paint, 0);
+        else frame = requestAnimationFrame(paint);
+      }
     }
     paint();
   }
@@ -466,7 +632,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);
     session.abort();
     cancelPaint();
-    page.classList.remove("sc-long", "sc-eager");
+    page.classList.remove("sc-long", "sc-eager", "sc-seeking");
     removeSelection();
     grouped.delete(page);
     page.replaceChildren();

@@ -5,7 +5,7 @@ import { passageParts } from "./passage";
 import { blocksOf, prepareDestination, scrollToMatch } from "./surface";
 
 interface Props {
-  doc: ScorroDocument;
+  doc?: ScorroDocument;
   page: RefObject<HTMLElement | null>;
   remember: () => void;
   close: () => void;
@@ -21,12 +21,12 @@ function paintMatch(ranges: Range[]) {
 }
 
 export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroMatch) {
+  prepareDestination(page, match.block);
   const element = blocksOf(page)[match.block] as HTMLElement;
   const { ranges, formulas } = passageParts(doc, match, element);
   const mark = paintMatch(ranges);
   for (const formula of formulas) formula.classList.add("sc-found");
   if (!mark && !formulas.length) element.classList.add("sc-found");
-  prepareDestination(page, match.block);
   scrollToMatch(page.parentElement!, formulas[0] ?? element, ranges[0]);
   return () => {
     mark?.();
@@ -38,7 +38,7 @@ export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroM
 export function Find({ doc, page, remember, close }: Props) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
-  const { matches, truncated, tooLong } = useMemo(() => findMatches(doc, query), [doc, query]);
+  const { matches, truncated, tooLong } = useMemo(() => doc ? findMatches(doc, query) : { matches: [], truncated: false }, [doc, query]);
   const count = matches.length;
   const advanced = useRef(false);
   function step(delta: number) {
@@ -46,7 +46,7 @@ export function Find({ doc, page, remember, close }: Props) {
   }
   useLayoutEffect(() => {
     const match = matches[index];
-    if (!match) return;
+    if (!doc || !match) return;
     // A Find session is one detour, including edits to the query and repeated Next.
     if (!advanced.current) remember();
     advanced.current = true;
@@ -56,7 +56,7 @@ export function Find({ doc, page, remember, close }: Props) {
     <input aria-label="Find in document" aria-invalid={tooLong} placeholder="Find in document" autoFocus type="text" value={query}
       onChange={e => { setQuery(e.currentTarget.value); setIndex(0); }}
       onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }} />
-    <span role="status">{tooLong ? `Too long (max ${SCORRO_QUERY_LIMIT})` :
+    <span role="status">{!doc ? "Indexing…" : tooLong ? `Too long (max ${SCORRO_QUERY_LIMIT})` :
       query && (count ? (index + 1) + " / " + count + (truncated ? "+" : "") : "No matches")}</span>
     <button aria-label="Previous match" disabled={!count} onClick={() => step(-1)}><Icon name="up" /></button>
     <button aria-label="Next match" disabled={!count} onClick={() => step(1)}><Icon name="down" /></button>

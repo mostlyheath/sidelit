@@ -36,6 +36,11 @@
   padding-block: 3px;
   margin-block: -3px;
 }
+/* Leave the full outline available to keyboard and assistive navigation.
+   Measure distant rows on demand, including wrapped section titles. */
+@media (min-width: 760px) and (pointer: fine) {
+  .sc-outline .sc-sections { content-visibility: auto; overflow-clip-margin: 4px; }
+}
 .sc-sidebar:has(.sc-saved section) .sc-outline { max-height: 55%; }
 .sc-saved { flex: 1; min-height: 0; }
 .sc-saved:empty { display: none; }

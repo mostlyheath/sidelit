@@ -230,3 +230,35 @@ test.describe("declined restoration", () => {
     expect(await mock.calls("load_annotations")).toEqual([]);
   });
 });
+
+test.describe("early resume", () => {
+  const large = "# Long notebook\n\n" + Array.from({ length: 2400 }, (_, i) =>
+    "## Reading " + i + "\n\nObservations from study " + i + ".\n\n").join("");
+  test.use({ config: { ...config, files: { ...config.files, [PLAN]: large } } });
+
+  test("a distant saved section is restored while drawing and stays in view through completion", async ({ page, mock }) => {
+    await page.evaluate(() => Object.defineProperty(navigator, "deviceMemory", { value: 8 }));
+    await load(page, mock);
+    const target = reader(page).locator('[data-anchor="reading-2187"]');
+    await target.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await button(page, "Close reader").click();
+    await expect.poll(() => saved(mock)).toMatchObject({ block: 4375 });
+    const seen = await page.evaluateHandle(() => {
+      const state = { early: false };
+      const observer = new MutationObserver(() => {
+        const el = document.querySelector('dialog .scorro-reader[data-state="drawing"] [data-anchor="reading-2187"]');
+        if (!el) return;
+        observer.disconnect();
+        const pane = el.closest(".sc-scroll")!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        state.early = box.top >= pane.top - 1 && box.bottom < pane.bottom && !!el.closest("article")!.querySelector("[data-pending]");
+      });
+      observer.observe(document.body, { attributes: true, attributeFilter: ["data-state"], subtree: true });
+      return state;
+    });
+    await load(page, mock);
+    expect(await seen.evaluate(s => s.early)).toBe(true);
+    await expect(target).toBeInViewport();
+    await expect(button(page, "Back")).toHaveCount(0);
+  });
+});

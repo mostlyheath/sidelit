@@ -29,12 +29,13 @@ export function sectionAt(headings: readonly ScorroHeading[], block: number) {
   return start - 1;
 }
 
-export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, goBookmark, lifetime, marks, go }: Props) {
+export function Contents({ id, doc, stage, navigable, current, bookmarks, removeBookmark, goBookmark, lifetime, marks, go }: Props) {
   const outline = useRef<HTMLDivElement>(null);
   const opened = useRef<Props["doc"]>(undefined);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const active = doc ? sectionAt(doc.headings, current) : -1;
-  const ready = stage === "ready";
+  const ready = navigable || stage === "ready";
+  const failed = stage === "failed";
 
   // Only the location marker follows scroll. Keep the full keyboard-accessible list
   // intact without reconciling every heading and bookmark for each passing paragraph.
@@ -46,8 +47,9 @@ export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, g
     if (ready && opened.current !== doc) {
       opened.current = doc;
       const list = outline.current;
-      if (list && button && button.offsetTop + button.offsetHeight > list.clientHeight) {
-        list.scrollTop = button.offsetTop - (list.clientHeight - button.offsetHeight) / 2;
+      if (list && button) {
+        const row = button.getBoundingClientRect(), view = list.getBoundingClientRect();
+        if (row.bottom > view.bottom) list.scrollTop += row.top - view.top - (view.height - row.height) / 2;
       }
     }
     return () => button?.removeAttribute("aria-current");
@@ -56,6 +58,28 @@ export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, g
   const sections = useMemo(() => {
     const parents: ScorroHeading[] = [];
     const digits = Math.max(2, String(doc?.headings.length ?? 0).length);
+    const items = doc?.headings.map((h, i) => {
+      // Only indent actual ancestors, even when a report skips heading levels.
+      while (parents.length && parents.at(-1)!.depth >= h.depth) parents.pop();
+      const parent = parents.at(-1)?.title;
+      const indent = Math.min(parents.length, 3) * 12;
+      parents.push(h);
+      return <button className="sc-item" key={h.id} disabled={!ready}
+        ref={button => { buttons.current[i] = button; }}
+        aria-description={`Section ${i + 1}${parent ? " in " + parent.slice(0, 84) : ""}`}
+        style={{ paddingInlineStart: 10 + indent }}
+        onClick={() => go(h.block)}>
+        <span className="sc-number" aria-hidden="true">{String(i + 1).padStart(digits, "0")}</span>
+        {h.title || "Untitled section"}
+      </button>;
+    }) ?? [];
+    const groups = [];
+    for (let i = 0; i < items.length; i += 32) {
+      const rows = items.slice(i, i + 32);
+      groups.push(<div key={i} className="sc-sections" style={{ containIntrinsicBlockSize: "auto " + rows.length * 44 + "px" }}>
+        {rows}
+      </div>);
+    }
     return <div className="sc-outline" ref={outline} onKeyDown={e => {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
       const index = buttons.current.indexOf(e.target as HTMLButtonElement);
@@ -66,25 +90,11 @@ export function Contents({ id, doc, stage, current, bookmarks, removeBookmark, g
       e.stopPropagation();
       buttons.current[to]?.focus();
     }}>
-      {!ready && <p>{stage === "failed" ? "Contents unavailable" : "Indexing document…"}</p>}
+      {!ready && <p>{failed ? "Contents unavailable" : "Indexing document…"}</p>}
       {ready && !doc?.headings.length && <p>No headings in this document.</p>}
-      {doc?.headings.map((h, i) => {
-        // Only indent actual ancestors, even when a report skips heading levels.
-        while (parents.length && parents.at(-1)!.depth >= h.depth) parents.pop();
-        const parent = parents.at(-1)?.title;
-        const indent = Math.min(parents.length, 3) * 12;
-        parents.push(h);
-        return <button className="sc-item" key={h.id} disabled={!ready}
-          ref={button => { buttons.current[i] = button; }}
-          aria-description={`Section ${i + 1}${parent ? " in " + parent.slice(0, 84) : ""}`}
-          style={{ paddingInlineStart: 10 + indent }}
-          onClick={() => go(h.block)}>
-          <span className="sc-number" aria-hidden="true">{String(i + 1).padStart(digits, "0")}</span>
-          {h.title || "Untitled section"}
-        </button>;
-      })}
+      {groups}
     </div>;
-  }, [doc, stage, ready, go]);
+  }, [doc, failed, ready, go]);
 
   const saved = useMemo(() => doc && bookmarks.length > 0 &&
     <section aria-label="Bookmarks">

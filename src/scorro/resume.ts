@@ -98,13 +98,19 @@ export interface ReturnPlace extends Place {
 export function capturePlace(pane: HTMLElement, page: HTMLElement, doc?: ScorroDocument): ReturnPlace {
   const spot = place(pane, page);
   if (!doc || doc.partial) return spot;
-  const end = pane.scrollTop > 0 && pane.scrollHeight - pane.clientHeight - pane.scrollTop < 2;
+  // Reaching the current drawing frontier is not reaching the end.
+  const end = pane.scrollTop > 0 && pane.scrollHeight - pane.clientHeight - pane.scrollTop < 2 &&
+    !!blocksOf(page)[doc.root.children.length - 1];
   return { ...spot, end, character: end ? undefined : topCharacter(pane, page, doc, spot) };
 }
 
 export function restorePlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDocument | undefined, target: ReturnPlace) {
   const { block, character } = target;
-  if (target.end) { pane.scrollTop = pane.scrollHeight; return; }
+  if (target.end) {
+    if (doc) prepareDestination(page, doc.root.children.length - 1);
+    pane.scrollTop = pane.scrollHeight;
+    return;
+  }
   reveal(pane, page, target);
   const el = blocksOf(page)[block];
   if (!doc || character === undefined || el?.tagName !== "P") return;
@@ -113,7 +119,7 @@ export function restorePlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDo
   if (line) pane.scrollTop += line.top - pane.getBoundingClientRect().top - 24;
 }
 
-/** Attach only to a complete document. A scroll or selection made while
+/** Attach only to the final model with navigable blocks. A scroll or selection made while
  * streaming wins over automatic restoration. No synthetic Back entry. */
 export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDocument,
   history: ReaderHistory, enabled: () => boolean, interrupted: boolean, missing: () => void) {
@@ -149,7 +155,7 @@ export function followPlace(pane: HTMLElement, page: HTMLElement, doc: ScorroDoc
   let timer: ReturnType<typeof setTimeout> | undefined;
   const capture = () => {
     clearTimeout(timer);
-    if (!pane.clientHeight || last === pane.scrollTop) return;
+    if (!page.childElementCount || !pane.clientHeight || last === pane.scrollTop) return;
     last = pane.scrollTop;
     if (!enabled() || !doc.root.children.length) return;
     const spot = capturePlace(pane, page, doc);

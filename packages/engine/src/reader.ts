@@ -9,7 +9,7 @@ export type { Place, ReadingState, Stage } from "./surface";
 type Identity = Pick<ScorroInput, "id" | "revision">;
 export type ReaderMatch = Identity & ScorroMatch;
 export type ReaderPlace = Identity & Place;
-export type ReaderState = Identity & { stage: Stage; drawn: number; total?: number };
+export type ReaderState = Identity & { stage: Stage; drawn: number; total?: number; navigable?: boolean };
 export type ReaderLink = Identity & { href: string; label: string; block?: number };
 
 export interface ReaderAppearance {
@@ -79,6 +79,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
 
   let disposed = false, generation = 0;
   let doc: ScorroDocument | undefined;
+  let complete = false;
   let release: (() => void) | undefined;
   const current = (key: Identity) => doc && key.id === doc.input.id && key.revision === doc.input.revision;
   const canceled = () => new DOMException("Reading was canceled.", "AbortError");
@@ -87,6 +88,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     release?.();
     release = undefined;
     doc = undefined;
+    complete = false;
     view.scrollTop = 0;
     view.removeAttribute("aria-busy");
   }
@@ -102,13 +104,13 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     close();
     const request = generation;
     view.setAttribute("aria-busy", "true");
-    function notify(stage: Stage, total?: number) {
+    function notify(stage: Stage, total?: number, navigable?: boolean) {
       if (!options.onState) return;
       const drawn = blocksOf(page).length;
       // Host callbacks may replace or dispose the reader. Keep them outside
       // the rendering transaction and suppress superseded notifications.
       queueMicrotask(() => {
-        if (request === generation) options.onState?.({ id, revision, stage, drawn, total });
+        if (request === generation) options.onState?.({ id, revision, stage, drawn, total, navigable });
       });
     }
     notify("loading");
@@ -123,13 +125,19 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
       let unobserve: (() => void) | undefined;
       const stop = mountPage(page, view, input, state => {
         if (request !== generation) return;
-        notify(state.stage, state.doc?.partial ? undefined : state.doc?.root.children.length);
-        if (state.stage === "ready" && state.doc) {
-          settled();
-          unobserve = observePosition(view, page);
+        const navigable = state.stage === "ready" || state.navigable;
+        if (navigable && state.doc) {
           doc = state.doc;
-          resolve(doc);
+          unobserve ??= observePosition(view, page);
+        }
+        notify(state.stage, state.doc?.partial ? undefined : state.doc?.root.children.length, navigable);
+        if (state.stage === "ready" && state.doc) {
+          complete = true;
+          settled();
+          resolve(state.doc);
         } else if (state.stage === "failed") {
+          doc = undefined;
+          unobserve?.();
           settled();
           stop();
           release = undefined;
@@ -142,7 +150,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
         settled();
         unobserve?.();
         stop();
-        if (!doc) reject(canceled());
+        if (!complete) reject(canceled());
       };
       signal?.addEventListener("abort", abort, { once: true });
     });
@@ -170,7 +178,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
   }
 
   return {
-    get document() { return doc; },
+    get document() { return complete ? doc : undefined; },
     open,
     find(query, limit) {
       if (!doc) return { matches: [], truncated: true };
@@ -179,7 +187,7 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
       const result = findMatches(doc, query, limit);
       return { ...result, matches: result.matches.map(m => ({ id, revision, ...m })) };
     },
-    selection: () => doc && selectionAnchor(page, doc),
+    selection: () => complete && doc ? selectionAnchor(page, doc) : undefined,
     goTo: block => jump({ block, fraction: 0 }),
     reveal: match => !!current(match) && showMatch(match),
     revealAnchor(anchor) {

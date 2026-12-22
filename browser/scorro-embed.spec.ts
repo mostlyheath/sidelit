@@ -289,3 +289,122 @@ test("speculative layout waits on large reports and stops when the reader switch
   await harness.evaluate(({ a }) => a.close());
   expect(await tasks.evaluate(t => t.pending())).toBe(0);
 });
+
+test("a drawing reader navigates out of order and fills each block once without moving the selection", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ host, a, createReader, controlIdle }, text) => {
+    a.dispose();
+    controlIdle();
+    let first: HTMLElement | undefined;
+    let selected: HTMLElement | undefined;
+    let top = 0;
+    const events: string[] = [];
+    let early = false, dragged = false;
+    const reader = createReader(host, { onLink() {}, onState(state) {
+      events.push(state.stage);
+      if (!state.navigable || state.stage !== "drawing") return;
+      const last = reader.find("Exposure 597.3.").matches[0];
+      const middle = reader.find("Exposure 310.4.").matches[0];
+      if (!reader.reveal(last)) return;
+      first = host.querySelector<HTMLElement>(`[data-block="${last.block}"]`)!;
+      const view = host.querySelector(".sc-scroll")!;
+      early = !!first && reader.document === undefined && view.getAttribute("aria-busy") === "true" &&
+        !!host.querySelector("[data-pending]") && !reader.reveal({ ...last, revision: "stale" });
+      view.scrollTop = view.scrollHeight / 3;
+      const spot = reader.location();
+      dragged = !!spot && Number.isInteger(spot.block) && !!host.querySelector(`[data-block="${spot.block}"]`);
+      reader.goTo(0);
+      reader.reveal(middle);
+      selected = host.querySelector<HTMLElement>(`[data-block="${middle.block}"]`)!;
+      getSelection()!.selectAllChildren(selected.querySelector("a")!);
+      top = selected.getBoundingClientRect().top;
+    } });
+    const doc = await reader.open({ id: "report", revision: "1", text });
+    await new Promise(requestAnimationFrame);
+    const blocks = host.querySelectorAll<HTMLElement>("[data-block]");
+    return { events, early, dragged, top, moved: Math.abs(top - selected!.getBoundingClientRect().top),
+      connected: first?.isConnected && selected!.isConnected, quote: reader.selection()?.quote,
+      complete: blocks.length === doc.root.children.length && [...blocks].every((b, i) => Number(b.dataset.block) === i),
+      pending: host.querySelectorAll("[data-pending]").length };
+  }, scorroReport(600));
+  expect(result).toMatchObject({ events: ["loading", "preview", "drawing", "ready"], early: true, dragged: true,
+    connected: true, quote: "the catalogue", complete: true, pending: 0 });
+  expect(result.top).toBeGreaterThan(0);
+  expect(result.top).toBeLessThan(350);
+  expect(result.moved).toBeLessThan(3);
+});
+
+test("replacing a navigable drawing rejects the unfinished open and cancels reserved groups", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ host, a, createReader, controlIdle }, text) => {
+    a.dispose();
+    const { callbacks } = controlIdle();
+    let next: Promise<unknown> | undefined;
+    const reader = createReader(host, { onState(state) {
+      if (state.stage !== "drawing" || !state.navigable) return;
+      reader.reveal(reader.find("Exposure 310.4.").matches[0]);
+      next = reader.open({ id: "other", revision: "2", text: "# New article" });
+    } });
+    const error = await reader.open({ id: "first", revision: "1", text }).then(() => "resolved", e => e.name);
+    await next;
+    await new Promise(requestAnimationFrame);
+    return { error, text: host.textContent, pending: callbacks.size, revision: reader.document?.input.revision };
+  }, scorroReport(400));
+  expect(result).toEqual({ error: "AbortError", text: "New article", pending: 0, revision: "2" });
+});
+
+test("copy during a jump includes intervening passages and keeps unrelated groups pending", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ host, a, createReader, controlIdle }, text) => {
+    a.dispose();
+    controlIdle();
+    let copied = false, local = false, partial = false;
+    const reader = createReader(host, { onState(state) {
+      if (state.stage !== "drawing" || !state.navigable) return;
+      const mid = reader.find("Exposure 197.2.").matches[0];
+      reader.reveal(mid);
+      const end = host.querySelector(`[data-block="${mid.block}"]`)!;
+      const selection = getSelection()!;
+      selection.selectAllChildren(end);
+      const before = host.querySelectorAll("[data-pending]").length;
+      end.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }));
+      local = before > 0 && host.querySelectorAll("[data-pending]").length === before;
+      selection.setBaseAndExtent(host.querySelector("h1")!, 0, end, end.childNodes.length);
+      const clipboardData = new DataTransfer();
+      end.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+      const contents = clipboardData.getData("text/plain");
+      copied = contents.includes("Exposure 107.3.") && contents.includes("Exposure 197.2.") &&
+        !contents.includes("Exposure 197.3.") && contents.includes("\\sum");
+      partial = !!host.querySelector("[data-pending]") && !reader.selection();
+      selection.removeAllRanges();
+    } });
+    await reader.open({ id: "partial", revision: "v", text });
+    return { copied, local, partial };
+  }, scorroReport(400));
+  expect(result).toEqual({ copied: true, local: true, partial: true });
+});
+
+test("a quick switch followed by a middle jump still prepares the last screen for native Find", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ host, a, createReader, controlIdle }, { text, target }) => {
+    a.dispose();
+    controlIdle();
+    let jumped = false;
+    const reader = createReader(host, { onState(state) {
+      if (state.id === "second" && state.navigable && state.stage === "drawing") {
+        jumped = reader.reveal(reader.find("Exposure 384.3.").matches[0]);
+      }
+    } });
+    await reader.open({ id: "first", revision: "v", text });
+    await reader.open({ id: "second", revision: "v", text });
+    const end = host.querySelector("article")!.lastElementChild!;
+    if (!window.find(target)) throw Error("Missing reference");
+    const range = getSelection()!.getRangeAt(0);
+    range.startContainer.parentElement!.scrollIntoView({ block: "center" });
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const box = range.getBoundingClientRect(), pane = host.querySelector(".sc-scroll")!.getBoundingClientRect();
+    return { jumped, prepared: end.matches(".sc-long > .sc-arrival"), visible: box.top < pane.bottom && box.bottom > pane.top };
+  }, { text: scorroReport(500), target: LAST_REFERENCE });
+  expect(result).toEqual({ jumped: true, prepared: true, visible: true });
+});
