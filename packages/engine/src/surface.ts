@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { assemble, blockText, freezeTree, plainText, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, freezeTree, matchTarget, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
 import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
@@ -347,44 +347,18 @@ export function reveal(view: HTMLElement, page: HTMLElement, target: Place) {
   if (!target.block && !target.fraction) view.scrollTop = 0;
 }
 
-// GFM search text includes a separator between cells and rows. Those
-// characters have no text nodes, so ordinary DOM offsets drift after cell 1.
-const cells = new WeakMap<object, { offset: number; row: number; col: number }[]>();
 export function matchRange(doc: ScorroDocument, match: ScorroMatch, element: Element): Range | undefined {
-  let { start, end } = match;
-  let text = blockText(doc, match.block);
-  const block = doc.root.children[match.block];
-  if (block.type === "table") {
-    let entries = cells.get(block);
-    if (!entries) {
-      entries = [];
-      let offset = 0;
-      for (const [row, tr] of block.children.entries()) {
-        for (const [col, td] of tr.children.entries()) {
-          entries.push({ offset, row, col });
-          offset += plainText(td).length + 1;
-        }
-      }
-      cells.set(block, entries);
-    }
-    let low = 0, high = entries.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (entries[mid].offset <= start) low = mid + 1;
-      else high = mid;
-    }
-    if (!low) return;
-    const { row, col, offset } = entries[low - 1];
+  const target = matchTarget(doc, match);
+  if (!target) return;
+  const { start, end, text } = target;
+  if (target.cell) {
+    const { row, col } = target.cell;
     const cell = element.querySelector("table")?.rows[row]?.cells[col];
     if (!cell) return;
     element = cell;
-    text = plainText(block.children[row].children[col]);
-    start -= offset;
-    end -= offset;
   }
-  // Don't paint a different occurrence when generated math or footnote
-  // markers change the visible offsets.
-  if (start < 0 || end <= start || end > text.length || element.textContent !== text) return;
+  // Generated math and footnote markers may change the visible offsets.
+  if (element.textContent !== text) return;
   const nodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const range = new Range();
   let offset = 0;

@@ -1,4 +1,4 @@
-import { blockText, type plainText, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
+import { blockText, validMatch, type plainText, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
 import { matchRange } from "@sidelit/scorro/reader";
 
 interface Parts {
@@ -11,8 +11,7 @@ export function passageParts(doc: ScorroDocument, match: ScorroMatch, block: HTM
   const empty: Parts = { ranges: [], formulas: [] };
   const root = doc.root.children[match.block];
   const { start, end } = match;
-  if (!root || doc.partial || block.dataset.block !== String(match.block) ||
-    !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return empty;
+  if (!validMatch(doc, match) || block.dataset.block !== String(match.block)) return empty;
 
   if (root.type === "table" || (!block.matches(".scorro-math") && !block.querySelector(".scorro-math, sup.scorro-reference, br"))) {
     const range = matchRange(doc, match, block);

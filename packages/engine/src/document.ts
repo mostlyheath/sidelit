@@ -134,6 +134,55 @@ export interface ScorroMatch {
   end: number;
 }
 
+type DocumentMatch = ScorroMatch & Partial<Pick<ScorroInput, "id" | "revision">>;
+
+/** Unbound matches are local to the supplied document. A reader match must
+ * carry both components of its original revision identity. */
+export function validMatch(doc: ScorroDocument, match: DocumentMatch) {
+  const { block, start, end } = match;
+  if (("id" in match || "revision" in match) &&
+      (match.id !== doc.input.id || match.revision !== doc.input.revision)) return false;
+  return !doc.partial && Number.isInteger(block) && !!doc.root.children[block] &&
+    Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= blockText(doc, block).length;
+}
+
+// GFM search text includes a separator between cells and rows. Those
+// characters have no text nodes, so ordinary DOM offsets drift after cell 1.
+const cells = new WeakMap<object, { offset: number; row: number; col: number }[]>();
+/** Resolve a single text run in block or cell coordinates before touching a
+ * renderer. A match across cells can be navigated to but has no single run. */
+export function matchTarget(doc: ScorroDocument, match: DocumentMatch) {
+  if (!validMatch(doc, match)) return;
+  const { start, end } = match;
+  const block = doc.root.children[match.block];
+  if (block.type === "table") {
+    let entries = cells.get(block);
+    if (!entries) {
+      entries = [];
+      let offset = 0;
+      for (const [row, tr] of block.children.entries()) {
+        for (const [col, td] of tr.children.entries()) {
+          entries.push({ offset, row, col });
+          offset += plainText(td).length + 1;
+        }
+      }
+      cells.set(block, entries);
+    }
+    let low = 0, high = entries.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (entries[mid].offset <= start) low = mid + 1;
+      else high = mid;
+    }
+    if (!low) return;
+    const { row, col, offset } = entries[low - 1];
+    const text = plainText(block.children[row].children[col]);
+    if (end - offset > text.length) return;
+    return { text, start: start - offset, end: end - offset, cell: { row, col } };
+  }
+  return { text: blockText(doc, match.block), start, end };
+}
+
 export function findMatches(doc: ScorroDocument, query: string, limit = 1000) {
   const matches: ScorroMatch[] = [];
   const needle = query.trim();

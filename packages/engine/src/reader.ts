@@ -1,5 +1,5 @@
 import { resolveAnchor, type Resolution, type ScorroAnchor } from "./anchors";
-import { blockText, findMatches, snapshot, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
+import { findMatches, snapshot, validMatch, type ScorroDocument, type ScorroInput, type ScorroMatch } from "./document";
 import { selectionAnchor } from "./render-anchor";
 import { blocksOf, matchRange, mountPage, observePosition, place, prepareDestination, prepareReflow, reveal, scrollToMatch, type Place, type Stage } from "./surface";
 
@@ -167,10 +167,8 @@ export function createReader(host: HTMLElement, options: ReaderOptions = {}): Sc
     return true;
   }
   function showMatch(match: ScorroMatch) {
-    const { block, start, end } = match;
-    if (!doc || !Number.isInteger(block) || !doc.root.children[block]) return false;
-    const text = blockText(doc, block);
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > text.length) return false;
+    if (!doc || !validMatch(doc, match)) return false;
+    const { block } = match;
     prepareDestination(page, block);
     const element = blocksOf(page)[block];
     scrollToMatch(view, element, matchRange(doc, match, element));

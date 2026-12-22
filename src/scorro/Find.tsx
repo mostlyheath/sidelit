@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { findMatches, SCORRO_QUERY_LIMIT, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
+import { findMatches, validMatch, SCORRO_QUERY_LIMIT, type ScorroDocument, type ScorroMatch } from "@sidelit/scorro";
 import { Icon } from "./Icon";
 import { passageParts } from "./passage";
 import { blocksOf, prepareDestination, scrollToMatch } from "./surface";
@@ -30,6 +30,7 @@ function paintMatch(element: HTMLElement, ranges: Range[]) {
 }
 
 export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroMatch) {
+  if (!validMatch(doc, match)) return () => {};
   prepareDestination(page, match.block);
   const element = blocksOf(page)[match.block] as HTMLElement;
   const { ranges, formulas } = passageParts(doc, match, element);
