@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SCORRO_LIMIT, SCORRO_QUERY_LIMIT, parseDocument, blockText, findMatches } from "@sidelit/scorro";
 import { loadDocument, prepareParser, type ParseReply, type ParseRequest } from "@sidelit/scorro/loader";
+import { unpackBlocks } from "../packages/engine/src/prose";
 
 const input = (text: string) => ({ id: "report", revision: "disk:4", text });
 const parse = (text: string) => parseDocument(input(text));
@@ -105,8 +106,8 @@ describe("Scorro worker ownership", () => {
       const first = loadDocument(input("first"), a.signal);
       const second = loadDocument(input("second"), b.signal);
       expect(workers).toHaveLength(2);
-      expect(workers[0].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "first", preview: false });
-      expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "second", preview: false });
+      expect(workers[0].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "first", preview: false, proseVersion: 1 });
+      expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({ text: "second", preview: false, proseVersion: 1 });
       prepareParser();
       staleError(new Event("error"));
       vi.advanceTimersByTime(15_000);
@@ -171,7 +172,7 @@ it("replaces a marked preview with the exact whole parse, including definitions 
   const bursts: number[] = [];
   const replies: ParseReply["type"][] = [];
   const batches: number[] = [];
-  let compactRows = 0;
+  let compactRows = 0, packedBatches = 0;
   let outstanding = 0;
   const worker = {
     onmessage: null as null | ((event: { data: unknown }) => void),
@@ -190,14 +191,16 @@ it("replaces a marked preview with the exact whole parse, including definitions 
       replies.push(data.type);
       if (data.type === "rows") compactRows += data.rows.filter(row => !("type" in row)).length;
       if (data.type === "blocks") {
+        if (data.prose) packedBatches++;
+        const children = unpackBlocks(data);
         outstanding++;
-        batches.push(data.children.length);
-        const last = data.children.at(-1)!;
-        const first = data.children[0];
+        batches.push(children.length);
+        const last = children.at(-1)!;
+        const first = children[0];
         const span = (last.type === "prose" ? last.end : last.position!.end.offset!) -
           (first.type === "prose" ? first.offset : first.position!.start.offset!);
-        if (data.children.length > 1) expect(span).toBeLessThan(32 * 1024);
-        expect(data.children.length).toBeLessThanOrEqual(128);
+        if (children.length > 1) expect(span).toBeLessThan(32 * 1024);
+        expect(children.length).toBeLessThanOrEqual(128);
       }
       worker.onmessage?.({ data: structuredClone(data) });
     },
@@ -271,11 +274,19 @@ it("replaces a marked preview with the exact whole parse, including definitions 
       "# Appendix\n\n";
     for (const tail of ["[later]: /real", "~~~\n[later]: /fake\n~~~"]) {
       replies.length = 0;
+      packedBatches = 0;
       const source = input(prose + tail);
       const doc = await loadDocument(source, new AbortController().signal);
+      expect(packedBatches).toBeGreaterThan(1);
       expect(replies.includes("reset")).toBe(tail.startsWith("~~~"));
       expect(doc).toStrictEqual(parseDocument(source));
       expect(Object.isFrozen(doc.root.children[2].position?.start)).toBe(true);
     }
+    // An older loader never requested the packed format.
+    packedBatches = 0;
+    scope.onmessage?.({ data: { text: prose + "[later]: /real", preview: false } });
+    while (replies.at(-1) === "pause") scope.onmessage?.({ data: { type: "resume" } });
+    expect(replies.at(-1)).toBe("complete");
+    expect(packedBatches).toBe(0);
   } finally { vi.unstubAllGlobals(); }
 });

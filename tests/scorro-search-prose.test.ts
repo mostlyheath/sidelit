@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { findMatches, parseDocument } from "@sidelit/scorro";
 import { loadDocument, type ParseReply } from "@sidelit/scorro/loader";
+import { indexRichBlocks } from "../packages/engine/src/document";
 import { proseRun } from "../packages/engine/src/prose";
 
 const input = {
@@ -57,4 +58,24 @@ it("keeps visible Unicode matches, order, offsets and limits across compact pros
 it("forgets speculative compact ranges when the worker restarts with the full parser", async () => {
   const { doc } = await open(true);
   expect(findMatches(doc, "prefix").matches).toEqual([{ block: 0, start: 2, end: 8 }]);
+});
+
+it("skips only verified lines when indexing definitions, footnotes and math", async () => {
+  const { doc, full } = await open(false);
+  const indices = (model: typeof doc) => {
+    const visited: number[] = [];
+    indexRichBlocks(model, (node, block) => {
+      expect(node).toBe(model.root.children[block]);
+      visited.push(block);
+    });
+    return visited;
+  };
+  const all = full.root.children.map((_, i) => i);
+  expect(indices(doc)).toEqual([0, ...all.slice(4)]);
+  expect(indices(full)).toEqual(all);
+  expect(indices((await open(true)).doc)).toEqual(all);
+  const paragraph = doc.root.children[2];
+  if (paragraph.type !== "paragraph") throw Error("Missing paragraph");
+  expect(paragraph.children[0].position?.end).toBe(paragraph.children[1].position?.start);
+  expect(Object.isFrozen(paragraph.children[0].position?.end)).toBe(true);
 });

@@ -1,5 +1,5 @@
 import { compactRow } from "./table";
-import type { ParsedBlock } from "./prose";
+import { packBlocks, type ParsedBlock } from "./prose";
 import type { ParseReply, ParseRequest } from "./loader";
 import { reportBlocks, parseTree, ReadError } from "./parse";
 
@@ -26,7 +26,9 @@ function preview(text: string) {
 // Small structured clones can still fill an entire frame if they queue up.
 // Let the reader finish four batches before sending the next group. The
 // handshake also works in hidden windows, where animation frames can stop.
-function* deliver(text: string) {
+function* deliver(text: string, packed: boolean) {
+  const flush = (children: ParsedBlock[]) =>
+    send({ type: "blocks", ...(packed ? packBlocks(children) : { children }) });
   const parts = reportBlocks(text);
   let burst = 0;
   let batch: ParsedBlock[] = [];
@@ -34,7 +36,7 @@ function* deliver(text: string) {
   for (;;) {
     const part = parts.next();
     if (part.done) {
-      if (batch.length) send({ type: "blocks", children: batch });
+      if (batch.length) flush(batch);
       send({ type: "complete", root: part.value });
       return;
     }
@@ -49,7 +51,7 @@ function* deliver(text: string) {
       const end = block.type === "prose" ? block.end : block.position!.end.offset!;
       const largeTable = block.type === "table" && block.children.length > 1 && end - block.position!.start.offset! >= 8192;
       if (batch.length && (largeTable || batch.length >= 128 || end - start >= 32 * 1024)) {
-        send({ type: "blocks", children: batch });
+        flush(batch);
         batch = [];
         if (++burst === 4) {
           burst = 0;
@@ -87,7 +89,7 @@ self.onmessage = ({ data }: MessageEvent<ParseRequest>) => {
       // Tens of kilobytes of tables or nested lists can require hundreds
       // of milliseconds to parse. Give the opening prose a head start.
       if (data.preview && data.text.length > 32 * 1024) preview(data.text);
-      work = deliver(data.text);
+      work = deliver(data.text, data.proseVersion === 1);
     }
     if (work && !work.next().done) send({ type: "pause" });
     else work = undefined;

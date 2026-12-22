@@ -1,5 +1,5 @@
 import type { Definition, Nodes, Parents, Table } from "mdast";
-import type { ScorroDocument } from "./core";
+import { indexRichBlocks, type ScorroDocument } from "./document";
 import { diagramRenderer, mathRenderer } from "./render-graphics";
 import { registerBlock } from "./render-anchor";
 
@@ -155,7 +155,7 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
     }
     if ("children" in node) for (const child of node.children) index(child, block);
   }
-  blocks.forEach(index);
+  indexRichBlocks(doc, index);
   let number = 0;
   for (const id of references) {
     const note = footnotes.get(id);

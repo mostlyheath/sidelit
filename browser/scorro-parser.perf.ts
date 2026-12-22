@@ -37,14 +37,16 @@ test("Scorro parser worker on the public report without drawing the article", as
           // reconstructing the prose nodes, freezing them and drawing them.
           if (data.type === "reset") blocks = compact = 0;
           if (data.type === "blocks") {
-            blocks += data.children.length;
+            const total = data.prose?.[0] ?? data.children.length;
+            blocks += total;
+            compact += total - data.children.length;
             for (const child of data.children) if (child.type === "prose") compact++;
           }
           if (data.type === "pause") worker.postMessage({ type: "resume" } satisfies ParseRequest);
           if (data.type === "complete") resolve({ blocks, compact, end: data.root.position?.end.offset, ms: performance.now() - start });
           if (data.type === "error") reject(new Error(data.reason));
         };
-        worker.postMessage({ text, preview: false } satisfies ParseRequest);
+        worker.postMessage({ text, preview: false, proseVersion: 1 } satisfies ParseRequest);
       });
     } finally { worker.terminate(); }
   }, input);

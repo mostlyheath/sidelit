@@ -1,7 +1,7 @@
 import { scorroReport } from "../bench/scorro-report";
 import { expect, it } from "vitest";
 import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
-import { expandBlock, prosePreview, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
+import { expandBlock, packBlocks, unpackBlocks, prosePreview, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
 
 type Root = ReturnType<typeof parseTree>;
 
@@ -215,4 +215,37 @@ it("leaves complex, ambiguous and short openings to the worker", () => {
     "# Title\n\nFirst\nnext\n\n", "A\n\nB\n\n[note]: url\n\n", "A\n\n> quote\n\n",
     "# Title\n\nA &amp; B.\n\n", "A\n\nB\n\n~~~\n", "A\n\n".repeat(25),
   ]) expect(prosePreview(text + filler)).toBeUndefined();
+});
+
+it.each(["\n", "\r\n"])("rebases repeated short technical sections without sharing nodes with %j endings", newline => {
+  const sections = Array.from({ length: 12 }, (_, i) => [
+    "## Chapter " + (10 ** i), "Plain text. ".repeat(120).trim(), "### Instructions",
+    "Use $x$ with [a note][ref].", "> Quoted *text*.", "- A\n- B",
+    "| A | B |\n| - | - |\n| 1 | 2 |", "```ts\nconst n = 1;\n```",
+  ].join("\n\n"));
+  const build = (tail: string) => ["# Start", ...sections, tail].join("\n\n").replaceAll("\n", newline);
+  const text = build("## End\n\n[ref]: /late");
+  expect(text.length).toBeGreaterThan(16384);
+  const parsed = parseSections(text)!;
+  expect(parsed).toStrictEqual(parseTree(text));
+  const tables = parsed.children.filter(n => n.type === "table");
+  expect(new Set(tables.map(t => t.children[0].children[0].position)).size).toBe(sections.length);
+  for (const tail of ["## *Last*\n\n[ref]: /late", "## End\n\n~~~\n[ref]: /hidden\n~~~"]) {
+    const input = build(tail);
+    expect(parseReport(input)).toStrictEqual(parseTree(input));
+  }
+});
+
+it("round trips interleaved prose and rich blocks beyond 16-bit offsets", () => {
+  const intro = "x".repeat(70000) + "\r\n\r\n";
+  const text = intro + "## 日本語\r\n\r\nAn 😀 with *one*, **two** and [three][id].\r\n\r\n# End\r\n\r\n";
+  const lines = proseRun(text, intro.length, 2, new Set(["ID"]), 16384)!.children;
+  const rich = parseTree("> Quoted").children[0];
+  for (const batch of [[rich], lines, [rich, ...lines, rich], [lines[0], rich, lines[1]]]) {
+    const packet = structuredClone(packBlocks(batch));
+    expect(unpackBlocks(packet)).toStrictEqual(batch);
+    if (batch.length > 1) expect(packet.prose?.[0]).toBe(batch.length);
+  }
+  const packet = packBlocks(lines);
+  expect(() => unpackBlocks({ ...packet, prose: packet.prose!.slice(0, -1) })).toThrow();
 });

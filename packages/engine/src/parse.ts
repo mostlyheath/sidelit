@@ -152,6 +152,10 @@ export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | un
   if (!labels) return;
   const actual: Labels = { links: new Set(), notes: new Set() };
   let root: Root | undefined;
+  // One short, repeated section per parse. Remember only its source
+  // until the second occurrence pays for an independent template.
+  let previous: string | undefined;
+  let template: Root | undefined;
   // Check early for a run of prose after the opening or an interruption.
   // Use larger regions when consecutive sections require the full parser.
   const probeSize = 1024;
@@ -174,19 +178,31 @@ export function* sectionBlocks(text: string): Generator<ParsedBlock[], Root | un
     const match = next.exec(text);
     if (!match && !root) return;
     const end = match ? next.lastIndex - match[1].length : text.length;
-    const part = parseBody(text.slice(start, match ? next.lastIndex : end), labels);
+    // Reuse only a previously verified boundary before an ordinary ATX
+    // title with no inline syntax, autolinks or parser feature switches.
+    // The next section parses its actual title. EOF always parses normally.
+    const key = root && match && typeof structuredClone === "function" && span === target && next.lastIndex - start < 8192 &&
+      /^#{1,6} [\p{L}\p{N} ]+(?:\r\n?|\n|$)/u.test(match[1]) && !/http|www/i.test(match[1])
+      ? text.slice(start, end) : undefined;
+    const repeated = key !== undefined && key === previous;
+    const part = repeated && template ? structuredClone(template) :
+      parseBody(text.slice(start, match ? next.lastIndex : end), labels);
+    if (!repeated) template = undefined;
+    previous = key;
     const previousLines = lines;
     if (match) {
-      const heading = part.children.pop();
+      const heading = part.children.at(-1);
       if (heading?.type !== "heading" || heading.position?.start.offset !== end - start || heading.position.start.column !== 1) {
         span = 2 * (next.lastIndex - start);
         continue;
       }
+      if (repeated && !template) template = structuredClone(part);
+      part.children.pop();
       lines += heading.position.start.line - 1;
     }
     normalize(part, text, start, previousLines, actual);
     if (!root) root = { ...part, children: [] };
-    else root.position!.end = part.position!.end;
+    else if (!match) root.position!.end = part.position!.end;
     yield part.children;
     if (!match) break;
     start = end;

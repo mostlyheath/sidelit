@@ -88,6 +88,22 @@ export function freezeTree(node: Nodes) {
 // Pairs of [first, end) block indexes for runs accepted by proseRun.
 const proseRuns = new WeakMap<ScorroDocument, readonly number[]>();
 
+// Compact lines can reference links but never define them or contain
+// footnotes or math. Documents from other parsers require a full walk.
+export function indexRichBlocks(doc: ScorroDocument, visit: (node: Root["children"][number], block: number) => void) {
+  const runs = proseRuns.get(doc);
+  const blocks = doc.root.children;
+  for (let block = 0, run = 0; block < blocks.length;) {
+    if (runs && block === runs[run]) {
+      block = runs[run + 1];
+      run += 2;
+    } else {
+      visit(blocks[block], block);
+      block++;
+    }
+  }
+}
+
 export function assemble(input: ScorroInput, root: Root, partial = false, prose?: readonly number[]): ScorroDocument {
   // GitHub-style slugs, reserving generated suffixes as well as literal ones.
   const taken = new Map<string, number>();

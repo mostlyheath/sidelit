@@ -1,15 +1,15 @@
 import { expandRow, type ParsedRow } from "./table";
-import { expandBlock, type ParsedBlock } from "./prose";
+import { expandBlock, unpackBlocks, type ParsedBlock } from "./prose";
 import type { Root, TableRow } from "mdast";
 import { assemble, freezeTree, snapshot, type ScorroDocument, type ScorroInput } from "./document";
 
-export type ParseRequest = { text: string; preview: boolean } | { type: "resume" };
+export type ParseRequest = { text: string; preview: boolean; proseVersion?: 1 } | { type: "resume" };
 export type ParseReply =
   | { type: "pause" }
   | { type: "reset" }
   | { type: "preview"; root: Root }
   | { type: "rows"; rows: ParsedRow[] }
-  | { type: "blocks"; children: ParsedBlock[] }
+  | { type: "blocks"; children: ParsedBlock[]; prose?: Uint32Array }
   | { type: "complete"; root: Root }
   | { type: "error"; reason: string };
 
@@ -92,7 +92,7 @@ export async function loadDocument(
             // Keep compact prose runs within a worker batch. A common word
             // in one batch needn't trigger flattening later chapters.
             const first = children.length;
-            for (const block of data.children) {
+            for (const block of unpackBlocks(data)) {
               if (block.type === "prose") {
                 if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
                 else prose.push(children.length, children.length + 1);
@@ -121,7 +121,7 @@ export async function loadDocument(
         reject(error);
       }
     };
-    worker.postMessage({ text: input.text, preview: !!onPreview } satisfies ParseRequest);
+    worker.postMessage({ text: input.text, preview: !!onPreview, proseVersion: 1 } satisfies ParseRequest);
   }).finally(() => {
     signal.removeEventListener("abort", cancel);
     worker.terminate();

@@ -71,26 +71,33 @@ export function expandBlock(input: string, block: ParsedBlock): Root["children"]
   const { line, offset, end, depth, marks } = block;
   const source = input.slice(offset, end);
   const point = (i: number) => ({ line, column: i + 1, offset: offset + i });
-  const position = (a: number, b: number) => ({ start: point(a), end: point(b) });
-  const text = (a: number, b: number): Text => ({
-    type: "text", value: source.slice(a, b), position: position(a, b),
+  // These nodes are frozen before publication. Adjacent siblings can
+  // share the same UTF-16 boundary, including the edges of the line.
+  const range = { start: point(0), end: point(source.length) };
+  let boundary = range.start;
+  const sibling = (a: number, b: number) => {
+    const start = boundary.column === a + 1 ? boundary : point(a);
+    boundary = b === source.length ? range.end : point(b);
+    return { start, end: boundary };
+  };
+  const text = (a: number, b: number, position = { start: point(a), end: point(b) }): Text => ({
+    type: "text", value: source.slice(a, b), position,
   });
   const children: PhrasingContent[] = [];
   let start = depth ? depth + 1 : 0;
   for (const [type, from, to, captionEnd] of marks) {
-    children.push(text(start, from));
+    children.push(text(start, from, sibling(start, from)));
     if (type === "linkReference") {
       const label = source.slice(captionEnd + 2, to - 1);
       children.push({ type, referenceType: "full", label, identifier: label.toLowerCase(),
-        children: [text(from + 1, captionEnd)], position: position(from, to) });
+        children: [text(from + 1, captionEnd)], position: sibling(from, to) });
     } else {
       const n = type === "strong" ? 2 : 1;
-      children.push({ type, children: [text(from + n, to - n)], position: position(from, to) });
+      children.push({ type, children: [text(from + n, to - n)], position: sibling(from, to) });
     }
     start = to;
   }
-  if (start < source.length) children.push(text(start, source.length));
-  const range = position(0, source.length);
+  if (start < source.length) children.push(text(start, source.length, sibling(start, source.length)));
   if (depth) return { type: "heading", depth, children, position: range };
   return { type: "paragraph" as const, children, position: range };
 }
@@ -154,4 +161,52 @@ export function prosePreview(input: string): Root | undefined {
       !last || /[\r\n]/.test(last) || !/^(?:#{1,6} )?\p{L}/u.test(last)) return;
   const end = { line, column: last.length + 1, offset: prefix.length };
   return { type: "root", children, position: { start, end } };
+}
+
+// A single typed array avoids cloning thousands of small arrays of
+// inline marks. After the block count, each record holds a batch index,
+// line, source bounds, heading depth, mark count and the marks.
+export function packBlocks(blocks: ParsedBlock[]) {
+  const children: Root["children"] = [];
+  const words: number[] = [blocks.length];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (block.type !== "prose") {
+      children.push(block);
+      continue;
+    }
+    words.push(i, block.line, block.offset, block.end, block.depth, block.marks.length);
+    for (const mark of block.marks) {
+      if (mark[0] === "linkReference") words.push(3, mark[1], mark[2], mark[3]);
+      else words.push(mark[0] === "strong" ? 2 : 1, mark[1], mark[2]);
+    }
+  }
+  return { children, prose: words.length > 1 ? Uint32Array.from(words) : undefined };
+}
+
+export function unpackBlocks({ children, prose }: { children: ParsedBlock[]; prose?: Uint32Array }): ParsedBlock[] {
+  if (!prose) return children;
+  const blocks: ParsedBlock[] = [];
+  let rich = 0;
+  for (let i = 1; i < prose.length;) {
+    const index = prose[i++];
+    if (index < blocks.length || index - blocks.length > children.length - rich || i + 5 > prose.length)
+      throw new Error("Invalid prose batch");
+    while (blocks.length < index) blocks.push(children[rich++]);
+    const line = prose[i++], offset = prose[i++], end = prose[i++];
+    const depth = prose[i++] as ProseLine["depth"];
+    const count = prose[i++];
+    if (count * 3 > prose.length - i) throw new Error("Invalid prose marks");
+    const marks: Mark[] = [];
+    for (let j = 0; j < count; j++) {
+      const kind = prose[i++], from = prose[i++], to = prose[i++];
+      if (kind < 1 || kind > 3 || i + (kind === 3 ? 1 : 0) > prose.length) throw new Error("Invalid prose mark");
+      if (kind === 3) marks.push(["linkReference", from, to, prose[i++]]);
+      else marks.push([kind === 2 ? "strong" : "emphasis", from, to]);
+    }
+    blocks.push({ type: "prose", line, offset, end, depth, marks });
+  }
+  while (rich < children.length) blocks.push(children[rich++]);
+  if (blocks.length !== prose[0]) throw new Error("Invalid block count");
+  return blocks;
 }
