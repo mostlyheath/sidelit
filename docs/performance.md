@@ -416,6 +416,64 @@ The median worst scrolling gap changed from 25 to 29 ms on the medium report and
 
 **After five seconds of reading.** In a [separate playground test](../bench/competitive/results/browser-find/idle.jsonl), four alternating pairs of fresh Chromium sessions opened the large report and waited five seconds before searching. Median native Find fell from 655 ms (594–666) to 224 ms (175–307). The median largest frame gap while waiting fell from 43 to 32 ms. The median renderer peak just before search rose from 344 to 407 MiB, with peaks of 424 and 412 MiB after search. The 0.1.0 layout pass also uses idle time. How far either build gets before search depends on scheduling. See [reproduction steps](../bench/competitive/README.md#reproduce).
 
+### Progressive desktop layout and native Find
+
+22 December 2026. We reran the [same renderer comparison](../bench/competitive/README.md#browser-find-after-scrolling) from `19cc8f9` and after changing how Scorro lays out long articles. The [samples and reproduction steps](../bench/competitive/results/native-layout/) cover one shared eight-CPU EPYC-Milan Linux host with Chromium 159.0.8154.6 at 1280 × 860. Jobs ran serially. Each build ran four fresh browsers per size and renderer in alternating renderer order, with two reopens each. The original and revised renderer runs happened at different times. The separate playground comparison also reversed the build order. These are synthetic reports on desktop Chromium. Renderer timings exclude module startup and file selection. These runs do not cover native macOS WebKit.
+
+#### Where the time went
+
+A [diagnostic trace](../bench/competitive/results/native-layout/before/trace.jsonl) of the original large report showed 42 idle callbacks during the 825 ms scroll sequence. Chromium still spent 256 ms updating style and 606 ms in layout inside the 1,047 ms synchronous Find call. Shaping accounted for 358 ms **within** layout. Those style and layout spans explain 82% of the synchronous time. At most 185 ms remained for text search, selection, automatic reveal and other work. Checking the selection and requesting centering took 0.4 ms. The two frames through visibility took another 23 ms, including 1 ms in paint.
+
+Waiting an extra five seconds cut the traced visible search from 1,071 to 269 ms. Only 4 ms of style and layout remained in the synchronous call. Markdown-it took 253 ms immediately with no such spans. The [revised trace](../bench/competitive/results/native-layout/trace.jsonl) showed no style or layout spans inside either Find call. Immediate Find took 176 ms synchronously, 0.4 ms to check and center and another 48 ms through visibility, including 1.7 ms in paint. The total was 224 ms immediately and 164 ms after five seconds. During scrolling, idle callbacks consumed 75 ms versus 428 ms before, while paint increased from 13 to 42 ms. Trace samples explain mechanisms. The tables below use untraced runs.
+
+#### Native search in the renderer
+
+Medians in ms. Parentheses give the revised Scorro range. Each first-open cell covers four samples, each reopen cell eight.
+
+| Report | Scorro before | Scorro now | markdown-it | Scorro reopen before | Scorro reopen now | markdown-it reopen |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 50 | 45 (33–46) | 56 | 46 | 38 (32–70) | 35 |
+| 901 KB | 175 | 104 (85–115) | 118 | 189 | 82 (50–191) | 105 |
+| 2.75 MB | 1,108 | 217 (192–253) | 277 | 1,155 | 200 (148–281) | 283 |
+
+Scorro had the lower first-open median at every size in this run. In paired first opens it was faster in three of four rounds each on the two smaller reports and all four on the large one. The large report stayed below 300 ms on all 12 opens. Only one of its four first opens came in below 200 ms.
+
+The lead on the two smaller reports is uncertain. The [earlier desktop prototype](../bench/competitive/results/native-layout/trial/pair.json) gave first opens of 33 vs 35, 101 vs 100 and 215 vs 308 ms. One large reopen took 526 ms. Across [12 extra short pairs](../bench/competitive/results/native-layout/trial/small-pair.json) on that prototype, Scorro’s median was 41 vs 46 ms but it won only five individual pairs. On the final run the smallest report favored markdown-it on reopens. Frame timing and shared CPU load matter at this scale.
+
+The clock starts immediately before unmodified `window.find` after 48 scroll steps and a return to the top. It stops after verifying the exact selection, centering it, waiting two animation frames and checking that its rectangle is visible. All three reports still have real selectable blocks, tables, equations and links. No alternate search DOM is involved.
+
+#### Opening, scrolling and memory
+
+First-open medians in ms with Scorro before → after. The gap columns give the median of the largest frame gap per open. Peak is the Linux renderer high-water mark in MiB through search.
+
+| Report | First prose | markdown-it prose | Complete DOM | markdown-it DOM | Opening gap | Scroll gap | Peak | markdown-it peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 40 → 44 | 268 | 161 → 397 | 281 | 55 → 120 | 30 → 35 | 157 → 156 | 166 |
+| 901 KB | 44 → 71 | 716 | 451 → 1,058 | 727 | 64 → 61 | 50 → 35 | 220 → 224 | 273 |
+| 2.75 MB | 81 → 70 | 1,826 | 779 → 2,724 | 1,831 | 58 → 97 | 41 → 38 | 386 → 385 | 528 |
+
+On the largest report the worst first-open gap increased from 98 to 167 ms. The worst scrolling gap went from 57 to 60 ms. Across eight reopens the median opening gap rose from 60 to 91 ms and the median scrolling gap from 31 to 35 ms. The median process peak through those reopens fell from 724 to 619 MiB. Reopen peaks include previous opens. The renderer harness excludes tearing down the previous page from its opening time.
+
+On [eligible desktop panes](architecture.md#progressive-layout), Scorro lays out lines in contained groups as the document grows. Appends yield to animation frames to spread out style, shaping and layout. The final append signals readiness immediately. Spare time can prepare text offsets by reading each bounded group's rendered text once. Scorro retains no copy of that text. Small panes, touch-first devices, reported memory of 4 GiB or less and unusually large blocks keep the earlier on-demand layout.
+
+Shaping lines as they arrive increases time to the final append. A person who needs the end immediately can wait longer from opening the file, including when using Scorro’s own Find. The first paragraph is still available during drawing. Resizing a fully laid-out article can also cost more. Changing the type through reader controls switches the existing groups back to automatic visibility and starts measuring them again after adjustments stop.
+
+**Other workloads.** In the [reader stress run](../bench/competitive/results/native-layout/stress.txt), indexed Find took 33 ms on the first open and a median 40 ms on three reopens. Back took 9 and 10 ms. The worst frame gap was 106 ms on first open and 75 ms across reopens. All [eight corpus cases](../bench/competitive/results/native-layout/corpus.json) passed their existing budgets. The largest individual native Find across 24 opens was 154 ms. The largest opening and scrolling gaps were 147 and 47 ms. The maximum renderer peak was 336 MiB.
+
+**Searching without scrolling.** In [paired playground sessions](../bench/competitive/results/native-layout/paired.jsonl) the median of eight large native searches immediately after ready fell from 1,373 ms (1,185–1,669) to 245 ms (199–331). Seven of the eight new searches were below 300 ms. Renderer peaks over four consecutive native searches were 922 and 915 MiB before, 849 and 894 MiB after. Waiting five seconds from ready gave 359 and 264 ms before versus 216 and 234 ms after. The largest gaps during the wait were 41 and 69 ms before versus 48 and 35 ms after. The [single-build repeat](../bench/competitive/results/native-layout/reopen.jsonl) gave 229–281 ms immediately and 255 ms after waiting.
+
+**Rapid switching.** The renderer held 416–418 MiB resident at ready for the first large document versus 280–281 MiB in the original switch sessions. The [first prototype](../bench/competitive/results/native-layout/trial/paired.jsonl) sometimes laid out the next file in full too, reaching 826 and 749 MiB across four quick indexed lookups. Keeping a three-second switch window across session replacements limited that to 661 and 552 MiB in the final paired run. The baseline used 503 and 501 MiB. An [additional run](../bench/competitive/results/native-layout/switch.jsonl) gave 660 MiB in both revised sessions. All paired sessions returned to 286 DOM nodes after replacing the article and collecting. Collection timing affects peaks. Switching still costs more memory even though the old DOM can be released.
+
+#### Alternatives tested
+
+The [diagnostic log](../bench/competitive/results/native-layout/experiments.jsonl) includes isolated probes with different amounts of work before scrolling. These single observations help rule out costly approaches. Compare production runs above for actual improvements.
+
+- Removing automatic visibility through CSS alone got a large visible search down to 233 ms, with a 141 ms opening gap. Reading geometry for all skipped groups got 201 ms search but cost 1,189 ms synchronously before scrolling. Range geometry cost 1,428–1,781 ms. Reading the whole article's `innerText` while groups were skipped returned only 11,577 characters and left an 812 ms search.
+- Keeping the first 2,700–3,400 blocks deferred while laying out the rest reduced completion to 1,564–1,724 ms but left searches at 318–435 ms. Timer scheduling, removing containment, reapplying automatic visibility, changing group limits and [frame caps](../bench/competitive/results/native-layout/trial/caps.jsonl) showed no consistent improvement across opening and scrolling. The desktop limit stays at 160 blocks per frame with separate time, source length and equation limits.
+- Removing balanced headings and pretty wrapping still took 966 ms. Disabling wrapping took 817 ms and replacing the typeface with monospace took 670 ms. Production keeps the original typography.
+- In [eight alternating large probes](../bench/competitive/results/native-layout/trial/offsets-large.jsonl), omitting just the idle text reads raised median synchronous Find from 191 to 251 ms and visible Find from 208 to 278 ms. In [four medium probes](../bench/competitive/results/native-layout/trial/offsets-medium.jsonl) synchronous Find rose from 74 to 86 ms but visible Find fell from 105 to 98 ms. Browser caching and frame timing vary.
+- In [font-size probes](../bench/competitive/results/native-layout/trial/reflow.jsonl), full layout at 22 px took 1,008–1,334 ms. Switching to automatic visibility in the same task reduced that to 23–51 ms. An immediate native search after a second size change then took 1,336–1,747 ms. With five seconds of idle measurement it took 258 and 415 ms, with maximum frame gaps of 48 and 51 ms. One geometry read took 31 ms despite checking the deadline.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

@@ -92,6 +92,8 @@ Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conven
 
 ## Browser Find after scrolling
 
+The [progressive desktop layout results](../../docs/performance.md#progressive-desktop-layout-and-native-find) include [all samples and commands](results/native-layout/) for the comparison against `19cc8f9`.
+
 The [follow-up measurements](../../docs/performance.md#native-browser-find-after-scrolling) cover two different search timings. The [renderer comparison](results/browser-find/pair.json) calls native Find immediately after scrolling. The [playground comparison](results/browser-find/idle.jsonl) waits five seconds before searching the large report. It alternates the previous playground build with the updated reader.
 
 Use the [same reproduction steps](#reproduce) for new runs. To check the fixture hashes and print medians and ranges from the recorded renderer run, use `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/browser-find`.

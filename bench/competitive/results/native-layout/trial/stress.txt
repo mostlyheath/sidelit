@@ -1,0 +1,13 @@
+Scorro optimized · 283 JS event listeners after the first Back
+Largest renderer peak RSS (MiB) · demo 141, first 453, after warm runs 625
+Scorro synthetic report, 2740033 UTF-16 units, 11691 blocks
+Open 1 · largest gap 96.2 ms at +866.6 ms (drawing → drawing), 9 gaps ≥50 ms, longest main-thread task 96 ms
+Open 2 · largest gap 199.9 ms at +160.1 ms (replacing → loading), 7 gaps ≥50 ms, longest main-thread task 162 ms
+Open 3 · largest gap 58.2 ms at +60.1 ms (replacing → loading), 1 gaps ≥50 ms, longest main-thread task 54 ms
+Open 4 · largest gap 77.2 ms at +608.2 ms (preview → drawing), 1 gaps ≥50 ms, longest main-thread task 64 ms
+| Elapsed (ms) | First | Warm median | Warm min | Warm max |
+| firstBlocks | 188.2 | 147.7 | 136.8 | 547.2 |
+| ready | 2944.0 | 1086.8 | 821.8 | 3168.9 |
+| longestFrame | 96.2 | 77.2 | 58.2 | 199.9 |
+| find | 71.9 | 22.2 | 20.5 | 26.2 |
+| back | 7.4 | 11.5 | 11.0 | 21.4 |
