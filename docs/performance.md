@@ -474,6 +474,43 @@ The [diagnostic log](../bench/competitive/results/native-layout/experiments.json
 - In [eight alternating large probes](../bench/competitive/results/native-layout/trial/offsets-large.jsonl), omitting just the idle text reads raised median synchronous Find from 191 to 251 ms and visible Find from 208 to 278 ms. In [four medium probes](../bench/competitive/results/native-layout/trial/offsets-medium.jsonl) synchronous Find rose from 74 to 86 ms but visible Find fell from 105 to 98 ms. Browser caching and frame timing vary.
 - In [font-size probes](../bench/competitive/results/native-layout/trial/reflow.jsonl), full layout at 22 px took 1,008–1,334 ms. Switching to automatic visibility in the same task reduced that to 23–51 ms. An immediate native search after a second size change then took 1,336–1,747 ms. With five seconds of idle measurement it took 258 and 415 ms, with maximum frame gaps of 48 and 51 ms. One geometry read took 31 ms despite checking the deadline.
 
+### Navigation before the final append
+
+22 December 2026. The desktop layout above shifted work to opening. At `2a3a7fb`, reaching the end with Scorro’s controls meant waiting for all 11,691 blocks. Now the [reader](architecture.md#progressive-layout) accepts a query during indexing and can serve it from the final model while other passages are drawing. Contents, bookmarks and resume can take the same route. The full DOM, busy indicator and native Find benchmark keep their original completion boundary.
+
+The [paired playground runs](../bench/competitive/results/early-navigation/actions.jsonl) alternate build order on the same Linux host and Chromium as above. Each cell gives both observations in order of collection for that build. Times start at the file change and include indexing and the jump. The harness sends the whole query or clicks Sources as soon as possible. It checks the exact text and viewport intersection. A separate native search starts from the opening after Back and full readiness.
+
+| Large report | Passage visible ms | Full DOM ms | Largest frame gap ms | Subsequent native Find ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Indexed Find before | 2,850 / 2,905 | 2,768 / 2,843 | 109 / 159 | 327 / 185 | 443 / 443 |
+| Indexed Find now | 583 / 510 | 2,407 / 2,814 | 125 / 121 | 219 / 279 | 443 / 423 |
+| Contents before | 2,854 / 3,916 | 2,838 / 3,856 | 201 / 438 | 217 / 222 | 467 / 452 |
+| Contents now | 638 / 669 | 3,132 / 3,745 | 112 / 142 | 349 / 285 | 463 / 460 |
+
+The four early destinations moved less than one CSS pixel through completion. These are small samples. In particular the second original Contents run took 1,346 ms just to reach drawing. The [preceding run](../bench/competitive/results/early-navigation/trial/deferred-outline.jsonl) also reached the passage in 628–788 ms with early jumps versus 2,425–3,334 ms without them. The [method and all samples](../bench/competitive/results/early-navigation/) include first prose, frame gaps and memory.
+
+**Limits.** Only mounted text participates in native Find until drawing ends. Scorro’s Find uses the immutable model and draws the requested passage in its real place. Copy across unfinished groups can synchronously render a large selection. Questions, figure loading and table tools still wait for completion. Small panes, phone layouts, low-memory devices, very large blocks and tables above the early navigation limit wait for full drawing to jump. The user can still type a query while waiting.
+
+**Tradeoffs tested.** [Switching to deferred layout after an early jump](../bench/competitive/results/early-navigation/trial/experiments.jsonl) completed the DOM in 1,159 and 1,116 ms in trial 5, but the next native Find took 1,466 and 1,639 ms. We kept eager layout on those desktop pages. Leaving offscreen Contents rows deferred also penalized browser search. In a [separate alternating comparison](../bench/competitive/results/early-navigation/outline.jsonl), laying out two groups of 32 buttons per frame changed the subsequent native search from 438 to 386 ms and 337 to 263 ms. The largest frame gaps fell from 134 to 120 and 173 to 119 ms. Full drawing took 340 and 507 ms longer. The outline remains searchable and keyboard accessible. Native Find with the outline open can still cost more than with it closed.
+
+**Switching before ready.** In a separate [early-switch comparison](../bench/competitive/results/early-navigation/early-switch.jsonl) against the original `19cc8f9`, we requested indexed Find as soon as each new document appeared, closed Find and waited 800 ms after verifying the result. Across two sessions of four files per build in alternating order, median time to the final passage fell from 1,865 to 1,086 ms. This clock includes the Playwright file transfer and control interactions. All eight new results appeared during drawing. Peak renderer memory rose from 501 MiB in both original sessions to 550 and 563 MiB. All four sessions returned to 286 DOM nodes after replacement and forced collection. Early access helps with short visits but still costs more memory than the original layout.
+
+#### Renderer comparison after early navigation changes
+
+The [unchanged production renderer benchmark](../bench/competitive/results/early-navigation/pair.json) waits for the real final append. Individual cells are medians in ms. The two numbers in each cell give Scorro and markdown-it in that order. Each size includes four fresh opens per renderer and eight reopens.
+
+| Report | Native first | Native reopen | First prose | Complete DOM | Worst opening gap per first open | Worst scroll gap per first open | First peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 35 / 37 | 34 / 34 | 41 / 312 | 319 / 329 | 73 / 312 | 25 / 24 | 154 / 170 |
+| 901 KB | 93 / 92 | 74 / 95 | 52 / 715 | 989 / 720 | 84 / 715 | 37 / 31 | 223 / 272 |
+| 2.75 MB | 226 / 242 | 215 / 250 | 77 / 1,768 | 2,565 / 1,778 | 109 / 1,768 | 53 / 33 | 384 / 529 |
+
+All 12 large Scorro searches were 199–260 ms. At each size Scorro won two of the four first-open pairs. The median differences on small and medium are too small for a reliable lead. The [earlier trial](../bench/competitive/results/early-navigation/trial/pair.json) gave first-open medians of 37 / 44, 107 / 101 and 210 / 248 ms, with a 337 ms large reopen. In the final run the worst large Scorro opening gap was 135 ms and the worst scroll gap was 72 ms. Large reopens had a median 32 ms scroll gap and a median 658 MiB process peak, versus 43 ms and 769 MiB for markdown-it. These measurements include no outline or early jumps.
+
+In the [playground reopen test](../bench/competitive/results/early-navigation/reopen.jsonl), the four immediate native searches without scrolling took 236, 248, 449 and 219 ms. A separate search five seconds after readiness took 207 ms with a 38 ms maximum frame gap during the wait. This still leaves occasional stalls over 300 ms. The standard rapid-switch workload peaked at 550 MiB and the native workload at 667 MiB. All three sessions returned to 286 DOM nodes after replacement and forced collection.
+
+The [stress test](../bench/competitive/results/early-navigation/stress.txt) measured indexed Find **after ready** at 28 ms on first open and a median 23 ms on reopens. Back took 7 and 6 ms. The largest frame gap was 91 ms and the peak renderer high-water mark reached 564 MiB. All eight [corpus cases](../bench/competitive/results/early-navigation/corpus.json) passed. Across 24 opens the worst native search was 93 ms, the largest opening and scrolling gaps were 207 and 66 ms and peak memory reached 342 MiB.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

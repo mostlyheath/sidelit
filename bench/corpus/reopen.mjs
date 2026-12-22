@@ -33,17 +33,23 @@ async function session(url, build, mode, round) {
       assert(renderer);
       return { ...renderer, nodes, jsEventListeners, js: mib(usedSize), blink: mib(embedderHeapUsedSize) };
     }
-    async function open(index, buffer) {
+    async function open(index, buffer, waitForReady = true) {
       const name = "revision-" + index + ".md";
       await page.locator("input[type=file]").setInputFiles({ name, mimeType: "text/markdown", buffer });
+      if (!waitForReady) {
+        await page.waitForFunction(name => document.querySelector("article")?.ariaLabel === name, name);
+        return;
+      }
       await page.waitForFunction(name =>
         document.querySelector('.scorro-reader[data-state="ready"] article')?.ariaLabel === name, name);
     }
     const initial = await sample();
     const opens = [];
     for (let i = 0; i < (mode === "settled" ? 1 : 4); i++) {
-      await open(i, reports[i % 2]);
-      const ready = await sample();
+      const early = mode === "early-switch";
+      const start = performance.now();
+      await open(i, reports[i % 2], !early);
+      const ready = early ? undefined : await sample();
       const idleGap = mode === "settled" ? await page.evaluate(async () => {
         const start = performance.now();
         let previous = start, gap = 0;
@@ -55,7 +61,7 @@ async function session(url, build, mode, round) {
         }
         return Math.round(gap);
       }) : undefined;
-      const elapsed = await page.evaluate(async ({ mode, target }) => {
+      const elapsed = early ? undefined : await page.evaluate(async ({ mode, target }) => {
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
         const article = document.querySelector("article");
         if (article.querySelectorAll("h2").length !== 1281) throw Error("Missing sections");
@@ -71,7 +77,8 @@ async function session(url, build, mode, round) {
           throw Error("Wrong search destination");
         return Math.round(performance.now() - start);
       }, { mode, target: LAST_REFERENCE });
-      if (mode === "switch") {
+      let visibleMs, stage;
+      if (mode === "switch" || early) {
         await page.locator(".sc-top").getByRole("button", { name: "Find in document" }).click();
         await page.locator(".sc-find input").fill(LAST_REFERENCE);
         await page.waitForFunction(() => document.querySelector(".sc-find [role=status]")?.textContent === "1 / 1");
@@ -80,10 +87,14 @@ async function session(url, build, mode, round) {
           const r = el.getBoundingClientRect(), v = el.closest(".sc-scroll").getBoundingClientRect();
           return el.textContent === target && r.height && r.top < v.bottom && r.bottom > v.top;
         }, LAST_REFERENCE));
+        if (early) {
+          visibleMs = Math.round(performance.now() - start);
+          stage = await page.locator(".scorro-reader").getAttribute("data-state");
+        }
         await page.keyboard.press("Escape");
         await page.waitForTimeout(800);
       }
-      opens.push({ ready, after: await sample(), idleGap, nativeMs: elapsed });
+      opens.push({ ready, after: await sample(), idleGap, nativeMs: elapsed, visibleMs, stage });
     }
     await open("end", Buffer.from("# End\n\nFinished."));
     await page.waitForTimeout(250);
@@ -99,7 +110,7 @@ async function session(url, build, mode, round) {
 
 if (process.platform !== "linux") throw Error("Local Linux Chromium and /proc are required.");
 const modes = ["switch", "native", "settled"];
-if (process.argv[4]) assert(modes.includes(process.argv[4]), "Unknown workload");
+if (process.argv[4]) assert([...modes, "early-switch"].includes(process.argv[4]), "Unknown workload");
 const current = process.argv[2] ?? "dist-playground";
 const baseline = process.argv[3];
 const builds = baseline ? [["before", baseline], ["after", current]] : [["current", current]];

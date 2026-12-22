@@ -90,9 +90,11 @@ Both builds use the same [Meridian generator](../bench/scorro-report.ts). Consec
 
 | Workload | What happens |
 | --- | --- |
-| Switch | Open four reports, use Scorro Find, close Find and wait 800 ms before the next file. |
+| Switch | Open four reports, wait for each to finish, use Scorro Find, close Find and wait 800 ms before the next file. |
 | Native | Open four reports. Immediately use Chromium’s `window.find`, center the result and check it after two frames. |
 | Settled | Open one report, wait at least five seconds and repeat the native search. Track the largest interval between animation frames during the wait. |
+
+For a separate comparison of quick lookups, append `early-switch` to the two-build command. Find starts as soon as the new article and enabled button appear. Each of four opens must show the exact last reference before the 800 ms wait. This optional workload can replace a report while it is still drawing. It records elapsed time from the Playwright file transfer through verification. See the [early navigation harness and samples](../bench/competitive/results/early-navigation/) for the separate frame-based measurement of first Find and Contents jumps.
 
 The process peak includes prior opens in that session, browser allocations, parsing and search. The `closed` sample is taken 250 ms after the note replaces the report. Only then does the harness request garbage collection. The `collected` sample checks for a substantial retained DOM or JS heap. An old report contributes around 75,000 DOM nodes. A small live set after collection does not guarantee that the operating system immediately recovers resident memory. Chromium controls collection during real use.
 

@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+The [early navigation comparison](early-navigation/) measures time from file selection to the last passage using Find or Contents, the subsequent native search, and rapid switching during drawing.
+
 See [native browser Find with progressive layout](native-layout/) for the comparison against `19cc8f9`, the Chromium trace summaries and the additional switching and reflow experiments.
 
 For the [worker startup comparison](../../../docs/performance.md#worker-startup-and-first-layout), run `pnpm exec node bench/competitive/summary.mjs --startup bench/competitive/results/startup` or replace `--startup` with `--small-pair` for the loaded comparison. The [chooser](startup/chooser.jsonl) and [direct input](startup/notes.jsonl) files compare two playground builds.

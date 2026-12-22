@@ -241,23 +241,33 @@ test.describe("early resume", () => {
     await load(page, mock);
     const target = reader(page).locator('[data-anchor="reading-2187"]');
     await target.evaluate(el => el.scrollIntoView({ block: "start" }));
+    const offset = () => target.evaluate(el =>
+      el.getBoundingClientRect().top - el.closest(".sc-scroll")!.getBoundingClientRect().top);
+    const savedTop = await offset();
     await button(page, "Close reader").click();
     await expect.poll(() => saved(mock)).toMatchObject({ block: 4375 });
     const seen = await page.evaluateHandle(() => {
-      const state = { early: false };
+      const state = { top: NaN, pending: false };
       const observer = new MutationObserver(() => {
         const el = document.querySelector('dialog .scorro-reader[data-state="drawing"] [data-anchor="reading-2187"]');
         if (!el) return;
         observer.disconnect();
         const pane = el.closest(".sc-scroll")!.getBoundingClientRect();
         const box = el.getBoundingClientRect();
-        state.early = box.top >= pane.top - 1 && box.bottom < pane.bottom && !!el.closest("article")!.querySelector("[data-pending]");
+        state.top = box.top - pane.top;
+        state.pending = !!el.closest("article")!.querySelector("[data-pending]");
       });
       observer.observe(document.body, { attributes: true, attributeFilter: ["data-state"], subtree: true });
       return state;
     });
     await load(page, mock);
-    expect(await seen.evaluate(s => s.early)).toBe(true);
+    const early = await seen.jsonValue();
+    const finalTop = await offset();
+    expect(early.pending).toBe(true);
+    // Compare to the line actually saved. Both scrollTop assignments and
+    // compensation for estimated group heights can round to a CSS pixel.
+    expect(Math.abs(early.top - savedTop), JSON.stringify({ savedTop, early, finalTop })).toBeLessThan(3);
+    expect(Math.abs(finalTop - savedTop)).toBeLessThan(3);
     await expect(target).toBeInViewport();
     await expect(button(page, "Back")).toHaveCount(0);
   });
