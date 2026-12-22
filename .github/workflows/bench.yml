@@ -16,6 +16,10 @@ on:
       - "src/scorro/**"
       - "playground/**"
       - "bench/corpus/**"
+      - "bench/competitive/*.ts"
+      - "bench/competitive/*.tsx"
+      - "bench/competitive/index.html"
+      - "bench/engines/**"
       - "src/PdfTrial.tsx"
       - "src/App.tsx"
       - "src/reading-workspace.css"
@@ -40,7 +44,7 @@ permissions:
 jobs:
   corpus:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +90,17 @@ jobs:
       - run: pnpm bench:reading
       - if: always() && hashFiles('test-results/reading-session.md') != ''
         run: cat test-results/reading-session.md >> "$GITHUB_STEP_SUMMARY"
+      - run: pnpm exec playwright install --with-deps firefox webkit
+      - run: pnpm bench:scorro:engines
+      - if: always() && hashFiles('test-results/scorro-engines/report.md') != ''
+        run: cat test-results/scorro-engines/report.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && hashFiles('test-results/scorro-engines/results.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorro-engines
+          path: |
+            test-results/scorro-engines/results.json
+            test-results/scorro-engines/report.md
   bench:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15

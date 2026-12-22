@@ -11,6 +11,7 @@
     "scorro:site": "vite build --config vite.scorro-site.config.ts && node scripts/scorro-downloads.mjs",
     "bench:pdf": "vite build --config vite.scorro.config.ts --outDir ../test-results/pdf/site && node bench/pdf/run.mjs && node bench/pdf/summary.mjs",
     "bench:pdf:compare": "vite build --config bench/pdf/reference/vite.config.ts && node bench/pdf/reference/smoke.mjs && PDF_REFERENCE=1 pnpm bench:pdf",
+    "bench:scorro:engines": "vite build --config bench/competitive/vite.config.ts --outDir ../../test-results/scorro-engines/native && node bench/corpus/lifetime.mjs test-results/scorro-engines/indexed build && node bench/engines/run.mjs",
     "bench:readers": "vite build --config bench/competitive/vite.config.ts && playwright test --config bench/competitive/playwright.config.ts",
     "bench:scorro": "vitest run --config bench/vitest.config.ts bench/scorro.bench.ts",
     "bench:scorro:anchors": "vitest run --config bench/vitest.config.ts bench/scorro-anchors.bench.ts",
