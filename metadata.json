@@ -3,10 +3,13 @@
   "checkpoint_id": "01MAFD6AKSQ0XSJ1206ZJF9ENM",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 1,
+  "checkpoints_count": 2,
   "files_touched": [
+    "packages/engine/src/document.ts",
+    "packages/engine/src/loader.ts",
     "packages/engine/src/worker.ts",
-    "tests/scorro-core.test.ts"
+    "tests/scorro-core.test.ts",
+    "tests/scorro-search-prose.test.ts"
   ],
   "sessions": [
     {
@@ -15,17 +18,39 @@
       "compact_transcript": "/0/transcript.jsonl",
       "content_hash": "/0/content_hash.txt",
       "prompt": "/0/prompt.txt"
+    },
+    {
+      "metadata": "/1/metadata.json",
+      "transcript": "/1/full.jsonl",
+      "compact_transcript": "/1/transcript.jsonl",
+      "content_hash": "/1/content_hash.txt",
+      "prompt": "/1/prompt.txt"
     }
   ],
+  "token_usage": {
+    "input_tokens": 158078,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 15392839,
+    "output_tokens": 36287,
+    "api_call_count": 133,
+    "subagent_tokens": {
+      "input_tokens": 80996,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 1305695,
+      "output_tokens": 2614,
+      "api_call_count": 11
+    },
+    "subagent_tokens_complete": true
+  },
   "redaction": {
-    "replacements": 364,
+    "replacements": 385,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
-      "credential_value": 49,
+      "credential_value": 51,
       "credentialed_uri": 0,
-      "entropy": 343,
+      "entropy": 362,
       "key_context": 0,
       "provider_token": 0,
       "shell_stdin": 0
