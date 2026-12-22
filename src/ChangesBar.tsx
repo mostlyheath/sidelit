@@ -30,7 +30,7 @@ export function changesBar({ changes, excludedDraft, index, source, label, unmap
   // A lone change is still somewhere to go to: an HTML page opens in Source at it.
   const only = changes.length < 1 ? "There is no change to go to" : undefined;
   const step: Step = {
-    noun: "change", keys: "F8", prevWhy: only, nextWhy: only,
+    noun: "change", prevWhy: only, nextWhy: only,
     onPrev: () => onGo((index - 1 + changes.length) % changes.length),
     onNext: () => onGo((index + 1) % changes.length),
   };

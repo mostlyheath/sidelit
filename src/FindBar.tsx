@@ -22,6 +22,6 @@ function FindField({ query, count, index, focus, onQuery, onStep, onClose }: {
 /** Find, as the body and actions of the shared bar, and the steps its Previous and Next take. */
 export function findBar(props: { query: string; count: number; index: number; focus: number; onQuery: (query: string) => void; onStep: (delta: number) => void; onClose: () => void }) {
   const only = props.count < 2 ? "No other match to go to" : undefined;
-  const step: Step = { noun: "match", keys: "⌘G", prevWhy: only, nextWhy: only, onPrev: () => props.onStep(-1), onNext: () => props.onStep(1) };
+  const step: Step = { noun: "match", prevWhy: only, nextWhy: only, onPrev: () => props.onStep(-1), onNext: () => props.onStep(1) };
   return { body: <FindField {...props} />, actions: <button title="Close (Esc)" onClick={props.onClose}>Close</button>, step };
 }

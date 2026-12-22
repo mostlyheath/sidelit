@@ -158,8 +158,19 @@ export function commandFor(event: Parameters<typeof matches>[1]): Command | unde
 
 const GLYPH: Record<string, string> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Enter: "↩", Escape: "Esc" };
 
-/** The key as the menu draws it: ⌃⌥⇧⌘ then the key. */
-export function glyphs(key: Key): string {
+type Desktop = "darwin" | "windows" | "linux";
+const target = import.meta.env.SIDELIT_PLATFORM;
+const desktop: Desktop = target === "windows" || target === "linux" ? target : "darwin";
+
+/** Format the existing binding without changing editor or menu dispatch. */
+export function glyphs(key: Key, platform: Desktop = desktop): string {
+  if (platform !== "darwin") {
+    const meta = platform === "windows" ? "Win" : "Super";
+    const mods = [key.cmd || key.control ? "Ctrl" : "", key.ctrl ? meta : "",
+      key.alt ? "Alt" : "", key.shift ? "Shift" : ""];
+    const label = key.key === "Escape" ? "Esc" : key.key.length === 1 ? key.key.toUpperCase() : key.key.replace(/^Arrow/, "");
+    return [...mods.filter(Boolean), label].join("+");
+  }
   const mods = (key.ctrl || key.control ? "⌃" : "") + (key.alt ? "⌥" : "") + (key.shift ? "⇧" : "") + (key.cmd ? "⌘" : "");
   return mods + (GLYPH[key.key] ?? key.key.toUpperCase());
 }

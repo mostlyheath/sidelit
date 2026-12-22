@@ -1,12 +1,24 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import Btn, { isOff } from '../src/Btn';
-import { BY_ID, glyphs } from '../src/shortcuts';
+import { BY_ID, glyphs, matches } from '../src/shortcuts';
 import { stepIndex } from '../src/stepping';
 import { readApplies } from '../src/mode-switch';
 import { buttonMark } from '../src/requests';
 
 describe('a shortcut does only what its button does', () => {
+  it.each(["darwin", "windows", "linux"] as const)("labels the same Find and Save bindings on %s", platform => {
+    const mac = platform === "darwin";
+    for (const [id, label] of [["find", mac ? "⌘F" : "Ctrl+F"], ["find-prev", mac ? "⇧⌘G" : "Ctrl+Shift+G"],
+      ["save", mac ? "⌘S" : "Ctrl+S"], ["change-prev", mac ? "⇧F8" : "Shift+F8"],
+      ["machines", mac ? "⌃M" : "Ctrl+M"]]) {
+      const key = BY_ID.get(id)!.keys[0];
+      expect(glyphs(key, platform)).toBe(label);
+      expect(matches(key, { key: key.key, ctrlKey: (!mac && !!key.cmd) || !!key.control, metaKey: mac && !!key.cmd,
+        altKey: false, shiftKey: !!key.shift })).toBe(true);
+    }
+  });
+
   it('lists both directions under Go with the Xcode keys', () => {
     for (const [id, key] of [['back', '⌃⌘←'], ['forward', '⌃⌘→']]) {
       const action = BY_ID.get(id)!;

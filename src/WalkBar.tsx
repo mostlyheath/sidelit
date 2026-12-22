@@ -5,7 +5,7 @@ import type { Step } from "./DocumentBar";
 export function walkBar({ walk, onStep, onDone }: { walk: Walk; onStep: (delta: number) => void; onDone: () => void }) {
   const stop = walk.stops[walk.index];
   const step: Step = {
-    noun: "stop", keys: "F9",
+    noun: "stop",
     prevWhy: walk.index === 0 ? "This is the first stop" : undefined,
     nextWhy: walk.index === walk.stops.length - 1 ? "This is the last stop" : undefined,
     onPrev: () => onStep(-1), onNext: () => onStep(1),
