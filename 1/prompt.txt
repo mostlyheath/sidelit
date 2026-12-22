@@ -1,0 +1,78 @@
+Your mission is to make Scorro's native browser Find faster than markdown-it.
+
+Scorro is Sidelit's independently embeddable, open-source document engine. We have already spent considerable effort optimizing parsing, worker startup, progressive rendering, memory consumption and scrolling. Browser Find is the remaining major competitive weakness.
+
+Start from commit 19cc8f9.
+
+Read these first:
+- AGENTS.md
+- docs/performance.md — especially Native browser Find after scrolling
+- docs/architecture.md — Progressive layout
+- docs/scorro-corpus.md
+- bench/competitive/README.md
+- packages/engine/src/surface.ts
+- packages/engine/src/page.css
+
+Current first-open median browser Find results in Chromium:
+
+Report     Scorro     markdown-it
+172 KB      49 ms       34 ms
+901 KB     107 ms       82 ms
+2.75 MB    859 ms      262 ms
+
+Scorro's own indexed Find already takes approximately 35 ms on the largest report. The target here is native window.find(), including the work required to make its result visible.
+
+After five seconds of reading, native Find on the largest report takes 224 ms. The hypothesis is that deferred layout accounts for most of the remaining immediate-search penalty. Verify this independently.
+
+GOALS
+
+1. Beat markdown-it on native browser Find across all three sizes.
+2. Get the largest report below 300 ms consistently, with a stretch target below 200 ms.
+3. Preserve Scorro's substantial first-readable-paragraph advantage.
+4. Protect scrolling, memory, selection, accessibility, typography, navigation and rapid document switching.
+
+APPROACH
+
+Profile before optimizing. Use Chromium traces and isolate text search, style recalculation, layout, scrolling and painting costs.
+
+Explore multiple competing approaches. Challenge existing architectural assumptions where the evidence supports it. Investigate layout containment, grouping, scheduling, text shaping, browser layout caching and alternative rendering strategies.
+
+Run actual experiments. Discard approaches that fail. Keep hill climbing while meaningful opportunities remain.
+
+Use Codex subagents for independent investigations where useful. Keep performance benchmarks serialized on each machine to avoid CPU contention.
+
+BENCHMARKING
+
+Use the existing production renderer comparison:
+
+READER_PAIR=1 pnpm bench:readers
+pnpm exec node bench/competitive/summary.mjs --pair test-results/reader-comparison
+
+Also run:
+
+SCORRO_STRESS=1 pnpm bench:scorro:reader
+pnpm bench:scorro:corpus
+pnpm bench:scorro:reopen
+
+Preserve the existing raw baseline under bench/competitive/results/browser-find/. Record new samples separately.
+
+Compare before and after on the same hardware, alternating order where possible. Measure first opens, reopens, immediate search, settled search, peak memory and worst frame gaps.
+
+NON-NEGOTIABLES
+
+- Keep the competitive benchmark honest.
+- No interception or replacement of window.find().
+- No fixture-specific optimizations or hidden duplicate search documents.
+- No delaying readiness to disguise search costs.
+- No sacrificing reading quality to win a benchmark.
+- Preserve phone and low-memory behavior.
+- Respect all existing document safety invariants.
+- Use pnpm only.
+
+Add regression tests and update performance documentation with reproducible results, including unsuccessful experiments and tradeoffs.
+
+Run the relevant verification suites. Commit meaningful improvements locally. Do not push or publish releases.
+
+You have substantial compute available. Be ambitious. I want the best document engine we can build, and I want evidence for every performance claim.
+
+Don't stop at the first improvement. Go after the underlying problem.
