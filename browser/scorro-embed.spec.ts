@@ -167,7 +167,7 @@ test("a host retaining an old paragraph does not pin the closed revision", async
 
 test("speculative layout waits on large reports and stops when the reader switches files", async ({ page }) => {
   const harness = await embed(page);
-  const tasks = await harness.evaluateHandle(async ({ a }, text) => {
+  const tasks = await harness.evaluateHandle(async ({ a, host }, text) => {
     Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
     const callbacks = new Map<number, IdleRequestCallback>();
     let id = 0;
@@ -175,13 +175,23 @@ test("speculative layout waits on large reports and stops when the reader switch
     window.cancelIdleCallback = key => { callbacks.delete(key); };
     await a.open({ id: "report", revision: "1", text });
     const scheduledOnReady = id;
+    const view = host.querySelector(".sc-scroll")!;
+    view.scrollTop = view.clientHeight * 10;
+    view.dispatchEvent(new Event("scroll"));
+    const scheduledOnJump = id;
+    view.scrollTop += 100;
+    view.dispatchEvent(new Event("scroll"));
+    const scheduledOnScroll = id;
     a.close();
+    const pendingAfterClose = callbacks.size;
     await a.open({ id: "other", revision: "2", text });
-    return { scheduledOnReady, scheduled: () => id, pending: () => callbacks.size };
+    return { scheduledOnReady, scheduledOnJump, scheduledOnScroll, pendingAfterClose,
+      scheduled: () => id, pending: () => callbacks.size };
   }, scorroReport(300));
-  expect(await tasks.evaluate(t => t.scheduledOnReady)).toBe(0);
+  expect(await tasks.evaluate(t => [t.scheduledOnReady, t.scheduledOnJump, t.scheduledOnScroll, t.pendingAfterClose]))
+    .toEqual([0, 0, 1, 0]);
   await expect.poll(() => tasks.evaluate(t => t.pending())).toBe(1);
-  expect(await tasks.evaluate(t => t.scheduled())).toBe(1);
+  expect(await tasks.evaluate(t => t.scheduled())).toBe(2);
   await harness.evaluate(({ a }) => a.close());
   expect(await tasks.evaluate(t => t.pending())).toBe(0);
 });

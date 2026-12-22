@@ -90,6 +90,12 @@ Scorro uses Sidelit's `mountPage`, worker and progressive layout. The two conven
 
 **Scorro playground.** The optimized browser playground starts on the included example. The clock starts on the file input's change event after Playwright transfers the bytes and before the app decodes them. A new file name forces a new session. Completion here is the first frame observing the ready reader. We check the final reference and section, table and equation counts before scrolling. Find times input in the open search box to the first frame with the last reference in the viewport. The three sizes rotate across three rounds with a fresh browser per size per round. Renderer memory is sampled on readiness.
 
+## Browser Find after scrolling
+
+The [follow-up measurements](../../docs/performance.md#native-browser-find-after-scrolling) cover two different search timings. The [renderer comparison](results/browser-find/pair.json) calls native Find immediately after scrolling. The [playground comparison](results/browser-find/idle.jsonl) waits five seconds before searching the large report. It alternates the previous playground build with the updated reader.
+
+Use the [same reproduction steps](#reproduce) for new runs. To check the fixture hashes and print medians and ranges from the recorded renderer run, use `pnpm exec node bench/competitive/summary.mjs --pair bench/competitive/results/browser-find`.
+
 ## Scorro 0.1.0
 
 [Raw samples](results/scorro-0.1.0.json) · [Interactive comparison](https://mostlyheath.github.io/sidelit/scorro/#bench)

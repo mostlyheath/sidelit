@@ -392,6 +392,30 @@ Scorro’s first paragraph can be provisional. Complete DOM allows a rendering o
 
 The largest gains came when the picker gave the worker time to start. Direct input first-open completion was slightly slower in both sizes. In a separate four-open stress check on 11,691 blocks the first open reached ready in 544 ms, the longest frame gap was 55 ms and no opening main-thread task reached 50 ms.
 
+### Native browser Find after scrolling
+
+22 December 2026. The [renderer harness](../bench/competitive/README.md#reproduce) searches for the last reference with `window.find` after 48 scroll steps and a return to the top. It checks the exact selection and waits two frames for the centered result. Sidelit’s own Find searches Scorro’s document model separately.
+
+On larger reports Scorro 0.1.0 waited one second before starting background layout. The benchmark often reached Find before then, so Chromium laid out most of the document synchronously. A scroll of up to one viewport can now start the pass early. A jump to a distant passage alone keeps the one-second delay. During idle time the reader now measures a child of each eligible group. This leaves automatic visibility in place. Starting new groups at 22 blocks instead of 16 reduces the number of groups while retaining the 24-block cap. [Architecture and limits](architecture.md#progressive-layout) describe the device and time budgets.
+
+First-open medians in milliseconds from [72 opens](../bench/competitive/results/browser-find/pair.json), four rounds in alternating order on Linux Chromium 159 at 1280 × 860. The [0.1.0 reference](../bench/competitive/results/scorro-0.1.0.json) came from a separate run on the same machine. Each process did one first open and two reopens. These synthetic reports have regular sections and repeated math. Results exclude module startup, physical phones and native macOS WebKit.
+
+| Report | Scorro first prose | Scorro complete DOM | 0.1.0 Find | Updated Find (range) | markdown-it Find |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 171,569 bytes | 34 | 161 | 36 | 49 (33–56) | 34 |
+| 900,799 bytes | 51 | 329 | 444 | 107 (83–165) | 82 |
+| 2,747,713 bytes | 70 | 784 | 1,250 | 859 (815–1,061) | 262 |
+
+Find improved on both larger reports but still trails markdown-it. The largest report still misses the 300 ms search budget. Small-report Find was slower on first opens and stayed at 34 ms on reopens. DOM completion rose from 269 to 329 ms on the medium report and 713 to 784 ms on the large one. Both renderers had slower large first opens than in the earlier run. Separate runs on a shared host cannot isolate the cause of those differences.
+
+The median worst scrolling gap changed from 25 to 29 ms on the medium report and 31 to 27 ms on the large one. The large report’s median renderer high-water mark after Find fell from 398 to 388 MiB on first opens and rose from 655 to 723 MiB on reopens. The latter is a process lifetime peak across opens. On large reopens browser Find took 1,025 ms at the median, with a worst case of 1,200 ms.
+
+**Reader Find.** In a separate `SCORRO_STRESS=1 pnpm bench:scorro:reader` run with the large report, Scorro’s built-in search reached the last reference in 35 ms on the first open and a median of 19 ms on three reopens. Back took 12 and 10 ms respectively. This [playground test](../browser/scorro.perf.ts) loads the diagram sample before measuring and times the reader’s own controls.
+
+**Quick lookups.** The [file switching test](../bench/competitive/results/browser-find/switch.jsonl) opened four large reports, used reader Find and waited 800 ms between files. Peak renderer memory was 509 and 502 MiB on the previous build and 500 and 503 MiB on the updated one. All four sessions returned to 286 DOM nodes and 157–161 MiB resident after closing and collecting. See the [reopen harness](scorro-corpus.md#repeated-opens-and-memory) and select the `switch` workload to repeat it.
+
+**After five seconds of reading.** In a [separate playground test](../bench/competitive/results/browser-find/idle.jsonl), four alternating pairs of fresh Chromium sessions opened the large report and waited five seconds before searching. Median native Find fell from 655 ms (594–666) to 224 ms (175–307). The median largest frame gap while waiting fell from 43 to 32 ms. The median renderer peak just before search rose from 344 to 407 MiB, with peaks of 424 and 412 MiB after search. The 0.1.0 layout pass also uses idle time. How far either build gets before search depends on scheduling. See [reproduction steps](../bench/competitive/README.md#reproduce).
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.

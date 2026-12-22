@@ -28,22 +28,35 @@ export function blocksOf(page: HTMLElement) {
 }
 
 // Browser Find forces a synchronous layout of every unmeasured group.
-// Give the browser a frame to measure a few groups at a time, then restore
-// automatic visibility so it can skip them again and remember their heights.
-function measureWhenIdle(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
+// Warm the layout cache during spare time without changing which groups paint.
+function measureWhenIdle(page: HTMLElement, view: HTMLElement, doc: ScorroDocument, signal: AbortSignal) {
   // Retaining layout costs memory. Keep narrow screens, touch devices and
   // browsers reporting little memory on the demand-driven path.
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   if (typeof requestIdleCallback !== "function" || (memory !== undefined && memory <= 4) ||
       !matchMedia("(min-width: 760px) and (pointer: fine)").matches) return;
-  // A brief look at a large report should cost only the layout the reader
-  // actually needs. Give file switching and direct navigation a head start.
+
+  // Give quick lookups a chance to close without paying for the whole report.
+  // Continuous reading can use spare time sooner than a jump to a distant hit.
   if (doc.input.text.length > 512 * 1024) {
-    const timer = window.setTimeout(() => {
+    const timer = window.setTimeout(start, 1000);
+    let previous = 0;
+    function scroll() {
+      const top = view.scrollTop;
+      const distance = Math.abs(top - previous);
+      previous = top;
+      if (distance > 0 && distance <= view.clientHeight) start();
+    }
+    function cancel() {
+      clearTimeout(timer);
+      view.removeEventListener("scroll", scroll);
       signal.removeEventListener("abort", cancel);
+    }
+    function start() {
+      cancel();
       startMeasuring(page, doc, signal);
-    }, 1000);
-    const cancel = () => clearTimeout(timer);
+    }
+    view.addEventListener("scroll", scroll);
     signal.addEventListener("abort", cancel, { once: true });
   } else startMeasuring(page, doc, signal);
 }
@@ -52,49 +65,34 @@ function startMeasuring(page: HTMLElement, doc: ScorroDocument, signal: AbortSig
   if (signal.aborted || document.hidden) return;
   const groups = page.querySelectorAll<HTMLElement>(".sc-batch");
   if (!groups.length) return;
-  // A deadline signals spare time now, but layout runs in the next frame.
-  // Adjust the next batch using the time until the browser was idle again.
-  let next = 0, idle = 0, frame = 0, limit = 6;
   const blocks = doc.root.children;
-  function cancel() {
-    cancelIdleCallback(idle);
-    cancelAnimationFrame(frame);
-  }
+  let next = 0;
+  function cancel() { cancelIdleCallback(idle); }
   function measure(deadline: IdleDeadline) {
-    if (signal.aborted || document.hidden || (next === 0 && page.parentElement && page.parentElement.clientWidth < 560)) {
+    if (signal.aborted || document.hidden || !page.parentElement || page.parentElement.clientWidth < 560) {
       signal.removeEventListener("abort", cancel);
       return;
     }
-    // Leave room for input and the next paint. A large table or code
-    // block can take a frame on its own, so leave heavy groups deferred.
-    const count = deadline.timeRemaining() < 2 ? 0 : limit;
-    if (!count) {
-      idle = requestIdleCallback(measure);
-      return;
-    }
-    frame = requestAnimationFrame(() => {
-      const startTime = performance.now();
-      const first = next;
-      for (; next < groups.length && next < first + count; next++) {
-        const group = groups[next];
-        const from = Number(group.firstElementChild?.getAttribute("data-block"));
-        const to = from + group.childElementCount - 1;
-        const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
-        if (start !== undefined && end !== undefined && end - start <= 8192) {
-          group.classList.add("sc-measuring");
-        }
+    // Recheck the live budget between reads, even on a long idle deadline.
+    const until = performance.now() + 12;
+    const limit = Math.min(next + 6, groups.length);
+    while (next < limit && deadline.timeRemaining() >= 3 && performance.now() < until) {
+      const group = groups[next++];
+      const first = group.firstElementChild;
+      if (!first || group.classList.contains("sc-arrival")) continue;
+      const from = Number(first.getAttribute("data-block"));
+      const to = from + group.childElementCount - 1;
+      const start = blocks[from]?.position?.start.offset, end = blocks[to]?.position?.end.offset;
+      // A heavy table or code block can take a frame on its own. For ordinary
+      // groups, querying a child forces just that subtree past content-visibility.
+      if (start !== undefined && end !== undefined && end - start <= 8192) {
+        first.getBoundingClientRect();
       }
-      idle = requestIdleCallback(deadline => {
-        for (let i = first; i < next; i++) groups[i].classList.remove("sc-measuring");
-        const elapsed = performance.now() - startTime;
-        if (elapsed > 16) limit = Math.max(1, limit - 1);
-        else if (elapsed < 10) limit = Math.min(6, limit + 1);
-        if (next < groups.length) measure(deadline);
-        else signal.removeEventListener("abort", cancel);
-      });
-    });
+    }
+    if (next < groups.length) idle = requestIdleCallback(measure);
+    else signal.removeEventListener("abort", cancel);
   }
-  idle = requestIdleCallback(measure);
+  let idle = requestIdleCallback(measure);
   signal.addEventListener("abort", cancel, { once: true });
 }
 
@@ -332,7 +330,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           // Each auto-visible subtree costs the browser an intersection check
           // on every paint. Start groups at paragraphs (no top margin) and
           // keep a hard limit on how much any one jump needs to lay out.
-          if (deferred && (!first || index > direct) && block.tagName === "P" && (!group || size >= 16)) {
+          if (deferred && (!first || index > direct) && block.tagName === "P" && (!group || size >= 22)) {
             group = document.createElement("div");
             group.className = "sc-batch";
             fragment.append(group);
@@ -380,7 +378,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
         // without going through the reader's own navigation controls.
         if (!more && deferred) {
           prepareDestination(page, index - 1);
-          measureWhenIdle(page, doc, signal);
+          measureWhenIdle(page, view, doc, signal);
         }
         if (first || !more) status({ stage: doc.partial ? "preview" : more ? "drawing" : "ready", doc });
         if (more && !signal.aborted) {

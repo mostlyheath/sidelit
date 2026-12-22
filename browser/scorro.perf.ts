@@ -113,7 +113,8 @@ async function readReport(page: Page, buffer: Buffer, run: number) {
 
 test("Scorro opens a technical report, finds the last reference and returns", async ({ page }) => {
   const preview = process.env.SCORRO_PREVIEW === "1";
-  await page.goto(preview ? "/" : "/playground/");
+  // Keep the diagram warmup independent of the playground's default sample.
+  await page.goto((preview ? "/" : "/playground/") + "?sample=experts");
   await expect(page.locator(".scorro-reader")).toHaveAttribute("data-state", "ready");
   await page.locator("svg.pele").waitFor();
   await page.evaluate(() => document.fonts.ready);

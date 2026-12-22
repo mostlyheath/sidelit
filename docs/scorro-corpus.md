@@ -96,7 +96,7 @@ Both builds use the same [Meridian generator](../bench/scorro-report.ts). Consec
 
 The process peak includes prior opens in that session, browser allocations, parsing and search. The `closed` sample is taken 250 ms after the note replaces the report. Only then does the harness request garbage collection. The `collected` sample checks for a substantial retained DOM or JS heap. An old report contributes around 75,000 DOM nodes. A small live set after collection does not guarantee that the operating system immediately recovers resident memory. Chromium controls collection during real use.
 
-The one-second delay postpones only speculative offscreen layout for large documents. The block tree, native text selection and both searches are available as soon as the document is ready. A fixed delay with unchanged batch sizing raised native search time after five seconds to 405–511 ms in two exploratory sessions. The reader now uses the time until the browser returns to idle to adjust the next batch, with a maximum of six groups.
+For large reports the reader waits one second before warming offscreen layout unless a scroll of up to one viewport starts the work early. This keeps the delay for a single jump to a distant passage. The block tree, native text selection and both searches are available as soon as the document is ready. See the [current browser Find measurements](performance.md#native-browser-find-after-scrolling) for the tradeoffs.
 
 ### Local comparison on 19 December 2026
 

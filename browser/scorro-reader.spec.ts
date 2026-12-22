@@ -144,30 +144,51 @@ test("idle layout is bounded, canceled on replacement and skipped on constrained
     Object.defineProperty(navigator, "deviceMemory", { value: 8, configurable: true });
     return {
       pending: () => callbacks.size,
-      run(ms: number) {
-        for (const [key, callback] of [...callbacks]) {
-          callbacks.delete(key);
-          callback({ didTimeout: false, timeRemaining: () => ms });
+      run(ms: number, exhaustAfter = Infinity) {
+        // Observe only geometry reads inside the idle task. A measurement
+        // should never change the visibility or selection of the paragraph.
+        const measured: string[] = [];
+        const rect = Element.prototype.getBoundingClientRect;
+        Element.prototype.getBoundingClientRect = function () {
+          if (this.matches(".sc-batch > [data-block]")) measured.push(this.getAttribute("data-block")!);
+          return rect.call(this);
+        };
+        try {
+          for (const [key, callback] of [...callbacks]) {
+            callbacks.delete(key);
+            callback({ didTimeout: false, timeRemaining: () => measured.length >= exhaustAfter ? 0 : ms });
+          }
+        } finally {
+          Element.prototype.getBoundingClientRect = rect;
         }
+        return measured;
       },
     };
   });
   const ready = page.locator('.scorro-reader[data-state="ready"]');
-  const measuring = page.locator(".sc-measuring");
   const report = scorroReport(98);
   await choose(page, report);
   await expect(ready).toBeAttached();
   expect(await idle.evaluate(x => x.pending())).toBe(1);
-  await idle.evaluate(x => x.run(1));
-  await expect(measuring).toHaveCount(0);
-  await idle.evaluate(x => x.run(50));
-  await expect(measuring.first()).toBeAttached();
-  expect(await measuring.count()).toBeLessThanOrEqual(6);
-  await idle.evaluate(x => x.run(1));
-  await expect(measuring).toHaveCount(0);
+  expect(await idle.evaluate(x => x.run(1))).toEqual([]);
+  const first = await idle.evaluate(x => x.run(50, 1));
+  expect(first).toHaveLength(1);
+  const next = await idle.evaluate(x => x.run(50));
+  expect(next.length).toBeGreaterThan(0);
+  expect(next.length).toBeLessThanOrEqual(6);
+  expect(next).not.toContain(first[0]);
+  await expect(page.locator(".sc-batch").first()).toHaveCSS("content-visibility", "auto");
+  expect(await idle.evaluate(x => x.pending())).toBe(1);
   await choose(page, "# Another document", "short.md");
   await expect(ready).toBeAttached();
   expect(await idle.evaluate(x => x.pending())).toBe(0);
+
+  await choose(page, report, "narrow-pane.md");
+  await expect(ready).toBeAttached();
+  await page.locator(".sc-scroll").evaluate(view => { view.style.maxWidth = "480px"; });
+  expect(await idle.evaluate(x => x.run(50))).toEqual([]);
+  expect(await idle.evaluate(x => x.pending())).toBe(0);
+  await page.locator(".sc-scroll").evaluate(view => { view.style.removeProperty("max-width"); });
 
   await page.setViewportSize({ width: 390, height: 800 });
   await choose(page, report, "phone.md");
