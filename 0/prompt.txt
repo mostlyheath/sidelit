@@ -1,0 +1,15 @@
+ok let me ask a ridiculous question... why chromium? is there not a better backend for this?
+
+---
+
+so in an ideal world i would have users on mac, windows, and linux. 
+
+and i would want each to feel native and have crazy good performance. 
+
+how do we get there
+
+---
+
+i like this: `Scorro renderer-independent, Sidelit platform-aware, and performance continuously measurable.`
+
+let's do this. make sure linear is up today and reflects this direction

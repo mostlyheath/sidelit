@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAFKTYK02RE77F8A86BP14DP",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "src/ChangesBar.tsx",
+    "src/DocumentBar.tsx",
+    "src/FindBar.tsx",
+    "src/WalkBar.tsx",
+    "src/save-state.ts",
+    "src/shortcuts.ts",
+    "tests/shortcuts.test.tsx",
+    "vite.config.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 98798,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 14742443,
+    "output_tokens": 22112,
+    "api_call_count": 82
+  },
+  "redaction": {
+    "replacements": 46,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 47,
+      "key_context": 0,
+      "provider_token": 1,
+      "shell_stdin": 0
+    }
+  }
+}
