@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+The [worker and navigation comparison](navigation-model/) separates parsing, message delivery and drawing, with controls for repeated Markdown, first actions and immediate native Find.
+
 The [reader lifetime comparison](reader-lifetime/) measures 200 successive opens while retaining passages, plus native and indexed Find, first prose, frame gaps and navigation.
 
 See the [memory and native Find investigation](find-memory/) for the comparison against `84c1672`, repeated immediate searches, and separate measurements of file path and buffer transfers.

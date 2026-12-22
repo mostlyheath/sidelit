@@ -76,8 +76,8 @@ try {
       wall: ms(b.ts - a.ts),
       thread: Number.isFinite(a.tts) && Number.isFinite(b.tts) ? ms(b.tts - a.tts) : undefined,
     });
-    function duration(names) {
-      let cursor = start.ts, elapsed = 0;
+    function duration(names, from = start.ts) {
+      let cursor = from, elapsed = 0;
       for (const span of main) {
         if (!names.includes(span.name)) continue;
         const until = Math.min(visible.ts, span.ts + span.dur);
@@ -90,7 +90,14 @@ try {
       js: Math.round(usedSize / 1048576), blink: Math.round(embedderHeapUsedSize / 1048576),
       call: span(start, end), center: span(end, centered), presentation: span(centered, visible),
       total: span(start, visible), layout: duration(["Layout", "UpdateLayoutTree"]),
-      gc: duration(["MajorGC", "MinorGC"]) }));
+      gc: duration(["MajorGC", "MinorGC"]),
+      // Rows can overlap. In particular, JS can synchronously force layout.
+      afterCenter: {
+        script: duration(["FunctionCall", "RunMicrotasks", "EvaluateScript"], centered.ts),
+        events: duration(["EventDispatch"], centered.ts),
+        layout: duration(["Layout", "UpdateLayoutTree"], centered.ts),
+        paint: duration(["PrePaint", "Paint", "Layerize"], centered.ts),
+      } }));
     events.length = 0;
   }
 } finally {

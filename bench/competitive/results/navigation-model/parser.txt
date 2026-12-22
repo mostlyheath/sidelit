@@ -1,0 +1,4 @@
+Scorro worker · 898279 UTF-16 units · 3843 blocks · 157.7 ms from launch through final message, preview off
+3744 compact prose blocks. Loader reconstruction excluded.
+Renderer 205 MiB · baseline RSS 92.9, prior VmHWM 103.9, final VmHWM 112.4, peak minus baseline RSS 19.4
+RSS covers the entire renderer, including worker startup and message copies. VmHWM includes earlier peaks. Other processes are excluded.

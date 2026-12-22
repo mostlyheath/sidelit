@@ -664,6 +664,100 @@ The [untimed comparison](../bench/corpus/compare-blocks.mjs) opened fresh copies
 
 The initial [box measurement](../bench/competitive/results/reader-lifetime/trials/automatic-visibility.jsonl) included a 73.75 pixel difference on the narrow layout. An offscreen code block could still report its estimated height. The final check measures content ranges before asking for the box. The test forces layout only for this comparison, never in the timing runs.
 
+### Worker messages and navigation
+
+22 December 2026. [Reproduction and samples](../bench/competitive/results/navigation-model/) start at `2171f4d` on the same shared Linux VM with Chromium 159. Durations are milliseconds. Process peaks are renderer high-water marks in MiB. Keep the different starting conditions separate.
+
+#### Where the time went
+
+In [six original traces](../bench/competitive/results/navigation-model/trials/trace-before.jsonl) without prior scrolling, the native call took 131–190 ms. From centering to the visible result, script accounted for 3–14 ms, layout and style for 3–4 ms and paint-related work for 2–3 ms. These spans can overlap. All eager groups had received a rendered-text read. The parser work below affects how soon a reader can navigate during construction. It cannot shorten Chromium’s text matching once the page is ready.
+
+The [worker](architecture.md#progressive-layout) packs verified prose offsets into one typed array per batch, reuses one short repeated section within the current document and still verifies definitions across the file. The loader shares immutable positions at adjoining inline boundaries. The renderer can skip these prose runs while indexing equations, footnotes and definitions. Navigation still requires the verified tree. The final append still determines readiness.
+
+[Four alternating pairs of instrumented opens per input](../bench/competitive/results/navigation-model/trials/model.jsonl) gave the following medians, before → after. The worker CPU column sums individual processing bursts using Chromium thread timestamps. Posting and handler times are elapsed durations on separate threads. The last two columns start at file change. The report repeats short technical sections. Changing the sentence in each such section removes that reuse opportunity. The third input has 2,400 marked paragraphs.
+
+| Input | Worker CPU | Posting | Page handlers | Model | Drawing |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated report | 274 → 160 | 52 → 42 | 100 → 59 | 492 → 386 | 551 → 477 |
+| Unique sections | 186 → 222 | 42 → 34 | 74 → 72 | 422 → 469 | 512 → 551 |
+| Marked prose | 83 → 83 | 28 → 13 | 100 → 91 | 376 → 327 | 440 → 394 |
+
+The [previous six-pair run](../bench/competitive/results/navigation-model/trials/full-opening.jsonl) without CPU tracing saw drawing on the repeated report at 478 → 475 ms. File order and previous draws matter. The small traced runs do not establish a consistent improvement for unique input.
+
+The [isolated worker control](../bench/competitive/results/navigation-model/worker.jsonl) removes drawing and file transfer from the comparison. It starts a fresh production worker per observation, disables preview and times through receipt of the complete message. Each median covers 12 observations per build, with all six orders repeated twice. Legacy runs the revised parser with object messages.
+
+| Input | Original | Revised with legacy messages | Revised with packed prose | Faster than original |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated report | 252 | 173 | 168 | 11 of 12 |
+| Unique sections | 261 | 257 | 257 | 9 of 12 |
+| Marked prose | 132 | 113 | 99 | 8 of 12 |
+
+Most of the median improvement on the repeated report was present with object messages. The unique variant showed little median difference. On marked prose the packed version took 70–195 ms and beat legacy in seven of twelve pairs. The [ordinary worker benchmark](../bench/competitive/results/navigation-model/parser.txt) received 3,843 blocks including 3,744 compact lines on the medium report. Document reconstruction, freezing and navigation all require additional work on the page.
+
+**Discarded experiment.** Replacing just the preview blocks in the first eager paint would make controls available before the next table or equation. In the [early action test](../bench/competitive/results/navigation-model/trials/short-actions.jsonl) the indexed result appeared at 560 and 378 ms versus 350 and 507 ms before. The last Contents heading appeared at 540 and 387 ms versus 594 and 559 ms. The extra paint had no clear overall benefit. We kept the existing first paint and its time and block limits.
+
+#### Memory, navigation and native Find
+
+The [early-action test](../bench/competitive/results/navigation-model/actions.jsonl) starts at file change and includes waiting for the model. With the [preview notification fix](architecture.md#progressive-layout), Find reached the final passage in 442 and 430 ms versus 742 and 500 ms before the engine changes. Contents reached the last heading in 373 and 628 ms versus 756 and 654 ms. All four new destinations moved less than one CSS pixel through completion. The subsequent native search after Back took up to 313 ms with Contents open. Each action has only two pairs. Earlier trials had mixed results, and reaching a passage before drawing completes still takes hundreds of milliseconds.
+
+The [paired playground sessions](../bench/competitive/results/navigation-model/paired.jsonl) ran in both orders using the same immediate and settled checks as before. Each row of two peaks gives the two browser processes in round order.
+
+| Measurement | 2171f4d | Revised |
+| --- | ---: | ---: |
+| First ready RSS before native search | 389, 389 | 385, 383 |
+| Four-open peak with native search | 721, 719 | 704, 701 |
+| Four-open peak during quick switching | 551, 562 | 522, 576 |
+| Immediate native Find, median of eight | 189.5 | 191.5 |
+| Immediate native Find, worst of eight | 225 | 226 |
+| After five seconds, one search per process | 209, 248 | 236, 186 |
+| Largest gaps over those five seconds | 28, 30 | 45, 38 |
+
+All twelve processes returned to 286 DOM nodes after closing and diagnostic collection. The [separate single-build run](../bench/competitive/results/navigation-model/reopen.jsonl) peaked at 524 MiB switching and 784 MiB with native search. Its four immediate searches took 158, 209, 183 and 171 ms. A separate settled search took 269 ms. A few MiB less at first ready did not prevent variability later.
+
+The [stress run](../bench/competitive/results/navigation-model/stress.txt) reached an indexed result from the input event in 15.5 ms on first open and 15.1 ms at the reopen median, with a 17.5 ms maximum on reopens. The first open had nine frame gaps of at least 50 ms. Its worst gap was 105.5 ms, compared with 39.4 ms at the reopen median. First and session peaks were 407 and 612 MiB. All eight [corpus cases](../bench/competitive/results/navigation-model/corpus.json) passed. Across 24 opens the slowest first content, native Find and indexed Find took 286, 123 and 47 ms. The largest opening and scrolling gaps were 171 and 60 ms and peak memory reached 326 MiB.
+
+Adding a [second](../bench/competitive/results/navigation-model/native-1.jsonl) and [third run](../bench/competitive/results/navigation-model/native-2.jsonl) of the native workload gives six sessions per build. Each session has four opens without preceding scrolling. The two extra runs include the preview notification fix. The single-build run above is excluded.
+
+| Immediate native Find | 2171f4d | Revised |
+| --- | ---: | ---: |
+| First search median | 205 | 191.5 |
+| Reopen search median | 204 | 200 |
+| All 24 median | 204 | 197 |
+| Under 200 ms | 12 of 24 | 13 of 24 |
+| Second slowest | 274 | 258 |
+| Slowest | 313 | 268 |
+| First ready RSS median, MiB | 389 | 384 |
+| Four-open peak median, MiB | 742 | 701.5 |
+| Four-open peak range, MiB | 718–814 | 647–706 |
+
+The six revised peak readings were lower than the six baseline readings. Searches within one process are correlated. These results cannot establish that the slow tail is gone, especially for other inputs and for search with Contents open.
+
+The [geometry check](../bench/competitive/results/navigation-model/geometry.jsonl) found identical serialized markup, widths and line wrapping across 17,016 blocks. At 1,280 pixels the largest vertical line difference within a block was 0.375 CSS pixels and the largest block height difference was 0.125 pixels. The narrow case at 390 pixels matched exactly. This checks block contents and local geometry in Chromium. It excludes absolute scroll positions, physical devices, screen readers and native macOS WebKit.
+
+In the [200-open session](../bench/competitive/results/navigation-model/after.jsonl) all 200 retained passages were correct after disposal. The session peaked at 622 MiB. After 250 ms without a forced collection the renderer still used 577 MiB, including 39 MiB of JS and 80,511 nodes. Diagnostic collection left 174 MiB RSS, 3 MiB JS and 106 nodes. The earlier [580 MiB peak](../bench/competitive/results/reader-lifetime/after.jsonl) came from a different session. Peak usage across hundreds of switches remains variable.
+
+| Chapters | Opens | First prose | Ready | Opening gap | Gap while moving | Indexed lookup | Through reveal | Visible result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 80 | 140 | 18.3 (72.6) | 188.3 (515.9) | 38.8 (97.5) | 37.6 (97.5) | 0.4 (26.7) | 0.6 (26.8) | 14.4 (47.8) |
+| 420 | 40 | 17.9 (60.0) | 579.3 (1,169.9) | 54.3 (118.8) | 52.5 (118.8) | 1.7 (9.9) | 2.2 (15.0) | 13.2 (33.5) |
+| 1,280 | 20 | 23.8 (68.6) | 572.9 (2,312.7) | 50.1 (94.2) | 40.9 (94.2) | 5.2 (9.6) | 6.4 (10.9) | 13.4 (30.6) |
+
+Each cell gives the median and maximum. Moving gaps count opens that actually scrolled. Ready is sampled on a frame. The three indexed timings start with the same query and end at return, synchronous reveal and the next frame’s visibility check. The rapid-switch layout policy can apply to this workload. The 16 ms visible goal and smooth movement during construction remain open.
+
+#### Native Find after scrolling
+
+The [unchanged renderer comparison](../bench/competitive/results/navigation-model/pair.json) uses the engine at `163607a`. Native Find starts after rendering and scrolling and includes the visible match check. Each cell gives Scorro / markdown-it medians. There are four first opens and eight reopens per size and renderer. First prose, completion and the two frame gaps describe first opens. The gap is the longest interval within that operation.
+
+| Report | First prose | Complete DOM | Opening gap | Scroll gap | First Find | Reopen Find | First peak MiB | Reopen peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 40 / 262 | 444 / 288 | 114 / 262 | 28 / 29 | 34 / 37 | 35 / 34 | 154 / 167 | 177 / 191 |
+| 901 KB | 37 / 568 | 875 / 585 | 94 / 568 | 33 / 32 | 92 / 100 | 87 / 108 | 215 / 266 | 312 / 371 |
+| 2.75 MB | 49 / 1,668 | 2,183 / 1,677 | 121 / 1,668 | 33 / 40 | 204 / 244 | 218 / 244 | 350 / 505 | 427 / 729 |
+
+First prose took under 50 ms on 31 of 36 Scorro opens. Full DOM construction took longer than markdown-it at each size. Large native searches took 174–256 ms, with four of twelve below 200 ms. First-open Find medians favored Scorro at all three sizes. The small reopen median favored markdown-it by 1 ms. Those small margins have overlapping ranges.
+
+An [earlier run](../bench/competitive/results/navigation-model/trials/pair.json) before the last point-sharing refinement gave first-open Find medians of 41 / 44, 73 / 111 and 217 / 259 ms. The largest Scorro search took 277 ms. The repeated runs show variation between sessions. They do not isolate a native search improvement from the worker changes.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.
