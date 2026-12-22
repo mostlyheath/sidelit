@@ -474,3 +474,60 @@ test("disposing an old mount twice cannot clear a new revision in the same host"
   });
   expect(text).toBe("Second");
 });
+
+test("a desktop prose preview appears before worker delivery and cannot publish a stale revision", async ({ page }) => {
+  const harness = await embed(page);
+  const result = await harness.evaluate(async ({ a, host, controlIdle, states }) => {
+    controlIdle();
+    const text = "# Opening\n\nA **bright** start.\n\n" + "Long introduction. ".repeat(2000);
+    const start = (id: string) => a.open({ id, revision: "1", text }).then(() => "ready", error => error.name);
+    const pending = start("first");
+    // No worker message task can run during these microtasks.
+    await Promise.resolve();
+    const preview = host.querySelector("p strong")?.textContent;
+    const unavailable = !a.document && !a.goTo(1) && a.find("bright").truncated;
+    const next = start("second");
+    const final = a.open({ id: "final", revision: "1", text: "Only the replacement." });
+    const canceled = await Promise.all([pending, next]);
+    await final;
+    const current = host.querySelector("article")?.textContent;
+    const stale = states.some(s => s.id === "second" && s.stage !== "loading");
+    Object.defineProperty(navigator, "deviceMemory", { value: 4, configurable: true });
+    const constrained = start("small");
+    await Promise.resolve();
+    const deferred = !host.querySelector("p");
+    a.close();
+    return { preview, unavailable, stale, current, canceled, deferred, closed: await constrained };
+  });
+  expect(result).toEqual({ preview: "bright", unavailable: true, current: "Only the replacement.", stale: false,
+    canceled: ["AbortError", "AbortError"], deferred: true, closed: "AbortError" });
+});
+
+test("formatted prose keeps native text without live equation collections on unrelated blocks", async ({ page }) => {
+  const harness = await embed(page);
+  const check = await harness.evaluate(async ({ a, host }) => {
+    const get = Element.prototype.getElementsByClassName;
+    let unrelated = 0;
+    Element.prototype.getElementsByClassName = function (name) {
+      const list = get.call(this, name);
+      if (name === "scorro-math" && this.matches("p") && !list.length) unrelated++;
+      return list;
+    };
+    try {
+      const text = "Plain **marked** words beside [a link](/reading).\n\n".repeat(50) + "Check $x_i$.";
+      await a.open({ id: "notes", revision: "1", text });
+      const first = host.querySelector("p")!;
+      const strong = first.querySelector("strong")!;
+      const link = first.querySelector("a")!;
+      const selection = getSelection()!;
+      selection.setBaseAndExtent(strong.firstChild!, 0, link.firstChild!, 6);
+      return { quote: a.selection()?.quote, link: link.getAttribute("role"), unrelated,
+        math: host.querySelectorAll("p .scorro-math").length,
+        nodes: Array.from(first.childNodes, node => node.nodeName) };
+    } finally {
+      Element.prototype.getElementsByClassName = get;
+    }
+  });
+  expect(check).toEqual({ quote: "marked words beside a link", link: "link", unrelated: 0, math: 1,
+    nodes: ["#text", "STRONG", "#text", "A", "#text"] });
+});

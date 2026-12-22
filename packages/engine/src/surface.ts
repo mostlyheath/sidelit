@@ -1,5 +1,6 @@
 import type { Nodes } from "mdast";
-import { blockText, plainText, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { assemble, blockText, freezeTree, plainText, SCORRO_LIMIT, snapshot, type ScorroMatch, type ScorroDocument, type ScorroInput } from "./document";
+import { prosePreview } from "./prose";
 import { loadDocument, prepareParser } from "./loader";
 import { createRenderer, installMathSelection, type ScorroRenderer } from "./render";
 
@@ -593,9 +594,9 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           (group ?? fragment).append(block);
           if (!group) topLevel++;
           else if (++size === groupLimit) group = undefined;
-          // Cloning a sanitized expression is cheap. Laying out its glyphs
-          // still takes time when the browser cannot skip offscreen blocks.
-          if (eagerMath && block.childElementCount)
+          // Count real glyph layouts without creating a live collection on
+          // ordinary prose. An unfinished table already ends this slice.
+          if (eagerMath && !appendRows && block.childElementCount && equationCount(doc.root.children[index - 1]))
             equations += block.classList.contains("scorro-math") ? 1 : block.getElementsByClassName("scorro-math").length;
           if (appendRows || index >= firstScreen &&
               (index >= limit || topLevel >= 160 || equations >= 15 ||
@@ -663,7 +664,17 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     }
     paint();
   }
-  void loadDocument(input, session.signal, show).then(show).catch(fail);
+  // Keep unbounded parsing in the worker. A verified short opening can
+  // paint in the first frame while the worker starts on the full input.
+  const prefix = input.text.length > 32768 && input.text.length <= SCORRO_LIMIT && desktopLayout(view)
+    ? prosePreview(input.text) : undefined;
+  if (prefix) {
+    const source = snapshot(input);
+    freezeTree(prefix);
+    const preview = assemble(source, prefix, true);
+    queueMicrotask(() => show(preview));
+    void loadDocument(source, session.signal).then(show).catch(fail);
+  } else void loadDocument(input, session.signal, show).then(show).catch(fail);
   return () => {
     if (session.signal.aborted) return;
     if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);

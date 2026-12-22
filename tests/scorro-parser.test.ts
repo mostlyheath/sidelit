@@ -1,6 +1,7 @@
+import { scorroReport } from "../bench/scorro-report";
 import { expect, it } from "vitest";
 import { reportBlocks, sectionBlocks, parseTree } from "../packages/engine/src/parse";
-import { expandBlock, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
+import { expandBlock, prosePreview, proseRun, type ParsedBlock } from "../packages/engine/src/prose";
 
 type Root = ReturnType<typeof parseTree>;
 
@@ -194,3 +195,24 @@ it("keeps exact GFM table positions with mixed newlines, emphasis, narrow cells 
     expect(parseTree(text, true)).toStrictEqual(parseTree(text));
   }
 }, 15000);
+
+it("matches the worker's short preview, including provisional labels and UTF-16 positions", () => {
+  for (const text of [
+    scorroReport(5),
+    "\uFEFF+++\r\nkey = 2\r\n+++\r\n# Plan\r\n\r\nSee *one* and **two**.\r\n\r\n" + filler,
+    "# Title\n\nProse[^unresolved].\n\nRead [a reference][later] and 😀.\n\n" + filler,
+    "One paragraph.\n\nAnother line.\n\n" + filler,
+  ]) {
+    const root = parseTree(text.slice(0, 1024), true);
+    root.children.pop();
+    expect(prosePreview(text)).toStrictEqual(root);
+  }
+});
+
+it("leaves complex, ambiguous and short openings to the worker", () => {
+  for (const text of [
+    "# Heading\n\n", "---\nkey: unclosed\n\n", "# Title\n\nRead [this](https://example.org/).\n\n",
+    "# Title\n\nFirst\nnext\n\n", "A\n\nB\n\n[note]: url\n\n", "A\n\n> quote\n\n",
+    "# Title\n\nA &amp; B.\n\n", "A\n\nB\n\n~~~\n", "A\n\n".repeat(25),
+  ]) expect(prosePreview(text + filler)).toBeUndefined();
+});

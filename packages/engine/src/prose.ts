@@ -1,4 +1,5 @@
 import type { Heading, PhrasingContent, Root, Text } from "mdast";
+import { bodyOffset } from "./frontmatter";
 
 // A verified line can cross the worker boundary without duplicating source
 // text or cloning nested mdast positions. Inline offsets are line-relative.
@@ -19,7 +20,7 @@ export type ParsedBlock = Root["children"][number] | ProseLine;
 // Every accepted line is a complete top-level block between blank lines.
 // Leave escaping, HTML, entities, literal links and ambiguous delimiters to
 // remark. In particular a word start rules out all list and fence markers.
-function block(source: string, offset: number, line: number, links: ReadonlySet<string>): ProseLine | undefined {
+function block(source: string, offset: number, line: number, links?: ReadonlySet<string>): ProseLine | undefined {
   const prefix = /^(#{1,6}) /.exec(source);
   const first = prefix?.[0].length ?? 0;
   if (!/\p{L}/u.test(source[first] ?? "")) return;
@@ -32,6 +33,15 @@ function block(source: string, offset: number, line: number, links: ReadonlySet<
     const mark = marks.exec(source);
     if (!mark) break;
     const i = mark.index;
+    // In an independent prefix with no definitions, plain bracket
+    // labels are literal text. The full parser always supplies links.
+    if (!links && source[i] === "[") {
+      const literal = /\[\^?[\p{L}\p{N}. -]+\](?!\()/uy;
+      literal.lastIndex = i;
+      if (!literal.test(source)) return;
+      start = literal.lastIndex;
+      continue;
+    }
     if (source[i - 1] !== " ") return;
     // Only isolated emphasis around plain words and explicit, known
     // references. No nested punctuation, images or shortcut resolution.
@@ -47,7 +57,7 @@ function block(source: string, offset: number, line: number, links: ReadonlySet<
       const reference = /\[([\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*)\]\[([\w.-]{1,999})\](?=$|[ .,;:?)])/uy;
       reference.lastIndex = i;
       const match = reference.exec(source);
-      if (!match || !links.has(match[2].toUpperCase())) return;
+      if (!match || !links?.has(match[2].toUpperCase())) return;
       start = reference.lastIndex;
       spans.push(["linkReference", i, start, i + 1 + match[1].length]);
     }
@@ -110,4 +120,38 @@ export function proseRun(text: string, start: number, lines: number, links: Read
   if (!count) return;
   children.length = count;
   return { children, end, lines: lines + 2 * count };
+}
+
+// The first screen can precede worker startup when the short prefix
+// consists entirely of isolated prose lines. Never commit these nodes.
+export function prosePreview(input: string): Root | undefined {
+  const prefix = input.slice(0, 1024);
+  let offset: number;
+  try { offset = bodyOffset(prefix); }
+  catch { return; }
+  if (prefix.includes("]:")) return;
+  const children: Root["children"] = [];
+  let line = prefix.slice(0, offset).split("\n").length;
+  const start = { line, column: 1, offset };
+  while (prefix[offset] === "\n" || prefix.startsWith("\r\n", offset)) {
+    offset += prefix[offset] === "\n" ? 1 : 2;
+    line++;
+  }
+  const row = /([^\r\n]+)\r?\n\r?\n/y;
+  for (;;) {
+    row.lastIndex = offset;
+    const match = row.exec(prefix);
+    if (!match) break;
+    const parsed = block(match[1], offset, line);
+    if (!parsed || children.length >= 24) return;
+    children.push(expandBlock(prefix, parsed));
+    offset = row.lastIndex;
+    line += 2;
+  }
+  // Like the worker, withhold the last (potentially incomplete) block.
+  const last = prefix.slice(offset);
+  if (children.length < 2 || !children.some(node => node.type === "paragraph") ||
+      !last || /[\r\n]/.test(last) || !/^(?:#{1,6} )?\p{L}/u.test(last)) return;
+  const end = { line, column: last.length + 1, offset: prefix.length };
+  return { type: "root", children, position: { start, end } };
 }

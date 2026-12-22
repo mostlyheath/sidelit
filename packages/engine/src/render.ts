@@ -163,7 +163,11 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
   }
 
   function children(parent: HTMLElement, node: Parents) {
-    for (const child of node.children) parent.append(draw(child, node));
+    // A lone text child needs no JS Text wrapper. Keep the explicit empty
+    // node when present so selection offsets still map one-to-one.
+    const first = node.children[0];
+    if (node.children.length === 1 && first.type === "text" && first.value) parent.textContent = first.value;
+    else for (const child of node.children) parent.appendChild(draw(child, node));
     return parent;
   }
 
@@ -330,10 +334,10 @@ export function createRenderer(doc: ScorroDocument, options: RendererOptions = {
       if (!block) throw new RangeError("No block at this position");
       const drawn = block.type === "table" ? table(block, deferRows) : draw(block);
       const el = drawn instanceof Text ? element("p", undefined, drawn.data) : drawn;
-      el.dataset.block = String(index);
+      el.setAttribute("data-block", String(index));
       registerBlock(el, doc, index);
       const heading = headings.get(index);
-      if (heading !== undefined) el.dataset.anchor = heading;
+      if (heading !== undefined) el.setAttribute("data-anchor", heading);
       return el;
     },
     targetBlock: fragment => targets.get(destination(fragment)),
