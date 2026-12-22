@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { ScorroHeading } from "@sidelit/scorro";
 import { Icon } from "./Icon";
 import { stepTo } from "../roving";
@@ -95,6 +95,23 @@ export function Contents({ id, doc, stage, navigable, current, bookmarks, remove
       {groups}
     </div>;
   }, [doc, failed, ready, go]);
+
+  // Give the opening frame to the visible rows. Leaving distant buttons
+  // skipped indefinitely makes native Find lay out the entire outline.
+  useEffect(() => {
+    const groups = outline.current?.querySelectorAll<HTMLElement>(".sc-sections") ?? [];
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (!ready || groups.length < 2 || (memory !== undefined && memory <= 4) ||
+        !matchMedia("(min-width: 760px) and (pointer: fine)").matches) return;
+    let index = 0;
+    function draw() {
+      const limit = Math.min(index + 2, groups.length);
+      while (index < limit) groups[index++].style.contentVisibility = "visible";
+      if (index < groups.length) frame = requestAnimationFrame(draw);
+    }
+    let frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [sections, ready]);
 
   const saved = useMemo(() => doc && bookmarks.length > 0 &&
     <section aria-label="Bookmarks">

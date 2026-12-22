@@ -10,6 +10,8 @@ import { LAST_REFERENCE, scorroReport } from "../scorro-report.ts";
 if (process.platform !== "linux") throw Error("Local Linux Chromium and /proc are required.");
 const current = process.argv[2] ?? "dist-playground";
 const before = process.argv[3];
+const actions = process.argv[4] ? [process.argv[4]] : ["find", "contents"];
+assert(actions.every(action => action === "find" || action === "contents"));
 const builds = before ? [["before", before], ["after", current]] : [["current", current]];
 const buffer = Buffer.from(scorroReport(1280));
 async function measure(url, build, round, action) {
@@ -130,7 +132,7 @@ for (const round of before ? [1, 2] : [1]) {
     const server = await preview({ configFile: false, build: { outDir: resolve(outDir) },
       preview: { host: "127.0.0.1", port: 0 } });
     try {
-      for (const action of ["find", "contents"])
+      for (const action of actions)
         await measure("http://127.0.0.1:" + server.httpServer.address().port, build, round, action);
     } finally { await server.close(); }
   }
