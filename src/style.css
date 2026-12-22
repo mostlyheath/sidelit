@@ -361,7 +361,8 @@ select:focus-visible,
   font-size: var(--text-row);
 }
 select.field { cursor: pointer; font-size: var(--text-label); }
-::selection {
+/* The reader supplies its own paper-specific selection colors. */
+:where(:not(.scorro-page *))::selection {
   background: var(--selected);
   color: var(--text);
 }

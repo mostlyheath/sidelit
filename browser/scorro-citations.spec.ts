@@ -92,14 +92,23 @@ test("a reference-style link shows its title and copies only the destination wit
 
 test("Find paints the precise words inside a footnote with inline math", async ({ page }) => {
   await report(page, "Method.[^m]\n\n" + filler.repeat(6) + "[^m]: Given $x_i$, use the **weighted mean**.");
+  const paint = (name: string) => page.locator(".scorro-footnote strong").evaluate((el, name) =>
+    getComputedStyle(el, "::highlight(" + name + ")").backgroundColor, name);
+  const empty = await paint("scorro-found");
   await button(page, "Find in document").click();
   await page.getByRole("textbox").fill("weighted mean");
   await expect.poll(() => page.evaluate(() => Array.from(CSS.highlights.get("scorro-found") ?? []).join(""))).toBe("weighted mean");
   await expect(page.locator(".scorro-footnote")).toBeInViewport();
+  const found = await paint("scorro-found");
+  expect(found).not.toBe(empty);
   await page.keyboard.press("Escape");
+  await expect.poll(() => paint("scorro-found")).toBe(empty);
   await page.locator(".scorro-footnote strong").evaluate(el => document.getSelection()!.selectAllChildren(el));
   await button(page, "Highlight").click();
   await expect.poll(() => page.evaluate(() => Array.from(CSS.highlights.get("scorro-highlights") ?? []).join(""))).toBe("weighted mean");
+  expect(await paint("scorro-highlights")).toBe(found);
+  expect(await page.locator("article p").first().evaluate(el =>
+    getComputedStyle(el, "::highlight(scorro-highlights)").backgroundColor)).toBe(empty);
 });
 
 test("the sampling report previews the equation introduced by the linked paragraph in the margin", async ({ page }) => {

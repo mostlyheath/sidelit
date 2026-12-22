@@ -78,7 +78,7 @@
   -webkit-user-select: text;
   user-select: text;
 }
-.scorro-page ::selection, .scorro-page::selection {
+.scorro-page:where(:not(.sc-inherit-selection)) ::selection, .scorro-page::selection {
   background: var(--sc-selection);
   color: var(--sc-ink);
 }

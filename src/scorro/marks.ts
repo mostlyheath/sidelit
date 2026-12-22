@@ -48,6 +48,7 @@ export function useMarks(doc: ScorroDocument, article: HTMLElement, highlights: 
       const isHighlight = highlighted.has(anchor);
       const paint = isHighlight ? fill : underline;
       for (const range of ranges) paint?.add(range);
+      if (isHighlight && paint && ranges.length) decorate(blocks[block], "sc-highlight-range");
       for (const formula of formulas) decorate(formula, "sc-marked-formula");
       if (!isHighlight || !paint || !(ranges.length || formulas.length)) decorate(blocks[block], "question-mark");
     }

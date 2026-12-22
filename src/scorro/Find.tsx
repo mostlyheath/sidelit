@@ -11,11 +11,20 @@ interface Props {
   close: () => void;
 }
 
-function paintMatch(ranges: Range[]) {
+const painted = new WeakMap<HTMLElement, Highlight>();
+
+function paintMatch(element: HTMLElement, ranges: Range[]) {
   if (!ranges.length || typeof Highlight === "undefined" || !CSS.highlights) return;
   const highlight = new Highlight(...ranges);
+  painted.set(element, highlight);
+  element.classList.add("sc-find-range");
   CSS.highlights.set("scorro-found", highlight);
   return () => {
+    // A temporary passage reveal can expire after a new Find in this block.
+    if (painted.get(element) === highlight) {
+      painted.delete(element);
+      element.classList.remove("sc-find-range");
+    }
     if (CSS.highlights.get("scorro-found") === highlight) CSS.highlights.delete("scorro-found");
   };
 }
@@ -24,7 +33,7 @@ export function showMatch(doc: ScorroDocument, page: HTMLElement, match: ScorroM
   prepareDestination(page, match.block);
   const element = blocksOf(page)[match.block] as HTMLElement;
   const { ranges, formulas } = passageParts(doc, match, element);
-  const mark = paintMatch(ranges);
+  const mark = paintMatch(element, ranges);
   for (const formula of formulas) formula.classList.add("sc-found");
   if (!mark && !formulas.length) element.classList.add("sc-found");
   scrollToMatch(page.parentElement!, formulas[0] ?? element, ranges[0]);

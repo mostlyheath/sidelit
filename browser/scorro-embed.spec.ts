@@ -221,6 +221,20 @@ test("desktop layout is searchable before any spare time and warming preserves t
   const harness = await embed(page);
   const result = await harness.evaluate(async ({ a, host, controlIdle }, text) => {
     const { callbacks, tick } = controlIdle();
+    const reads: Element[] = [];
+    // Charge three milliseconds per read so the frame budget expires after
+    // one group and there is always work left for the idle deadline tests.
+    let elapsed = 0;
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + elapsed;
+    const getter = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText")!;
+    Object.defineProperty(HTMLElement.prototype, "innerText", { ...getter, get() {
+      if (this.matches(".sc-batch")) {
+        reads.push(this);
+        elapsed += 3;
+      }
+      return getter.get!.call(this);
+    } });
     const doc = await a.open({ id: "full", revision: "1", text });
     const groups = host.querySelectorAll<HTMLElement>(".sc-batch");
     const visible = [...groups].every(group => getComputedStyle(group).contentVisibility === "visible");
@@ -234,32 +248,35 @@ test("desktop layout is searchable before any spare time and warming preserves t
     const link = range.startContainer.parentElement!.querySelector("a")!;
     selection.selectAllChildren(link);
     const original = a.selection()!;
-    const reads: Element[] = [];
-    const get = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText")!.get!;
-    for (const group of groups) {
-      Object.defineProperty(group, "innerText", { get() { reads.push(group); return get.call(group); } });
-    }
+    const drawn = reads.length;
     tick(() => 1);
-    const blocked = reads.length;
-    tick(() => reads.length ? 0 : 50);
-    const single = reads.length;
+    const blocked = reads.length - drawn;
+    tick(() => reads.length > drawn ? 0 : 50);
+    const single = reads.length - drawn;
     tick(() => 50);
-    const batch = reads.length - single;
+    const batch = reads.length - drawn - single;
+    Object.defineProperty(HTMLElement.prototype, "innerText", getter);
+    performance.now = now;
     const selected = a.selection();
     const match = { quote: selected?.quote, same: selected?.match.block === original.match.block,
       height: range.getBoundingClientRect().height, top, drift: range.getBoundingClientRect().top - top };
     const nodes = host.querySelectorAll("[data-block]").length;
     const pending = callbacks.size;
     a.close();
-    return { visible, nodes, total: doc.root.children.length, match, blocked, single, batch,
+    return { visible, nodes, total: doc.root.children.length, match, blocked, single, batch, drawn,
+      remaining: groups.length - reads.length,
       unique: new Set(reads).size === reads.length, pending, canceled: callbacks.size === 0 };
   }, scorroReport(240));
-  expect(result).toMatchObject({ visible: true, nodes: result.total, blocked: 0, single: 1, unique: true,
-    pending: 1, canceled: true, match: { quote: "the catalogue", same: true, drift: 0 } });
+  expect(result).toMatchObject({ visible: true, nodes: result.total, blocked: 0, unique: true,
+    canceled: true, match: { quote: "the catalogue", same: true, drift: 0 } });
+  expect(result.drawn).toBeGreaterThan(0);
+  expect(result.single).toBe(1);
+  expect(result.batch).toBeGreaterThan(0);
+  expect(result.remaining).toBeGreaterThan(0);
+  expect(result.pending).toBe(1);
   expect(result.match.top).toBeGreaterThan(0);
   expect(result.match.top).toBeLessThan(350);
   expect(result.match.height).toBeGreaterThan(0);
-  expect(result.batch).toBeGreaterThan(0);
   expect(result.batch).toBeLessThanOrEqual(16);
 });
 
@@ -407,4 +424,53 @@ test("a quick switch followed by a middle jump still prepares the last screen fo
     return { jumped, prepared: end.matches(".sc-long > .sc-arrival"), visible: box.top < pane.bottom && box.bottom > pane.top };
   }, { text: scorroReport(500), target: LAST_REFERENCE });
   expect(result).toEqual({ jumped: true, prepared: true, visible: true });
+});
+
+test("long pages preserve paper-specific selection on links and override an embedding page's colors", async ({ page }) => {
+  const harness = await embed(page);
+  const open = async (id: string) => harness.evaluate(async ({ a, controlIdle }, { id, text }) => {
+    controlIdle();
+    await a.open({ id, revision: "1", text });
+  }, { id, text: scorroReport(100) });
+  const styles = () => harness.evaluate(({ host }) => {
+    const colors = (selector: string) => {
+      const style = getComputedStyle(host.querySelector(selector)!, "::selection");
+      return [style.backgroundColor, style.color];
+    };
+    return { inherited: !!host.querySelector(".sc-inherit-selection"), page: colors("article"),
+      bold: colors(".sc-batch strong"), link: colors(".sc-batch a"), formula: colors(".scorro-math") };
+  });
+  await open("one");
+  const light = await styles();
+  expect(light).toMatchObject({ inherited: true, link: light.page, bold: light.page });
+  expect(light.formula[0]).toBe("rgba(0, 0, 0, 0)");
+  await harness.evaluate(({ a }) => a.setAppearance({ theme: "deep" }));
+  const dark = await styles();
+  expect(dark.page).not.toEqual(light.page);
+  expect(dark).toMatchObject({ link: dark.page, bold: dark.page });
+  await page.addStyleTag({ content: "::selection { background: red; color: purple; }" });
+  await open("two");
+  expect(await styles()).toMatchObject({ inherited: false, page: dark.page, link: dark.page, bold: dark.page });
+});
+
+test("disposing an old mount twice cannot clear a new revision in the same host", async ({ page }) => {
+  const harness = await embed(page);
+  const text = await harness.evaluate(async ({ a, host }) => {
+    a.dispose();
+    const path = "/packages/engine/src/reader.ts";
+    const { mountPage } = await import(path) as typeof import("../packages/engine/src/reader");
+    const article = document.createElement("article");
+    host.append(article);
+    const stop = mountPage(article, host, { id: "first", revision: "1", text: "First" }, () => {});
+    stop();
+    await new Promise<void>((resolve, reject) => {
+      mountPage(article, host, { id: "second", revision: "1", text: "Second" }, state => {
+        if (state.stage === "ready") resolve();
+        if (state.stage === "failed") reject(Error(state.error));
+      });
+    });
+    stop();
+    return article.textContent;
+  });
+  expect(text).toBe("Second");
 });

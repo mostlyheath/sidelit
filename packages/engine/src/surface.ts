@@ -36,6 +36,21 @@ const lookupWindow = 3000;
 const deferUntil = new WeakMap<object, number>();
 const remeasure = new WeakMap<HTMLElement, () => void>();
 
+// One inherited selection style avoids a per-element highlight allocation.
+// Keep explicit descendant colors when a host overrides ::selection or the
+// browser does not inherit it. Check a real passage before the next append.
+function checkSelectionStyle(page: HTMLElement) {
+  const sample = page.querySelector("p, h1, h2, li");
+  if (!sample) {
+    page.classList.remove("sc-inherit-selection");
+    return;
+  }
+  const expected = getComputedStyle(page, "::selection");
+  const actual = getComputedStyle(sample, "::selection");
+  if (!expected.backgroundColor || expected.backgroundColor !== actual.backgroundColor || expected.color !== actual.color)
+    page.classList.remove("sc-inherit-selection");
+}
+
 function desktopLayout(view: HTMLElement) {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   return typeof requestIdleCallback === "function" && !document.hidden &&
@@ -73,8 +88,8 @@ function afterReadingStarts(page: HTMLElement, view: HTMLElement, signal: AbortS
   signal.addEventListener("abort", cancel, { once: true });
 }
 
-// On an eagerly laid out page, spare time between appends can also prepare Blink's
-// text offsets. Read only a bounded group, without retaining the returned text.
+// On an eagerly laid out page, prepare Blink's text offsets after layout
+// without retaining the returned text. Idle time catches up on missed groups.
 // Deferred pages instead measure a child to lay out just its skipped subtree.
 function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal, eagerGroups: boolean) {
   const blocks = doc.root.children;
@@ -87,15 +102,11 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
     if (!idle && !timer && !signal.aborted && !document.hidden && next < groups.length)
       idle = requestIdleCallback(measure);
   }
-  function measure(deadline: IdleDeadline) {
-    idle = 0;
-    if (signal.aborted || document.hidden || !page.parentElement || page.parentElement.clientWidth < 560) return;
+  function read(limit: number, until: number, deadline?: IdleDeadline) {
     // A type change leaves larger groups on demand. Start at most one
     // of those per callback, and only on a longer idle deadline.
     const prime = eagerGroups && !reflow;
-    const until = performance.now() + (prime ? 5 : 12);
-    const limit = Math.min(next + (reflow ? 1 : prime ? 16 : 6), groups.length);
-    while (next < limit && deadline.timeRemaining() >= (reflow ? 10 : 3) && performance.now() < until) {
+    while (next < limit && (!deadline || deadline.timeRemaining() >= (reflow ? 10 : 3)) && performance.now() < until) {
       const group = groups[next++];
       if (group.classList.contains("sc-arrival")) continue;
       const first = group.firstElementChild;
@@ -107,9 +118,24 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
       if (prime) void group.innerText;
       else first.getBoundingClientRect();
     }
+  }
+  function measure(deadline: IdleDeadline) {
+    idle = 0;
+    if (signal.aborted || document.hidden || !page.parentElement || page.parentElement.clientWidth < 560) return;
+    read(Math.min(next + (reflow ? 1 : eagerGroups ? 16 : 6), groups.length),
+      performance.now() + (eagerGroups && !reflow ? 5 : 12), deadline);
     schedule();
   }
+  // Busy frames can leave no idle time. ResizeObserver sees newly laid
+  // out groups before the next append can invalidate their line boxes.
+  const observer = eagerGroups ? new ResizeObserver(() => {
+    if (!signal.aborted && !reflow && next < groups.length && !document.hidden &&
+        page.parentElement && page.parentElement.clientWidth >= 560)
+      read(Math.min(next + 8, groups.length), performance.now() + 2);
+  }) : undefined;
+  observer?.observe(page);
   function cancel() {
+    observer?.disconnect();
     if (idle) cancelIdleCallback(idle);
     clearTimeout(timer);
     idle = timer = 0;
@@ -125,7 +151,7 @@ function idleLayout(page: HTMLElement, doc: ScorroDocument, signal: AbortSignal,
     cancel();
     remeasure.delete(page);
   }, { once: true });
-  return { groups, schedule };
+  return { groups, schedule, finish: () => observer?.disconnect() };
 }
 
 // An early jump reserves the remaining groups in source order. Fill the
@@ -500,6 +526,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     let index = 0;
     const ordered: HTMLElement[] = [];
     let tail: ReturnType<typeof reserveTail> | undefined;
+    let checkSelection = false;
     if (navigable && idle) {
       destinations.set(page, block => {
         if (!doc.root.children[block]) return;
@@ -522,6 +549,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     function paint() {
       if (signal.aborted) return;
       try {
+        if (checkSelection) {
+          checkSelection = false;
+          checkSelectionStyle(page);
+        }
         if (tail) {
           finish(false, tail.advance(deferred));
           return;
@@ -592,6 +623,10 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
           const old = place(view, page);
           page.classList.toggle("sc-long", deferred);
           page.classList.toggle("sc-eager", eagerGroups);
+          if (desktop && index < doc.root.children.length) {
+            page.classList.add("sc-inherit-selection");
+            checkSelection = true;
+          }
           const restoreSelection = firstScreen ? previewSelection(page, fragment) : undefined;
           page.replaceChildren(fragment);
           if (batches) grouped.set(page, ordered);
@@ -608,6 +643,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
       if (!more && page.classList.contains("sc-long")) markArrival(page, doc.root.children.length - 1);
       if (eagerGroups) idle?.schedule();
       if (!more && idle) {
+        idle.finish();
         if (quickLookup) {
           afterReadingStarts(page, view, signal, () => {
             quickLookup = false;
@@ -629,10 +665,11 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
   }
   void loadDocument(input, session.signal, show).then(show).catch(fail);
   return () => {
+    if (session.signal.aborted) return;
     if (quickLookup) deferUntil.set(layoutOwner, performance.now() + lookupWindow);
     session.abort();
     cancelPaint();
-    page.classList.remove("sc-long", "sc-eager", "sc-seeking");
+    page.classList.remove("sc-long", "sc-eager", "sc-seeking", "sc-inherit-selection");
     removeSelection();
     grouped.delete(page);
     page.replaceChildren();

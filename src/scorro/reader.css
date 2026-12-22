@@ -139,7 +139,8 @@
 .sc-panel.sc-find { display: flex; align-items: center; padding: 4px 5px 4px 14px; width: min(420px, 100% - 24px); }
 .sc-find input { flex: 1; min-width: 0; background: transparent; border: none; color: inherit; font: 16px var(--sc-sans); padding: 6px 4px; }
 .sc-find span { font-size: 13px; color: var(--sc-mute); }
-.scorro-page ::highlight(scorro-found), .scorro-page .sc-found { background: var(--sc-mark); color: var(--sc-ink); }
+.scorro-page :is(.sc-find-range, .sc-find-range *)::highlight(scorro-found),
+.scorro-page .sc-found { background: var(--sc-mark); color: var(--sc-ink); }
 @container scorro (max-width: 600px) {
   .sc-top { padding: 4px 6px; gap: 0; }
   .sc-top button { min-width: 38px; padding: 0 5px; min-height: 44px; }

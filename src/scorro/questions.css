@@ -4,11 +4,13 @@
 .scorro-reader[data-margins=true]:not([data-focus]) .question-mark {
   box-shadow: -10px 0 var(--sc-paper), -12px 0 var(--sc-ochre);
 }
-.scorro-reader:not([data-focus]) .scorro-page ::highlight(scorro-notes) {
+/* Only a block with a registered range needs a custom highlight style.
+   Applying all three styles to every descendant costs memory on long pages. */
+.scorro-reader:not([data-focus]) .scorro-page :is(.question-mark, .question-mark *)::highlight(scorro-notes) {
   text-decoration: underline solid var(--sc-ochre);
   background: color-mix(in srgb, var(--sc-mark) 36%, transparent);
 }
-.scorro-page ::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
+.scorro-page :is(.sc-highlight-range, .sc-highlight-range *)::highlight(scorro-highlights) { color: var(--sc-ink); background: var(--sc-mark); }
 .scorro-page .sc-marked-formula:not(.scorro-selected) {
   background: var(--sc-mark);
   border-radius: .15em;
