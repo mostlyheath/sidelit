@@ -1,0 +1,74 @@
+{
+  "cli_version": "0.13.5",
+  "checkpoint_id": "01MAF6YRFBQ077NXQVXX1WE89H",
+  "session_id": "01a29dfe-3bf0-7df2-929f-4303cba8a9f5",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-22T15:47:32.962041715Z",
+  "branch": "main",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "browser/scorro-citations.spec.ts",
+    "browser/scorro-embed.spec.ts",
+    "docs/architecture.md",
+    "packages/engine/src/page.css",
+    "packages/engine/src/surface.ts",
+    "src/scorro/Find.tsx",
+    "src/scorro/marks.ts",
+    "src/scorro/questions.css",
+    "src/scorro/reader.css",
+    "src/style.css"
+  ],
+  "agent": "Codex",
+  "model": "gpt-6.3-astra",
+  "turn_id": "fd35fe668f9d",
+  "checkpoint_transcript_start": 3833,
+  "transcript_lines_at_start": 3833,
+  "compact_transcript_start": 576,
+  "token_usage": {
+    "input_tokens": 153252,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 26917713,
+    "output_tokens": 48966,
+    "api_call_count": 148,
+    "subagent_tokens": {
+      "input_tokens": 176886,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 3219353,
+      "output_tokens": 4973,
+      "api_call_count": 23
+    },
+    "subagent_tokens_complete": true
+  },
+  "session_token_usage": {
+    "input_tokens": 777357,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 93171690,
+    "output_tokens": 179613,
+    "api_call_count": 625,
+    "subagent_tokens": {
+      "input_tokens": 469585,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 8701001,
+      "output_tokens": 14887,
+      "api_call_count": 77
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 10,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 8,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 3
+  }
+}
