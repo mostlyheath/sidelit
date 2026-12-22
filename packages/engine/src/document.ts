@@ -85,7 +85,10 @@ export function freezeTree(node: Nodes) {
   Object.freeze(node);
 }
 
-export function assemble(input: ScorroInput, root: Root, partial = false): ScorroDocument {
+// Pairs of [first, end) block indexes for runs accepted by proseRun.
+const proseRuns = new WeakMap<ScorroDocument, readonly number[]>();
+
+export function assemble(input: ScorroInput, root: Root, partial = false, prose?: readonly number[]): ScorroDocument {
   // GitHub-style slugs, reserving generated suffixes as well as literal ones.
   const taken = new Map<string, number>();
   const headings: ScorroHeading[] = [];
@@ -102,7 +105,9 @@ export function assemble(input: ScorroInput, root: Root, partial = false): Scorr
   });
   Object.freeze(root.children);
   Object.freeze(root);
-  return Object.freeze({ input, root, headings: Object.freeze(headings), partial });
+  const doc = Object.freeze({ input, root, headings: Object.freeze(headings), partial });
+  if (prose?.length) proseRuns.set(doc, prose);
+  return doc;
 }
 
 export interface ScorroMatch {
@@ -119,7 +124,25 @@ export function findMatches(doc: ScorroDocument, query: string, limit = 1000) {
   if (!needle) return { matches, truncated: false };
   if (needle.length > SCORRO_QUERY_LIMIT) return { matches, truncated: true, tooLong: true };
   const pattern = new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, "\\$&"), "giu");
-  for (let block = 0; block < doc.root.children.length; block++) {
+  // In compact prose the only inline marks start after a space and end
+  // before punctuation, a space or the end of the line. No escapes or
+  // entities are decoded. Each letter/number run therefore occurs intact
+  // in the source. Only reject a batch on absence, never accept a hit here.
+  const runs = proseRuns.get(doc);
+  const word = runs && needle.match(/[\p{L}\p{N}]{2,}/gu)?.reduce((a, b) => a.length >= b.length ? a : b);
+  const required = word && new RegExp(word, "iu");
+  const blocks = doc.root.children;
+  for (let block = 0, run = 0; block < blocks.length; block++) {
+    if (required && runs && block === runs[run]) {
+      const end = runs[run + 1];
+      run += 2;
+      const startOffset = blocks[block].position!.start.offset!;
+      const endOffset = blocks[end - 1].position!.end.offset!;
+      if (!required.test(doc.input.text.slice(startOffset, endOffset))) {
+        block = end - 1;
+        continue;
+      }
+    }
     const text = blockText(doc, block);
     // The final failed exec resets lastIndex for the next block. Avoid cloning
     // the same Unicode expression and allocating an iterator for each block.

@@ -58,6 +58,7 @@ export async function loadDocument(
   const input = snapshot(source);
   const worker = takeWorker();
   const children: Root["children"] = [];
+  const prose: number[] = [];
   let rows: TableRow[] = [];
   let cancel: () => void;
   return new Promise<ScorroDocument>((resolve, reject) => {
@@ -78,7 +79,7 @@ export async function loadDocument(
             onPreview?.(assemble(input, data.root, true));
             break;
           case "reset":
-            children.length = rows.length = 0;
+            children.length = rows.length = prose.length = 0;
             break;
           case "rows":
             for (const source of data.rows) {
@@ -87,8 +88,15 @@ export async function loadDocument(
               rows.push(row);
             }
             break;
-          case "blocks":
+          case "blocks": {
+            // Keep compact prose runs within a worker batch. A common word
+            // in one batch needn't trigger flattening later chapters.
+            const first = children.length;
             for (const block of data.children) {
+              if (block.type === "prose") {
+                if (children.length > first && prose.at(-1) === children.length) prose[prose.length - 1]++;
+                else prose.push(children.length, children.length + 1);
+              }
               const node = expandBlock(input.text, block);
               if (rows.length) {
                 if (node.type !== "table") return fail();
@@ -99,13 +107,14 @@ export async function loadDocument(
               children.push(node);
             }
             break;
+          }
           case "pause":
             worker.postMessage({ type: "resume" } satisfies ParseRequest);
             break;
           case "complete":
             if (rows.length) return fail();
             freezeTree(data.root);
-            resolve(assemble(input, { ...data.root, children }));
+            resolve(assemble(input, { ...data.root, children }, false, prose));
             break;
         }
       } catch (error) {
