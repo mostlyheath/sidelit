@@ -15,6 +15,17 @@ function capture(doc: ScorroDocument, term: string, pick = 0) {
 }
 
 describe("Scorro passage coordinates", () => {
+  it("keeps exact UTF-16 evidence when detaching an excerpt from its revision", () => {
+    const heading = "Evidence 🌓 and e\u0301";
+    const quote = "Stars \ud800 and 📡 over the ridge";
+    const before = "Beginning of observation. ";
+    const after = " End of observation.";
+    const doc = parse("# " + heading + "\n\n" + before + quote + after);
+    const anchor = capture(doc, quote);
+    expect(anchor).toMatchObject({ path: [heading], quote, source: quote, before, after });
+    expect(resolveAnchor(doc, anchor)).toEqual({ status: "unchanged", match: anchor.match });
+  });
+
   it("skips invisible markup while mapping through escaped punctuation, entities and links", () => {
     const doc = parse("---\r\nkey: value\r\n---\r\n# One\r\n\r\n### Details\r\n\r\n😀 **X &amp; Y** in [A\\*B](secret) near &#x2606;.");
     const anchor = capture(doc, "& Y in A*B near ☆");

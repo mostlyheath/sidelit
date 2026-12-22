@@ -182,13 +182,20 @@ function valid(a: ScorroAnchor): boolean {
   return length === a.source.length;
 }
 
+// A short slice can keep a whole closed revision alive in V8. Rebuild
+// bounded excerpts from UTF-16 units without normalizing their contents.
+function detached(text: string) {
+  return text.split("").join("");
+}
+
 function freezeAnchor(a: ScorroAnchor): ScorroAnchor {
   const { block, start, end } = a.match;
   return Object.freeze({
-    version: 1, id: a.id, revision: a.revision, kind: a.kind,
-    path: Object.freeze([...a.path]), match: Object.freeze({ block, start, end }),
+    version: 1, id: detached(a.id), revision: detached(a.revision), kind: detached(a.kind),
+    path: Object.freeze(a.path.map(detached)), match: Object.freeze({ block, start, end }),
     ranges: Object.freeze(a.ranges.map(({ start, end }) => Object.freeze({ start, end }))),
-    quote: a.quote, source: a.source, repeated: a.repeated, before: a.before, after: a.after,
+    quote: detached(a.quote), source: detached(a.source), repeated: a.repeated,
+    before: detached(a.before), after: detached(a.after),
   });
 }
 
