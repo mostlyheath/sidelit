@@ -102,6 +102,8 @@ Closing the tab drops them (`disposeRich`, `disposeSource`, which also clears th
 
 `src-tauri/src/menu.rs`, `src/shortcuts.ts`, `availability.ts`, `roving.ts`: the native menus as data, one table of actions and keys that the key handler, Help, and the user guide share (`tests/menu-table.test.ts` holds it to the Rust menu), why an action is off, and one-Tab-stop lists for the tree and tabs.
 
+The desktop Vite build reads [Tauri’s target platform](https://v2.tauri.app/reference/environment-variables/) for key labels. The Mac uses modifier glyphs. Linux and Windows show Ctrl for the primary modifier. The Save state and both directions of each document bar use the same command table as Help. This affects labels only. Browser tests default to the Mac interface. Platform-specific accelerator conflicts still need desktop verification.
+
 ### Show switches and command palette
 
 `src/shown.ts`, `command-list.ts`, `CommandPalette.tsx`: the six named Show switches (off by default, one bounded key in localStorage, one reader and one writer), what the ⌘K palette lists from the action table with each action's `whyOff` reason, and the palette itself. It runs entries through `actionRef` in `App.tsx`, the same path as a menu click or key, after it closes. A switch changes only what is drawn.

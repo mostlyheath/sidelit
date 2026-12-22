@@ -1,14 +1,26 @@
 # Sidelit roadmap
 
-**Start by reading a whole report.** On a laptop, open a document too large for today's Read view, follow a citation several sections away and return to the sentence you left. Try the same page at phone width. Do this before building a library, configuring an agent or committing to a public engine API.
+**Scorro renderer-independent, Sidelit platform-aware, and performance continuously measurable.** Open a long report on macOS, Windows or Linux, follow a citation and return to the same passage. Keep that experience available to independent browser hosts and phone readers.
 
 [Product](PRODUCT.md) · [Design](DESIGN.md) · [Scorro](docs/document-engine.md) · [Reading trial](docs/reading-trial.md) · [Linear project](https://linear.app/steppe-ai/project/sidelit-1x-01fd506cf871)
 
-## Starting point
+## Native desktop reading
 
-The baseline is **1.0.4**. The Mac app already opens, edits and reviews Markdown, keeps reading places, follows evidence, and supports handoffs and read-only remote documents. Crepe still draws Read. The existing Read limit excludes the four full research reports in our [local trial](docs/reading-trial.md). The visual studies describe the experience we want to build.
+[Linear milestone](https://linear.app/steppe-ai/project/sidelit-1x-01fd506cf871/overview#milestone-8fbd094a-fc40-4709-a60a-c34bda468430) · [Measurements](bench/engines/README.md)
 
-Work in the existing repository. Develop Sidelit and Scorro, its open-source document engine, together. Each step should improve a real reading session and exercise the same package in the browser playground. Measure editor typing pauses separately in [SID-111](https://linear.app/steppe-ai/issue/SID-111/hill-climb-the-work-after-a-typing-pause-in-a-large-document). Keep a separate path for fixes that people on Stable need today.
+The 1.1.0 tree has a shared Scorro reader and browser package. The shipped desktop target is Apple Silicon macOS. Linux has a headless host and Rust checks. Windows and Linux desktop support remain goals. The original 1.0.4 reading plan below records how the work started.
+
+Run the performance lab and platform work together. Keep Rust, Tauri and the shared interface while the measurements guide the next decision.
+
+| Track | First test | Evidence still needed |
+| --- | --- | --- |
+| [Browser lab](https://linear.app/steppe-ai/issue/SID-150) and [Mac baseline](https://linear.app/steppe-ai/issue/SID-153) | Reuse the reports and visible-result checks across Chromium, WebKit and Firefox | Packaged WKWebView on Apple Silicon, cold and warm starts, resource use, keyboard and VoiceOver |
+| [Desktop conventions](https://linear.app/steppe-ai/issue/SID-151) | Use the target platform to label shared commands | Native menus, IME, fonts, clipboard, dialogs, appearance, window controls, file associations and updates |
+| [Linux](https://linear.app/steppe-ai/issue/SID-38) and [Windows](https://linear.app/steppe-ai/issue/SID-60) | Exercise a packaged WebKitGTK reader in CI and bring up Windows compilation and WebView2 | Real GNOME and KDE sessions, Windows x64 and ARM64, assistive technology, scaling and equivalent file safety checks |
+| [Independent model](https://linear.app/steppe-ai/issue/SID-152) | Locate search matches including table cells without a browser | Exercise other consumers with the same revision, anchors and destinations |
+| [Latency and memory](https://linear.app/steppe-ai/issue/SID-154) | Track native and indexed Find separately through the visible result | First and repeat opens, early navigation, long frames and retained memory on each desktop |
+
+Preserve semantic DOM, selection, accessibility, typography and the phone and low-memory paths. Consider a different renderer or a Rust or Wasm implementation when a measured limitation justifies a prototype. Compare the whole reading session, including data transfer and disposal, before adopting it. Keep editor typing pauses in [SID-111](https://linear.app/steppe-ai/issue/SID-111) and evaluate each platform release independently.
 
 ## Current trial
 
@@ -20,7 +32,7 @@ The [public playground](https://mostlyheath.github.io/sidelit/) and **View → O
 
 Try [Two waves, one recording](samples/Aliasing.md) at laptop and phone widths. The desktop trial opens its local plot on demand. Both readers preview the phase calculation, expand the table and return to the exact footnote marker. Check whether you can follow the argument without rereading the source paragraph.
 
-Keep three engine checks green as the interface changes. The [reading corpus](docs/scorro-corpus.md) covers responsiveness and source fidelity. [Passage testing](docs/scorro-anchors.md) verifies which selections survive an edit and which need review. The [standalone archive check](docs/scorro-distribution.md) exercises the reader outside Sidelit. The measured reference platform is Linux Chromium. Native WebKit and physical phone trials remain open.
+Keep three engine checks green as the interface changes. The [reading corpus](docs/scorro-corpus.md) covers responsiveness and source fidelity. [Passage testing](docs/scorro-anchors.md) verifies which selections survive an edit and which need review. The [standalone archive check](docs/scorro-distribution.md) exercises the reader outside Sidelit. Linux Chromium remains the historical reference. The three-engine browser lab complements it. Packaged desktop and physical phone trials remain open.
 
 ## 1. The page
 

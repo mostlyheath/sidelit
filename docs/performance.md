@@ -124,6 +124,8 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 
 ## Scorro reading trial
 
+The [three-engine browser lab](../bench/engines/README.md) runs the same production native and indexed workloads across Chromium, WebKit and Firefox. Use `pnpm bench:scorro:engines` for a smoke run. Its timings are separate from packaged WKWebView, WebView2 and WebKitGTK desktop measurements.
+
 See [paired table and equation results](scorro-corpus.md#paired-rendering-results) and [repeated opens and memory](scorro-corpus.md#repeated-opens-and-memory) for the latest engine trials. The older results below describe earlier builds.
 
 Run `pnpm bench:scorro:corpus` for the [eight-document reading corpus](scorro-corpus.md). It checks complete parser output and offsets, opening and scrolling delays, memory and search in a production playground. Run `pnpm bench:scorro:anchors` for [revision matching](scorro-anchors.md) on 512 passages. Both commands use shareable fixtures.
