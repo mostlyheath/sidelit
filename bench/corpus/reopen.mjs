@@ -3,15 +3,20 @@
 import { chromium } from "@playwright/test";
 import { preview } from "vite";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { LAST_REFERENCE, scorroReport } from "../scorro-report.ts";
 
 const reports = [false, true].map(revised => Buffer.from(scorroReport(1280, revised)));
 const mib = bytes => Math.round(bytes / 1048576);
+// Playwright's in-memory file transport allocates in the renderer. Keep
+// that historical benchmark and measure ordinary file paths separately.
+const disk = process.env.SCORRO_DISK_INPUT === "1";
 
 async function session(url, build, mode, round) {
   const browser = await chromium.launch();
+  const directory = disk ? mkdtempSync(join(tmpdir(), "scorro-reopen-")) : undefined;
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     const cdp = await page.context().newCDPSession(page);
@@ -35,7 +40,9 @@ async function session(url, build, mode, round) {
     }
     async function open(index, buffer, waitForReady = true) {
       const name = "revision-" + index + ".md";
-      await page.locator("input[type=file]").setInputFiles({ name, mimeType: "text/markdown", buffer });
+      const path = directory && join(directory, name);
+      if (path) writeFileSync(path, buffer);
+      await page.locator("input[type=file]").setInputFiles(path || { name, mimeType: "text/markdown", buffer });
       if (!waitForReady) {
         await page.waitForFunction(name => document.querySelector("article")?.ariaLabel === name, name);
         return;
@@ -101,11 +108,14 @@ async function session(url, build, mode, round) {
     const closed = await sample();
     await cdp.send("HeapProfiler.collectGarbage");
     const collected = await sample();
-    console.log(JSON.stringify({ round, build, mode, chromium: browser.version(), initial, opens, closed, collected }));
+    console.log(JSON.stringify({ round, build, mode, disk: disk || undefined, chromium: browser.version(), initial, opens, closed, collected }));
     // Allow browser and framework bookkeeping. A retained report has over 75,000 nodes.
     assert(collected.nodes < initial.nodes + 1000, "Unexpected retained DOM after replacing report");
     assert(collected.js < initial.js + 12, "Unexpected retained JS after replacing report");
-  } finally { await browser.close(); }
+  } finally {
+    if (directory) rmSync(directory, { recursive: true, force: true });
+    await browser.close();
+  }
 }
 
 if (process.platform !== "linux") throw Error("Local Linux Chromium and /proc are required.");

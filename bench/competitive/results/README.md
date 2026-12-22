@@ -1,5 +1,7 @@
 # Meridian reading trial
 
+See the [memory and native Find investigation](find-memory/) for the comparison against `84c1672`, repeated immediate searches, and separate measurements of file path and buffer transfers.
+
 The [early navigation comparison](early-navigation/) measures time from file selection to the last passage using Find or Contents, the subsequent native search, and rapid switching during drawing.
 
 See [native browser Find with progressive layout](native-layout/) for the comparison against `19cc8f9`, the Chromium trace summaries and the additional switching and reflow experiments.

@@ -1,0 +1,4 @@
+{"round":1,"build":"before","action":"contents","chromium":"159.0.8154.6","prose":200,"drawing":752,"requested":752,"visible":859,"ready":3691,"worstGap":191,"drift":0.71875,"native":219,"peak":426}
+{"round":1,"build":"after","action":"contents","chromium":"159.0.8154.6","prose":192,"drawing":633,"requested":633,"visible":720,"ready":3245,"worstGap":121,"drift":0.71875,"native":240,"peak":428}
+{"round":2,"build":"after","action":"contents","chromium":"159.0.8154.6","prose":110,"drawing":569,"requested":569,"visible":650,"ready":3009,"worstGap":183,"drift":0.953125,"native":241,"peak":429}
+{"round":2,"build":"before","action":"contents","chromium":"159.0.8154.6","prose":102,"drawing":749,"requested":749,"visible":816,"ready":3239,"worstGap":161,"drift":0.71875,"native":189,"peak":433}

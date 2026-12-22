@@ -511,6 +511,71 @@ In the [playground reopen test](../bench/competitive/results/early-navigation/re
 
 The [stress test](../bench/competitive/results/early-navigation/stress.txt) measured indexed Find **after ready** at 28 ms on first open and a median 23 ms on reopens. Back took 7 and 6 ms. The largest frame gap was 91 ms and the peak renderer high-water mark reached 564 MiB. All eight [corpus cases](../bench/competitive/results/early-navigation/corpus.json) passed. Across 24 opens the worst native search was 93 ms, the largest opening and scrolling gaps were 207 and 66 ms and peak memory reached 342 MiB.
 
+### Peak memory and native search variability
+
+22 December 2026. This pass compares the early navigation build (`84c1672`) with [the revised reader](../bench/competitive/results/find-memory/README.md) (`c793103`) using scoped highlight styles and earlier preparation of Chromium’s text offsets. The [raw runs and reproduction steps](../bench/competitive/results/find-memory/) use the same eight-CPU Linux host and Chromium 159.0.8154.6. The playground comparisons run both builds in alternating order. The renderer comparison alternates Scorro and markdown-it and ran at a different time from the previous renderer comparison. Times are milliseconds. Memory is the Linux high-water mark in MiB for the largest renderer process. Reopen peaks include prior opens.
+
+#### Why some immediate searches were slow
+
+The earlier traces showed forced layout on skipped text. In [five traced consecutive searches](../bench/competitive/results/find-memory/trials/trace-and-css.jsonl) at `84c1672` there were no recorded layout, style or major or minor GC spans inside the synchronous Find calls. In the slowest, only 28 of 153 article groups had been read at idle. The native call took 302 ms and presentation took another 51 ms. Another untraced open in the same trial took 317 ms synchronously and 125 ms through the two frames. Even fully laid out articles can hit slow frames.
+
+The new [layout policy](architecture.md#progressive-layout) starts up to eight bounded reads within two milliseconds after layout during drawing. It uses a ResizeObserver and shares progress with the existing idle callback. The browser can prepare offsets for the rendered text. Scorro discards the strings. One read can overrun the budget. The observer disconnects at completion, cancellation or reflow. Native Find and the readiness signal are unchanged.
+
+[Reading just before each append](../bench/competitive/results/find-memory/trials/before-append.jsonl) improved median immediate search from 256 to 235 ms in eight trials each, but moved median completion from 2,775 to 3,191 ms. With the new style rules held constant, a [second experiment](../bench/competitive/results/find-memory/trials/scheduling.jsonl) ran six opens per schedule. Reading after layout took a median cumulative 64 ms versus 149 ms before appends. The slowest visible searches were 233 ms after layout, 314 ms before appends and 346 ms with idle callbacks alone. This small experiment guided the implementation. The production results below include scheduling noise.
+
+#### Where memory went
+
+Chromium allocated highlight styles even on unmarked paragraphs. In [isolated style trials](../bench/competitive/results/find-memory/trials/paint.jsonl), making the article the only source of selection and custom highlight styles reduced the first report’s peak from about 430 to 400 MiB. A global host selection rule could then override the reader’s colors. The final implementation checks inherited selection colors against a real passage and restores the descendant rule if they differ. A host rule that applies only to other elements or arrives later can escape that check. Sidelit restricts Find, note and highlight styles to relevant blocks and their descendants. It preserves the original text nodes, math selection, fonts and line wrapping.
+
+[Flushing layout after removal, hiding before removal and emptying each batch individually](../bench/competitive/results/find-memory/trials/teardown.jsonl) still produced peaks of 820–831 MiB over four searches. Restoring automatic visibility after measuring lines took 4,132 ms to finish drawing. Leaving the groups skipped while trying to read their text kept memory low until the first native search took 1,912 ms. Neither approach was retained. The reader never forces collection.
+
+#### Production renderer after scrolling
+
+Each cell gives Scorro / markdown-it medians from the [renderer comparison](../bench/competitive/results/find-memory/pair.json). Each size has four fresh opens and eight reopens per renderer. Gap columns give the median of the maximum gap on each first open.
+
+| Report | Native first | Native reopen | First prose | Complete DOM | Opening gap | Scroll gap | First peak MiB | Reopen peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 172 KB | 33 / 38 | 36 / 35 | 43 / 228 | 325 / 232 | 86 / 228 | 35 / 32 | 153 / 169 | 180 / 192 |
+| 901 KB | 76 / 80 | 85 / 105 | 52 / 656 | 1,037 / 664 | 95 / 655 | 34 / 35 | 217 / 265 | 319 / 366 |
+| 2.75 MB | 225 / 267 | 194 / 268 | 64 / 1,699 | 2,660 / 1,726 | 131 / 1,699 | 29 / 39 | 366 / 505 | 538 / 730 |
+
+Scorro won 4, 3 and 3 of the four first-open pairs respectively. The two smaller margins are narrow. Markdown-it led the small reopen median by 1 ms. All 12 large Scorro searches took 167–258 ms, with six under 200 ms. Against [the previous run](../bench/competitive/results/early-navigation/pair.json), the median large peak went from 384 to 366 MiB on first opens and 658 to 538 MiB on reopens. The largest opening gap across the twelve large opens rose from 135 to 177 ms and the worst scrolling gap fell from 72 to 61 ms. Background drawing still costs time even when the first paragraph is available.
+
+#### Immediate search without a preceding scroll
+
+The [playground comparison](../bench/competitive/results/find-memory/README.md) uses the same 2.75 MB report and a revised copy. Each build had six fresh Chromium sessions of four successive opens. We searched for the last reference as soon as the complete article was ready, centered the selection, waited two animation frames and verified the visible text. These samples include the full reader controls. The renderer comparison above has a different interaction sequence.
+
+| Measure | 84c1672 | Revised |
+| --- | ---: | ---: |
+| Median first search, 6 observations | 278 | 235 |
+| Median reopen search, 18 observations | 261 | 214 |
+| Median across all 24 | 265 | 221 |
+| Second slowest | 352 | 281 |
+| Slowest | 396 | 376 |
+| Over 300 ms | 5 of 24 | 1 of 24 |
+| Median first ready RSS, MiB | 418 | 397 |
+| Median peak through first search, MiB | 431 | 401 |
+| Median four-open peak, MiB | 819 | 769 |
+| Range of four-open peaks, MiB | 677–878 | 715–821 |
+
+The [376 ms reopen](../bench/competitive/results/find-memory/extra-2.jsonl) had 224,996 nodes before search, approximately three reports’ worth. The count includes detached nodes awaiting collection. Neither the node count nor this small sample proves what caused that delay. Results from the same process are correlated. The observed reduction in slow calls is encouraging, but the sample cannot establish a latency ceiling.
+
+The [ten new trace summaries](../bench/competitive/results/find-memory/trials/profile.jsonl) separate elapsed time from time on Chromium’s renderer main thread. Native Find took 125–213 ms synchronously, within 1.3 ms of the thread time in every case. Additional centering took at most 0.5 ms and presentation through two frames took 9–31 ms. Across the full interval, recorded layout and style updates took 2.5–9.5 ms per search, with no recorded major or minor collection. The dominant cost in these traces was inside the native call. Tracing did not reproduce the 376 ms case and cannot tell us how Chromium spent that particular interval.
+
+After five seconds at rest, the [two paired searches](../bench/competitive/results/find-memory/paired.jsonl) were slower at 258 and 248 ms versus 230 and 215 ms. Maximum gaps during the wait fell from 63 and 43 to 50 and 37 ms. The [separate standard run](../bench/competitive/results/find-memory/reopen.jsonl) recorded immediate searches of 252, 201, 249 and 243 ms and a settled search of 200 ms. It is excluded from the table.
+
+#### Switching and reading
+
+In the same paired comparison, the largest renderer peaked at 665 and 560 MiB during four rapid indexed lookups on the previous build and 529 and 527 MiB on the revision. [Sampling the file transfer](../bench/competitive/results/find-memory/trials/transport.jsonl) showed a rise from 424 to 549 MiB while the first article’s nodes were still present. Supplying [paths to the same generated files](../bench/competitive/results/find-memory/disk.jsonl) gave peaks of 536 and 534 MiB before and 507 and 512 MiB after. We kept the standard buffer protocol for all main comparisons. Replacing the last report with a short note and requesting collection at the end left 286–287 nodes in the switching runs.
+
+When [switching before ready](../bench/competitive/results/find-memory/early-switch.jsonl), all eight lookups on each build reached the last reference during drawing. Median time including file transfer and control interactions fell from 1,326 to 1,226 ms. Peak memory was mixed at 529 and 625 MiB previously versus 544 and 551 MiB now. Each session ended with 286 nodes after collection.
+
+[Early navigation](../bench/competitive/results/find-memory/actions.jsonl) still showed each indexed result during drawing. The two open-to-match times rose from 697 and 456 ms to 732 and 912 ms. Contents jumps went from 762 and 756 to 604 and 857 ms. Peak memory fell from 442–459 to 409–431 MiB, but the worst frame gap rose from 143 to 248 ms. The revised destinations drifted by less than one pixel. After Back with Contents open, native search took 245 and 307 ms versus 251 and 309 ms previously. These are separate workloads from the 24 samples above.
+
+We also tried reading the newly visible groups of outline buttons each frame. Across the [first comparison](../bench/competitive/results/find-memory/trials/outline-1.jsonl) and [repeat](../bench/competitive/results/find-memory/trials/outline-2.jsonl), with four opens per build in total, this brought the slowest search down from 312 to 241 ms, but increased the median from 221 to 238 ms and the worst frame gap from 191 to 265 ms. The production reader retains the existing outline schedule.
+
+The [stress run](../bench/competitive/results/find-memory/stress.txt) took 52 ms for first indexed Find and 14 ms for Back. Reopen medians were 25 and 7 ms. The largest gaps on the first and three subsequent opens were 107 and 84 ms respectively, with peak memory of 424 and 639 MiB. Across [eight corpus documents](../bench/competitive/results/find-memory/corpus.json) and 24 opens, native Find reached 103 ms, the maximum opening and scrolling gaps were 134 and 65 ms and the largest peak was 322 MiB.
+
 ### Direct opening in Scorro
 
 The [desktop entry benchmark](../browser/scorro-direct.perf.ts) runs the production frontend in headless Chromium on Linux with a mocked native bridge. It measures from a queued foreground file request in a ready window. Each route gets five fresh pages per generated report, alternating order. The ordinary route requests Scorro on the first frame with editor content. The direct route fails the check if an editor appears. Times are medians in milliseconds from 2026-12-20.
