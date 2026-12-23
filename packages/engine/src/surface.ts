@@ -300,31 +300,40 @@ function atLine(blocks: HTMLCollection, line: number) {
 // WebKit lays out even skipped groups for native Find. Use ordinary wrapping
 // for their estimates, then keep the final line breaks once approached.
 function watchWrapping(page: HTMLElement, view: HTMLElement, signal: AbortSignal) {
+  const observer = new IntersectionObserver(entries => {
+    if (signal.aborted) return;
+    for (const entry of entries) if (entry.isIntersecting) typeset(entry.target);
+  }, { root: view, rootMargin: "100% 0px" });
+  function typeset(group: Element) {
+    observer.unobserve(group);
+    group.classList.remove("sc-unread");
+  }
+  let coveredTop = 0, margin = 0;
   function promote() {
     if (!page.childElementCount || signal.aborted) return;
+    // Intersections cover small scrolls. Recheck after half a viewport of
+    // cumulative movement, leaving the other half for layout adjustments.
+    const top = view.scrollTop;
+    if (Math.abs(top - coveredTop) < margin) return;
     const box = view.getBoundingClientRect();
+    coveredTop = top;
+    margin = box.height / 2;
     let row: Element | null = atLine(page.children, box.top - box.height);
     const nearby: Element[] = [];
     while (row && row.getBoundingClientRect().top < box.bottom + box.height) {
       if (row.classList.contains("sc-unread")) nearby.push(row);
       row = row.nextElementSibling;
     }
-    for (const group of nearby) group.classList.remove("sc-unread");
+    for (const group of nearby) typeset(group);
   }
   // A scrollbar jump can arrive before the next intersection notification.
   view.addEventListener("scroll", promote, { signal, passive: true });
   // A :focus-within selector on ancestors of prose makes WebKit reconsider
   // the entire article when focus moves to the Find field.
   page.addEventListener("focusin", event => {
-    if (event.target instanceof Element) event.target.closest(".sc-batch")?.classList.remove("sc-unread");
+    const group = event.target instanceof Element && event.target.closest(".sc-unread");
+    if (group) typeset(group);
   }, { signal });
-  const observer = new IntersectionObserver(entries => {
-    if (signal.aborted) return;
-    for (const entry of entries) if (entry.isIntersecting) {
-      entry.target.classList.remove("sc-unread");
-      observer.unobserve(entry.target);
-    }
-  }, { root: view, rootMargin: "100% 0px" });
   signal.addEventListener("abort", () => observer.disconnect(), { once: true });
   return observer;
 }
@@ -346,25 +355,34 @@ export function place(view: HTMLElement, page: HTMLElement): Place {
   return { block: Number(node.dataset.block), fraction: (line - rect.top) / Math.max(1, rect.height) };
 }
 
+// Track only the handful of prepared rows. Searching the entire article for
+// them on every keystroke also churns styles on a repeated destination.
+const arrivals = new WeakMap<HTMLElement, Set<Element>>();
+
 // A jump can skip thousands of paragraphs. Give the browser real boxes around
 // the destination before measuring it, so materializing earlier lines can't
 // move the target after Find, Contents or Back has returned to the user.
 export function prepareDestination(page: HTMLElement, block: number) {
   destinations.get(page)?.(block);
   if (!page.classList.contains("sc-long")) return;
-  for (const old of page.querySelectorAll(".sc-arrival")) old.classList.remove("sc-arrival");
-  markArrival(page, block);
+  markArrival(page, block, true);
 }
 
-function markArrival(page: HTMLElement, block: number) {
+function markArrival(page: HTMLElement, block: number, replace = false) {
   const blocks = blocksOf(page);
+  const previous = arrivals.get(page);
+  // Finishing the draw also prepares End, without undoing an earlier jump.
+  const next = new Set(replace ? undefined : previous);
   for (let i = Math.max(0, block - 24); i <= block && i < blocks.length; i++) {
-    if (blocks[i]) {
-      const row = blocks[i].closest(".sc-batch") ?? blocks[i];
-      row.classList.remove("sc-unread");
-      row.classList.add("sc-arrival");
-    }
+    const node = blocks[i];
+    if (node) next.add(node.closest(".sc-batch") ?? node);
   }
+  if (previous) for (const old of previous) if (!next.has(old)) old.classList.remove("sc-arrival");
+  for (const row of next) {
+    if (previous?.has(row)) continue;
+    if (!row.classList.replace("sc-unread", "sc-arrival")) row.classList.add("sc-arrival");
+  }
+  arrivals.set(page, next);
 }
 
 // A size or font change invalidates every line. Return to demand-driven
@@ -503,6 +521,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     cancelPaint();
     page.replaceChildren();
     grouped.delete(page);
+    arrivals.delete(page);
     status({ stage: "failed", error: "Scorro couldn’t display the complete document. The source is unchanged." });
   };
   function show(doc: ScorroDocument) {
@@ -712,6 +731,7 @@ export function mountPage(page: HTMLElement, view: HTMLElement, input: ScorroInp
     page.classList.remove("sc-long", "sc-eager", "sc-seeking", "sc-inherit-selection");
     removeSelection();
     grouped.delete(page);
+    arrivals.delete(page);
     page.replaceChildren();
   };
 }

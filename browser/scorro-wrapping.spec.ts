@@ -51,6 +51,15 @@ test("deferred wrapping keeps visible prose, destinations and print fully typese
     const after = wrapping(p);
     await frame();
     check();
+    const row = p.closest(".sc-batch")!;
+    const prepared = row.classList.contains("sc-arrival");
+    const mutations = new MutationObserver(() => {});
+    mutations.observe(article, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    reader.reveal(target);
+    const repeatedWrites = mutations.takeRecords().length;
+    mutations.disconnect();
+    reader.goTo(0);
+    const released = !row.classList.contains("sc-arrival") && wrapping(p) === "pretty";
     const nativeQuery = "Exposure 126.2.";
     getSelection()!.removeAllRanges();
     const found = (window as Window & { find(q: string): boolean }).find(nativeQuery);
@@ -69,16 +78,27 @@ test("deferred wrapping keeps visible prose, destinations and print fully typese
       await frame();
       check();
     }
+    // Approach an untouched group in steps smaller than half the pane.
+    const next = article.querySelector(".sc-unread")!;
+    view.scrollTop += next.getBoundingClientRect().top - view.getBoundingClientRect().bottom - 3 * view.clientHeight;
+    await frame();
+    for (let i = 0; i < 20; i++) {
+      view.scrollTop += 80;
+      await frame();
+      check();
+    }
+    const approached = !next.classList.contains("sc-unread");
     reader.setAppearance({ fontSize: 24, width: 24 });
     await frame();
     await frame();
     check();
-    return { early, pending, before, focus, jumped, after, missed, alreadyRead: wrapping(p), visible, selected: selection.toString() };
+    return { early, pending, before, focus, jumped, after, prepared, repeatedWrites, released, approached,
+      missed, alreadyRead: wrapping(p), visible, selected: selection.toString() };
   }, scorroReport(180));
   expect(result.pending).toBeGreaterThan(20);
   expect(result).toMatchObject({
     early: true, before: "auto", focus: "pretty", jumped: true, after: "pretty", missed: [], alreadyRead: "pretty",
-    visible: true, selected: "Exposure 126.2.",
+    prepared: true, repeatedWrites: 0, released: true, approached: true, visible: true, selected: "Exposure 126.2.",
   });
   const unread = await page.evaluateHandle(() => document.querySelector("main .sc-unread p")!);
   await page.emulateMedia({ media: "print" });
