@@ -70,6 +70,8 @@ test("Shift+F10 focuses paragraph actions and Escape returns to reading", async 
   await page.keyboard.press("Shift+F10");
   await expect(button(page, "Highlight")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(button(page, "Question")).toBeFocused();
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe(await later.textContent());
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Your question" })).toBeFocused();
   await expect(page.locator(".question-sheet blockquote")).toContainText("Suppose two");

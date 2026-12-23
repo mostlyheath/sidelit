@@ -37,6 +37,8 @@ This WebKit build lacked idle callbacks and used deferred layout. Chromium and F
 
 ## Desktop checks
 
+Run `pnpm exec playwright test --config bench/engines/playwright.config.ts` from the repository root after installing WebKit. These interaction tests exercise the Mac probe on a mock file service, Find dismissal, paragraph selection by pointer and touch, and Shift+F10 followed by Tab. WebKit can clear the native selection when focus enters a button. The keyboard test checks that the selected passage survives moving between actions and reaches the question draft. Run this separately from timing workloads.
+
 The [Linear milestone](https://linear.app/steppe-ai/project/sidelit-1x-01fd506cf871/overview#milestone-8fbd094a-fc40-4709-a60a-c34bda468430) tracks the separate native trials. Run a packaged test build on Apple Silicon WKWebView, Windows WebView2 and Linux WebKitGTK as each port becomes available. Record OS and webview version, CPU, GPU, memory, scale, refresh rate and power conditions. Include cold launch, user input to visible indexed result, Contents during drawing, Back, resize, switching and the combined process memory footprint. Keep the [human trial](../../docs/reading-trial.md) for typography, assistive technology, real keyboard and pointer behavior and physical phones. Publish only aggregate measurements from public inputs.
 
 ## WebKit layout experiment

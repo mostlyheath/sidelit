@@ -100,6 +100,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
   const [notes, setNotes] = useState<ReadingNote[]>(() => memory?.notes ?? []);
   const [highlights, setHighlights] = useState<ScorroAnchor[]>(() => memory?.highlights ?? []);
   const [selected, setSelected] = useState(false);
+  const selectedRange = useRef<Range | null>(null);
   useEffect(() => { if (selected) library?.prepare(); }, [selected, library]);
   const initialQuestion = useRef(library?.target?.noteId);
   const [group, setGroup] = useState<string[] | undefined>(() => {
@@ -172,12 +173,25 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
   useEffect(() => {
     function update() {
       const sel = document.getSelection();
-      setSelected(!!sel && !sel.isCollapsed && article.contains(sel.anchorNode) && article.contains(sel.focusNode));
+      const inside = !!sel && !sel.isCollapsed && article.contains(sel.anchorNode) && article.contains(sel.focusNode);
+      selectedRange.current = inside && sel.rangeCount === 1 ? sel.getRangeAt(0).cloneRange() : null;
+      setSelected(inside);
     }
     update();
     document.addEventListener("selectionchange", update);
     return () => document.removeEventListener("selectionchange", update);
   }, [article]);
+
+  // WebKit clears the text selection on keyboard focus, including Tab
+  // between actions. Restore it only while entering this selection's bar.
+  function keepSelection() {
+    const sel = document.getSelection();
+    const range = selectedRange.current;
+    if (sel?.isCollapsed && range && !range.collapsed && article.contains(range.commonAncestorContainer)) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  }
 
   // Anchor the desktop actions to a single selected block. Never measure a
   // selection spanning a long report, which could force offscreen layout.
@@ -429,8 +443,8 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       onClick={() => { setGroup(undefined); setMode(draft ? "ask" : "list"); setRecent(undefined); toggle(); }}>
       <i aria-hidden="true">{collection === "Thoughts" || draft?.kind === "thought" ? "✎" : "?"}</i><span>{label}</span>
     </button>, summaryHost);
-  // Keep the gutter button in its normal slot behind panels. Removing it
-  // and its pointerleave listener makes WebKit revisit the whole article.
+  // Removing the gutter button makes the reading pane the last child.
+  // That sibling change can make WebKit revisit the whole article.
   if (!visible) return <>{saved}<ParagraphAction article={article} disabled /></>;
   if (repair?.picking) return <>
     {saved}
@@ -458,7 +472,7 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
         toggle();
       }} />}
     {!selected && summary}
-    {selected && <div ref={actions} className="question-actions" onPointerDown={event => event.preventDefault()}>
+    {selected && <div ref={actions} className="question-actions" onFocus={keepSelection} onPointerDown={event => event.preventDefault()}>
       <button onClick={() => begin("highlight")}><i aria-hidden="true" />Highlight</button>
       {draft ? <button onClick={() => { setMode("ask"); setRecent(undefined); toggle(); }}>{resume}</button> : <>
         <button onClick={() => begin("question")}>Question</button>
