@@ -107,9 +107,9 @@ pub fn read_canonical(path: &Path, limit: u64) -> Result<Vec<u8>> {
     read_file(&file, limit)
 }
 
-/// Reads one of the app's own files, refusing a link only as the last name. Not for a path a
+/// Opens one of the app's own files, refusing a link as the last name. Not for a path a
 /// grant was checked against; use `read_canonical`.
-pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub fn open_private(path: &Path) -> Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -118,13 +118,17 @@ pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
         // A path can become a pipe or symlink between authorization and open.
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     }
-    let file = options
+    options
         .open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    read_file(&file, limit)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn read_file(file: &fs::File, limit: u64) -> Result<Vec<u8>> {
+pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    read_file(&open_private(path)?, limit)
+}
+
+/// Allow one extra byte so a caller can detect growth beyond the limit.
+pub fn bounded_reader(file: &fs::File, limit: u64) -> Result<io::Take<&fs::File>> {
     let meta = file.metadata().map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > limit {
         return Err(format!(
@@ -132,8 +136,12 @@ pub fn read_file(file: &fs::File, limit: u64) -> Result<Vec<u8>> {
             limit / 1024 / 1024
         ));
     }
+    Ok(file.take(limit + 1))
+}
+
+pub fn read_file(file: &fs::File, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(limit + 1)
+    bounded_reader(file, limit)?
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > limit {

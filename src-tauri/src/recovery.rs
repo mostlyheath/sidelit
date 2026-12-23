@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     fs,
-    io::Write,
+    io::{self, BufRead, BufReader, BufWriter, Seek, Write},
     path::{Component, Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -14,6 +14,30 @@ use std::{
 
 const MAX_SESSION_BYTES: u64 = 64 * 1024 * 1024;
 const RETENTION_SECONDS: u64 = 7 * 24 * 60 * 60;
+
+// Bound the encoded record as it is streamed to the private temporary file.
+// JSON escaping can exceed the size of an otherwise valid session.
+struct CheckpointWriter<'a> {
+    file: &'a mut fs::File,
+    remaining: u64,
+}
+
+impl Write for CheckpointWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            return Err(io::Error::other(
+                "Encoded recovery session exceeds 64 MiB; the previous checkpoint was kept",
+            ));
+        }
+        let n = self.file.write(bytes)?;
+        self.remaining -= n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -223,6 +247,29 @@ fn now() -> u64 {
         .as_secs()
 }
 
+// Check the whole file on every write, but skip allocating all the previous
+// drafts just to inspect their envelope.
+fn newer_checkpoint(path: &Path) -> Option<u64> {
+    #[derive(Deserialize)]
+    struct Header {
+        version: u64,
+    }
+    let mut file = files::open_private(path).ok()?;
+    let bounded = files::bounded_reader(&file, files::MAX_VERSION_PROBE).ok()?;
+    let mut reader = BufReader::with_capacity(64 * 1024, bounded);
+    // Serde also accepts positional arrays for structs. Only fast-path objects.
+    if reader.fill_buf().ok()?.first() == Some(&b'{') {
+        if let Ok(header) = serde_json::from_reader::<_, Header>(&mut reader) {
+            return (reader.get_ref().limit() > 0 && header.version > FORMAT)
+                .then_some(header.version);
+        }
+    }
+    // Preserve the existing probe for duplicate version fields and unusual JSON.
+    file.rewind().ok()?;
+    let bytes = files::read_file(&file, files::MAX_VERSION_PROBE).ok()?;
+    files::newer_format(&serde_json::from_slice(&bytes).ok()?, "version", FORMAT)
+}
+
 impl Store {
     /// The version of recovery data from a newer Sidelit, once loaded. For Copy Diagnostics.
     pub fn newer(&self) -> Option<u64> {
@@ -300,24 +347,18 @@ impl Store {
     }
     fn write(&mut self, path: &Path, mut record: Record) -> Result<()> {
         // A newer Sidelit may have written here since this one read the file.
-        if let Some(version) = files::newer_file(path, "version", FORMAT) {
+        if let Some(version) = newer_checkpoint(path) {
             self.newer = Some(version);
             self.record = Some(Record::default());
             self.by_default = false;
             return Err(LEFT_ALONE.into());
         }
         record.saved_at = now();
-        let bytes = serde_json::to_vec(&record).map_err(|e| e.to_string())?;
-        if bytes.len() as u64 > MAX_SESSION_BYTES {
-            return Err(
-                "Encoded recovery session exceeds 64 MiB; the previous checkpoint was kept".into(),
-            );
-        }
         // Only an intentional opt-out should leave an empty recovery folder. Never remove a
         // pre-existing folder or one containing a checkpoint, even if syncing it failed.
         let parent = path.parent().ok_or("Missing recovery directory")?;
         let fresh = !parent.try_exists().map_err(|e| e.to_string())?;
-        if let Err(error) = Self::persist(path, &bytes) {
+        if let Err(error) = Self::persist(path, &record) {
             if fresh {
                 let _ = fs::remove_dir(parent);
             }
@@ -327,12 +368,21 @@ impl Store {
         self.by_default = false;
         Ok(())
     }
-    fn persist(path: &Path, bytes: &[u8]) -> Result<()> {
+    fn persist(path: &Path, record: &Record) -> Result<()> {
         let parent = Self::private_folder(path)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        temp.write_all(bytes)
-            .and_then(|_| temp.as_file().sync_all())
-            .map_err(|e| e.to_string())?;
+        {
+            let mut writer = BufWriter::with_capacity(
+                64 * 1024,
+                CheckpointWriter {
+                    file: temp.as_file_mut(),
+                    remaining: MAX_SESSION_BYTES,
+                },
+            );
+            serde_json::to_writer(&mut writer, record).map_err(|e| e.to_string())?;
+            writer.flush().map_err(|e| e.to_string())?;
+        }
+        temp.as_file().sync_all().map_err(|e| e.to_string())?;
         temp.persist(path).map_err(|e| e.to_string())?;
         fs::File::open(parent)
             .and_then(|f| f.sync_all())
@@ -424,6 +474,31 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn streamed_checkpoints_preserve_bytes_and_survive_an_oversized_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("private");
+        let path = parent.join("session.json");
+        let mut store = Store::default();
+        let mut draft = session();
+        let text = "µ🌒\r\n\t\"\\\0".repeat(100_000);
+        draft.documents[0].text = text.clone();
+        store.checkpoint(&path, draft).unwrap();
+        let bytes = serde_json::to_vec(store.load(&path).unwrap()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        let mut oversized = session();
+        oversized.documents[0].text = "\0".repeat(11 * 1024 * 1024);
+        let error = store.checkpoint(&path, oversized).unwrap_err();
+        assert!(error.contains("Encoded recovery"), "{error}");
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        for saved in [&mut store, &mut Store::default()] {
+            let restored = saved.load(&path).unwrap().session.as_ref().unwrap();
+            assert_eq!(restored.documents[0].text, text);
+        }
+    }
+
     #[test]
     fn a_failed_first_checkpoint_does_not_turn_recovery_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -775,6 +850,30 @@ mod tests {
         let status = store.enable(&path, false).unwrap();
         assert_eq!(status.newer, None);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn streamed_version_check_matches_the_file_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let large = format!(r#"{{"extra":"{}","version":3}}"#, "x".repeat(130_000));
+        for json in [
+            &large[..],
+            r#"{"nested":{"version":4},"version":1}"#,
+            r#"{"version":1,"version":2}"#,
+            r#"{"version":2,"version":1}"#,
+            r#" {"version":3}"#,
+            r#"{"version":2"#,
+            r#"{"version":2}{}"#,
+            r#"{"enabled":true}"#,
+            "[2]",
+        ] {
+            fs::write(&path, json).unwrap();
+            assert_eq!(
+                newer_checkpoint(&path),
+                files::newer_file(&path, "version", FORMAT)
+            );
+        }
     }
 
     #[test]
