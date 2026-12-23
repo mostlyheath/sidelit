@@ -124,7 +124,7 @@ Pele draws in one synchronous call, so a timer cannot stop a slow drawing; it co
 
 ## Scorro reading trial
 
-The [three-engine browser lab](../bench/engines/README.md) runs the same production native and indexed workloads across Chromium, WebKit and Firefox. Use `pnpm bench:scorro:engines` for a smoke run. Its timings are separate from packaged WKWebView, WebView2 and WebKitGTK desktop measurements.
+The [three-engine browser lab](../bench/engines/README.md) runs the same production native and indexed workloads across Chromium, WebKit and Firefox. Use `pnpm bench:scorro:engines` for a smoke run. The [packaged Mac comparison](../bench/engines/README.md#apple-silicon-results-on-22-december-2026) measures opening and both Find paths inside Sidelit on a hosted Apple Silicon Mac. Its timings are separate from the browser lab.
 
 See [paired table and equation results](scorro-corpus.md#paired-rendering-results) and [repeated opens and memory](scorro-corpus.md#repeated-opens-and-memory) for the latest engine trials. The older results below describe earlier builds.
 

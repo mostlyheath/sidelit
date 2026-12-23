@@ -72,3 +72,35 @@ The [driver](../../scripts/scorro-mac.py) runs the baseline, candidate, candidat
 - The [probe](mac.js) starts the opening clock just before the CLI request, including driver return, process launch, handoff and local reads. It records the first frame with the opening paragraph in the reading pane, readiness and the longest frame gap. Only the smallest report gets a fresh app process.
 - Indexed Find times the toolbar click to the input separately. Search begins with a synthetic whole-query input. Native Find begins at `window.find` and includes centering. Both record synchronous work and time through two animation frames, checking the exact final reference inside the pane. The probe then returns to the opening paragraph and measures the longest frame gap over 30 programmatic scroll steps.
 - These release-mode test apps use real Rust and WKWebView. The transparent window uses forced focus and disables occlusion detection. Frame callbacks cannot establish on-screen presentation time. Confirm real keyboard handling, trackpad scrolling, VoiceOver, typography and combined app and WebKit memory in a separate foreground trial. The installed Nightly never exposes this test driver.
+
+### Apple Silicon results on 22 December 2026
+
+[Run 51216532156](https://github.com/mostlyheath/sidelit/actions/runs/51216532156) compared the source of Nightly 1.1.1-nightly.20261222 (`84c1672`) with `86ee75a` on a GitHub-hosted virtual Apple M1 with 7 GiB RAM, macOS 15.8.3, and a 1024 × 653 webview at scale 1. The [raw report](results/mac-86ee75a.json) contains all 48 visits. The first attempt timed out when WebDriver queried Home during launch. We excluded that entire run and repeated the comparison with a connection delay and retry for the read-only poll. Application code was unchanged.
+
+Both builds used ungrouped layout on every visit. WKWebView reported support for content visibility and intrinsic size and lacked both idle callbacks and CSS scroll anchoring. [The surface](../../packages/engine/src/surface.ts) requires scroll anchoring to batch blocks safely. This explains why the desktop and Linux WebKit workloads exercised different layout policies. Browser version, OS, hardware and the interaction also differ.
+
+Each cell shows Nightly / candidate in milliseconds. For each visit type, search columns give the midpoint of **two** measurements per build, with separate app processes for indexed and native Find. The panel column covers the toolbar click until the input is present. The indexed column starts at query input. Both search columns include two animation frames and result verification.
+
+| Report | Visit | Find panel | Indexed | Native |
+| --- | --- | ---: | ---: | ---: |
+| 172 KB | First | 31 / 25 | 57.5 / 36 | 35.5 / 41 |
+| 172 KB | Reopen | 23.5 / 23 | 61.5 / 45.5 | 31 / 29.5 |
+| 901 KB | First | 69 / 58 | 62.5 / 30 | 77 / 57.5 |
+| 901 KB | Reopen | 103 / 73 | 55.5 / 43.5 | 78.5 / 63 |
+| 2.75 MB | First | 216.5 / 202 | 88 / 48.5 | 224 / 159.5 |
+| 2.75 MB | Reopen | 176.5 / 180 | 75 / 53.5 | 193.5 / 178.5 |
+
+On the largest report, candidate native Find took 155 and 164 ms on first visits, 163 and 194 ms on reopens. Four visits cannot establish consistent tail latency. Synchronous indexed input dispatch took 12–15 ms. Opening the panel took 169–235 ms. Adding the panel and query intervals within each visit gave 223–278 ms, excluding any pause to type. Profile panel opening separately, including whether work left at readiness delays its first frame.
+
+The following opening medians and worst frame gaps combine the four visits per build and visit type across the two workloads. The opening clock includes the CLI handoff. The first report in each process also pays for the first reader load. The scrolling test runs after returning from Find.
+
+| Report | Visit | First prose | Ready | Worst opening gap | Worst scroll gap |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 172 KB | First | 395.5 / 417.5 | 677.5 / 638.5 | 76 / 62 | 28 / 26 |
+| 172 KB | Reopen | 166 / 135 | 330 / 284 | 46 / 48 | 32 / 40 |
+| 901 KB | First | 168 / 121 | 1,171.5 / 948.5 | 80 / 69 | 25 / 27 |
+| 901 KB | Reopen | 202 / 165 | 1,195 / 1,169.5 | 73 / 69 | 41 / 33 |
+| 2.75 MB | First | 219.5 / 192 | 5,897.5 / 6,051.5 | 185 / 177 | 50 / 57 |
+| 2.75 MB | Reopen | 286 / 265.5 | 6,632.5 / 6,192 | 232 / 192 | 62 / 42 |
+
+Small-report first prose and native Find, large-report first readiness and several worst gaps were slower in this sample. Large indexed reopens alone also had slower median first prose (248.5 / 320.5 ms). Repeat on physical hardware before attributing these differences to a code change. All focus guards, fixture hashes, document byte checks, result and return checks passed. Process memory, real Cmd+F, initial file launch from Finder and foreground presentation remain unmeasured.
