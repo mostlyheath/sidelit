@@ -429,7 +429,9 @@ export const Questions = memo(function Questions({ doc, article, visible, open, 
       onClick={() => { setGroup(undefined); setMode(draft ? "ask" : "list"); setRecent(undefined); toggle(); }}>
       <i aria-hidden="true">{collection === "Thoughts" || draft?.kind === "thought" ? "✎" : "?"}</i><span>{label}</span>
     </button>, summaryHost);
-  if (!visible) return saved;
+  // Keep the gutter button in its normal slot behind panels. Removing it
+  // and its pointerleave listener makes WebKit revisit the whole article.
+  if (!visible) return <>{saved}<ParagraphAction article={article} disabled /></>;
   if (repair?.picking) return <>
     {saved}
     <ParagraphAction article={article} />

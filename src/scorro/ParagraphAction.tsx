@@ -2,12 +2,17 @@ import { useLayoutEffect, useRef } from "react";
 import { blocksOf, place } from "./surface";
 import "./paragraph-action.css";
 
-export function ParagraphAction({ article }: { article: HTMLElement }) {
+export function ParagraphAction({ article, disabled = false }: { article: HTMLElement; disabled?: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const focusActions = useRef(false);
 
   // The native selection causes Questions to mount its action bar on the next render.
   useLayoutEffect(() => {
+    if (disabled) {
+      button.current!.hidden = true;
+      focusActions.current = false;
+      return;
+    }
     if (!focusActions.current) return;
     focusActions.current = false;
     article.closest(".sc-main")?.querySelector<HTMLButtonElement>(".question-actions button")?.focus({ preventScroll: true });
@@ -28,14 +33,14 @@ export function ParagraphAction({ article }: { article: HTMLElement }) {
       control.hidden = true;
     }
     function hover(event: PointerEvent) {
-      if (event.pointerType === "touch" || event.buttons || control.contains(event.target as Node)) return;
+      if (control.disabled || event.pointerType === "touch" || event.buttons || control.contains(event.target as Node)) return;
       const p = paragraph(event.target as Node);
       if (!p) {
         // Crossing the gutter to reach the control must leave it clickable.
         if (event.target !== pane && event.target !== article) hide();
         return;
       }
-      if (p === hovered || !document.getSelection()?.isCollapsed) return;
+      if ((p === hovered && !control.hidden) || !document.getSelection()?.isCollapsed) return;
       hide();
       const box = p.getBoundingClientRect();
       const view = pane.getBoundingClientRect();
@@ -58,14 +63,14 @@ export function ParagraphAction({ article }: { article: HTMLElement }) {
     }
     function tap(event: MouseEvent) {
       // On narrow screens leave taps on text, links and selection handles alone.
-      if (event.target !== pane || pane.clientWidth >= 560 || event.detail !== 1 || event.button || event.defaultPrevented) return;
+      if (control.disabled || event.target !== pane || pane.clientWidth >= 560 || event.detail !== 1 || event.button || event.defaultPrevented) return;
       const box = article.getBoundingClientRect();
       if (event.clientX >= box.left && event.clientX <= box.right) return;
       const p = paragraph(document.elementFromPoint(box.left + 2, event.clientY));
       if (p) select(p, false);
     }
     function key(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (control.disabled || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "Escape" && (event.target as Element).closest(".question-actions")) {
         event.preventDefault();
         document.getSelection()?.removeAllRanges();
@@ -119,7 +124,7 @@ export function ParagraphAction({ article }: { article: HTMLElement }) {
     };
   }, [article]);
 
-  return <button ref={button} hidden tabIndex={-1} className="sc-paragraph-action"
+  return <button ref={button} hidden disabled={disabled} tabIndex={-1} className="sc-paragraph-action"
     aria-label="Select paragraph" aria-keyshortcuts="Shift+F10" title="Select paragraph (Shift+F10)"
     onPointerDown={event => event.preventDefault()}>
     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">

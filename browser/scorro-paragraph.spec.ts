@@ -33,6 +33,29 @@ test("a paragraph action leaves prose intact and a second paragraph can answer t
   await expect(later).toBeInViewport();
 });
 
+test("Find suspends the same paragraph control and restores it on dismissal", async ({ page }) => {
+  const paragraph = page.locator("article p").filter({ hasText: "Imagine a model" });
+  const control = page.locator(".sc-paragraph-action");
+  await paragraph.hover();
+  await expect(control).toBeVisible();
+  const original = await control.elementHandle();
+  await page.keyboard.press("Control+f");
+  await expect(page.getByRole("textbox", { name: "Find in document" })).toBeFocused();
+  await expect(control).toBeHidden();
+  await expect(control).toBeDisabled();
+  await page.mouse.move(0, 0);
+  await paragraph.hover();
+  await expect(control).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Find in document")).toBeFocused();
+  await page.mouse.move(0, 0);
+  await paragraph.hover();
+  await expect(control).toBeVisible();
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+  await control.click();
+  await expect(button(page, "Highlight")).toBeVisible();
+});
+
 test("Shift+F10 focuses paragraph actions and Escape returns to reading", async ({ page }) => {
   await pane(page).focus();
   await page.keyboard.press("Shift+F10");
