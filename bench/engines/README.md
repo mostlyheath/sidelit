@@ -51,3 +51,24 @@ The [alternating trial](results/idle-trial.jsonl) used two processes per build a
 | 2.75 MB | 67.5 / 90.5 | 829.5 / 3,498.5 | 81.5 / 123 | 89 / 80 | 2,215.5 / 230 |
 
 We rejected the eager policy. It moved substantial work into opening, and the four large Find calls through visibility still took 211–271 ms. Check the actual desktop webviews before trying a smaller amount of preparation between paints. Keep preview eligibility separate in the next comparison. Memory and indexed Find were unmeasured in this diagnostic.
+
+## Packaged Mac comparison
+
+Run **Benchmarks** manually with **Compare packaged Sidelit** checked. The job builds the selected ref and the source behind the public Nightly tag in separate folders on one Apple Silicon runner. Check both commit IDs in the log. Only the JSON results go into the `scorro-mac` artifact. The job has read-only repository access and no release step.
+
+On a Mac with Node 24, install with `pnpm install --frozen-lockfile` and build the candidate as follows.
+
+```sh
+pnpm tauri build --bundles app --features desktop-test --config '{"identifier":"app.sidelit.scorro-b","productName":"Scorro Check B"}'
+export SIDELIT_TEST_BINARY="$PWD/src-tauri/target/release/bundle/macos/Scorro Check B.app/Contents/MacOS/sidelit"
+pnpm bench:scorro:mac
+```
+
+For a paired run, build the baseline separately with identifier `app.sidelit.scorro-a` and name `Scorro Check A`. Set `SIDELIT_BASE_BINARY` to the absolute path to its executable before running the candidate's command. Follow the [background test procedure](../../docs/development.md#desktop-smoke-tests). Keep port 4445 free, use only disposable test profiles and never distribute these builds.
+
+The [driver](../../scripts/scorro-mac.py) runs the baseline, candidate, candidate and baseline in order, then repeats with new app processes for native Find. Each process opens and closes each of the three public reports twice, in increasing size order. The second visit reads the same file again. The driver checks unchanged bytes after each close. Results accumulate in `test-results/scorro-mac/`. Compare only files with `complete` set to true. Two runs per build per mode are a smoke check. Keep visits separate and repeat on idle hardware before drawing conclusions about outliers.
+
+- `launchToDriverHome` includes app startup, WebDriver session setup and polling until Home. It is an upper bound with coarse polling.
+- The [probe](mac.js) starts the opening clock just before the CLI request, including driver return, process launch, handoff and local reads. It records the first frame with the opening paragraph in the reading pane, readiness and the longest frame gap. Only the smallest report gets a fresh app process.
+- Indexed Find times the toolbar click to the input separately. Search begins with a synthetic whole-query input. Native Find begins at `window.find` and includes centering. Both record synchronous work and time through two animation frames, checking the exact final reference inside the pane. The probe then returns to the opening paragraph and measures the longest frame gap over 30 programmatic scroll steps.
+- These release-mode test apps use real Rust and WKWebView. The transparent window uses forced focus and disables occlusion detection. Frame callbacks cannot establish on-screen presentation time. Confirm real keyboard handling, trackpad scrolling, VoiceOver, typography and combined app and WebKit memory in a separate foreground trial. The installed Nightly never exposes this test driver.
