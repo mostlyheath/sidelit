@@ -46,6 +46,33 @@ test("opt in without remounting the editor, then start in Scorro without either 
 test.describe("direct Scorro opens", () => {
   test.use({ config, editorFirst: false });
 
+  test("Mac Home can load reader code without starting a parser or opening a document", async ({ page, mock }) => {
+    const mac = (process.env.TAURI_ENV_PLATFORM ?? "darwin") === "darwin";
+    const requests: string[] = [];
+    page.on("framenavigated", frame => { if (frame === page.mainFrame()) requests.length = 0; });
+    page.on("request", req => {
+      if (new URL(req.url()).pathname.endsWith("/src/scorro/Reader.tsx")) requests.push("reader");
+    });
+    page.on("worker", () => requests.push("worker"));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "deviceMemory", { value: Number(sessionStorage.getItem("test-memory")) });
+    });
+    for (const memory of [4, 8]) {
+      await page.evaluate(value => sessionStorage.setItem("test-memory", String(value)), memory);
+      await page.reload();
+      await page.locator(".app:not([inert]) .home-bar").waitFor();
+      await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      if (mac && memory === 8) await expect.poll(() => requests).toEqual(["reader"]);
+      else expect(requests).toEqual([]);
+      expect(await mock.calls("open_document")).toEqual([]);
+      await expect(reader(page)).toHaveCount(0);
+    }
+    await mock.queue([arrival]);
+    await ready(page);
+    expect(requests).toContain("worker");
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+
   test("paper follows the reader into the title bar and Home, while Source uses the editor theme", async ({ page, mock }) => {
     const frame = async () => (await mock.calls("set_frame_color")).at(-1)?.args.color;
     await mock.queue([arrival]);

@@ -451,6 +451,17 @@ export default function App() {
   const scorroPath = scorroSession?.path;
   const inReader = !!scorroSession?.inline && scorroPath === active && !serverUrl;
   const home = openScorro && !active && !serverUrl;
+  useEffect(() => {
+    // Use a Home frame to load just the reader module for a later open.
+    // Keep parser workers and document access tied to a real open.
+    if (import.meta.env.SIDELIT_PLATFORM !== "darwin" || !initialized || !home || activePdf) return;
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (memory !== undefined && memory <= 4) return;
+    const frame = requestAnimationFrame(() => {
+      if (!document.hidden) prepareReadingView();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialized, home, activePdf]);
   const readingWindow = inReader || home || (!!activePdf && !serverUrl);
   // Keep the opening order when alternating between text and PDF documents.
   const tabOrder = useRef(new Map<string, number>());
