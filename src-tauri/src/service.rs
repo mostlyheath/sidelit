@@ -434,10 +434,50 @@ pub async fn open_document(
     app: AppHandle,
     state: State<'_, Service>,
     path: PathBuf,
-) -> Result<Opened> {
+    utf8_version: Option<u8>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<tauri::ipc::Response> {
     let opened = open_granted(&state, &path)?;
     sync_watches(&app, &state);
-    Ok(opened)
+    // Tauri 2's postMessage fallback serializes raw bytes as a JSON number
+    // array on Mac. Only the fetch transport supplies this callback header.
+    let version = utf8_version.filter(|_| request.headers().contains_key("tauri-callback"));
+    open_response(opened, version)
+}
+
+fn open_response(opened: Opened, utf8_version: Option<u8>) -> Result<tauri::ipc::Response> {
+    if utf8_version != Some(1) || opened.snapshot.text.len() < 128 * 1024 {
+        return serde_json::to_string(&opened)
+            .map(tauri::ipc::Response::new)
+            .map_err(|_| "Could not encode the opened document.".into());
+    }
+    // Keep the validated file bytes intact. Only the small envelope needs
+    // JSON escaping. The final four bytes give its little-endian length.
+    let mut bytes = opened.snapshot.text.into_bytes();
+    let length = bytes.len();
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Metadata {
+        version: u8,
+        length: usize,
+        path: PathBuf,
+        parent: PathBuf,
+        hash: String,
+        staged_plan: bool,
+    }
+    let metadata = Metadata {
+        version: 1,
+        length,
+        path: opened.path,
+        parent: opened.parent,
+        hash: opened.snapshot.hash,
+        staged_plan: opened.staged_plan,
+    };
+    serde_json::to_writer(&mut bytes, &metadata)
+        .map_err(|_| "Could not encode the opened document.")?;
+    let size = (bytes.len() - length) as u32;
+    bytes.extend_from_slice(&size.to_le_bytes());
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Any granted UTF-8 file opens. One that is not Markdown, HTML, or MDX is read only (`save_document`).
@@ -1282,6 +1322,41 @@ pub fn quit(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn utf8_open_preserves_snapshot_bytes_and_only_changes_negotiated_large_replies() {
+        use tauri::ipc::{InvokeResponseBody, IpcResponse};
+        let text = format!("\u{feff}{}\r\n\0", "🙂\n".repeat(30000));
+        let response = |text: &str, version| {
+            let opened = Opened {
+                path: "/μ/a\nb.md".into(),
+                parent: "/μ".into(),
+                staged_plan: true,
+                snapshot: files::text_snapshot(text),
+            };
+            open_response(opened, version).unwrap().body().unwrap()
+        };
+        for (input, version) in [("short", Some(1)), (&text, None), (&text, Some(2))] {
+            let InvokeResponseBody::Json(json) = response(input, version) else {
+                panic!("expected original JSON")
+            };
+            let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+            assert_eq!(value["snapshot"]["text"], input);
+        }
+        let InvokeResponseBody::Raw(bytes) = response(&text, Some(1)) else {
+            panic!("expected raw bytes")
+        };
+        let end = bytes.len() - 4;
+        let start = end - u32::from_le_bytes(bytes[end..].try_into().unwrap()) as usize;
+        assert_eq!(&bytes[..start], text.as_bytes());
+        let meta: serde_json::Value = serde_json::from_slice(&bytes[start..end]).unwrap();
+        assert_eq!(meta["version"], 1);
+        assert_eq!(meta["length"], text.len());
+        assert_eq!(meta["hash"], files::hash(text.as_bytes()));
+        assert_eq!(meta["path"], "/μ/a\nb.md");
+        assert_eq!(meta["parent"], "/μ");
+        assert_eq!(meta["stagedPlan"], true);
+    }
+
     #[test]
     fn a_file_url_naming_another_host_is_refused_before_the_file_system() {
         let base = url::Url::parse("file:///home/a/doc.md").unwrap();

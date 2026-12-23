@@ -50,6 +50,25 @@ export interface Opened {
   parent: string;
   snapshot: Snapshot;
 }
+
+export function decodeOpened(data: Opened | ArrayBuffer): Opened {
+  if (!(data instanceof ArrayBuffer)) return data;
+  try {
+    const end = data.byteLength - 4;
+    const start = end - new DataView(data).getUint32(end, true);
+    if (start < 0 || start > 16 * 1024 * 1024) throw Error();
+    // Preserve a leading U+FEFF as part of the document, including on Save.
+    const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const meta = JSON.parse(utf8.decode(new Uint8Array(data, start, end - start)));
+    if (meta.version !== 1 || meta.length !== start || typeof meta.hash !== "string" ||
+        !/^[0-9a-f]{64}$/.test(meta.hash) || typeof meta.stagedPlan !== "boolean" ||
+        typeof meta.path !== "string" || typeof meta.parent !== "string") throw Error();
+    const text = utf8.decode(new Uint8Array(data, 0, start));
+    return { path: meta.path, parent: meta.parent, stagedPlan: meta.stagedPlan, snapshot: { text, hash: meta.hash } };
+  } catch {
+    throw Error("Could not decode the opened document.");
+  }
+}
 export interface Entry {
   path: string;
   name: string;
@@ -357,7 +376,8 @@ export const api = {
   choosePdf: () => invoke<void>("choose", { folder: false, pdfOnly: true }),
   choose: (folder: boolean) => invoke<void>("choose", { folder }),
   openPdf: (path: string) => onThisMac([path], () => invoke<ArrayBuffer>("open_pdf", { path })),
-  open: (path: string) => onThisMac([path], () => invoke<Opened>("open_document", { path })),
+  open: (path: string) => onThisMac([path], () => invoke<Opened | ArrayBuffer>("open_document",
+    import.meta.env.SIDELIT_PLATFORM === "darwin" ? { path, utf8Version: 1 } : { path }).then(decodeOpened)),
   read: (path: string) => onThisMac([path], () => invoke<Snapshot>("read_document", { path })),
   save: (path: string, expected: string, text: string) =>
     onThisMac([path], () => invoke<SaveResult>("save_document", { path, expected, text })),
