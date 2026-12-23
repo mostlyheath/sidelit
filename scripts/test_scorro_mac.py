@@ -74,6 +74,65 @@ class FootprintTest(unittest.TestCase):
             memory['summary'](dict(complete=True, order=['churn0'], runs=[]))
 
 
+lifetime = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-lifetime.py'))
+
+
+class LifetimeTest(unittest.TestCase):
+    def setUp(self):
+        with patch.object(lifetime['trial'], 'processes', return_value={}):
+            self.trace = lifetime['Trace'](Path('test'), False)
+
+    def test_diagnostic_only_adds_timestamps_to_the_reader_probe(self):
+        probe = lifetime['probe']()
+        self.assertEqual(probe.count('window.find(query)'), 1)
+        original = probe.replace('const wall = Date.now(); ', '').replace('wall, searchStart: findStart - start, ', '')
+        self.assertEqual(original, driver['PROBE'])
+        pages = lifetime['probe'](track_pages=True)
+        self.assertLess(pages.index('Return failed'), pages.index('new WeakRef(page)'))
+        self.assertEqual(pages.count('window.find(query)'), 1)
+        controls = lifetime['probe'](track_pages=True, controls=True)
+        self.assertNotIn('.deref()', controls)
+        self.assertEqual(controls.count('new WeakRef('), 6)
+        self.assertEqual(controls.split('  const page = reader')[0], pages.split('  const page = reader')[0])
+
+    def test_peak_uses_one_complete_reading_per_visit_and_includes_close(self):
+        events = [dict(open=10, visible=18), dict(open=30, visible=40)]
+        rows = [[0, 99, 1, 1, 1], [10, 8, 1, 1, 1], [25, 2, 9, 1, 1],
+                [30, 1, 9, 3, 1], [45, 1, 2, 3, 1]]
+        peaks = lifetime['visit_peaks']
+        self.assertEqual(peaks(rows, events), [rows[2], rows[3]])
+        for bad in [rows[:-1], rows[::-1], rows + [[60, 10, 0, 1, 1]]]:
+            with self.assertRaises(ValueError):
+                peaks(bad, events)
+
+    def test_opt_out_requires_a_fresh_disposable_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, 'home', return_value=Path(tmp)):
+            with self.assertRaises(ValueError):
+                self.trace.profile('app.sidelit.desktop')
+            app = 'app.sidelit.scorro-b'
+            directory = Path(tmp) / 'Library/Application Support' / app / 'recovery'
+            directory.parent.mkdir(parents=True)
+            directory.symlink_to(Path(tmp) / 'missing')
+            with self.assertRaises(ValueError):
+                self.trace.profile(app)
+            directory.unlink()
+            self.trace.profile(app)
+            self.assertEqual(self.trace.file, directory / 'session.json')
+            self.assertTrue(directory.is_dir())
+            with self.assertRaises(ValueError):
+                self.trace.profile(app)
+
+    def test_visibility_must_precede_close_and_wall_clock_is_removed(self):
+        self.trace.origin = 10000
+        self.trace.events = [dict(open=10, close=90, home=120)]
+        visit = dict(wall=10005, ready=30, searchStart=35, dispatch=15, findThroughFrames=28)
+        result = self.trace.attach(dict(samples=[visit.copy()]))['samples'][0]
+        self.assertNotIn('wall', result)
+        self.assertEqual(result['events']['visible'], 68)
+        with self.assertRaises(ValueError):
+            self.trace.attach(dict(samples=[dict(visit, findThroughFrames=55)]))
+
+
 class WrappingTest(unittest.TestCase):
     def test_geometry_checks_follow_native_result_verification(self):
         wrapping = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-wrapping.py'))

@@ -63,10 +63,12 @@ def fixtures():
     '''], cwd=ROOT))
 
 
-def run(binary, fixture, mode, folder, visit_started=None):
+def run(binary, fixture, mode, folder, visit_started=None, trace=None):
     build = identify(binary)
     samples = []
     with isolated_app(binary) as identifier:
+        if trace:
+            trace.profile(identifier)
         guard = FocusGuard(binary)
         start = time.monotonic()
         subprocess.run([binary], check=True, capture_output=True, timeout=20)
@@ -94,6 +96,8 @@ def run(binary, fixture, mode, folder, visit_started=None):
             nativeFind:typeof window.find==="function"}''')
         if mode == 'native' and not environment['nativeFind']:
             raise RuntimeError('No window.find in this WKWebView')
+        if trace:
+            trace.start()
         for i, text in enumerate(fixture['reports']):
             path = folder / f'report-{i}.md'
             original = text.encode()
@@ -108,16 +112,24 @@ def run(binary, fixture, mode, folder, visit_started=None):
                 ''', fixture['query'], mode)
                 if visit_started:
                     visit_started()
+                if trace:
+                    trace.mark('open')
                 subprocess.run([binary, path], check=True, capture_output=True, timeout=20)
                 sample = wait(lambda: js('return window.sample'), 'Reader measurement', 50)
                 if 'failed' in sample:
                     raise RuntimeError(f'{mode} probe failed on report {i} during {visit}')
                 samples.append(dict(sample, bytes=len(original), sha256=hashlib.sha256(original).hexdigest(),
                                     visit=visit))
+                if trace:
+                    trace.mark('close')
                 js("""document.querySelector('.sc-top [aria-label="Close document"]').click(); return true""")
                 home()
+                if trace:
+                    trace.mark('home')
                 if path.read_bytes() != original:
                     raise RuntimeError('Fixture bytes changed')
+        if trace:
+            trace.finish(js)
         focus = guard.check()
     return dict(build=build, bundle=identifier, mode=mode, launchToDriverHome=startup,
                 environment=environment, focus=focus, samples=samples)

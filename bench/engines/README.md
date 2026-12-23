@@ -197,3 +197,5 @@ The [follow-up memory experiments](mac-footprint.md) separate WebContent layout 
 The [paragraph wrapping study](mac-wrapping.md) isolates the remaining cost of native Find in WKWebView. It includes a check of the final line breaks after jumping into every group and a faster memory sampler for rapid document switching.
 
 The [navigation follow-up](mac-navigation.md) measures early, middle and final native matches, repeated indexed edits and rapid switching with a common deadline for returning from search.
+
+The [recovery and memory study](mac-lifetime.md) aligns the native Find and Close events with process footprints and checkpoint writes. It includes a control with recovery off in a disposable profile, checks of the stored text and longer switching trials with recovery enabled.

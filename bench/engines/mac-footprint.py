@@ -92,7 +92,7 @@ def run(app, path, query, kind, visits):
     build = driver.identify(app)
     original = path.read_bytes()
     before = set(trial.processes(app))
-    with driver.isolated_app(app):
+    with driver.isolated_app(app) as identifier:
         guard = driver.FocusGuard(app)
         subprocess.run([app], capture_output=True, timeout=20, check=True)
         driver.wait(lambda: driver.request('/status')['ready'], 'WebDriver')
@@ -141,8 +141,9 @@ def run(app, path, query, kind, visits):
                           for (let i = 0; i < 4; i++) {
                             if (cmd.startsWith("save_") || cmd.startsWith("status_")) {
                               const disk = window.testDisk;
+                              const text = cmd === "save_reference" ? {from: "disk-v1"} : disk.text;
                               const data = {session: {
-                                active: path, workspace: null, documents: [{path, text: disk.text, disk, mode: "rendered"}]
+                                active: path, workspace: null, documents: [{path, text, disk, mode: "rendered"}]
                               }};
                               const start = performance.now();
                               await window.__TAURI_INTERNALS__.invoke(cmd.startsWith("status_") ? "recovery_status" : "save_session",
@@ -164,6 +165,18 @@ def run(app, path, query, kind, visits):
                     if not isinstance(times, list) or len(times) != 4:
                         raise RuntimeError('IPC batch failed')
                 reads.append(dict(count=n, memory=snapshot(), invokeMs=times if n else []))
+            if kind.startswith('save_'):
+                # Check the generated fixture's actual private checkpoint.
+                # Keep this read outside the IPC measurements.
+                checkpoint = Path.home() / 'Library/Application Support' / identifier / 'recovery/session.json'
+                record = json.loads(checkpoint.read_bytes())
+                stored = record['session']['documents']
+                if (record['version'] != 1 or not record['enabled'] or len(stored) != 1 or
+                        stored[0]['path'] != str(path) or stored[0]['text'].encode() != original or
+                        stored[0]['disk']['text'].encode() != original or
+                        stored[0]['disk']['hash'] != hashlib.sha256(original).hexdigest()):
+                    raise RuntimeError('Recovery contents do not match the generated report')
+                del record, stored
             js('document.querySelector(\'.sc-top [aria-label="Close document"]\').click(); return true')
             home()
             time.sleep(5)
@@ -215,7 +228,7 @@ def run(app, path, query, kind, visits):
     return dict(build=build, trial=kind, screen=environment, focus=focus, initial=initial, samples=samples)
 
 
-IPC = {'read_document', 'open_document', 'save_session', 'status_payload', 'status_raw'}
+IPC = {'read_document', 'open_document', 'save_session', 'save_reference', 'status_payload', 'status_raw'}
 LAYOUT = ['deferred', 'visible', 'bare', 'geometry', 'restore', 'partial']
 BUDGETS = {'read0', 'read20', 'read30', 'read50', 'read75', 'read80', 'read85', 'read100',
            'quiet0', 'quiet80', 'quiet100', 'churn0', 'churn80'}
