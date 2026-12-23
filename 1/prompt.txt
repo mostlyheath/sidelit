@@ -1,0 +1,11 @@
+yep investigate 🫡
+
+---
+
+> May I use another temporary public branch for a hosted Mac comparison of the Find-bar fix against the exact pre-fix build? I’ll remove the branch afterward and leave main, Nightly and Stable unchanged.
+
+Yes, repeat the hosted Mac comparison
+
+---
+
+where are you getting these hosted mac’s?
