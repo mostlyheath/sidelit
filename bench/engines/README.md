@@ -193,3 +193,5 @@ The [separate memory pass](results/mac-239b50c-memory.json) sampled one six-visi
 The sampler sums macOS `ri_phys_footprint` for the exact app path and newly observed WebKit processes with the same responsible process, including WebContent, GPU and Networking. This is approximate attribution. It uses an OS-specific responsibility lookup, can miss short peaks or reused processes and can include shared work. The longest sampling gap across both passes was 292 ms. No process identifiers, user paths or document text are retained. These few sessions cannot establish a memory improvement or long-term retention behavior.
 
 The [follow-up memory experiments](mac-footprint.md) separate WebContent layout costs from native recovery checkpoints, measure partial preparation, and compare up to 100 opens and closes in one app process.
+
+The [paragraph wrapping study](mac-wrapping.md) isolates the remaining cost of native Find in WKWebView. It includes a check of the final line breaks after jumping into every group and a faster memory sampler for rapid document switching.

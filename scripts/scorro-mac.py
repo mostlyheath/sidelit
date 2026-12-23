@@ -63,7 +63,7 @@ def fixtures():
     '''], cwd=ROOT))
 
 
-def run(binary, fixture, mode, folder):
+def run(binary, fixture, mode, folder, visit_started=None):
     build = identify(binary)
     samples = []
     with isolated_app(binary) as identifier:
@@ -106,6 +106,8 @@ def run(binary, fixture, mode, folder):
                         reason => window.sample = {failed: reason.name});
                     return true;
                 ''', fixture['query'], mode)
+                if visit_started:
+                    visit_started()
                 subprocess.run([binary, path], check=True, capture_output=True, timeout=20)
                 sample = wait(lambda: js('return window.sample'), 'Reader measurement', 50)
                 if 'failed' in sample:

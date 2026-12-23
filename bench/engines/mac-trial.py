@@ -27,8 +27,9 @@ def processes(app):
     return records
 
 
-def sample(app, before):
-    rows = processes(app)
+def sample(app, before, rows=None):
+    if rows is None:
+        rows = processes(app)
     ids = {pid for pid, name in rows.items() if name == 'sidelit'}
     if not ids:
         return {}
@@ -45,27 +46,64 @@ def sample(app, before):
     return totals
 
 
-def measure(app, fixture, mode, trial=None):
+def visit_peaks(starts, visits, samples, required):
+    if len(starts) != len(visits):
+        raise ValueError('Missing visit boundary')
+    peaks = []
+    for i, visit in enumerate(visits):
+        stop = starts[i+1] if i+1 < len(starts) else samples[-1][0] + 1
+        readings = [(t - starts[i], data) for t, data in samples
+                    if starts[i] <= t < stop and required.issubset(data)]
+        if len(readings) < 2:
+            raise ValueError('Missing complete footprint samples for visit')
+        t, data = max(readings, key=lambda row: sum(row[1].values()))
+        peaks.append(dict(bytes=visit['bytes'], visit=visit['visit'], ready=visit['ready'],
+                          find=visit['findThroughFrames'], peakMs=t, peakBytes=sum(data.values()),
+                          componentsBytes=data, sampleCount=len(readings),
+                          maxGapMs=max(b[0]-a[0] for a, b in zip(readings, readings[1:]))))
+    return peaks
+
+
+def measure(app, fixture, mode, trial=None, rapid=False):
     before = set(processes(app))
     samples = []
     done = threading.Event()
     start = time.monotonic()
+    visits = []
+    rows = {}
+
+    def elapsed():
+        return round(1000 * (time.monotonic() - start))
+
+    # Enumerating processes can take longer than the peak we want to catch.
+    # Refresh separately and still check ownership on every reading.
+    def refresh():
+        nonlocal rows
+        while not done.is_set():
+            rows = processes(app)
+            done.wait(.2)
 
     def watch():
         while not done.is_set():
-            data = sample(app, before)
+            data = sample(app, before, rows if rapid else None)
             if data:
-                samples.append((round(1000 * (time.monotonic() - start)), data))
-            done.wait(.08)
+                samples.append((elapsed(), data))
+            done.wait(.01 if rapid else .08)
 
+    if rapid:
+        discovery = threading.Thread(target=refresh)
+        discovery.start()
     thread = threading.Thread(target=watch)
     thread.start()
     try:
         with tempfile.TemporaryDirectory(prefix='scorro-memory-') as temp:
-            record = driver.run(app, fixture, mode, Path(temp).resolve())
+            record = driver.run(app, fixture, mode, Path(temp).resolve(),
+                                (lambda: visits.append(elapsed())) if rapid else None)
     finally:
         done.set()
         thread.join()
+        if rapid:
+            discovery.join()
     required = {'sidelit', 'com.apple.WebKit.WebContent', 'com.apple.WebKit.GPU', 'com.apple.WebKit.Networking'}
     assert len(samples) >= 2, 'No usable app footprint samples'
     peak = max(samples, key=lambda row: sum(row[1].values()))
@@ -73,6 +111,8 @@ def measure(app, fixture, mode, trial=None):
     result = dict(mode=mode, build=record['build'], focus=record['focus'], sampleCount=len(samples),
                   maxGapMs=max(b[0]-a[0] for a, b in zip(samples, samples[1:])),
                   timeMs=peak[0], componentsBytes=peak[1], peakBytes=sum(peak[1].values()))
+    if rapid:
+        result['visits'] = visit_peaks(visits, record['samples'], samples, required)
     if trial:
         # At this offset from launching the process the first report must
         # be ready and inside the fixed five-second reading interval.
@@ -129,8 +169,9 @@ def layout_probe(trial):
 def main(experiment):
     if sys.platform != 'darwin' or not __debug__ or 'SIDELIT_TEST_VISIBLE' in os.environ:
         raise SystemExit('Requires macOS with assertions and background desktop-test bundles')
-    if experiment not in ('layout', 'memory', 'preparation'):
-        raise SystemExit('Choose layout, memory or preparation')
+    rapid = experiment in ('rapid', 'paced')
+    if not rapid and experiment not in ('layout', 'memory', 'preparation'):
+        raise SystemExit('Choose layout, memory, rapid, paced or preparation')
     if experiment != 'layout':
         # Available on the measured OS. Fail if attribution is unavailable.
         global lib, owner
@@ -140,17 +181,25 @@ def main(experiment):
     fixture = driver.fixtures()
     output = ROOT / 'test-results/scorro-mac' / f'{experiment}-{time.time_ns()}.json'
     output.parent.mkdir(exist_ok=True, parents=True)
-    if experiment == 'memory':
+    if experiment == 'memory' or rapid:
         a = Path(os.environ['SIDELIT_BASE_BINARY']).resolve()
         if driver.identify(a) == driver.identify(b):
             raise ValueError('Choose two different builds')
         sessions = [(a, 'indexed', None), (b, 'indexed', None), (b, 'native', None), (a, 'native', None)]
+        if rapid:
+            sessions = [(app, 'native', None) for app in [a, b, b, a, b, a, a, b]]
     else:
         fixture['reports'] = fixture['reports'][-1:]
         order = ['settled', 'incremental']
         if experiment == 'layout':
             order = ['immediate', *order, 'visible']
         sessions = [(b, 'native', trial) for trial in order + order[::-1]]
+
+    if experiment == 'paced':
+        # Diagnostic only. Give WebKit time to collect before forcing layout.
+        marker = '    findStart = performance.now();'
+        assert PROBE.count(marker) == 2
+        driver.PROBE = PROBE.replace(marker, '    await new Promise(resolve => setTimeout(resolve, 450));\n' + marker, 1)
 
     results = []
     for app, mode, trial in sessions:
@@ -160,7 +209,9 @@ def main(experiment):
             with tempfile.TemporaryDirectory(prefix='scorro-layout-') as temp:
                 record = driver.run(app, fixture, mode, Path(temp).resolve())
         else:
-            record = measure(app, fixture, mode, trial)
+            record = measure(app, fixture, mode, trial, rapid=rapid)
+        if experiment == 'paced':
+            record['beforeFindDelayMs'] = 450
         results.append(record)
         output.write_text(json.dumps(results, indent=2) + '\n')
         print(record['build'], mode, trial, len(results), '/', len(sessions), flush=True)

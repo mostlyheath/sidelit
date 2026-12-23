@@ -72,3 +72,23 @@ class FootprintTest(unittest.TestCase):
             memory['summary'](dict(complete=False))
         with self.assertRaises(ValueError):
             memory['summary'](dict(complete=True, order=['churn0'], runs=[]))
+
+
+class WrappingTest(unittest.TestCase):
+    def test_geometry_checks_follow_native_result_verification(self):
+        wrapping = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-wrapping.py'))
+        for kind in ['geometry', *wrapping['CSS']]:
+            probe = wrapping['probe'](kind)
+            self.assertEqual(probe.count('window.find(query)'), 1)
+            self.assertLess(probe.index('window.find(query)'), probe.index('Wrong or offscreen result'))
+            self.assertLess(probe.index('Wrong or offscreen result'), probe.index('const stats ='))
+
+    def test_peaks_exclude_incomplete_samples_and_separate_reopens(self):
+        peaks = memory['trial'].visit_peaks
+        visits = [dict(bytes=1, visit=v, ready=2, findThroughFrames=3) for v in ['open', 'reopen']]
+        samples = [(0, dict(app=99, web=1)), (10, dict(app=1, web=5)), (15, dict(web=90)),
+                   (20, dict(app=3, web=2)), (30, dict(app=4, web=4)), (35, dict(app=1, web=2))]
+        rows = peaks([10, 30], visits, samples, {'app', 'web'})
+        self.assertEqual([(r['peakBytes'], r['maxGapMs']) for r in rows], [(6, 10), (8, 5)])
+        with self.assertRaises(ValueError):
+            peaks([10, 30], visits, samples[:-1], {'app', 'web'})

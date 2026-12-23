@@ -217,7 +217,7 @@ def run(app, path, query, kind, visits):
 
 IPC = {'read_document', 'open_document', 'save_session', 'status_payload', 'status_raw'}
 LAYOUT = ['deferred', 'visible', 'bare', 'geometry', 'restore', 'partial']
-BUDGETS = {'read0', 'read50', 'read75', 'read80', 'read85', 'read100',
+BUDGETS = {'read0', 'read20', 'read30', 'read50', 'read75', 'read80', 'read85', 'read100',
            'quiet0', 'quiet80', 'quiet100', 'churn0', 'churn80'}
 
 
