@@ -92,3 +92,28 @@ class WrappingTest(unittest.TestCase):
         self.assertEqual([(r['peakBytes'], r['maxGapMs']) for r in rows], [(6, 10), (8, 5)])
         with self.assertRaises(ValueError):
             peaks([10, 30], visits, samples[:-1], {'app', 'web'})
+
+
+navigation = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-navigation.py'))
+
+
+class NavigationTest(unittest.TestCase):
+    def test_cadence_changes_only_the_wait_after_visible_result(self):
+        for kind in ('base', 'wrap', 'pretty'):
+            source = navigation['probe'](kind)
+            paced = navigation['probe'](kind, cadence=True)
+            self.assertNotIn('hold interval', source)
+            self.assertEqual(paced.count('window.find(query)'), 1)
+            anchor = source.index('const findGap = gap;') + len('const findGap = gap;')
+            self.assertEqual(paced[:anchor], source[:anchor])
+            self.assertIn('Wrong or offscreen result', source[:anchor])
+            self.assertIn('hold interval', paced[anchor:])
+            self.assertTrue(paced.endswith(source[anchor:]))
+
+    def test_edits_follow_initial_verification_and_keep_back_and_scroll(self):
+        source = navigation['probe']('edits')
+        edits = navigation['EDITS']
+        self.assertEqual(source.replace(edits, '').replace('return { edits, firstProse,', 'return { firstProse,'),
+                         driver['PROBE'])
+        self.assertLess(source.index('Wrong or offscreen result'), source.index(edits))
+        self.assertLess(source.index(edits), source.index('Close search'))

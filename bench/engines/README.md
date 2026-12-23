@@ -195,3 +195,5 @@ The sampler sums macOS `ri_phys_footprint` for the exact app path and newly obse
 The [follow-up memory experiments](mac-footprint.md) separate WebContent layout costs from native recovery checkpoints, measure partial preparation, and compare up to 100 opens and closes in one app process.
 
 The [paragraph wrapping study](mac-wrapping.md) isolates the remaining cost of native Find in WKWebView. It includes a check of the final line breaks after jumping into every group and a faster memory sampler for rapid document switching.
+
+The [navigation follow-up](mac-navigation.md) measures early, middle and final native matches, repeated indexed edits and rapid switching with a common deadline for returning from search.
