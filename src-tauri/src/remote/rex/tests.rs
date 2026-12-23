@@ -263,7 +263,10 @@ fn a_forward_learns_its_port_and_is_stopped_cleanly() {
         "never blocks"
     );
     let stopped = rex.dir.path().join("stopped");
-    while !stopped.exists() && started.elapsed() < Duration::from_secs(5) {
+    // The stand-in's shell creates the file before echo writes the line.
+    while started.elapsed() < Duration::from_secs(5)
+        && !fs::read_to_string(&stopped).is_ok_and(|s| s.ends_with('\n'))
+    {
         thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(fs::read_to_string(&stopped).unwrap(), "stopped\n");
