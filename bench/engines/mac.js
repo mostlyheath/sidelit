@@ -33,6 +33,30 @@ async function measureReader(query, mode) {
   const openingGap = gap;
   gap = 0;
 
+  const panels = {};
+  async function openPanel(name, command) {
+    let focused;
+    const onFocus = event => {
+      if (event.target.matches(".sc-find input")) focused = performance.now();
+    };
+    reader.addEventListener("focusin", onFocus);
+    try {
+      const startPanel = performance.now();
+      command();
+      let input;
+      do {
+        await frame();
+        input = reader.querySelector(".sc-find input");
+      } while (!input);
+      const elapsed = performance.now() - startPanel;
+      if (document.activeElement !== input || focused === undefined) throw Error("Missing Find focus");
+      panels[name] = { focus: focused - startPanel, frame: elapsed };
+      return input;
+    } finally {
+      reader.removeEventListener("focusin", onFocus);
+    }
+  }
+  const toolbar = () => reader.querySelector('button[aria-label="Find in document"]').click();
   let target, findPanel, findStart;
   if (mode === "native") {
     getSelection().removeAllRanges();
@@ -41,14 +65,8 @@ async function measureReader(query, mode) {
     target = getSelection().getRangeAt(0);
     target.startContainer.parentElement.scrollIntoView({ block: "center" });
   } else {
-    const click = performance.now();
-    reader.querySelector('button[aria-label="Find in document"]').click();
-    let input;
-    do {
-      await frame();
-      input = reader.querySelector(".sc-find input");
-    } while (!input);
-    findPanel = performance.now() - click;
+    const input = await openPanel("immediate", toolbar);
+    findPanel = panels.immediate.frame;
     findStart = performance.now();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -87,7 +105,21 @@ async function measureReader(query, mode) {
   await frame();
   await frame();
   if (!inPane(prose, pane)) throw Error("Return failed");
+  if (mode === "indexed") {
+    // Leave the immediate search and scroll clocks untouched. Also measure
+    // a settled toolbar open and the reader's keyboard handler after return.
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    for (const name of ["settled", "shortcut"]) {
+      pane.focus({ preventScroll: true });
+      await frame();
+      await openPanel(name, name === "settled" ? toolbar : () => pane.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true })));
+      reader.querySelector('button[aria-label="Close search"]').click();
+      await frame();
+      if (reader.querySelector(".sc-find") || !inPane(prose, pane)) throw Error("Find dismissal");
+    }
+  }
   const classes = reader.querySelector(".scorro-page").classList;
   const layout = classes.contains("sc-eager") ? "eager" : classes.contains("sc-long") ? "deferred" : "ungrouped";
-  return { firstProse, ready, openingGap, findPanel, dispatch, findThroughFrames, findGap, scrollGap, layout };
+  return { firstProse, ready, openingGap, findPanel, panels, dispatch, findThroughFrames, findGap, scrollGap, layout };
 }

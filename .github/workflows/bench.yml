@@ -5,9 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       mac_reader:
-        description: Compare packaged Sidelit with the Nightly source on one Apple Silicon runner
+        description: Compare packaged Sidelit builds on one Apple Silicon runner
         type: boolean
         default: false
+      mac_baseline:
+        description: Baseline commit or tag for the packaged Mac comparison
+        type: string
+        default: refs/tags/nightly
   push:
     branches: [main]
   pull_request:
@@ -59,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: baseline
-          ref: refs/tags/nightly
+          ref: ${{ inputs.mac_baseline || 'refs/tags/nightly' }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
