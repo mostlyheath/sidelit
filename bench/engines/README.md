@@ -199,3 +199,5 @@ The [paragraph wrapping study](mac-wrapping.md) isolates the remaining cost of n
 The [navigation follow-up](mac-navigation.md) measures early, middle and final native matches, repeated indexed edits and rapid switching with a common deadline for returning from search.
 
 The [recovery and memory study](mac-lifetime.md) aligns the native Find and Close events with process footprints and checkpoint writes. It includes a control with recovery off in a disposable profile, checks of the stored text and longer switching trials with recovery enabled.
+
+The [closed page experiment](mac-owners.md) tracks the reader, model and detached elements alongside unrelated objects created at different times. It includes reading without Find, two ways of clearing detached content and searches with a common deadline for returning.

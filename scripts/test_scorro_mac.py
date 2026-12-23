@@ -133,6 +133,71 @@ class LifetimeTest(unittest.TestCase):
             self.trace.attach(dict(samples=[dict(visit, findThroughFrames=55)]))
 
 
+owners = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-owners.py'))
+
+
+class OwnersTest(unittest.TestCase):
+    def test_summary_rejects_missing_teardown_and_nonempty_closed_wrapper(self):
+        row = [0] + [False] * (len(owners['COLUMNS']) - 1)
+        observations = [(t, [row] * 20) for t in (3200, 15200)]
+        record = dict(samples=[dict(events={'home': 100}, findThroughFrames=25)] * 20,
+                      focus=dict(focusSamples=14, focusStolen=0, visibleWindows=0),
+                      reachable=observations, recovery=True, mode='native', columns=owners['COLUMNS'],
+                      strategy='untouched', teardown=[0] * 20)
+        owners['validate'](record)
+        for changes in (dict(teardown=[]), dict(teardown=[None] * 20), dict(mode='read')):
+            with self.assertRaises(ValueError):
+                owners['validate']({**record, **changes})
+        row[0] = 1
+        with self.assertRaises(ValueError):
+            owners['validate'](record)
+
+    def test_matching_the_return_deadline_leaves_search_and_readiness_untouched(self):
+        for mode in ('native', 'indexed'):
+            source = owners['probe'](mode, matched=True)
+            self.assertLess(source.index('Wrong or offscreen result'), source.index('Missed return deadline'))
+            self.assertLess(source.index('const returnedAt'), source.index('Close search'))
+            self.assertEqual(source.replace(owners['HOLD'], '').replace('wall, returnedAt,', 'wall,'),
+                             owners['probe'](mode))
+
+    def test_both_search_paths_verify_the_result_before_tracking(self):
+        for mode in ('indexed', 'native'):
+            source = owners['probe'](mode)
+            begin = '  const firstProse ='
+            end = '  if (mode === "indexed") {\n    // Leave'
+            original = driver['PROBE']
+            self.assertIn(original[original.index(begin):original.index(end)], source)
+            self.assertEqual(source.count('window.find(query)'), 1)
+            self.assertLess(source.index('const earlyObject'), source.index('const wall'))
+            self.assertLess(source.index('Return failed'), source.index('new WeakRef'))
+            self.assertNotIn('.deref()', source)
+
+    def test_reading_includes_scroll_and_return_without_search_times(self):
+        source = owners['probe']('read')
+        for token in ('window.find(', 'findStart', 'findThroughFrames', 'findPanel'):
+            self.assertNotIn(token, source)
+        self.assertLess(source.index('const ready'), source.index('setTimeout'))
+        self.assertLess(source.index('Scroll stalled'), source.index('Return failed'))
+        with patch.object(lifetime['trial'], 'processes', return_value={}):
+            trace = lifetime['Trace'](Path('test'), True)
+        trace.origin = 1000
+        trace.events = [dict(open=10, close=100, home=120)]
+        sample = trace.attach(dict(mode='read', samples=[dict(wall=1005, ready=40)]))['samples'][0]
+        self.assertEqual(sample['events'], dict(open=10, start=5, ready=45, close=100, home=120))
+        self.assertNotIn('wall', sample)
+
+    def test_disposal_diagnostic_operates_only_on_removed_groups_after_return(self):
+        original = owners['probe']('native')
+        self.assertNotIn('new MutationObserver', original)
+        for strategy in ('untouched', 'groups', 'paragraphs'):
+            source = owners['probe']('native', strategy)
+            self.assertLess(source.index('Return failed'), source.index('new MutationObserver'))
+            self.assertLess(source.index('removed.some(el => el.isConnected)'), source.index('replaceChildren()'))
+            self.assertEqual(source.replace(owners['DISPOSE'].replace('STRATEGY', json.dumps(strategy)), ''), original)
+        with self.assertRaises(ValueError):
+            owners['probe']('native', 'unknown')
+
+
 class WrappingTest(unittest.TestCase):
     def test_geometry_checks_follow_native_result_verification(self):
         wrapping = runpy.run_path(str(Path(__file__).parents[1] / 'bench/engines/mac-wrapping.py'))

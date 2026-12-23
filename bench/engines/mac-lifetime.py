@@ -156,6 +156,11 @@ class Trace:
         for visit, event in zip(record["samples"], self.events):
             event['start'] = visit.pop('wall') - self.origin
             event['ready'] = event['start'] + visit['ready']
+            if record.get('mode') == 'read':
+                if not event['ready'] <= event['close'] <= event['home']:
+                    raise ValueError('Unaligned clocks')
+                visit['events'] = event
+                continue
             event['find'] = event['start'] + visit['searchStart']
             event['dispatched'] = event['find'] + visit['dispatch']
             event['visible'] = event['find'] + visit['findThroughFrames']
@@ -178,7 +183,7 @@ def visit_peaks(rows, events):
     for i, event in enumerate(events):
         end = events[i+1]['open'] if i+1 < len(events) else rows[-1][0] + 1
         samples = [row for row in rows if event['open'] <= row[0] < end]
-        if len(samples) < 2 or samples[-1][0] < event['visible']:
+        if len(samples) < 2 or samples[-1][0] < (event['visible'] if 'visible' in event else event['ready']):
             raise ValueError('Incomplete visit')
         peaks.append(max(samples, key=lambda row: sum(row[1:])))
     return peaks
