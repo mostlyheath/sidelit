@@ -28,3 +28,38 @@ test("packaged reader probe checks the final match, returns and can repeat after
   }
   expect(await mock.documentWrites()).toEqual([]);
 });
+
+test.describe("Mac partial layout", () => {
+  test.use({ config: { ...BASE, open: [], files: { [PLAN]: scorroReport(180) } } });
+
+  test("keeps prepared groups laid out through promotion and skips constrained panes", async ({ page, mock }) => {
+    for (const memory of [8, 4]) {
+      await page.locator(".app:not([inert]) .home-bar").waitFor();
+      await page.evaluate(memory => {
+        Object.defineProperty(window, "requestIdleCallback", { configurable: true, value: undefined });
+        Object.defineProperty(navigator, "deviceMemory", { configurable: true, value: memory });
+      }, memory);
+      await mock.queue([{ path: PLAN, directory: false, chosen: true, source: false, stops: [], append: false }]);
+      const article = page.locator('.reading-document .scorro-reader[data-state="ready"] .scorro-page');
+      await expect(article).toBeVisible();
+      const prepared = article.locator(":scope > .sc-batch.sc-unread:nth-child(3n)").nth(4);
+      if (memory === 8) {
+        await expect(prepared).toHaveCSS("content-visibility", "visible");
+        await expect(article.locator(":scope > .sc-batch.sc-unread:nth-child(3n+1)").nth(4))
+          .toHaveCSS("content-visibility", "auto");
+        // Keep the original group after promotion removes sc-unread.
+        const group = await prepared.elementHandle();
+        await group!.evaluate(el => el.scrollIntoView({ block: "center" }));
+        await expect.poll(() => group!.evaluate(el => getComputedStyle(el.querySelector("p")!)
+          .getPropertyValue("text-wrap-style"))).toBe("pretty");
+        expect(await group!.evaluate(el => getComputedStyle(el).contentVisibility)).toBe("visible");
+      } else {
+        await expect(article).not.toHaveClass(/sc-partial-layout/);
+        await expect(article.locator(".sc-unread")).toHaveCount(0);
+      }
+      await page.locator('.sc-top [aria-label="Close document"]').click();
+      await expect(article).toHaveCount(0);
+    }
+    expect(await mock.documentWrites()).toEqual([]);
+  });
+});

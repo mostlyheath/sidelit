@@ -230,6 +230,14 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     const interrupt = () => { if (pane.scrollTop !== 0) interrupted = true; };
     pane.addEventListener("scroll", interrupt);
     const unmount = mountPage(article, pane, { id, revision, text }, state => {
+      // Only desktop panes that already defer wrapping can afford some
+      // real line layout. Keep large individual blocks and dense files lazy.
+      if (import.meta.env.SIDELIT_PLATFORM === "darwin" && state.stage === "drawing" &&
+          state.doc && state.doc.root.children.length <= 16384 && article.querySelector(".sc-unread") &&
+          state.doc.root.children.every(({ position }) => position?.start.offset !== undefined &&
+            position.end.offset !== undefined && position.end.offset - position.start.offset <= 8192)) {
+        article.classList.add("sc-partial-layout");
+      }
       if (state.stage === "failed") {
         stop?.();
         stop = undefined;
@@ -248,6 +256,7 @@ function ReadingSession({ input, title, detail, onClose, onLink, loadImage, bund
     return () => {
       pane.removeEventListener("scroll", interrupt);
       stop?.();
+      article.classList.remove("sc-partial-layout");
       unmount();
     };
   }, [id, revision, text, history, target, layoutOwner]);
