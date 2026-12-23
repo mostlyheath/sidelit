@@ -430,8 +430,7 @@ test.describe("restoring the reading workspace", () => {
   test("restored Read tabs use Scorro and explicit Source stays in Source", async ({ page, mock }) => {
     await mock.queue([arrival]);
     await ready(page);
-    await expect.poll(async () => (await mock.calls("save_session")).at(-1)?.args.session)
-      .toMatchObject({ documents: [{ path: PLAN, text: { from: "disk-v1" }, disk: { text: PLAN_TEXT } }] });
+    await mock.waitForCall("save_session");
     const restore = async () => {
       await page.reload();
       await page.getByRole("button", { name: "Restore session" }).click({ force: true });

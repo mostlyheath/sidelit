@@ -34,8 +34,6 @@ A remote identity's kind follows its name the same way (SID-100): a code or text
 
 `src/closing.ts`, `recovery.ts`: live close approvals and serialized, coalesced checkpoints.
 
-For a draft exactly equal to its disk snapshot, `api.storeSession` sends the text once in `disk.text` and uses `{ from: "disk-v1" }` for the draft. Rust expands the reference from that same command before validating the session. This requires no file read or previous checkpoint. Changed drafts, including an empty edit, travel as strings. The private version 1 record and restore response still contain both strings.
-
 ### Reading places and reading list
 
 `src-tauri/src/reading.rs`, `src/reading.ts`: reading places (SID-112), one private versioned file, `reading/places.json` in the app’s data folder (500 local documents, 5 MiB, newest first, never text, a newer file left alone), written after a pause and at Quit. Read and Edit keep the top block and a fraction into it, Source a line and a fraction, with Monaco’s own view state first on a tab switch. Two seconds in front keep the time and SHA-256 of the text on screen. A remote place lives in memory only.

@@ -49,9 +49,9 @@ pub enum Mode {
 // Fields this version does not know are passed over. A session is written whole from the window's tabs each time, so
 // those inside it are not kept; those beside it in the record are.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Draft<T = String> {
+pub struct Draft {
     pub path: PathBuf,
-    pub text: T,
+    pub text: String,
     pub disk: Snapshot,
     pub mode: Mode,
 }
@@ -65,54 +65,13 @@ pub struct Unsent {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Session<T = String> {
-    pub documents: Vec<Draft<T>>,
+pub struct Session {
+    pub documents: Vec<Draft>,
     pub workspace: Option<PathBuf>,
     pub active: Option<PathBuf>,
     // Left out when there is none, so a checkpoint without one is the file an older Sidelit wrote and can read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsent: Option<Unsent>,
-}
-
-// Only the IPC input accepts a reference. A stored checkpoint always
-// contains both strings, even when the draft equals the supplied baseline.
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum DraftInput {
-    Text(String),
-    Reference { from: TextSource },
-}
-
-#[derive(Deserialize)]
-pub enum TextSource {
-    #[serde(rename = "disk-v1")]
-    Disk,
-}
-
-impl Session<DraftInput> {
-    pub fn expand(self) -> Session {
-        let documents = self
-            .documents
-            .into_iter()
-            .map(|doc| Draft {
-                path: doc.path,
-                text: match doc.text {
-                    DraftInput::Text(text) => text,
-                    DraftInput::Reference {
-                        from: TextSource::Disk,
-                    } => doc.disk.text.clone(),
-                },
-                disk: doc.disk,
-                mode: doc.mode,
-            })
-            .collect();
-        Session {
-            documents,
-            active: self.active,
-            workspace: self.workspace,
-            unsent: self.unsent,
-        }
-    }
 }
 
 impl Session {
@@ -509,52 +468,6 @@ mod tests {
             unsent: None,
         }
     }
-    #[test]
-    fn checkpoint_references_expand_only_in_ipc_and_preserve_the_entire_session() {
-        let mut expected = session();
-        let clean = &mut expected.documents[0];
-        clean.disk = files::text_snapshot("α\r\n\"quotes\"\n⭐");
-        clean.text = clean.disk.text.clone();
-        expected.documents.push(Draft {
-            path: "/notes/empty.md".into(),
-            text: String::new(),
-            disk: files::text_snapshot("deleted in draft"),
-            mode: Mode::Rendered,
-        });
-        expected.unsent = Some(request(Some("/notes/a.md")));
-        let stored = serde_json::to_value(&expected).unwrap();
-        let mut input = stored.clone();
-        input["documents"][0]["text"] = serde_json::json!({"from": "disk-v1"});
-        assert!(serde_json::from_value::<Session>(input.clone()).is_err());
-        for value in [input, stored.clone()] {
-            let session = serde_json::from_value::<Session<DraftInput>>(value)
-                .unwrap()
-                .expand();
-            session.validate().unwrap();
-            assert_eq!(serde_json::to_value(session).unwrap(), stored);
-        }
-    }
-
-    #[test]
-    fn recovery_rejects_invalid_references_and_still_checks_the_disk_hash() {
-        let mut value = serde_json::to_value(session()).unwrap();
-        for invalid in [
-            serde_json::Value::Null,
-            serde_json::json!({}),
-            serde_json::json!({"from": "disk-v2"}),
-            serde_json::json!({"from": "disk-v1", "text": "edited"}),
-        ] {
-            value["documents"][0]["text"] = invalid;
-            assert!(serde_json::from_value::<Session<DraftInput>>(value.clone()).is_err());
-        }
-        value["documents"][0]["text"] = serde_json::json!({"from": "disk-v1"});
-        value["documents"][0]["disk"]["text"] = "wrong".into();
-        let draft = serde_json::from_value::<Session<DraftInput>>(value)
-            .unwrap()
-            .expand();
-        assert!(draft.validate().is_err());
-    }
-
     fn request(path: Option<&str>) -> Unsent {
         let mut document =
             serde_json::json!({ "format": "markdown", "revision": 3, "diskHash": "h" });

@@ -73,21 +73,6 @@ export interface Session {
   // Left out when there is none.
   unsent?: SavedUnsent;
 }
-
-// Share only identical strings within a single command. Rust
-// expands the reference from this snapshot before validating the session.
-export type CheckpointInput = Omit<Session, "documents"> & {
-  documents: (Omit<SavedDocument, "text"> & { text: string | { from: "disk-v1" } })[];
-};
-
-function checkpointInput(session: Session): CheckpointInput {
-  return {
-    ...session,
-    documents: session.documents.map(doc =>
-      doc.text === doc.disk.text ? { ...doc, text: { from: "disk-v1" as const } } : doc),
-  };
-}
-
 export interface RecoveryStatus {
   enabled: boolean;
   available: boolean;
@@ -481,7 +466,7 @@ export const api = {
   recoveryStatus: () => invoke<RecoveryStatus>("recovery_status"),
   recoveryStored: () => invoke<boolean>("recovery_stored"),
   setRecovery: (enabled: boolean) => invoke<RecoveryStatus>("set_recovery", { enabled }),
-  storeSession: (session: Session) => onThisMac(sessionPaths(session), () => invoke<void>("save_session", { session: checkpointInput(session) })),
+  storeSession: (session: Session) => onThisMac(sessionPaths(session), () => invoke<void>("save_session", { session })),
   restoreSession: () => invoke<Session | null>("restore_session"),
   quit: () => invoke<void>("quit"),
   setMenuState: (state: { checked: string[]; disabled: string[] }) => invoke<void>("set_menu_state", { state }),
